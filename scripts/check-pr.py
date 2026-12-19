@@ -123,6 +123,8 @@ def main():
                             run(sys.executable,"apps/cli/tests/packaged.py",package)
                             prefix = "packages/engine/"
                         elif group == "desktop-windows":
+                            run("npm.cmd", "ci", "--prefix", "apps/desktop/packaging", "--ignore-scripts",
+                                "--prefer-offline", "--no-audit", "--no-fund")
                             run(sys.executable,"apps/desktop/package.py","--electron-dist",electron)
                             package = snapshot / f"apps/desktop/dist/CodeFactory-Desktop-{version}-windows-x64.zip"
                             extracted = tmp / "unpacked"
@@ -131,6 +133,8 @@ def main():
                             installed = tmp / "installed"
                             run("powershell.exe","-NoProfile","-NonInteractive","-File",extracted/"install.ps1",
                                 "-Destination",installed,"-NoShortcut")
+                            run("powershell.exe","-NoProfile","-NonInteractive","-File","apps/desktop/tests/explorer-icon.ps1",
+                                "-Executable",installed/"CodeFactory.exe","-ReferenceIcon",snapshot/"assets/brand/factory-c.ico")
                             run("node","apps/desktop/tests/packaged.cjs",installed/"CodeFactory.exe")
                             prefix = "application/resources/app/engine/"
                         else:

@@ -188,6 +188,8 @@ To file a GitHub issue, sign in with GitHub CLI. Review the exact title, body, a
 
 Run `node --test` from the repository root. The tests use synthetic profiles and a local provider. Package the clients with Python 3. On Windows, `py -3` can replace `python`.
 
+Before building the Windows desktop ZIP, run `npm ci --prefix apps/desktop/packaging --ignore-scripts` from the repository root. The packager embeds the Factory C artwork in the staged `CodeFactory.exe` for File Explorer.
+
 | Client | Build | Use |
 | --- | --- | --- |
 | CLI | `python scripts/package-cli.py` | Extract `dist/CodeFactory-CLI-0.1.0.zip` and run `codefactory` or `codefactory.cmd` with Node on PATH. |

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -31,6 +32,9 @@ def build(dist):
         appdir=tmp/'application'
         shutil.copytree(dist,appdir,ignore=shutil.ignore_patterns('default_app.asar'))
         (appdir/('electron.exe' if windows else 'electron')).rename(appdir/('CodeFactory.exe' if windows else 'codefactory'))
+        if windows:
+            subprocess.run(['node', HERE/'packaging'/'embed-icon.mjs', appdir/'CodeFactory.exe',
+                            BRAND/'factory-c.ico'], check=True)
         app=appdir/'resources'/'app'; app.mkdir()
         for filename in ('main.cjs','browser.cjs','workspace-files.cjs','preload.cjs','review-preload.cjs','package.json'):
             shutil.copyfile(HERE/filename,app/filename)
