@@ -177,8 +177,8 @@ exports.activate = (context) => {
       if (msg?.type==="parallel") return open(true,workspace);
       return panelHost.handle(msg);
     });
-    const [template, css, script, actions, editorActions, transcript, transcriptCss] = await Promise.all(
-      ["chat.html", "chat.css", "chat.js","actions.js","context.js","transcript.js","transcript.css"].map((name) =>
+    const [template, css, script, actions, editorActions, transcript, transcriptCss, modelPicker] = await Promise.all(
+      ["chat.html", "chat.css", "chat.js","actions.js","context.js","transcript.js","transcript.css","model-picker.js"].map((name) =>
         fs.readFile(path.join(context.extensionPath, "media", name), "utf8"),
       ),
     );
@@ -189,6 +189,7 @@ exports.activate = (context) => {
       .replace('<script src="{{context}}"></script>',()=>'<script nonce="'+nonce+'">'+editorActions+'</script>')
       .replace('<script src="{{actions}}"></script>',()=>'<script nonce="'+nonce+'">'+actions+'</script>')
       .replace('<script src="{{transcript}}"></script>',()=>'<script nonce="'+nonce+'">'+transcript+'</script>')
+      .replace('<script src="{{modelPicker}}"></script>',()=>'<script nonce="'+nonce+'">'+modelPicker+'</script>')
       .replace('<link rel="stylesheet" href="{{transcriptCss}}">',()=>'<style nonce="'+nonce+'">'+transcriptCss+'</style>')
       .replace(
         '<link rel="stylesheet" href="{{css}}">',

@@ -42,6 +42,14 @@ A minimal external profile for a local service can use this shape. Replace the s
 
 For a remote service, use HTTPS and set `connection.apiKeyEnv` to your credential variable name. Streamed OpenAI-compatible chat completions and non-streaming JSON responses are supported. The provider connection uses the system trust store where the runtime supports it.
 
+### Choose and favorite models
+
+In Desktop or VS Code, open **Automatic model** in the chat controls. Choose **Free** or **Paid** to narrow the list, then select a model to use it for the next request. Choose **Automatic model** in the picker to return to the routing profile. Each row shows a description and a star. Click the star to add or remove a favorite. Starred models appear first, and **Favorites** shows just those models. Favorites are shared by clients using the same CodeFactory user data directory.
+
+The CLI shows the same descriptions, price tiers and stars with `codefactory models`. Use `models --tier free`, `models --tier paid` or `models --favorites` to narrow the list. Use `models --star <id>` or `models --unstar <id>` to change a favorite, then `run --model <id>` or `chat --model <id>` to use it.
+
+In the private profile, a model can include a `displayName` and a brief `description`. Without a description, CodeFactory summarizes its configured capabilities. A positive token rate, including a cache rate, marks a model as paid. All-zero rates mark it as free. For a model without rates, set `"priceTier": "free"` or `"priceTier": "paid"` if you know its tier. Models with neither rates nor a tier appear under **All** with **Price unknown**.
+
 ## Search and run a project test
 
 Ask any client to find the code behind a failing test, reproduce the failure, fix it, and rerun the test. The shared engine searches for literal text or filenames. Text matches include the relative path and line number. Search skips hidden paths, symlinks, common build and dependency directories, and binary or oversized text files. In Git checkouts, Git must be on PATH so search can enumerate tracked and unignored files.

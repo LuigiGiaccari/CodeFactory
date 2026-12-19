@@ -5,6 +5,7 @@ const { once } = require("node:events");
 const repair = require("../../../tests/repair-fixture.cjs");
 const workflow = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
+const modelPicker = require("../../../tests/model-picker-fixture.cjs");
 const installedUI = require("./installed-ui.cjs");
 const quality = require("../../../tests/quality-fixture.cjs");
 const restart = require("../../../tests/restart-fixture.cjs");
@@ -27,6 +28,7 @@ exports.run = async function run(vscode = require("vscode")) {
   let server;
   let fixtureError;
   const requests=[];
+  let greetingModel;
   const probe=parallel.provider();
   const port = process.env.CODEFACTORY_QA_PORT;
   try {
@@ -36,6 +38,7 @@ exports.run = async function run(vscode = require("vscode")) {
         for await (const part of req) payload+=part;
         const body=JSON.parse(payload);
         const messages=body.messages;
+        if (messages.at(-1)?.content === "hello") greetingModel = body.model;
         requests.push(messages.at(-1)?.role+"/"+messages.length);
         let completion;
         try {
@@ -72,7 +75,7 @@ exports.run = async function run(vscode = require("vscode")) {
         JSON.stringify({
           version: 1,
           connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true },
-          models: [{ id: "sample", images:true, pricing: {currency:"USD",inputPerMillion:1,outputPerMillion:2} }],
+          models: modelPicker.models,
           profiles: [{ id: "standard", pool: ["sample"], rules: [] }],
           defaultProfile: "standard",
           rules:{userFiles:[guide]},
@@ -86,6 +89,10 @@ exports.run = async function run(vscode = require("vscode")) {
       "http://127.0.0.1:"+port,{timeout:10000}) : undefined;
     await vscode.commands.executeCommand("codefactory.open");
     await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT + ".commands", "activated");
+    if (browser && !process.env.CODEFACTORY_QA_LANGUAGE_ONLY) {
+      await modelPicker.verify(await installedUI.chatFrame(browser), "editor result");
+      assert.equal(greetingModel, "quick-edit");
+    }
     if (process.env.CODEFACTORY_QA_LANGUAGE_ONLY) {
       await installedUI.language(browser,vscode);
     } else if (process.env.CODEFACTORY_QA_NATIVE_UI) {
@@ -172,9 +179,6 @@ exports.run = async function run(vscode = require("vscode")) {
       await installedUI.language(browser,vscode);
     } else if (port) {
       const frame=await installedUI.chatFrame(browser);
-      await frame.locator("#prompt").fill("hello");
-      await frame.locator("#send").click();
-      await frame.getByText("editor result", { exact: true }).waitFor({ timeout: 15000 });
       await frame.locator("#sessions option").nth(1).waitFor({ state: "attached" });
       await frame.waitForFunction(() =>
         document.querySelector("#cost").textContent.startsWith("Conversation cost: "),

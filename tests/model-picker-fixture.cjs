@@ -1,0 +1,57 @@
+const assert = require("node:assert/strict");
+
+const models = [
+  {id:"sample", images:true, pricing:{currency:"USD", inputPerMillion:1, outputPerMillion:2}},
+  {id:"quick-edit", displayName:"Quick edit", priceTier:"free", description:"For short changes to text and code."},
+  {id:"unpriced"},
+];
+
+async function verify(frame, reply) {
+  const trigger = frame.locator("#models");
+  const list = frame.locator("#modelList");
+  const free = list.locator('[data-model="quick-edit"]');
+  const filter = name => frame.locator("#modelFilters").getByRole("button", {name, exact:true}).click();
+  const ids = () => list.locator("li").evaluateAll(rows => rows.map(row => row.dataset.model));
+
+  await trigger.click();
+  await free.waitFor();
+  assert.deepEqual(await ids(), ["sample", "quick-edit", "unpriced"]);
+  assert.equal(await list.locator('[data-model="unpriced"] .model-price').textContent(), "Price unknown");
+  assert.equal(await free.locator(".model-description").textContent(), models[1].description);
+  const search = frame.getByRole("searchbox", {name:"Find a model"});
+  assert.equal(await search.evaluate(node => node === document.activeElement), true);
+  await search.fill("ICK-ED");
+  assert.deepEqual(await ids(), ["quick-edit"]);
+  await search.fill("QUICK EDIT");
+  assert.deepEqual(await ids(), ["quick-edit"]);
+  await search.press("Tab");
+  assert.equal(await free.locator(".model-choice").evaluate(node => node === document.activeElement), true);
+  await filter("Paid");
+  await frame.getByText("No matching models in this view.", {exact:true}).waitFor();
+  await search.fill("");
+  assert.deepEqual(await ids(), ["sample"]);
+  await filter("Free");
+  assert.deepEqual(await ids(), ["quick-edit"]);
+  await free.getByRole("button", {name:"Favorite Quick edit", pressed:false}).click();
+  await free.getByRole("button", {name:"Favorite Quick edit", pressed:true}).waitFor();
+  assert.equal(await frame.locator("#modelAutomatic").getAttribute("aria-pressed"), "true");
+  await filter("Favorites");
+  assert.deepEqual(await ids(), ["quick-edit"]);
+  await free.locator(".model-choice").click();
+  assert.equal(await trigger.textContent(), "Quick edit");
+
+  await frame.locator("#prompt").fill("hello");
+  await frame.locator("#send").click();
+  await frame.getByText(reply, {exact:true}).waitFor();
+
+  await trigger.click();
+  await free.getByRole("button", {name:"Favorite Quick edit", pressed:true}).click();
+  await frame.locator("#modelEmpty").waitFor();
+  assert.deepEqual(await ids(), []);
+  assert.equal(await trigger.textContent(), "Quick edit");
+  await filter("All");
+  await frame.locator("#modelAutomatic").click();
+  assert.equal(await trigger.textContent(), "Automatic model");
+}
+
+module.exports = {models, verify};

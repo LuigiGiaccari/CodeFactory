@@ -21,8 +21,6 @@ test("CLI from the extracted portable ZIP", async t => {
     }
     assert.deepEqual(await json(["models","--config",profile],options),["standard","unavailable"]);
     assert.deepEqual(await json(["profiles"]),["default","fallback"]);
-    const lines = await run(["models"]);
-    assert.deepEqual(lines.out.trimEnd().split(/\r?\n/),["standard","unavailable"]);
     const inputs = [{profile:"default"},{profile:"fallback",disabledModels:["unavailable"]}];
     const routes = await json(["route","--stdin"],{input:JSON.stringify(inputs)});
     assert.deepEqual(routes.map(r => r.candidates),[["standard"],["standard"]]);
@@ -38,6 +36,33 @@ test("CLI from the extracted portable ZIP", async t => {
     await fail(["models","--config"],/Invalid command-line options/);
     await fail(["run","--json"],/Provide a prompt/);
     assert.equal(requests.length,0);
+  });
+
+  await t.test("model descriptions, pricing filters and saved stars", async () => {
+    const config = JSON.parse(await fs.readFile(profile, "utf8"));
+    config.models.push({id:"local", displayName:"Local model", description:"A model for short edits.",
+      pricing:{currency:"USD", inputPerMillion:0, outputPerMillion:0}});
+    const catalogPath = path.join(home, "models.json");
+    await fs.writeFile(catalogPath, JSON.stringify(config));
+    const models = ["models", "--config", catalogPath];
+    assert.deepEqual(await json([...models, "--tier", "free"]), ["local"]);
+    assert.deepEqual(await json([...models, "--tier", "paid"]), ["standard"]);
+    assert.deepEqual(await json([...models, "--tier", "unknown"]), ["unavailable"]);
+    assert.deepEqual(await json([...models, "--favorites"]), []);
+    assert.deepEqual(await json([...models, "--star", "local"]), ["local"]);
+    const listing = await run(models);
+    assert.equal(listing.code, 0, listing.err);
+    assert.match(listing.out, /^★ Local model \(local\) \[Free\]\r?\n  A model for short edits\./);
+    assert.match(listing.out, /☆ standard \[Paid\]\r?\n  \S/);
+    assert.match(listing.out, /☆ unavailable \[Price unknown\]\r?\n  \S/);
+    assert.deepEqual(await json(models), ["standard", "unavailable", "local"]);
+    assert.deepEqual(await json([...models, "--favorites", "--tier", "free"]), ["local"]);
+    assert.deepEqual(await json([...models, "--favorites", "--tier", "paid"]), []);
+    assert.deepEqual(await json([...models, "--unstar", "local"]), []);
+    assert.deepEqual(await json([...models, "--favorites"]), []);
+    await fail([...models, "--tier", "typo"], /model tier/);
+    await fail([...models, "--star", "local", "--unstar", "local"], /either --star or --unstar/);
+    assert.equal(requests.length, 0);
   });
 
   await t.test("stdin prompts and JSON results, durable costs, and isolation across workspaces", async () => {
