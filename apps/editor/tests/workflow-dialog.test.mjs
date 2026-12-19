@@ -23,6 +23,7 @@ function view(client) {
     });
     return elements.get(id);
   };
+  get("prompt").form=get("form");
   const transport = {postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;}};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
   const document = {getElementById:get,querySelector:get,createElement:()=>({append(...children){this.children=children;}})};

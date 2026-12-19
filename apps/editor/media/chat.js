@@ -178,7 +178,7 @@
     if (editor) editor.setState({ ...editor.getState(), [draftKey]: prompt.value });
     else (transport.secondary ? sessionStorage : localStorage).setItem("codefactory.draft." + draftKey, prompt.value);
   };
-  document.querySelector("form").onsubmit = (e) => {
+  prompt.form.onsubmit = (e) => {
     e.preventDefault();
     const text = prompt.value.trim();
     if (!text || locked) return;

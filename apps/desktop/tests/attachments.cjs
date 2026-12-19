@@ -15,7 +15,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,send,w
   await selectPath(app,page,"#setup",profile);
   await page.locator("#models option[value=pixels]").waitFor({state:"attached"});
   await selectPath(app,page,"#chooseWorkspace",project);
-  await page.getByText("selected-source",{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.querySelector("#location").textContent==="selected-source");
   assert.equal(await page.locator("#editorContext").isVisible(),false);
   await selectPath(app,page,"#attachSelection",source);
   await page.locator("#selectionStart").fill("2");

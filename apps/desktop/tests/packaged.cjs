@@ -69,8 +69,9 @@ async function main() {
     await page.locator("#cancelIssue").click();
     const id = await page.locator("#sessions").inputValue();
     assert.ok(id);
+    await require("./sidebar-flow.cjs")(app,page,workspace);
     await page.locator("#new").click();
-    await page.locator("#sessions").selectOption(id);
+    await page.locator('[data-session-id="'+id+'"]').click();
     await page.getByText("Conversation selected.", { exact: false }).waitFor();
     await page.locator("#prompt").fill("wait");
     await page.locator("#send").click();
@@ -98,6 +99,6 @@ async function main() {
 main().then(async () => {
   if (process.platform === "win32") await require("./packaged-workflows.cjs")();
 }).catch((e) => {
-  console.error(e.message);
+  console.error(e.stack || e.message);
   process.exitCode = 1;
 });

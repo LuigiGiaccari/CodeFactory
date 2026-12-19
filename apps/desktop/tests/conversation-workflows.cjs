@@ -86,7 +86,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.waitForFunction(()=>document.querySelector("#workflowState").textContent.includes("Compactions: 1"));
   const id = await page.locator("#sessions").inputValue();
   await page.locator("#new").click();
-  await page.locator("#sessions").selectOption(id);
+  await page.locator('[data-session-id="'+id+'"]').click();
   await page.waitForFunction(()=>document.querySelector("#workflowState").textContent.includes("Compactions: 1"));
   assert.ok((await page.locator("#chat").innerText()).includes(fixture.prompts.ask));
   pass("Ask guarded an edit, Plan saved private Markdown, explicit execution applied it, and compaction preserved history");

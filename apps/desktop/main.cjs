@@ -3,6 +3,8 @@ const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
 const { homedir } = require("node:os");
+const {createBrowserPane} = require("./browser.cjs");
+const {listDirectory, previewFile} = require("./workspace-files.cjs");
 
 app.setName("CodeFactory");
 const dataRoot = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
@@ -91,6 +93,22 @@ async function initialize() {
     const chat = conversations.get(event.sender);
     if (chat && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === pathToFileURL(page).href) return chat;
   };
+  ipcMain.handle("codefactory:files", async (event, request) => {
+    const chat = fromChat(event);
+    const workspace = chat?.host.activeWorkspace();
+    if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
+      throw Error("Choose a workspace to browse its files.");
+    const read = request.action === "list" ? listDirectory : request.action === "preview" ? previewFile : undefined;
+    if (!read || typeof request.path !== "string") throw Error("Invalid file request.");
+    const result = await read(workspace, request.path, request.cursor);
+    if (chat.host.activeWorkspace() !== workspace || chat.workspaceKey !== request.workspaceKey)
+      throw Error("The workspace changed. Open the file again.");
+    return result;
+  });
+  ipcMain.on("codefactory:browser", (event, request) => {
+    const chat = fromChat(event);
+    if (chat) chat.browser.handle(request);
+  });
   ipcMain.handle("codefactory:theme", async (event, theme) => {
     if (!fromChat(event) || !["dark","light"].includes(theme)) throw Error("Invalid theme.");
     await save({theme});
@@ -106,6 +124,7 @@ async function initialize() {
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
+  const {dataHome,listSessions} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   await openConversation(settings.workspace,false);
 
@@ -116,7 +135,7 @@ async function initialize() {
       title: "CodeFactory",
       minWidth: 430,
       minHeight: 420,
-      width: 880,
+      width: 1180,
       height: 720,
       backgroundColor: colors[nativeTheme.themeSource],
       autoHideMenuBar: true,
@@ -136,10 +155,33 @@ async function initialize() {
       const res = await dialog.showOpenDialog(win, { buttonLabel: label, properties, filters });
       return res.canceled ? undefined : res.filePaths[0];
     };
+    const send = msg => {
+      if (!win.isDestroyed()) win.webContents.send("codefactory:response",msg);
+    };
+    const browser = createBrowserPane(win, state => send({type:"browserState",...state}));
+    let revision = 0;
+    async function refreshHistory() {
+      const workspace = host.activeWorkspace(), key = chat.workspaceKey, ticket = ++revision;
+      if (!workspace || !key || win.isDestroyed()) return;
+      try {
+        const sessions = await listSessions(dataHome(),workspace);
+        if (ticket === revision && key === chat.workspaceKey)
+          send({type:"sidebarSessions",workspaceKey:key,sessions});
+      } catch {
+        // The conversation host reports a missing or inaccessible workspace.
+      }
+    }
     const host = createChatHost({
       createEngine: engineMod.createEngine,
       post: (msg) => {
-        if (!win.isDestroyed()) win.webContents.send("codefactory:response", msg);
+        if (msg.type === "location") chat.workspaceKey = msg.workspaceKey;
+        if (msg.type === "ready") {
+          ++revision;
+          for (const other of conversations.values()) {
+            if (other !== chat && other.workspaceKey === chat.workspaceKey) void other.refreshHistory();
+          }
+        }
+        send(msg);
       },
       getProfile: () => settings.profile,
       getTree: root => trees.get(root),
@@ -203,9 +245,12 @@ async function initialize() {
       },
     });
     const contents=win.webContents;
-    conversations.set(contents,{win,host,workspace:()=>currentWorkspace});
+    const chat = {win,host,browser,refreshHistory,workspace:()=>currentWorkspace,workspaceKey:undefined};
+    conversations.set(contents,chat);
+    win.on("focus",refreshHistory);
     win.once("closed", () => {
       conversations.delete(contents);
+      browser.dispose();
       if (mainWindow===win) mainWindow=Array.from(conversations.values()).at(-1)?.win;
       host.cancel();
     });

@@ -136,6 +136,14 @@ codefactory worktree remove --workspace . --id <id>
 
 The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees.branchPrefix`. The default branch prefix comes from the operating system username. Desktop and VS Code periodically check for clean, merged, idle managed worktrees. Set `worktrees.keepDays` to change the seven-day retention period or to `0` to turn cleanup off.
 
+### Desktop sidebar
+
+**Conversations** lists the current workspace’s chats, newest first. Filter by title, select a row to resume, or start a new conversation. **Open parallel conversation** opens another window. Completed conversations appear in other windows for the same workspace.
+
+**Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview of its first 64 KiB. **Browser** opens HTTP and HTTPS pages beside the conversation and supports back, forward and reload. Switching views keeps the page open. Each window has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
+
+The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
+
 ### Selected code, images and editor diagnostics
 
 The CLI accepts workspace-relative, inclusive line ranges and image files. Repeat either flag to attach more than one item.

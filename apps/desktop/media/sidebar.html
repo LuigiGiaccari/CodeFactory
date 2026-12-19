@@ -1,0 +1,40 @@
+<button id="sideToggle" type="button" aria-controls="workspaceSidebar" aria-expanded="true" aria-label="Hide sidebar" title="Hide sidebar"><span class="side-toggle-icon" aria-hidden="true"></span></button>
+<button id="sideScrim" type="button" hidden aria-label="Close workspace sidebar" tabindex="-1"></button>
+<aside id="workspaceSidebar" aria-label="Workspace sidebar">
+  <div class="side-brand"><span class="side-brandmark" aria-hidden="true"></span>CodeFactory<button type="button" id="sideClose" aria-label="Close sidebar" title="Close sidebar">×</button></div>
+  <nav class="side-nav" aria-label="Workspace views">
+    <button id="sideConversations" type="button" aria-current="page" aria-controls="sideConversationPane"><span class="side-nav-icon icon-conversations" aria-hidden="true"></span>Conversations</button>
+    <button id="sideFiles" type="button" aria-controls="sideFilesPane"><span class="side-nav-icon icon-files" aria-hidden="true"></span>Files</button>
+    <button id="sideBrowser" type="button" aria-controls="sideBrowserPane"><span class="side-nav-icon icon-browser" aria-hidden="true"></span>Browser</button>
+  </nav>
+  <section id="sideConversationPane" class="side-pane" aria-labelledby="sideHistoryHeading">
+    <div class="side-heading"><h2 id="sideHistoryHeading">Conversations</h2></div>
+    <div id="sideNewSlot" class="side-actions"></div>
+    <label class="side-search"><span aria-hidden="true"></span><input id="sideSessionFilter" aria-label="Filter conversations" type="search" placeholder="Filter conversations"></label>
+    <ul id="sideSessionList" aria-label="Saved conversations"></ul>
+    <p id="sideSessionEmpty" class="side-muted" role="status">No conversations yet.</p>
+    <div id="sideHistoryActions" class="side-footer"></div>
+  </section>
+  <section id="sideFilesPane" class="side-pane" aria-labelledby="sideFilesHeading" hidden>
+    <div class="side-heading"><h2 id="sideFilesHeading">Files</h2><button id="sideFilesRefresh" type="button" class="side-small">Refresh</button></div>
+    <div id="sideFileWorkspace" class="side-path"></div>
+    <ul id="sideTree" aria-label="Workspace files"></ul>
+    <section id="sidePreviewPane" aria-label="File preview" hidden>
+      <div class="side-heading"><strong id="sideFileTitle"></strong><button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview">×</button></div>
+      <div id="sidePreviewStatus" class="side-muted" role="status"></div>
+      <pre id="sideFilePreview" tabindex="0" aria-label="File contents"></pre>
+    </section>
+  </section>
+  <section id="sideBrowserPane" class="side-pane" aria-labelledby="sideBrowserHeading" hidden>
+    <div class="side-heading"><h2 id="sideBrowserHeading">Browser</h2></div>
+    <form id="sideAddressForm"><input id="sideAddress" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Web address" placeholder="Enter a web address"><button id="sideGo" type="submit">Go</button></form>
+    <div class="side-browser-tools">
+      <button id="sideBack" type="button" aria-label="Back" title="Back" disabled>←</button>
+      <button id="sideForward" type="button" aria-label="Forward" title="Forward" disabled>→</button>
+      <button id="sideReload" type="button" aria-label="Reload" title="Reload" disabled>↻</button>
+      <span id="sidePageTitle"></span>
+    </div>
+    <p id="sideBrowserStatus" class="side-muted" role="status"></p>
+    <div id="sideViewport" aria-label="Web page"><span id="sideBrowserHint">Enter an address to open a page.</span></div>
+  </section>
+</aside>

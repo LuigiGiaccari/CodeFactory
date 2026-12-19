@@ -1,0 +1,317 @@
+(() => {
+  const api = window.codefactory;
+  const by = id => document.getElementById(id);
+  const toggle = by("sideToggle");
+  const narrow = matchMedia("(max-width:760px)");
+  const header = document.querySelector("header");
+  const heading = header.querySelector("strong");
+  header.prepend(toggle);
+  const select = by("sessions");
+  select.parentElement.hidden = true;
+  by("sideNewSlot").append(by("new"));
+  by("sideHistoryActions").append(by("parallel"), by("importChat"));
+  heading.textContent = "New conversation";
+
+  const views = {
+    conversations: [by("sideConversations"), by("sideConversationPane")],
+    files: [by("sideFiles"), by("sideFilesPane")],
+    browser: [by("sideBrowser"), by("sideBrowserPane")],
+  };
+  let view = "conversations";
+  let expanded = !narrow.matches;
+  let workspaceKey, activeId, sessionItems = [], locked = false;
+  let treeGeneration = 0, previewRequest = 0, selectedFile, treeRequested = false;
+  let nativeBounds = "", navigating = false, currentURL = "";
+  const filter = by("sideSessionFilter");
+  const dateFormat = new Intl.DateTimeFormat(undefined, { month:"short", day:"numeric" });
+  const fileTree = by("sideTree");
+  const address = by("sideAddress");
+  function button(text, onClick) {
+    const element = document.createElement("button");
+    element.type = "button";
+    element.textContent = text;
+    element.addEventListener("click", onClick);
+    return element;
+  }
+  function label(element, text) {
+    element.setAttribute("aria-label", text);
+    element.title = text;
+  }
+  function errorText(error) {
+    return error?.message || "The request could not be completed.";
+  }
+  function updateLayout() {
+    document.body.dataset.sideView = view;
+    document.body.classList.toggle("side-collapsed", !expanded);
+    toggle.setAttribute("aria-expanded", String(expanded));
+    label(toggle, expanded ? "Hide sidebar" : "Show sidebar");
+    by("sideScrim").hidden = !expanded || !narrow.matches;
+    header.inert = document.querySelector("main").inert = expanded && narrow.matches;
+    for (const [name, [tab, pane]] of Object.entries(views)) {
+      pane.hidden = name !== view;
+      if (name === view) tab.setAttribute("aria-current", "page");
+      else tab.removeAttribute("aria-current");
+    }
+    if (expanded && view === "files" && !treeRequested && workspaceKey) reloadTree();
+    updateBrowserBounds();
+  }
+  function collapse() {
+    expanded = false;
+    updateLayout();
+    toggle.focus();
+  }
+  toggle.onclick = () => {
+    if (expanded) return collapse();
+    expanded = true;
+    updateLayout();
+    views[view][0].focus();
+  };
+  by("sideScrim").onclick = by("sideClose").onclick = collapse;
+  narrow.addEventListener("change", () => { expanded = !narrow.matches; updateLayout(); });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && narrow.matches && expanded && !document.querySelector("dialog[open]")) collapse();
+  });
+  for (const [name, [tab]] of Object.entries(views)) {
+    tab.onclick = () => {
+      view = name;
+      updateLayout();
+      if (view === "browser") api.browser({ action:"state" });
+    };
+  }
+
+  function renderSessions() {
+    const title = sessionItems.find(item => item.sessionId === activeId)?.title;
+    heading.textContent = title || (activeId ? "Conversation" : "New conversation");
+    heading.title = heading.textContent;
+    const list = by("sideSessionList");
+    const oldFocus = document.activeElement?.dataset.sessionId;
+    const query = filter.value.trim().toLocaleLowerCase();
+    const fragment = document.createDocumentFragment();
+    let refocus;
+    for (const session of sessionItems) {
+      const name = session.title || "Untitled conversation";
+      if (query && !name.toLocaleLowerCase().includes(query)) continue;
+      const item = document.createElement("li");
+      const row = button("", () => {
+        if (select.disabled || locked) return;
+        api.postMessage({ type:"resume", sessionId:session.sessionId });
+        if (narrow.matches) collapse();
+      });
+      label(row, name);
+      row.dataset.sessionId = session.sessionId;
+      row.disabled = locked;
+      if (session.sessionId === activeId) row.setAttribute("aria-current", "true");
+      if (session.sessionId === oldFocus) refocus = row;
+      const text = document.createElement("span");
+      text.className = "side-title";
+      text.textContent = name;
+      row.append(text);
+      const date = new Date(session.updatedAt);
+      if (Number.isFinite(date.getTime())) {
+        const time = document.createElement("time");
+        time.dateTime = date.toISOString();
+        time.textContent = dateFormat.format(date);
+        time.title = date.toLocaleString();
+        row.append(time);
+      }
+      item.append(row);
+      fragment.append(item);
+    }
+    list.replaceChildren(fragment);
+    by("sideSessionEmpty").hidden = !!list.childElementCount;
+    by("sideSessionEmpty").textContent = query ? "No matching conversations." : "No conversations yet.";
+    refocus?.focus({ preventScroll:true });
+  }
+  filter.oninput = renderSessions;
+  by("new").addEventListener("click", () => {
+    filter.value = "";
+    renderSessions();
+    if (narrow.matches) collapse();
+    by("prompt").focus();
+  });
+
+  function markSelected() {
+    for (const row of fileTree.querySelectorAll("button[data-path]")) {
+      if (row.dataset.path === selectedFile) row.setAttribute("aria-current", "true");
+      else row.removeAttribute("aria-current");
+    }
+  }
+  function closePreview() {
+    ++previewRequest;
+    selectedFile = undefined;
+    by("sidePreviewPane").hidden = true;
+    by("sideFilePreview").textContent = "";
+    markSelected();
+  }
+  async function preview(path) {
+    const request = ++previewRequest;
+    selectedFile = path;
+    markSelected();
+    by("sidePreviewPane").hidden = false;
+    by("sideFileTitle").textContent = path;
+    by("sideFilePreview").textContent = "";
+    const status = by("sidePreviewStatus");
+    status.textContent = "Loading file…";
+    try {
+      const result = await api.files({ action:"preview", path, workspaceKey });
+      if (request !== previewRequest) return;
+      status.textContent = result.truncated ? "Showing the beginning of this file." : result.text ? "" : "Empty file.";
+      by("sideFilePreview").textContent = result.text;
+    } catch (error) {
+      if (request === previewRequest) status.textContent = errorText(error);
+    }
+  }
+  by("sideCloseFile").onclick = () => {
+    const selected = fileTree.querySelector('[aria-current="true"]');
+    closePreview();
+    (selected || by("sideFilesRefresh")).focus();
+  };
+  function fileEntry(entry) {
+    const item = document.createElement("li");
+    const directory = entry.kind === "directory";
+    let children;
+    const row = button("", () => {
+      if (!directory) return preview(entry.path);
+      if (children) {
+        children.remove();
+        children = undefined;
+        row.setAttribute("aria-expanded", "false");
+      } else {
+        children = document.createElement("ul");
+        item.append(children);
+        row.setAttribute("aria-expanded", "true");
+        listDirectory(children, entry.path);
+      }
+    });
+    row.title = entry.path;
+    row.dataset.path = entry.path;
+    if (directory) row.setAttribute("aria-expanded", "false");
+    if (entry.path === selectedFile) row.setAttribute("aria-current", "true");
+    const glyph = document.createElement("span");
+    glyph.className = "file-glyph";
+    glyph.setAttribute("aria-hidden", "true");
+    row.append(glyph, document.createTextNode(entry.name));
+    item.append(row);
+    return item;
+  }
+  async function listDirectory(list, path, cursor) {
+    const generation = treeGeneration;
+    const note = document.createElement("li");
+    note.className = "side-muted";
+    note.setAttribute("role", "status");
+    note.textContent = "Loading…";
+    list.append(note);
+    try {
+      const page = await api.files({ action:"list", path, workspaceKey, cursor });
+      if (generation !== treeGeneration || !list.isConnected) return;
+      note.remove();
+      list.append(...page.entries.map(fileEntry));
+      if (page.nextCursor) {
+        const more = document.createElement("li");
+        more.append(button("Load more", () => {
+          more.remove();
+          listDirectory(list, path, page.nextCursor);
+        }));
+        list.append(more);
+      } else if (page.truncated || !list.childElementCount) {
+        note.textContent = page.truncated ? "Directory listing limited." : "Empty folder.";
+        list.append(note);
+      }
+    } catch (error) {
+      if (generation === treeGeneration && list.isConnected) note.textContent = errorText(error);
+    }
+  }
+  function reloadTree() {
+    ++treeGeneration;
+    treeRequested = true;
+    closePreview();
+    fileTree.replaceChildren();
+    if (workspaceKey) listDirectory(fileTree, "");
+  }
+  by("sideFilesRefresh").onclick = reloadTree;
+
+  function updateBrowserBounds() {
+    if (!expanded || view !== "browser" || document.querySelector("dialog[open]")) {
+      if (nativeBounds) api.browser({ action:"hide" });
+      nativeBounds = "";
+      return;
+    }
+    // Reconcile on the dialog transition even in a background window, where
+    // Chromium can suspend animation frames while Electron keeps native views.
+    const pane = by("sideBrowserPane").getBoundingClientRect();
+    const rect = by("sideViewport").getBoundingClientRect();
+    const x = Math.ceil(Math.max(0, pane.left, rect.left + 1));
+    const y = Math.ceil(Math.max(0, pane.top, rect.top + 1));
+    const width = Math.floor(Math.min(innerWidth, pane.right, rect.right - 1)) - x;
+    const height = Math.floor(Math.min(innerHeight, pane.bottom, rect.bottom - 1)) - y;
+    if (width <= 0 || height <= 0) {
+      if (nativeBounds) api.browser({ action:"hide" });
+      nativeBounds = "";
+      return;
+    }
+    const bounds = { x, y, width, height };
+    const key = JSON.stringify(bounds);
+    if (key !== nativeBounds) {
+      nativeBounds = key;
+      api.browser({ action:"layout", bounds });
+    }
+  }
+  const observer = new MutationObserver(updateBrowserBounds);
+  for (const dialog of document.querySelectorAll("dialog")) observer.observe(dialog, { attributes:true, attributeFilter:["open"] });
+  new ResizeObserver(updateBrowserBounds).observe(by("sideViewport"));
+  window.addEventListener("resize", updateBrowserBounds);
+  document.addEventListener("scroll", updateBrowserBounds, true);
+  by("sideAddressForm").onsubmit = event => {
+    event.preventDefault();
+    const url = address.value.trim();
+    if (!url) return address.focus();
+    navigating = true;
+    api.browser({ action:"navigate", url });
+  };
+  for (const action of ["back", "forward", "reload"]) {
+    by("side" + action[0].toUpperCase() + action.slice(1)).onclick = () => api.browser({ action });
+  }
+  function browserState(m) {
+    const url = m.url || "";
+    const editing = document.hasFocus() && document.activeElement === address && address.value !== currentURL;
+    if (url !== currentURL && (!editing || navigating)) address.value = url;
+    currentURL = url;
+    if (!m.loading && (m.url || m.error)) navigating = false;
+    by("sideBack").disabled = !m.canGoBack;
+    by("sideForward").disabled = !m.canGoForward;
+    by("sideReload").disabled = !url;
+    by("sidePageTitle").textContent = m.title || "";
+    by("sidePageTitle").title = m.title || "";
+    by("sideBrowserStatus").textContent = m.error || (m.loading ? "Loading page…" : "");
+    by("sideBrowserHint").hidden = !!url;
+  }
+  api.onMessage(m => {
+    if (m.type === "ready") {
+      activeId = m.sessionId;
+      sessionItems = m.sessions;
+      renderSessions();
+    } else if (m.type === "sidebarSessions" && m.workspaceKey === workspaceKey) {
+      sessionItems = m.sessions;
+      renderSessions();
+    } else if (m.type === "location" && workspaceKey !== m.workspaceKey) {
+      workspaceKey = m.workspaceKey;
+      by("sideFileWorkspace").textContent = m.workspace;
+      filter.value = "";
+      sessionItems = [];
+      activeId = undefined;
+      renderSessions();
+      ++treeGeneration;
+      closePreview();
+      fileTree.replaceChildren();
+      treeRequested = false;
+      if (expanded && view === "files" && workspaceKey) reloadTree();
+    } else if (m.type === "resumed" || m.type === "clear") {
+      activeId = m.sessionId;
+      renderSessions();
+    } else if (m.type === "running" || m.type === "finished" || (m.type === "error" && !m.background)) {
+      locked = m.type === "running";
+      for (const row of by("sideSessionList").querySelectorAll("button")) row.disabled = locked;
+    } else if (m.type === "browserState") browserState(m);
+  });
+  updateLayout();
+})();

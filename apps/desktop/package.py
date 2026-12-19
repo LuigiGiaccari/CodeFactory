@@ -31,7 +31,8 @@ def build(dist):
         shutil.copytree(dist,appdir,ignore=shutil.ignore_patterns('default_app.asar'))
         (appdir/('electron.exe' if windows else 'electron')).rename(appdir/('CodeFactory.exe' if windows else 'codefactory'))
         app=appdir/'resources'/'app'; app.mkdir()
-        for filename in ('main.cjs','preload.cjs','review-preload.cjs','package.json'): shutil.copyfile(HERE/filename,app/filename)
+        for filename in ('main.cjs','browser.cjs','workspace-files.cjs','preload.cjs','review-preload.cjs','package.json'):
+            shutil.copyfile(HERE/filename,app/filename)
         shutil.copyfile(EDITOR/'host.mjs',app/'host.mjs')
         shutil.copyfile(EDITOR/'context-panel.mjs',app/'context-panel.mjs')
         for filename,data in packager.engine_files():
@@ -40,8 +41,14 @@ def build(dist):
         for filename in ('chat.css','chat.js','actions.js','context.js'): shutil.copyfile(EDITOR/'media'/filename,media/filename)
         for filename in ('appearance.css','appearance.js','review.html','review.js'):
             shutil.copyfile(HERE/filename,media/filename)
+        for filename in ('sidebar.css','sidebar.js'):
+            shutil.copyfile(HERE/'media'/filename,media/filename)
         page=(EDITOR/'media'/'chat.html').read_text().replace('{{source}}',"'self'").replace('{{js}}','chat.js').replace('{{css}}','chat.css')
         page=page.replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('</head>','<link rel="stylesheet" href="appearance.css"><script src="appearance.js"></script></head>')
+        sidebar=(HERE/'media'/'sidebar.html').read_text(encoding='utf-8')
+        page=page.replace('</head>','<link rel="stylesheet" href="sidebar.css"></head>')
+        page=page.replace('<body>','<body>'+sidebar)
+        page=page.replace('<script src="chat.js">','<script src="sidebar.js"></script><script src="chat.js">')
         (media/'index.html').write_text(page,encoding='utf-8')
         if windows:
             shutil.copyfile(HERE/'install.ps1',tmp/'install.ps1')

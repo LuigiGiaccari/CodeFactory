@@ -215,12 +215,12 @@ async function main() {
 
     await page.locator("#prompt").fill("Draft from first workspace");
     await selectPath(app,page,"#chooseWorkspace",two);
-    await page.getByText("beta",{exact:true}).waitFor();
+    await page.waitForFunction(()=>document.querySelector("#location").textContent==="beta");
     await page.waitForFunction(()=>document.querySelector("#sessions").options.length===1);
     assert.equal(await page.locator("#prompt").inputValue(),"");
     await page.locator("#prompt").fill("Second workspace draft");
     await selectPath(app,page,"#chooseWorkspace",one);
-    await page.getByText("alpha",{exact:true}).waitFor();
+    await page.waitForFunction(()=>document.querySelector("#location").textContent==="alpha");
     await page.waitForFunction(()=>document.querySelector("#sessions").options.length===2);
     assert.equal(await page.locator("#prompt").inputValue(),"Draft from first workspace");
     assert.equal(await page.locator("#sessions option").nth(1).getAttribute("value"),failedId);
@@ -238,7 +238,7 @@ async function main() {
     await fs.mkdir(root);
     await repair.seed(root);
     await selectPath(app, page, "#chooseWorkspace", root);
-    await page.getByText("repair", {exact: true}).waitFor();
+    await page.waitForFunction(()=>document.querySelector("#location").textContent==="repair");
     const refused = await openReview(app, () => send(page, repair.prompt));
     await checkCommandReview(refused, root);
     await refused.getByRole("button", {name: "Decline"}).click();
@@ -266,7 +266,7 @@ async function main() {
     await app.close();
     app = await _electron.launch({executablePath: exe, env, timeout: 30000});
     page = await app.firstWindow();
-    await page.locator("#sessions").selectOption(repairId);
+    await page.locator('[data-session-id="'+repairId+'"]').click();
     await page.getByText(repair.success, {exact: true}).waitFor();
     const {readSession} = await import("../../../packages/engine/sessions.js");
     const saved = await readSession(home, root, repairId);
