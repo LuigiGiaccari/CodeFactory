@@ -1,15 +1,13 @@
-import fs from "node:fs/promises";
+import { contextPanel, trustedSelection } from "./context-panel.mjs";
 import { basename } from "node:path";
 import { createHash } from "node:crypto";
 
-const maxAttachment = 64000;
 export function createChatHost(api) {
   let engine;
   let workspace;
   let busy;
   let sessionId;
   let baseWorkspace, tree, mode = "act", importFile;
-  let attachment;
   let reportPath, reportId, issuePreview, issueUrl;
   let pending = Promise.resolve();
   let runRequested = false;
@@ -18,12 +16,14 @@ export function createChatHost(api) {
   const lifetime=new AbortController();
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage"]);
   const post = (type, data = {}) => api.post({ type, ...data });
+  const context=contextPanel(api,getEngine,post);
   function changeConversation(id) {
     sessionId = id;
     mode = "act";
     importFile = undefined;
     restartReview = undefined;
-    attachment = reportPath = reportId = issuePreview = issueUrl = undefined;
+    context.reset();
+    reportPath = reportId = issuePreview = issueUrl = undefined;
     post("clear");
   }
   async function getEngine() {
@@ -60,6 +60,7 @@ export function createChatHost(api) {
       presets: instance.presets?.() || [],
       sessions,
       sessionId,
+      editorContext:!!api.editorContext,
     });
     await postState(instance);
     if (sessionId && instance.conversationCost)
@@ -85,6 +86,7 @@ export function createChatHost(api) {
   }
   async function dispatch(message) {
     try {
+      if (await context.handle(message,workspace)) return;
       if (message.type === "setup") {
         const selected = await api.chooseProfile();
         if (!selected) return;
@@ -98,6 +100,7 @@ export function createChatHost(api) {
         await refresh();
       } else if (message.type === "ready") {
         await refresh();
+        context.report();
         if (!cleanupTimer) {
           const collect=async ()=>{
             cleanupTimer=setTimeout(collect,24*60*60*1000);
@@ -290,20 +293,6 @@ export function createChatHost(api) {
           throw Error("This conversation is unavailable in the current workspace.");
         const instance = await getEngine();
         await resume(instance,message.sessionId);
-      } else if (message.type === "attach") {
-        const filename = await api.chooseAttachment();
-        if (!filename) return;
-        const stat = await fs.stat(filename);
-        if (!stat.isFile() || stat.size > maxAttachment)
-          throw Error("Choose a text file of 64 KB or less.");
-        const bytes = await fs.readFile(filename);
-        if (bytes.length > maxAttachment || bytes.includes(0))
-          throw Error("Choose a text file of 64 KB or less.");
-        attachment = {
-          name: basename(filename),
-          text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-        };
-        post("attached", { name: attachment.name });
       } else if (message.type === "run" || message.type==="executePlan") {
         if (
           message.type==="run" && (
@@ -325,7 +314,8 @@ export function createChatHost(api) {
             prompt: message.prompt?.trim(),
             mode: message.type==="executePlan" ? "act" : mode,
             executePlan: message.type==="executePlan",
-            attachments: attachment ? [attachment] : [],
+            attachments: message.type==="run" ? context.values() : [],
+            editorTools: api.editorContext?.tools,
             model: message.model || undefined,
             profile: message.profile || undefined,
             signal: controller.signal,
@@ -347,10 +337,10 @@ export function createChatHost(api) {
           sessionId = result.sessionId;
           if (result.cost) post("cost", { cost: result.cost });
           if (!streamed && result.text) post("delta", { text: result.text });
-          attachment = undefined;
-          post("attached", { name: "" });
+          if (message.type==="run") context.sent();
           await refresh();
         } catch (error) {
+          if (message.type==="run" && context.values().length) post("attachmentRetry",{prompt:message.prompt});
           if (error.sessionId) {
             sessionId = error.sessionId;
             await refresh().catch(() => {});
@@ -391,7 +381,11 @@ export function createChatHost(api) {
     if (startsRun) return result.finally(() => { runRequested = false; busy = undefined; });
     return result;
   }
-  return { handle, activeWorkspace:()=>workspace, cancel: () => {
+  function attachSelection(snapshot,expectedWorkspace) {
+    if (runRequested) throw Error("Wait for the current response to finish before attaching selected code.");
+    return handle({type:trustedSelection,snapshot,workspace:expectedWorkspace});
+  }
+  return { handle, attachSelection, activeWorkspace:()=>workspace, cancel: () => {
     clearTimeout(cleanupTimer); cleanupTimer=undefined; lifetime.abort(); busy?.abort();
   } };
 }

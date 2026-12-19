@@ -202,6 +202,10 @@ async function exercise(phase,frame,workspace) {
 }
 
 exports.chatFrame = chatFrame;
+exports.language=async function(browser,vscode) {
+  await vscode.commands.executeCommand("codefactory.open");
+  await require("./language-flow.cjs").verify(await chatFrame(browser),vscode,{fresh,send,reply,native});
+};
 exports.advanced = async function(browser,vscode,probe) {
   const workspace=vscode.workspace.workspaceFolders[0].uri.fsPath;
   await vscode.commands.executeCommand("codefactory.open");

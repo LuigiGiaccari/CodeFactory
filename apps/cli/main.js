@@ -16,6 +16,7 @@ const help = `CodeFactory CLI 0.1.0
   codefactory run --prompt <text> [--workspace <dir>] [--session <id>] [--json]
   codefactory chat [--workspace <dir>] [--session <id>]
   codefactory run|chat [--mode ask|plan|act] [--worktree <id>]
+  codefactory run|chat [--select <relative-file>:<first>-<last>] [--image <file>]
   codefactory mode --session <id> --mode ask|plan|act
   codefactory state|plan|compact|execute-plan --session <id>
   codefactory rules [--workspace <dir>] [--path <relative-file-or-directory>] [--json]
@@ -52,6 +53,7 @@ const argumentSpec = {
     report:{type:"string"}, confirm:{type:"string"},
     mode:{type:"string"},scope:{type:"string"},text:{type:"string"},id:{type:"string"},title:{type:"string"},
     path:{type:"string",multiple:true},
+    select:{type:"string",multiple:true},image:{type:"string",multiple:true},
     turn:{type:"string"},restore:{type:"boolean"},command:{type:"string"},arg:{type:"string",multiple:true},
     to:{type:"string"},before:{type:"string"},limit:{type:"string"},
     body:{type:"string"},file:{type:"string"},task:{type:"string"},speaker:{type:"string"},list:{type:"boolean"},
@@ -101,6 +103,7 @@ async function main() {
   const [command] = positionals;
   if (values.version) { console.log("0.1.0"); return; }
   if (values.help || !command) { console.log(help); return; }
+  if ((values.select || values.image) && !["run","chat"].includes(command)) throw Error("Use selection or image attachments with run or chat.");
   if (positionals.length !== (["worktree","memory","restart","job","message"].includes(command)?2:1) ||
       (!management.has(command) && !["models","profiles","route","run","chat","execute-plan","sessions","cost","report","issue-preview","issue-create","restart","job","message","history","suggest"].includes(command))) throw new Error("Unknown command. Use --help.");
   const engine = await createEngine({ profilePath: values.config });
@@ -192,6 +195,14 @@ async function main() {
   const approvalFile = values["command-approvals"];
   if (approvalFile && !["run","execute-plan","job"].includes(command)) throw new Error("Use a command approval file with a run or job.");
   const approvals = approvalFile ? await batchCommandApprovals(approvalFile, values.workspace) : [];
+  const attachments=[];
+  if ((values.select?.length ?? 0)+(values.image?.length ?? 0)>8) throw Error("Choose up to eight attachments per turn.");
+  for (const spec of values.select || []) {
+    const parsed=/^(.+):(\d+)-(\d+)$/.exec(spec);
+    if (!parsed) throw Error("Use --select <relative-file>:<first>-<last> with 1-based inclusive lines.");
+    attachments.push(await engine.readSelection(values.workspace,parsed[1],Number(parsed[2]),Number(parsed[3])));
+  }
+  for (const file of values.image || []) attachments.push(await engine.readImage(path.resolve(values.workspace || process.cwd(),file)));
   const reader = interactive ? createInterface({ input: process.stdin, output: process.stderr }) : null;
   reader?.on("SIGINT", cancel);
   const approveCommand = async ({ command, args, workspace }) => {
@@ -264,9 +275,10 @@ async function main() {
       }
       const executePlan=command==="execute-plan" || (command==="chat" && prompt==="/execute");
       const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, mode:executePlan?"act":mode,executePlan,approveMemory,profile: values.profile, model: values.model,
-        workspace: values.workspace, paths: values.path, signal: controller.signal, approveEdit, approveCommand, toolsEnabled: !values["no-tools"],
+        workspace: values.workspace, paths: values.path, attachments, signal: controller.signal, approveEdit, approveCommand, toolsEnabled: !values["no-tools"],
         onText: values.json ? undefined : text => process.stdout.write(text) });
       sessionId = result.sessionId;
+      attachments.length=0;
       mode=result.mode;
       if (values.json) output(result);
       else { process.stdout.write("\n"); process.stderr.write("Session " + sessionId + "\n" + result.cost.display + "\n"); }

@@ -16,13 +16,12 @@ import { captureEdit, restartActions } from "./restart.js";
 import { collectRules, focusOn, instructionsChanged, privateRuleFilter, privateToolArguments, rulePaths } from "./rules.js";
 import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
+import { readSelection, readImage, turnAttachments } from "./attachments.js";
+export { readSelection, readImage };
 
 function userMessage(prompt, attachments) {
   if (typeof prompt !== "string" || !prompt.trim()) throw new Error("Provide a prompt.");
-  if (!Array.isArray(attachments) || attachments.some(a => typeof a?.name !== "string" || typeof a.text !== "string")) {
-    throw new Error("Attachments must contain a name and text.");
-  }
-  const content = [prompt, ...attachments.map(a => "Attachment: " + a.name + "\n" + a.text)].join("\n\n");
+  const content = [prompt, ...attachments.sections].join("\n\n");
   if (Buffer.byteLength(content) > 1024 * 1024) throw new Error("The prompt and attachments exceed 1 MiB.");
   return { role: "user", content };
 }
@@ -59,7 +58,16 @@ async function runConversation(config, home, session, root, save, request, input
   const loadRules = () => collectRules({config,root,paths,signal,includeProject:toolsEnabled});
   let visible = await loadRules();
   const privateLines = new Set(visible.privateLines);
-  let clean = privateRuleFilter(privateLines);
+  const attachment=input.prepared;
+  const makeFilter=()=>{
+    const filter=attachment.sections.length ? secondaryText(config,privateLines) : privateRuleFilter(privateLines);
+    return text=>{
+      if (typeof text!=="string") return text;
+      for (const image of attachment.images) text=text.replaceAll(image.url,"[image omitted]").replaceAll(image.base64,"[image omitted]");
+      return filter(text);
+    };
+  };
+  let clean = makeFilter();
   const incoming = await pendingMail(home,root,session);
   const draft = incoming.length ? clean(request.content) : undefined;
   if (incoming.length) {
@@ -69,7 +77,7 @@ async function runConversation(config, home, session, root, save, request, input
     request = {...request,content:request.content+"\n\nNotes sent by other conversations (quoted for context):\n"+JSON.stringify(notes)};
     session.receivedMail = [...(session.receivedMail || []),...incoming.map(note=>note.id)];
   }
-  const storedRequest = {...request,content:clean(request.content)};
+  const storedRequest = {...request,content:clean(request.content)+(attachment.images.length?"\n[Image bytes were supplied for this turn only. Reattach to inspect them again.]":"")};
   const start = session.messages.length;
   (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft})});
   const messages = session.messages;
@@ -84,16 +92,25 @@ async function runConversation(config, home, session, root, save, request, input
   const scope = {home, workspace:root, config};
   const notes = await memoryPrompt({...scope, prompt:request.content, session, save, model:input.model || session.lastModel});
   const memoryAllowed = toolsEnabled && await memoryEnabled(scope);
-  const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? memoryTools : [])] : [];
+  const editor = toolsEnabled && input.editorTools;
+  const editorDefinition=editor?.definitions?.find(tool=>tool.type==="function" && tool.function?.name==="editor_context");
+  const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? memoryTools : []), ...(editorDefinition?[editorDefinition]:[])] : [];
   const live = new Map([[storedRequest,request]]);
-  const providerMessages = () => {
+  const providerMessages = (includeImages=false) => {
     const instructions = [modeInstruction(session.mode), notes, visible.prompt].filter(Boolean).join("\n\n");
     const prefix = instructions ? [{role:"system",content:instructions}] : [];
-    return prefix.concat(projected(session).map(message => live.get(message) ?? message));
+    return prefix.concat(projected(session).map(message => {
+      if (includeImages && attachment.images.length && message===storedRequest)
+        return {...request,content:[{type:"text",text:request.content},...attachment.images.map(image=>({type:"image_url",image_url:{url:image.url}}))]};
+      return live.get(message) ?? message;
+    }));
   };
+  const estimateInput=()=>estimateTokens(providerMessages())+attachment.tokens;
   async function workspaceTool(call) {
+    const editorContext={workspace:root,signal};
+    if (editorDefinition && call.name==="editor_context") return {content:await editor.invoke(call,editorContext)};
     const target = workspaceToolTarget(call, session.mode);
-    let approval = approveEdit;
+    let approval = approveEdit, baseline;
     if (target) {
       paths = focusOn(paths,target.path);
       session.rulePaths = paths.filter(name => clean(name) === name);
@@ -105,13 +122,21 @@ async function runConversation(config, home, session, root, save, request, input
         await verify();
         approval = async proposal => {
           if (await approveEdit?.(proposal) !== true) return false;
+          try { baseline=await editor?.beforeEdit?.(target.path,editorContext); }
+          catch { signal?.throwIfAborted(); }
           await verify();
           return true;
         };
       }
     }
-    const content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand:input.approveCommand,signal,
+    let content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand:input.approveCommand,signal,
       checkpoint: edit => captureEdit({home,root,session,start,save},edit)});
+    if (baseline!==undefined && target?.edit) {
+      try {
+        const diagnostics=await editor.afterEdit(target.path,baseline,editorContext);
+        if (diagnostics) content+="\n"+diagnostics;
+      } catch { signal?.throwIfAborted(); }
+    }
     return {content,...(call.name === "read_file" && /(?:^|\/)AGENTS\.md$/i.test(target?.path || "") &&
       {persisted:"Read workspace instructions."})};
   }
@@ -119,13 +144,18 @@ async function runConversation(config, home, session, root, save, request, input
     clean:secondaryText(config,privateLines)});
   const threshold = config.compaction?.threshold ?? 0.9;
   const routing = { stickyModelId:session.lastModel, ...features, prompt:request.content, profile, model, mode:session.mode,
-    estimatedTokens:estimateTokens(providerMessages()) };
+    hasImages:attachment.images.length>0 || features.hasImages, estimatedTokens:estimateInput() };
 
+  if (attachment.images.length) {
+    const probe=selectRoute(config,{...routing,estimatedTokens:0,diagnostic:true});
+    if (!probe.candidates.length && probe.excluded.images.length)
+      throw Error("No eligible image-capable model. Select a model or routing profile with image support, or remove the images.");
+  }
   routing.classification = await classifyRequest(config, routing, { complete: opts => trackedCall("classification", opts), signal });
   const probe = selectRoute(config, {...routing, diagnostic:true});
   if (!probe.candidates.length && probe.excluded.context.length) {
     await compact("threshold", probe.excluded.context[0]);
-    routing.estimatedTokens = estimateTokens(providerMessages());
+    routing.estimatedTokens = estimateInput();
   }
   const choice = selectRoute(config, routing);
   const attempted = [];
@@ -140,15 +170,15 @@ async function runConversation(config, home, session, root, save, request, input
       const selected = choice.candidates[current];
       visible = await loadRules();
       for (const line of visible.privateLines) privateLines.add(line);
-      clean = privateRuleFilter(privateLines);
+      clean = makeFilter();
       if (attempted.at(-1) !== selected) attempted.push(selected);
       let emitted = false;
-      if (!retryingSmallerRequest && estimateTokens(providerMessages()) + estimateTokens(tools) >= budget(config, selected) * threshold)
+      if (!retryingSmallerRequest && estimateInput() + estimateTokens(tools) >= budget(config, selected) * threshold)
         await compact("threshold", selected);
       retryingSmallerRequest = false;
       try {
         result = await trackedCall("completion", {
-          connection: config.connection, model: selected, messages:providerMessages(), options: completionOptions(config, choice, selected),
+          connection: config.connection, model: selected, messages:providerMessages(true), options: completionOptions(config, choice, selected),
           tools, signal,
           onText(text) { if (text) { emitted = true; fullText += text; onText?.(text); } },
         });
@@ -183,7 +213,7 @@ async function runConversation(config, home, session, root, save, request, input
       tool_calls:result.toolCalls.map(c => ({id:c.id,type:"function",function:{name:c.name,arguments:c.arguments}}))};
     const stored = {...assistant,content:clean(assistant.content),tool_calls:assistant.tool_calls.map((c,i) => {
       if (isMemory(result.toolCalls[i])) return {...c,function:{...c.function,arguments:"{}"}};
-      const args = privateLines.size ? privateToolArguments(c.function.arguments,clean) : c.function.arguments;
+      const args = privateLines.size || attachment.sections.length ? privateToolArguments(c.function.arguments,clean) : c.function.arguments;
       return {...c,function:{...c.function,arguments:args}};
     })};
     messages.push(stored);
@@ -212,6 +242,7 @@ async function runConversation(config, home, session, root, save, request, input
 export async function createEngine({ profilePath, home = dataHome() } = {}) {
   const config = await loadProfile(profilePath);
   return {
+    readSelection, readImage,
     ...restartActions(home),
     ...worktreeActions({home, config}),
     ...jobActions(home),
@@ -291,16 +322,17 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
       if (input.mode !== undefined) validMode(input.mode);
       if (input.paths !== undefined) rulePaths(input.paths);
       if (input.executePlan === true && !input.sessionId) throw new Error("Select a conversation with a saved plan.");
-      let request = input.executePlan === true ? null : userMessage(input.prompt, input.attachments || []);
+      const prepared=turnAttachments(input.attachments ?? []);
+      let request = input.executePlan === true ? null : userMessage(input.prompt, prepared);
       input.signal?.throwIfAborted();
       return withWorktreeRun(home, input.workspace, () => withSession(home, input.workspace, input.sessionId, async (session, root, save) => {
         if (input.executePlan === true) {
           const plan = await planContents(home, root, session);
           if (!plan.trim()) throw new Error("The saved plan is empty.");
-          request = userMessage("Execute the following reviewed plan. Read companion files using plan/<filename>.\n\n" + plan, []);
+          request = userMessage("Execute the following reviewed plan. Read companion files using plan/<filename>.\n\n" + plan, prepared);
           session.mode = "act";
         } else session.mode = validMode(input.mode ?? session.mode ?? "act");
-        try { return await runConversation(config, home, session, root, save, request, input); }
+        try { return await runConversation(config, home, session, root, save, request, {...input,prepared}); }
         catch (error) {
           session.outcome = input.signal?.aborted ? "cancelled" : "failed";
           session.failure = { type: error.name === "ProviderError" ? "provider" : session.outcome,

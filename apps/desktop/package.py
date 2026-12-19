@@ -33,14 +33,15 @@ def build(dist):
         app=appdir/'resources'/'app'; app.mkdir()
         for filename in ('main.cjs','preload.cjs','review-preload.cjs','package.json'): shutil.copyfile(HERE/filename,app/filename)
         shutil.copyfile(EDITOR/'host.mjs',app/'host.mjs')
+        shutil.copyfile(EDITOR/'context-panel.mjs',app/'context-panel.mjs')
         for filename,data in packager.engine_files():
             dest=app/filename; dest.parent.mkdir(exist_ok=True); dest.write_bytes(data)
         media=app/'media'; media.mkdir()
-        for filename in ('chat.css','chat.js','actions.js'): shutil.copyfile(EDITOR/'media'/filename,media/filename)
+        for filename in ('chat.css','chat.js','actions.js','context.js'): shutil.copyfile(EDITOR/'media'/filename,media/filename)
         for filename in ('appearance.css','appearance.js','review.html','review.js'):
             shutil.copyfile(HERE/filename,media/filename)
         page=(EDITOR/'media'/'chat.html').read_text().replace('{{source}}',"'self'").replace('{{js}}','chat.js').replace('{{css}}','chat.css')
-        page=page.replace('{{actions}}','actions.js').replace('</head>','<link rel="stylesheet" href="appearance.css"><script src="appearance.js"></script></head>')
+        page=page.replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('</head>','<link rel="stylesheet" href="appearance.css"><script src="appearance.js"></script></head>')
         (media/'index.html').write_text(page,encoding='utf-8')
         if windows:
             shutil.copyfile(HERE/'install.ps1',tmp/'install.ps1')

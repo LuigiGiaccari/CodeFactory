@@ -1,0 +1,128 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+
+const textLimit=64000;
+export const trustedSelection=Symbol("editor selection");
+
+async function textFile(filename) {
+  const file=await fs.open(filename,"r");
+  try {
+    const info=await file.stat();
+    if (!info.isFile() || info.size>textLimit) throw Error("Choose a text file of 64 KB or less.");
+    const buffer=Buffer.alloc(textLimit+1);
+    let length=0;
+    while (length<buffer.length) {
+      const {bytesRead}=await file.read(buffer,length,buffer.length-length,length);
+      if (!bytesRead) break;
+      length+=bytesRead;
+    }
+    const bytes=buffer.subarray(0,length);
+    if (length>textLimit || bytes.includes(0)) throw Error("Choose a text file of 64 KB or less.");
+    return {name:path.basename(filename),text:new TextDecoder("utf-8",{fatal:true}).decode(bytes)};
+  } finally {await file.close();}
+}
+
+export function contextPanel(api,getEngine,post) {
+  const attachments=new Map();
+  let source, result;
+  function report() {
+    const items=Array.from(attachments,([id,a])=>({
+      id,kind:a.kind || "text",name:a.name,
+      label:a.kind==="selection"?a.name+" · lines "+a.startLine+"–"+a.endLine:a.name,
+    }));
+    post("attached",{name:items.map(item=>item.label).join(", "),items});
+  }
+  function add(item) {
+    if (!item) return;
+    if (attachments.size>=8) throw Error("Remove an attachment before adding another (maximum eight).");
+    if (item.kind==="image") {
+      let total=item.bytes.length;
+      for (const other of attachments.values()) total+=other.kind==="image"?other.bytes.length:0;
+      if (total>8*1024*1024) throw Error("The attached images exceed 8 MiB.");
+    }
+    attachments.set(randomUUID(),item);
+    report();
+  }
+  function reset() {attachments.clear();source=result=undefined;}
+  return {
+    reset,
+    report,
+    values:()=>Array.from(attachments.values()),
+    sent() {reset();report();},
+    async handle(message,workspace) {
+      switch (message.type) {
+        case "attach": {
+          const file=await api.chooseAttachment();
+          if (file) add(await textFile(file));
+          break;
+        }
+        case "attachImage": {
+          const file=await api.chooseImage();
+          if (file) add(await (await getEngine()).readImage(file));
+          break;
+        }
+        case trustedSelection: {
+          if (!workspace || (message.workspace && path.relative(workspace,message.workspace)!==""))
+            throw Error("Select code in the active conversation workspace.");
+          add(message.snapshot);
+          break;
+        }
+        case "attachSelection": {
+          if (!workspace) throw Error("Choose a workspace before attaching code.");
+          if (api.editorContext) add(await api.editorContext.selection(workspace));
+          else {
+            const file=await api.chooseSelectionFile();
+            if (!file) break;
+            const name=path.relative(workspace,file);
+            if (!name || path.isAbsolute(name) || name===".." || name.startsWith(".."+path.sep))
+              throw Error("Choose a source file inside this workspace.");
+            source={name:name.split(path.sep).join("/"),workspace,token:randomUUID()};
+            post("chooseLines",{name:source.name,token:source.token});
+          }
+          break;
+        }
+        case "addLines": {
+          if (!source || message.token!==source.token || source.workspace!==workspace) throw Error("Choose the source file again.");
+          const item=await (await getEngine()).readSelection(workspace,source.name,message.startLine,message.endLine);
+          add(item);source=undefined;post("linesAdded");
+          break;
+        }
+        case "removeAttachment": attachments.delete(message.id);report();break;
+        case "attachmentPreview": {
+          const item=attachments.get(message.id);
+          if (!item) throw Error("Choose an attachment to review.");
+          if (item.kind==="image") {
+            if (!["image/png","image/jpeg","image/webp"].includes(item.mimeType)) throw Error("Unsupported image format.");
+            post("attachmentPreview",{id:message.id,name:item.name,image:"data:"+item.mimeType+";base64,"+Buffer.from(item.bytes).toString("base64"),width:item.width,height:item.height});
+          } else post("attachmentPreview",{id:message.id,name:item.name,text:item.text});
+          break;
+        }
+        case "queryContext": {
+          if (!api.editorContext || !workspace) throw Error("Open a workspace in VS Code to inspect its language information.");
+          result=undefined;
+          const data=await api.editorContext.query(workspace,message.query);
+          result={workspace,token:randomUUID(),items:data.items};
+          post("contextResults",{...data,token:result.token,request:message.request});
+          break;
+        }
+        case "openContext":
+        case "attachContext": {
+          if (!result || result.workspace!==workspace || result.token!==message.token || !Number.isSafeInteger(message.index))
+            throw Error("Search again before using this result.");
+          const item=result.items[message.index];
+          if (!item) throw Error("Choose a result first.");
+          if (message.type==="openContext") await api.editorContext.open(workspace,item);
+          else {
+            const location=item.path+":"+item.line+":"+item.column;
+            add({name:location,text:[location,[item.severity,item.source,item.code].filter(x=>x!=null).join(" "),item.label,item.detail].filter(Boolean).join("\n")});
+            post("contextAttached");
+          }
+          break;
+        }
+        default: return false;
+      }
+      return true;
+    },
+  };
+}

@@ -163,6 +163,8 @@ async function initialize() {
         return !!folder;
       },
       chooseAttachment: () => pick("Attach text file", ["openFile"]),
+      chooseImage: () => pick("Attach image",["openFile"],[{name:"Images",extensions:["png","jpg","jpeg","webp"]}]),
+      chooseSelectionFile: () => pick("Select source file",["openFile"]),
       showReport: async (filename) => shell.showItemInFolder(filename),
       openIssue: (url) => shell.openExternal(url),
       approveCommand: (proposal, signal) => reviewCommand(win, proposal, signal),

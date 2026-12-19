@@ -12,6 +12,7 @@ import conversation from "../../../tests/conversation-fixture.cjs";
 import catalog from "../../../tests/scoped-edit-fixture.cjs";
 import quality from "../../../tests/quality-fixture.cjs";
 import restart from "../../../tests/restart-fixture.cjs";
+import attachments from "../../../tests/attachment-fixture.cjs";
 
 const exec = promisify(execFile);
 const project = fileURLToPath(new URL("../../../", import.meta.url));
@@ -28,8 +29,11 @@ function provider(requests, stream) {
     for await (const chunk of req) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString());
     requests.push(body);
+    if (body.model==="unavailable" && Array.isArray(body.messages.at(-1)?.content)) {
+      res.writeHead(503).end();return;
+    }
     let completion;
-    try { completion = restart.reply(body) || quality.reply(body) || catalog.reply(body) || conversation.reply(body) || repair.reply(body); }
+    try { completion = attachments.reply(body) || restart.reply(body) || quality.reply(body) || catalog.reply(body) || conversation.reply(body) || repair.reply(body); }
     catch {
       res.writeHead(400, {"content-type": "application/json"});
       res.end(JSON.stringify({error: {message: "Unexpected repair tool trace."}}));

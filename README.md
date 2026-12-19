@@ -136,6 +136,20 @@ codefactory worktree remove --workspace . --id <id>
 
 The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees.branchPrefix`. The default branch prefix comes from the operating system username. Desktop and VS Code periodically check for clean, merged, idle managed worktrees. Set `worktrees.keepDays` to change the seven-day retention period or to `0` to turn cleanup off.
 
+### Selected code, images and editor diagnostics
+
+The CLI accepts workspace-relative, inclusive line ranges and image files. Repeat either flag to attach more than one item.
+
+```sh
+codefactory run --workspace . --select src/main.ts:10-14 --image screenshot.png --prompt "Explain how the selected code produces the highlighted result."
+```
+
+In Desktop, choose **Attach selected code**, pick a workspace file and enter its first and last lines. In VS Code, highlight the code and use **CodeFactory: Attach Selected Code** or the chat's **Attach selected code** button. The extension captures the exact selection, including unsaved edits within a workspace file. Both graphical clients let you choose an image, review the pending text and images, and remove individual items before sending.
+
+Each message accepts up to eight attachments. Each selection can span up to 256 lines and 64 KiB. Static PNG, JPEG and WebP files can be up to 4 MiB each and 8 MiB together, with a limit of 32 megapixels and 16,384 pixels per side. Choose a route or model configured to accept images. The provider receives the pixels on that turn, including retries and tool follow-ups. Saved history retains the selected text and an image receipt with the filename and dimensions. Reattach the image to send its pixels on a later turn.
+
+In a trusted VS Code workspace, **Diagnostics and symbols** lets you inspect file or workspace problems, look up symbols, jump to definitions and references, and inspect hover text and incoming or outgoing calls. Choose a result to open its source or attach it to the conversation. These operations use the installed language providers. The assistant can also query them and receive newly reported diagnostics after an approved edit. CLI and Desktop support selected lines and images independently of an editor language service.
+
 ### Costs and reports
 
 Each session keeps a ledger for model requests, retries, tool turns, and model-assisted routing. All clients show reported charges, estimates, and calls whose cost is unknown. To estimate from token usage, set a model's `pricing` in the external profile, for example `{"currency":"USD","inputPerMillion":1,"outputPerMillion":2}`. Optional cache read and write rates use the same units. If a provider rejects streaming usage requests, set `connection.includeUsage` to `false`. A resumed conversation retains its original rates and charges.

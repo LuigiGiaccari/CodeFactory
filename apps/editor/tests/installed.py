@@ -71,7 +71,7 @@ exports.activate=()=>{setTimeout(async()=>{
     subprocess.run([*args,'--new-window','--extensionDevelopmentPath='+str(driver),str(workspace)],env=env,check=True,timeout=420,stdout=log,stderr=log)
 import time
 for attempt in range(60):
-    if (run/'verified.txt').is_file(): break
+    if any((run/name).is_file() for name in ('verified.txt','verified.txt.error','verified.txt.driver-error')): break
     time.sleep(.25)
 expected='streamed' if env.get('CODEFACTORY_QA_PORT') or env.get('CODEFACTORY_QA_NATIVE_UI') else 'activated'
 if not (run/'verified.txt').is_file():
@@ -80,6 +80,8 @@ if not (run/'verified.txt').is_file():
 assert (run/'verified.txt').read_text()==expected
 print('Packaged extension installed and activated in '+exe.name+'.')
 if env.get('CODEFACTORY_QA_NATIVE_UI'):
+    print('TypeScript diagnostics, declaration and reference navigation, selected unsaved text, and image delivery passed.')
+if env.get('CODEFACTORY_QA_NATIVE_UI') and not env.get('CODEFACTORY_QA_LANGUAGE_ONLY'):
     print('Native command rejection, failing test, approved edit, passing rerun, session resume and private report passed.')
     print('Ask/Plan/Act, private plan, explicit execution, context compaction, scoped memory, native transcript import and task worktree application passed.')
     print('Scoped instructions, large-file range read, native diff approval and declined edit passed.')

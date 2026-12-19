@@ -25,3 +25,9 @@ dialog:modal { max-height:85vh; overflow:auto }
 #restartDialog,#jobsDialog,#suggestDialog { width:42rem;max-width:90vw }
 dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto }
 #jobsDialog label,#mailDialog label {display:block;margin:.7rem 0}
+#editorContextDialog,#attachmentsDialog {width:42rem;max-width:90vw}
+#editorContextDialog label {display:block;margin:.6em 0}
+#contextResults {width:100%}
+#contextPositionFields input,#selectionDialog input {width:6em}
+#attachmentImage {max-width:100%;max-height:42vh;object-fit:contain}
+#attachment {overflow-wrap:anywhere}

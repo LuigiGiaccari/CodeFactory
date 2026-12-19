@@ -12,6 +12,7 @@ const conversation = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
 const quality = require("../../../tests/quality-fixture.cjs");
 const restart = require("../../../tests/restart-fixture.cjs");
+const attachments = require("../../../tests/attachment-fixture.cjs");
 const parallel = require("../../editor/tests/parallel-ui.cjs");
 const exec = promisify(execFile);
 
@@ -28,7 +29,7 @@ function provider() {
       for await (const chunk of req) text += chunk;
       const body = JSON.parse(text);
       calls.push(body);
-      const completion = await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
+      const completion = attachments.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
         catalog.reply(body) || conversation.reply(body) || repair.reply(body);
       if (completion) {
         res.writeHead(200, {"content-type": "application/json"});
@@ -285,6 +286,8 @@ async function main() {
     pass("Repair search, failed command, approved edit and passing command; history, costs and private report survive restart");
     await require("./conversation-workflows.cjs")({app,page,home,port:server.address().port,calls,probe,
       queueApproval,openReview,selectPath,send,waitIdle,pass});
+    await require("./attachments.cjs")({app,page,home,port:server.address().port,calls,selectPath,send,waitIdle});
+    pass("Selected lines and a reviewed image reached the vision model; rejection kept the draft and attachments");
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
   } finally {
     if(app) await app.close();

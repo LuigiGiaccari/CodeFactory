@@ -4,6 +4,7 @@
   const by = (id) => document.getElementById(id);
   const post = (type, rest = {}) => transport.postMessage({ type, ...rest });
   const workflow = workflowUI(by,post);
+  const context = attachmentControls(by,post);
   const actions = conversationActions(by,post);
   let before;
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before});};
@@ -30,6 +31,7 @@
       "setup",
       "new",
       "attach",
+      "attachImage","attachSelection","editorContext","reviewAttachments",
       "presets",
       "models",
       "sessions",
@@ -44,6 +46,7 @@
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
     workflow(m);
+    context(m);
     actions(m);
     if (m.type === "ready") {
       const current = by("models").value;
@@ -124,6 +127,8 @@
       status.textContent = m.url;
       by("openIssue").hidden = false;
       by("previewIssue").hidden = true;
+    } else if (m.type === "attachmentRetry") {
+      if (!prompt.value) {prompt.value=m.prompt;prompt.oninput();}
     } else if (m.type === "attached") by("attachment").textContent = m.name;
     else if (m.type === "error") {
       if (!m.background) lock(false);

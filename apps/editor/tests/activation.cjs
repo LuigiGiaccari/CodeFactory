@@ -9,6 +9,8 @@ const installedUI = require("./installed-ui.cjs");
 const quality = require("../../../tests/quality-fixture.cjs");
 const restart = require("../../../tests/restart-fixture.cjs");
 const parallel = require("./parallel-ui.cjs");
+const language=require("./language-flow.cjs");
+const attachments=require("../../../tests/attachment-fixture.cjs");
 exports.run = async function run(vscode = require("vscode")) {
   const ext = vscode.extensions.getExtension("codefactory-tools.codefactory-editor");
   assert.ok(ext);
@@ -37,7 +39,7 @@ exports.run = async function run(vscode = require("vscode")) {
         requests.push(messages.at(-1)?.role+"/"+messages.length);
         let completion;
         try {
-          completion=await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
+          completion=attachments.reply(body) || language.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
             catalog.reply(body) || workflow.reply(body) || repair.reply(body);
         } catch (error) {
           fixtureError=error;
@@ -70,7 +72,7 @@ exports.run = async function run(vscode = require("vscode")) {
         JSON.stringify({
           version: 1,
           connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true },
-          models: [{ id: "sample", pricing: {currency:"USD",inputPerMillion:1,outputPerMillion:2} }],
+          models: [{ id: "sample", images:true, pricing: {currency:"USD",inputPerMillion:1,outputPerMillion:2} }],
           profiles: [{ id: "standard", pool: ["sample"], rules: [] }],
           defaultProfile: "standard",
           rules:{userFiles:[guide]},
@@ -84,7 +86,9 @@ exports.run = async function run(vscode = require("vscode")) {
       "http://127.0.0.1:"+port,{timeout:10000}) : undefined;
     await vscode.commands.executeCommand("codefactory.open");
     await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT + ".commands", "activated");
-    if (process.env.CODEFACTORY_QA_NATIVE_UI) {
+    if (process.env.CODEFACTORY_QA_LANGUAGE_ONLY) {
+      await installedUI.language(browser,vscode);
+    } else if (process.env.CODEFACTORY_QA_NATIVE_UI) {
       const run=require('node:util').promisify(require('node:child_process').execFile);
       const path=require('node:path');
       const interact=phase=>installedUI.interact(phase,browser,vscode,requests);
@@ -165,6 +169,7 @@ exports.run = async function run(vscode = require("vscode")) {
         assert.ok((await readRecords(sessionDir)).some(record=>record.messages.at(-1)?.content===outcome));
       }
       await installedUI.advanced(browser,vscode,probe);
+      await installedUI.language(browser,vscode);
     } else if (port) {
       const frame=await installedUI.chatFrame(browser);
       await frame.locator("#prompt").fill("hello");

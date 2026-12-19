@@ -1,0 +1,118 @@
+const assert=require("node:assert/strict");
+const path=require("node:path");
+const fs=require("node:fs/promises");
+const {setTimeout:delay}=require("node:timers/promises");
+const attachments=require("../../../tests/attachment-fixture.cjs");
+const caller="typed/usage.ts", source="typed/measure.ts";
+const question="Trace the measured type error to its declaration and references.";
+const introduce="Change the inspected fixture so its next edit produces a new type diagnostic.";
+const done="Found the reported error, declaration and reference.";
+function completion(text) {
+  return {choices:[{message:{role:"assistant",content:text},finish_reason:"stop"}]};
+}
+function call(id,name,args) {
+  return {choices:[{message:{role:"assistant",tool_calls:[{id,type:"function",function:{name,arguments:JSON.stringify(args)}}]},finish_reason:"tool_calls"}]};
+}
+exports.reply=function(body) {
+  const last=body.messages.at(-1), promptAt=body.messages.findLastIndex(m=>m.role==="user"), prompt=body.messages[promptAt]?.content;
+  if (typeof prompt!=="string") return;
+  if (prompt.includes(introduce)) {
+    if (last.role==="user") return call("diagnostic-edit","write_file",{path:caller,
+      content:'import {measure} from "./measure";\nconst count: string = measure(1);\nconst next: boolean = "sample";\n'});
+    if (last.role==="tool") {
+      assert.match(last.content,/New editor diagnostics:[\s\S]*boolean/i);
+      assert.doesNotMatch(last.content,/number.*assignable to type 'string'/);
+      return completion("Observed the new boolean diagnostic.");
+    }
+  }
+  if (!prompt.includes(question)) return;
+  if (last.role==="user") {
+    assert.ok(body.tools.some(t=>t.function.name==="editor_context"));
+    assert.match(prompt,/2322|assignable/);
+    return call("typed-problem","editor_context",{kind:"diagnostics",path:caller});
+  }
+  if (last.role!=="tool") return;
+  const result=JSON.parse(last.content);
+  if (last.tool_call_id==="typed-problem") {
+    assert.ok(result.items.some(i=>i.path===caller && i.line===2 && i.code==="2322"));
+    return call("typed-declaration","editor_context",{kind:"definitions",path:caller,line:2,column:25});
+  }
+  if (last.tool_call_id==="typed-declaration") {
+    assert.ok(result.items.some(i=>i.path===source && i.line===1));
+    return call("typed-reference","editor_context",{kind:"references",path:source,line:1,column:18});
+  }
+  assert.ok(result.items.some(i=>i.path===caller && i.line===2));
+  return completion(done);
+};
+
+exports.verify=async function(frame,vscode,{send,reply,fresh,native}) {
+  const workspace=vscode.workspace.workspaceFolders[0].uri.fsPath;
+  const join=name=>path.join(workspace,name);
+  await fs.mkdir(join("typed"),{recursive:true});
+  await fs.writeFile(join("typed/tsconfig.json"),JSON.stringify({compilerOptions:{strict:true,noEmit:true},include:["*.ts"]}));
+  await fs.writeFile(join(source),"export function measure(n: number) { return n+1; }\n");
+  await fs.writeFile(join(caller),'import {measure} from "./measure";\nconst count: string = measure(1);\n');
+  const uri=vscode.Uri.file(join(caller));
+  const ts=await vscode.workspace.openTextDocument(uri);
+  await vscode.window.showTextDocument(ts,vscode.ViewColumn.Beside);
+  await vscode.workspace.openTextDocument(vscode.Uri.file(join(source)));
+  for (let i=0;i<120 && !vscode.languages.getDiagnostics(uri).some(d=>d.code===2322);i++) await delay(250);
+  assert.ok(vscode.languages.getDiagnostics(uri).some(d=>d.code===2322),"The installed TypeScript service should report error 2322.");
+  await vscode.commands.executeCommand("codefactory.open");
+  await fresh(frame);
+  const dialog=frame.locator("#editorContextDialog");
+  async function inspect(kind,file,pattern) {
+    if (!await dialog.isVisible()) await frame.locator("#editorContext").click();
+    await dialog.locator("#contextKind").selectOption(kind);
+    if (await dialog.locator("#contextPath").isVisible()) await dialog.locator("#contextPath").fill(file);
+    for (const [id,value] of [["#contextLine","2"],["#contextColumn","25"]]) {
+      const field=dialog.locator(id);
+      if (await field.isVisible() && await field.isEnabled()) await field.fill(value);
+    }
+    await dialog.locator("#queryContext").click();
+    const option=dialog.locator("#contextResults option").filter({hasText:pattern}).first();
+    await option.waitFor({state:"attached"});
+    await dialog.locator("#contextResults").selectOption(await option.getAttribute("value"));
+  }
+  await inspect("definitions",caller,/measure\.ts/i);
+  await dialog.locator("#openContext").click();
+  for (let i=0;i<30 && path.relative(join(source),vscode.window.activeTextEditor?.document.uri.fsPath || "")!=="";i++) await delay(100);
+  assert.equal(path.relative(join(source),vscode.window.activeTextEditor.document.uri.fsPath),"");
+  assert.equal(vscode.window.activeTextEditor.selection.start.line,0);
+  await vscode.commands.executeCommand("codefactory.open");
+  await inspect("symbols",source,/measure/);
+  await inspect("diagnostics",caller,/2322|assignable/);
+  await dialog.locator("#attachContext").click();
+  if (await dialog.isVisible()) await dialog.locator("#closeContext").click();
+  await send(frame,question);
+  await reply(frame,done);
+  await send(frame,introduce);
+  await native("Editor diagnostics","ApproveEdit");
+  await reply(frame,"Observed the new boolean diagnostic.");
+
+  await fresh(frame);
+  const textFile=join("typed/selection.txt"), imageFile=join("typed/swatch.png");
+  await fs.writeFile(textFile,attachments.outside+"\nplaceholder\n"+attachments.outside);
+  await fs.writeFile(imageFile,attachments.png);
+  const editor=await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(textFile)),vscode.ViewColumn.Beside);
+  const middle=attachments.outside+attachments.selected+attachments.outside;
+  assert.ok(await editor.edit(edit=>edit.replace(editor.document.lineAt(1).range,middle)));
+  editor.selection=new vscode.Selection(1,attachments.outside.length,1,attachments.outside.length+attachments.selected.length);
+  assert.ok(editor.document.isDirty);
+  await vscode.commands.executeCommand("codefactory.attachSelection");
+  await frame.waitForFunction(()=>document.querySelector("#attachment").textContent.includes("selection.txt"));
+  await frame.locator("#attachImage").click();
+  await native("Image attachment","SelectFile",imageFile);
+  await frame.locator("#reviewAttachments").click();
+  const review=frame.locator("#attachmentsDialog[open]");
+  const image=review.locator("#pendingAttachments option").filter({hasText:"swatch.png"});
+  await image.waitFor({state:"attached"});
+  assert.ok(!(await review.innerText()).includes(attachments.outside));
+  await review.locator("#pendingAttachments").selectOption(await image.getAttribute("value"));
+  await frame.waitForFunction(()=>document.querySelector("#attachmentImage").naturalWidth===2);
+  await review.locator("#closeAttachments").click();
+  await send(frame,attachments.prompt);
+  await reply(frame,attachments.answer);
+  assert.ok((await fs.readFile(textFile,"utf8")).includes("placeholder"));
+  await editor.document.save();
+};

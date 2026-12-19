@@ -3,9 +3,18 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { randomBytes } = require("node:crypto");
+const {createEditorContext}=require("./language.cjs");
 
 exports.activate = (context) => {
   const panels = new Map();
+  const starting = new Map();
+  let sourceEditor=vscode.window.activeTextEditor;
+  context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(editor=>{
+    if (editor && editor.document.uri.scheme==="file") sourceEditor=editor;
+  }));
+  const load = (name) => import(pathToFileURL(path.join(context.extensionPath, name)).href);
+  const language=Promise.all([load("engine/workspace.js"),load("engine/attachments.js")]).then(
+    ([{targetFile},{selection}])=>createEditorContext(vscode,targetFile,()=>sourceEditor,selection));
   let current;
   const previews = new Map();
   context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider("codefactory-proposal", {
@@ -27,7 +36,7 @@ exports.activate = (context) => {
   async function open(parallel=false, initialWorkspace) {
     if (!parallel && current) {
       current.reveal();
-      return;
+      return starting.get(current) || panels.get(current);
     }
     const assets = vscode.Uri.joinPath(context.extensionUri, "media");
     const currentPanel = vscode.window.createWebviewPanel(
@@ -39,13 +48,17 @@ exports.activate = (context) => {
     current=currentPanel;
     panels.set(currentPanel,null);
     currentPanel.onDidChangeViewState(({webviewPanel})=>{if(webviewPanel.active) current=currentPanel;});
+    const initialized=initialize(currentPanel,assets,initialWorkspace);
+    starting.set(currentPanel,initialized);
+    try {return await initialized;} finally {starting.delete(currentPanel);}
+  }
+  async function initialize(currentPanel,assets,initialWorkspace) {
     let panelHost;
     currentPanel.onDidDispose(() => {
       panelHost?.cancel();
       panels.delete(currentPanel);
       if (current===currentPanel) current=Array.from(panels.keys()).at(-1);
     });
-    const load = (name) => import(pathToFileURL(path.join(context.extensionPath, name)).href);
     const [{ createChatHost }, { createEngine }] = await Promise.all([
       load("host.mjs"),
       load("engine/index.js"),
@@ -55,6 +68,9 @@ exports.activate = (context) => {
     const trees=new Map();
     panelHost = createChatHost({
       createEngine,
+      editorContext:await language,
+      chooseImage:async()=> (await vscode.window.showOpenDialog({canSelectMany:false,canSelectFolders:false,
+        openLabel:"Attach image",filters:{Images:["png","jpg","jpeg","webp"]}}))?.[0]?.fsPath,
       post: (msg) => currentPanel.webview.postMessage(msg),
       getProfile: () => context.globalState.get("codefactory.profile"),
       getTree: root => {
@@ -156,8 +172,8 @@ exports.activate = (context) => {
       if (msg?.type==="parallel") return open(true,workspace);
       return panelHost.handle(msg);
     });
-    const [template, css, script, actions] = await Promise.all(
-      ["chat.html", "chat.css", "chat.js","actions.js"].map((name) =>
+    const [template, css, script, actions, editorActions] = await Promise.all(
+      ["chat.html", "chat.css", "chat.js","actions.js","context.js"].map((name) =>
         fs.readFile(path.join(context.extensionPath, "media", name), "utf8"),
       ),
     );
@@ -165,6 +181,7 @@ exports.activate = (context) => {
     if (!panels.has(currentPanel)) return;
     currentPanel.webview.html = template
       .replaceAll("{{source}}", "'nonce-" + nonce + "'")
+      .replace('<script src="{{context}}"></script>',()=>'<script nonce="'+nonce+'">'+editorActions+'</script>')
       .replace('<script src="{{actions}}"></script>',()=>'<script nonce="'+nonce+'">'+actions+'</script>')
       .replace(
         '<link rel="stylesheet" href="{{css}}">',
@@ -174,10 +191,22 @@ exports.activate = (context) => {
         '<script src="{{js}}"></script>',
         () => '<script nonce="' + nonce + '">' + script + "</script>",
       );
+    return panelHost;
   }
   context.subscriptions.push(
     vscode.commands.registerCommand("codefactory.open", () => open()),
     vscode.commands.registerCommand("codefactory.parallel", () => open(true)),
+    vscode.commands.registerCommand("codefactory.attachSelection",async()=>{
+      const editor=vscode.window.activeTextEditor;
+      if (!editor) throw Error("Select source code in the editor first.");
+      const selected=panels.get(current);
+      const root=selected?.activeWorkspace() || vscode.workspace.getWorkspaceFolder(editor.document.uri)?.uri.fsPath;
+      const attachment=await (await language).selection(root,editor);
+      const host=await open(false,root);
+      if (!host) throw Error("The conversation was closed before the selection was attached.");
+      await host.handle({type:"ready"});
+      await host.attachSelection(attachment,root);
+    }),
     vscode.commands.registerCommand("codefactory.chooseProfile", async () => {
       if (current) await panels.get(current)?.handle({ type: "setup" });
       else if (await pickProfile()) await open();
