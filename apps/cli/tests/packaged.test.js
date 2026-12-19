@@ -135,7 +135,7 @@ test("CLI from the extracted portable ZIP", async t => {
     await fs.writeFile(shim, "process.stdin.isTTY = true; process.stderr.isTTY = true;\n");
     const before = requests.length;
     const cancelled = await run(["run", "--workspace", root, "--prompt", repair.prompt], {
-      env: {NODE_OPTIONS: '--require="' + shim + '"'},
+      env: {NODE_OPTIONS: "--require=" + JSON.stringify(shim)},
       cancelAtPrompt: "Run once [y/N]",
     });
     assert.equal(cancelled.code, 130, cancelled.err);

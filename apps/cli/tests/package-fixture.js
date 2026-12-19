@@ -24,7 +24,13 @@ function provider(requests, stream) {
     for await (const chunk of req) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString());
     requests.push(body);
-    const completion = repair.reply(body);
+    let completion;
+    try { completion = repair.reply(body); }
+    catch {
+      res.writeHead(400, {"content-type": "application/json"});
+      res.end(JSON.stringify({error: {message: "Unexpected repair tool trace."}}));
+      return;
+    }
     if (completion) {
       res.writeHead(200, {"content-type": "application/json"});
       res.end(JSON.stringify(completion));
@@ -132,7 +138,7 @@ export async function setup(t) {
         err += chunk;
         if (cancelAtPrompt && err.includes(cancelAtPrompt)) {
           cancelAtPrompt = undefined;
-          child.stdin.write("\x03");
+          child.stdin.end("\x03");
         }
       });
       child.once("error",reject);
