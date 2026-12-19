@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { outsideWorkspace } from "./private-directory.js";
 
 export function dataHome() {
@@ -31,6 +32,19 @@ export async function listSessions(home, workspace) {
 }
 
 const validId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+async function publishJournal(tmp, file) {
+  // Windows can deny the atomic replacement while another program reads the
+  // destination without sharing delete access. Keep the same snapshot and
+  // writer lock during the bounded retry; readers always see complete JSON.
+  for (let pause = 10; ; pause *= 2) {
+    try { await fs.rename(tmp,file); return; }
+    catch (error) {
+      if (process.platform !== "win32" || error.code !== "EPERM" || error.syscall !== "rename" || pause > 320) throw error;
+      await delay(pause);
+    }
+  }
+}
 
 export async function readSession(home, workspace, id) {
   if (typeof id !== "string" || !validId.test(id)) throw new Error("Choose a valid session ID.");
@@ -80,7 +94,7 @@ export async function withSession(home, workspace, requested, callback) {
       const tmp = file + "." + randomUUID() + ".tmp";
       try {
         await fs.writeFile(tmp, JSON.stringify(session), { mode: 0o600, flag: "wx" });
-        await fs.rename(tmp, file);
+        await publishJournal(tmp,file);
       } finally { await fs.rm(tmp, { force: true }); }
     };
     return await callback(session, root, save);

@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import test from "node:test";
 import { listSessions, readSession, withSession } from "../packages/engine/sessions.js";
+import { createEngine } from "../packages/engine/index.js";
 
 test("overlapping edits to the same conversation cannot lose a turn; an error releases the lock", async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "cf-session-lock-"));
@@ -32,3 +36,78 @@ test("overlapping edits to the same conversation cannot lose a turn; an error re
   await withSession(home,project,sessionId,async session => assert.equal(session.title,"Updated"));
   assert.deepEqual((await listSessions(home,project)).map(row => row.sessionId), [sessionId]);
 });
+
+async function holdWindowsReader(file) {
+  const script = [
+    "$ErrorActionPreference='Stop'",
+    "$reader=[IO.File]::Open($env:CF_TEST_JOURNAL,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)",
+    "try { [Console]::WriteLine('ready'); [void][Console]::ReadLine() } finally { $reader.Dispose() }",
+  ].join("\n");
+  const child = spawn("powershell.exe",["-NoProfile","-NonInteractive","-Command",script],
+    {env:{...process.env,CF_TEST_JOURNAL:file},windowsHide:true,stdio:["pipe","pipe","inherit"]});
+  const output = createInterface({input:child.stdout});
+  const exited = once(child,"exit");
+  try {
+    const [ready] = await Promise.race([once(output,"line"),exited]);
+    assert.equal(ready,"ready","Reader failed to open the journal.");
+  } catch (error) { child.kill(); throw error; }
+  return async () => { child.stdin.end(); await exited; };
+}
+
+test("Windows readers can briefly hold the journal during metering without losing a turn or repeating a request",
+  {skip:process.platform !== "win32",timeout:20000},async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(),"cf-journal-reader-"));
+    t.after(() => fs.rm(root,{recursive:true,force:true,maxRetries:3}));
+    const home = path.join(root,"data"), workspace = path.join(root,"project"), profilePath = path.join(root,"profile.json");
+    await fs.mkdir(workspace);
+    await fs.writeFile(profilePath,JSON.stringify({version:1,defaultProfile:"main",connection:{baseURL:"http://localhost",stream:false},
+      models:[{id:"sample"}],profiles:[{id:"main",pool:["sample"],rules:[]}]}));
+    const engine = await createEngine({home,profilePath});
+    const id = await withSession(home,workspace,undefined,async (session,_workspace,save) => {
+      await save(); return session.sessionId;
+    });
+    const [scope] = await fs.readdir(path.join(home,"sessions"));
+    const dir = path.join(home,"sessions",scope), file = path.join(dir,id+".json");
+
+    let release, previous, sharingDenials = 0, requests = 0;
+    const rename = fs.rename.bind(fs);
+    t.mock.method(fs,"rename",async (source,dest) => {
+      try { return await rename(source,dest); }
+      catch (error) {
+        // Release only after a real failed Windows rename. No delay or
+        // scheduler assumption determines whether this exercises the retry.
+        if (release && dest === file && error.code === "EPERM") {
+          sharingDenials++;
+          assert.deepEqual(JSON.parse(await fs.readFile(file,"utf8")),previous);
+          await release(); release=undefined;
+        }
+        throw error;
+      }
+    });
+    t.mock.method(globalThis,"fetch",async () => {
+      requests++;
+      previous=JSON.parse(await fs.readFile(file,"utf8"));
+      release=await holdWindowsReader(file);
+      return Response.json({choices:[{message:{content:"Ready."}}],usage:{prompt_tokens:2,completion_tokens:1}});
+    });
+    try {
+      const result = await engine.run({workspace,sessionId:id,prompt:"Start.",toolsEnabled:false});
+      assert.equal(result.cost.calls,1);
+      assert.equal(requests,1);
+      assert.equal(sharingDenials,1);
+      const saved = await readSession(home,workspace,id);
+      assert.equal(saved.outcome,"complete");
+      assert.equal(saved.ledger.length,1);
+      assert.equal(saved.messages.at(-1).content,"Ready.");
+
+      // A persistent denial must surface and leave the prior journal intact.
+      const held = await holdWindowsReader(file);
+      try {
+        await assert.rejects(withSession(home,workspace,id,async (session,_workspace,save) => {
+          session.title="Should not persist"; await save();
+        }),{code:"EPERM",syscall:"rename"});
+        assert.deepEqual(await readSession(home,workspace,id),saved);
+        assert.deepEqual(await fs.readdir(dir),[id+".json"]);
+      } finally { await held(); }
+    } finally { if (release) await release(); }
+  });
