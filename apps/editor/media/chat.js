@@ -15,6 +15,34 @@
   let reply,
     draftKey,
     locked = false;
+  let estimateTimer, ticket = 0, submittedAt, turn;
+  const clock = () => performance.now();
+  function estimateDraft() {
+    const current = ++ticket;
+    if (estimateTimer) clearTimeout(estimateTimer);
+    by("contextEstimate").textContent = "";
+    if (locked || !draftKey || !prompt.value.trim()) return;
+    estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:prompt.value,
+      model:by("models").value,profile:by("presets").value}),300);
+  }
+  by("models").onchange = by("presets").onchange = estimateDraft;
+  function showMetrics(metrics, firstShownMs) {
+    const seconds = ms => (ms/1000).toFixed(2)+" s";
+    const outcome = {complete:"Completed",failed:"Failed",cancelled:"Cancelled"}[metrics.outcome];
+    const first = firstShownMs != null ? "first text shown in "+seconds(firstShownMs)
+      : metrics.firstTextMs != null ? "first output in "+seconds(metrics.firstTextMs) : "";
+    by("turnActivity").textContent = [outcome,metrics.model,seconds(metrics.elapsedMs)+" total",first,
+      metrics.toolCalls+" tool call"+(metrics.toolCalls===1?"":"s")].filter(Boolean).join(" · ");
+  }
+  function showPhase(event) {
+    const tools = {search_workspace:"Searching files",read_file:"Reading a file",
+      write_file:"Writing a file",replace_text:"Editing a file",run_command:"Running a command",
+      editor_context:"Checking editor context",recall_memory:"Reading memory",save_memory:"Saving memory"};
+    const labels = {preparing:"Preparing context",classification:"Choosing a model",compaction:"Compacting context",
+      approval:"Waiting for approval",generation:event.retry?"Retrying with the model":"Generating an answer",
+      tool:tools[event.tool] || "Running a tool"};
+    by("turnActivity").textContent = [event.model,labels[event.phase]].filter(Boolean).join(" · ");
+  }
   function row(label, text,prepend=false) {
     if (transcript) return transcript.row(label, text, prepend);
     const article = document.createElement("article");
@@ -56,6 +84,14 @@
     workflow(m);
     context(m);
     actions(m);
+    if (["workflowState","attached","memories"].includes(m.type)) estimateDraft();
+    if (m.type === "contextEstimate" && m.ticket===ticket && !locked) {
+      const estimate = by("contextEstimate");
+      estimate.textContent = m.unavailable ? "Context estimate unavailable" :
+        m.estimatedTokens.toLocaleString()+" estimated input tokens"+(m.overBudget?" · exceeds available model context":"");
+      estimate.title = m.unavailable ? "" : "Includes "+m.toolTokens+" tool-definition tokens and "+m.imageTokens+" image tokens.";
+    }
+    if (m.type === "workflowState" && !locked && m.state?.lastTurn) showMetrics(m.state.lastTurn);
     if (m.type === "ready") {
       const current = by("models").value;
       by("models").replaceChildren(new Option("Automatic model", ""));
@@ -70,6 +106,7 @@
       if (m.sessionId) by("sessions").value = m.sessionId;
       by("report").hidden = !m.sessionId;
       by("compact").hidden = !m.sessionId;
+      estimateDraft();
     } else if (m.type === "location") {
       by("location").textContent = m.workspace;
       if (draftKey !== m.workspaceKey) {
@@ -80,23 +117,38 @@
       }
     } else if (m.type === "running") {
       lock(true);
+      estimateDraft();
+      turn = {start:submittedAt ?? clock(),toolCalls:0};
+      submittedAt = undefined;
       reply = row("CodeFactory", "");
-      status.textContent = "Working…";
+      status.textContent = "";
+      showPhase({phase:"preparing"});
+    } else if (m.type === "turnActivity" && turn) {
+      turn.model = m.model;
+      turn.toolCalls = m.toolCalls;
+      showPhase(m);
     } else if (m.type === "delta") {
       if (reply && transcript) transcript.update(reply, m.text);
       else if (reply) {
         reply.append(document.createTextNode(m.text));
         chat.scrollTop = chat.scrollHeight;
       }
+      if (turn && m.text) turn.firstShownMs ??= clock()-turn.start;
     } else if (m.type === "finished") {
       finishReply();
       lock(false);
       status.textContent = "";
+      if (turn) showMetrics({...turn,...m.metrics,outcome:m.outcome,elapsedMs:clock()-turn.start},turn.firstShownMs);
+      turn = undefined;
+      estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "clear") {
       chat.replaceChildren();
       before=null;by("earlier").hidden=true;
       reply = undefined;
+      turn = submittedAt = undefined;
+      by("turnActivity").textContent = "";
+      estimateDraft();
       for (const id of ["reportDialog","issueDialog"]) if (by(id).open) by(id).close();
       status.textContent = "";
       by("attachment").textContent = "";
@@ -189,6 +241,7 @@
     if (e.target.value) post("resume", { sessionId: e.target.value });
   };
   prompt.oninput = () => {
+    estimateDraft();
     if (!draftKey) return;
     if (editor) editor.setState({ ...editor.getState(), [draftKey]: prompt.value });
     else (transport.secondary ? sessionStorage : localStorage).setItem("codefactory.draft." + draftKey, prompt.value);
@@ -197,6 +250,7 @@
     e.preventDefault();
     const text = prompt.value.trim();
     if (!text || locked) return;
+    submittedAt = clock();
     row("You", text);
     prompt.value = "";
     prompt.oninput();

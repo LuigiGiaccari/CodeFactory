@@ -37,8 +37,10 @@
   <section id="chat" aria-label="Conversation" role="log"></section>
   <div class="composer-dock">
     <div id="status" role="status"></div>
+    <div id="turnActivity" role="status" aria-label="Turn activity"></div>
     <form id="composer" aria-label="Compose a message">
-      <textarea id="prompt" aria-label="Message" rows="2" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
+      <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate" rows="2" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
+      <span id="contextEstimate"></span>
       <div class="attachment-summary">
         <span id="attachment"></span>
         <button id="reviewAttachments" type="button" hidden>Review attachments</button>

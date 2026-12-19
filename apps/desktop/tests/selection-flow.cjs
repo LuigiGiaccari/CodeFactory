@@ -10,7 +10,7 @@ const removed = "REMOVE_THIS_FRAGMENT";
 const fileMarker = "UNSELECTED_SOURCE_SENTINEL", pageMarker = "UNSELECTED_PAGE_SENTINEL";
 const prompt = "Discuss these two selections.";
 
-async function attachCode(page, excerpt) {
+async function attachCode(page, excerpt, action = "#sideAddSelection") {
   const preview=page.locator("#sideFilePreview");
   await preview.focus();
   await preview.evaluate((element,text)=>{
@@ -18,7 +18,7 @@ async function attachCode(page, excerpt) {
     if (start<0) throw Error("The requested excerpt is missing from the preview.");
     element.setSelectionRange(start,start+text.length,"backward");
   },excerpt.replaceAll("\r\n","\n"));
-  await page.locator("#sideAddSelection").click();
+  await page.locator(action).click();
   await page.locator("#reviewAttachments").waitFor();
 }
 
@@ -94,6 +94,8 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
   const before=requests.length, id=await page.locator("#sessions").inputValue();
   assert.ok(id);
   const file=path.join(workspace,"src","selections.js");
+  const rule = "Keep the original return value in explanations.";
+  await fs.writeFile(path.join(workspace,"src","AGENTS.md"),rule);
   await fs.writeFile(file,removed+"\r\n"+fileMarker+" "+code+" "+fileMarker+"\r\n");
   await page.locator("#sideFiles").click();
   await page.locator("#sideFilesRefresh").click();
@@ -103,11 +105,22 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
   await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value.includes("UNSELECTED_SOURCE_SENTINEL"));
   await fs.writeFile(file,"NEW_DISK_CONTENT");
   await attachCode(page,removed);
+  assert.equal(await page.locator("#prompt").inputValue(),"");
+  await page.locator("#reviewAttachments").click();
+  await page.locator("#removeAttachment").click();
+  await page.locator("#attachmentsDialog[open]").waitFor({state:"hidden"});
+  await attachCode(page,removed,"#sideAskSelection");
+  await page.waitForFunction(()=>document.activeElement===document.querySelector("#prompt") &&
+    document.activeElement.value==="What do these selected lines do?");
+  assert.equal(requests.length,before);
+  await page.locator("#prompt").fill(prompt);
   await page.locator("#reviewAttachments").click();
   await page.waitForFunction(text=>document.querySelector("#attachmentText").textContent===text,removed);
   await page.locator("#removeAttachment").click();
   await page.locator("#attachmentsDialog[open]").waitFor({state:"hidden"});
-  await attachCode(page,code);
+  await attachCode(page,code,"#sideAskSelection");
+  await page.waitForFunction(()=>document.activeElement===document.querySelector("#prompt"));
+  assert.equal(await page.locator("#prompt").inputValue(),prompt);
   await page.locator("#reviewAttachments").click();
   await page.waitForFunction(text=>document.querySelector("#attachmentText").textContent===text,code);
   await page.locator("#closeAttachments").click();
@@ -137,12 +150,12 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
     await page.locator("#closeAttachments").click();
     assert.equal(requests.length,before);
     assert.equal(await page.locator("#sessions").inputValue(),id);
-    await page.locator("#prompt").fill(prompt);
     await page.locator("#send").click();
     await page.waitForFunction(()=>!document.querySelector("#send").disabled &&
       document.querySelector("#attachment").textContent==="" && document.querySelector("#chat article:last-child .turn-body").textContent==="sample answer");
     assert.equal(requests.length,before+1);
     const messages=requests.at(-1).messages;
+    assert.ok(messages[0].content.includes(rule));
     assert.ok(messages.some(message=>message.role==="user" && message.content==="hello"));
     assert.equal(messages.at(-1).content,[prompt,"Selected code: src/selections.js:2-3\n"+code,"Attachment: Web selection\n"+phrase].join("\n\n"));
     for (const marker of [removed,fileMarker,"NEW_DISK_CONTENT",pageMarker,"PRIVATE_PAGE_TITLE","PRIVATE_QUERY",url])

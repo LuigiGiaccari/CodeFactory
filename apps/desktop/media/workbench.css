@@ -100,6 +100,15 @@ body > main {
   line-height: 1.4;
 }
 #status:empty, .attachment-summary:not(:has(#attachment:not(:empty), button:not([hidden]))) { display: none }
+#turnActivity, #contextEstimate {
+  color: var(--secondary);
+  font-size: .79rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+#turnActivity:not(:empty) { margin: 0 4px 7px; max-height: 14vh; overflow: auto }
+#contextEstimate { display: block }
+#prompt:not(:placeholder-shown) + #contextEstimate { min-height: 1.4em }
 #composer {
   width: 100%;
   margin: 0;

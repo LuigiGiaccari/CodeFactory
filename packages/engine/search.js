@@ -9,12 +9,16 @@ const excluded = new Set(["node_modules", "dist", "build", "coverage", "target",
 const fileLimit = 512 * 1024;
 const byteBudget = 32 * 1024 * 1024;
 const entryBudget = 20000;
+const matchLimit = 50;
 
 export const searchTool = {
   type: "function", function: { name: "search_workspace",
-    description: "Search visible workspace files for literal text, or set mode to path to find filenames. Returns relative paths and, for text, line numbers and snippets. Narrow the query when results are truncated.",
+    description: "Search visible workspace files for literal text, or use path mode to find filenames. Exact names rank first. Narrow truncated results with folder or fileGlob.",
     parameters: { type: "object", properties: { query: { type: "string" },
-      mode: { type: "string", enum: ["text", "path"] } }, required: ["query"], additionalProperties: false } },
+      mode: { type: "string", enum: ["text", "path"] },
+      folder: { type: "string", description: "Workspace-relative folder to search recursively." },
+      fileGlob: { type: "string", description: "Case-insensitive filename pattern, e.g. *.test.js. * matches any characters and ? matches one." }
+    }, required: ["query"], additionalProperties: false } },
 };
 
 function excludedPart(name) {
@@ -29,7 +33,45 @@ async function inCheckout(root) {
   }
 }
 
-async function* candidates(root, signal) {
+async function searchFolder(root, folder) {
+  if (typeof folder !== "string" || folder.length > 1024 || /^[\\/]|[:\p{Cc}]/u.test(folder))
+    throw new Error("Choose a visible, workspace-relative search folder.");
+  const parts = folder.split(/[\\/]/).filter(part => part && part !== ".");
+  let directory = root;
+  for (const part of parts) {
+    if (excludedPart(part)) throw new Error("Choose a visible, workspace-relative search folder.");
+    directory = path.join(directory, part);
+    const stat = await fs.lstat(directory);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || path.relative(directory, await fs.realpath(directory)) !== "")
+      throw new Error("Choose a regular workspace folder without symbolic links.");
+    try { await fs.lstat(path.join(directory, ".git")); }
+    catch (error) { if (error.code === "ENOENT") continue; throw error; }
+    throw new Error("Open the nested checkout as its own workspace to search it.");
+  }
+  return parts.join("/");
+}
+
+// Match a basename without translating a user pattern to a backtracking regex.
+function filenameFilter(pattern) {
+  if (pattern === undefined) return () => true;
+  if (typeof pattern !== "string" || !pattern.trim() || pattern.length > 256 || /[\\/:\p{Cc}]/u.test(pattern))
+    throw new Error("Use a filename glob of 1 to 256 characters without a directory. Set folder separately.");
+  const glob = Array.from(pattern.toLowerCase());
+  return name => {
+    const chars = Array.from(path.posix.basename(name).toLowerCase());
+    let pos = 0, token = 0, star = -1, restart = 0;
+    while (pos < chars.length) {
+      if (glob[token] === "*") { star = token++; restart = pos; }
+      else if (glob[token] === "?" || glob[token] === chars[pos]) { token++; pos++; }
+      else if (star >= 0) { token = star + 1; pos = ++restart; }
+      else return false;
+    }
+    while (glob[token] === "*") token++;
+    return token === glob.length;
+  };
+}
+
+async function* candidates(root, folder, signal) {
   if (await inCheckout(root)) {
     // Let Git interpret nested ignore rules and negations. Launch outside the
     // project so Windows cannot pick up a git.exe from the workspace cwd.
@@ -38,8 +80,8 @@ async function* candidates(root, signal) {
     catch { throw new Error("Install Git on PATH to search this checkout with its ignore rules."); }
     let listing;
     try {
-      listing = await exec(git, ["--no-optional-locks", "-C", root, "-c", "core.fsmonitor=false",
-        "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."],
+      listing = await exec(git, ["--no-optional-locks", "--literal-pathspecs", "-C", root, "-c", "core.fsmonitor=false",
+        "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", folder || "."],
         { cwd: path.dirname(git), env: toolEnvironment(), windowsHide: true, signal, maxBuffer: 8 * 1024 * 1024, timeout: 10000 });
     } catch { signal?.throwIfAborted(); throw new Error("Git could not enumerate this checkout within the search limit."); }
     for (const name of new Set(listing.stdout.split("\0"))) {
@@ -48,7 +90,7 @@ async function* candidates(root, signal) {
     return;
   }
 
-  const dirs = [""];
+  const dirs = [folder];
   let entries = 0;
   while (dirs.length) {
     const dir = dirs.pop();
@@ -70,18 +112,32 @@ async function* candidates(root, signal) {
   }
 }
 
-export async function searchWorkspace({ query, mode = "text" }, root, signal) {
+export async function searchWorkspace({ query, mode = "text", folder = ".", fileGlob }, root, signal) {
   signal?.throwIfAborted();
   if (typeof query !== "string" || !query.trim() || query.length > 256 || /[\0\r\n]/u.test(query))
     throw new Error("Use a single-line literal search of 1 to 256 characters.");
   if (mode !== "text" && mode !== "path") throw new Error("Choose text or path search.");
-  const matches = [];
+  const includeFile = filenameFilter(fileGlob);
+  const scope = await searchFolder(root, folder);
+  const lowerQuery = query.toLowerCase();
+  // Only rank identifiers or qualified identifiers. Other queries stay literal.
+  const isSymbol = /^[$_\p{ID_Start}][$\p{ID_Continue}]*(?:(?:\.|::)[$_\p{ID_Start}][$\p{ID_Continue}]*)*$/u.test(query);
+  const exactSymbol = mode === "text" && isSymbol
+    ? new RegExp("(?<![$\\p{ID_Continue}])" + query.replace(/[.$]/g, "\\$&") + "(?![$\\p{ID_Continue}])", "u")
+    : null;
+  const groups = [[], [], []];
+  let totalMatches = 0;
+  function add(rank, match) {
+    totalMatches++;
+    if (groups[rank].length < matchLimit) groups[rank].push(match);
+  }
+  const full = () => groups[0].length === matchLimit && totalMatches > matchLimit;
   let bytes = 0, entries = 0, truncated = false;
   const buffer = Buffer.allocUnsafe(fileLimit + 1);
-  for await (const name of candidates(root, signal)) {
+  for await (const name of candidates(root, scope, signal)) {
     signal?.throwIfAborted();
     if (!name || ++entries > entryBudget) { truncated = true; break; }
-    if (mode === "path" && !name.toLowerCase().includes(query.toLowerCase())) continue;
+    if (!includeFile(name) || mode === "path" && !name.toLowerCase().includes(lowerQuery)) continue;
     const file = path.resolve(root, name);
     try {
       const relative = path.relative(root, file);
@@ -89,7 +145,12 @@ export async function searchWorkspace({ query, mode = "text" }, root, signal) {
           path.relative(file, await fs.realpath(file)) !== "") continue;
       const stat = await fs.lstat(file);
       if (!stat.isFile()) continue;
-      if (mode === "path") matches.push({ path: name });
+      if (mode === "path") {
+        const base = path.posix.basename(name).toLowerCase();
+        const exact = base === lowerQuery || name.toLowerCase() === lowerQuery;
+        const stem = path.posix.parse(base).name === lowerQuery;
+        add(exact ? 0 : stem ? 1 : 2, { path: name });
+      }
       else if (stat.size <= fileLimit) {
         if (bytes + stat.size > byteBudget) { truncated = true; break; }
         const handle = await fs.open(file, "r");
@@ -111,16 +172,18 @@ export async function searchWorkspace({ query, mode = "text" }, root, signal) {
         try { text = new TextDecoder("utf-8", { fatal: true }).decode(data); } catch { continue; }
         const lines = text.split(/\r?\n/);
         for (let i = 0; i < lines.length; i++) {
-          const at = lines[i].indexOf(query);
+          let at = lines[i].indexOf(query);
           if (at < 0) continue;
-          matches.push({ path: name, line: i + 1, text: lines[i].slice(Math.max(at - 80, 0), at + query.length + 80) });
-          if (matches.length === 50) break;
+          const whole = exactSymbol?.exec(lines[i]);
+          if (whole) at = whole.index;
+          add(exactSymbol && !whole ? 1 : 0, { path: name, line: i + 1, text: lines[i].slice(Math.max(at - 80, 0), at + query.length + 80) });
+          if (full()) break;
         }
       }
     } catch (error) {
       if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error.code)) throw error;
     }
-    if (matches.length === 50) { truncated = true; break; }
+    if (full()) break;
   }
-  return JSON.stringify({ matches, truncated });
+  return JSON.stringify({ matches: groups.flat().slice(0, matchLimit), truncated: truncated || totalMatches > matchLimit });
 }
