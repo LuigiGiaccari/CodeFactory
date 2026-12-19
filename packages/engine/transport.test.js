@@ -1,0 +1,288 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import https from "node:https";
+import tls from "node:tls";
+import { EventEmitter } from "node:events";
+import { Readable } from "node:stream";
+import { setImmediate as tick } from "node:timers/promises";
+import { gzipSync } from "node:zlib";
+import { complete } from "./transport.js";
+
+async function fixture(t, respond) {
+  const received = [];
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    received.push({ url: req.url, headers: req.headers, payload: JSON.parse(Buffer.concat(chunks).toString()) });
+    await respond(res);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
+  return { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", received };
+}
+
+const prompt = { model: "fixture-model", messages: [{ role: "user", content: "Hello" }] };
+const packet = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
+const event = data => "data: " + JSON.stringify(data) + "\r\n\r\n";
+
+test("streams split UTF-8, mixed newlines and interleaved function calls by index", async t => {
+  const reply = ": heartbeat\r\n\r\nevent: message\r\n" +
+    event(packet({ content: "hi 🌲" })) +
+    event(packet({ tool_calls: [
+      { index: 1, id: "c2", type: "function", function: { name: "se", arguments: '{"q":' } },
+      { index: 0, id: "c", type: "function", function: { name: "fi", arguments: "{" } }
+    ] })) +
+    event(packet({ tool_calls: [
+      { index: 0, id: "1", function: { name: "rst", arguments: "}" } },
+      { index: 1, function: { name: "cond", arguments: "1}" } }
+    ] })) +
+    // Both data lines are part of the same event. This uses bare CR framing.
+    'data: {"choices":[\rdata: {"delta":{"content":[{"type":"text","text":"!"}]},"finish_reason":"tool_calls"}]}\r\r' +
+    'data: {"choices":[],"usage":{"total_tokens":12}}\n\ndata: [DONE]';
+  const tools = [{ type: "function", function: { name: "first", parameters: { type: "object" } } }];
+  const { baseURL, received } = await fixture(t, async res => {
+    res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" });
+    const bytes = Buffer.from(reply);
+    const split = bytes.indexOf(Buffer.from("🌲")) + 2;
+    res.write(bytes.subarray(0, split));
+    await tick();
+    for (let i = split; i < bytes.length; i += 13) {
+      res.write(bytes.subarray(i, i + 13));
+      await tick();
+    }
+    res.end();
+  });
+  const pieces = [];
+  const output = await complete({ ...prompt, connection: { baseURL }, tools, onText: text => pieces.push(text) });
+  assert.deepEqual(pieces, ["hi 🌲", "!"]);
+  assert.deepEqual(output, {
+    text: "hi 🌲!", toolCalls: [
+      { id: "c1", name: "first", arguments: "{}" },
+      { id: "c2", name: "second", arguments: '{"q":1}' }
+    ], finishReason: "tool_calls", usage: { totalTokens: 12 }
+  });
+  assert.equal(received[0].url, "/v1/chat/completions");
+  assert.deepEqual(received[0].payload, { ...prompt, stream: true, tools, stream_options: { include_usage: true } });
+  assert.equal(received[0].headers.authorization, undefined);
+});
+
+test("uses a runtime credential and supports JSON, custom request paths and full endpoint URLs", async t => {
+  const keyName = "CODEFACTORY_TRANSPORT_TEST_KEY";
+  const prior = process.env[keyName];
+  process.env[keyName] = "transport-fixture-only";
+  t.after(() => { if (prior === undefined) delete process.env[keyName]; else process.env[keyName] = prior; });
+  const { baseURL, received } = await fixture(t, res => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ choices: [{ message: { content: [{ type: "text", text: "yes" }] }, finish_reason: "stop" }] }));
+  });
+  const c = { baseURL, stream: false, headers: { "X-Tenant": "fixture" }, apiKeyEnv: keyName, chatPath: "custom/replies", authHeader: "X-Fixture-Key", authScheme: "" };
+  assert.deepEqual(await complete({ ...prompt, connection: c }), { text: "yes", toolCalls: [], finishReason: "stop" });
+  assert.equal(received[0].url, "/v1/custom/replies");
+  assert.equal(received[0].headers["x-fixture-key"], "transport-fixture-only");
+  assert.equal(received[0].headers["x-tenant"], "fixture");
+  assert.equal(received[0].payload.stream, false);
+  assert.equal(received[0].payload.stream_options, undefined);
+  await complete({ ...prompt, connection: { baseURL: baseURL + "/chat/completions/", chatPath: "chat/completions", apiKeyEnv: keyName } });
+  assert.equal(received[1].url, "/v1/chat/completions");
+  assert.equal(received[1].headers.authorization, "Bearer transport-fixture-only");
+});
+
+test("rejects unresolved credential references and cross-origin override paths before sending", async () => {
+  for (const connection of [
+    { baseURL: "http://127.0.0.1:1", apiKeyEnv: "CODEFACTORY_TRANSPORT_NEVER_CONFIGURED_FIXTURE" },
+    { baseURL: "http://127.0.0.1:1", chatPath: "https://different.invalid/private" },
+    { baseURL: "http://user:fixture-secret@127.0.0.1:1" }
+  ]) {
+    await assert.rejects(complete({ ...prompt, connection }), e => e.requestStarted === false && e.retryable === false && !e.message.includes("fixture-secret"));
+  }
+});
+
+test("classifies provider statuses without including response bodies, headers or URLs", async t => {
+  let code = 401;
+  const { baseURL } = await fixture(t, res => { res.writeHead(code); res.end("private-fixture-body"); });
+  for (const [status, retryable] of [[401, false], [403, false], [400, false], [429, true], [503, true]]) {
+    code = status;
+    await assert.rejects(complete({ ...prompt, connection: { baseURL } }), e => {
+      assert.equal(e.status, status);
+      assert.equal(e.requestStarted, true);
+      assert.equal(e.retryable, retryable);
+      assert.doesNotMatch(e.message, /private-fixture-body|127\.0\.0\.1/);
+      return true;
+    });
+  }
+});
+
+test("an early stream end can fall back before text delivery and cannot replay a visible prefix", async t => {
+  const { baseURL } = await fixture(t, res => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(event(packet({ content: "partial" })));
+  });
+  const request = { ...prompt, connection: { baseURL } };
+  await assert.rejects(complete(request), e => e.retryable === true);
+  const pieces = [];
+  await assert.rejects(complete({ ...request, onText: x => pieces.push(x) }), e => e.retryable === false);
+  assert.deepEqual(pieces, ["partial"]);
+});
+
+test("distinguishes user cancellation from a provider timeout", async t => {
+  const { baseURL } = await fixture(t, () => {});
+  const stop = new AbortController();
+  stop.abort(new Error("private-cancel-reason"));
+  await assert.rejects(complete({ ...prompt, connection: { baseURL }, signal: stop.signal }),
+    e => e.name === "AbortError" && !e.requestStarted && !e.retryable && !e.message.includes("private-cancel-reason"));
+  await assert.rejects(complete({ ...prompt, connection: { baseURL, timeoutMs: 25 } }), e => e.retryable && /timed out/.test(e.message));
+});
+
+test("recognizes in-stream errors and refuses incomplete or unsupported tool requests", async t => {
+  let data;
+  const { baseURL } = await fixture(t, res => {
+    res.writeHead(200, { "content-type": "text/event-stream" }); res.end(event(data) + "data: [DONE]\n\n");
+  });
+  data = { error: { code: "rate_limit_exceeded", message: "private-fixture-message" } };
+  await assert.rejects(complete({ ...prompt, connection: { baseURL } }), e => e.retryable && !e.message.includes("private-fixture-message"));
+  for (const bad of [
+    packet({ tool_calls: [{ index: 0, type: "custom" }] }),
+    packet({ tool_calls: [{ index: 0, function: { name: "no_id" } }] }),
+    packet({ tool_calls: [{ index: 0, id: "x", function: { name: "truncated", arguments: "{" } }] }, "length")
+  ]) {
+    data = bad;
+    await assert.rejects(complete({ ...prompt, connection: { baseURL } }), e => !e.retryable && /tool call/.test(e.message));
+  }
+});
+
+test("forwards only permitted model options and keeps the selected request and credentials intact", async t => {
+  const { baseURL, received } = await fixture(t, res => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }));
+  });
+  const options = {
+    reasoning_effort: "high", chat_template_kwargs: { enable_thinking: false, other: "ignored" },
+    model: "different", messages: [], tools: [{ type: "custom" }], stream: false,
+    headers: { Authorization: "synthetic-override" }, apiKeyEnv: "SHOULD_NEVER_BE_READ"
+  };
+  await complete({ ...prompt, connection: { baseURL }, options });
+  assert.deepEqual(received[0].payload, {
+    ...prompt, stream: true, stream_options: { include_usage: true }, reasoning_effort: "high", chat_template_kwargs: { enable_thinking: false }
+  });
+  assert.equal(received[0].headers.authorization, undefined);
+  for (const invalid of [{ reasoning_effort: 7 }, { reasoning_effort: "high\r\n" }, { chat_template_kwargs: { enable_thinking: "yes" } }]) {
+    await assert.rejects(complete({ ...prompt, connection: { baseURL }, options: invalid }), e => !e.retryable);
+  }
+  assert.equal(received.length, 1);
+});
+
+test("provider HTTPS verifies against the combined CA stores and preserves compressed streams without contacting a server",
+  { skip: typeof tls.getCACertificates !== "function" }, async t => {
+    const queried = [];
+    t.mock.method(tls, "getCACertificates", type => {
+      queried.push(type);
+      return type === "default" ? ["default-ca", "extra-ca"] : ["system-ca", "default-ca"];
+    });
+    const requestBody = [], seenOptions = [];
+    t.mock.method(https, "request", (_url, init, respond) => {
+      seenOptions.push(init);
+      const request = new EventEmitter();
+      request.end = body => {
+        requestBody.push(JSON.parse(body));
+        const reply = event(packet({ content: "hello" }, "stop")) + "data: [DONE]\n\n";
+        const incoming = Readable.from([gzipSync(reply)]);
+        incoming.statusCode = 200;
+        incoming.headers = { "content-type": "text/event-stream", "content-encoding": "gzip" };
+        respond(incoming);
+      };
+      return request;
+    });
+    const result = await complete({ ...prompt, connection: { baseURL: "https://provider.invalid/v1" } });
+    assert.deepEqual(result, { text: "hello", toolCalls: [], finishReason: "stop" });
+    assert.deepEqual(queried, ["default", "system"]);
+    assert.deepEqual(seenOptions[0].ca, ["default-ca", "extra-ca", "system-ca"]);
+    assert.equal(seenOptions[0].rejectUnauthorized, true);
+    assert.equal(seenOptions[0].method, "POST");
+    assert.ok(seenOptions[0].signal instanceof AbortSignal);
+    assert.deepEqual(requestBody, [{ ...prompt, stream: true, stream_options: { include_usage: true } }]);
+  });
+
+test("HTTPS certificate diagnostics omit peer values and keep verification failures terminal",
+  { skip: typeof tls.getCACertificates !== "function" }, async t => {
+    let code;
+    t.mock.method(https, "request", () => {
+      const request = new EventEmitter();
+      request.end = () => request.emit("error", Object.assign(new Error("synthetic private peer"), { code }));
+      return request;
+    });
+    for (const [failure, advice] of [["UNABLE_TO_VERIFY_LEAF_SIGNATURE", /approved system CA/], ["ERR_TLS_CERT_ALTNAME_INVALID", /failed verification/]]) {
+      code = failure;
+      await assert.rejects(complete({ ...prompt, connection: { baseURL: "https://provider.invalid/v1" } }), error => {
+        assert.match(error.message, advice);
+        assert.doesNotMatch(error.message, /synthetic private peer|provider\.invalid/);
+        assert.equal(error.retryable, false);
+        return true;
+      });
+    }
+  });
+
+test("embedded runtimes without access to the CA listing API keep the host's default fetch", async t => {
+  if (typeof tls.getCACertificates === "function") {
+    t.mock.method(tls, "getCACertificates", () => { throw new Error("unavailable"); });
+  }
+  const fallback = t.mock.method(globalThis, "fetch", async (_url, init) => {
+    assert.equal(init.redirect, "error");
+    const response = { choices: [{ message: { content: "fallback" }, finish_reason: "stop" }] };
+    return Response.json(response);
+  });
+  const result = await complete({ ...prompt, connection: { baseURL: "https://provider.invalid/v1" } });
+  assert.equal(result.text, "fallback");
+  assert.equal(fallback.mock.callCount(), 1);
+});
+
+test("merges cumulative stream usage snapshots once and allows disabling the request option", async t => {
+  const {baseURL,received} = await fixture(t, res => {
+    res.setHeader("content-type","text/event-stream");
+    const first = {...packet({content:"answer"}), usage:{prompt_tokens:10, prompt_tokens_details:{cached_tokens:4}}};
+    const last = {choices:[], usage:{prompt_tokens:10,completion_tokens:5,total_tokens:15,cost:0.125,cost_currency:"EUR"}};
+    res.end(event(first) + event(packet({}, "stop")) + event(last) + "data: [DONE]\n\n");
+  });
+  const result = await complete({...prompt,connection:{baseURL,includeUsage:false}});
+  assert.deepEqual(result.usage,{inputTokens:10,cachedInputTokens:4,outputTokens:5,totalTokens:15,actualCost:0.125,currency:"EUR"});
+  assert.equal(received[0].payload.stream_options,undefined);
+});
+
+test("extracts JSON usage from a successful call or a dispatched provider failure", async t => {
+  let success = true;
+  const {baseURL} = await fixture(t, res => {
+    res.setHeader("content-type","application/json");
+    if (success) {
+      res.end(JSON.stringify({choices:[{message:{content:"reply"},finish_reason:"stop"}],usage:{prompt_tokens:3,completion_tokens:1,cost:0}}));
+    } else {
+      res.statusCode = 502;
+      res.end(JSON.stringify({error:{message:"private fixture",usage:{cost_usd:0.02}}}));
+    }
+  });
+  const request = {...prompt,connection:{baseURL,stream:false,usageCurrency:"EUR"}};
+  assert.deepEqual((await complete(request)).usage,{inputTokens:3,outputTokens:1,actualCost:0,currency:"EUR"});
+  success = false;
+  await assert.rejects(complete(request), e => {
+    assert.equal(e.requestStarted,true);
+    assert.deepEqual(e.usage,{actualCost:.02,currency:"USD"});
+    assert.doesNotMatch(e.message,/private fixture/);
+    return true;
+  });
+});
+
+test("preserves observed usage if the caller cancels an active stream", async t => {
+  const control = new AbortController();
+  const {baseURL} = await fixture(t, res => {
+    res.setHeader("content-type","text/event-stream");
+    res.write(event({...packet({content:"first"}),usage:{prompt_tokens:6,completion_tokens:1}}));
+  });
+  await assert.rejects(complete({...prompt,connection:{baseURL},signal:control.signal,onText:() => control.abort()}), e => {
+    assert.equal(e.name,"AbortError");
+    assert.equal(e.requestStarted,true);
+    assert.deepEqual(e.usage,{inputTokens:6,outputTokens:1});
+    return true;
+  });
+});

@@ -1,0 +1,344 @@
+// OpenAI-compatible chat completions. A connection supplies a trusted endpoint
+// and an environment variable name; provider responses never appear in errors.
+import https from "node:https";
+import tls from "node:tls";
+import { Readable, pipeline } from "node:stream";
+import zlib from "node:zlib";
+import { readProviderUsage } from "./accounting.js";
+
+class ProviderError extends Error {
+  constructor(message, retryable = false, status) {
+    super(message);
+    this.name = "ProviderError";
+    this.retryable = retryable;
+    this.requestStarted = false;
+    if (status !== undefined) this.status = status;
+  }
+}
+
+function requestTarget(connection) {
+  try {
+    const url = new URL(connection.baseURL);
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (url.protocol !== "https:" && !(local && url.protocol === "http:")) throw new Error();
+    if (url.username || url.password || url.hash) throw new Error();
+    const basePath = url.pathname.replace(/\/+$/, "");
+    const alreadyComplete = connection.chatPath === "chat/completions" && basePath.endsWith("/chat/completions");
+    if (connection.chatPath !== undefined && !alreadyComplete) {
+      if (typeof connection.chatPath !== "string" || !connection.chatPath) throw new Error();
+      const base = new URL(url);
+      base.pathname = base.pathname.replace(/\/?$/, "/");
+      const target = new URL(connection.chatPath, base);
+      if (target.origin !== url.origin || target.username || target.password || target.hash) throw new Error();
+      return target;
+    }
+    url.pathname = basePath.endsWith("/chat/completions") ? basePath : basePath + "/chat/completions";
+    return url;
+  } catch {
+    throw new ProviderError("Invalid provider endpoint. Use HTTPS or a local loopback HTTP endpoint.");
+  }
+}
+
+function requestHeaders(connection, streaming) {
+  try {
+    const headers = new Headers(connection.headers);
+    headers.set("Content-Type", "application/json");
+    if (!headers.has("Accept")) headers.set("Accept", streaming ? "text/event-stream, application/json" : "application/json");
+    if (connection.apiKeyEnv !== undefined) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(connection.apiKeyEnv)) throw new Error();
+      const key = process.env[connection.apiKeyEnv];
+      if (!key) throw new ProviderError("The configured provider credential environment variable is empty.");
+      const scheme = connection.authScheme ?? "Bearer";
+      headers.set(connection.authHeader ?? "Authorization", scheme ? scheme + " " + key : key);
+    }
+    return headers;
+  } catch (error) {
+    if (error instanceof ProviderError) throw error;
+    throw new ProviderError("Invalid provider request headers or credential configuration.");
+  }
+}
+
+function statusError(status) {
+  const retryable = [408, 425, 429].includes(status) || (status >= 500 && status < 600);
+  return new ProviderError("The model provider returned HTTP " + status + ".", retryable, status);
+}
+
+function responseError(error) {
+  const status = Number(error?.status ?? error?.code);
+  if (Number.isInteger(status) && status >= 400 && status < 600) return statusError(status);
+  const retryable = [error?.type, error?.code].some(value =>
+    ["rate_limit_exceeded", "rate_limit_error", "server_error", "overloaded_error", "service_unavailable", "timeout"].includes(value)
+  );
+  return new ProviderError("The model provider returned an error in the response.", retryable);
+}
+
+function addModelOptions(body, options) {
+  if (!options) return;
+  if (Object.hasOwn(options, "reasoning_effort")) {
+    const effort = options.reasoning_effort;
+    if (typeof effort !== "string" || !effort.trim() || /\p{Cc}/u.test(effort)) {
+      throw new ProviderError("Invalid reasoning_effort model option.");
+    }
+    body.reasoning_effort = effort;
+  }
+  const template = options.chat_template_kwargs;
+  if (template && Object.hasOwn(template, "enable_thinking")) {
+    if (typeof template.enable_thinking !== "boolean") {
+      throw new ProviderError("The enable_thinking model option must be a boolean.");
+    }
+    body.chat_template_kwargs = { enable_thinking: template.enable_thinking };
+  }
+}
+
+function providerResponse(message) {
+  const status = message.statusCode;
+  if ([204, 205, 304].includes(status)) {
+    message.resume();
+    return new Response(null, { status });
+  }
+  let body = message;
+  // Most providers send identity. Decode common Content-Encoding values if the
+  // provider or a forwarding proxy compresses the response.
+  const decoders = new Map([
+    ["gzip", zlib.createGunzip], ["deflate", zlib.createInflate],
+    ["br", zlib.createBrotliDecompress], ["zstd", zlib.createZstdDecompress]
+  ]);
+  const encodings = (message.headers["content-encoding"] ?? "").split(",").map(x => x.trim().toLowerCase()).filter(x => x && x !== "identity");
+  if (encodings.length && encodings.every(encoding => decoders.get(encoding))) {
+    const transforms = encodings.reverse().map(encoding => decoders.get(encoding)());
+    body = pipeline(message, ...transforms, () => {}); // The web reader receives stream errors.
+  } else if (encodings.length && status >= 200 && status < 300) {
+    throw new ProviderError("Unsupported model provider response compression.");
+  }
+  return new Response(Readable.toWeb(body), { status, headers: { "content-type": message.headers["content-type"] ?? "" } });
+}
+
+function sendRequest(url, headers, body, signal) {
+  const defaultRequest = () => fetch(url, { method: "POST", headers, body, signal, redirect: "error" });
+  if (url.protocol !== "https:" || typeof tls.getCACertificates !== "function") {
+    return defaultRequest();
+  }
+  // The host may have added its own roots, including NODE_EXTRA_CA_CERTS.
+  // Pass both stores to this request only; never change the editor's TLS state.
+  let ca;
+  try { ca = [...new Set([...tls.getCACertificates("default"), ...tls.getCACertificates("system")])]; }
+  catch { return defaultRequest(); } // Some embedded runtimes expose only part of Node's TLS API.
+  return new Promise((resolve, reject) => {
+    const request = https.request(url, {
+      method: "POST", headers: Object.fromEntries(headers), rejectUnauthorized: true, ca, signal
+    }, message => {
+      try { resolve(providerResponse(message)); }
+      catch (error) { message.destroy(); reject(error); }
+    });
+    request.on("error", reject);
+    request.end(body);
+  });
+}
+
+function networkError(error) {
+  const code = error?.cause?.code ?? error?.code;
+  if (["UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "UNABLE_TO_GET_ISSUER_CERT", "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+       "SELF_SIGNED_CERT_IN_CHAIN", "DEPTH_ZERO_SELF_SIGNED_CERT", "CERT_UNTRUSTED"].includes(code)) {
+    return new ProviderError("The provider certificate chain is untrusted. Consult your administrator about the approved system CA or NODE_EXTRA_CA_CERTS.");
+  }
+  if (["ERR_TLS_CERT_ALTNAME_INVALID", "CERT_REVOKED", "CERT_HAS_EXPIRED", "CERT_NOT_YET_VALID"].includes(code)) {
+    return new ProviderError("The provider TLS certificate failed verification. Contact your administrator.");
+  }
+  return new ProviderError("Could not read the model provider response. Check the connection.", true);
+}
+
+// EventSource framing works on decoded lines, independent of fetch chunk boundaries.
+// A field can span arbitrary TCP chunks, including the two bytes of a CRLF.
+async function* eventData(stream) {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let line = "", fields = [], lastWasCR = false;
+  function* consume(text) {
+    for (let i = 0; i < text.length; ) {
+      if (lastWasCR && text[i] === "\n") i++;
+      lastWasCR = false;
+      if (i === text.length) break;
+      const start = i;
+      while (i < text.length && text[i] !== "\r" && text[i] !== "\n") i++;
+      line += text.slice(start, i);
+      if (i === text.length) break;
+      lastWasCR = text[i++] === "\r";
+      if (!line && fields.length) {
+        yield fields.join("\n");
+        fields = [];
+      } else if (line === "data") {
+        fields.push("");
+      } else if (line.startsWith("data:")) {
+        fields.push(line.slice(5).replace(/^ /, ""));
+      }
+      line = "";
+    }
+  }
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      yield* consume(decoder.decode(value, { stream: true }));
+    }
+    yield* consume(decoder.decode() + "\n\n");
+  } finally {
+    try { await reader.cancel(); } catch { /* The peer may have already closed. */ }
+    reader.releaseLock();
+  }
+}
+
+function parseJSON(raw) {
+  try { return JSON.parse(raw); }
+  catch { throw new ProviderError("The model provider returned invalid JSON."); }
+}
+
+async function errorResponseUsage(response, currency) {
+  const body = response.body;
+  if (!body) return undefined;
+  if (!/\bjson\b/i.test(response.headers.get("content-type") ?? "")) {
+    await body.cancel().catch(() => {});
+    return undefined;
+  }
+  const reader = body.getReader(), chunks = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 65536) return undefined;
+      chunks.push(value);
+    }
+    // Error diagnostics are never retained. Only return bounded, numeric
+    // accounting fields if the provider supplied any alongside its error.
+    const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return readProviderUsage(data?.usage ?? data?.error?.usage, currency);
+  } catch { return undefined; }
+  finally {
+    try { await reader.cancel(); } catch { /* Response may already be closed. */ }
+    reader.releaseLock();
+  }
+}
+
+function contentText(content) {
+  if (content == null) return "";
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content
+    .filter(part => ["text", "output_text"].includes(part?.type) && typeof part.text === "string")
+    .map(part => part.text).join("");
+  throw new ProviderError("The model provider returned invalid message content.");
+}
+
+export async function complete({ connection, model, messages, tools, options, signal, onText }) {
+  if (!connection || typeof model !== "string" || !model || !Array.isArray(messages)) {
+    throw new ProviderError("A provider connection, model name and message list are required.");
+  }
+  const streaming = connection.stream !== false;
+  const url = requestTarget(connection);
+  const headers = requestHeaders(connection, streaming);
+  const timeoutMs = connection.timeoutMs ?? 60000;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647) {
+    throw new ProviderError("The provider timeout must be a positive number of milliseconds.");
+  }
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const body = { model, messages, stream: streaming };
+  if (streaming && connection.includeUsage !== false) body.stream_options = { include_usage: true };
+  if (tools?.length) body.tools = tools;
+  addModelOptions(body, options);
+  let encoded;
+  try { encoded = JSON.stringify(body); }
+  catch { throw new ProviderError("The model request could not be encoded as JSON."); }
+
+  const pieces = [], calls = new Map();
+  let finishReason, sawChoice = false, delivered = false, requestStarted = false, usage;
+  async function accept(packet, streamingPacket) {
+    const snapshot = readProviderUsage(packet?.usage, connection.usageCurrency);
+    if (snapshot) {
+      // Counters on repeated stream frames are cumulative, never additive.
+      usage = { ...usage, ...snapshot };
+      if (snapshot.actualCost !== undefined && !snapshot.currency) delete usage.currency;
+    }
+    if (packet?.error) throw responseError(packet.error);
+    if (!Array.isArray(packet?.choices)) throw new ProviderError("The model provider returned no choices.");
+    const choice = packet.choices.find(item => (item?.index ?? 0) === 0);
+    if (!choice) return; // Usage-only packets have no choices.
+    sawChoice = true;
+    if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;
+    const part = streamingPacket ? choice.delta : choice.message;
+    if (!part) {
+      if (streamingPacket && finishReason) return;
+      throw new ProviderError("The provider returned an invalid completion choice.");
+    }
+    const text = contentText(part.content);
+    if (text) {
+      pieces.push(text);
+      if (onText) {
+        delivered = true;
+        try { await onText(text); }
+        catch { throw new ProviderError("The response text callback failed."); }
+        signal?.throwIfAborted();
+      }
+    }
+    if (part.tool_calls == null) return;
+    if (!Array.isArray(part.tool_calls)) throw new ProviderError("The provider returned an invalid tool call.");
+    for (const [position, fragment] of part.tool_calls.entries()) {
+      const index = fragment?.index ?? position;
+      if (!Number.isSafeInteger(index) || index < 0 || !fragment || (fragment.type && fragment.type !== "function")) {
+        throw new ProviderError("The provider returned an unsupported tool call.");
+      }
+      const call = calls.get(index) ?? { id: "", name: "", arguments: "" };
+      for (const [field, value] of [["id", fragment.id], ["name", fragment.function?.name], ["arguments", fragment.function?.arguments]]) {
+        if (value == null) continue;
+        if (typeof value !== "string") throw new ProviderError("The provider returned an invalid tool call fragment.");
+        call[field] += value;
+      }
+      calls.set(index, call);
+    }
+  }
+
+  try {
+    signal?.throwIfAborted();
+    requestStarted = true;
+    const response = await sendRequest(url, headers, encoded, requestSignal);
+    if (!response.ok) {
+      usage = await errorResponseUsage(response, connection.usageCurrency);
+      throw statusError(response.status);
+    }
+    if (!response.body) throw new ProviderError("The model provider returned an empty response.", true);
+    if ((response.headers.get("content-type") ?? "").toLowerCase().includes("text/event-stream")) {
+      let done = false;
+      for await (const event of eventData(response.body)) {
+        if (!event.trim()) continue;
+        if (event.trim() === "[DONE]") { done = true; break; }
+        await accept(parseJSON(event), true);
+      }
+      if (!done && !finishReason) throw new ProviderError("The model response stream ended early.", true);
+    } else {
+      await accept(parseJSON(await response.text()), false);
+    }
+    if (!sawChoice) throw new ProviderError("The model provider returned no completion.");
+    const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
+    if (toolCalls.some(call => !call.id || !call.name) ||
+        (toolCalls.length && ["length", "content_filter"].includes(finishReason))) {
+      throw new ProviderError("The provider did not finish its tool call.");
+    }
+    return { text: pieces.join(""), toolCalls, finishReason: finishReason ?? (toolCalls.length ? "tool_calls" : "stop"),
+      ...(usage && { usage }) };
+  } catch (error) {
+    if (signal?.aborted) {
+      const cancelled = new ProviderError("The model request was cancelled.");
+      cancelled.name = "AbortError";
+      cancelled.requestStarted = requestStarted;
+      if (usage) cancelled.usage = usage;
+      throw cancelled;
+    }
+    const safe = timeout.aborted ? new ProviderError("The model provider timed out.", true)
+      : error instanceof ProviderError ? error : networkError(error);
+    // A replay on another model would duplicate text already shown to the user.
+    if (delivered) safe.retryable = false;
+    safe.requestStarted = requestStarted;
+    if (usage) safe.usage = usage;
+    throw safe;
+  }
+}

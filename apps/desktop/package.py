@@ -1,0 +1,55 @@
+"""Package an installed, unmodified Electron distribution for the current platform."""
+import argparse
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tarfile
+import tempfile
+import zipfile
+sys.dont_write_bytecode=True
+
+HERE=Path(__file__).resolve().parent
+EDITOR=HERE.parent/'editor'
+spec=importlib.util.spec_from_file_location('editor_packager',EDITOR/'package.py')
+packager=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(packager)
+def build(dist):
+    version=json.loads((HERE/'package.json').read_text())['version']
+    expected=json.loads((HERE/'package.json').read_text())['devDependencies']['electron']
+    if (dist/'version').read_text().strip() != expected: raise ValueError(f'Expected stock Electron {expected}')
+    windows=(dist/'electron.exe').is_file()
+    if not windows and not (dist/'electron').is_file(): raise ValueError('Provide a Windows or Linux x64 Electron distribution.')
+    for notice in ('LICENSE','LICENSES.chromium.html'):
+        if not (dist/notice).is_file(): raise ValueError(f'Electron distribution is missing {notice}')
+    out=HERE/'dist'; out.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out) as name:
+        tmp=Path(name)
+        appdir=tmp/'application'
+        shutil.copytree(dist,appdir,ignore=shutil.ignore_patterns('default_app.asar'))
+        (appdir/('electron.exe' if windows else 'electron')).rename(appdir/('CodeFactory.exe' if windows else 'codefactory'))
+        app=appdir/'resources'/'app'; app.mkdir()
+        for filename in ('main.cjs','preload.cjs','package.json'): shutil.copyfile(HERE/filename,app/filename)
+        shutil.copyfile(EDITOR/'host.mjs',app/'host.mjs')
+        for filename,data in packager.engine_files():
+            dest=app/filename; dest.parent.mkdir(exist_ok=True); dest.write_bytes(data)
+        media=app/'media'; media.mkdir()
+        for filename in ('chat.css','chat.js'): shutil.copyfile(EDITOR/'media'/filename,media/filename)
+        page=(EDITOR/'media'/'chat.html').read_text().replace('{{source}}',"'self'").replace('{{js}}','chat.js').replace('{{css}}','chat.css')
+        (media/'index.html').write_text(page,encoding='utf-8')
+        if windows:
+            shutil.copyfile(HERE/'install.ps1',tmp/'install.ps1')
+            result=out/f'CodeFactory-Desktop-{version}-windows-x64.zip'
+            with zipfile.ZipFile(result,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=2) as archive:
+                for file in sorted(tmp.rglob('*')):
+                    if file.is_file(): archive.write(file,file.relative_to(tmp))
+        else:
+            result=out/f'CodeFactory-Desktop-{version}-linux-x64.tar.gz'
+            with tarfile.open(result,'w:gz') as archive: archive.add(appdir,arcname='codefactory')
+        print(result)
+if __name__=='__main__':
+    args=argparse.ArgumentParser()
+    args.add_argument('--electron-dist',type=Path,default=Path(os.environ.get('ELECTRON_DIST',HERE/'node_modules'/'electron'/'dist')))
+    build(args.parse_args().electron_dist)

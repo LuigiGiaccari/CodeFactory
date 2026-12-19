@@ -1,0 +1,140 @@
+const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electron");
+const path = require("node:path");
+const fs = require("node:fs/promises");
+const { pathToFileURL } = require("node:url");
+const { homedir } = require("node:os");
+
+app.setName("CodeFactory");
+const dataRoot = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
+const data = path.resolve(
+  process.env.CODEFACTORY_HOME ||
+    path.join(dataRoot || path.join(homedir(), ".local", "share"), "CodeFactory"),
+  "desktop",
+);
+app.setPath("userData", data);
+app.setAppUserModelId("tools.codefactory.desktop");
+async function initialize() {
+  await fs.mkdir(data, { recursive: true });
+  const settingsFile = path.join(data, "settings.json");
+  let settings = {};
+  try {
+    settings = JSON.parse(await fs.readFile(settingsFile, "utf8"));
+  } catch (e) {
+    if (e.code !== "ENOENT") throw new Error("Cannot read desktop settings.");
+  }
+  const save = async (updates) => {
+    const next = { ...settings, ...updates };
+    const tmp = settingsFile + "." + process.pid + ".tmp";
+    await fs.writeFile(tmp, JSON.stringify(next), { mode: 0o600 });
+    await fs.rename(tmp, settingsFile);
+    settings = next;
+  };
+  const page = path.join(__dirname, "media", "index.html");
+  const win = new BrowserWindow({
+    title: "CodeFactory",
+    minWidth: 430,
+    minHeight: 420,
+    width: 880,
+    height: 720,
+    backgroundColor: "#f6f7f5",
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
+  session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
+  const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
+  const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
+  const pick = async (label, properties, filters) => {
+    const res = await dialog.showOpenDialog(win, { buttonLabel: label, properties, filters });
+    return res.canceled ? undefined : res.filePaths[0];
+  };
+  const host = createChatHost({
+    createEngine: engineMod.createEngine,
+    post: (msg) => {
+      if (!win.isDestroyed()) win.webContents.send("codefactory:response", msg);
+    },
+    getProfile: () => settings.profile,
+    chooseProfile: async () => {
+      const file = await pick(
+        "Use profile",
+        ["openFile"],
+        [{ name: "Configuration", extensions: ["json"] }],
+      );
+      if (file) await save({ profile: file });
+      return !!file;
+    },
+    getWorkspace: () => settings.workspace,
+    chooseWorkspace: async () => {
+      const folder = await pick("Use workspace", ["openDirectory"]);
+      if (folder) await save({ workspace: folder });
+      return !!folder;
+    },
+    chooseAttachment: () => pick("Attach text file", ["openFile"]),
+    showReport: async (filename) => shell.showItemInFolder(filename),
+    openIssue: (url) => shell.openExternal(url),
+    approve: async (change) => {
+      const response = await dialog.showMessageBox(win, {
+        type: "question",
+        buttons: ["Decline", "View proposed contents"],
+        defaultId: 0,
+        cancelId: 0,
+        message: (change.exists ? "Replace " : "Create ") + change.path + "?",
+      });
+      if (response.response !== 1) return false;
+      const preview = new BrowserWindow({
+        parent: win,
+        modal: true,
+        width: 730,
+        height: 560,
+        title: "Review file contents",
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+      });
+      const html =
+        '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><pre>' +
+        String(change.content).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") +
+        "</pre>";
+      await preview.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+      await new Promise((resolve) => preview.once("closed", resolve));
+      if (win.isDestroyed()) return false;
+      return (
+        (
+          await dialog.showMessageBox(win, {
+            type: "question",
+            buttons: ["Decline", "Apply"],
+            defaultId: 0,
+            cancelId: 0,
+            message: "Apply the reviewed change to " + change.path + "?",
+          })
+        ).response === 1
+      );
+    },
+  });
+  ipcMain.on("codefactory:request", (event, msg) => {
+    if (
+      event.sender === win.webContents &&
+      event.senderFrame === win.webContents.mainFrame &&
+      event.senderFrame.url === pathToFileURL(page).href
+    )
+      void host.handle(msg);
+  });
+  win.once("closed", () => host.cancel());
+  await win.loadFile(page);
+}
+app.on("window-all-closed", () => app.quit());
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app
+    .whenReady()
+    .then(initialize)
+    .catch((e) => {
+      dialog.showErrorBox("CodeFactory", e.message);
+      app.exit(1);
+    });
+}

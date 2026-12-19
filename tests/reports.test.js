@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { writeReport } from "../packages/engine/reports.js";
+import { prepareIssue, publishIssue } from "../packages/engine/issues.js";
+
+test("private reports omit messages and tool output by default, redact explicit transcripts, and require reviewed contents for GitHub", async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(),"cf-report-"));
+  t.after(() => fs.rm(home,{recursive:true,force:true}));
+  const config = {connection:{baseURL:"https://service.example.invalid/v1"},models:[{id:"synthetic-private-model"}],
+    reporting:{githubRepository:"example/project"}};
+  const session = {sessionId:"test-session",outcome:"failed",failure:{type:"provider",httpStatus:503},
+    messages:[{role:"user",content:"private prompt, api_key=synthetic-secret"},{role:"tool",content:"private file contents"}]};
+  const params = {home,config,session,cost:{calls:1},description:"synthetic-private-model errored at service.example.invalid"};
+  const saved = await writeReport(params);
+  const text = await fs.readFile(saved.path,"utf8");
+  for (const value of ["private prompt","private file contents","synthetic-private-model","service.example.invalid","synthetic-secret"]) assert.ok(!text.includes(value));
+  assert.equal(JSON.parse(text).failure.httpStatus,503);
+  const explicit = await writeReport({...params,includeTranscript:true});
+  const withText = await fs.readFile(explicit.path,"utf8");
+  assert.ok(withText.includes("private prompt"));
+  assert.ok(!withText.includes("synthetic-secret") && !withText.includes("private file contents"));
+  const preview = await prepareIssue(home,config,saved.reportId);
+  let submissions = 0;
+  const submit = async args => {
+    submissions++;
+    assert.ok(args.includes("github.com/example/project"));
+    assert.equal(await fs.readFile(args.at(-1),"utf8"),preview.body);
+    return "https://github.com/example/project/issues/42";
+  };
+  await assert.rejects(publishIssue(home,config,saved.reportId,"incorrect",submit),/Review/);
+  assert.equal(submissions,0);
+  const created = await publishIssue(home,config,saved.reportId,preview.previewId,submit);
+  assert.equal(created.url,"https://github.com/example/project/issues/42");
+  assert.deepEqual(await publishIssue(home,config,saved.reportId,preview.previewId,submit),created);
+  assert.equal(submissions,1);
+  const other = { ...config, reporting:{githubRepository:"example/elsewhere"} };
+  await assert.rejects(publishIssue(home,other,saved.reportId,preview.previewId,submit),/Review/);
+});

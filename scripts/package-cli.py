@@ -1,0 +1,21 @@
+import json
+import zipfile
+from pathlib import Path
+
+
+root = Path(__file__).resolve().parents[1]
+version = json.loads((root / "package.json").read_text(encoding="utf-8"))["version"]
+target = root / "dist" / f"CodeFactory-CLI-{version}.zip"
+target.parent.mkdir(parents=True, exist_ok=True)
+engine_files = sorted((root / "packages" / "engine").glob("*.js"))
+engine_files = [file for file in engine_files if not file.name.endswith(".test.js")]
+with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    for file in [root / "package.json", root / "apps/cli/main.js", *engine_files]:
+        archive.write(file, file.relative_to(root).as_posix())
+    launcher = zipfile.ZipInfo("codefactory")
+    launcher.create_system = 3
+    launcher.external_attr = 0o100755 << 16
+    archive.writestr(launcher, '#!/bin/sh\nexec node "$(dirname "$0")/apps/cli/main.js" "$@"\n')
+    archive.writestr("codefactory.cmd", '@echo off\r\nnode "%~dp0apps\\cli\\main.js" %*\r\n')
+    archive.writestr("INSTALL.txt", "Install Node.js 22 or later. Extract this archive into a new directory.\nRun codefactory --help (codefactory.cmd on Windows).\n")
+print(target)

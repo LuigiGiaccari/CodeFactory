@@ -1,0 +1,166 @@
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+function requireValue(condition, message) {
+  if (!condition) throw new Error("Invalid profile: " + message);
+}
+
+function record(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function identifier(value) {
+  return typeof value === "string" && value.trim() === value && value.length > 0;
+}
+
+function positiveNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function validatePricing(pricing) {
+  requireValue(record(pricing) && pricing.currency === "USD","unknown price currency");
+  for (const key of ["inputPerMillion","outputPerMillion","cacheReadPerMillion","cacheWritePerMillion"]) {
+    if (key.startsWith("cache") && pricing[key] === undefined) continue;
+    requireValue(Number.isFinite(pricing[key]) && pricing[key] >= 0,"invalid model pricing");
+  }
+}
+
+function validateOptions(options) {
+  requireValue(record(options),"invalid reasoning configuration");
+  if (options.levels !== undefined) requireValue(Array.isArray(options.levels) && options.levels.every(identifier),"invalid reasoning levels");
+  for (const fields of [options.on,options.off]) {
+    if (fields === undefined) continue;
+    requireValue(record(fields) && Object.keys(fields).every(k => k === "reasoning_effort" || k === "chat_template_kwargs"),
+      "unsupported reasoning option");
+    if (fields.reasoning_effort !== undefined) requireValue(identifier(fields.reasoning_effort),"invalid reasoning effort");
+    if (fields.chat_template_kwargs !== undefined) {
+      const kwargs=fields.chat_template_kwargs;
+      requireValue(record(kwargs) && typeof kwargs.enable_thinking === "boolean" && Object.keys(kwargs).length === 1,
+        "invalid reasoning template option");
+    }
+  }
+}
+
+function validateClassifier(config, group, modelIds) {
+  requireValue(record(config) && typeof config.enabled === "boolean","invalid classifier");
+  if (!config.enabled) return;
+  requireValue(modelIds.has(config.model),"unknown classifier model");
+  requireValue(Number.isSafeInteger(config.timeoutMs) && config.timeoutMs>0 && config.timeoutMs<=2147483647,"invalid classifier timeout");
+  requireValue(Number.isSafeInteger(config.maxChars) && config.maxChars>0,"invalid classifier input limit");
+  requireValue(config.modes === undefined || (Array.isArray(config.modes) && config.modes.every(identifier)),"invalid classifier mode");
+  const categories=new Set(group.rules.map(rule => rule.category).filter(Boolean));
+  requireValue(record(config.categories) && Object.keys(config.categories).length>0 &&
+    Object.entries(config.categories).every(([key,description]) => categories.has(key) && identifier(description)),
+    "invalid classifier categories");
+}
+
+function uniqueIds(entries, kind) {
+  requireValue(Array.isArray(entries) && entries.length > 0, "missing " + kind);
+  const ids = new Set();
+  for (const entry of entries) {
+    requireValue(record(entry) && identifier(entry.id) && !ids.has(entry.id), "invalid or repeated " + kind + " identifier");
+    ids.add(entry.id);
+  }
+  return ids;
+}
+
+function validateConnection(info) {
+  requireValue(record(info) && typeof info.baseURL === "string", "connection.baseURL is required");
+  let url;
+  try { url = new URL(info.baseURL); } catch { throw new Error("Invalid profile: connection URL"); }
+  const local = ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
+  requireValue(url.protocol === "https:" || (local && url.protocol === "http:"), "connection requires HTTPS or HTTP loopback");
+  requireValue(!url.username && !url.password && !url.hash && !url.search, "unexpected URL credentials, query, or fragment");
+  const relative = info.chatPath ?? "chat/completions";
+  requireValue(typeof relative === "string" && /^(?:[A-Za-z0-9_~-]+\/)*[A-Za-z0-9_~-]+$/.test(relative), "invalid relative chat path");
+  const headers = info.headers ?? {};
+  const field = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+  requireValue(record(headers) && Object.entries(headers).every(([name, value]) =>
+    field.test(name) && typeof value === "string" && !/[\r\n]/.test(value)), "invalid request headers");
+  requireValue(info.timeoutMs === undefined || positiveNumber(info.timeoutMs), "invalid timeout");
+  requireValue(info.apiKeyEnv === undefined || (typeof info.apiKeyEnv === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(info.apiKeyEnv)), "invalid credential reference");
+  requireValue(info.authHeader === undefined || (typeof info.authHeader === "string" && field.test(info.authHeader)), "invalid credential header");
+  requireValue(info.authScheme === undefined || (typeof info.authScheme === "string" && /^[A-Za-z0-9_-]*$/.test(info.authScheme)), "invalid credential scheme");
+  return {...info, headers:{...headers}, chatPath:relative, timeoutMs:info.timeoutMs ?? 60000,
+    authHeader:info.authHeader ?? "Authorization", authScheme:info.authScheme ?? "Bearer"};
+}
+
+function checkRule(rule, known) {
+  requireValue(record(rule) && identifier(rule.name), "invalid rule name");
+  requireValue(Array.isArray(rule.prefer) && rule.prefer.every(id => known.has(id)), "invalid rule model preference");
+  const match = rule.match ?? {};
+  requireValue(record(match), "invalid rule condition");
+  const limits = ["minTokens","maxTokens","maxChars"];
+  const allowed = new Set([...limits, "mode", "worker", "pattern", "images"]);
+  requireValue(Object.keys(match).every(key => allowed.has(key)), "unknown condition");
+  requireValue(limits.every(key => match[key] === undefined || (Number.isFinite(match[key]) && match[key] >= 0)), "invalid rule limit");
+  requireValue(["worker","images"].every(key => match[key] === undefined || typeof match[key] === "boolean"), "invalid boolean condition");
+  requireValue(match.mode === undefined || identifier(match.mode), "invalid mode");
+  if (match.pattern !== undefined) {
+    requireValue(typeof match.pattern === "string", "invalid text pattern");
+    try { new RegExp(match.pattern, "i"); } catch { throw new Error("Invalid profile: invalid text pattern"); }
+  }
+}
+
+export function normalizeProfile(raw) {
+  requireValue(record(raw) && raw.version === 1, "unsupported format");
+  const connection = validateConnection(raw.connection);
+  const modelIds = uniqueIds(raw.models, "model");
+  const groupIds = uniqueIds(raw.profiles, "routing profile");
+  requireValue(![...groupIds].some(id => modelIds.has(id)), "model and routing identifiers overlap");
+  const selectable = new Set([...modelIds,...groupIds]);
+  for (const model of raw.models) {
+    requireValue(["contextWindow","maxInputTokens","maxOutputTokens"].every(key =>
+      model[key] === undefined || positiveNumber(model[key])), "invalid model token limit");
+    requireValue(model.images === undefined || typeof model.images === "boolean", "invalid image capability");
+    if (model.pricing !== undefined) validatePricing(model.pricing);
+    if (model.reasoning !== undefined) validateOptions(model.reasoning);
+  }
+  requireValue(groupIds.has(raw.defaultProfile), "unknown default routing profile");
+  for (const group of raw.profiles) {
+    if (group.modelId !== undefined && group.modelId !== group.id) {
+      requireValue(identifier(group.modelId) && !selectable.has(group.modelId), "ambiguous routing identifier");
+      selectable.add(group.modelId);
+    }
+    requireValue(Array.isArray(group.pool) && group.pool.length > 0 && group.pool.every(id => modelIds.has(id)), "invalid candidate pool");
+    requireValue(group.contextMultiplier === undefined || positiveNumber(group.contextMultiplier), "invalid context multiplier");
+    requireValue(Array.isArray(group.rules), "routing rules must be an array");
+    group.rules.forEach(rule => checkRule(rule, modelIds));
+    if (group.classifier !== undefined) validateClassifier(group.classifier,group,modelIds);
+    requireValue(new Set(group.rules.map(rule => rule.name)).size === group.rules.length, "duplicate routing rule");
+    requireValue(["sticky","allowContextOverflow"].every(key => group[key] === undefined || typeof group[key] === "boolean"), "invalid routing flag");
+    requireValue(group.categoryFallbacks === undefined || record(group.categoryFallbacks), "invalid category fallback");
+    for (const fallback of Object.values(group.categoryFallbacks ?? {})) {
+      requireValue(record(fallback) && Object.values(fallback).every(categories =>
+        Array.isArray(categories) && categories.every(identifier)), "invalid category fallback");
+    }
+  }
+  if (raw.defaultModel !== undefined) requireValue(modelIds.has(raw.defaultModel), "unknown concrete default");
+  if (raw.aliases !== undefined) {
+    requireValue(record(raw.aliases), "invalid aliases");
+    const exact = raw.aliases.exact ?? {};
+    const prefixes = raw.aliases.prefixes ?? [];
+    requireValue(record(exact) && Object.entries(exact).every(([old,current]) => identifier(old) && identifier(current)), "invalid model alias");
+    requireValue(Array.isArray(prefixes) && prefixes.every(item => record(item) && identifier(item.from) && identifier(item.to)),
+      "invalid model alias prefix");
+  }
+  return {...raw, connection};
+}
+
+export function defaultProfilePath() {
+  const appData = process.platform === "win32" ? (process.env.LOCALAPPDATA || join(homedir(),"AppData","Local")) :
+    (process.env.XDG_CONFIG_HOME || join(homedir(),".config"));
+  return join(appData, "CodeFactory", "profile.json");
+}
+
+export async function loadProfile(filePath = process.env.CODEFACTORY_PROFILE || defaultProfilePath()) {
+  const text = await readFile(filePath, "utf8");
+  let raw;
+  try { raw = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { throw new Error("Invalid profile: malformed JSON"); }
+  return normalizeProfile(raw);
+}
+
+export function listModels(profile) {
+  return profile.models.map(model => model.id);
+}

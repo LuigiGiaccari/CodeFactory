@@ -1,0 +1,88 @@
+function canonicalId(profile, id) {
+  const aliases = profile.aliases;
+  if (!aliases || !id) return id;
+  if (Object.hasOwn(aliases.exact ?? {}, id)) return aliases.exact[id];
+  const prefix = aliases.prefixes?.find(entry => id.startsWith(entry.from));
+  return prefix ? prefix.to + id.slice(prefix.from.length) : id;
+}
+
+function admits(rule, request, classified) {
+  const match = rule.match ?? {};
+  const tokens = request.estimatedTokens ?? 0;
+  if (match.minTokens !== undefined && tokens < match.minTokens) return false;
+  if (match.maxTokens !== undefined && tokens > match.maxTokens) return false;
+  if (match.worker !== undefined && match.worker !== Boolean(request.isSubAgent)) return false;
+  if (match.images !== undefined && match.images !== Boolean(request.hasImages)) return false;
+  const prompt = request.prompt ?? "";
+  if (match.maxChars !== undefined && prompt.length > match.maxChars) return false;
+  if (classified) return true;
+  if (match.mode !== undefined && match.mode !== request.mode) return false;
+  return match.pattern === undefined || new RegExp(match.pattern, "i").test(prompt);
+}
+
+function pickRule(group, request) {
+  const category = request.classification?.tier;
+  if (category) {
+    const table = group.categoryFallbacks?.[category];
+    const alternatives = table?.[request.mode] ?? table?.["*"] ?? [];
+    for (const tag of [category, ...alternatives]) {
+      const rule = group.rules.find(item => item.category === tag && admits(item,request,true));
+      if (rule) return rule;
+    }
+  }
+  return group.rules.find(rule => admits(rule,request,false));
+}
+
+function eligibleTokens(model) {
+  const context = model.contextWindow ?? Infinity;
+  const available = context - (model.maxOutputTokens ?? 0);
+  return Math.min(model.maxInputTokens ?? Infinity,available);
+}
+
+export function resolveSelection(profile, request = {}) {
+  const target = canonicalId(profile,request.model);
+  const preset = request.profile ?? profile.defaultProfile;
+  const groupFor = id => profile.profiles.find(item => item.id === id || (item.modelId !== undefined && item.modelId === id));
+  const selectedPreset = groupFor(preset);
+  if (!selectedPreset) throw new Error("Unknown routing profile");
+  const virtual = target && groupFor(target);
+  const group = virtual || selectedPreset;
+  const fixed = virtual ? undefined : target;
+  return {group, fixed};
+}
+
+/** Returns the chosen model and the complete ordered list available for retries. */
+export function selectRoute(profile, request = {}) {
+  const {group,fixed} = resolveSelection(profile,request);
+  const models = new Map(profile.models.map(model => [model.id,model]));
+  if (fixed && !models.has(fixed)) throw new Error("Unknown model");
+  if (request.estimatedTokens !== undefined && (!Number.isFinite(request.estimatedTokens) || request.estimatedTokens < 0))
+    throw new Error("Invalid input token estimate");
+  const rule = pickRule(group,request);
+  const pool = new Set(group.pool);
+  const sticky = group.sticky ? canonicalId(profile,request.stickyModelId) : undefined;
+  const priority = fixed ? [fixed] : [...new Set([sticky,...(rule?.prefer ?? []),...pool])].filter(id => pool.has(id));
+  const disabled = new Set((request.disabledModels ?? []).map(id => canonicalId(profile,id)));
+  const failed = new Set((request.failedModels ?? []).map(id => canonicalId(profile,id)));
+  const excluded = {disabled:[],failed:[],context:[],images:[]};
+  const candidates = [];
+  const demand = (request.estimatedTokens ?? 0) * (group.contextMultiplier ?? 1);
+  for (const id of priority) {
+    const model = models.get(id);
+    if (disabled.has(id)) excluded.disabled.push(id);
+    else if (failed.has(id)) excluded.failed.push(id);
+    else if (request.hasImages && !model.images) excluded.images.push(id);
+    else if (eligibleTokens(model) < demand) excluded.context.push(id);
+    else candidates.push(id);
+  }
+  if (candidates.length === 0 && group.allowContextOverflow && !fixed) candidates.push(...excluded.context);
+  if (!candidates.length && !request.diagnostic) throw new Error("No eligible model for this request");
+  const effort = request.classification && group.classifiedEffort
+    ? group.classifiedEffort[String(Boolean(request.classification.think))] : rule?.effort;
+  const thinking = group.classifiedEffort && effort !== undefined
+    ? Object.entries(group.classifiedEffort).find(([,label]) => label === effort)?.[0] : undefined;
+  return {model:candidates[0] ?? null,candidates,route:rule?.name ?? null,excluded,
+    ...(effort !== undefined && {effort}), ...(thinking !== undefined && {thinking:thinking === "true"}),
+    ...(rule?.reasoningEffort !== undefined && {reasoningEffort:rule.reasoningEffort}),
+    ...(request.classification && {classification:request.classification})};
+}

@@ -1,0 +1,135 @@
+// Ledger entries are per provider request. Token counters and billed amounts
+// originate in its response; catalog prices are used only for labelled estimates.
+const counters = ["inputTokens", "outputTokens", "cachedInputTokens", "cacheWriteTokens", "totalTokens"];
+const count = n => Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+const amount = n => typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : undefined;
+const currencyCode = s => typeof s === "string" && /^[a-z]{3}$/i.test(s) ? s.toUpperCase() : undefined;
+
+function providerAmount(value) {
+  if (typeof value === "string" && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value)) value = Number(value);
+  return amount(value);
+}
+
+function knownFields(data) {
+  const entries = Object.entries(data).filter(([, value]) => value !== undefined);
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+export function readProviderUsage(raw, defaultCurrency) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const details = raw.prompt_tokens_details ?? raw.input_tokens_details;
+  const cachedInputTokens = count(details?.cached_tokens ?? raw.cache_read_input_tokens ?? raw.prompt_cache_hit_tokens);
+  const cacheWriteTokens = count(details?.cache_write_tokens ?? raw.cache_creation_input_tokens);
+  let inputTokens = count(raw.prompt_tokens ?? raw.input_tokens);
+  // OpenAI's prompt_tokens includes all cache classes. In the alternate
+  // input_tokens + cache_{read,creation}_input_tokens convention they are additive.
+  if (inputTokens !== undefined && raw.prompt_tokens === undefined && !details &&
+      (raw.cache_read_input_tokens !== undefined || raw.cache_creation_input_tokens !== undefined)) {
+    inputTokens = count(inputTokens + (cachedInputTokens ?? 0) + (cacheWriteTokens ?? 0));
+  }
+  const costUSD = providerAmount(raw.cost_usd);
+  const cost = typeof raw.cost === "object" && raw.cost !== null ? raw.cost.amount : raw.cost;
+  const actualCost = costUSD ?? providerAmount(cost);
+  return knownFields({
+    inputTokens, outputTokens: count(raw.completion_tokens ?? raw.output_tokens),
+    cachedInputTokens, cacheWriteTokens, totalTokens: count(raw.total_tokens), actualCost,
+    currency: actualCost === undefined ? undefined : costUSD !== undefined ? "USD" :
+      currencyCode(raw.cost?.currency ?? raw.cost_currency ?? raw.currency ?? defaultCurrency)
+  });
+}
+
+function normalizedUsage(usage) {
+  if (!usage) return undefined;
+  const fields = Object.fromEntries(counters.map(key => [key, count(usage[key])]));
+  fields.actualCost = amount(usage.actualCost);
+  if (fields.actualCost !== undefined) fields.currency = currencyCode(usage.currency);
+  return knownFields(fields);
+}
+
+function estimate(usage, pricing) {
+  if (!usage || !pricing || !currencyCode(pricing.currency)) return undefined;
+  const {inputTokens, outputTokens} = usage;
+  if (inputTokens === undefined || outputTokens === undefined) return undefined;
+  const read = usage.cachedInputTokens ?? 0, write = usage.cacheWriteTokens ?? 0;
+  if (read + write > inputTokens) return undefined;
+  // Cache classes are contained in inputTokens. A missing cache price uses the
+  // model's ordinary input price; a missing ordinary price is never assumed zero.
+  const classes = [
+    [inputTokens - read - write, pricing.inputPerMillion],
+    [read, pricing.cacheReadPerMillion ?? pricing.inputPerMillion],
+    [write, pricing.cacheWritePerMillion ?? pricing.inputPerMillion],
+    [outputTokens, pricing.outputPerMillion]
+  ];
+  let cost = 0;
+  for (const [tokens, rate] of classes) {
+    if (!tokens) continue;
+    if (amount(rate) === undefined) return undefined;
+    cost += tokens * rate / 1_000_000;
+  }
+  if (!classes.some(([,rate]) => amount(rate) !== undefined)) return undefined;
+  return amount(cost);
+}
+
+// Use the pricing snapshot at request time. Totals can then be reproduced
+// after the routing catalog, its prices, or the user's configuration changes.
+export function accountCall({model, kind = "completion", status = "success", usage, pricing}) {
+  const data = normalizedUsage(usage);
+  const cost = {source: "unknown", amount: null, currency: null};
+  if (data?.actualCost !== undefined && data.currency) {
+    Object.assign(cost, {source: "measured", amount: data.actualCost, currency: data.currency});
+  } else {
+    const estimated = estimate(data, pricing);
+    if (estimated !== undefined) Object.assign(cost, {source: "estimated", amount: estimated, currency: currencyCode(pricing.currency)});
+  }
+  return {model, kind, status, usage: data ?? null, cost};
+}
+
+export function summarizeCosts(entries = []) {
+  const tokens = Object.fromEntries(counters.map(key => [key, null]));
+  const tokenCoverage = Object.fromEntries(counters.map(key => [key, 0]));
+  const summary = {calls: entries.length, measuredCalls: 0, estimatedCalls: 0, unknownCalls: 0,
+    missingUsageCalls: 0, incompleteTokenCalls: 0, tokens, tokenCoverage, currencies: []};
+  const groups = new Map();
+  for (const entry of entries) {
+    const usage = normalizedUsage(entry.usage) ?? {};
+    if (!counters.some(key => usage[key] !== undefined)) summary.missingUsageCalls++;
+    if (usage.inputTokens === undefined || usage.outputTokens === undefined) summary.incompleteTokenCalls++;
+    else usage.totalTokens ??= count(usage.inputTokens + usage.outputTokens);
+    for (const key of counters) {
+      if (usage[key] === undefined) continue;
+      tokenCoverage[key]++;
+      tokens[key] = (tokens[key] ?? 0) + usage[key];
+    }
+    const {source, amount: price, currency} = entry.cost ?? {};
+    if (!["measured", "estimated"].includes(source) || amount(price) === undefined || !currencyCode(currency)) {
+      summary.unknownCalls++;
+      continue;
+    }
+    const code = currencyCode(currency);
+    const group = groups.get(code) ?? {currency: code, measured: 0, estimated: 0, total: 0, measuredCalls: 0, estimatedCalls: 0};
+    summary[source + "Calls"]++;
+    group[source + "Calls"]++;
+    group[source] += price;
+    groups.set(code, group);
+  }
+  for (const group of groups.values()) {
+    // Keep microcharges visible, including values below the currency's standard
+    // retail precision. This is a usage report, not a financial transaction.
+    group.measured = Number(group.measured.toPrecision(15));
+    group.estimated = Number(group.estimated.toPrecision(15));
+    group.total = Number((group.measured + group.estimated).toPrecision(15));
+  }
+  summary.currencies = [...groups.values()].sort((a,b) => a.currency.localeCompare(b.currency));
+  return summary;
+}
+
+export function formatCostSummary(summary) {
+  if (!summary?.calls) return "No provider calls recorded";
+  const parts = [];
+  for (const group of summary.currencies) {
+    if (group.measuredCalls) parts.push(group.currency + " " + group.measured + " reported");
+    if (group.estimatedCalls) parts.push(group.currency + " " + group.estimated + " estimated");
+  }
+  if (summary.unknownCalls) parts.push("cost unknown for " + summary.unknownCalls + (summary.unknownCalls === 1 ? " call" : " calls"));
+  return parts.join(", ");
+}

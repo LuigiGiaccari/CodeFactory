@@ -1,0 +1,9 @@
+{
+  "name": "codefactory-desktop",
+  "productName": "CodeFactory",
+  "description": "CodeFactory desktop conversations",
+  "version": "0.1.0",
+  "main": "main.cjs",
+  "private": true,
+  "devDependencies": { "electron": "45.4.1" }
+}

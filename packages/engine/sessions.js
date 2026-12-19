@@ -1,0 +1,69 @@
+import { createHash, randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+export function dataHome() {
+  const native = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
+  return process.env.CODEFACTORY_HOME || path.join(native || path.join(os.homedir(), ".local", "share"), "CodeFactory");
+}
+
+async function location(home, workspace) {
+  const root = await fs.realpath(workspace || process.cwd());
+  if (!(await fs.stat(root)).isDirectory()) throw new Error("Choose a workspace directory.");
+  const canonical = process.platform === "win32" ? root.toLowerCase() : root;
+  const key = createHash("sha256").update(canonical).digest("hex");
+  return { root, dir: path.join(home, "sessions", key) };
+}
+
+export async function listSessions(home, workspace) {
+  const { dir } = await location(home, workspace);
+  let names;
+  try { names = await fs.readdir(dir); }
+  catch (error) { if (error.code === "ENOENT") return []; throw error; }
+  const items = [];
+  for (const name of names.filter(entry => entry.endsWith(".json"))) {
+    const { sessionId, title, updatedAt } = JSON.parse(await fs.readFile(path.join(dir, name), "utf8"));
+    items.push({ sessionId, title, updatedAt });
+  }
+  return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+const validId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+export async function readSession(home, workspace, id) {
+  if (typeof id !== "string" || !validId.test(id)) throw new Error("Choose a valid session ID.");
+  const { dir } = await location(home, workspace);
+  try { return JSON.parse(await fs.readFile(path.join(dir, id + ".json"), "utf8")); }
+  catch (error) { if (error.code === "ENOENT") throw new Error("Session not found in this workspace."); throw error; }
+}
+
+export async function withSession(home, workspace, requested, callback) {
+  const { root, dir } = await location(home, workspace);
+  const id = requested ?? randomUUID();
+  if (!validId.test(id)) throw new Error("Invalid session ID.");
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, id + ".json");
+  let lock;
+  try { lock = await fs.open(file + ".lock", "wx", 0o600); }
+  catch (error) {
+    if (error.code === "EEXIST") throw new Error("This session is in use. If the previous process exited, use a new session or remove the abandoned session lock.");
+    throw error;
+  }
+  try {
+    let session = { sessionId: id, title: "", messages: [], updatedAt: "", ledger: [] };
+    if (requested) {
+      try { session = JSON.parse(await fs.readFile(file, "utf8")); }
+      catch (error) { if (error.code === "ENOENT") throw new Error("Session not found in this workspace."); throw error; }
+    }
+    const save = async () => {
+      session.updatedAt = new Date().toISOString();
+      const tmp = file + "." + randomUUID() + ".tmp";
+      try {
+        await fs.writeFile(tmp, JSON.stringify(session), { mode: 0o600, flag: "wx" });
+        await fs.rename(tmp, file);
+      } finally { await fs.rm(tmp, { force: true }); }
+    };
+    return await callback(session, root, save);
+  } finally { await lock.close(); await fs.unlink(file + ".lock"); }
+}

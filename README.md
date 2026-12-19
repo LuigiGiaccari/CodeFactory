@@ -1,0 +1,57 @@
+# CodeFactory
+
+CodeFactory 0.1.0 provides a CLI, a Windows desktop app, and a VS Code or Cursor extension. They share the same engine for routing, streaming, workspace file tools, edit approval, and session history. The clients load provider settings from a private file on the machine that makes the request.
+
+## Run locally
+
+Use Node.js 22 or later. Set `CODEFACTORY_PROFILE` to an absolute path, or put `profile.json` in `%LOCALAPPDATA%/CodeFactory` on Windows or `$XDG_CONFIG_HOME/CodeFactory` on Unix (defaults to `~/.config/CodeFactory`). The profile can refer to an API key by environment variable name. Keep the key and private profile outside the checkout.
+
+```sh
+node apps/cli/main.js profiles
+node apps/cli/main.js models
+node apps/cli/main.js route
+node apps/cli/main.js run --prompt "Describe this workspace" --json
+node apps/cli/main.js chat
+```
+
+`route` displays the ordered candidates without sending a model request. Pass `--profile <lane>` to choose a routing profile or `--model <id>` to pin one model. In a terminal, chat streams the response and asks before writing a file. Pipeline callers can use `run --stdin --json` and explicitly allow edits with `--approve-edits`. Use `--no-tools` for conversation without workspace file access. Saved sessions are under the user data directory, keyed by workspace. Use `sessions` to list them and `--session <id>` to continue one.
+
+A minimal external profile for a local service can use this shape. Replace the sample model ID with one the service accepts.
+
+```json
+{
+  "version": 1,
+  "connection": { "baseURL": "http://127.0.0.1:8080/v1" },
+  "models": [{ "id": "sample-model" }],
+  "defaultProfile": "standard",
+  "profiles": [{ "id": "standard", "pool": ["sample-model"], "rules": [] }]
+}
+```
+
+For a remote service, use HTTPS and set `connection.apiKeyEnv` to your credential variable name. Streamed OpenAI-compatible chat completions and non-streaming JSON responses are supported. The provider connection uses the system trust store where the runtime supports it.
+
+## Conversation costs and bug reports
+
+Each session keeps a ledger for model requests, retries, tool turns, and model-assisted routing. All clients show reported charges, estimates, and calls whose cost is unknown. To estimate from token usage, set a model's `pricing` in the external profile, for example `{"currency":"USD","inputPerMillion":1,"outputPerMillion":2}`. Optional cache read and write rates use the same units. If a provider rejects streaming usage requests, set `connection.includeUsage` to `false`. A resumed conversation retains its original rates and charges.
+
+```sh
+node apps/cli/main.js cost --session <id> --json
+node apps/cli/main.js report --session <id> --description "The reply stopped midway"
+node apps/cli/main.js report --session <id> --description "The reply stopped midway" --github
+```
+
+In chat, use `/cost` or `/report`. The desktop and editor also provide conversation totals and a report dialog. Reports are saved in the external user data directory. They include the description, outcome, aggregate usage and diagnostic counts. Including user and assistant messages requires opting in. Review free text for sensitive information before sharing.
+
+To file a GitHub issue, sign in with GitHub CLI. Review the exact title, body, and destination before choosing **Create GitHub issue**. The default destination is the public project repository. Override it with `reporting.githubRepository` in the private profile to use a private repository. Noninteractive callers can run `issue-preview --report <id> --json`, review the result, then run `issue-create --report <id> --confirm <preview-id>`.
+
+## Build and test
+
+Run `node --test` from the repository root. The tests use synthetic profiles and a local provider. Package the clients with Python 3. On Windows, `py -3` can replace `python`.
+
+| Client | Build | Use |
+| --- | --- | --- |
+| CLI | `python scripts/package-cli.py` | Extract `dist/CodeFactory-CLI-0.1.0.zip` and run `codefactory` or `codefactory.cmd` with Node on PATH. |
+| Editor | `python apps/editor/package.py` | Install the VSIX in `apps/editor/dist`, then run **CodeFactory: Open Chat** in a trusted workspace. |
+| Desktop | `python apps/desktop/package.py --electron-dist <stock-electron-directory>` | Use the x64 Electron version pinned in `apps/desktop/package.json`. Extract the Windows zip in `apps/desktop/dist` and launch `application/CodeFactory.exe`. |
+
+Both graphical clients can choose an external profile and workspace, stream or cancel a request, attach text, approve an edit, and resume a saved session. The broader migration and its parity criteria are in [the implementation scope](docs/implementation-scope.md).

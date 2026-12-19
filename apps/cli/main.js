@@ -1,0 +1,153 @@
+#!/usr/bin/env node
+import { createInterface } from "node:readline/promises";
+import { parseArgs } from "node:util";
+import { createEngine } from "../../packages/engine/index.js";
+
+const help = `CodeFactory CLI 0.1.0
+  codefactory models [--json]
+  codefactory profiles [--json]
+  codefactory route [--profile <lane> | --model <id>] [--stdin] [--json]
+  codefactory run --prompt <text> [--workspace <dir>] [--session <id>] [--json]
+  codefactory chat [--workspace <dir>] [--session <id>]
+  codefactory sessions [--workspace <dir>] [--json]
+  codefactory cost --session <id> [--workspace <dir>] [--json]
+  codefactory report --session <id> --description <text> [--include-transcript] [--github]
+  codefactory issue-preview --report <id> [--json]
+  codefactory issue-create --report <id> --confirm <preview-id>
+  codefactory --version
+
+Select an external configuration with --config <file> or CODEFACTORY_PROFILE.
+For route --stdin, provide a JSON object or array of routing inputs.
+For run --stdin, provide the prompt on standard input. Interactive edits require
+approval. In batch mode file edits require --approve-edits. --no-tools disables
+workspace reads and edits. Sessions use CODEFACTORY_HOME or your user data directory.`;
+const { values, positionals } = parseArgs({
+  allowPositionals: true, options: {
+    help: { type: "boolean", short: "h" }, version: { type: "boolean" },
+    config: { type: "string" }, profile: { type: "string" }, model: { type: "string" },
+    prompt: { type: "string" }, workspace: { type: "string" }, session: { type: "string" },
+    json: { type: "boolean" }, stdin: { type: "boolean" }, "approve-edits": { type: "boolean" },
+    "no-tools": { type: "boolean" },
+    description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"},
+    report:{type:"string"}, confirm:{type:"string"},
+  },
+});
+const controller = new AbortController();
+process.once("SIGINT", () => controller.abort(new Error("Cancelled.")));
+const output = value => process.stdout.write(JSON.stringify(value) + "\n");
+
+async function stdinText() {
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of process.stdin) {
+    bytes += chunk.length;
+    if (bytes > 8 * 1024 * 1024) throw new Error("Standard input exceeds 8 MiB.");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function main() {
+  const [command] = positionals;
+  if (values.version) { console.log("0.1.0"); return; }
+  if (values.help || !command) { console.log(help); return; }
+  if (positionals.length !== 1 || !["models","profiles","route","run","chat","sessions","cost","report","issue-preview","issue-create"].includes(command)) throw new Error("Unknown command. Use --help.");
+  const engine = await createEngine({ profilePath: values.config });
+  if (command === "cost") {
+    const cost = await engine.conversationCost({workspace:values.workspace,sessionId:values.session});
+    if (values.json) output(cost); else console.log(cost.display);
+    return;
+  }
+  if (command === "issue-preview") {
+    const preview = await engine.prepareIssue({reportId:values.report});
+    if (values.json) output(preview); else showIssue(preview);
+    return;
+  }
+  if (command === "issue-create") {
+    const result = await engine.publishIssue({reportId:values.report,previewId:values.confirm});
+    if (values.json) output(result); else console.log(result.url);
+    return;
+  }
+  if (command === "report") {
+    const report = await engine.reportConversation({workspace:values.workspace,sessionId:values.session,description:values.description,includeTranscript:values["include-transcript"]});
+    if (values.github) {
+      const preview = await engine.prepareIssue(report);
+      if (process.stdin.isTTY && !values.json) {
+        console.log("Private report: " + report.path);
+        showIssue(preview);
+        const confirm = createInterface({input:process.stdin,output:process.stderr});
+        try {
+          if ((await confirm.question("Create this GitHub issue with the content shown? [y/N] ")).toLowerCase() === "y") {
+            console.log((await engine.publishIssue({...report,previewId:preview.previewId})).url);
+          }
+        } finally { confirm.close(); }
+      } else output({...report,preview});
+    } else if (values.json) output(report);
+    else console.log("Private report: " + report.path + "\nReport ID: " + report.reportId);
+    return;
+  }
+  if (["models", "profiles", "sessions"].includes(command)) {
+    const records = command === "sessions" ? await engine.sessions(values.workspace) :
+      command === "profiles" ? engine.presets() : engine.models();
+    if (values.json) output(records);
+    else for (const item of records) console.log(typeof item === "string" ? item : item.sessionId + "\t" + item.title);
+    return;
+  }
+  if (command === "route") {
+    const input = values.stdin ? JSON.parse(await stdinText()) : {};
+    const choose = obj => {
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new Error("Expected routing options.");
+      return engine.route({ ...obj, ...(values.profile && { profile: values.profile }), ...(values.model && { model: values.model }) });
+    };
+    const decision = Array.isArray(input) ? input.map(choose) : choose(input);
+    if (values.json || Array.isArray(input)) output(decision);
+    else console.log(decision.candidates.join(" -> "));
+    return;
+  }
+  const interactive = Boolean(process.stdin.isTTY && process.stderr.isTTY);
+  if (command === "chat" && !interactive) throw new Error("Chat requires a terminal. Use run for pipeline input.");
+  const reader = interactive ? createInterface({ input: process.stdin, output: process.stderr }) : null;
+  const approveEdit = async ({ path, content }) => {
+    if (values["approve-edits"]) return true;
+    if (!reader) return false;
+    // Escape terminal control characters in provider-supplied text before previewing it.
+    const preview = JSON.stringify(content.slice(0, 2048));
+    const answer = await reader.question("Write " + JSON.stringify(path) + "?\n" + preview + "\nApprove [y/N] ");
+    return answer.toLowerCase() === "y";
+  };
+  let sessionId = values.session;
+  try {
+    do {
+      const prompt = command === "chat" ? await reader.question("> ")
+        : values.stdin ? await stdinText() : values.prompt;
+      if (command === "chat" && prompt === "/exit") break;
+      if (command === "chat" && prompt === "/cost") {
+        console.log(sessionId ? (await engine.conversationCost({workspace:values.workspace,sessionId})).display : "Start a conversation first.");
+        continue;
+      }
+      if (command === "chat" && prompt === "/report") {
+        if (!sessionId) { console.log("Start a conversation first."); continue; }
+        const description = await reader.question("Describe the issue: ");
+        const saved = await engine.reportConversation({workspace:values.workspace,sessionId,description});
+        console.log("Private report: " + saved.path + "\nReport ID: " + saved.reportId);
+        continue;
+      }
+      const result = await engine.run({ prompt, sessionId, profile: values.profile, model: values.model,
+        workspace: values.workspace, signal: controller.signal, approveEdit, toolsEnabled: !values["no-tools"],
+        onText: values.json ? undefined : text => process.stdout.write(text) });
+      sessionId = result.sessionId;
+      if (values.json) output(result);
+      else { process.stdout.write("\n"); process.stderr.write("Session " + sessionId + "\n" + result.cost.display + "\n"); }
+    } while (command === "chat");
+  } finally { reader?.close(); }
+}
+function showIssue(issue) {
+  // Keep the content visible even if the user's text contains terminal escape sequences.
+  const safe = issue.body.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, c => JSON.stringify(c).slice(1,-1));
+  console.log("GitHub destination: " + issue.repository + "\n" + issue.title + "\n\n" + safe + "\n\nPreview ID: " + issue.previewId);
+}
+main().catch(error => {
+  process.stderr.write("CodeFactory: " + error.message + "\n");
+  if (error.sessionId) process.stderr.write("Session " + error.sessionId + "\n");
+  process.exitCode = controller.signal.aborted ? 130 : 1;
+});

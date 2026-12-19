@@ -21,8 +21,10 @@ Use the same profile contract for all three clients. Support an explicit profile
 | CLI | Interactive and noninteractive runs, pipeline input, structured output, meaningful exit codes, portable packaging, install, update and rollback where supported. Isolate temporary run files while preserving explicitly selected user state. |
 | Desktop | Installable Windows application with project and conversation management, streamed chat, drafts, attachments, tool approvals, review of changes, worktrees, settings, and update/download/restart. Verify a fresh install and an upgrade. Include a Linux package and its update path in the platform matrix wherever the baseline ships them. |
 | Editor extension | A VSIX that installs in both VS Code and Cursor. Exercise activation, panel and commands, streamed conversations, approvals, workspace edits, diagnostics, settings, managed memory, and update/reload. Exercise a remote extension host with a profile on the machine that sends the request. |
-| Shared workflows | Compare ask, plan and execution behavior, conversation history/search, restart and recovery, model selection, routing fallbacks, task worktrees, and configured DevOps and pipeline integrations in every client that supports them. |
+| Shared workflows | Compare ask, plan and execution behavior, conversation history/search, restart and recovery, model selection, routing fallbacks, and task worktrees in every client that supports them. |
 | Product identity | Version all three products at 0.1.0. Assign distinct application, extension, command, package, update, and storage identifiers. A fresh install must coexist with other applications. Existing data can be imported from an explicitly selected external location without modifying the original. |
+| Conversation accounting | Preserve a per-conversation cost ledger across restarts. Include model routing, retries, and tool turns. Distinguish provider-reported charges, estimates, and unavailable prices or usage. |
+| Conversation bug reports | Save a private diagnostic report, optionally include a transcript, and allow the user to preview and file a GitHub issue from the conversation. |
 
 ## Work sequence
 
@@ -34,7 +36,7 @@ Use the same profile contract for all three clients. Support an explicit profile
 
 ## How to decide whether the port is ready
 
-Run the same behavioral cases on the reference client and the independently built client using disposable workspaces. For deterministic checks, compare the selected model, tool arguments, approval decisions, edits, persisted state, exit status, and update outcome. Compare streaming and tool behavior rather than exact prose from live models. For each host and platform, record pass, fail, unsupported by the reference, or untested. Include any baseline feature omitted from the table above in the comparison.
+Run the same behavioral cases on the reference client and the independently built client using disposable workspaces. For deterministic checks, compare the selected model, tool arguments, approval decisions, edits, persisted state, exit status, and update outcome. Compare streaming and tool behavior rather than exact prose from live models. For each host and platform, record pass, fail, unsupported by the reference, or untested. Exclude the editor pipeline launcher, Grafana tracker, DevOps MCP integration, and CI Board from the migration and parity comparison. CLI pipeline input and structured output stay in scope.
 
 Inspect the tracked files, Git history intended for publication, and unpacked release artifacts, including bundled JavaScript, dependency notices, source maps, archives and icons. Search for restricted names and deployment-specific values using a private denylist stored outside the repository. Use a disposable profile with unique sentinel values during packaging tests and verify no sentinel appears in the source or artifacts. Verify credentials and memory are absent from logs, diagnostics, and package contents. Check attribution and license obligations before selecting dependencies.
 

@@ -1,0 +1,115 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const http = require("node:http");
+const { once } = require("node:events");
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+exports.run = async function run() {
+  const vscode = require("vscode");
+  const ext = vscode.extensions.getExtension("codefactory-tools.codefactory-editor");
+  assert.ok(ext);
+  assert.equal(ext.packageJSON.version, "0.1.0");
+  await ext.activate();
+  const commands = await vscode.commands.getCommands(true);
+  assert.ok(commands.includes("codefactory.open") && commands.includes("codefactory.chooseProfile"));
+  let server;
+  const port = process.env.CODEFACTORY_QA_PORT;
+  try {
+    if (port || process.env.CODEFACTORY_QA_NATIVE_UI) {
+      server = http.createServer(async (req, res) => {
+        for await (const part of req) {
+        }
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        for (const text of ["editor ", "result"])
+          res.write("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n");
+        res.end("data: [DONE]\n\n");
+      });
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      await fs.writeFile(
+        process.env.CODEFACTORY_PROFILE,
+        JSON.stringify({
+          version: 1,
+          connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true },
+          models: [{ id: "sample" }],
+          profiles: [{ id: "standard", pool: ["sample"], rules: [] }],
+          defaultProfile: "standard",
+        }),
+      );
+    }
+    await vscode.commands.executeCommand("codefactory.open");
+    await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT + ".commands", "activated");
+    if (process.env.CODEFACTORY_QA_NATIVE_UI) {
+      const run=require('node:util').promisify(require('node:child_process').execFile);
+      const path=require('node:path');
+      await run("powershell.exe",["-NoProfile","-NonInteractive","-File",path.join(__dirname,"windows-ui.ps1"),"-WindowTitle",process.env.CODEFACTORY_QA_TITLE],{timeout:80000,windowsHide:true});
+    } else if (port) {
+      const { chromium } = require(process.env.CODEFACTORY_PLAYWRIGHT);
+      const browser = await chromium.connectOverCDP("http://127.0.0.1:" + port, { timeout: 10000 });
+      let frame;
+      for (const page of browser.contexts().flatMap(c=>c.pages())) await page.bringToFront();
+      for (let attempt = 0; attempt < 140 && !frame; attempt++) {
+        for (const page of browser.contexts().flatMap((c) => c.pages())) {
+          for (const candidate of page.frames()) {
+            if (
+              await candidate
+                .locator("#models option[value=sample]")
+                .count()
+                .catch(() => 0)
+            ) {
+              frame = candidate;
+              break;
+            }
+          }
+        }
+        if (!frame) await sleep(250);
+      }
+      if (!frame) {
+        const frames = [];
+        for (const page of browser.contexts().flatMap((c) => c.pages())) {
+          for (const candidate of page.frames())
+            frames.push({
+              url: candidate.url().split("?")[0],
+              status: await candidate
+                .locator("#status")
+                .allTextContents()
+                .catch(() => []),
+              iframes: await candidate
+                .locator("iframe")
+                .evaluateAll((nodes) => nodes.map((n) => [n.title, n.src.split("?")[0]])),
+              landmarks: await candidate
+                .locator("[role=dialog],.editor-group-container .tab-label")
+                .allTextContents()
+                .catch(() => []),
+            });
+        }
+        await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT + ".diagnostic", JSON.stringify(frames));
+      }
+      assert.ok(frame, "Packaged chat renderer did not show the configured model.");
+      await frame.locator("#prompt").fill("hello");
+      await frame.locator("#send").click();
+      await frame.getByText("editor result", { exact: true }).waitFor({ timeout: 15000 });
+      await frame.locator("#sessions option").nth(1).waitFor({ state: "attached" });
+      await frame.waitForFunction(() =>
+        document.querySelector("#cost").textContent.startsWith("Conversation cost: "),
+      );
+      await frame.locator("#report").click();
+      assert.equal(await frame.locator("#includeTranscript").isChecked(), false);
+      await frame.locator("#description").fill("Review this answer.");
+      await frame.getByRole("button", { name: "Save local report" }).click();
+      await frame.locator("#showReport").waitFor();
+      await frame.locator("#previewIssue").click();
+      await frame.locator("#issueDialog[open]").waitFor();
+      assert.ok(await frame.locator("#issueTitle").inputValue());
+      assert.ok(await frame.locator("#issueBody").inputValue());
+      await frame.locator("#cancelIssue").click();
+    }
+    if (process.env.CODEFACTORY_QA_RECEIPT)
+      await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT, port || process.env.CODEFACTORY_QA_NATIVE_UI ? "streamed" : "activated");
+  } finally {
+    if (server) {
+      server.closeAllConnections();
+      server.close();
+    }
+  }
+  console.log("CodeFactory activation, command registration and chat panel passed.");
+};
