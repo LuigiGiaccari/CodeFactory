@@ -81,6 +81,8 @@ export function createChatHost(api) {
     const sessions = workspace ? await instance.sessions(workspace) : [];
     post("ready", {
       models: instance.models(),
+      modelCatalog: instance.modelCatalog(),
+      favoriteModels: await instance.favoriteModels({workspace}).catch(() => []),
       presets: instance.presets?.() || [],
       sessions,
       sessionId,
@@ -142,6 +144,11 @@ export function createChatHost(api) {
           cleanupTimer=setTimeout(collect,5*60*1000);
           cleanupTimer.unref?.();
         }
+      } else if (message.type === "getModelFavorites" || message.type === "setModelFavorite") {
+        const instance = await getEngine();
+        const favoriteModels = message.type === "getModelFavorites" ? await instance.favoriteModels({workspace}) :
+          await instance.setModelFavorite({workspace, id:message.id, favorite:message.favorite});
+        post("modelFavorites", {favoriteModels});
       } else if (message.type === "historyPage") {
         const page=await (await getEngine()).conversationPage({workspace,sessionId,before:message.before});
         post("historyPage",{...page,prepend:message.before!=null});

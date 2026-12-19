@@ -61,7 +61,7 @@
           <select id="mode" aria-label="Conversation mode" title="Conversation mode">
             <option value="ask">Ask</option><option value="plan">Plan</option><option value="act" selected>Act</option>
           </select>
-          <select id="models" aria-label="Model" title="Model"><option value="">Automatic model</option></select>
+          <button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog">Automatic model</button>
         </div>
         <button id="cancel" type="button" disabled hidden>Stop</button>
         <button id="send" type="submit">Send<span class="send-icon" aria-hidden="true"></span></button>

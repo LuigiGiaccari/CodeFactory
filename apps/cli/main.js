@@ -8,9 +8,11 @@ import { manage, management } from "./conversations.js";
 import { manageRestart } from "./restart.js";
 import { jobCommand } from "./jobs.js";
 import { suggest, history } from "./suggestions.js";
+import { listOrStarModels } from "./models.js";
 
 const help = `CodeFactory CLI 0.1.0
-  codefactory models [--json]
+  codefactory models [--tier free|paid|unknown] [--favorites] [--json]
+  codefactory models --star <id> | --unstar <id>
   codefactory profiles [--json]
   codefactory route [--profile <lane> | --model <id>] [--stdin] [--json]
   codefactory run --prompt <text> [--workspace <dir>] [--session <id>] [--json]
@@ -46,6 +48,7 @@ const argumentSpec = {
   allowPositionals: true, options: {
     help: { type: "boolean", short: "h" }, version: { type: "boolean" },
     config: { type: "string" }, profile: { type: "string" }, model: { type: "string" },
+    tier: { type: "string" }, favorites: { type: "boolean" }, star: { type: "string" }, unstar: { type: "string" },
     prompt: { type: "string" }, workspace: { type: "string" }, session: { type: "string" },
     json: { type: "boolean" }, stdin: { type: "boolean" }, "approve-edits": { type: "boolean" },
     "no-tools": { type: "boolean" }, "command-approvals": { type: "string" },
@@ -104,6 +107,9 @@ async function main() {
   if (values.version) { console.log("0.1.0"); return; }
   if (values.help || !command) { console.log(help); return; }
   if ((values.select || values.image) && !["run","chat"].includes(command)) throw Error("Use selection or image attachments with run or chat.");
+  if (command !== "models" && ["tier", "favorites", "star", "unstar"].some(key => key in values)) {
+    throw new Error("Use model filters and star options with models.");
+  }
   if (positionals.length !== (["worktree","memory","restart","job","message"].includes(command)?2:1) ||
       (!management.has(command) && !["models","profiles","route","run","chat","execute-plan","sessions","cost","report","issue-preview","issue-create","restart","job","message","history","suggest"].includes(command))) throw new Error("Unknown command. Use --help.");
   const engine = await createEngine({ profilePath: values.config });
@@ -167,9 +173,13 @@ async function main() {
     else console.log("Private report: " + report.path + "\nReport ID: " + report.reportId);
     return;
   }
-  if (["models", "profiles", "sessions"].includes(command)) {
-    const records = command === "sessions" ? await engine.sessions(values.workspace) :
-      command === "profiles" ? engine.presets() : engine.models();
+  if (command === "models") {
+    const result = await listOrStarModels(engine, values);
+    if (values.json) output(result); else console.log(result);
+    return;
+  }
+  if (["profiles", "sessions"].includes(command)) {
+    const records = command === "sessions" ? await engine.sessions(values.workspace) : engine.presets();
     if (values.json) output(records);
     else for (const item of records) console.log(typeof item === "string" ? item : item.sessionId + "\t" + item.title);
     return;

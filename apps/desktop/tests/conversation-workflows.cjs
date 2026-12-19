@@ -21,7 +21,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   settings.profiles.push({id:"reviewed-plans",pool:["plan-executor"],rules:[]});
   await fs.writeFile(config, JSON.stringify(settings));
   await selectPath(app,page,"#setup",config);
-  await page.locator("#models option[value=sample]").waitFor({state:"attached"});
+  await page.locator("#modelList [data-model=sample]").waitFor({state:"attached"});
   async function choose(dir) {
     await selectPath(app,page,"#chooseWorkspace",dir);
     await page.waitForFunction(value => document.querySelector("#location").textContent === value, path.basename(dir));
@@ -183,7 +183,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   pass("Background build and watch command, persisted output, status and cancellation");
   await require("../../editor/tests/parallel-ui.cjs").verify(page,{probe,openSecond:async()=>{
     const recipient=await openReview(app,()=>page.locator("#parallel").click());
-    await recipient.locator("#models option[value=sample]").waitFor({state:"attached"});
+    await recipient.locator("#modelList [data-model=sample]").waitFor({state:"attached"});
     return {recipient,close:()=>recipient.close()};
   }});
   pass("Two concurrent Desktop windows completed overlapping requests and exchanged a message");
