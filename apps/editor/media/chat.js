@@ -33,7 +33,7 @@
       "chooseWorkspace",
       "send",
       "report",
-      "mode","memory","trees","importChat","compact","executePlan","showPlan",
+      "mode","memory","trees","importChat","compact","executePlan","showPlan","rules",
     ])
       by(id).disabled = value;
     by("cancel").disabled = !value;
@@ -183,6 +183,12 @@ function workflowUI(by,post) {
   };
   by("mode").onchange=()=>post("setMode",{mode:by("mode").value});
   for (const id of ["memory","trees","compact","importChat"]) click(id,()=>post(id));
+  click("rules",()=>{by("rulesPath").value="";post("rules");});
+  click("lookupRules",()=>{
+    by("ruleSources").replaceChildren();
+    post("rules",{path:by("rulesPath").value.trim()});
+  });
+  click("closeRules",()=>by("rulesDialog").close());
   click("executePlan",()=>post("executePlan",{model:by("models").value,profile:by("presets").value}));
   click("showPlan",()=>post("readPlan"));
   click("editPlan",()=>{
@@ -208,6 +214,14 @@ function workflowUI(by,post) {
       by("mode").value=m.state.mode;
       by("showPlan").hidden=by("executePlan").hidden=!m.state.planPath;
       by("workflowState").textContent=[m.tree,m.state.compactionCount ? "Compactions: "+m.state.compactionCount : ""].filter(Boolean).join(" · ");
+    } else if (m.type==="ruleSources") {
+      by("ruleSources").replaceChildren(...m.sources.map(source=>{
+        const item=document.createElement("li");
+        item.textContent=source.path+" · "+(source.kind==="user"?"Personal":source.scope==="."?"Workspace root":source.scope);
+        return item;
+      }));
+      by("rulesDialog").querySelector("[role=status]").textContent=m.truncated?"Instruction budget reached.":m.sources.length?"":"No instructions apply to this path.";
+      open("rulesDialog");
     } else if (m.type==="plan") {
       by("planText").textContent=m.text;
       by("planEdit").hidden=by("savePlan").hidden=true;

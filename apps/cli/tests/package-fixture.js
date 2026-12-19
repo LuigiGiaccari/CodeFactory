@@ -9,6 +9,7 @@ import {fileURLToPath} from "node:url";
 import {promisify} from "node:util";
 import repair from "../../../tests/repair-fixture.cjs";
 import conversation from "../../../tests/conversation-fixture.cjs";
+import catalog from "../../../tests/scoped-edit-fixture.cjs";
 
 const exec = promisify(execFile);
 const project = fileURLToPath(new URL("../../../", import.meta.url));
@@ -26,7 +27,7 @@ function provider(requests, stream) {
     const body = JSON.parse(Buffer.concat(chunks).toString());
     requests.push(body);
     let completion;
-    try { completion = conversation.reply(body) || repair.reply(body); }
+    try { completion = catalog.reply(body) || conversation.reply(body) || repair.reply(body); }
     catch {
       res.writeHead(400, {"content-type": "application/json"});
       res.end(JSON.stringify({error: {message: "Unexpected repair tool trace."}}));

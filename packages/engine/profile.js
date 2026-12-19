@@ -107,6 +107,17 @@ export function normalizeProfile(raw) {
   requireValue(record(raw) && raw.version === 1, "unsupported format");
   const connection = validateConnection(raw.connection);
   const modelIds = uniqueIds(raw.models, "model");
+  if (raw.rules !== undefined) {
+    const settings = raw.rules;
+    requireValue(record(settings) && Object.keys(settings).every(key => ["enabled","maxTokens","userFiles"].includes(key)),
+      "invalid workspace instruction settings");
+    requireValue(settings.enabled === undefined || typeof settings.enabled === "boolean", "invalid instruction toggle");
+    requireValue(settings.maxTokens === undefined || Number.isSafeInteger(settings.maxTokens) && settings.maxTokens >= 0 && settings.maxTokens <= 16000,
+      "invalid instruction budget");
+    requireValue(settings.userFiles === undefined || Array.isArray(settings.userFiles) && settings.userFiles.length <= 16 &&
+      settings.userFiles.every(file => typeof file === "string" && file.length <= 4096 && isAbsolute(file) && !/[\x00-\x1f]/.test(file)) &&
+      new Set(settings.userFiles).size === settings.userFiles.length, "invalid private instruction files");
+  }
   if (raw.memory !== undefined) {
     requireValue(record(raw.memory) && (raw.memory.enabled === undefined || typeof raw.memory.enabled === "boolean"),"invalid memory settings");
     const limit=raw.memory.maxTokens;

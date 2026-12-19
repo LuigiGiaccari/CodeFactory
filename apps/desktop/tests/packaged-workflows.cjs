@@ -9,6 +9,7 @@ const { promisify } = require("node:util");
 const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright");
 const repair = require("../../../tests/repair-fixture.cjs");
 const conversation = require("../../../tests/conversation-fixture.cjs");
+const catalog = require("../../../tests/scoped-edit-fixture.cjs");
 const exec = promisify(execFile);
 
 const sampleText = "Forecast < target & within tolerance.\n";
@@ -23,7 +24,7 @@ function provider() {
       for await (const chunk of req) text += chunk;
       const body = JSON.parse(text);
       calls.push(body);
-      const completion = conversation.reply(body) || repair.reply(body);
+      const completion = catalog.reply(body) || conversation.reply(body) || repair.reply(body);
       if (completion) {
         res.writeHead(200, {"content-type": "application/json"});
         res.end(JSON.stringify(completion));

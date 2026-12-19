@@ -6,10 +6,11 @@ import { writeReport } from "./reports.js";
 import { selectRoute } from "./router.js";
 import { dataHome, listSessions, readSession, withSession } from "./sessions.js";
 import { complete } from "./transport.js";
-import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode } from "./modes.js";
+import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, estimateTokens, projected } from "./context.js";
 import { memoryCall, memoryEnabled, memoryPrompt, memoryTools, privateActions } from "./private-state.js";
 import { withWorktreeRun, worktreeActions } from "./worktrees.js";
+import { collectRules, focusOn, instructionsChanged, privateRuleFilter, privateToolArguments, rulePaths } from "./rules.js";
 import fs from "node:fs/promises";
 
 function userMessage(prompt, attachments) {
@@ -50,22 +51,54 @@ function meteredProvider(config, session, save) {
 
 async function runConversation(config, home, session, root, save, request, input) {
   const { profile, model, onText, signal, approveEdit, features = {}, toolsEnabled = true } = input;
-  const messages = [...session.messages, request];
+  let paths = rulePaths(input.paths ?? session.rulePaths ?? []);
+  const loadRules = () => collectRules({config,root,paths,signal,includeProject:toolsEnabled});
+  let visible = await loadRules();
+  const privateLines = new Set(visible.privateLines);
+  let clean = privateRuleFilter(privateLines);
+  const storedRequest = {...request,content:clean(request.content)};
+  const messages = [...session.messages, storedRequest];
   const trackedCall = meteredProvider(config, session, save);
   session.messages = messages;
-  session.title ||= request.content.trim().slice(0, 100);
+  if (paths.length || session.rulePaths) session.rulePaths = paths.filter(name => clean(name) === name);
+  session.title ||= storedRequest.content.trim().slice(0, 100);
   session.outcome = "in_progress";
   delete session.failure;
   await save();
 
   const scope = {home, workspace:root, config};
   const notes = await memoryPrompt({...scope, prompt:request.content, session, save, model:input.model || session.lastModel});
-  const instructions = [modeInstruction(session.mode), notes].filter(Boolean).join("\n\n");
-  const prefix = instructions ? [{role:"system",content:instructions}] : [];
   const memoryAllowed = toolsEnabled && await memoryEnabled(scope);
   const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? memoryTools : [])] : [];
-  const live = new Map();
-  const providerMessages = () => prefix.concat(projected(session).map(message => live.get(message) ?? message));
+  const live = new Map([[storedRequest,request]]);
+  const providerMessages = () => {
+    const instructions = [modeInstruction(session.mode), notes, visible.prompt].filter(Boolean).join("\n\n");
+    const prefix = instructions ? [{role:"system",content:instructions}] : [];
+    return prefix.concat(projected(session).map(message => live.get(message) ?? message));
+  };
+  async function workspaceTool(call) {
+    const target = workspaceToolTarget(call, session.mode);
+    let approval = approveEdit;
+    if (target) {
+      paths = focusOn(paths,target.path);
+      session.rulePaths = paths.filter(name => clean(name) === name);
+      if (target.edit) {
+        const verify = async () => {
+          if (instructionsChanged(visible,await loadRules(),target.path))
+            throw new Error("Workspace instructions changed or now apply. Review them and submit a fresh edit.");
+        };
+        await verify();
+        approval = async proposal => {
+          if (await approveEdit?.(proposal) !== true) return false;
+          await verify();
+          return true;
+        };
+      }
+    }
+    const content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand:input.approveCommand,signal});
+    return {content,...(call.name === "read_file" && /(?:^|\/)AGENTS\.md$/i.test(target?.path || "") &&
+      {persisted:"Read workspace instructions."})};
+  }
   const compact = (reason, selected) => compactContext({config, model:selected, session, reason, trackedCall, save, signal});
   const threshold = config.compaction?.threshold ?? 0.9;
   const routing = { stickyModelId:session.lastModel, ...features, prompt:request.content, profile, model, mode:session.mode,
@@ -88,6 +121,9 @@ async function runConversation(config, home, session, root, save, request, input
     while (current < choice.candidates.length) {
       signal?.throwIfAborted();
       const selected = choice.candidates[current];
+      visible = await loadRules();
+      for (const line of visible.privateLines) privateLines.add(line);
+      clean = privateRuleFilter(privateLines);
       if (attempted.at(-1) !== selected) attempted.push(selected);
       let emitted = false;
       if (!retryingSmallerRequest && estimateTokens(providerMessages()) + estimateTokens(tools) >= budget(config, selected) * threshold)
@@ -119,7 +155,7 @@ async function runConversation(config, home, session, root, save, request, input
     if (!result) throw new Error("The selected route has no available provider.");
     session.lastModel = choice.candidates[current];
     if (!result.toolCalls?.length) {
-      messages.push({ role: "assistant", content: result.text || "" });
+      messages.push({ role: "assistant", content: clean(result.text || "") });
       session.outcome = "complete";
       await save();
       return { text: fullText, model: session.lastModel, sessionId: session.sessionId, attempted, cost: conversationCost(session), ...stateOf(home, root, session) };
@@ -128,8 +164,11 @@ async function runConversation(config, home, session, root, save, request, input
     const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
     const assistant = {role:"assistant", content:result.text || null,
       tool_calls:result.toolCalls.map(c => ({id:c.id,type:"function",function:{name:c.name,arguments:c.arguments}}))};
-    const stored = {...assistant, tool_calls:assistant.tool_calls.map((c,i) => isMemory(result.toolCalls[i]) ?
-      {...c,function:{...c.function,arguments:"{}"}} : c)};
+    const stored = {...assistant,content:clean(assistant.content),tool_calls:assistant.tool_calls.map((c,i) => {
+      if (isMemory(result.toolCalls[i])) return {...c,function:{...c.function,arguments:"{}"}};
+      const args = privateLines.size ? privateToolArguments(c.function.arguments,clean) : c.function.arguments;
+      return {...c,function:{...c.function,arguments:args}};
+    })};
     messages.push(stored);
     live.set(stored, assistant);
     for (const call of result.toolCalls) {
@@ -139,14 +178,14 @@ async function runConversation(config, home, session, root, save, request, input
         if (isMemory(call)) {
           if (!memoryAllowed) throw new Error("Private memory is disabled.");
           ({content, persisted} = await memoryCall({...scope, call, approveMemory:input.approveMemory, signal}));
-        } else content = await modeCall(call, {home, root, session, approveEdit, approveCommand:input.approveCommand, signal});
+        } else ({content,persisted} = await workspaceTool(call));
       } catch (error) {
         signal?.throwIfAborted();
         content = isMemory(call) ? "Private memory request failed." : "Tool failed: " + (error.code || error.message);
       }
-      const record = {role:"tool",tool_call_id:call.id,content:persisted ?? content};
+      const record = {role:"tool",tool_call_id:call.id,content:clean(persisted ?? content)};
       messages.push(record);
-      if (persisted !== undefined) live.set(record, {...record,content});
+      if (record.content !== content) live.set(record, {...record,content});
     }
     await save();
   }
@@ -158,6 +197,12 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
   return {
     ...worktreeActions({home, config}),
     ...privateActions({home, config}),
+    async effectiveRules({ workspace, paths, sessionId }) {
+      const active = paths ?? (sessionId ? (await readSession(home,workspace,sessionId)).rulePaths : []) ?? [];
+      const root = await fs.realpath(workspace || process.cwd());
+      const {sources,truncated} = await collectRules({config,root,paths:rulePaths(active)});
+      return {sources,truncated};
+    },
     async sessionState({ workspace, sessionId }) {
       return stateOf(home, await fs.realpath(workspace || process.cwd()), await readSession(home, workspace, sessionId));
     },
@@ -200,12 +245,15 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
     conversationCost: async ({ workspace, sessionId }) => conversationCost(await readSession(home, workspace, sessionId)),
     async reportConversation({ workspace, sessionId, description, includeTranscript }) {
       const session = await readSession(home, workspace, sessionId);
-      return writeReport({ home, config, workspace, session, description, includeTranscript, cost: conversationCost(session) });
+      const root = await fs.realpath(workspace || process.cwd());
+      const {privateLines} = await collectRules({config,root,includeProject:false});
+      return writeReport({ home, config, workspace, session, description, includeTranscript, privateLines,cost: conversationCost(session) });
     },
     prepareIssue: ({ reportId }) => prepareIssue(home, config, reportId),
     publishIssue: ({ reportId, previewId }) => publishIssue(home, config, reportId, previewId),
     async run(input) {
       if (input.mode !== undefined) validMode(input.mode);
+      if (input.paths !== undefined) rulePaths(input.paths);
       if (input.executePlan === true && !input.sessionId) throw new Error("Select a conversation with a saved plan.");
       let request = input.executePlan === true ? null : userMessage(input.prompt, input.attachments || []);
       input.signal?.throwIfAborted();

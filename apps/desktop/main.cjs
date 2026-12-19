@@ -150,20 +150,21 @@ async function initialize() {
     openIssue: (url) => shell.openExternal(url),
     approveCommand: (proposal, signal) => reviewCommand(win, proposal, signal),
     approve: async (change) => {
+      const targeted = change.kind === "replace";
       const response = await dialog.showMessageBox(win, {
         type: "question",
-        buttons: ["Decline", "View proposed contents"],
+        buttons: ["Decline", targeted ? "Review changes" : "View proposed contents"],
         defaultId: 0,
         cancelId: 0,
-        message: (change.exists ? "Replace " : "Create ") + change.path + "?",
+        message: (targeted ? "Edit " : change.exists ? "Replace " : "Create ") + change.path + "?",
       });
       if (response.response !== 1) return false;
-      const preview = createReviewWindow(win, "Review file contents");
+      const preview = createReviewWindow(win, targeted ? "Review changes" : "Review file contents");
       const closed = new Promise((resolve) => preview.once("closed", resolve));
       try {
         await preview.loadFile(reviewPage);
         if (preview.isDestroyed()) return false;
-        preview.webContents.send("codefactory:review-file",{path:change.path,content:change.content});
+        preview.webContents.send("codefactory:review-file",{path:change.path,content:change.content,diff:change.diff});
         await closed;
       } finally {
         if (!preview.isDestroyed()) preview.destroy();

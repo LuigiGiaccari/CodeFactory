@@ -1,7 +1,8 @@
-export const management = new Set(["mode","state","plan","compact","memory","worktree","import"]);
+export const management = new Set(["mode","state","plan","compact","memory","worktree","import","rules"]);
 
 export async function manage(engine,command,action,v) {
   const context={workspace:v.workspace,sessionId:v.session};
+  if (command==="rules") return engine.effectiveRules({...context,paths:v.path});
   if (["mode","state","plan","compact"].includes(command) && !v.session)
     throw new Error("Select a saved conversation with --session.");
   if (command==="mode") return engine.setMode({...context,mode:v.mode});

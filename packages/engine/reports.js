@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { privateRuleFilter } from "./rules.js";
 
 function scrub(text, sensitive) {
   let value = String(text);
@@ -11,22 +12,23 @@ function scrub(text, sensitive) {
     .replace(/\b(?:github_pat_|gh[pousr]_|sk-)[A-Za-z0-9_-]{12,}/g, "[redacted]");
 }
 
-function reportSanitizer(config, workspace, home) {
+function reportSanitizer(config, workspace, home, privateLines) {
   const conn = config.connection;
   const credential = conn.apiKeyEnv && process.env[conn.apiKeyEnv];
-  const paths=[path.resolve(workspace || process.cwd()),path.resolve(home)];
+  const paths=[path.resolve(workspace || process.cwd()),path.resolve(home),...(config.rules?.userFiles ?? [])];
   const sensitive = [credential, conn.apiKeyEnv, conn.baseURL, new URL(conn.baseURL).hostname,
     ...paths.flatMap(file=>[file,file.replaceAll("\\","/")]), ...config.models.map(model => model.id),
     ...(config.profiles||[]).map(profile=>profile.id),
     ...Object.entries(conn.headers ?? {}).filter(([key])=>!["accept","content-type"].includes(key.toLowerCase())).map(([,val])=>val)];
   const tokens=sensitive.filter(value=>typeof value==="string" && value).sort((a,b)=>b.length-a.length);
-  return text => scrub(text,tokens);
+  const filterRules = privateRuleFilter(privateLines);
+  return text => scrub(filterRules(text),tokens);
 }
 
-export async function writeReport({ home, config, workspace, session, cost, description, includeTranscript = false }) {
+export async function writeReport({ home, config, workspace, session, cost, description, includeTranscript = false, privateLines = [] }) {
   if (typeof description !== "string" || !description.trim() || description.length > 8000) throw new Error("Describe the issue in 1 to 8,000 characters.");
   if (typeof includeTranscript !== "boolean") throw new Error("Transcript consent must be explicit.");
-  const clean = reportSanitizer(config, workspace, home);
+  const clean = reportSanitizer(config, workspace, home, privateLines);
   const reportId = randomUUID();
   const turns = session.messages;
   const roles = {};

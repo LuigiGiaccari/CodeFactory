@@ -80,3 +80,4 @@ print('Packaged extension installed and activated in '+exe.name+'.')
 if env.get('CODEFACTORY_QA_NATIVE_UI'):
     print('Native command rejection, failing test, approved edit, passing rerun, session resume and private report passed.')
     print('Ask/Plan/Act, private plan, explicit execution, context compaction, scoped memory, native transcript import and task worktree application passed.')
+    print('Scoped instructions, large-file range read, native diff approval and declined edit passed.')

@@ -100,23 +100,40 @@ exports.activate = (context) => {
         );
         return canRun() && selection?.title === "Run command";
       },
-      approve: async ({ path: filename, content, exists }) => {
-        const uri = vscode.Uri.from({scheme:"codefactory-proposal",path:"/"+randomBytes(12).toString("hex")+"/"+path.basename(filename)});
-        previews.set(uri.toString(), String(content));
+      approve: async ({ path: filename, content, exists, diff, workspace: root }) => {
+        const proposal = "/"+randomBytes(12).toString("hex")+"/"+path.basename(filename);
+        const uri = vscode.Uri.from({scheme:"codefactory-proposal",path:proposal});
+        const patch = uri.with({path:proposal+".diff"});
+        const file = path.resolve(root, filename);
+        const hasUnsavedChanges = () => vscode.workspace.textDocuments.some(doc =>
+          doc.isDirty && doc.uri.scheme==="file" && path.relative(file,doc.uri.fsPath)==="");
+        const checkBuffer = () => {
+          if (hasUnsavedChanges()) throw Error("Save or discard the open editor changes before approving this edit.");
+        };
+        checkBuffer();
+        previews.set(uri.toString(), content);
+        if (diff) previews.set(patch.toString(),diff);
         try {
-          const document = await vscode.workspace.openTextDocument(uri);
-          await vscode.window.showTextDocument(document, {
-            viewColumn: vscode.ViewColumn.Beside, preview: true, preserveFocus: true,
-          });
-          return (
-            (await vscode.window.showWarningMessage(
-              (exists ? "Replace " : "Create ") + filename + "?",
-              { modal: true, detail: "The proposed contents are open in the preview editor." },
-              "Apply",
-            )) === "Apply"
-          );
+          let showDiff = Boolean(diff);
+          while (panel === currentPanel) {
+            const document = await vscode.workspace.openTextDocument(showDiff ? patch : uri);
+            await vscode.window.showTextDocument(document, {
+              viewColumn: vscode.ViewColumn.Beside, preview: true, preserveFocus: true,
+            });
+            const toggle = showDiff ? "View full proposal" : "View changes";
+            const answer = await vscode.window.showWarningMessage(
+              (diff ? "Edit " : exists ? "Replace " : "Create ") + filename + "?",
+              {modal:true,detail:showDiff ? diff : "The proposed contents are open in the preview editor."},
+              "Apply", ...(diff ? [toggle] : []));
+            if (diff && answer === toggle) { showDiff = !showDiff; continue; }
+            if (answer !== "Apply" || panel !== currentPanel) return false;
+            checkBuffer();
+            return true;
+          }
+          return false;
         } finally {
           previews.delete(uri.toString());
+          previews.delete(patch.toString());
         }
       },
     });

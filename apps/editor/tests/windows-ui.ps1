@@ -1,5 +1,5 @@
 param([Parameter(Mandatory)][string]$WindowTitle,[Parameter(Mandatory)][int]$ExtensionPid,
-      [ValidateSet('Report','Approve','Deny','DenyCommand','Repair','ResumeRepair','Conversation')][string]$Phase='Report',
+      [ValidateSet('Report','Approve','Deny','DenyCommand','Repair','ResumeRepair','Conversation','DeclineEdit','AcceptEdit')][string]$Phase='Report',
       [string]$RepairPrompt)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
@@ -61,6 +61,27 @@ function Wait-Completion {
 }
 if ($Phase -eq 'Conversation') {
     . (Join-Path $PSScriptRoot 'conversation-ui.ps1')
+    return
+}
+if ($Phase -in 'DeclineEdit','AcceptEdit') {
+    $fixture = Get-Content -Raw -LiteralPath (Join-Path $qaRoot 'catalog-input.json') | ConvertFrom-Json
+    Click-Button 'New conversation'
+    if ($Phase -eq 'DeclineEdit') {
+        Click-Button 'Instructions'
+        Fill-Edit 'Workspace path' $fixture.path
+        Click-Button 'Show sources'
+        $null = Find-Element $window $desc 'Close instructions' $type::Button
+        Click-Button 'Close instructions'
+    }
+    Send-Prompt $fixture.prompt
+    $null = Find-Element $window $desc 'View full proposal' $type::Button
+    if ($Phase -eq 'DeclineEdit') {
+        Click-Button 'View full proposal'
+        Click-Button 'View changes'
+        $null = Find-Element $window $desc 'View full proposal' $type::Button
+    }
+    if ($Phase -eq 'AcceptEdit') { Click-Button 'Apply' } else { Click-Button 'Cancel' }
+    Wait-Completion
     return
 }
 if ($Phase -in 'Approve','Deny') {

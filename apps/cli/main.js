@@ -15,6 +15,7 @@ const help = `CodeFactory CLI 0.1.0
   codefactory run|chat [--mode ask|plan|act] [--worktree <id>]
   codefactory mode --session <id> --mode ask|plan|act
   codefactory state|plan|compact|execute-plan --session <id>
+  codefactory rules [--workspace <dir>] [--path <relative-file-or-directory>] [--json]
   codefactory memory list|add|edit|remove|on|off|settings [--scope user|workspace] [--text <note>] [--id <id>]
   codefactory worktree create|list|inspect|apply|remove|preview|publish [--id <id>] [--base <ref>] [--title <title>] [--confirm <id>]
   codefactory import --file <transcript> [--list] [--task <id>] [--speaker <heading>]
@@ -41,6 +42,7 @@ const argumentSpec = {
     description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"},
     report:{type:"string"}, confirm:{type:"string"},
     mode:{type:"string"},scope:{type:"string"},text:{type:"string"},id:{type:"string"},title:{type:"string"},
+    path:{type:"string",multiple:true},
     body:{type:"string"},file:{type:"string"},task:{type:"string"},speaker:{type:"string"},list:{type:"boolean"},
     worktree:{type:"string"},base:{type:"string"},revision:{type:"string"},discard:{type:"boolean"},"delete-branch":{type:"boolean"},
   },
@@ -179,10 +181,19 @@ async function main() {
     const answer = await reader.question(preview + "\nRun once [y/N] ", questionOptions);
     return answer.toLowerCase() === "y";
   };
-  const approveEdit = async ({ path, content }) => {
+  const approveEdit = async ({ path, content, diff }) => {
     if (values["approve-edits"]) return true;
     if (!reader) return false;
     // Escape terminal control characters in provider-supplied text before previewing it.
+    if (diff) {
+      const safe = text => text.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,
+        c => "\\u" + c.charCodeAt(0).toString(16).padStart(4,"0"));
+      const choice = await reader.question("Review " + JSON.stringify(path) + "\n" + safe(diff) +
+        "\nApply [y/N], or f for full proposed file: ", questionOptions);
+      if (choice.toLowerCase() !== "f") return choice.toLowerCase() === "y";
+      const answer = await reader.question(safe(content) + "\nApply [y/N] ",questionOptions);
+      return answer.toLowerCase() === "y";
+    }
     const preview = JSON.stringify(content.slice(0, 2048));
     const answer = await reader.question("Write " + JSON.stringify(path) + "?\n" + preview + "\nApprove [y/N] ", questionOptions);
     return answer.toLowerCase() === "y";
@@ -223,7 +234,7 @@ async function main() {
       }
       const executePlan=command==="execute-plan" || (command==="chat" && prompt==="/execute");
       const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, mode:executePlan?"act":mode,executePlan,approveMemory,profile: values.profile, model: values.model,
-        workspace: values.workspace, signal: controller.signal, approveEdit, approveCommand, toolsEnabled: !values["no-tools"],
+        workspace: values.workspace, paths: values.path, signal: controller.signal, approveEdit, approveCommand, toolsEnabled: !values["no-tools"],
         onText: values.json ? undefined : text => process.stdout.write(text) });
       sessionId = result.sessionId;
       mode=result.mode;

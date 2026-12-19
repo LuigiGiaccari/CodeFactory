@@ -4,6 +4,7 @@ const path = require("node:path");
 const { promisify } = require("node:util");
 const exec = promisify(require("node:child_process").execFile);
 const fixture = require("../../../tests/conversation-fixture.cjs");
+const catalog = require("../../../tests/scoped-edit-fixture.cjs");
 
 module.exports = async ({app,page,home,port,calls,queueApproval,openReview,selectPath,send,waitIdle,pass}) => {
   const project = path.join(home,"workflow-project"), second = path.join(home,"workflow-other");
@@ -127,4 +128,29 @@ module.exports = async ({app,page,home,port,calls,queueApproval,openReview,selec
   await assert.rejects(fs.stat(managed),{code:"ENOENT"});
   await page.locator("#closeTrees").click();
   pass("Worktree creation isolated task changes, Apply brought them into the primary checkout, and clean removal succeeded");
+  const userFile=path.join(home,"guide.md");
+  await catalog.seed(second,userFile);
+  settings.rules={userFiles:[userFile]};
+  await fs.writeFile(config,JSON.stringify(settings));
+  await selectPath(app,page,"#setup",config);
+  await choose(second);
+  await page.locator("#rules").click();
+  await page.locator("#rulesPath").fill(catalog.target);
+  await page.locator("#lookupRules").click();
+  await page.locator("#ruleSources").getByText(/catalog\/AGENTS\.md/).waitFor();
+  await page.locator("#closeRules").click();
+  for (const [decision,reply,contents] of [["Decline",catalog.declined,catalog.before],["Apply",catalog.accepted,catalog.after]]) {
+    await page.locator("#new").click();
+    await queueApproval(app,["Review changes",decision]);
+    const review=await openReview(app,()=>send(page,catalog.prompt));
+    await review.waitForFunction(()=>document.querySelector("#contents").textContent.includes("-widget=teh blue"));
+    assert.match(await review.locator("#contents").textContent(),/\+widget=the blue/);
+    await review.locator("#full-file summary").click();
+    assert.ok((await review.locator("#proposed").textContent())===catalog.after,"Full proposal differs from the intended edit");
+    await review.close();
+    await page.locator("#chat").getByText(reply,{exact:true}).waitFor();
+    await waitIdle(page);
+    await catalog.verifyFile(second,contents);
+  }
+  pass("Scoped instructions, a large-file line range, and declined and approved partial edits passed in the installed app");
 };

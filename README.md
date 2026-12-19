@@ -47,6 +47,14 @@ For a noninteractive CLI run, supply `--command-approvals <file>` with a JSON ar
 
 Batch file edits also require `--approve-edits`. Use `--no-tools` for conversation without workspace access or command execution.
 
+### Project instructions and precise edits
+
+Put project instructions in `AGENTS.md` at the workspace root. Put directory-specific guidance in a nested `AGENTS.md`. The engine loads applicable guides as it works on a path. You can also give the CLI a relative path with `run --path src/parser.js`. For personal instructions, set `rules.userFiles` to an array of absolute paths outside the workspace in your private profile. Applicable instruction text is sent to the configured model. Set `rules.enabled` to `false` to disable instruction files, or change `rules.maxTokens` from its default of 4,000. With `--no-tools`, only configured personal instructions can load.
+
+Open **Instructions** in Desktop or VS Code, or run `codefactory rules --workspace . --path src/parser.js`, to see the sources for a path. The list shows personal guides first, followed by project guides from the root to the nearest directory.
+
+The model can read up to 256 lines at a time using 1-based inclusive line numbers. A range can return up to 512 KiB and scan up to 64 MiB from the start of the file. Targeted edits support UTF-8 files up to 8 MiB. For a targeted edit, it supplies the exact old and new text. A unique match produces a review showing the affected line, surrounding context, and removed and added text. You can inspect the complete proposed file before deciding. Ambiguous matches, a declined proposal, or a stale file leave the file untouched. Ask and Plan retain their existing restrictions.
+
 ## Conversation workflows
 
 ### Modes, plans and context

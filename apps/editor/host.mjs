@@ -105,6 +105,11 @@ export function createChatHost(api) {
           cleanupTimer=setTimeout(collect,5*60*1000);
           cleanupTimer.unref?.();
         }
+      } else if (message.type === "rules") {
+        if (!workspace) throw Error("Choose a workspace to inspect its instructions.");
+        const instance = await getEngine();
+        const paths = message.path ? [message.path] : undefined;
+        post("ruleSources",await instance.effectiveRules({workspace,sessionId,paths}));
       } else if (message.type === "setMode") {
         if (!["act","ask","plan"].includes(message.mode)) throw Error("Choose a conversation mode.");
         const instance = await getEngine();
@@ -279,7 +284,7 @@ export function createChatHost(api) {
             },
             approveEdit: async (change) => {
               if (controller.signal.aborted) return false;
-              return (await api.approve(change)) && !controller.signal.aborted;
+              return (await api.approve({...change,workspace})) && !controller.signal.aborted;
             },
             approveCommand: async (command) => {
               if (controller.signal.aborted) return false;

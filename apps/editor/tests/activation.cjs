@@ -4,6 +4,7 @@ const http = require("node:http");
 const { once } = require("node:events");
 const repair = require("../../../tests/repair-fixture.cjs");
 const workflow = require("../../../tests/conversation-fixture.cjs");
+const catalog = require("../../../tests/scoped-edit-fixture.cjs");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 exports.run = async function run(vscode = require("vscode")) {
   const ext = vscode.extensions.getExtension("codefactory-tools.codefactory-editor");
@@ -30,7 +31,7 @@ exports.run = async function run(vscode = require("vscode")) {
         const messages=body.messages;
         let completion;
         try {
-          completion=workflow.reply(body) || repair.reply(body);
+          completion=catalog.reply(body) || workflow.reply(body) || repair.reply(body);
         } catch (error) {
           fixtureError=error;
           res.writeHead(500).end();
@@ -55,6 +56,8 @@ exports.run = async function run(vscode = require("vscode")) {
       });
       server.listen(0, "127.0.0.1");
       await once(server, "listening");
+      const guide = path.join(path.dirname(process.env.CODEFACTORY_QA_RECEIPT),"instructions.md");
+      await fs.writeFile(guide,catalog.userNote);
       await fs.writeFile(
         process.env.CODEFACTORY_PROFILE,
         JSON.stringify({
@@ -63,6 +66,7 @@ exports.run = async function run(vscode = require("vscode")) {
           models: [{ id: "sample", pricing: {currency:"USD",inputPerMillion:1,outputPerMillion:2} }],
           profiles: [{ id: "standard", pool: ["sample"], rules: [] }],
           defaultProfile: "standard",
+          rules:{userFiles:[guide]},
           compaction:{strategy:"basic",inputTokens:2048,threshold:0.9},
         }),
       );
@@ -134,6 +138,20 @@ exports.run = async function run(vscode = require("vscode")) {
       const gitEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith("GIT_")));
       const staged=await run("git",["-C",workspace,"diff","--cached","--name-only"],{windowsHide:true,env:gitEnv});
       assert.deepEqual(staged.stdout.trim().split(/\r?\n/),["task-only.txt","workflow.txt"]);
+      await catalog.seed(workspace,path.join(stateDir,"instructions.md"));
+      await fs.writeFile(path.join(stateDir,"catalog-input.json"),JSON.stringify({prompt:catalog.prompt,path:catalog.target}));
+      for (const [phase,expected,outcome] of [["DeclineEdit",catalog.before,catalog.declined],["AcceptEdit",catalog.after,catalog.accepted]]) {
+        let visibleDiff;
+        const observer=vscode.window.onDidChangeVisibleTextEditors(editors=>{
+          const preview=editors.find(e=>e.document.uri.scheme==="codefactory-proposal" && e.document.uri.path.endsWith("/labels.txt.diff"));
+          if (preview) visibleDiff=preview.document.getText();
+        });
+        try { await interact(phase); }
+        finally { observer.dispose(); }
+        assert.match(visibleDiff,/^-widget=teh blue\r?\n\+widget=the blue$/m,"The native editor must display the reviewed hunk.");
+        await catalog.verifyFile(workspace,expected);
+        assert.ok((await readRecords(sessionDir)).some(record=>record.messages.at(-1)?.content===outcome));
+      }
     } else if (port) {
       const { chromium } = require(process.env.CODEFACTORY_PLAYWRIGHT);
       const browser = await chromium.connectOverCDP("http://127.0.0.1:" + port, { timeout: 10000 });

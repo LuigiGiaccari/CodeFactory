@@ -18,5 +18,10 @@ window.fileReview.receive((change) => {
     return;
   }
   document.getElementById("filename").textContent = change.path;
-  document.getElementById("contents").textContent = change.content;
+  document.getElementById("contents").textContent = change.diff || change.content;
+  if (change.diff) {
+    document.title = "Review changes";
+    document.getElementById("full-file").hidden = false;
+    document.getElementById("proposed").textContent = change.content;
+  }
 });

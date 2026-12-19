@@ -1,15 +1,20 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { commandTool, runCommand } from "./command.js";
 import { searchTool, searchWorkspace } from "./search.js";
+import { readText, replacementFileLimit, textLimit, unchanged, validText } from "./text-file.js";
+import { prepareReplacement } from "./replacement.js";
 
-const limit = 512 * 1024;
 export const workspaceTools = [
   searchTool,
   commandTool,
-  { type: "function", function: { name: "read_file", description: "Read a UTF-8 text file in the user's workspace.", parameters: {
-    type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false,
+  { type: "function", function: { name: "read_file", description: "Read UTF-8 text up to 512 KiB. For larger files, select an inclusive 1-based range of up to 256 lines within the first 64 MiB. With only startLine, returns up to 256 lines from there.", parameters: {
+    type: "object", properties: { path: { type: "string" }, startLine: { type: "integer", minimum: 1 }, endLine: { type: "integer", minimum: 1 } }, required: ["path"], additionalProperties: false,
+  } } },
+  { type: "function", function: { name: "replace_text", description: "Propose replacing one exact, unique text span in an existing UTF-8 file up to 8 MiB. Include surrounding text if ambiguous. Line breaks match across LF and CRLF, and the file keeps its newline style. Requires edit approval.", parameters: {
+    type: "object", properties: { path: { type: "string" }, oldText: { type: "string", minLength: 1 }, newText: { type: "string" } },
+    required: ["path","oldText","newText"], additionalProperties: false,
   } } },
   { type: "function", function: { name: "write_file", description: "Propose creating or replacing a UTF-8 file in the workspace. Requires user approval.", parameters: {
     type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"], additionalProperties: false,
@@ -22,12 +27,16 @@ function isWithin(root, target) {
 }
 
 async function targetFile(root, ref) {
-  if (typeof ref !== "string" || !ref.trim() || path.isAbsolute(ref) || /[:\0]/.test(ref)) throw new Error("Use a relative workspace file path.");
+  if (typeof ref !== "string" || !ref.trim() || path.isAbsolute(ref) || /[:\0]/.test(ref) ||
+      (path.sep === "/" && ref.includes("\\"))) throw new Error("Use a relative workspace file path.");
   const parts = ref.split(/[\\/]/);
   if (parts.some(part => part === ".." || part.toLowerCase() === ".git")) throw new Error("File path is outside the editable workspace.");
   const target = path.resolve(root, ref);
   const parent = await fs.realpath(path.dirname(target));
-  if (!isWithin(root, parent) || !isWithin(root, target) || target === root) throw new Error("File path is outside the workspace.");
+  if (path.relative(parent,path.dirname(target)) !== "") throw new Error("Select a regular workspace directory without symbolic links.");
+  if (!isWithin(root, parent) || !isWithin(root, target) || target === root ||
+      path.relative(root,parent).split(path.sep).some(part => part.toLowerCase() === ".git"))
+    throw new Error("File path is outside the workspace.");
   const file = path.join(parent, path.basename(target));
   let stat;
   try { stat = await fs.lstat(file); }
@@ -40,22 +49,48 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
   const args = JSON.parse(call.arguments);
   if (call.name === "search_workspace") return searchWorkspace(args, root, signal);
   if (call.name === "run_command") return runCommand(args, root, approveCommand, signal);
-  if (call.name !== "read_file" && call.name !== "write_file") throw new Error("Unknown workspace tool.");
-  const { file, stat } = await targetFile(root, args.path);
-  if (call.name === "read_file") {
-    if (!stat || stat.size > limit) throw new Error("File is missing or exceeds the text limit.");
-    return await fs.readFile(file, "utf8");
-  }
-  if (typeof args.content !== "string" || Buffer.byteLength(args.content) > limit) throw new Error("Edit exceeds the text limit.");
-  if (!approveEdit || !(await approveEdit({ path: args.path, content: args.content, exists: Boolean(stat) }))) return "The user did not approve this edit.";
+  if (!["read_file","write_file","replace_text"].includes(call.name)) throw new Error("Unknown workspace tool.");
   signal?.throwIfAborted();
-  const check = await targetFile(root, args.path);
-  if (check.file !== file || stat?.mtimeMs !== check.stat?.mtimeMs || stat?.ino !== check.stat?.ino) throw new Error("The file changed during approval. Request a new edit.");
+  const { file, stat } = await targetFile(root, args.path);
+  if (call.name === "read_file") return readText(file,stat,args,signal);
+  let original, replacement;
+  if (call.name === "replace_text") {
+    original = await readText(file,stat,{},signal,replacementFileLimit);
+    replacement = prepareReplacement(original,args);
+  }
+  const content = replacement?.content ?? args.content;
+  if (!replacement && (!validText(content) || Buffer.byteLength(content) > textLimit)) throw new Error("Supply valid UTF-8 text within the 512 KiB edit limit.");
+  const proposal = {path:args.path,content,exists:Boolean(stat)};
+  if (replacement) Object.assign(proposal,{kind:"replace",diff:replacement.diff});
+  if (!approveEdit || await approveEdit(proposal) !== true) return "The user did not approve this edit.";
+  signal?.throwIfAborted();
+  const checkTarget = async () => {
+    const check = await targetFile(root,args.path);
+    if (check.file !== file || !unchanged(stat,check.stat)) throw new Error("The file changed during approval. Request a new edit.");
+  };
+  await checkTarget();
+  // Coordinate final writes across hosts. Approvals never hold a lock while a
+  // user is reviewing; the second writer checks its reviewed version again.
+  const key = process.platform === "win32" ? file.toLowerCase() : file;
+  const lock = path.join(path.dirname(file),".codefactory-edit-" + createHash("sha256").update(key).digest("hex") + ".lock");
+  let handle;
+  try { handle = await fs.open(lock,"wx",0o600); }
+  catch (error) {
+    if (error.code === "EEXIST") throw new Error("Another edit holds this file's lock. Read the file again before retrying.");
+    throw error;
+  }
   const tmp = path.join(path.dirname(file), ".codefactory-" + randomUUID());
   try {
-    await fs.writeFile(tmp, args.content, { flag: "wx", mode: stat?.mode ?? 0o600 });
+    await fs.writeFile(tmp, content, { flag: "wx", mode: stat?.mode ?? 0o600 });
+    await checkTarget();
+    if (replacement && await readText(file,stat,{},signal,replacementFileLimit) !== original) throw new Error("The file changed during approval. Request a new edit.");
+    if (replacement) await checkTarget();
+    signal?.throwIfAborted();
     if (stat) await fs.rename(tmp, file);
     else await fs.link(tmp, file);
-  } finally { await fs.rm(tmp, { force: true }); }
-  return "Wrote " + args.path;
+  } finally {
+    try { await fs.rm(tmp,{force:true}); }
+    finally { await handle.close(); await fs.unlink(lock); }
+  }
+  return replacement ? "Replaced text in " + args.path + " at line " + replacement.line + "." : "Wrote " + args.path;
 }

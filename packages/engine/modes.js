@@ -5,6 +5,7 @@ import { workspaceCall, workspaceTools } from "./workspace.js";
 import { findExecutable } from "./program.js";
 import { runCommand } from "./command.js";
 import { outsideWorkspace } from "./private-directory.js";
+import { relativeRulePath } from "./rules.js";
 
 export function validMode(mode) {
   if (!["ask", "plan", "act"].includes(mode)) throw new Error("Choose Ask, Plan or Act.");
@@ -19,6 +20,17 @@ export function modeInstruction(mode) {
 
 const markdown = /\.(md|markdown)$/i;
 const privateName = name => typeof name === "string" && !/[\\/:\x00-\x1f]/.test(name) && !name.startsWith(".") && markdown.test(name);
+
+export function workspaceToolTarget(call, mode) {
+  const edit = call.name === "write_file" || call.name === "replace_text";
+  if ((!edit && call.name !== "read_file") || (edit && mode === "ask")) return null;
+  let name;
+  try { name = JSON.parse(call.arguments).path; } catch { return null; }
+  if (typeof name !== "string") return null;
+  if (mode === "plan" && (name.toLowerCase() === "plan.md" || (edit && !markdown.test(name)))) return null;
+  if (name.startsWith("plan/") && (!edit || mode === "plan")) return null;
+  return {path:relativeRulePath(name),edit};
+}
 
 function planDirectory(home, root, session) {
   const canonical = process.platform === "win32" ? root.toLowerCase() : root;
@@ -68,10 +80,11 @@ export async function revisePlan(home, root, session, text, previousText) {
 
 export function toolsForMode(mode) {
   if (mode === "act") return workspaceTools;
-  return workspaceTools.filter(tool => mode === "plan" || tool.function.name !== "write_file").map(tool => {
+  const edits = new Set(["write_file","replace_text"]);
+  return workspaceTools.filter(tool => mode === "plan" || !edits.has(tool.function.name)).map(tool => {
     const name = tool.function.name;
-    if (name !== "write_file" && name !== "run_command") return tool;
-    const description = name === "write_file" ? "Propose Markdown edits. PLAN.md and plan/<filename>.md are private to the conversation. Other paths edit project Markdown." :
+    if (!edits.has(name) && name !== "run_command") return tool;
+    const description = edits.has(name) ? tool.function.description + " In Plan mode, only Markdown can be edited. PLAN.md and plan/<filename>.md are private to the conversation." :
       "Request a read-only Git inspection: git status --short, git ls-files, or git rev-parse HEAD.";
     return {...tool, function:{...tool.function,description}};
   });
@@ -95,7 +108,7 @@ export async function modeCall(call, {home, root, session, approveEdit, approveC
   const mode = session.mode;
   if (mode !== "act" && call.name === "run_command")
     return inspectCommand(JSON.parse(call.arguments), root, approveCommand, signal);
-  if (call.name === "write_file") {
+  if (call.name === "write_file" || call.name === "replace_text") {
     if (mode === "ask") throw new Error("Ask mode is read-only.");
     if (mode === "plan") {
       const {path:name} = JSON.parse(call.arguments);
@@ -103,7 +116,7 @@ export async function modeCall(call, {home, root, session, approveEdit, approveC
       const file = name.toLowerCase() === "plan.md" ? "PLAN.md" : name.startsWith("plan/") ? name.slice(5) : null;
       if (file !== null) {
         if (!privateName(file)) throw new Error("Use a Markdown filename for a private plan.");
-        const dir = await safeDirectory(home, root, session, true);
+        const dir = await safeDirectory(home, root, session, call.name === "write_file");
         const approval = change => approveEdit?.({...change, path:path.join(dir,file)});
         const args = {...JSON.parse(call.arguments),path:file};
         const result = await workspaceCall({...call,arguments:JSON.stringify(args)}, dir, approval, signal);
@@ -119,7 +132,7 @@ export async function modeCall(call, {home, root, session, approveEdit, approveC
     if (name !== null) {
       if (!privateName(name)) throw new Error("Use a private plan filename.");
       const dir = await safeDirectory(home, root, session);
-      return workspaceCall({...call,arguments:JSON.stringify({path:name})},dir);
+      return workspaceCall({...call,arguments:JSON.stringify({...JSON.parse(call.arguments),path:name})},dir,undefined,signal);
     }
   }
   return workspaceCall(call, root, approveEdit, signal, approveCommand);

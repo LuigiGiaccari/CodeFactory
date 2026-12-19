@@ -1,0 +1,170 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { workspaceCall } from "./workspace.js";
+import { modeCall, toolsForMode } from "./modes.js";
+
+async function setup(t) {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-text-"));
+  t.after(() => fs.rm(temp,{recursive:true,force:true,maxRetries:4}));
+  const root = path.join(temp,"project"), home = path.join(temp,"private");
+  await Promise.all([root,home].map(p=>fs.mkdir(p)));
+  const file = path.join(root,"example.txt");
+  const tool = (name,args,approval,signal) => workspaceCall({name,arguments:JSON.stringify({path:"example.txt",...args})},root,approval,signal);
+  return {root,home,file,tool};
+}
+
+test("range reads preserve original UTF-8 bytes and inclusive lines in large mixed-ending files",async t=>{
+  const {file,tool}=await setup(t);
+  const marker = "☃";
+  // A CR/LF and a multibyte codepoint each straddle a 64 KiB read boundary.
+  const text = "a".repeat(65535)+"\r\n"+"b".repeat(65534)+marker+"\n" + "third\rfourth\r\n"
+    + ("tail\n".repeat(120000));
+  await fs.writeFile(file,text);
+  await assert.rejects(tool("read_file",{}),/startLine and endLine/);
+  assert.equal(await tool("read_file",{startLine:2,endLine:3}),"b".repeat(65534)+marker+"\nthird\r");
+  assert.equal(await tool("read_file",{startLine:4,endLine:4}),"fourth\r\n");
+  assert.equal(await tool("read_file",{startLine:120004}),"tail\n");
+  await assert.rejects(tool("read_file",{startLine:120005}),/120004 lines/);
+  for (const range of [{startLine:0},{startLine:3,endLine:2},{endLine:257},{startLine:null},{endLine:1.5}])
+    await assert.rejects(tool("read_file",range),/inclusive range/);
+  await fs.writeFile(file,"\uFEFFfirst\nlast");
+  assert.equal(await tool("read_file",{endLine:1}),"\uFEFFfirst\n");
+  assert.equal(await tool("read_file",{startLine:2}),"last");
+});
+
+test("strict decoding rejects invalid chunks, binary text, oversized ranges and missing files",async t=>{
+  const {file,tool}=await setup(t);
+  const read = () => tool("read_file",{startLine:1,endLine:1});
+  await assert.rejects(read(),/does not exist/);
+  await fs.writeFile(file,Buffer.concat([Buffer.from("one\nunselected"),Buffer.from([255])]));
+  await assert.rejects(read(),/UTF-8/);
+  let asked=false;
+  await assert.rejects(tool("replace_text",{oldText:"one",newText:"two"},()=>{ asked=true; return true; }),/UTF-8/);
+  assert.equal(asked,false);
+  await fs.writeFile(file,"one\n\0");
+  await assert.rejects(read(),/binary/);
+  await fs.writeFile(file,"x".repeat(512 * 1024 + 1));
+  await assert.rejects(read(),/512 KiB/);
+  await fs.writeFile(file,"");
+  assert.equal(await read(),"");
+  await assert.rejects(tool("read_file",{startLine:2}),/0 lines/);
+});
+
+test("bounded reads stop after collected lines; targeted edits can update a large file without returning it",async t=>{
+  const {file,tool}=await setup(t);
+  // An early completed range should not scan or decode the multi-megabyte tail.
+  const body="\n".repeat(1024*1024)+"unique before\n";
+  await fs.writeFile(file,body);
+  await fs.appendFile(file,Buffer.from([255]));
+  assert.equal(await tool("read_file",{startLine:1,endLine:1}),"\n");
+  await assert.rejects(tool("replace_text",{oldText:"before",newText:"after"},()=>true),/UTF-8/);
+  await fs.writeFile(file,body);
+  const reply=await tool("replace_text",{oldText:"before",newText:"after"},proposal=>{
+    assert.ok(proposal.diff.length<128);
+    assert.match(proposal.diff,/@@ -1048575,3 \+1048575,3 @@/);
+    assert.match(proposal.diff,/-unique before\n\+unique after/);
+    return true;
+  });
+  assert.equal(reply,"Replaced text in example.txt at line 1048577.");
+  assert.ok((await fs.readFile(file,"utf8"))===body.replace("before","after"));
+  await assert.rejects(tool("replace_text",{oldText:"after",newText:"A".repeat(512*1024+1)},()=>true),/512 KiB/);
+  await fs.truncate(file,8*1024*1024+1);
+  await assert.rejects(tool("replace_text",{oldText:"after",newText:"A"},()=>true),/8 MiB/);
+});
+
+test("workspace targets reject directory aliases and preserve the original line terminator on deletions",async t=>{
+  const {root,file,tool}=await setup(t);
+  const nested=path.join(root,"nested");
+  await fs.mkdir(nested);
+  await fs.writeFile(path.join(nested,"example.txt"),"before");
+  await fs.symlink(nested,path.join(root,"alias"),process.platform==="win32"?"junction":"dir");
+  for (const [name,args] of [["read_file",{}],["replace_text",{oldText:"before",newText:"after"}],["write_file",{content:"after"}]])
+    await assert.rejects(tool(name,{...args,path:"alias/example.txt"},()=>true),/workspace directory/);
+  if (process.platform!=="win32") await assert.rejects(tool("read_file",{path:"nested\\example.txt"}),/relative workspace file path/);
+  await fs.writeFile(file,"first\r\nlast\n");
+  await tool("replace_text",{oldText:"last\n",newText:""},()=>true);
+  assert.equal(await fs.readFile(file,"utf8"),"first\r\n");
+  await fs.writeFile(file,"first\r\nlast");
+  await assert.rejects(tool("replace_text",{oldText:"last",newText:""},()=>true),/preceding line break/);
+  await tool("replace_text",{oldText:"\nlast",newText:""},()=>true);
+  assert.equal(await fs.readFile(file,"utf8"),"first");
+});
+
+test("exact replacement preserves BOM, mixed EOLs, markers and final newline with bounded contextual diff",async t=>{
+  const {file,tool}=await setup(t);
+  const original="\uFEFFprefix\r\none\r\ntwo\nthree\r\nuntouched 🧪";
+  await fs.writeFile(file,original);
+  let delta;
+  const result=await tool("replace_text",{oldText:"one\ntwo\nthree",newText:"eins\nzwei\ndrei"},proposal=>{
+    delta=proposal;
+    return true;
+  });
+  assert.equal(result,"Replaced text in example.txt at line 2.");
+  assert.equal(delta.kind,"replace");
+  assert.equal(delta.exists,true);
+  assert.match(delta.diff,/@@ -1,5 \+1,5 @@/);
+  assert.match(delta.diff,/-one\n-two\n-three\n\+eins\n\+zwei\n\+drei/);
+  const expected="\uFEFFprefix\r\neins\r\nzwei\ndrei\r\nuntouched 🧪";
+  assert.equal(delta.content,expected);
+  assert.deepEqual(await fs.readFile(file),Buffer.from(expected));
+  await tool("replace_text",{oldText:"🧪",newText:"Ω\n"},()=>true);
+  assert.equal((await fs.readFile(file,"utf8")).at(-1),"Ω");
+  await fs.writeFile(file,"first\r\nlast\r\n");
+  await tool("replace_text",{oldText:"last\n",newText:"end"},()=>true);
+  assert.equal(await fs.readFile(file,"utf8"),"first\r\nend\r\n");
+  const text=Array.from({length:400},(_,i)=>"fixture "+i+"x".repeat(600)).join("\n");
+  await fs.writeFile(file,text);
+  await tool("replace_text",{oldText:text,newText:text.replaceAll("fixture","updated")},p=>{
+    assert.ok(p.diff.length<12000); assert.match(p.diff,/lines omitted/); return true;
+  });
+});
+
+test("ambiguous, missing, denied, cancelled and superseded requests leave local changes intact",async t=>{
+  const {file,tool,root}=await setup(t);
+  const original="aaaa\nnext\n";
+  await fs.writeFile(file,original);
+  let approved=0;
+  const yes=()=>{approved++;return true;};
+  for (const [needle,reason] of [["aaa",/More than one match/],["absent",/No exact match/],["",/nonempty/]])
+    await assert.rejects(tool("replace_text",{oldText:needle,newText:"NEW"},yes),reason);
+  assert.equal(approved,0);
+  assert.match(await tool("replace_text",{oldText:"next",newText:"NEW"},()=>false),/did not approve/);
+  const stop = new AbortController();
+  await assert.rejects(tool("replace_text",{oldText:"next",newText:"NEW"},()=>{stop.abort();return true;},stop.signal),{name:"AbortError"});
+  assert.equal(await fs.readFile(file,"utf8"),original);
+  await assert.rejects(tool("replace_text",{oldText:"next",newText:"NEW"},async()=>{
+    await fs.writeFile(file,"user edit\n");return true;
+  }),/changed during approval/);
+  assert.equal(await fs.readFile(file,"utf8"),"user edit\n");
+  let waiting=0, release;
+  const ready=new Promise(resolve=>{release=resolve;});
+  const simultaneous=async()=>{if (++waiting===2) release(); await ready; return true;};
+  const attempts = await Promise.allSettled(["first","second"].map(newText=>
+    tool("replace_text",{oldText:"user edit",newText},simultaneous)));
+  assert.equal(attempts.filter(r=>r.status==="fulfilled").length,1);
+  assert.match(await fs.readFile(file,"utf8"),/^(first|second)\n$/);
+  assert.deepEqual(await fs.readdir(root),["example.txt"]);
+});
+
+test("Ask excludes precise mutations and Plan reads and replaces only allowed project or private Markdown",async t=>{
+  const {root,home}=await setup(t);
+  const session={sessionId:"example",mode:"ask"};
+  const askNames=toolsForMode("ask").map(tool=>tool.function.name);
+  assert.ok(askNames.includes("read_file") && !askNames.includes("replace_text"));
+  const invoke=(name,args,approveEdit=()=>true)=>modeCall({name,arguments:JSON.stringify(args)},
+    {root,home,session,approveEdit});
+  await assert.rejects(invoke("replace_text",{path:"README.md",oldText:"before",newText:"after"}),/read-only/);
+  session.mode="plan";
+  await assert.rejects(invoke("replace_text",{path:"code.js",oldText:"before",newText:"after"}),/only Markdown/);
+  await invoke("write_file",{path:"PLAN.md",content:"# Plan\r\nbefore\r\n"});
+  await invoke("replace_text",{path:"PLAN.md",oldText:"before",newText:"after"},change=>{
+    assert.equal(change.kind,"replace");
+    assert.ok(path.isAbsolute(change.path) && !change.path.startsWith(root));
+    return true;
+  });
+  assert.equal(await invoke("read_file",{path:"plan/PLAN.md",startLine:2,endLine:2}),"after\r\n");
+  assert.deepEqual(await fs.readdir(root),[]);
+});

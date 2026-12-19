@@ -6,8 +6,26 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import {setup} from "./package-fixture.js";
 import fixture from "../../../tests/conversation-fixture.cjs";
+import catalog from "../../../tests/scoped-edit-fixture.cjs";
 
 const exec = promisify(execFile);
+
+test("packaged CLI uses scoped instructions, bounded reads and a reviewed exact edit",async t=>{
+  const {workspace,profile,home,json}=await setup(t);
+  const root=await workspace("catalog project");
+  const userFile=path.join(home,"guidance.md");
+  await catalog.seed(root,userFile);
+  const config=JSON.parse(await fs.readFile(profile,"utf8"));
+  config.rules={userFiles:[userFile]};
+  await fs.writeFile(profile,JSON.stringify(config));
+  const sources=await json(["rules","--workspace",root,"--path",catalog.target]);
+  assert.deepEqual(sources.sources.map(source=>source.path),["User file 1","AGENTS.md","catalog/AGENTS.md"]);
+  const args=["run","--workspace",root,"--prompt",catalog.prompt];
+  assert.equal((await json(args)).text,catalog.declined);
+  await catalog.verifyFile(root,catalog.before);
+  assert.equal((await json([...args,"--approve-edits"])).text,catalog.accepted);
+  await catalog.verifyFile(root,catalog.after);
+});
 const git = (root, ...args) => exec("git", ["-C", root, ...args], {windowsHide:true});
 
 test("packaged CLI manages private conversation workflows across processes",async t=>{
