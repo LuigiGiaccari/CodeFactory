@@ -20,8 +20,8 @@ async function write(root, name, data) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, data);
 }
-async function search(root, query, mode) {
-  return JSON.parse(await searchWorkspace({ query, mode }, root));
+async function search(root, query, mode, filters = {}) {
+  return JSON.parse(await searchWorkspace({ query, mode, ...filters }, root));
 }
 
 test("literal text yields relative paths, line numbers and snippets; path search ignores case", async t => {
@@ -49,6 +49,8 @@ test("search skips hidden data, dependencies, nested checkouts, binary and overs
   await write(root, "large.txt", privateData + "x".repeat(512 * 1024));
   assert.deepEqual(await search(root, privateData), { matches: [], truncated: false });
   assert.deepEqual((await search(root, "profile", "path")).matches, []);
+  for (const folder of ["../private-settings", "/private", "C:\\private", ".local", "nested/dist", "linked", "nested-checkout"])
+    await assert.rejects(search(root, privateData, "text", { folder }), /folder|nested checkout/);
 });
 
 test("uses Git visibility and confines a subdirectory workspace to its own files", async t => {
@@ -63,6 +65,45 @@ test("uses Git visibility and confines a subdirectory workspace to its own files
   const result = await search(sub, "find-me");
   assert.equal(result.truncated, false);
   assert.deepEqual(result.matches.map(match => match.path).sort(), ["keep.cache","tracked.cache","untracked.js"]);
+  const scoped = await search(root, "find-me", "text", { folder: "project", fileGlob: "*.CACHE" });
+  assert.deepEqual(scoped.matches.map(match => match.path).sort(), ["project/keep.cache","project/tracked.cache"]);
+  await write(sub, "[one]/a.js", "find-me");
+  await write(sub, "o/b.js", "find-me");
+  assert.deepEqual((await search(sub, "find-me", "text", { folder: "[one]" })).matches.map(m => m.path), ["[one]/a.js"]);
+});
+
+test("folder and filename glob narrow both modes before results are collected", async t => {
+  const { root } = await fixture(t);
+  for (const name of ["top.c", "src/a.c", "src/lib/b.C", "src/misc/ab.c", "src/misc/a.h", "other/lib/d.c"])
+    await write(root, name, "find this");
+  const filters = { folder: "./src/", fileGlob: "?.c" };
+  for (const [mode, query] of [["text", "find this"], ["path", ".c"]]) {
+    const result = await search(root, query, mode, filters);
+    assert.equal(result.truncated, false);
+    assert.deepEqual(result.matches.map(m => m.path).sort(), ["src/a.c", "src/lib/b.C"]);
+  }
+});
+
+test("exact symbol occurrences displace earlier substring hits even after the result limit", async t => {
+  const { root } = await fixture(t);
+  const prefix = "module.$valueExtended " + "x".repeat(90);
+  await write(root, "source.js", [...Array(55).fill("module.$valueExtended"), prefix + " module.$value();"].join("\n"));
+  const result = await search(root, "module.$value");
+  assert.equal(result.truncated, true);
+  assert.equal(result.matches.length, 50);
+  assert.equal(result.matches[0].line, 56);
+  assert.ok(result.matches[0].text.endsWith(" module.$value();"));
+  assert.ok(!result.matches[0].text.includes("Extended"));
+  assert.equal(result.matches.at(-1).line, 49);
+});
+
+test("path search prefers exact filenames and stems over directory and substring hits", async t => {
+  const { root } = await fixture(t);
+  for (const name of ["prefixMesh.js", "mesh-docs/start.md", "lib/Mesh.js", "tools/mesh"])
+    await write(root, name, "");
+  const result = await search(root, "MESH", "path");
+  assert.deepEqual(result.matches.slice(0, 2), [{ path:"tools/mesh" }, { path:"lib/Mesh.js" }]);
+  assert.equal(result.matches.length, 4);
 });
 
 test("caps matches and snippets and accepts cancellation on an empty workspace", async t => {
@@ -84,4 +125,6 @@ test("rejects empty, multiline, oversized and unsupported search inputs", async 
   for (const query of ["", " ", null, 2, "one\ntwo", "foo\0bar", "a".repeat(257)])
     await assert.rejects(searchWorkspace({ query }, root), /single-line literal/);
   await assert.rejects(searchWorkspace({ query: "a", mode: "invalid" }, root), /text or path/);
+  for (const fileGlob of ["", null, "dir/*.js", "..\\*.js", "a".repeat(257)])
+    await assert.rejects(search(root, "a", "path", { fileGlob }), /filename glob/);
 });

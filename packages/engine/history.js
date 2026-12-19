@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { outsideWorkspace } from "./private-directory.js";
+import { accumulateCosts } from "./accounting.js";
 
 // Seal append-only prefixes before replacing the small journal manifest.
 // Linked manifests in another workspace retain access through the private home.
@@ -43,12 +44,59 @@ async function readPart(home,part) {
   return records;
 }
 
-export async function expandJournal(home,manifest,fields=["messages","ledger"]) {
+const partCount = parts => parts.reduce((count,part) => count + part.count,0);
+
+function costPrefix(manifest, parts, count) {
+  const checkpoint = manifest.ledgerCheckpoint;
+  return checkpoint?.count === count && checkpoint.through === parts.at(-1)?.hash ? checkpoint.costs : undefined;
+}
+
+async function loadActiveMessages(home, manifest, parts, record) {
+  // Old projections without evidence may still need the full prefix to
+  // rebuild verbatim anchors. They migrate on their next compaction.
+  const covered = manifest.compaction?.evidence && manifest.compaction.covered;
+  let first = 0, offset = 0;
+  if (Number.isSafeInteger(covered) && covered > 0) {
+    while (first < parts.length && offset + parts[first].count <= covered)
+      offset += parts[first++].count;
+  }
+  const tail = [];
+  for (let i=first;i<parts.length;i++) tail.push(...await readPart(home,parts[i]));
+  record.messages = tail.concat(manifest.messages);
+  Object.defineProperty(record,"messageOffset",{value:offset});
+  const boundary = covered - offset;
+  if (!offset || !record.messages[boundary] || record.messages[boundary].role === "user" ||
+      record.messages.slice(0,boundary).some(message => message.role === "user")) return;
+  // A projection beginning between tool cycles also carries the original
+  // user request. Older descriptors lack a user index and can be read here.
+  for (let i=first-1;i>=0;i--) {
+    const part = parts[i];
+    if (part.hasUser === false) continue;
+    const user = (await readPart(home,part)).findLast(message => message.role === "user");
+    if (user) {
+      Object.defineProperty(record,"earlierUser",{value:user});
+      break;
+    }
+  }
+}
+
+export async function expandJournal(home,manifest,fields=["messages","ledger"],active=false) {
   if (!manifest.historyParts) return manifest;
-  const {historyParts:_,...record} = manifest;
+  const {historyParts,ledgerCheckpoint,...record} = manifest;
   for (const key of fields) {
     const parts = descriptors(manifest,key);
     if (!parts.length) continue;
+    if (active && key === "messages") {
+      await loadActiveMessages(home,manifest,parts,record);
+      continue;
+    }
+    if (active && key === "ledger") {
+      const count = partCount(parts), costs = costPrefix(manifest,parts,count);
+      if (costs) {
+        Object.defineProperties(record,{ledgerOffset:{value:count},archivedCosts:{value:costs}});
+        continue;
+      }
+    }
     const complete = [];
     for (const part of parts) complete.push(...await readPart(home,part));
     record[key] = complete.concat(manifest[key]);
@@ -63,18 +111,29 @@ export async function packJournal(home,workspace,record,previous = {}) {
     const entries = record[key];
     if (!Array.isArray(entries)) continue;
     const parts = [...descriptors(previous,key)];
-    let start = parts.reduce((sum,part) => sum + part.count,0), size = 0;
-    if (start > entries.length) throw Error("Cannot truncate archived history in the source conversation.");
+    const sealed = partCount(parts);
+    const offset = (key === "messages" ? record.messageOffset : record.ledgerOffset) ?? 0;
+    const previousCosts = key === "ledger" && costPrefix(previous,parts,sealed);
+    let start = sealed - offset, size = 0;
+    if (start < 0 || start > entries.length) throw Error("Cannot truncate archived history in the source conversation.");
     for (let i=start;i<entries.length;i++) {
       size += Buffer.byteLength(JSON.stringify(entries[i]));
       if (i - start + 1 < recordsPerPart && size < bytesPerPart) continue;
-      parts.push(await storePart(home,workspace,entries.slice(start,i+1)));
+      const rows = entries.slice(start,i+1);
+      const part = await storePart(home,workspace,rows);
+      if (key === "messages") part.hasUser = rows.some(message => message.role === "user");
+      parts.push(part);
       start = i+1;
       size = 0;
     }
     if (parts.length) {
       historyParts[key] = parts;
       manifest[key] = entries.slice(start);
+      if (key === "ledger") {
+        const from = previousCosts ? sealed - offset : 0;
+        const costs = previousCosts && from === start ? previousCosts : accumulateCosts(entries.slice(from,start),previousCosts);
+        manifest.ledgerCheckpoint = {count:offset + start,through:parts.at(-1).hash,costs};
+      }
     }
   }
   if (Object.keys(historyParts).length) manifest.historyParts = historyParts;

@@ -4,7 +4,7 @@ import { prepareIssue, publishIssue } from "./issues.js";
 import { loadProfile, listModels } from "./profile.js";
 import { writeReport } from "./reports.js";
 import { selectRoute } from "./router.js";
-import { dataHome, listSessions, readAccounting, readHistoryPage, readManifest, readSession, withSession } from "./sessions.js";
+import { dataHome, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, withActiveSession, withSession } from "./sessions.js";
 import { complete } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, estimateTokens, projected } from "./context.js";
@@ -17,6 +17,7 @@ import { collectRules, focusOn, instructionsChanged, privateRuleFilter, privateT
 import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
 import { readSelection, readImage, turnAttachments } from "./attachments.js";
+import { trackTurn } from "./turn-activity.js";
 export { readSelection, readImage };
 
 function userMessage(prompt, attachments) {
@@ -27,7 +28,7 @@ function userMessage(prompt, attachments) {
 }
 
 function conversationCost(session) {
-  const summary = summarizeCosts(session.ledger || []);
+  const summary = summarizeCosts(session.ledger || [],session.archivedCosts);
   const partialHistory = session.partialCostHistory || !Array.isArray(session.ledger);
   const display = formatCostSummary(summary) + (partialHistory ? " Earlier calls have no accounting data." : "");
   return { ...summary, partialHistory, display };
@@ -54,11 +55,14 @@ function meteredProvider(config, session, save) {
 
 async function runConversation(config, home, session, root, save, request, input) {
   const { profile, model, onText, signal, approveEdit, features = {}, toolsEnabled = true } = input;
-  let paths = rulePaths(input.paths ?? session.rulePaths ?? []);
+  const attachment=input.prepared;
+  const selectionPaths = toolsEnabled ? attachment.selectionPaths : [];
+  let paths = input.paths == null
+    ? rulePaths(selectionPaths).reduce(focusOn, rulePaths(session.rulePaths ?? []))
+    : rulePaths([...new Set([...rulePaths(input.paths), ...selectionPaths])]);
   const loadRules = () => collectRules({config,root,paths,signal,includeProject:toolsEnabled});
   let visible = await loadRules();
   const privateLines = new Set(visible.privateLines);
-  const attachment=input.prepared;
   const makeFilter=()=>{
     const filter=attachment.sections.length ? secondaryText(config,privateLines) : privateRuleFilter(privateLines);
     return text=>{
@@ -67,8 +71,8 @@ async function runConversation(config, home, session, root, save, request, input
       return filter(text);
     };
   };
-  let clean = makeFilter();
-  const incoming = await pendingMail(home,root,session);
+  let clean = save ? makeFilter() : text => text;
+  const incoming = session.sessionId ? await pendingMail(home,root,session) : [];
   const draft = incoming.length ? clean(request.content) : undefined;
   if (incoming.length) {
     // Delivery and the user's turn are published together under the recipient's writer lock.
@@ -78,16 +82,17 @@ async function runConversation(config, home, session, root, save, request, input
     session.receivedMail = [...(session.receivedMail || []),...incoming.map(note=>note.id)];
   }
   const storedRequest = {...request,content:clean(request.content)+(attachment.images.length?"\n[Image bytes were supplied for this turn only. Reattach to inspect them again.]":"")};
-  const start = session.messages.length;
-  (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft})});
+  const start = (session.messageOffset ?? 0) + session.messages.length;
   const messages = session.messages;
   messages.push(storedRequest);
-  const trackedCall = meteredProvider(config, session, save);
-  if (paths.length || session.rulePaths) session.rulePaths = paths.filter(name => clean(name) === name);
-  session.title ||= storedRequest.content.trim().slice(0, 100);
-  session.outcome = "in_progress";
-  delete session.failure;
-  await save();
+  if (save) {
+    (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft})});
+    if (paths.length || session.rulePaths) session.rulePaths = paths.filter(name => clean(name) === name);
+    session.title ||= storedRequest.content.trim().slice(0, 100);
+    session.outcome = "in_progress";
+    delete session.failure;
+    await save();
+  }
 
   const scope = {home, workspace:root, config};
   const notes = await memoryPrompt({...scope, prompt:request.content, session, save, model:input.model || session.lastModel});
@@ -105,7 +110,18 @@ async function runConversation(config, home, session, root, save, request, input
       return live.get(message) ?? message;
     }));
   };
-  const estimateInput=()=>estimateTokens(providerMessages())+attachment.tokens;
+  const toolTokens = tools.length ? estimateTokens(tools) : 0;
+  const estimateInput = () => estimateTokens(providerMessages()) + attachment.tokens + toolTokens;
+  const routing = { stickyModelId:session.lastModel, ...features, prompt:request.content, profile, model, mode:session.mode,
+    hasImages:attachment.images.length>0 || features.hasImages, estimatedTokens:estimateInput() };
+  // Drafts use a private in-memory snapshot. Stop before classification, compaction, or a provider call.
+  if (!save) {
+    const preview = selectRoute(config,{...routing,diagnostic:true});
+    return {estimatedTokens:routing.estimatedTokens, toolTokens, imageTokens:attachment.tokens,
+      overBudget:preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};
+  }
+  const { activity } = input;
+  const trackedCall = meteredProvider(config, session, save);
   async function workspaceTool(call) {
     const editorContext={workspace:root,signal};
     if (editorDefinition && call.name==="editor_context") return {content:await editor.invoke(call,editorContext)};
@@ -140,18 +156,22 @@ async function runConversation(config, home, session, root, save, request, input
     return {content,...(call.name === "read_file" && /(?:^|\/)AGENTS\.md$/i.test(target?.path || "") &&
       {persisted:"Read workspace instructions."})};
   }
-  const compact = (reason, selected) => compactContext({config, model:selected, session, reason, trackedCall, save, signal,
-    clean:secondaryText(config,privateLines)});
+  const compact = (reason, selected) => {
+    activity.phase("compaction",{model:selected});
+    return compactContext({config, model:selected, session, reason, trackedCall, save, signal,
+      clean:secondaryText(config,privateLines)});
+  };
   const threshold = config.compaction?.threshold ?? 0.9;
-  const routing = { stickyModelId:session.lastModel, ...features, prompt:request.content, profile, model, mode:session.mode,
-    hasImages:attachment.images.length>0 || features.hasImages, estimatedTokens:estimateInput() };
 
   if (attachment.images.length) {
     const probe=selectRoute(config,{...routing,estimatedTokens:0,diagnostic:true});
     if (!probe.candidates.length && probe.excluded.images.length)
       throw Error("No eligible image-capable model. Select a model or routing profile with image support, or remove the images.");
   }
-  routing.classification = await classifyRequest(config, routing, { complete: opts => trackedCall("classification", opts), signal });
+  routing.classification = await classifyRequest(config, routing, { complete: opts => {
+    activity.phase("classification",{model:opts.model});
+    return trackedCall("classification",opts);
+  }, signal });
   const probe = selectRoute(config, {...routing, diagnostic:true});
   if (!probe.candidates.length && probe.excluded.context.length) {
     await compact("threshold", probe.excluded.context[0]);
@@ -171,21 +191,23 @@ async function runConversation(config, home, session, root, save, request, input
       visible = await loadRules();
       for (const line of visible.privateLines) privateLines.add(line);
       clean = makeFilter();
+      const switchingModel = attempted.length > 0 && attempted.at(-1) !== selected;
       if (attempted.at(-1) !== selected) attempted.push(selected);
       let emitted = false;
-      if (!retryingSmallerRequest && estimateInput() + estimateTokens(tools) >= budget(config, selected) * threshold)
+      if (!retryingSmallerRequest && estimateInput() >= budget(config, selected) * threshold)
         await compact("threshold", selected);
+      activity.phase("generation",{model:selected,retry:retryingSmallerRequest || switchingModel});
       retryingSmallerRequest = false;
       try {
         result = await trackedCall("completion", {
           connection: config.connection, model: selected, messages:providerMessages(true), options: completionOptions(config, choice, selected),
           tools, signal,
-          onText(text) { if (text) { emitted = true; fullText += text; onText?.(text); } },
+          onText(text) { if (text) { activity.text(); emitted = true; fullText += text; onText?.(text); } },
         });
         if (!result.text?.trim() && !result.toolCalls?.length) {
           throw Object.assign(new Error("The provider returned no text or tool calls."), { retryable: true });
         }
-        if (!emitted && result.text) { fullText += result.text; onText?.(result.text); }
+        if (!emitted && result.text) { activity.text(); fullText += result.text; onText?.(result.text); }
         break;
       } catch (error) {
         if (error.contextOverflow) {
@@ -204,6 +226,7 @@ async function runConversation(config, home, session, root, save, request, input
     if (!result.toolCalls?.length) {
       messages.push({ role: "assistant", content: clean(result.text || "") });
       session.outcome = "complete";
+      session.restartTurns.at(-1).metrics = activity.finish("complete");
       await save();
       return { text: fullText, model: session.lastModel, sessionId: session.sessionId, attempted, cost: conversationCost(session), ...stateOf(home, root, session) };
     }
@@ -220,6 +243,8 @@ async function runConversation(config, home, session, root, save, request, input
     live.set(stored, assistant);
     for (const call of result.toolCalls) {
       signal?.throwIfAborted();
+      const known = tools.some(tool => tool.function.name === call.name);
+      activity.phase("tool",{tool:known ? call.name : "unknown"});
       let content, persisted;
       try {
         if (isMemory(call)) {
@@ -302,6 +327,14 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
     models: () => listModels(config),
     presets: () => config.profiles.map(group => group.id),
     route: options => selectRoute(config, options || {}),
+    async estimateContext(input) {
+      const prepared = turnAttachments(input.attachments ?? [],{estimateOnly:true});
+      const request = userMessage(input.prompt,prepared);
+      const root = await fs.realpath(input.workspace || process.cwd());
+      const session = input.sessionId ? await readActiveSession(home,root,input.sessionId) : {messages:[]};
+      session.mode = validMode(input.mode ?? session.mode ?? "act");
+      return runConversation(config,home,session,root,undefined,request,{...input,prepared});
+    },
     sessions: workspace => listSessions(home, workspace),
     async conversationHistory({ workspace, sessionId }) {
       const session = await readSession(home, workspace, sessionId);
@@ -325,16 +358,20 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
       const prepared=turnAttachments(input.attachments ?? []);
       let request = input.executePlan === true ? null : userMessage(input.prompt, prepared);
       input.signal?.throwIfAborted();
-      return withWorktreeRun(home, input.workspace, () => withSession(home, input.workspace, input.sessionId, async (session, root, save) => {
+      const activity = trackTurn(input.onActivity);
+      return withWorktreeRun(home, input.workspace, () => withActiveSession(home, input.workspace, input.sessionId, async (session, root, save) => {
         if (input.executePlan === true) {
           const plan = await planContents(home, root, session);
           if (!plan.trim()) throw new Error("The saved plan is empty.");
           request = userMessage("Execute the following reviewed plan. Read companion files using plan/<filename>.\n\n" + plan, prepared);
           session.mode = "act";
         } else session.mode = validMode(input.mode ?? session.mode ?? "act");
-        try { return await runConversation(config, home, session, root, save, request, {...input,prepared}); }
+        const previousTurn = session.restartTurns?.at(-1);
+        try { return await runConversation(config, home, session, root, save, request, {...input,prepared,activity}); }
         catch (error) {
           session.outcome = input.signal?.aborted ? "cancelled" : "failed";
+          const turn = session.restartTurns?.at(-1);
+          if (turn && turn !== previousTurn) turn.metrics = activity.finish(session.outcome);
           session.failure = { type: error.name === "ProviderError" ? "provider" : session.outcome,
             ...(Number.isInteger(error.status) && { httpStatus: error.status }), retryable: Boolean(error.retryable) };
           const answered = new Set(session.messages.filter(m => m.role === "tool").map(m => m.tool_call_id));
