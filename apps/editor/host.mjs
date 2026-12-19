@@ -101,11 +101,23 @@ export function createChatHost(api) {
     mode = state.mode;
     post("workflowState",{state,tree:tree?.branch});
   }
-  async function resume(instance,id) {
+  async function resume(instance,id,focusIndex) {
     const page=instance.conversationPage ? await instance.conversationPage({workspace,sessionId:id})
       : {entries:await instance.conversationHistory({workspace,sessionId:id}),before:null};
+    let gapBefore;
+    if (focusIndex !== undefined) {
+      if (!Number.isSafeInteger(focusIndex) || focusIndex < 0) throw Error("Choose a valid message.");
+      if (!page.entries.some(entry => entry.index === focusIndex)) {
+        const older = await instance.conversationPage({workspace,sessionId:id,before:focusIndex+1,limit:12});
+        if (older.entries.at(-1)?.index !== focusIndex || focusIndex >= page.entries[0]?.index)
+          throw Error("This message is unavailable. Search again.");
+        if (page.before > focusIndex + 1) gapBefore = page.before;
+        page.entries = older.entries.concat(page.entries);
+        page.before = older.before;
+      }
+    }
     changeConversation(id);
-    post("resumed",{sessionId:id,history:page.entries,before:page.before});
+    post("resumed",{sessionId:id,history:page.entries,before:page.before,focusIndex,gapBefore});
     await refresh();
   }
   async function selectTree(next) {
@@ -144,7 +156,7 @@ export function createChatHost(api) {
         }
       } else if (message.type === "historyPage") {
         const page=await (await getEngine()).conversationPage({workspace,sessionId,before:message.before});
-        post("historyPage",{...page,prepend:message.before!=null});
+        post("historyPage",{...page,prepend:message.before!=null,gapAfter:message.gapAfter});
       } else if (message.type === "restartPoints") {
         restartReview=undefined;
         post("restartPoints",{points:await (await getEngine()).restartPoints({workspace,sessionId})});
@@ -316,11 +328,12 @@ export function createChatHost(api) {
         await refresh();
       } else if (message.type === "resume") {
         if (!workspace) throw Error("Choose a workspace first.");
+        if (message.workspaceKey && message.workspaceKey !== createHash("sha256").update(workspace).digest("hex")) return;
         const sessions = await (await getEngine()).sessions(workspace);
         if (!sessions.some((s) => s.sessionId === message.sessionId))
           throw Error("This conversation is unavailable in the current workspace.");
         const instance = await getEngine();
-        await resume(instance,message.sessionId);
+        await resume(instance,message.sessionId,message.focusIndex);
       } else if (message.type === "run" || message.type==="executePlan") {
         if (
           message.type==="run" && (
@@ -332,7 +345,7 @@ export function createChatHost(api) {
         const controller = busy;
         conversationKey = randomUUID();
         post("running",{conversationKey});
-        let lastTurn, outcome = "cancelled";
+        let lastTurn, work, replyIndex, outcome = "cancelled";
         let activity = {phase:"preparing",toolCalls:0};
         async function approval(action) {
           if (controller.signal.aborted) return false;
@@ -367,6 +380,8 @@ export function createChatHost(api) {
           });
           outcome = "complete";
           lastTurn = result.lastTurn;
+          work = result.work;
+          replyIndex = result.replyIndex;
           if (result.cost) post("cost", { cost: result.cost });
           if (!streamed && result.text) post("delta", { text: result.text });
           if (message.type==="run") context.sent();
@@ -376,13 +391,15 @@ export function createChatHost(api) {
             await refreshSession(error.sessionId).catch(() => {});
           }
           if (outcome !== "complete") {
+            work = error.work;
+            replyIndex = error.replyIndex;
             outcome = controller.signal.aborted ? "cancelled" : "failed";
             if (message.type==="run") post("sendFailed",{prompt:message.prompt,index:error.userMessageIndex});
           }
           throw error;
         } finally {
           busy = undefined;
-          post("finished",{outcome,metrics:lastTurn});
+          post("finished",{outcome,metrics:lastTurn,...(work && {replyIndex,work})});
         }
       }
     } catch (error) {

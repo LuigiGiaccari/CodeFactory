@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { outsideWorkspace } from "./private-directory.js";
-import { expandJournal, historyPage, packJournal } from "./history.js";
+import { expandJournal, historyPage, packJournal, visibleMessages } from "./history.js";
 
 export function dataHome() {
   const native = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
@@ -19,17 +19,55 @@ async function location(home, workspace) {
   return { root, dir: path.join(home, "sessions", key) };
 }
 
-export async function listSessions(home, workspace) {
+export async function listSessions(home, workspace, signal) {
   const { dir } = await location(home, workspace);
   let names;
   try { names = await fs.readdir(dir); }
   catch (error) { if (error.code === "ENOENT") return []; throw error; }
   const items = [];
   for (const name of names.filter(entry => entry.endsWith(".json"))) {
+    signal?.throwIfAborted();
     const { sessionId, title, updatedAt } = JSON.parse(await fs.readFile(path.join(dir, name), "utf8"));
     items.push({ sessionId, title, updatedAt });
   }
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export async function searchSessions(home,workspace,query,signal) {
+  if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
+  const groups = [];
+  query = query.trim();
+  if (!query) return {groups,truncated:false};
+  const literal = new RegExp(query.replace(/[.*+?^\$\{\}()|[\]\\]/g,"\\$&"),"iu");
+  function match(text) {
+    const found = literal.exec(text);
+    if (!found) return;
+    const start = Math.max(0,found.index - 34);
+    const end = found.index + found[0].length;
+    return {prefix:(start ? "…" : "") + text.slice(start,found.index),match:found[0],
+      suffix:text.slice(end,end+72) + (text.length > end+72 ? "…" : "")};
+  }
+  let count = 0;
+  for (const {sessionId,title} of await listSessions(home,workspace,signal)) {
+    signal?.throwIfAborted();
+    const titleMatch = match(title || "");
+    const group = {sessionId,title,titleMatch,matches:[]};
+    if (titleMatch) {
+      if (count === 60) return {groups,truncated:true};
+      count++;
+      groups.push(group);
+    }
+    const manifest = await readManifest(home,workspace,sessionId);
+    for await (const {index,role,text} of visibleMessages(home,manifest,undefined,signal)) {
+      const snippet = match(text);
+      if (!snippet) continue;
+      if (count === 60) return {groups,truncated:true};
+      count++;
+      if (!titleMatch && !group.matches.length) groups.push(group);
+      group.matches.push({index,role,snippet});
+    }
+  }
+  return {groups,truncated:false};
 }
 
 const validId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;

@@ -154,12 +154,23 @@ async function main() {
     await selectSetting(page,"#theme","light");
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="light" && !document.querySelector("#theme").disabled);
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"light");
+    await page.locator("#sideFiles").click();
+    await page.getByRole("separator",{name:"Files pane width"}).press("Home");
+    await page.locator("#sideBrowser").click();
+    await page.getByRole("separator",{name:"Browser pane width"}).press("Home");
+    await page.getByRole("separator",{name:"Browser pane width"}).press("ArrowRight");
     await app.close();
     app=await _electron.launch({executablePath:exe,env,timeout:30000});
     page=await app.firstWindow();
     await page.waitForFunction(()=>document.querySelector("#theme")?.value==="light");
     assert.equal(await app.evaluate(({nativeTheme})=>nativeTheme.themeSource),"light");
     assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(247, 249, 250)");
+    for (const [tab,width] of [["#sideFiles",240],["#sideBrowser",296]]) {
+      await page.locator(tab).click();
+      assert.equal(await page.locator("#workspaceSidebar").evaluate(node=>node.getBoundingClientRect().width),width);
+    }
+    await page.locator("#sideConversations").click();
+    pass("Files and Browser widths survive a desktop restart independently");
     if(process.env.CODEFACTORY_QA_SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"desktop-light.png")});
     await selectSetting(page,"#theme","dark");
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark" && !document.querySelector("#theme").disabled);
@@ -288,6 +299,14 @@ async function main() {
     await page.locator('[data-session-id="'+repairId+'"]').click();
     await page.getByText(repair.success, {exact: true}).waitFor();
     const {readSession} = await import("../../../packages/engine/sessions.js");
+    const work=page.locator("#chat article").last().locator(".turn-work");
+    await work.locator("summary").getByText("1 file changed · 2 commands",{exact:true}).waitFor();
+    await work.locator("summary").click();
+    await work.getByText(repair.source,{exact:true}).waitFor();
+    assert.deepEqual(await work.locator(".work-command code").allTextContents(),["node --test total.test.cjs","node --test total.test.cjs"]);
+    assert.match((await work.locator(".work-exit").allTextContents()).join(", "),/^Exit [1-9]\d*, Exit 0$/);
+    assert.match(await work.innerText(),/adds the two totals/);
+    await work.locator("summary").click();
     const saved = await readSession(home, root, repairId);
     repair.assertHistory(saved.messages);
     assert.equal(saved.ledger.length, 6);

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { setImmediate as yieldToIO } from "node:timers/promises";
 import { outsideWorkspace } from "./private-directory.js";
 import { accumulateCosts } from "./accounting.js";
 
@@ -37,6 +38,7 @@ function descriptors(manifest,key) {
 }
 
 async function readPart(home,part) {
+  if (!/^[a-f0-9]{64}$/.test(part?.hash)) throw Error("Invalid conversation segment hash.");
   const data = await fs.readFile(partFile(home,part.hash));
   if (digest(data) !== part.hash) throw Error("Stored conversation segment differs from its manifest.");
   const records = JSON.parse(data);
@@ -44,7 +46,51 @@ async function readPart(home,part) {
   return records;
 }
 
+// Keep review evidence out of model context and the frequently rewritten
+// manifest. Forked histories share the immutable proof with their parent.
+export async function saveTurnWork(home,root,session,work) {
+  if (!work.files.length && !work.commands.length) return;
+  const index=(session.messageOffset ?? 0)+session.messages.length-1;
+  const part=await storePart(home,root,[work]);
+  session.restartTurns.at(-1).work={index,part,bytes:Buffer.byteLength(JSON.stringify(work))};
+  return {replyIndex:index,work};
+}
+
 const partCount = parts => parts.reduce((count,part) => count + part.count,0);
+
+// Yield only the records shown in chat. Both paging and search use the raw
+// journal index so links survive segmentation and skipped tool messages.
+export async function* visibleMessages(home,manifest,before,signal,workTurns) {
+  const parts = descriptors(manifest,"messages");
+  let end = partCount(parts) + manifest.messages.length;
+  if (before === undefined) before = end;
+  if (!Number.isSafeInteger(before) || before < 0 || before > end) throw Error("Choose a valid history cursor.");
+  for (let i=parts.length;i>=0;i--) {
+    signal?.throwIfAborted();
+    const start = end - (i === parts.length ? manifest.messages.length : parts[i].count);
+    if (before > start) {
+      const rows = i === parts.length ? manifest.messages : await readPart(home,parts[i]);
+      for (let index=Math.min(before,end)-1;index>=start;index--) {
+        // Legacy unsegmented journals may have no disk reads between thousands
+        // of entries. Let the desktop process receive cancellation during a scan.
+        if (signal && rows.length > recordsPerPart && index % 512 === 0) {
+          await yieldToIO();
+          signal.throwIfAborted();
+        }
+        const {role,content} = rows[index-start];
+        if ((role === "assistant" || role === "user") && typeof content === "string" && content)
+          yield {index,role,text:content};
+        else if (workTurns?.has(index)) {
+          // A stopped generation can have confirmed work without a final
+          // provider reply. Display that work at its own tool boundary.
+          const stopped=workTurns.get(index).metrics?.outcome === "cancelled";
+          yield {index,role:"assistant",text:stopped ? "Turn stopped." : "Turn failed."};
+        }
+      }
+    }
+    end = start;
+  }
+}
 
 function costPrefix(manifest, parts, count) {
   const checkpoint = manifest.ledgerCheckpoint;
@@ -141,32 +187,21 @@ export async function packJournal(home,workspace,record,previous = {}) {
 }
 
 export async function historyPage(home,manifest,{before,limit=50}) {
-  const parts = descriptors(manifest,"messages");
-  let end = parts.reduce((sum,part) => sum + part.count,0) + manifest.messages.length;
-  if (before === undefined) before = end;
-  if (!Number.isSafeInteger(before) || before < 0 || before > end ||
-      !Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw Error("Choose a valid history cursor and a limit between 1 and 200.");
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw Error("Choose a valid history cursor and a limit between 1 and 200.");
   const entries = [];
+  const workTurns=new Map((manifest.restartTurns ?? []).filter(turn=>turn.work).map(turn=>[turn.work.index,turn]));
   let pageBytes = 0;
-  for (let i=parts.length;i>=0;i--) {
-    const start = end - (i === parts.length ? manifest.messages.length : parts[i].count);
-    if (before > start) {
-      const rows = i === parts.length ? manifest.messages : await readPart(home,parts[i]);
-      for (let index=Math.min(before,end)-1;index>=start;index--) {
-        const {role,content} = rows[index-start];
-        if ((role !== "assistant" && role !== "user") || typeof content !== "string" || !content) continue;
-        const bytes = Buffer.byteLength(content);
-        // Keep individual messages intact and keep the first paint bounded
-        // even when a session contains many large attachments or replies.
-        if (entries.length === limit || (entries.length && pageBytes+bytes>1024*1024)) {
-          const cursor = entries.at(-1).index;
-          return {entries:entries.reverse(),before:cursor};
-        }
-        entries.push({index,role,text:content});
-        pageBytes += bytes;
-      }
+  for await (const entry of visibleMessages(home,manifest,before,undefined,workTurns)) {
+    const work=workTurns.get(entry.index)?.work;
+    const bytes = Buffer.byteLength(entry.text) + (work?.bytes ?? 0);
+    // Keep individual messages intact and first paint bounded.
+    if (entries.length === limit || (entries.length && pageBytes+bytes>1024*1024)) {
+      const cursor = entries.at(-1).index;
+      return {entries:entries.reverse(),before:cursor};
     }
-    end = start;
+    if (work) [entry.work]=await readPart(home,work.part);
+    entries.push(entry);
+    pageBytes += bytes;
   }
   return {entries:entries.reverse(),before:null};
 }

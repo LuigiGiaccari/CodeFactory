@@ -11,11 +11,11 @@
     <div class="side-heading side-history-heading">
       <h2 id="sideHistoryHeading">Recent</h2>
       <div class="side-actions">
-        <button id="sideFilterToggle" type="button" aria-label="Filter conversations" title="Filter conversations" aria-controls="sideSearch" aria-expanded="false"><span class="side-search-icon" aria-hidden="true"></span></button>
+        <button id="sideFilterToggle" type="button" aria-label="Search conversations" title="Search conversations" aria-controls="sideSearch" aria-expanded="false"><span class="side-search-icon" aria-hidden="true"></span></button>
         <button id="new" type="button" aria-label="New conversation" title="New conversation">New</button>
       </div>
     </div>
-    <label id="sideSearch" class="side-search" hidden><input id="sideSessionFilter" aria-label="Filter conversations" type="search" placeholder="Filter conversations"></label>
+    <label id="sideSearch" class="side-search" hidden><input id="sideSessionFilter" aria-label="Search titles and messages" type="search" placeholder="Search titles and messages" maxlength="256"></label>
     <ul id="sideSessionList" aria-label="Saved conversations"></ul>
     <p id="sideSessionEmpty" class="side-muted" role="status">No conversations yet.</p>
     <div class="side-footer">
@@ -62,3 +62,4 @@
     </button>
   </div>
 </aside>
+<div id="sideDivider" role="separator" aria-orientation="vertical" tabindex="0" hidden></div>

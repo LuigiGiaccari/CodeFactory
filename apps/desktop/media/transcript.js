@@ -144,11 +144,55 @@ function createDesktopTranscript(chat) {
     return { append, finish };
   }
 
-  function row(label, text, prepend, index) {
+  function workSummary(article, work) {
+    const {files,commands}=work;
+    const parts=[];
+    if (files.length) parts.push(files.length + (files.length === 1 ? " file changed" : " files changed"));
+    if (commands.length) parts.push(commands.length + (commands.length === 1 ? " command" : " commands"));
+    if (!parts.length) return;
+    const panel=element("details","turn-work");
+    const summary=element("summary");
+    summary.append(element("strong","","Work summary"), element("span","work-count",parts.join(" · ")));
+    panel.append(summary);
+    panel.addEventListener("toggle",()=>{
+      if (!panel.open || panel.childElementCount > 1) return;
+      const body=element("div","work-body");
+      for (const file of files) {
+        body.append(element("h4","work-path",file.path));
+        for (const diff of file.diffs) {
+          const pre=element("pre","work-diff");
+          for (const line of diff.split("\n")) {
+            const style=line.startsWith("+") ? "work-add" : line.startsWith("-") ? "work-remove" : "";
+            pre.append(element("span",style,line + "\n"));
+          }
+          body.append(pre);
+        }
+      }
+      for (const command of commands) {
+        // Commands are launched without a shell. Quote empty or ambiguous
+        // arguments individually so their original boundaries remain visible.
+        const argv=[command.command,...command.args].map(arg=>/^[\w./:@=+-]+$/.test(arg) ? arg : JSON.stringify(arg));
+        const heading=element("h4","work-command");
+        const status=command.terminationSignal ? "Signal " + command.terminationSignal :
+          Number.isInteger(command.exitCode) ? "Exit " + command.exitCode : "Exit code unavailable";
+        const outcome=[command.cancelled && "Cancelled",command.timedOut && "Timed out",status].filter(Boolean).join(" · ");
+        heading.append(element("code","",argv.join(" ")),element("span","work-exit",outcome));
+        body.append(heading);
+        for (const stream of ["stdout","stderr"]) {
+          if (command[stream]) body.append(element("div","work-stream",stream),element("pre","work-output",command[stream]));
+        }
+        if (command.truncated) body.append(element("div","work-stream","Output truncated"));
+      }
+      panel.append(body);
+    });
+    article.append(panel);
+  }
+
+  function row(label, text, prepend, index, work) {
     const user = label === "You";
     const article = element("article", "chat-turn");
     article.dataset.role = user ? "user" : "assistant";
-    if (user && Number.isSafeInteger(index)) article.dataset.messageIndex = String(index);
+    if (Number.isSafeInteger(index)) article.dataset.messageIndex = String(index);
     const body = element("div", "turn-body");
     const author = element("b", "turn-author", label);
     if (!user && brandmark) author.prepend(brandmark.cloneNode(true));
@@ -156,10 +200,15 @@ function createDesktopTranscript(chat) {
     let writer;
     if (user) body.textContent = text;
     else {
-      writer = assistantWriter(body);
+      const markdown = assistantWriter(body);
+      writer = {append:markdown.append,finish(summary,replyIndex) {
+        markdown.finish();
+        if (Number.isSafeInteger(replyIndex)) article.dataset.messageIndex=String(replyIndex);
+        if (summary) workSummary(article,summary);
+      }};
       if (text) {
         writer.append(text);
-        writer.finish();
+        writer.finish(work,index);
       }
     }
     if (prepend) chat.prepend(article);

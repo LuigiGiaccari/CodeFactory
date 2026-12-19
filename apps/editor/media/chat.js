@@ -12,6 +12,29 @@
     chat = by("chat"),
     status = by("status");
   const transcript = !editor && window.createDesktopTranscript?.(chat);
+  let historyGap;
+  function focusSearchHit(index,gapBefore) {
+    const target = chat.querySelector('article[data-message-index="'+index+'"]');
+    if (!target) return;
+    if (gapBefore != null) {
+      historyGap = document.createElement("button");
+      historyGap.type = "button";
+      historyGap.className = "history-gap";
+      historyGap.textContent = "Load messages between these turns";
+      historyGap.dataset.before = gapBefore;
+      historyGap.onclick = () => {
+        if (historyGap.getAttribute("aria-busy") === "true") return;
+        historyGap.setAttribute("aria-busy","true");
+        post("historyPage",{before:Number(historyGap.dataset.before),gapAfter:index});
+      };
+      target.after(historyGap);
+    }
+    if (by("sideSearch")?.hidden || document.body.dataset.sideView !== "conversations") return;
+    target.classList.add("search-hit");
+    target.tabIndex = -1;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"center"});
+  }
   let reply,
     draftKey,
     locked = false;
@@ -106,10 +129,10 @@
       tool:tools[event.tool] || "Running a tool"};
     by("turnActivity").textContent = [event.model,labels[event.phase]].filter(Boolean).join(" · ");
   }
-  function row(label, text, prepend=false,index) {
-    if (transcript) return transcript.row(label, text, prepend, index);
+  function row(label, text, prepend=false,index,work) {
+    if (transcript) return transcript.row(label, text, prepend, index, work);
     const article = document.createElement("article");
-    if (label==="You" && Number.isSafeInteger(index)) article.dataset.messageIndex=String(index);
+    if (Number.isSafeInteger(index)) article.dataset.messageIndex=String(index);
     const title = document.createElement("b");
     title.textContent = label;
     const body = document.createElement(label === "You" ? "span" : "div");
@@ -125,16 +148,17 @@
     else chat.append(article);
     return renderer;
   }
-  function finishReply() {
+  function finishReply(work, index) {
     if (!reply) return;
     const follow = !awayFromLatest();
-    if (transcript) reply.finish();
+    if (transcript) reply.finish(work,index);
     else reply.append("", true);
     reply = undefined;
     if (follow) showLatest();
   }
   function lock(value) {
     locked = value;
+    if (historyGap) historyGap.disabled = value;
     for (const id of [
       "setup",
       "new",
@@ -202,7 +226,7 @@
       if (follow) showLatest();
       if (turn && m.text) turn.firstShownMs ??= clock()-turn.start;
     } else if (m.type === "finished") {
-      finishReply();
+      finishReply(m.work,m.replyIndex);
       lock(false);
       status.textContent = "";
       if (turn) showMetrics({...turn,...m.metrics,outcome:m.outcome,elapsedMs:clock()-turn.start},turn.firstShownMs);
@@ -214,6 +238,7 @@
       if (retryFallback && retryButton.parentElement!==retryFallback) retryFallback.append(retryButton);
       retryButton.hidden=true;
       chat.replaceChildren();
+      historyGap = undefined;
       jumpLatest.hidden = true;
       before=null;by("earlier").hidden=true;
       reply = undefined;
@@ -231,13 +256,33 @@
       by("openIssue").hidden = true;
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
-      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index);
+      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work);
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
       status.textContent = "Conversation selected. The next message will continue it.";
+      if (Number.isSafeInteger(m.focusIndex)) focusSearchHit(m.focusIndex,m.gapBefore);
       by("sessions").value = m.sessionId;
       by("report").hidden = false;
     } else if (m.type === "historyPage") {
+      if (m.gapAfter != null) {
+        if (!historyGap?.isConnected) return;
+        const next = historyGap.nextSibling;
+        for (const entry of m.entries) {
+          if (entry.index <= m.gapAfter) continue;
+          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work);
+          chat.insertBefore(chat.lastElementChild,next);
+        }
+        if (m.before == null || m.before <= m.gapAfter+1) {
+          if (document.activeElement === historyGap) historyGap.previousElementSibling?.focus({preventScroll:true});
+          historyGap.remove();
+          historyGap = undefined;
+        } else {
+          historyGap.dataset.before = m.before;
+          historyGap.removeAttribute("aria-busy");
+        }
+        placeRetry();
+        return;
+      }
       // The next prompt may already be visible while the previous turn's
       // automatic refresh is in flight. Its completion requests a fresh page.
       if (!m.prepend && (locked || awayFromLatest())) return;
@@ -246,7 +291,7 @@
       const retryFocused=document.activeElement===retryButton;
       if (!m.prepend) chat.replaceChildren();
       for (const entry of m.prepend?[...m.entries].reverse():m.entries)
-        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index);
+        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work);
       placeRetry();
       if (retryFocused) retryButton.focus({preventScroll:true});
       if (m.prepend) chat.scrollTop = previousTop + chat.scrollHeight - height;
@@ -280,6 +325,7 @@
     } else if (m.type === "attached") by("attachment").textContent = m.name;
     else if (m.type === "error") {
       if (!m.background) {
+        historyGap?.removeAttribute("aria-busy");
         finishReply();
         lock(false);
       }

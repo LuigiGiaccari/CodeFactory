@@ -104,6 +104,26 @@ async function initialize() {
     if (!fromChat(event) || typeof text !== "string") throw Error("Invalid clipboard request.");
     clipboard.writeText(text);
   });
+  ipcMain.handle("codefactory:search-conversations", async (event, request) => {
+    const chat = fromChat(event);
+    const workspace = chat?.host.activeWorkspace();
+    if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
+      throw Error("Choose a workspace to search its conversations.");
+    chat.searchController?.abort();
+    if (request.query === "") return {groups:[],truncated:false};
+    const controller = new AbortController();
+    chat.searchController = controller;
+    try {
+      const results = await searchSessions(dataHome(),workspace,request.query,controller.signal);
+      controller.signal.throwIfAborted();
+      return results;
+    } catch (error) {
+      if (controller.signal.aborted) return {groups:[],truncated:false};
+      throw error;
+    } finally {
+      if (chat.searchController === controller) chat.searchController = undefined;
+    }
+  });
   ipcMain.handle("codefactory:files", async (event, request) => {
     const chat = fromChat(event);
     const workspace = chat?.host.activeWorkspace();
@@ -156,7 +176,7 @@ async function initialize() {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
   const {selectionFromPreview} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
-  const {dataHome,listSessions} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const {dataHome,listSessions,searchSessions} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   await openConversation(settings.workspace,false);
 
@@ -219,6 +239,7 @@ async function initialize() {
       createEngine: engineMod.createEngine,
       post: (msg) => {
         if (msg.type === "location" && msg.workspaceKey!==chat.workspaceKey) {
+          chat.searchController?.abort();
           chat.workspaceKey = msg.workspaceKey;
           chat.previewId = chat.preview = undefined;
         }
@@ -264,6 +285,7 @@ async function initialize() {
     conversations.set(contents,chat);
     win.on("focus",refreshHistory);
     win.once("closed", () => {
+      chat.searchController?.abort();
       conversations.delete(contents);
       browser.dispose();
       if (mainWindow===win) mainWindow=Array.from(conversations.values()).at(-1)?.win;
