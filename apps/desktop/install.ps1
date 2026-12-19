@@ -21,6 +21,7 @@ if (!$NoShortcut) {
     $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'CodeFactory.lnk'))
     $link.TargetPath = Join-Path $target 'CodeFactory.exe'
     $link.WorkingDirectory = $target
+    $link.IconLocation = (Join-Path $target 'resources/app/media/factory-c.ico') + ',0'
     $link.Save()
 }
 Write-Output ("Installed " + (Join-Path $target 'CodeFactory.exe'))

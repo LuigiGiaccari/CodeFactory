@@ -83,7 +83,7 @@ exports.verify=async function(frame,vscode,{send,reply,fresh,native}) {
   await inspect("symbols",source,/measure/);
   await inspect("diagnostics",caller,/2322|assignable/);
   await dialog.locator("#attachContext").click();
-  if (await dialog.isVisible()) await dialog.locator("#closeContext").click();
+  await dialog.waitFor({state:"hidden"});
   await send(frame,question);
   await reply(frame,done);
   await send(frame,introduce);
