@@ -7,7 +7,7 @@
     <button id="sideFiles" type="button" aria-controls="sideFilesPane"><span class="side-nav-icon icon-files" aria-hidden="true"></span>Files</button>
     <button id="sideBrowser" type="button" aria-controls="sideBrowserPane"><span class="side-nav-icon icon-browser" aria-hidden="true"></span>Browser</button>
   </nav>
-  <section id="sideConversationPane" class="side-pane" aria-labelledby="sideHistoryHeading">
+  <section id="sideConversationPane" class="side-pane" aria-label="Workspace conversations">
     <div class="side-heading side-history-heading">
       <h2 id="sideHistoryHeading">Recent</h2>
       <div class="side-actions">
@@ -16,7 +16,10 @@
       </div>
     </div>
     <label id="sideSearch" class="side-search" hidden><input id="sideSessionFilter" aria-label="Search titles and messages" type="search" placeholder="Search titles and messages" maxlength="256"></label>
-    <ul id="sideSessionList" aria-label="Saved conversations"></ul>
+    <ul id="sidePinnedList" class="side-session-list" aria-label="Pinned conversations" hidden></ul>
+    <h2 id="sideRecentHeading" hidden>Recent</h2>
+    <ul id="sideSessionList" class="side-session-list" aria-label="Recent conversations"></ul>
+    <p id="sideOrganizeStatus" class="side-muted" role="alert"></p>
     <p id="sideSessionEmpty" class="side-muted" role="status">No conversations yet.</p>
     <div class="side-footer">
       <button id="parallel" type="button" aria-label="Open parallel conversation" title="Open parallel conversation">Parallel chat</button>
@@ -26,6 +29,13 @@
   <section id="sideFilesPane" class="side-pane" aria-labelledby="sideFilesHeading" hidden>
     <div class="side-heading"><h2 id="sideFilesHeading">Files</h2><button id="sideFilesRefresh" type="button" class="side-small">Refresh</button></div>
     <div id="sideFileWorkspace" class="side-path"></div>
+    <section id="sideTurnReview" aria-labelledby="sideTurnPath" hidden>
+      <div class="side-heading"><span class="side-path">At this turn</span><button type="button" class="side-small" id="sideCloseTurn" aria-label="Close recorded diff" title="Close recorded diff">×</button></div>
+      <h3 id="sideTurnPath"></h3>
+      <div id="sideTurnDiff" tabindex="0" role="region" aria-label="Recorded file changes"></div>
+      <button type="button" id="sideOpenCurrent">Open current file</button>
+      <p class="side-muted" id="sideTurnStatus" role="status"></p>
+    </section>
     <ul id="sideTree" aria-label="Workspace files"></ul>
     <section id="sidePreviewPane" aria-label="File preview" hidden>
       <div class="side-heading"><strong id="sideFileTitle"></strong><button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview">×</button></div>
@@ -62,4 +72,17 @@
     </button>
   </div>
 </aside>
+<div id="sideRowMenu" class="workbench-menu" popover="auto" role="menu" aria-label="Conversation actions">
+  <button id="sideNameAction" type="button" role="menuitem">Rename</button>
+  <button id="sidePinAction" type="button" role="menuitem">Pin</button>
+</div>
+<dialog id="sideNameDialog" aria-labelledby="sideNameHeading">
+  <h2 id="sideNameHeading">Rename conversation</h2>
+  <form id="sideNameForm">
+    <label for="sideNameInput">Conversation title</label>
+    <input id="sideNameInput" type="text" maxlength="100" required autocomplete="off">
+    <p id="sideNameError" class="side-muted" role="alert"></p>
+    <div><button id="sideNameCancel" type="button">Cancel</button><button id="sideNameSave" type="submit">Save</button></div>
+  </form>
+</dialog>
 <div id="sideDivider" role="separator" aria-orientation="vertical" tabindex="0" hidden></div>

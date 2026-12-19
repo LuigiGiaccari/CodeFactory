@@ -158,15 +158,12 @@ function createDesktopTranscript(chat) {
       if (!panel.open || panel.childElementCount > 1) return;
       const body=element("div","work-body");
       for (const file of files) {
-        body.append(element("h4","work-path",file.path));
-        for (const diff of file.diffs) {
-          const pre=element("pre","work-diff");
-          for (const line of diff.split("\n")) {
-            const style=line.startsWith("+") ? "work-add" : line.startsWith("-") ? "work-remove" : "";
-            pre.append(element("span",style,line + "\n"));
-          }
-          body.append(pre);
-        }
+        const path = element("button","work-path",file.path);
+        path.type = "button";
+        path.setAttribute("aria-controls","sideTurnReview");
+        path.title = "View recorded change in Files";
+        path.onclick = () => path.dispatchEvent(new CustomEvent("open-turn-file",{bubbles:true,detail:file}));
+        body.append(path);
       }
       for (const command of commands) {
         // Commands are launched without a shell. Quote empty or ambiguous

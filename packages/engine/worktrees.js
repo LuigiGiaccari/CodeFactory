@@ -98,6 +98,9 @@ async function preserveHistory(home, tree) {
       await linkFile(path.join(planDir,plan),path.join(sourcePlans,plan));
     }
     await fs.mkdir(sourceSessions,{recursive:true,mode:0o700});
+    for (const preference of [id+".title",id+".pin"]) {
+      if (sessions.includes(preference)) await linkFile(path.join(sessionDir,preference),path.join(sourceSessions,preference));
+    }
     await linkFile(path.join(sessionDir,name),path.join(sourceSessions,name));
   }
 }

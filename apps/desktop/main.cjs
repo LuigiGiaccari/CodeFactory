@@ -155,19 +155,29 @@ async function initialize() {
       if (chat.searchController === controller) chat.searchController = undefined;
     }
   });
+  ipcMain.handle("codefactory:organize-conversation", async (event, request) => {
+    const chat = fromChat(event);
+    const workspace = chat?.host.activeWorkspace();
+    if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
+      throw Error("Choose a workspace to organize its conversations.");
+    const home = dataHome();
+    await withWorktreeRun(home,workspace,() => organizeSession(home,workspace,request));
+    await Promise.all([...conversations.values()].filter(other => other.workspaceKey === request.workspaceKey)
+      .map(other => other.refreshHistory()));
+  });
   ipcMain.handle("codefactory:files", async (event, request) => {
     const chat = fromChat(event);
     const workspace = chat?.host.activeWorkspace();
     if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
       throw Error("Choose a workspace to browse its files.");
-    const read = request.action === "list" ? listDirectory : request.action === "preview" ? previewFile : undefined;
-    if (!read || typeof request.path !== "string") throw Error("Invalid file request.");
+    if (!["list","preview"].includes(request.action) || typeof request.path !== "string") throw Error("Invalid file request.");
     const previewId = request.action === "preview" ? randomUUID() : undefined;
     if (previewId) {
       chat.previewId = previewId;
       chat.preview = undefined;
     }
-    const result = await read(workspace, request.path, request.cursor);
+    const result = previewId ? await previewFile(workspace,request.path,request.atLine,readText) :
+      await listDirectory(workspace,request.path,request.cursor);
     if (chat.host.activeWorkspace() !== workspace || chat.workspaceKey !== request.workspaceKey)
       throw Error("The workspace changed. Open the file again.");
     if (previewId) {
@@ -183,8 +193,8 @@ async function initialize() {
       throw Error("Open the file preview and highlight the text again.");
     if (!request.conversationKey || request.conversationKey!==chat.host.selectionTarget())
       throw Error("The conversation is busy or has changed. Highlight the text again.");
-    const {path:name,text}=chat.preview;
-    const excerpt=selectionFromPreview(name,text,request.start,request.end);
+    const {path:name,text,firstLine}=chat.preview;
+    const excerpt=selectionFromPreview(name,text,request.start,request.end,firstLine);
     await chat.host.attachSelection(excerpt,chat.host.activeWorkspace(),request.conversationKey);
   });
   ipcMain.on("codefactory:browser", (event, request) => {
@@ -206,8 +216,10 @@ async function initialize() {
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
+  const {withWorktreeRun} = await import(pathToFileURL(path.join(__dirname, "engine/worktrees.js")).href);
   const {selectionFromPreview} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
-  const {dataHome,listSessions,searchSessions} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const {readText} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
+  const {dataHome,listSessions,searchSessions,organizeSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   await openConversation(settings.workspace,false);
   if (packagedWindows) void updater.start();
@@ -256,7 +268,7 @@ async function initialize() {
       const key=host.selectionTarget(), workspace=host.activeWorkspace();
       if (key) return text=>host.attachSelection({kind:"text",name:"Web selection",text},workspace,key);
     });
-    let revision = 0;
+    let revision = 0, locationRevision = 0;
     async function refreshHistory() {
       const workspace = host.activeWorkspace(), key = chat.workspaceKey, ticket = ++revision;
       if (!workspace || !key || win.isDestroyed()) return;
@@ -271,13 +283,17 @@ async function initialize() {
     const host = createChatHost({
       createEngine: engineMod.createEngine,
       post: (msg) => {
+        if (msg.type === "location") locationRevision = revision;
         if (msg.type === "location" && msg.workspaceKey!==chat.workspaceKey) {
           chat.searchController?.abort();
           chat.workspaceKey = msg.workspaceKey;
           chat.previewId = chat.preview = undefined;
         }
         if (msg.type === "ready") {
-          ++revision;
+          // A peer may have renamed or pinned a conversation while this host
+          // was preparing its ready snapshot. Read back the newer metadata.
+          if (revision !== locationRevision) void refreshHistory();
+          else ++revision;
           for (const other of conversations.values()) {
             if (other !== chat && other.workspaceKey === chat.workspaceKey) void other.refreshHistory();
           }

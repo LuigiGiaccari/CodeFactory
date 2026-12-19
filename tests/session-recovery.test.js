@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
-import { listSessions, readSession, withSession } from "../packages/engine/sessions.js";
+import { listSessions, organizeSession, readSession, searchSessions, withSession } from "../packages/engine/sessions.js";
 import { createEngine } from "../packages/engine/index.js";
 
 test("overlapping edits to the same conversation cannot lose a turn; an error releases the lock", async t => {
@@ -35,6 +35,38 @@ test("overlapping edits to the same conversation cannot lose a turn; an error re
   await assert.rejects(first, /Intentional interruption/);
   await withSession(home,project,sessionId,async session => assert.equal(session.title,"Updated"));
   assert.deepEqual((await listSessions(home,project)).map(row => row.sessionId), [sessionId]);
+});
+
+test("workspace titles and pins survive a concurrent turn and remain independently searchable",async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-organize-"));
+  t.after(() => fs.rm(tmp,{recursive:true,force:true}));
+  const home = path.join(tmp,"state"), project = path.join(tmp,"project"), other = path.join(tmp,"other");
+  await Promise.all([fs.mkdir(project),fs.mkdir(other)]);
+  const id = await withSession(home,project,undefined,async(session,_root,save) => {
+    session.title = "Original";
+    session.messages = [{role:"user",content:"Find this message later."}];
+    await save();
+    return session.sessionId;
+  });
+  const organize = (action,title) => organizeSession(home,project,{sessionId:id,action,title});
+  await withSession(home,project,id,async(session,_root,save) => {
+    await Promise.all([organize("pin"),organize("rename","  Invoice audit  ")]);
+    session.messages.push({role:"assistant",content:"Completed."});
+    await save();
+  });
+  const [saved] = await listSessions(home,project);
+  assert.equal(saved.pinned,true);
+  assert.equal(saved.title,"Invoice audit");
+  assert.equal((await searchSessions(home,project,"invoice")).groups[0].sessionId,id);
+  assert.equal((await searchSessions(home,project,"this message")).groups[0].title,saved.title);
+  assert.equal((await searchSessions(home,project,"Original")).groups.length,0);
+  await assert.rejects(organizeSession(home,other,{sessionId:id,action:"pin"}),/not found/i);
+  await assert.rejects(organize("rename","  "),/Enter a title/);
+  await organize("unpin");
+  await organize("unpin");
+  const [recent] = await listSessions(home,project);
+  assert.deepEqual(recent,{sessionId:id,title:saved.title,updatedAt:saved.updatedAt});
+  assert.equal((await readSession(home,project,id)).messages.length,2);
 });
 
 async function holdWindowsReader(file) {

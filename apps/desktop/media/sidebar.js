@@ -26,6 +26,9 @@
   const fileTree = by("sideTree");
   const filePreview = by("sideFilePreview");
   const lineNumbers = by("sideLineNumbers");
+  const turnReview = by("sideTurnReview");
+  const turnDiff = by("sideTurnDiff");
+  let recordedFile;
   filePreview.addEventListener("scroll", () => { lineNumbers.scrollTop = filePreview.scrollTop; });
   const addSelection = by("sideAddSelection");
   const askSelection = by("sideAskSelection");
@@ -89,6 +92,92 @@
   }
 
   let searchTicket = 0, searchTimer, pendingSearch, searchResult, searchNotice = "";
+  const rowMenu = by("sideRowMenu");
+  const renameDialog = by("sideNameDialog");
+  const nameInput = by("sideNameInput");
+  let menuFor, renaming;
+
+  function actionsButton(session) {
+    const trigger = button("⋯",() => {
+      if (rowMenu.matches(":popover-open") && menuFor === session.sessionId) {
+        rowMenu.hidePopover();
+        return;
+      }
+      if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();
+      menuFor = session.sessionId;
+      trigger.setAttribute("aria-expanded","true");
+      by("sidePinAction").textContent = session.pinned ? "Unpin" : "Pin";
+      by("sideOrganizeStatus").textContent = "";
+      rowMenu.showPopover({source:trigger});
+      by("sideNameAction").focus();
+    });
+    label(trigger,"Actions for "+(session.title || "Untitled conversation"));
+    trigger.className = "side-row-actions";
+    trigger.dataset.actionsFor = session.sessionId;
+    trigger.setAttribute("aria-haspopup","menu");
+    trigger.setAttribute("aria-expanded",String(menuFor === session.sessionId && rowMenu.matches(":popover-open")));
+    trigger.setAttribute("aria-controls","sideRowMenu");
+    return trigger;
+  }
+  function triggerFor(id) {
+    return by("sideConversationPane").querySelector('[data-actions-for="'+CSS.escape(id)+'"]');
+  }
+  rowMenu.addEventListener("beforetoggle", event => {
+    if (event.newState === "closed") triggerFor(menuFor)?.setAttribute("aria-expanded","false");
+  });
+  rowMenu.addEventListener("keydown",event => {
+    const first = by("sideNameAction"), last = by("sidePinAction");
+    if (event.key === "Escape" || event.key === "Tab") {
+      rowMenu.hidePopover();
+      triggerFor(menuFor)?.focus();
+      if (event.key === "Tab") return;
+    } else if (event.key === "Home") first.focus();
+    else if (event.key === "End") last.focus();
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") (document.activeElement === first ? last : first).focus();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  by("sideNameAction").onclick = () => {
+    const session = sessionItems.find(item => item.sessionId === menuFor);
+    rowMenu.hidePopover();
+    if (!session) return;
+    renaming = {workspaceKey,sessionId:session.sessionId};
+    nameInput.value = session.title || "";
+    by("sideNameError").textContent = "";
+    by("sideNameSave").disabled = !nameInput.value.trim();
+    renameDialog.showModal();
+    nameInput.focus();
+    nameInput.select();
+  };
+  by("sidePinAction").onclick = async () => {
+    const request = {sessionId:menuFor,workspaceKey,action:by("sidePinAction").textContent === "Pin" ? "pin" : "unpin"};
+    rowMenu.hidePopover();
+    triggerFor(request.sessionId)?.focus();
+    try { await api.organizeConversation(request); }
+    catch (error) { if (workspaceKey === request.workspaceKey) by("sideOrganizeStatus").textContent = errorText(error); }
+  };
+  nameInput.oninput = () => { by("sideNameSave").disabled = !nameInput.value.trim(); };
+  by("sideNameForm").onsubmit = async event => {
+    event.preventDefault();
+    const request = renaming;
+    if (!request || !nameInput.value.trim()) return;
+    by("sideNameSave").disabled = true;
+    try {
+      await api.organizeConversation({...request,action:"rename",title:nameInput.value.trim()});
+      if (renaming === request && renameDialog.open) renameDialog.close();
+    } catch (error) {
+      if (renaming === request) {
+        by("sideNameError").textContent = errorText(error);
+        by("sideNameSave").disabled = false;
+      }
+    }
+  };
+  by("sideNameCancel").onclick = () => renameDialog.close();
+  renameDialog.addEventListener("close",() => {
+    if (renaming?.workspaceKey === workspaceKey) (triggerFor(renaming.sessionId) || filterToggle).focus();
+    renaming = undefined;
+  });
   function clearSearchHit() {
     by("chat").querySelector(".search-hit")?.classList.remove("search-hit");
   }
@@ -118,7 +207,12 @@
         heading.dataset.searchKey = group.sessionId;
         if (group.sessionId === oldFocus) refocus = heading;
       } else heading.textContent = name;
-      item.append(heading);
+      const groupHeader = document.createElement("div");
+      groupHeader.className = "side-session-row";
+      const session = sessionItems.find(item => item.sessionId === group.sessionId);
+      groupHeader.append(heading);
+      if (session) groupHeader.append(actionsButton(session));
+      item.append(groupHeader);
       for (const hit of group.matches) {
         const row = button("",() => resumeSession(group.sessionId,hit.index));
         row.className = "side-match";
@@ -170,7 +264,8 @@
   }
   function refreshSessions(items) {
     const changed = items.length !== sessionItems.length || items.some((item,index) =>
-      item.sessionId !== sessionItems[index]?.sessionId || item.updatedAt !== sessionItems[index]?.updatedAt);
+      item.sessionId !== sessionItems[index]?.sessionId || item.updatedAt !== sessionItems[index]?.updatedAt ||
+      item.title !== sessionItems[index]?.title || item.pinned !== sessionItems[index]?.pinned);
     sessionItems = items;
     if (changed && filter.value.trim()) updateSearch();
     else renderSessions();
@@ -181,13 +276,16 @@
     heading.title = heading.textContent;
     const list = by("sideSessionList");
     const oldFocus = document.activeElement?.dataset.sessionId;
+    const oldAction = document.activeElement?.dataset.actionsFor;
     const query = filter.value.trim();
     const fragment = document.createDocumentFragment();
+    const pinned = document.createDocumentFragment();
     let refocus;
     if (query) refocus = renderSearch(fragment,document.activeElement?.dataset.searchKey);
     else for (const session of sessionItems) {
       const name = session.title || "Untitled conversation";
       const item = document.createElement("li");
+      item.className = "side-session-row";
       const row = button("", () => resumeSession(session.sessionId));
       label(row, name);
       row.dataset.sessionId = session.sessionId;
@@ -206,14 +304,21 @@
         time.title = date.toLocaleString();
         row.append(time);
       }
-      item.append(row);
-      fragment.append(item);
+      item.append(row,actionsButton(session));
+      (session.pinned ? pinned : fragment).append(item);
     }
+    const hasPins = !!pinned.childElementCount;
+    by("sidePinnedList").hidden = !hasPins;
+    by("sidePinnedList").replaceChildren(pinned);
+    by("sideHistoryHeading").textContent = query ? "Search results" : hasPins ? "Pinned" : "Recent";
+    by("sideRecentHeading").hidden = !hasPins || !fragment.childElementCount;
+    list.setAttribute("aria-label",query ? "Matching conversations" : "Recent conversations");
     list.replaceChildren(fragment);
-    const notice = query ? searchNotice : list.childElementCount ? "" : "No conversations yet.";
+    if (rowMenu.matches(":popover-open") && !triggerFor(menuFor)) rowMenu.hidePopover();
+    const notice = query ? searchNotice : sessionItems.length ? "" : "No conversations yet.";
     by("sideSessionEmpty").hidden = !notice;
     by("sideSessionEmpty").textContent = notice;
-    refocus?.focus({ preventScroll:true });
+    (oldAction ? triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
   }
   filter.oninput = () => { clearSearchHit(); updateSearch(); };
   function closeFilter() {
@@ -313,8 +418,39 @@
   }
   addSelection.onclick = () => attachHighlight(false);
   askSelection.onclick = () => attachHighlight(true);
+  function closeTurnReview() {
+    recordedFile = undefined;
+    turnReview.hidden = true;
+    turnDiff.replaceChildren();
+    fileTree.hidden = false;
+    by("sideOpenCurrent").disabled = false;
+    by("sideTurnStatus").textContent = "";
+  }
+  by("chat").addEventListener("open-turn-file", event => {
+    expanded = true;
+    views.files[0].click();
+    closePreview();
+    recordedFile = event.detail;
+    by("sideTurnPath").textContent = recordedFile.path;
+    turnDiff.replaceChildren(...recordedFile.diffs.map(recordedDiffBlock));
+    turnReview.hidden = false;
+    fileTree.hidden = true;
+    turnDiff.focus();
+    // Recorded hunks start with nearby context. Bring the first edit into view.
+    turnDiff.scrollTop = 0;
+    turnDiff.scrollLeft = 0;
+    const changed = turnDiff.querySelector(".work-remove,.work-add");
+    if (changed && changed.getBoundingClientRect().bottom > turnDiff.getBoundingClientRect().bottom)
+      changed.scrollIntoView({block:"nearest"});
+  });
+  by("sideCloseTurn").onclick = () => {
+    closePreview();
+    by("sideFilesRefresh").focus();
+  };
+  by("sideOpenCurrent").onclick = () => preview(recordedFile.path,recordedFile.diffs[0]);
   function closePreview() {
     ++previewRequest;
+    closeTurnReview();
     previewId = undefined;
     clearHighlight();
     selectedFile = undefined;
@@ -323,30 +459,59 @@
     lineNumbers.textContent = "";
     markSelected();
   }
-  async function preview(path) {
+  async function preview(path,diff) {
     const request = ++previewRequest;
+    const historical = diff !== undefined;
+    const anchor = historical && recordedChangeAnchor(diff);
     previewId = undefined;
     clearHighlight();
-    selectedFile = path;
-    markSelected();
-    by("sidePreviewPane").hidden = false;
+    if (historical) {
+      by("sideOpenCurrent").disabled = true;
+      by("sideTurnStatus").textContent = "Opening current file…";
+    } else {
+      closeTurnReview();
+      by("sidePreviewPane").hidden = false;
+    }
     by("sideFileTitle").textContent = path;
     filePreview.textContent = "";
     lineNumbers.textContent = "";
     const status = by("sidePreviewStatus");
     status.textContent = "Loading file…";
     try {
-      const result = await api.files({ action:"preview", path, workspaceKey });
+      const result = await api.files({action:"preview",path,workspaceKey,atLine:anchor?.line});
       if (request !== previewRequest) return;
+      closeTurnReview();
+      selectedFile = path;
+      markSelected();
+      by("sidePreviewPane").hidden = false;
       status.textContent = result.truncated ? "Showing the beginning of this file." : result.text ? "" : "Empty file.";
       filePreview.textContent = result.text;
       const lineCount = filePreview.value.split("\n").length;
-      lineNumbers.textContent = Array.from({length:lineCount}, (_, index) => index + 1).join("\n");
+      const firstLine = result.firstLine ?? 1;
+      lineNumbers.textContent = Array.from({length:lineCount}, (_, index) => firstLine + index).join("\n");
       filePreview.scrollTop = filePreview.scrollLeft = lineNumbers.scrollTop = 0;
       previewId = result.previewId;
+      if (historical) {
+        status.textContent = "Current file";
+        if (result.truncated) status.textContent += " · Partial preview";
+        const range = anchor && locateRecordedChange(filePreview.value,anchor,firstLine);
+        if (expanded && view === "files") filePreview.focus();
+        if (range) {
+          filePreview.setSelectionRange(range.start,range.end);
+          highlighted = range.end > range.start;
+          const height = parseFloat(getComputedStyle(filePreview).lineHeight);
+          filePreview.scrollTop = Math.max(0,(range.line - 2) * height);
+        } else if (anchor) status.textContent += " · The recorded lines could not be located in this preview.";
+      }
       updateSelection();
     } catch (error) {
-      if (request === previewRequest) status.textContent = errorText(error);
+      if (request === previewRequest) {
+        if (historical) {
+          by("sideOpenCurrent").disabled = false;
+          by("sideTurnStatus").textContent = errorText(error);
+          if (expanded && view === "files") by("sideOpenCurrent").focus();
+        } else status.textContent = errorText(error);
+      }
     }
   }
   by("sideCloseFile").onclick = () => {
@@ -488,6 +653,9 @@
       refreshSessions(m.sessions);
     } else if (m.type === "location" && workspaceKey !== m.workspaceKey) {
       workspaceKey = m.workspaceKey;
+      if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();
+      if (renameDialog.open) renameDialog.close();
+      by("sideOrganizeStatus").textContent = "";
       by("sideFileWorkspace").textContent = m.workspace;
       sessionItems = [];
       activeId = undefined;
@@ -498,6 +666,7 @@
       treeRequested = false;
       if (expanded && view === "files" && workspaceKey) reloadTree();
     } else if (m.type === "resumed" || m.type === "clear") {
+      if (recordedFile) closePreview();
       conversationKey = undefined;
       clearHighlight();
       activeId = m.sessionId;
@@ -506,7 +675,8 @@
       locked = m.type === "running";
       if (locked) {conversationKey = m.conversationKey;clearHighlight();}
       else updateSelection();
-      for (const row of by("sideSessionList").querySelectorAll("button")) row.disabled = locked;
+      for (const row of by("sideConversationPane").querySelectorAll(".side-session-list button:not(.side-row-actions)"))
+        row.disabled = locked;
     } else if (m.type === "browserState") browserState(m);
   });
   updateLayout();

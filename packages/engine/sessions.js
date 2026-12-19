@@ -25,10 +25,13 @@ export async function listSessions(home, workspace, signal) {
   try { names = await fs.readdir(dir); }
   catch (error) { if (error.code === "ENOENT") return []; throw error; }
   const items = [];
+  const entries = new Set(names);
   for (const name of names.filter(entry => entry.endsWith(".json"))) {
     signal?.throwIfAborted();
     const { sessionId, title, updatedAt } = JSON.parse(await fs.readFile(path.join(dir, name), "utf8"));
-    items.push({ sessionId, title, updatedAt });
+    const stem = name.slice(0,-5);
+    const displayTitle = entries.has(stem+".title") ? await fs.readFile(path.join(dir,stem+".title"),"utf8") : title;
+    items.push({ sessionId, title:displayTitle, updatedAt, ...(entries.has(stem+".pin") && {pinned:true}) });
   }
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -71,6 +74,27 @@ export async function searchSessions(home,workspace,query,signal) {
 }
 
 const validId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+// Keep each sidebar preference independent of the conversation writer. An
+// active turn can save its journal without overwriting a rename or a pin.
+export async function organizeSession(home, workspace, {sessionId,action,title}) {
+  if (typeof sessionId !== "string" || !validId.test(sessionId)) throw Error("Choose a valid session ID.");
+  if (!["rename","pin","unpin"].includes(action)) throw Error("Unknown conversation action.");
+  if (action === "rename" && (typeof title !== "string" || !title.trim() ||
+      title.trim().length > 100 || /[\p{Cc}]/u.test(title))) throw Error("Enter a title of 1 to 100 characters on one line.");
+  const {root,dir} = await location(home,workspace);
+  await outsideWorkspace(dir,root);
+  const stem = path.join(dir,sessionId);
+  try { await fs.access(stem+".json"); }
+  catch (error) { if (error.code === "ENOENT") throw Error("Session not found in this workspace."); throw error; }
+  const file = stem+(action === "rename" ? ".title" : ".pin");
+  if (action === "unpin") return fs.rm(file,{force:true});
+  const tmp = file+"."+randomUUID()+".tmp";
+  try {
+    await fs.writeFile(tmp,action === "rename" ? title.trim() : "",{mode:0o600,flag:"wx"});
+    await publishJournal(tmp,file);
+  } finally { await fs.rm(tmp,{force:true}); }
+}
 
 export async function publishJournal(tmp, file) {
   // Windows can deny the atomic replacement while another program reads the

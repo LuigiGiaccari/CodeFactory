@@ -108,7 +108,7 @@ body > main {
   font-size: .8rem;
   line-height: 1.4;
 }
-#status:empty, .attachment-summary:not(:has(#attachment:not(:empty), button:not([hidden]))) { display: none }
+#status:empty, .attachment-summary:not(:has(> :not([hidden]))) { display: none }
 #turnActivity, #contextEstimate {
   color: var(--secondary);
   font-size: .79rem;
@@ -146,8 +146,37 @@ body > main {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
   padding: 5px 0; font-size: .8rem;
 }
-#attachment { max-height: 3.8em; overflow: auto }
-#reviewAttachments { padding: 3px 6px; border-color: var(--side-edge); font-size: inherit }
+#attachmentChips { margin: 0; padding: 0; border: 0; min-width: 0; max-width: 100% }
+#attachment {
+  display: flex; flex-wrap: wrap; gap: 5px;
+  margin: 0; padding: 2px; list-style: none;
+  max-height: min(105px, 16vh); overflow: auto;
+}
+.attachment-chip {
+  display: inline-flex; align-items: center; min-width: 0; max-width: 100%;
+  border: 1px solid var(--side-edge); border-radius: 6px; background: var(--field);
+}
+.attachment-chip button {
+  background: transparent; border: 0; color: var(--secondary);
+  font: inherit; border-radius: 4px; min-height: 26px;
+}
+.attachment-chip button:focus-visible { outline-offset: -2px }
+.attachment-open {
+  display: flex; gap: 5px; align-items: center; min-width: 0;
+  padding: 2px 3px 2px 7px;
+}
+.attachment-name { color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.attachment-range { flex: none; white-space: pre; font-size: .73rem }
+.attachment-remove { flex: none; width: 26px; padding: 0; font-weight: 500 }
+.attachment-remove::before { content: "×"; font-size: 1rem }
+.attachment-chip .attachment-open:hover, .attachment-chip .attachment-remove:hover { background: var(--hover) }
+.attachment-symbol {
+  flex: none; display: inline-block; width: .68rem; height: .85rem;
+  border: 1px solid currentColor; border-radius: 2px;
+}
+[data-kind="selection"] .attachment-symbol { border: 0; width: auto; height: auto }
+[data-kind="selection"] .attachment-symbol::before { content: "‹›"; color: var(--accent); font: bold .95rem monospace }
+.attachment-thumbnail { flex: none; width: 21px; height: 21px; object-fit: contain; border-radius: 3px }
 .composer-actions, .composer-options { display: flex; align-items: center; min-width: 0 }
 .composer-actions { gap: 8px; margin-top: 5px }
 .composer-options {
