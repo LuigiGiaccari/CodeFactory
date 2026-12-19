@@ -127,6 +127,27 @@ test("CLI from the extracted portable ZIP", async t => {
     assert.equal(await fs.readFile(path.join(root, ".test-runs"), "utf8"), "run\n");
   });
 
+  await t.test("Ctrl+C at the terminal command approval cancels the session before execution", async () => {
+    const root = await workspace("terminal cancellation");
+    await repair.seed(root);
+    // Let readline process keypresses on the test pipes as it does in a terminal.
+    const shim = path.join(home, "terminal.cjs");
+    await fs.writeFile(shim, "process.stdin.isTTY = true; process.stderr.isTTY = true;\n");
+    const before = requests.length;
+    const cancelled = await run(["run", "--workspace", root, "--prompt", repair.prompt], {
+      env: {NODE_OPTIONS: '--require="' + shim + '"'},
+      cancelAtPrompt: "Run once [y/N]",
+    });
+    assert.equal(cancelled.code, 130, cancelled.err);
+    assert.equal(requests.length, before + 3);
+    await assert.rejects(fs.stat(path.join(root, ".test-runs")), {code: "ENOENT"});
+    const [session] = await json(["sessions", "--workspace", root]);
+    const saved = await json(["report", "--workspace", root, "--session", session.sessionId, "--description", "Cancelled at command approval"]);
+    const report = JSON.parse(await fs.readFile(saved.path, "utf8"));
+    assert.equal(report.lastOutcome, "cancelled");
+    assert.equal(report.cost.calls, 3);
+  });
+
   await t.test("repair via search, failing test, approved edit and passing test, then resume and report", async () => {
     const root = await workspace("repair");
     await repair.seed(root);

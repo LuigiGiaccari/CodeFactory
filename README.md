@@ -36,7 +36,7 @@ Ask any client to find the code behind a failing test, reproduce the failure, fi
 
 Before each command, the client shows the workspace, executable, and literal arguments. Review them and choose whether to run it once. File changes proposed through the editor have their own approval. An approved program runs from the workspace with your OS permissions and can change files itself. Its exit status and up to 32 KiB of output go back to the model and into the conversation. Foreground commands have a two-minute limit. Windows uses Windows PowerShell to manage child processes and requires an explicit interpreter for scripts.
 
-For a noninteractive CLI run, supply `--command-approvals <file>` with a JSON array in a file outside the workspace. Each matching entry authorizes one execution in that invocation. To run the same test before and after a repair, supply two entries:
+For a noninteractive CLI run, supply `--command-approvals <file>` with a JSON array in a file outside the workspace. Each matching entry authorizes one execution in that invocation. The following file permits the same test to run twice.
 
 ```json
 [

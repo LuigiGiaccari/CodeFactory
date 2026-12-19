@@ -121,18 +121,24 @@ export async function setup(t) {
   for (const key of ["SystemRoot","SystemDrive","ComSpec","PATHEXT","WINDIR","LANG","LC_ALL"]) {
     if (process.env[key]) env[key] = process.env[key];
   }
-  function run(args,{input = "",onStdout,env:overrides} = {}) {
+  function run(args,{input = "",onStdout,cancelAtPrompt,env:overrides} = {}) {
     return new Promise((resolve,reject) => {
       const exe = windows ? process.env.ComSpec : path.join(extracted,"codefactory");
       const childArgs = windows ? ["/d","/c","codefactory.cmd",...args] : args;
       const child = spawn(exe,childArgs,{cwd:extracted,env:{...env,...overrides},stdio:["pipe","pipe","pipe"],windowsHide:true,timeout:15000});
       let out = "", err = "";
       child.stdout.setEncoding("utf8").on("data",chunk => { out += chunk; onStdout?.(out); });
-      child.stderr.setEncoding("utf8").on("data",chunk => { err += chunk; });
+      child.stderr.setEncoding("utf8").on("data",chunk => {
+        err += chunk;
+        if (cancelAtPrompt && err.includes(cancelAtPrompt)) {
+          cancelAtPrompt = undefined;
+          child.stdin.write("\x03");
+        }
+      });
       child.once("error",reject);
       child.once("close",(code,signal) => resolve({code,signal,out,err}));
       child.stdin.on("error",error => { if (error.code !== "EPIPE") reject(error); });
-      child.stdin.end(input);
+      if (!cancelAtPrompt) child.stdin.end(input);
     });
   }
   async function json(args,options) {
