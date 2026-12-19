@@ -29,6 +29,7 @@
   const lineNumbers = by("sideLineNumbers");
   filePreview.addEventListener("scroll", () => { lineNumbers.scrollTop = filePreview.scrollTop; });
   const addSelection = by("sideAddSelection");
+  const askSelection = by("sideAskSelection");
   const selectionStatus = by("sideSelectionStatus");
   let previewId, conversationKey, addingSelection = false, highlighted = false;
   const address = by("sideAddress");
@@ -146,6 +147,7 @@
   function updateSelection() {
     addSelection.disabled = !expanded || view !== "files" || !previewId || !conversationKey ||
       locked || addingSelection || !highlighted || filePreview.selectionStart === filePreview.selectionEnd;
+    askSelection.disabled = addSelection.disabled;
   }
   function clearHighlight() {
     highlighted = false;
@@ -155,7 +157,7 @@
   }
   for (const event of ["pointerdown","focusin"]) {
     document.addEventListener(event, e => {
-      if (e.target !== filePreview && e.target !== addSelection) clearHighlight();
+      if (e.target !== filePreview && e.target !== addSelection && e.target !== askSelection) clearHighlight();
     });
   }
   function selectionChanged() {
@@ -176,7 +178,7 @@
     }
     return index;
   }
-  addSelection.onclick = async () => {
+  async function attachHighlight(ask) {
     updateSelection();
     if (addSelection.disabled) return;
     const source = filePreview.textContent;
@@ -188,13 +190,25 @@
       await api.addFileSelection(request);
       if (request.conversationKey === conversationKey && request.previewId === previewId) {
         clearHighlight();
+        if (ask) {
+          if (narrow.matches) collapse();
+          const prompt = by("prompt");
+          if (!prompt.value.trim()) {
+            prompt.value = "What do these selected lines do?";
+            prompt.dispatchEvent(new Event("input", {bubbles:true}));
+            prompt.select();
+          }
+          prompt.focus();
+        }
         selectionStatus.textContent = "Selection attached to your next message.";
       }
     } catch (error) {
       if (request.conversationKey === conversationKey && request.previewId === previewId)
         selectionStatus.textContent = errorText(error);
     } finally { addingSelection = false; updateSelection(); }
-  };
+  }
+  addSelection.onclick = () => attachHighlight(false);
+  askSelection.onclick = () => attachHighlight(true);
   function closePreview() {
     ++previewRequest;
     previewId = undefined;

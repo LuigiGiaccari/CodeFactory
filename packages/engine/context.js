@@ -24,7 +24,8 @@ function summaryMessage(summary) {
 
 export function projected(session, projection = session.compaction) {
   if (!projection) return session.messages;
-  const tail = session.messages.slice(projection.covered);
+  const boundary = projection.covered - (session.messageOffset ?? 0);
+  const tail = session.messages.slice(boundary);
   let summary = projection.summary;
   if (projection.strategy==="basic" && !projection.evidence) {
     // Older basic summaries depended on replaying every earlier user turn.
@@ -36,15 +37,17 @@ export function projected(session, projection = session.compaction) {
   if (tail[0] && tail[0].role !== "user") {
     // Cutting between tool cycles can land inside one user turn. Preserve its
     // exact request and the newest complete tool cycle in the active context.
-    for (let i=projection.covered-1;i>=0;i--) {
-      if (session.messages[i].role === "user") { result.push(session.messages[i]); break; }
+    let user = session.earlierUser;
+    for (let i=boundary-1;i>=0;i--) {
+      if (session.messages[i].role === "user") { user = session.messages[i]; break; }
     }
+    if (user) result.push(user);
   }
   return result.concat(tail);
 }
 
 function boundary(session, tailBudget) {
-  const first = session.compaction?.covered ?? 0;
+  const first = (session.compaction?.covered ?? 0) - (session.messageOffset ?? 0);
   let retained = 0, split = null;
   for (let i = session.messages.length - 1; i > first; i--) {
     const message = session.messages[i];
@@ -64,10 +67,12 @@ export async function compactContext({config, model, session, reason, trackedCal
   const beforeTokens = estimateTokens(before);
   const inputBudget = budget(config, model);
   const tailBudget = Math.min(inputBudget * 0.3, beforeTokens * 0.4, 20000);
-  const covered = boundary(session, tailBudget);
-  if (covered === null) return false;
-  const start = previous?.evidence ? previous.covered : 0;
-  const evidence = continuityNotes(previous?.evidence,session.messages,start,covered,clean);
+  const split = boundary(session, tailBudget);
+  if (split === null) return false;
+  const offset = session.messageOffset ?? 0;
+  const covered = offset + split;
+  const start = previous?.evidence ? previous.covered - offset : 0;
+  const evidence = continuityNotes(previous?.evidence,session.messages,start,split,clean,offset);
   const limit = Math.max(80, Math.floor(Math.min(8000,inputBudget*0.8)));
   const anchors = renderNotes(evidence,limit);
   let strategy = "basic", summary = anchors || previous?.summary || "Earlier conversation steps.";
@@ -78,10 +83,10 @@ export async function compactContext({config, model, session, reason, trackedCal
     const inputLimit = Math.max(80,Math.min(48000,Math.floor(budget(config,summaryModel)*2)));
     const input = [];
     let remaining = Math.floor(inputLimit/2);
-    for (let i=covered-1;i>=start && remaining>80;i--) {
+    for (let i=split-1;i>=start && remaining>80;i--) {
       const message = session.messages[i];
       const text = excerpt(clean(message.content || "Tool request."),Math.min(1200,remaining-40));
-      const line = "[m"+(i+1)+"] "+message.role+": "+text;
+      const line = "[m"+(offset+i+1)+"] "+message.role+": "+text;
       input.push(line); remaining -= line.length+1;
     }
     try {

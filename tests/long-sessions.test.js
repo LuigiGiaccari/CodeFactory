@@ -4,10 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
-import { readManifest, readSession, withSession } from "../packages/engine/sessions.js";
+import { readActiveSession, readManifest, readSession, withActiveSession, withSession } from "../packages/engine/sessions.js";
+import { summarizeCosts } from "../packages/engine/accounting.js";
+import { restartActions } from "../packages/engine/restart.js";
 import { compactContext, estimateTokens, projected } from "../packages/engine/context.js";
 import { secondaryText, suggest } from "../packages/engine/suggestions.js";
-import { historyPage } from "../packages/engine/history.js";
+import { expandJournal, historyPage, packJournal } from "../packages/engine/history.js";
 
 test("large discussion entries page without splitting or skipping their contents",async()=>{
   const content="x".repeat(600000);
@@ -25,11 +27,12 @@ test("very long history migrates once and repeated resume preserves indices, acc
   const config={version:1,connection:{baseURL:"http://localhost",stream:false},defaultProfile:"main",
     models:[{id:"sample"}],profiles:[{id:"main",pool:["sample"],rules:[]}],compaction:{strategy:"basic",inputTokens:2048,threshold:0.9}};
   await fs.writeFile(profilePath,JSON.stringify(config));
-  const initial=12000;
+  const initial=12000, initialCalls=1021;
   const id=await withSession(home,workspace,undefined,async(session,_root,save)=>{
     session.messages=Array.from({length:initial},(_,i)=>({role:i%2?"assistant":"user",
       content:i===0?"Keep the wire format unchanged.":"Observation "+i+" for the long conversation."}));
-    session.ledger=Array.from({length:150},()=>({model:"sample",kind:"completion",usage:{inputTokens:2,outputTokens:1}}));
+    session.ledger=Array.from({length:initialCalls},(_,i)=>({model:"sample",kind:"completion",usage:{inputTokens:2,outputTokens:1},
+      cost:i%3===0 ? undefined : {source:i%2?"measured":"estimated",currency:i%5?"USD":"EUR",amount:0.00012345678901234}}));
     await save(); return session.sessionId;
   });
   const first=await readManifest(home,workspace,id);
@@ -40,24 +43,31 @@ test("very long history migrates once and repeated resume preserves indices, acc
     return Response.json({choices:[{message:{content:"Continue the investigation."}}],usage:{prompt_tokens:2,completion_tokens:1}});
   });
   const fields={workspace,sessionId:id};
-  for (let turn=0;turn<3;turn++) {
+  const fromDisk=[];
+  const original=fs.readFile.bind(fs);
+  t.mock.method(fs,"readFile",async(file,...args)=>{fromDisk.push(file);return original(file,...args);});
+  const archiveReads=()=>fromDisk.filter(file=>file.includes("history-parts")).length;
+  for (let turn=0;turn<4;turn++) {
     const engine=await createEngine({profilePath,home});
+    fromDisk.length=0;
     const result=await engine.run({...fields,prompt:"Continue "+turn,toolsEnabled:false});
-    assert.equal(result.cost.calls,151+turn);
+    if (turn>0) assert.ok(archiveReads()<5,"Resuming a compacted turn scanned archived history or costs");
+    assert.equal(result.cost.calls,initialCalls+turn+1);
     assert.ok(estimateTokens(outgoing.at(-1).messages)<2048);
     assert.match(JSON.stringify(outgoing.at(-1).messages),/Keep the wire format unchanged/);
   }
   const last=await readManifest(home,workspace,id);
   assert.deepEqual(last.historyParts.messages.slice(0,first.historyParts.messages.length),first.historyParts.messages);
-  assert.equal((await readSession(home,workspace,id)).messages.length,initial+6);
+  const full=await readSession(home,workspace,id);
+  assert.equal(full.messages.length,initial+8);
+  assert.deepEqual(full.restartTurns.map(turn=>turn.start),[initial,initial+2,initial+4,initial+6]);
   const engine=await createEngine({profilePath,home});
-  const fromDisk=[];
-  const original=fs.readFile.bind(fs);
-  t.mock.method(fs,"readFile",async(file,...args)=>{fromDisk.push(file);return original(file,...args);});
+  fromDisk.length=0;
   assert.ok((await engine.sessionState(fields)).compaction.count>0);
-  assert.equal((await engine.conversationCost(fields)).calls,153);
-  assert.equal((await engine.conversationPage({...fields,limit:8})).entries.at(-1).index,initial+5);
-  assert.ok(fromDisk.filter(file=>file.includes("history-parts")).length<5,"History listing scanned old pages");
+  const {display,partialHistory,...cost}=await engine.conversationCost(fields);
+  assert.deepEqual(cost,summarizeCosts(full.ledger));
+  assert.equal((await engine.conversationPage({...fields,limit:8})).entries.at(-1).index,initial+7);
+  assert.ok(archiveReads()<5,"History listing scanned old pages");
   const earlier=await engine.conversationPage({...fields,before:3,limit:3});
   assert.equal(earlier.entries[0].text,"Keep the wire format unchanged.");
   assert.equal(earlier.before,null);
@@ -66,6 +76,106 @@ test("very long history migrates once and repeated resume preserves indices, acc
   const part=first.historyParts.messages[0].hash;
   await fs.writeFile(path.join(home,"history-parts",part.slice(0,2),part+".json"),"[]");
   await assert.rejects(engine.conversationPage({...fields,before:1}),/differs from its manifest/);
+});
+
+test("a compacted tool cycle retains its archived user request and absolute evidence after further compaction",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-tail-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"workspace"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  const config={models:[{id:"sample"}],compaction:{strategy:"basic",inputTokens:1500}};
+  const id=await withSession(home,workspace,null,async(session,_root,save)=>{
+    session.messages=[{role:"user",content:"Keep the requested format."}];
+    for (let i=0;i<200;i++) {
+      session.messages.push({role:"assistant",content:null,tool_calls:[{id:"r"+i,type:"function",
+        function:{name:"read_file",arguments:'{"path":"file.txt"}'}}]},
+        {role:"tool",tool_call_id:"r"+i,content:"Read "+i});
+    }
+    session.compaction={covered:385,summary:"Keep the requested format.",strategy:"basic",count:1,
+      evidence:{Goal:[{number:1,text:"Keep the requested format."}]}};
+    await save(); return session.sessionId;
+  });
+  const active=await readActiveSession(home,workspace,id);
+  assert.equal(active.messageOffset,384);
+  assert.deepEqual(projected(active),projected(await readSession(home,workspace,id)));
+  assert.equal(projected(active)[1].content,"Keep the requested format.");
+  await withActiveSession(home,workspace,id,async(session,_root,save)=>{
+    session.messages.push({role:"user",content:"Next step: check the latest result."});
+    for (let i=0;i<100;i++) session.messages.push({role:"user",content:"Investigate observation "+i});
+    assert.ok(await compactContext({config,session,model:"sample",reason:"manual",save}));
+    assert.ok(session.compaction.evidence.Open.some(item=>item.number===402));
+  });
+  const full=await readSession(home,workspace,id);
+  assert.equal(full.messages.length,502);
+  assert.deepEqual(projected(await readActiveSession(home,workspace,id)),projected(full));
+});
+
+test("legacy archive manifests replay their ledger once and retain original instructions during migration",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-legacy-tail-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"workspace"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  const messages=Array.from({length:350},(_,i)=>({role:i%2?"assistant":"user",content:i?"Observation "+i:"Keep the old format."}));
+  const ledger=Array.from({length:300},(_,i)=>({kind:i?"completion":"import-total",
+    usage:{inputTokens:i,outputTokens:1},cost:{source:"measured",currency:"USD",amount:0.0001}}));
+  const record={messages,ledger,compaction:{covered:320,strategy:"basic",summary:"Prior work."}};
+  const manifest=await packJournal(home,workspace,record);
+  delete manifest.ledgerCheckpoint;
+  for (const part of manifest.historyParts.messages) delete part.hasUser;
+  const old=await expandJournal(home,manifest,["messages","ledger"],true);
+  assert.deepEqual(old.ledger,ledger);
+  assert.deepEqual(projected(old),projected(record));
+  assert.match(projected(old)[0].content,/Keep the old format/);
+  const next=await packJournal(home,workspace,old,manifest);
+  const migrated=await expandJournal(home,next,["ledger"],true);
+  assert.ok(migrated.ledger.length<128);
+  assert.deepEqual(summarizeCosts(migrated.ledger,migrated.archivedCosts),summarizeCosts(ledger));
+  assert.deepEqual(next.historyParts,manifest.historyParts);
+});
+
+test("reopening and forking a compacted turn preserves the active user and byte-sealed tool results",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-large-tools-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"workspace"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  const config={models:[{id:"sample"}],compaction:{strategy:"basic",inputTokens:3000}};
+  const request={role:"user",content:"Keep all offsets while reviewing the large files."};
+  const initial=[{role:"user",content:"First request."},{role:"assistant",content:"Finished."},request];
+  const expected=[...initial];
+  const sessionId=await withSession(home,workspace,undefined,async(session,_root,save)=>{
+    session.messages=initial.slice();
+    session.ledger=[{kind:"completion",usage:{inputTokens:12,outputTokens:2}}];
+    await save(); return session.sessionId;
+  });
+  for (let reopen=0;reopen<3;reopen++) {
+    await withActiveSession(home,workspace,sessionId,async(session,_root,save)=>{
+      for (let i=0;i<4;i++) {
+        const id="tool-"+reopen+"-"+i;
+        const call={role:"assistant",tool_calls:[{id,type:"function",function:{name:"read_file",arguments:"{}"}}]};
+        const result={role:"tool",tool_call_id:id,content:id+"x".repeat(300*1024)};
+        session.messages.push(call,result); expected.push(call,result);
+      }
+      assert.ok(await compactContext({config,session,model:"sample",reason:"threshold",save}));
+    });
+    const active=await readActiveSession(home,workspace,sessionId);
+    const full=await readSession(home,workspace,sessionId);
+    assert.ok(active.messageOffset>0);
+    const view=projected(active);
+    assert.deepEqual(view,projected(full));
+    assert.deepEqual(view[1],request);
+    assert.deepEqual(view.slice(-2),expected.slice(-2));
+  }
+  await withActiveSession(home,workspace,sessionId,async(session,_root,save)=>{
+    const start=session.messageOffset+session.messages.length;
+    session.restartTurns=[{start,mode:"act"}];
+    session.messages.push({role:"user",content:"Start the next task."});
+    await save();
+  });
+  const {sessionId:fork}=await restartActions(home).restart({workspace,sessionId,turn:3});
+  const copy=await readSession(home,workspace,fork);
+  assert.deepEqual(copy.messages,expected);
+  assert.deepEqual(copy.ledger,[]);
+  assert.equal((await readSession(home,workspace,sessionId)).ledger.length,1);
 });
 
 test("successive provider outages retain verbatim goals, source positions and decisions within a bounded projection",async()=>{
