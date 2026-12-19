@@ -22,19 +22,35 @@ function viewportBounds(rect, win) {
   if (right > x && bottom > y) return { x, y, width: right - x, height: bottom - y };
 }
 
-function createBrowserPane(win, notify) {
-  const {WebContentsView, session} = require("electron");
+function pageSelection(params) {
+  if (params.isEditable || (params.formControlType && params.formControlType !== "none")) return;
+  const text = params.selectionText;
+  if (typeof text !== "string" || !text.trim()) return;
+  if (Buffer.byteLength(text) > 64 * 1024) return {error:"Choose up to 64 KiB of page text."};
+  if (!text.isWellFormed() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(text)) return {error:"Choose readable page text."};
+  return {text};
+}
+
+function createBrowserPane(win, notify, captureSelectionTarget) {
+  const {Menu, WebContentsView, session} = require("electron");
   let view, region, mounted = false, disposed = false;
-  let url = "", title = "", error = "", failedUrl;
+  let url = "", title = "", error = "", notice = "", failedUrl;
+  let selectionEpoch = 0, selectionMenu;
+
+  function invalidateSelection() {
+    ++selectionEpoch;
+    if (selectionMenu && !win.isDestroyed()) selectionMenu.closePopup(win);
+    selectionMenu = undefined;
+  }
 
   function report() {
     if (disposed || win.isDestroyed()) return;
     const contents = view?.webContents;
     const history = contents?.navigationHistory;
-    notify({url, title, error, loading: !!contents?.isLoadingMainFrame(),
+    notify({url, title, error, notice, loading: !!contents?.isLoadingMainFrame(),
       canGoBack: !!history?.canGoBack(), canGoForward: !!history?.canGoForward()});
   }
-  function fail(message) { error = message; report(); }
+  function fail(message) { error = message; notice = ""; report(); }
 
   function layout() {
     if (!view || win.isDestroyed()) return;
@@ -44,6 +60,7 @@ function createBrowserPane(win, notify) {
       if (!mounted) win.contentView.addChildView(view);
       mounted = true;
     } else if (mounted) {
+      invalidateSelection();
       win.contentView.removeChildView(view);
       mounted = false;
     }
@@ -61,6 +78,32 @@ function createBrowserPane(win, notify) {
       webSecurity:true, webviewTag:false, navigateOnDragDrop:false, disableDialogs:true,
     }});
     const contents = view.webContents;
+    contents.on("context-menu", (event, params) => {
+      invalidateSelection();
+      const selected = pageSelection(params);
+      if (!mounted || !selected || !captureSelectionTarget) return;
+      const frame = params.frame, epoch = selectionEpoch;
+      if (!frame || frame.detached) return;
+      const attach = captureSelectionTarget();
+      const menu = Menu.buildFromTemplate([{
+        id:"add-browser-selection", label:"Add selection to conversation", enabled:!!attach,
+        click:async () => {
+          if (epoch !== selectionEpoch || !mounted || disposed || win.isDestroyed() || frame.detached || !attach) return;
+          ++selectionEpoch;
+          if (selected.error) return fail(selected.error);
+          try {
+            await attach(selected.text);
+            if (!disposed && !win.isDestroyed()) {
+              error = ""; notice = "Selection added to this conversation."; report();
+            }
+          }
+          catch (cause) { fail(cause.message || "Could not attach the selected text."); }
+        },
+      }]);
+      event.preventDefault();
+      selectionMenu = menu;
+      menu.popup({window:win,callback:() => {if (selectionMenu === menu) selectionMenu = undefined;}});
+    });
     isolated.on("will-download", blockDownload);
     contents.once("destroyed", () => {
       isolated.removeListener("will-download", blockDownload);
@@ -83,13 +126,15 @@ function createBrowserPane(win, notify) {
     contents.on("will-frame-navigate", checkNavigation);
     contents.on("will-redirect", checkNavigation);
     contents.on("did-start-navigation", event => {
+      invalidateSelection();
       const target = event.isMainFrame && webAddress(event.url);
-      if (target) {url = target; error = ""; failedUrl = undefined; report();}
+      if (target) {url = target; error = notice = ""; failedUrl = undefined; report();}
     });
     contents.on("did-navigate", (_event, target) => {
       if (webAddress(target)) {url = target; title = contents.getTitle(); report();}
     });
     contents.on("did-navigate-in-page", (_event, target, main) => {
+      invalidateSelection();
       if (main && webAddress(target)) {url = target; report();}
     });
     contents.on("page-title-updated", (_event, value) => {title = value.slice(0, 256); report();});
@@ -98,7 +143,7 @@ function createBrowserPane(win, notify) {
     contents.on("did-fail-load", (_event, code, _description, target, main) => {
       if (main && code !== -3 && webAddress(target)) loadFailed(target);
     });
-    contents.on("render-process-gone", () => loadFailed(url));
+    contents.on("render-process-gone", () => {invalidateSelection(); loadFailed(url);});
     layout();
     return contents;
   }
@@ -115,7 +160,7 @@ function createBrowserPane(win, notify) {
     const target = webAddress(value, true);
     if (!target) {fail("Enter an HTTP or HTTPS web address without a username or password."); return;}
     const contents = prepare();
-    url = target; title = ""; error = ""; failedUrl = undefined;
+    url = target; title = ""; error = notice = ""; failedUrl = undefined;
     report();
     contents.loadURL(target).catch(reason => {
       if (!disposed && url === target && reason.code !== "ERR_ABORTED" && reason.errno !== -3) loadFailed(target);
@@ -137,6 +182,7 @@ function createBrowserPane(win, notify) {
   function dispose() {
     if (disposed) return;
     disposed = true;
+    invalidateSelection();
     region = undefined;
     layout();
     if (view && !view.webContents.isDestroyed()) view.webContents.close({waitForBeforeUnload:false});
@@ -144,4 +190,4 @@ function createBrowserPane(win, notify) {
   return {handle, dispose};
 }
 
-module.exports = {createBrowserPane, webAddress, viewportBounds};
+module.exports = {createBrowserPane, pageSelection, webAddress, viewportBounds};

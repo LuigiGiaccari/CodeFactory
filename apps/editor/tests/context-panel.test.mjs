@@ -62,3 +62,30 @@ test("a cold editor panel recovers its native selection and sends it only on an 
   await host.handle({type:"ready"});
   assert.deepEqual(posts.filter(message=>message.type==="attached").at(-1).items,[]);
 });
+
+test("native selection actions are bound to a single draft, including queued switches and the next turn",async t=>{
+  const root=path.resolve("project"), runs=[];
+  const engine={models:()=>[],sessions:async()=>[],run:async input=>{
+    runs.push(input);
+    return {sessionId:"same-conversation",text:"done"};
+  }};
+  const host=createChatHost({post:()=>{},getWorkspace:async()=>root,getProfile:async()=>undefined,createEngine:async()=>engine});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  const old=host.selectionTarget();
+  const excerpt={kind:"text",name:"Web selection",text:"one passage"};
+  const change=host.handle({type:"new"});
+  await assert.rejects(host.attachSelection(excerpt,root,old),/conversation changed/i);
+  await change;
+  const current=host.selectionTarget();
+  assert.notEqual(current,old);
+  await assert.rejects(host.attachSelection(excerpt,path.resolve("other"),current),/conversation changed/i);
+  const staged=host.attachSelection(excerpt,root,current);
+  const turn=host.handle({type:"run",prompt:"Use the excerpt."});
+  await Promise.all([staged,turn]);
+  assert.deepEqual(runs[0].attachments,[excerpt]);
+  await assert.rejects(host.attachSelection(excerpt,root,current),/conversation changed/i);
+  const next=host.selectionTarget();
+  for (let i=0;i<8;i++) await host.attachSelection(excerpt,root,next);
+  await assert.rejects(host.attachSelection(excerpt,root,next),/maximum eight/);
+});

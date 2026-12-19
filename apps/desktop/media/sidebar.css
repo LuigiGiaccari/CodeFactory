@@ -86,7 +86,7 @@ body > main #chat:empty { min-height:clamp(50px,18vh,200px) }
 #sidePreviewPane { flex:none; border-top:1px solid var(--side-edge); padding:9px 0 0; min-height:0 }
 #sideFileTitle { font:600 .8rem system-ui; overflow-wrap:anywhere }
 #sideCloseFile { padding:2px 8px; background:transparent }
-#sideFilePreview { white-space:pre; tab-size:4; margin:5px 0 0; padding:8px; max-height:32vh; overflow:auto; background:var(--field); border-radius:5px; font:12px/1.6 Consolas,monospace }
+#sideFilePreview { display:block; width:100%; field-sizing:content; resize:none; white-space:pre; tab-size:4; margin:5px 0; padding:8px; max-height:32vh; overflow:auto; background:var(--field); border:1px solid var(--side-edge); border-radius:5px; font:12px/1.6 Consolas,monospace }
 #sideAddressForm { margin:0; display:flex; gap:5px }
 #sideAddress { min-width:0; flex:1; font:inherit; font-size:.83rem; border:1px solid var(--side-edge); border-radius:5px; padding:6px 8px }
 #workspaceSidebar #sideGo { font-size:.8rem; padding:5px 10px; font-weight:600; color:var(--accent); background:var(--side-selected) }

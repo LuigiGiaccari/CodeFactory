@@ -142,6 +142,8 @@ The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees
 
 **Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview of its first 64 KiB. **Browser** opens HTTP and HTTPS pages beside the conversation and supports back, forward and reload. Switching views keeps the page open. Each window has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
 
+To quote code, highlight the characters in the file preview and choose **Add selection to conversation**. The excerpt keeps its original spacing and line endings, with the workspace-relative filename and line numbers. To quote a web page, highlight the passage, right-click the highlighted text and choose **Add selection to conversation**. This creates a **Web selection** attachment containing only the selected page text. The command is available for regular page text, including text in frames. Both actions stage the excerpt in the current draft. Use **Review attachments** to check or remove it, then **Send** when ready.
+
 The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
 
 ### Selected code, images and editor diagnostics

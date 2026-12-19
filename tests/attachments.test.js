@@ -6,7 +6,7 @@ import { once } from "node:events";
 import os from "node:os";
 import path from "node:path";
 import { createEngine, readImage, readSelection } from "../packages/engine/index.js";
-import { turnAttachments } from "../packages/engine/attachments.js";
+import { selectionFromPreview, turnAttachments } from "../packages/engine/attachments.js";
 import fixture from "./attachment-fixture.cjs";
 
 async function temporary(t) {
@@ -49,6 +49,18 @@ test("a bounded selection preserves exact line endings, rejects aliases, and exc
   assert.equal((await readSelection(project,"code.js",2,3)).text,"line one\r\nline two\n");
   await assert.rejects(readSelection(project,"code.js",4,5),/beyond/);
   await assert.rejects(readSelection(project,"code.js",1,257),/256/);
+});
+
+test("preview offsets select exact UTF-16 spans and report inclusive source lines",()=>{
+  const source="outside\r\nleft 🔵\tA\r\nB right\nend";
+  const start=source.indexOf("🔵"), last=source.indexOf("B")+1;
+  const cut=(a,b)=>selectionFromPreview("src/tool.js",source,a,b);
+  assert.deepEqual(cut(start,last),{kind:"selection",name:"src/tool.js",startLine:2,endLine:3,text:"🔵\tA\r\nB"});
+  assert.equal(cut(start,last-1).endLine,2);
+  assert.throws(()=>cut(start,last-2),/line ending/);
+  assert.throws(()=>cut(start+1,last),/UTF-8/);
+  for (const [a,b] of [[start,start],[-1,last],[start,Infinity],[0,source.length+1],[1.5,last]])
+    assert.throws(()=>cut(a,b),/Highlight/);
 });
 
 test("images survive tool calls and context compaction; editor diagnostics follow the approved edit",async t=>{

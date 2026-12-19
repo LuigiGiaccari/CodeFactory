@@ -3,7 +3,6 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 
 const textLimit=64000;
-export const trustedSelection=Symbol("editor selection");
 
 async function textFile(filename) {
   const file=await fs.open(filename,"r");
@@ -46,6 +45,7 @@ export function contextPanel(api,getEngine,post) {
   }
   function reset() {attachments.clear();source=result=undefined;}
   return {
+    add,
     reset,
     report,
     values:()=>Array.from(attachments.values()),
@@ -60,12 +60,6 @@ export function contextPanel(api,getEngine,post) {
         case "attachImage": {
           const file=await api.chooseImage();
           if (file) add(await (await getEngine()).readImage(file));
-          break;
-        }
-        case trustedSelection: {
-          if (!workspace || (message.workspace && path.relative(workspace,message.workspace)!==""))
-            throw Error("Select code in the active conversation workspace.");
-          add(message.snapshot);
           break;
         }
         case "attachSelection": {

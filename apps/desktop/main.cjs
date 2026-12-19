@@ -3,6 +3,7 @@ const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
 const { homedir } = require("node:os");
+const {randomUUID} = require("node:crypto");
 const {createBrowserPane} = require("./browser.cjs");
 const {listDirectory, previewFile} = require("./workspace-files.cjs");
 
@@ -100,10 +101,30 @@ async function initialize() {
       throw Error("Choose a workspace to browse its files.");
     const read = request.action === "list" ? listDirectory : request.action === "preview" ? previewFile : undefined;
     if (!read || typeof request.path !== "string") throw Error("Invalid file request.");
+    const previewId = request.action === "preview" ? randomUUID() : undefined;
+    if (previewId) {
+      chat.previewId = previewId;
+      chat.preview = undefined;
+    }
     const result = await read(workspace, request.path, request.cursor);
     if (chat.host.activeWorkspace() !== workspace || chat.workspaceKey !== request.workspaceKey)
       throw Error("The workspace changed. Open the file again.");
+    if (previewId) {
+      if (chat.previewId !== previewId) throw Error("Another file is open. Highlight its text again.");
+      chat.preview = result;
+      return {...result,previewId};
+    }
     return result;
+  });
+  ipcMain.handle("codefactory:add-file-selection", async (event, request) => {
+    const chat=fromChat(event);
+    if (!chat?.preview || request?.previewId!==chat.previewId || request.workspaceKey!==chat.workspaceKey)
+      throw Error("Open the file preview and highlight the text again.");
+    if (!request.conversationKey || request.conversationKey!==chat.host.selectionTarget())
+      throw Error("The conversation is busy or has changed. Highlight the text again.");
+    const {path:name,text}=chat.preview;
+    const excerpt=selectionFromPreview(name,text,request.start,request.end);
+    await chat.host.attachSelection(excerpt,chat.host.activeWorkspace(),request.conversationKey);
   });
   ipcMain.on("codefactory:browser", (event, request) => {
     const chat = fromChat(event);
@@ -124,6 +145,7 @@ async function initialize() {
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
+  const {selectionFromPreview} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {dataHome,listSessions} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   await openConversation(settings.workspace,false);
@@ -158,7 +180,10 @@ async function initialize() {
     const send = msg => {
       if (!win.isDestroyed()) win.webContents.send("codefactory:response",msg);
     };
-    const browser = createBrowserPane(win, state => send({type:"browserState",...state}));
+    const browser = createBrowserPane(win, state => send({type:"browserState",...state}), () => {
+      const key=host.selectionTarget(), workspace=host.activeWorkspace();
+      if (key) return text=>host.attachSelection({kind:"text",name:"Web selection",text},workspace,key);
+    });
     let revision = 0;
     async function refreshHistory() {
       const workspace = host.activeWorkspace(), key = chat.workspaceKey, ticket = ++revision;
@@ -174,7 +199,10 @@ async function initialize() {
     const host = createChatHost({
       createEngine: engineMod.createEngine,
       post: (msg) => {
-        if (msg.type === "location") chat.workspaceKey = msg.workspaceKey;
+        if (msg.type === "location" && msg.workspaceKey!==chat.workspaceKey) {
+          chat.workspaceKey = msg.workspaceKey;
+          chat.previewId = chat.preview = undefined;
+        }
         if (msg.type === "ready") {
           ++revision;
           for (const other of conversations.values()) {

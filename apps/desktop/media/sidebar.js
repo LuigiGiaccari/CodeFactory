@@ -25,6 +25,10 @@
   const filter = by("sideSessionFilter");
   const dateFormat = new Intl.DateTimeFormat(undefined, { month:"short", day:"numeric" });
   const fileTree = by("sideTree");
+  const filePreview = by("sideFilePreview");
+  const addSelection = by("sideAddSelection");
+  const selectionStatus = by("sideSelectionStatus");
+  let previewId, conversationKey, addingSelection = false, highlighted = false;
   const address = by("sideAddress");
   function button(text, onClick) {
     const element = document.createElement("button");
@@ -53,6 +57,7 @@
       else tab.removeAttribute("aria-current");
     }
     if (expanded && view === "files" && !treeRequested && workspaceKey) reloadTree();
+    if (!expanded || view !== "files") clearHighlight();
     updateBrowserBounds();
   }
   function collapse() {
@@ -136,27 +141,85 @@
       else row.removeAttribute("aria-current");
     }
   }
+  function updateSelection() {
+    addSelection.disabled = !expanded || view !== "files" || !previewId || !conversationKey ||
+      locked || addingSelection || !highlighted || filePreview.selectionStart === filePreview.selectionEnd;
+  }
+  function clearHighlight() {
+    highlighted = false;
+    if (filePreview.selectionStart !== filePreview.selectionEnd) filePreview.setSelectionRange(0,0);
+    selectionStatus.textContent = "";
+    updateSelection();
+  }
+  for (const event of ["pointerdown","focusin"]) {
+    document.addEventListener(event, e => {
+      if (e.target !== filePreview && e.target !== addSelection) clearHighlight();
+    });
+  }
+  function selectionChanged() {
+    // Chromium can restore its cached range after the control loses focus.
+    // Only a selection made in the preview can enable a new attachment.
+    if (document.activeElement === filePreview) highlighted = filePreview.selectionStart !== filePreview.selectionEnd;
+    updateSelection();
+  }
+  filePreview.addEventListener("selectionchange",selectionChanged);
+  filePreview.addEventListener("select",selectionChanged);
+  // Text controls expose UTF-16 offsets with CRLF normalized to one newline.
+  // The host slices the original preview, which retains the file's line endings.
+  function sourceOffset(source,offset) {
+    let index = 0;
+    for (let i=0; i<offset; i++) {
+      if (source[index] === "\r" && source[index+1] === "\n") index++;
+      index++;
+    }
+    return index;
+  }
+  addSelection.onclick = async () => {
+    updateSelection();
+    if (addSelection.disabled) return;
+    const source = filePreview.textContent;
+    const request = {workspaceKey,previewId,conversationKey,
+      start:sourceOffset(source,filePreview.selectionStart),end:sourceOffset(source,filePreview.selectionEnd)};
+    addingSelection = true;
+    updateSelection();
+    try {
+      await api.addFileSelection(request);
+      if (request.conversationKey === conversationKey && request.previewId === previewId) {
+        clearHighlight();
+        selectionStatus.textContent = "Selection attached to your next message.";
+      }
+    } catch (error) {
+      if (request.conversationKey === conversationKey && request.previewId === previewId)
+        selectionStatus.textContent = errorText(error);
+    } finally { addingSelection = false; updateSelection(); }
+  };
   function closePreview() {
     ++previewRequest;
+    previewId = undefined;
+    clearHighlight();
     selectedFile = undefined;
     by("sidePreviewPane").hidden = true;
-    by("sideFilePreview").textContent = "";
+    filePreview.textContent = "";
     markSelected();
   }
   async function preview(path) {
     const request = ++previewRequest;
+    previewId = undefined;
+    clearHighlight();
     selectedFile = path;
     markSelected();
     by("sidePreviewPane").hidden = false;
     by("sideFileTitle").textContent = path;
-    by("sideFilePreview").textContent = "";
+    filePreview.textContent = "";
     const status = by("sidePreviewStatus");
     status.textContent = "Loading file…";
     try {
       const result = await api.files({ action:"preview", path, workspaceKey });
       if (request !== previewRequest) return;
       status.textContent = result.truncated ? "Showing the beginning of this file." : result.text ? "" : "Empty file.";
-      by("sideFilePreview").textContent = result.text;
+      filePreview.textContent = result.text;
+      previewId = result.previewId;
+      updateSelection();
     } catch (error) {
       if (request === previewRequest) status.textContent = errorText(error);
     }
@@ -282,11 +345,15 @@
     by("sideReload").disabled = !url;
     by("sidePageTitle").textContent = m.title || "";
     by("sidePageTitle").title = m.title || "";
-    by("sideBrowserStatus").textContent = m.error || (m.loading ? "Loading page…" : "");
+    by("sideBrowserStatus").textContent = m.error || (m.loading ? "Loading page…" : m.notice || "");
     by("sideBrowserHint").hidden = !!url;
+    by("sideBrowserSelectionHint").hidden = !url;
   }
   api.onMessage(m => {
     if (m.type === "ready") {
+      if (conversationKey !== m.conversationKey) clearHighlight();
+      conversationKey = m.conversationKey;
+      updateSelection();
       activeId = m.sessionId;
       sessionItems = m.sessions;
       renderSessions();
@@ -306,10 +373,14 @@
       treeRequested = false;
       if (expanded && view === "files" && workspaceKey) reloadTree();
     } else if (m.type === "resumed" || m.type === "clear") {
+      conversationKey = undefined;
+      clearHighlight();
       activeId = m.sessionId;
       renderSessions();
     } else if (m.type === "running" || m.type === "finished" || (m.type === "error" && !m.background)) {
       locked = m.type === "running";
+      if (locked) {conversationKey = m.conversationKey;clearHighlight();}
+      else updateSelection();
       for (const row of by("sideSessionList").querySelectorAll("button")) row.disabled = locked;
     } else if (m.type === "browserState") browserState(m);
   });

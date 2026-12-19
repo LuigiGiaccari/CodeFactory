@@ -1,6 +1,21 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {webAddress, viewportBounds} = require("../browser.cjs");
+const {pageSelection, webAddress, viewportBounds} = require("../browser.cjs");
+
+test("the browser stages literal selected page text without editable values or page metadata", () => {
+  const text = "  selected\n\t🪴 excerpt  ";
+  const params = {selectionText:text, isEditable:false, formControlType:"none",
+    pageURL:"https://example.org/private", linkText:"outside the selection", titleText:"private title"};
+  assert.deepEqual(pageSelection(params),{text});
+  for (const patch of [{isEditable:true},{formControlType:"input-password"},{formControlType:"text-area"},
+      {formControlType:"select-one"},{selectionText:" \n\t"},{selectionText:null}])
+    assert.equal(pageSelection({...params,...patch}),undefined);
+  const limit = "🪴".repeat(16384);
+  for (const invalid of ["line\u0000text","a\ud800b"])
+    assert.match(pageSelection({...params,selectionText:invalid}).error,/readable/);
+  assert.deepEqual(pageSelection({...params,selectionText:limit}),{text:limit});
+  assert.match(pageSelection({...params,selectionText:limit+"a"}).error,/64 KiB/);
+});
 
 test("the address bar defaults to HTTPS and accepts explicit HTTP and HTTPS sites", () => {
   for (const [typed, expected] of [

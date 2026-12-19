@@ -1,12 +1,13 @@
-import { contextPanel, trustedSelection } from "./context-panel.mjs";
-import { basename } from "node:path";
-import { createHash } from "node:crypto";
+import { contextPanel } from "./context-panel.mjs";
+import { basename, relative } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
 
 export function createChatHost(api) {
   let engine;
   let workspace;
   let busy;
   let sessionId;
+  let conversationKey=randomUUID();
   let baseWorkspace, tree, mode = "act", importFile;
   let reportPath, reportId, issuePreview, issueUrl;
   let pending = Promise.resolve();
@@ -19,6 +20,7 @@ export function createChatHost(api) {
   const context=contextPanel(api,getEngine,post);
   function changeConversation(id) {
     sessionId = id;
+    conversationKey = randomUUID();
     mode = "act";
     importFile = undefined;
     restartReview = undefined;
@@ -60,6 +62,7 @@ export function createChatHost(api) {
       presets: instance.presets?.() || [],
       sessions,
       sessionId,
+      conversationKey,
       editorContext:!!api.editorContext,
     });
     await postState(instance);
@@ -302,7 +305,8 @@ export function createChatHost(api) {
         )
           return;
         const controller = busy;
-        post("running");
+        conversationKey = randomUUID();
+        post("running",{conversationKey});
         try {
           const instance = await getEngine();
           if (controller.signal.aborted) return;
@@ -376,16 +380,27 @@ export function createChatHost(api) {
     }
     // Keep reports, previews and workspace changes in arrival order, including
     // while a native dialog is open. Stop remains available outside this queue.
-    const result = pending.then(() => dispatch(message));
-    pending = result.catch(() => {});
+    const result = enqueue(() => dispatch(message));
     if (startsRun) return result.finally(() => { runRequested = false; busy = undefined; });
     return result;
   }
-  function attachSelection(snapshot,expectedWorkspace) {
-    if (runRequested) throw Error("Wait for the current response to finish before attaching selected code.");
-    return handle({type:trustedSelection,snapshot,workspace:expectedWorkspace});
+  function enqueue(action) {
+    const result=pending.then(action);
+    pending=result.catch(()=>{});
+    return result;
   }
-  return { handle, attachSelection, activeWorkspace:()=>workspace, cancel: () => {
+  function selectionTarget() {
+    return workspace && !lifetime.signal.aborted && !runRequested ? conversationKey : undefined;
+  }
+  function attachSelection(snapshot,expectedWorkspace,expectedKey=conversationKey) {
+    if (runRequested) throw Error("Wait for the current response to finish before attaching a selection.");
+    return enqueue(()=>{
+      if (lifetime.signal.aborted || !workspace || !expectedWorkspace || relative(workspace,expectedWorkspace)!=="" || conversationKey!==expectedKey)
+        throw Error("The conversation changed. Select the text again.");
+      context.add(snapshot);
+    });
+  }
+  return { handle, attachSelection, selectionTarget, activeWorkspace:()=>workspace, cancel: () => {
     clearTimeout(cleanupTimer); cleanupTimer=undefined; lifetime.abort(); busy?.abort();
   } };
 }
