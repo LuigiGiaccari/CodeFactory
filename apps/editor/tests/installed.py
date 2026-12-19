@@ -16,6 +16,9 @@ user=run/'user'
 (user/'User').mkdir(parents=True)
 (user/'User'/'settings.json').write_text(json.dumps({'window.title':'CodeFactory QA '+run.name,'window.dialogStyle':'custom','workbench.startupEditor':'none','telemetry.telemetryLevel':'off','security.workspace.trust.enabled':False,'window.restoreWindows':'none','workbench.welcomePage.walkthroughs.openOnInstall':False,'update.mode':'none'}))
 workspace=run/'workspace'; workspace.mkdir()
+# The disposable project must have its own ignore rules even when the caller
+# selects a scratch folder ignored by an enclosing checkout.
+subprocess.run(['git','init','--quiet',str(workspace)],check=True)
 env={k:v for k,v in os.environ.items() if not k.startswith('VSCODE_') and k != 'ELECTRON_RUN_AS_NODE'}
 env['CODEFACTORY_HOME']=str(run/'data')
 env['CODEFACTORY_PROFILE']=str(run/'absent.json')
