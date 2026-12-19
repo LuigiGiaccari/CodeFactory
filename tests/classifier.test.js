@@ -59,6 +59,25 @@ test("handles invalid output and transport errors with the normal ordered pool",
   }
 });
 
+test("requests reasoning off for classification only when the utility model supports it",async () => {
+  const raw=rawProfile();
+  for (const reasoning of [undefined,{off:{chat_template_kwargs:{enable_thinking:false}}}]) {
+    raw.models.find(model => model.id==="picker").reasoning=reasoning;
+    const profile=normalizeProfile(raw);
+    let captured;
+    const complete=async request => {
+      captured=request;
+      return {text:'{"category":"sketch","deliberate":true}'};
+    };
+    const choice=await classifyRequest(profile,features,{complete});
+    assert.deepEqual(captured.options,reasoning?.off ?? {});
+    assert.equal(captured.connection.timeoutMs,1000);
+    assert.equal(choice.think,true);
+    const route=selectRoute(profile,{...features,classification:choice});
+    assert.deepEqual(completionOptions(profile,route,"extended"),{reasoning_effort:"medium"});
+  }
+});
+
 test("skips disabled, excluded, explicit, worker, out-of-mode and preclassified calls",async () => {
   const profile=normalizeProfile(rawProfile());
   let calls=0;

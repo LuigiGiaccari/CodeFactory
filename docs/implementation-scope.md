@@ -1,6 +1,6 @@
 # CodeFactory 0.1.0
 
-CodeFactory is a provider-neutral application that runs tool-using AI conversations in a desktop app, a terminal, and a VS Code or Cursor extension. All three clients share session, routing, tool, and storage behavior. This document defines the first release and how to verify it. It does not describe a shipped build.
+CodeFactory is a provider-neutral application that runs tool-using AI conversations in a desktop app, a terminal, and a VS Code extension. All three clients share session, routing, tool, and storage behavior. This document defines the first release and how to verify it. It does not describe a shipped build.
 
 ## What goes where
 
@@ -20,7 +20,7 @@ Use the same profile contract for all three clients. Support an explicit profile
 | Shared engine | Stream model output, call tools, apply approvals, cancel and retry, resume sessions, compact context, apply rules and hooks, route between configured models, and account for usage. Exercise file edits, shell tools, background processes, attachments, and external tool servers. |
 | CLI | Interactive and noninteractive runs, pipeline input, structured output, meaningful exit codes, portable packaging, install, update and rollback where supported. Isolate temporary run files while preserving explicitly selected user state. |
 | Desktop | Installable Windows application with project and conversation management, streamed chat, drafts, attachments, tool approvals, review of changes, worktrees, settings, and update/download/restart. Verify a fresh install and an upgrade. Include a Linux package and its update path in the platform matrix wherever the baseline ships them. |
-| Editor extension | A VSIX that installs in both VS Code and Cursor. Exercise activation, panel and commands, streamed conversations, approvals, workspace edits, diagnostics, settings, managed memory, and update/reload. Exercise a remote extension host with a profile on the machine that sends the request. |
+| Editor extension | A VSIX that installs in VS Code. Exercise activation, panel and commands, streamed conversations, approvals, workspace edits, diagnostics, settings, managed memory, and update/reload. Exercise a remote extension host with a profile on the machine that sends the request. |
 | Shared workflows | Compare ask, plan and execution behavior, conversation history/search, restart and recovery, model selection, routing fallbacks, and task worktrees in every client that supports them. |
 | Product identity | Version all three products at 0.1.0. Assign distinct application, extension, command, package, update, and storage identifiers. A fresh install must coexist with other applications. Existing data can be imported from an explicitly selected external location without modifying the original. |
 | Conversation accounting | Preserve a per-conversation cost ledger across restarts. Include model routing, retries, and tool turns. Distinguish provider-reported charges, estimates, and unavailable prices or usage. |

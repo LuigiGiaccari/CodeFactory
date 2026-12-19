@@ -34,7 +34,7 @@ export async function classifyRequest(profile, request, {complete,signal}) {
   ];
   try {
     const result=await complete({connection:{...profile.connection,stream:false,timeoutMs},model:config.model,
-      messages,tools:[],signal:requestSignal});
+      options:completionOptions(profile,{thinking:false},config.model),messages,tools:[],signal:requestSignal});
     signal?.throwIfAborted();
     return timeout.aborted ? undefined : decode(result.text,config.categories);
   } catch {

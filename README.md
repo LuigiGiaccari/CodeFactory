@@ -1,6 +1,6 @@
 # CodeFactory
 
-CodeFactory 0.1.0 provides a CLI, a Windows desktop app, and a VS Code or Cursor extension. They share the same engine for routing, streaming, workspace file tools, edit approval, and session history. The clients load provider settings from a private file on the machine that makes the request.
+CodeFactory 0.1.0 provides a CLI, a Windows desktop app, and a VS Code extension. They share the same engine for routing, streaming, workspace file tools, edit approval, and session history. The clients load provider settings from a private file on the machine that makes the request.
 
 ## Run locally
 

@@ -41,7 +41,16 @@ exports.run = async function run() {
     if (process.env.CODEFACTORY_QA_NATIVE_UI) {
       const run=require('node:util').promisify(require('node:child_process').execFile);
       const path=require('node:path');
-      await run("powershell.exe",["-NoProfile","-NonInteractive","-File",path.join(__dirname,"windows-ui.ps1"),"-WindowTitle",process.env.CODEFACTORY_QA_TITLE],{timeout:80000,windowsHide:true});
+      await run("powershell.exe",["-NoProfile","-NonInteractive","-File",path.join(__dirname,"windows-ui.ps1"),"-WindowTitle",process.env.CODEFACTORY_QA_TITLE,"-ExtensionPid",String(process.pid)],{timeout:85000,windowsHide:true});
+      const sessionRoot=path.join(process.env.CODEFACTORY_HOME,"sessions");
+      const [scope]=await fs.readdir(sessionRoot);
+      const [record]=await fs.readdir(path.join(sessionRoot,scope));
+      const session=JSON.parse(await fs.readFile(path.join(sessionRoot,scope,record),"utf8"));
+      assert.equal(session.messages.at(-1).content,"editor result");
+      const reports=path.join(process.env.CODEFACTORY_HOME,"reports");
+      const [reportFile]=await fs.readdir(reports);
+      const report=JSON.parse(await fs.readFile(path.join(reports,reportFile),"utf8"));
+      assert.ok(report.cost && !Object.hasOwn(report,"transcript"));
     } else if (port) {
       const { chromium } = require(process.env.CODEFACTORY_PLAYWRIGHT);
       const browser = await chromium.connectOverCDP("http://127.0.0.1:" + port, { timeout: 10000 });
@@ -105,6 +114,9 @@ exports.run = async function run() {
     }
     if (process.env.CODEFACTORY_QA_RECEIPT)
       await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT, port || process.env.CODEFACTORY_QA_NATIVE_UI ? "streamed" : "activated");
+  } catch(error) {
+    await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT+'.error',String(error.stderr || error.message).slice(0,2000));
+    throw error;
   } finally {
     if (server) {
       server.closeAllConnections();
