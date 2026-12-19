@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
@@ -15,16 +15,19 @@ const data = path.resolve(
   "desktop",
 );
 app.setPath("userData", data);
-app.setAppUserModelId("tools.codefactory.desktop");
+const appId = "tools.codefactory.desktop";
+app.setAppUserModelId(appId);
 const colors = { dark: "#171b20", light: "#f7f9fa" };
 nativeTheme.themeSource = "dark";
 let mainWindow;
 
 const reviewPage = path.join(__dirname, "media", "review.html");
+const windowIcon = path.join(__dirname, "media", process.platform === "win32" ? "factory-c.ico" : "factory-c.png");
 
 function createReviewWindow(parent, title) {
   const window = new BrowserWindow({
     parent, modal: true, width: 730, height: 560, title,
+    icon: windowIcon,
     backgroundColor: colors[nativeTheme.themeSource],
     autoHideMenuBar: true,
     webPreferences: {
@@ -38,9 +41,9 @@ function createReviewWindow(parent, title) {
   return window;
 }
 
-async function reviewCommand(parent, proposal, signal) {
+async function reviewProposal(parent, title, proposal, signal) {
   if (parent.isDestroyed() || signal?.aborted) return false;
-  const window = createReviewWindow(parent, "Review command");
+  const window = createReviewWindow(parent, title);
   let approved = false;
   const close = () => { if (!window.isDestroyed()) window.destroy(); };
   const decide = (event, decision) => {
@@ -50,17 +53,20 @@ async function reviewCommand(parent, proposal, signal) {
     close();
   };
   const closed = new Promise(resolve => window.once("closed", resolve));
-  ipcMain.on("codefactory:command-decision", decide);
+  ipcMain.on("codefactory:review-decision", decide);
   signal?.addEventListener("abort", close, { once: true });
   window.webContents.once("render-process-gone", close);
   try {
     await window.loadFile(reviewPage);
     if (window.isDestroyed()) return false;
-    window.webContents.send("codefactory:review-file", { kind: "command", ...proposal });
+    window.webContents.send("codefactory:proposal", proposal);
     await closed;
     return approved && !signal?.aborted && !parent.isDestroyed();
+  } catch (error) {
+    if (window.isDestroyed() || parent.isDestroyed() || signal?.aborted) return false;
+    throw error;
   } finally {
-    ipcMain.off("codefactory:command-decision", decide);
+    ipcMain.off("codefactory:review-decision", decide);
     signal?.removeEventListener("abort", close);
     close();
   }
@@ -122,6 +128,30 @@ async function initialize() {
       detail: "Download the Windows release from GitHub and install it after you close all Desktop windows.",
     })).response === 1);
   });
+  ipcMain.handle("codefactory:copy-text", (event, text) => {
+    if (!fromChat(event) || typeof text !== "string") throw Error("Invalid clipboard request.");
+    clipboard.writeText(text);
+  });
+  ipcMain.handle("codefactory:search-conversations", async (event, request) => {
+    const chat = fromChat(event);
+    const workspace = chat?.host.activeWorkspace();
+    if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
+      throw Error("Choose a workspace to search its conversations.");
+    chat.searchController?.abort();
+    if (request.query === "") return {groups:[],truncated:false};
+    const controller = new AbortController();
+    chat.searchController = controller;
+    try {
+      const results = await searchSessions(dataHome(),workspace,request.query,controller.signal);
+      controller.signal.throwIfAborted();
+      return results;
+    } catch (error) {
+      if (controller.signal.aborted) return {groups:[],truncated:false};
+      throw error;
+    } finally {
+      if (chat.searchController === controller) chat.searchController = undefined;
+    }
+  });
   ipcMain.handle("codefactory:files", async (event, request) => {
     const chat = fromChat(event);
     const workspace = chat?.host.activeWorkspace();
@@ -174,7 +204,7 @@ async function initialize() {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
   const {selectionFromPreview} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
-  const {dataHome,listSessions} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const {dataHome,listSessions,searchSessions} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   await openConversation(settings.workspace,false);
   if (updater) void updater.start();
@@ -184,6 +214,7 @@ async function initialize() {
     const trees=new Map(Object.entries(settings.taskTrees || {}));
     const win = new BrowserWindow({
       title: "CodeFactory",
+      icon: windowIcon,
       minWidth: 430,
       minHeight: 420,
       width: 1180,
@@ -198,6 +229,14 @@ async function initialize() {
         additionalArguments: ["--codefactory-theme="+nativeTheme.themeSource,...(parallel?["--codefactory-secondary"]:[])],
       },
     });
+    if (process.platform === "win32") {
+      win.setAppDetails({
+        appId,
+        appIconPath: windowIcon,
+        relaunchCommand: '"' + process.execPath + '"',
+        relaunchDisplayName: app.getName(),
+      });
+    }
     mainWindow = win;
     win.on("focus",()=>{mainWindow=win;});
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -229,6 +268,7 @@ async function initialize() {
       createEngine: engineMod.createEngine,
       post: (msg) => {
         if (msg.type === "location" && msg.workspaceKey!==chat.workspaceKey) {
+          chat.searchController?.abort();
           chat.workspaceKey = msg.workspaceKey;
           chat.previewId = chat.preview = undefined;
         }
@@ -266,46 +306,15 @@ async function initialize() {
       chooseSelectionFile: () => pick("Select source file",["openFile"]),
       showReport: async (filename) => shell.showItemInFolder(filename),
       openIssue: (url) => shell.openExternal(url),
-      approveCommand: (proposal, signal) => reviewCommand(win, proposal, signal),
-      approve: async (change) => {
-        const targeted = change.kind === "replace";
-        const response = await dialog.showMessageBox(win, {
-          type: "question",
-          buttons: ["Decline", targeted ? "Review changes" : "View proposed contents"],
-          defaultId: 0,
-          cancelId: 0,
-          message: (targeted ? "Edit " : change.exists ? "Replace " : "Create ") + change.path + "?",
-        });
-        if (response.response !== 1) return false;
-        const preview = createReviewWindow(win, targeted ? "Review changes" : "Review file contents");
-        const closed = new Promise((resolve) => preview.once("closed", resolve));
-        try {
-          await preview.loadFile(reviewPage);
-          if (preview.isDestroyed()) return false;
-          preview.webContents.send("codefactory:review-file",{path:change.path,content:change.content,diff:change.diff});
-          await closed;
-        } finally {
-          if (!preview.isDestroyed()) preview.destroy();
-        }
-        if (win.isDestroyed()) return false;
-        return (
-          (
-            await dialog.showMessageBox(win, {
-              type: "question",
-              buttons: ["Decline", "Apply"],
-              defaultId: 0,
-              cancelId: 0,
-              message: "Apply the reviewed change to " + change.path + "?",
-            })
-          ).response === 1
-        );
-      },
+      approveCommand: (proposal, signal) => reviewProposal(win, "Review command", {...proposal, kind:"command"}, signal),
+      approve: (change, signal) => reviewProposal(win, "Review file change", change, signal),
     });
     const contents=win.webContents;
     const chat = {win,host,browser,refreshHistory,workspace:()=>currentWorkspace,workspaceKey:undefined};
     conversations.set(contents,chat);
     win.on("focus",refreshHistory);
     win.once("closed", () => {
+      chat.searchController?.abort();
       conversations.delete(contents);
       browser.dispose();
       if (mainWindow===win) mainWindow=Array.from(conversations.values()).at(-1)?.win;

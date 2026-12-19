@@ -53,7 +53,14 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 dialog { color: var(--text); background: var(--surface); }
 dialog::backdrop { background: rgb(0 0 0 / 55%); }
 #reportDialog p, #issueDialog p { color: var(--secondary); }
-.review { padding:1.2rem; margin:0; font:1rem system-ui,sans-serif; }
+.review { display:grid; grid-template-rows:minmax(0,1fr) auto; height:100vh; margin:0; font:1rem system-ui,sans-serif; }
+.review main { padding:.5rem 1.2rem 1.2rem; overflow:auto; }
+.review footer:not([hidden]) { display:flex; justify-content:flex-end; gap:.6rem; padding:.75rem 1.2rem; border-top:1px solid var(--border); }
+.review #file-operation { color:var(--secondary); }
+.review .diff-added { color:#91dfae; }
+.review .diff-removed { color:#ffaba9; }
+:root[data-theme="light"] .review .diff-added { color:#216535; }
+:root[data-theme="light"] .review .diff-removed { color:#a52a30; }
 .review h1 { font-size:1.15rem; overflow-wrap:anywhere; }
 .review pre { white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4; }
 .review dt { color:var(--secondary); }

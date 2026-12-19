@@ -1,4 +1,4 @@
-# CodeFactory
+# <img src="assets/brand/factory-c.png" alt="" width="40" height="40" align="center"> CodeFactory
 
 CodeFactory provides a CLI, a Windows desktop app, and a VS Code extension. They share the same engine for routing, streaming, workspace file tools, edit approval, and session history. The clients load provider settings from a private file on the machine that makes the request.
 
@@ -152,15 +152,21 @@ The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees
 
 ### Desktop sidebar
 
-**Conversations** lists the current workspace’s chats, newest first. Filter by title, select a row to resume, or start a new conversation. **Open parallel conversation** opens another window. Completed conversations appear in other windows for the same workspace.
+**Conversations** lists the current workspace’s chats, newest first. Use the search button beside **Recent** to find a title or a phrase in saved messages, including older pages of a conversation. Select a highlighted snippet to jump to that message. Select a matching title to resume at the latest reply. **Open parallel conversation** opens another window. Completed conversations appear in other windows for the same workspace.
 
 **Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview of its first 64 KiB. **Browser** opens HTTP and HTTPS pages beside the conversation and supports back, forward and reload. Switching views keeps the page open. Each window has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
 
-To quote code, highlight the characters in the file preview and choose **Add selection to conversation**. The excerpt keeps its original spacing and line endings, with the workspace-relative filename and line numbers. To quote a web page, highlight the passage, right-click the highlighted text and choose **Add selection to conversation**. This creates a **Web selection** attachment containing only the selected page text. The command is available for regular page text, including text in frames. Both actions stage the excerpt in the current draft. Use **Review attachments** to check or remove it, then **Send** when ready.
+To quote code, highlight the characters in the numbered file preview and choose **Add selected lines to message**. The composer shows the filename and line range. The excerpt keeps its original spacing and line endings. To quote a web page, highlight the passage, right-click the highlighted text and choose **Add selection to conversation**. This creates a **Web selection** attachment containing only the selected page text. The command is available for regular page text, including text in frames. Both actions stage the excerpt in the current draft. Use **Review attachments** to check or remove it, then **Send** when ready.
 
 Choose **Ask about these lines** to attach the highlighted code and move to the message box. An empty draft opens with a question you can edit. If you already wrote a question, you can continue editing it. When you send selected code with workspace tools enabled, CodeFactory includes applicable instructions from the selected file’s directory and its ancestors in the first completion request.
 
-The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
+Drag the right edge of **Files** or **Browser** to resize it. You can also focus the divider and use the Left and Right arrow keys, Home, or End. Desktop remembers the width of each pane separately. The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
+
+The message box stays visible while you read the conversation. Scroll up during a response to pause automatic scrolling, then choose **Jump to latest** to follow it again. Formatted replies support headings, lists, and **Copy** on fenced code blocks. Open **Tools** in Desktop or **Conversation actions** in VS Code for background jobs, messages, instructions, memory, worktrees, restart, context compaction, and reports. When Desktop proposes a file edit, **Apply change** and **Decline** appear in the review window.
+
+Expand **Work summary** beneath a Desktop reply to see the file diffs, command exit status, and captured output from that turn. Reopening the conversation restores the recorded details.
+
+Each conversation keeps its own draft, including the unsent draft under **New conversation**. Switching conversations in the same window also restores their pending attachments. If a send fails, choose **Edit and retry** to revise it. You can resend the edited message while keeping a follow-up you already started typing.
 
 ### Selected code, images and editor diagnostics
 
@@ -199,6 +205,8 @@ To file a GitHub issue, sign in with GitHub CLI. Review the exact title, body, a
 ## Build and test
 
 Run `node --test` from the repository root. The tests use synthetic profiles and a local provider. Package the clients with Python 3. On Windows, `py -3` can replace `python`.
+
+Before building the Windows desktop ZIP, run `npm ci --prefix apps/desktop/packaging --ignore-scripts` from the repository root. The packager embeds the Factory C artwork in the staged `CodeFactory.exe` for File Explorer.
 
 | Client | Build | Use |
 | --- | --- | --- |

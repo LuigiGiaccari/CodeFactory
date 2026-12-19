@@ -5,8 +5,9 @@ const { promisify } = require("node:util");
 const exec = promisify(require("node:child_process").execFile);
 const fixture = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
+const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
 
-module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview,selectPath,send,waitIdle,pass}) => {
+module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview,selectPath,selectSetting,send,waitIdle,pass}) => {
   const project = path.join(home,"workflow-project"), second = path.join(home,"workflow-other");
   await Promise.all([project,second].map(dir => fs.mkdir(dir)));
   const git = (...args) => exec("git",args,{cwd:project,windowsHide:true,timeout:10000});
@@ -31,10 +32,9 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     await waitIdle(page);
   }
   async function approve(action,content) {
-    await queueApproval(app,["View proposed contents","Apply"]);
     const preview = await openReview(app,action);
     await preview.waitForFunction(expected => document.querySelector("#contents").textContent === expected,content);
-    await preview.close();
+    await preview.getByRole("button", {name:"Apply change"}).click();
     await waitIdle(page);
   }
   async function closeBeforeReply(action, close, type, notice) {
@@ -58,7 +58,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await assert.rejects(fs.stat(path.join(project,"workflow.txt")),{code:"ENOENT"});
   await page.locator("#mode").selectOption("plan");
   await approve(() => send(page,fixture.prompts.plan),fixture.plan);
-  await page.locator("#showPlan").click();
+  await clickTool(page,"#showPlan");
   await page.locator("#planDialog[open]").waitFor();
   assert.equal(await page.locator("#planText").textContent(),fixture.plan);
   const reviewed = fixture.plan + "\nCheck the outcome with a second run.\n";
@@ -69,20 +69,22 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#closePlan").click();
   const requests = calls.length;
   await page.locator("#mode").selectOption("act");
+  await openTools(page);
   await page.locator("#showPlan").waitFor();
+  await page.keyboard.press("Escape");
   assert.equal(calls.length,requests);
   await assert.rejects(fs.stat(path.join(project,"workflow.txt")),{code:"ENOENT"});
-  await page.locator("#presets").selectOption("reviewed-plans");
-  await approve(() => page.locator("#executePlan").click(), fixture.contents);
+  await selectSetting(page,"#presets","reviewed-plans");
+  await approve(() => clickTool(page,"#executePlan"), fixture.contents);
   assert.equal(calls.at(-1).model,"plan-executor");
-  await page.locator("#presets").selectOption("");
+  await selectSetting(page,"#presets","");
   assert.ok(calls.at(-1).messages.some(m=>m.role==="user" && m.content.includes(reviewed)));
   assert.equal(await fs.readFile(path.join(project,"workflow.txt"),"utf8"),fixture.contents);
   const baseline = "Task baseline\n";
   await fs.writeFile(path.join(project,"workflow.txt"),baseline);
   await git("add","workflow.txt");
   await git("-c","user.name=Tester","-c","user.email=tester@example.invalid","commit","-qm","Complete plan");
-  await page.locator("#compact").click();
+  await clickTool(page,"#compact");
   await page.waitForFunction(()=>document.querySelector("#workflowState").textContent.includes("Compactions: 1"));
   const id = await page.locator("#sessions").inputValue();
   await page.locator("#new").click();
@@ -91,7 +93,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.ok((await page.locator("#chat").innerText()).includes(fixture.prompts.ask));
   pass("Ask guarded an edit, Plan saved private Markdown, explicit execution applied it, and compaction preserved history");
 
-  await page.locator("#memory").click();
+  await clickTool(page,"#memory");
   for (const [scope,text] of [["user",fixture.userNote],["workspace",fixture.workspaceNote]]) {
     await page.locator("#memoryScope").selectOption(scope);
     await page.locator("#memoryText").fill(text);
@@ -119,7 +121,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.equal(await page.locator("#sessions").inputValue(),imported);
   pass("Explicit conversation import preserved its source and resumed the same local session");
 
-  await page.locator("#trees").click();
+  await clickTool(page,"#trees");
   await page.locator("#treeTitle").fill("Workflow isolation");
   await page.locator("#treeCreate").click();
   await page.waitForFunction(()=>Boolean(document.querySelector("#treeList").value));
@@ -131,7 +133,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.equal(await fs.readFile(path.join(managed,"workflow.txt"),"utf8"),fixture.contents);
   await git("-C",managed,"add","workflow.txt");
   await git("-C",managed,"-c","user.name=Tester","-c","user.email=tester@example.invalid","commit","-qm","Finish task");
-  await page.locator("#trees").click();
+  await clickTool(page,"#trees");
   await queueApproval(app,["Confirm"]);
   await page.locator("#treeApply").click();
   await page.waitForFunction(()=>document.querySelector("#treesDialog [role=status]").textContent.includes("applied"));
@@ -148,23 +150,33 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await fs.writeFile(config,JSON.stringify(settings));
   await selectPath(app,page,"#setup",config);
   await choose(second);
-  await page.locator("#rules").click();
+  await clickTool(page,"#rules");
   await page.locator("#rulesPath").fill(catalog.target);
   await page.locator("#lookupRules").click();
   await page.locator("#ruleSources").getByText(/catalog\/AGENTS\.md/).waitFor();
   await closeBeforeReply("#lookupRules","#closeRules","ruleSources");
-  for (const [decision,reply,contents] of [["Decline",catalog.declined,catalog.before],["Apply",catalog.accepted,catalog.after]]) {
+  for (const [decision,reply,contents] of [["Decline",catalog.declined,catalog.before],["Apply change",catalog.accepted,catalog.after]]) {
     await page.locator("#new").click();
-    await queueApproval(app,["Review changes",decision]);
     const review=await openReview(app,()=>send(page,catalog.prompt));
+    await review.getByText("Edit file", {exact:true}).waitFor();
     await review.waitForFunction(()=>document.querySelector("#contents").textContent.includes("-widget=teh blue"));
     assert.match(await review.locator("#contents").textContent(),/\+widget=the blue/);
     await review.locator("#full-file summary").click();
     assert.ok((await review.locator("#proposed").textContent())===catalog.after,"Full proposal differs from the intended edit");
-    await review.close();
+    await review.getByRole("button", {name:decision}).click();
     await page.locator("#chat").getByText(reply,{exact:true}).waitFor();
     await waitIdle(page);
     await catalog.verifyFile(second,contents);
+    const work=page.locator("#chat article").last().locator(".turn-work");
+    if (decision==="Decline") assert.equal(await work.count(),0);
+    else {
+      await work.locator("summary").getByText("1 file changed",{exact:true}).waitFor();
+      assert.equal(await work.evaluate(details=>details.open),false);
+      await work.locator("summary").click();
+      await work.getByText(catalog.target,{exact:true}).waitFor();
+      assert.match(await work.locator(".work-diff").textContent(),/-widget=teh blue/);
+      assert.match(await work.locator(".work-diff").textContent(),/\+widget=the blue/);
+    }
   }
   pass("Scoped instructions, a large-file line range, and declined and approved partial edits passed in the installed app");
   const selectSession=id=>page.locator('[data-session-id="'+id+'"]').click();

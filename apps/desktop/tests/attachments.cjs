@@ -16,7 +16,10 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,send,w
   await page.locator("#models option[value=pixels]").waitFor({state:"attached"});
   await selectPath(app,page,"#chooseWorkspace",project);
   await page.waitForFunction(()=>document.querySelector("#location").textContent==="selected-source");
+  await page.locator("#attachToggle").click();
+  await page.locator("#attachSelection").waitFor();
   assert.equal(await page.locator("#editorContext").isVisible(),false);
+  await page.keyboard.press("Escape");
   await selectPath(app,page,"#attachSelection",source);
   await page.locator("#selectionStart").fill("2");
   await page.locator("#selectionEnd").fill("2");

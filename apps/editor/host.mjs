@@ -42,7 +42,7 @@ export function createChatHost(api) {
     mode = "act";
     importFile = undefined;
     restartReview = undefined;
-    context.reset();
+    context.invalidateSelection();
     reportPath = reportId = issuePreview = issueUrl = undefined;
     post("clear");
   }
@@ -58,13 +58,17 @@ export function createChatHost(api) {
     }
     return engine;
   }
-  async function refresh() {
+  async function refresh(adoptNewDraft=false) {
     baseWorkspace = await api.getWorkspace();
     workspace = tree?.workspace || baseWorkspace;
     const workspaceKey = createHash("sha256")
       .update(workspace || "")
       .digest("hex");
-    post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey });
+    const draftKey=workspaceKey+"."+(sessionId || "new");
+    const adoptFrom=adoptNewDraft ? workspaceKey+".new" : undefined;
+    context.selectDraft(draftKey,adoptFrom);
+    post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey, draftKey, adoptFrom });
+    context.report();
     const instance = await getEngine();
     if (!tree && baseWorkspace && api.getTree) {
       const id = await api.getTree(baseWorkspace);
@@ -87,16 +91,33 @@ export function createChatHost(api) {
     if (sessionId && instance.conversationCost)
       post("cost", { cost: await instance.conversationCost({ workspace, sessionId }) });
   }
+  async function refreshSession(id) {
+    const adoptNewDraft=!sessionId && !!id;
+    sessionId=id;
+    await refresh(adoptNewDraft);
+  }
   async function postState(instance) {
     const state = sessionId && instance.sessionState ? await instance.sessionState({workspace,sessionId}) : {mode,planPath:null,compactionCount:0};
     mode = state.mode;
     post("workflowState",{state,tree:tree?.branch});
   }
-  async function resume(instance,id) {
+  async function resume(instance,id,focusIndex) {
     const page=instance.conversationPage ? await instance.conversationPage({workspace,sessionId:id})
       : {entries:await instance.conversationHistory({workspace,sessionId:id}),before:null};
+    let gapBefore;
+    if (focusIndex !== undefined) {
+      if (!Number.isSafeInteger(focusIndex) || focusIndex < 0) throw Error("Choose a valid message.");
+      if (!page.entries.some(entry => entry.index === focusIndex)) {
+        const older = await instance.conversationPage({workspace,sessionId:id,before:focusIndex+1,limit:12});
+        if (older.entries.at(-1)?.index !== focusIndex || focusIndex >= page.entries[0]?.index)
+          throw Error("This message is unavailable. Search again.");
+        if (page.before > focusIndex + 1) gapBefore = page.before;
+        page.entries = older.entries.concat(page.entries);
+        page.before = older.before;
+      }
+    }
     changeConversation(id);
-    post("resumed",{sessionId:id,history:page.entries,before:page.before});
+    post("resumed",{sessionId:id,history:page.entries,before:page.before,focusIndex,gapBefore});
     await refresh();
   }
   async function selectTree(next) {
@@ -121,7 +142,6 @@ export function createChatHost(api) {
         await refresh();
       } else if (message.type === "ready") {
         await refresh();
-        context.report();
         if (!cleanupTimer) {
           const collect=async ()=>{
             cleanupTimer=setTimeout(collect,24*60*60*1000);
@@ -136,7 +156,7 @@ export function createChatHost(api) {
         }
       } else if (message.type === "historyPage") {
         const page=await (await getEngine()).conversationPage({workspace,sessionId,before:message.before});
-        post("historyPage",{...page,prepend:message.before!=null});
+        post("historyPage",{...page,prepend:message.before!=null,gapAfter:message.gapAfter});
       } else if (message.type === "restartPoints") {
         restartReview=undefined;
         post("restartPoints",{points:await (await getEngine()).restartPoints({workspace,sessionId})});
@@ -159,8 +179,7 @@ export function createChatHost(api) {
       } else if (message.type === "suggest") {
         if (!workspace) throw Error("Choose a workspace first.");
         const result=await (await getEngine()).suggestPrompt({workspace,sessionId,draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal:lifetime.signal});
-        sessionId=result.sessionId;
-        await refresh();
+        await refreshSession(result.sessionId);
         post("suggestion",{draft:message.draft,text:result.suggestion});
       } else if (["inbox","sendMessage"].includes(message.type)) {
         const instance=await getEngine();
@@ -309,11 +328,12 @@ export function createChatHost(api) {
         await refresh();
       } else if (message.type === "resume") {
         if (!workspace) throw Error("Choose a workspace first.");
+        if (message.workspaceKey && message.workspaceKey !== createHash("sha256").update(workspace).digest("hex")) return;
         const sessions = await (await getEngine()).sessions(workspace);
         if (!sessions.some((s) => s.sessionId === message.sessionId))
           throw Error("This conversation is unavailable in the current workspace.");
         const instance = await getEngine();
-        await resume(instance,message.sessionId);
+        await resume(instance,message.sessionId,message.focusIndex);
       } else if (message.type === "run" || message.type==="executePlan") {
         if (
           message.type==="run" && (
@@ -325,7 +345,7 @@ export function createChatHost(api) {
         const controller = busy;
         conversationKey = randomUUID();
         post("running",{conversationKey});
-        let lastTurn, outcome = "cancelled";
+        let lastTurn, work, replyIndex, outcome = "cancelled";
         let activity = {phase:"preparing",toolCalls:0};
         async function approval(action) {
           if (controller.signal.aborted) return false;
@@ -335,7 +355,7 @@ export function createChatHost(api) {
         }
         try {
           const instance = await getEngine();
-          if (controller.signal.aborted) return;
+          controller.signal.throwIfAborted();
           if (!workspace) throw Error("Choose a workspace before starting a conversation.");
           let streamed = false;
           const result = await instance.run({
@@ -354,28 +374,32 @@ export function createChatHost(api) {
               streamed = true;
               post("delta", { text: String(chunk) });
             },
-            approveEdit: change => approval(() => api.approve({...change,workspace})),
+            approveEdit: change => approval(() => api.approve({...change,workspace},controller.signal)),
             approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),
             approveMemory: ({scope,text}) => approval(() => api.confirmAction("Save this private "+scope+" note?",text)),
           });
           outcome = "complete";
           lastTurn = result.lastTurn;
-          sessionId = result.sessionId;
+          work = result.work;
+          replyIndex = result.replyIndex;
           if (result.cost) post("cost", { cost: result.cost });
           if (!streamed && result.text) post("delta", { text: result.text });
           if (message.type==="run") context.sent();
-          await refresh();
+          await refreshSession(result.sessionId);
         } catch (error) {
-          outcome = controller.signal.aborted ? "cancelled" : "failed";
-          if (message.type==="run" && context.values().length) post("attachmentRetry",{prompt:message.prompt});
           if (error.sessionId) {
-            sessionId = error.sessionId;
-            await refresh().catch(() => {});
+            await refreshSession(error.sessionId).catch(() => {});
+          }
+          if (outcome !== "complete") {
+            work = error.work;
+            replyIndex = error.replyIndex;
+            outcome = controller.signal.aborted ? "cancelled" : "failed";
+            if (message.type==="run") post("sendFailed",{prompt:message.prompt,index:error.userMessageIndex});
           }
           throw error;
         } finally {
           busy = undefined;
-          post("finished",{outcome,metrics:lastTurn});
+          post("finished",{outcome,metrics:lastTurn,...(work && {replyIndex,work})});
         }
       }
     } catch (error) {

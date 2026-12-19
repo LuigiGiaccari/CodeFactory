@@ -91,7 +91,7 @@ export function toolsForMode(mode) {
   });
 }
 
-async function inspectCommand(args, root, approveCommand, signal) {
+async function inspectCommand(args, root, approveCommand, signal, onCommand) {
   // Use only fixed, non-extensible Git operations, and suppress repository
   // hooks and optional index writes. The approval displays the actual argv.
   const forms = [["status","--short"],["ls-files"],["rev-parse","HEAD"]];
@@ -102,13 +102,16 @@ async function inspectCommand(args, root, approveCommand, signal) {
   const options = ["--no-pager","--no-optional-locks","-c","core.fsmonitor=false","-c","core.untrackedCache=false"];
   if (args.args[0] === "status") options.push("-c","status.submoduleSummary=false");
   const tail = args.args[0] === "status" ? [...args.args,"--ignore-submodules=all"] : args.args;
-  return runCommand({command:git,args:[...options,...tail]}, root, approveCommand, signal);
+  return runCommand({command:git,args:[...options,...tail]}, root, approveCommand, signal, undefined, onCommand);
 }
 
-export async function modeCall(call, {home, root, session, approveEdit, approveCommand, signal, checkpoint}) {
+export async function modeCall(call, {home, root, session, approveEdit, approveCommand, signal, checkpoint, onCommand}) {
   const mode = session.mode;
-  if (mode !== "act" && call.name === "run_command")
-    return inspectCommand(JSON.parse(call.arguments), root, approveCommand, signal);
+  if (call.name === "run_command") {
+    const args=JSON.parse(call.arguments);
+    return mode === "act" ? runCommand(args,root,approveCommand,signal,undefined,onCommand)
+      : inspectCommand(args,root,approveCommand,signal,onCommand);
+  }
   if (call.name === "write_file" || call.name === "replace_text") {
     if (mode === "ask") throw new Error("Ask mode is read-only.");
     if (mode === "plan") {

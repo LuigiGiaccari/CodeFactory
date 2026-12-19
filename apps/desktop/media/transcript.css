@@ -1,0 +1,125 @@
+#chat { overflow-anchor: none }
+#chat .chat-turn {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  white-space: normal;
+  font-size: .96rem;
+  line-height: 1.55;
+}
+#chat .chat-turn + .chat-turn { margin-top: 1.5rem }
+#chat .chat-turn[data-role="user"] {
+  width: fit-content;
+  max-width: min(90%, 66ch);
+  margin-left: auto;
+  padding: .55rem .9rem .65rem;
+  border-radius: 12px 12px 3px 12px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--canvas));
+}
+#chat .turn-author {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  margin: 0 0 .45rem;
+  font-size: .84rem;
+  font-weight: 650;
+  color: var(--text);
+}
+#chat .turn-author .side-brandmark svg {
+  width: 15px;
+  height: 15px;
+}
+#chat [data-role="user"] .turn-author {
+  font-size: .74rem;
+  color: var(--secondary);
+  margin-bottom: .15rem;
+}
+#chat .turn-body { white-space: pre-wrap; overflow-wrap: anywhere }
+#chat .turn-body > :where(p,ol,ul,h3,h4,h5,h6) { max-width: 74ch; margin: 0 }
+#chat .turn-body > * + * { margin-top: .65rem }
+#chat .turn-body > :is(ul,ol) { padding-left: 1.6em }
+#chat .turn-body li + li { margin-top: .16rem }
+#chat .turn-body :is(h3,h4,h5,h6) { font-size: 1em; line-height: 1.4; font-weight: 650 }
+#chat .turn-body h3 { font-size: 1.12em }
+#chat .turn-body code { font: .9em/1.55 Consolas, "SFMono-Regular", monospace; tab-size: 4 }
+#chat .turn-body :not(pre) > code {
+  padding: .1em .3em;
+  border-radius: 4px;
+  background: var(--side-selected);
+}
+#chat .code-block {
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--side-edge);
+  border-radius: 8px;
+  background: var(--field);
+}
+#chat .code-toolbar {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .24rem .55rem;
+  border-bottom: 1px solid var(--side-edge);
+  color: var(--secondary);
+  font-size: .75rem;
+}
+#chat .code-language { margin-right: auto; overflow-wrap: anywhere }
+#chat .copy-feedback { flex: none }
+#chat .copy-code {
+  padding: .18rem .45rem;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+}
+#chat .copy-code:hover { background: var(--hover) }
+#chat .code-block pre {
+  padding: .65rem .8rem;
+  margin: 0;
+  overflow-x: auto;
+  font: inherit;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+@media (forced-colors: active) {
+  #chat .chat-turn[data-role="user"], #chat .code-block { border: 1px solid CanvasText }
+  #chat .copy-code { border-color: ButtonText }
+}
+
+#chat .turn-work {
+  max-width: 74ch;
+  margin-top: .75rem;
+  border: 1px solid var(--side-edge);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--text);
+  overflow: hidden;
+}
+#chat .turn-work summary {
+  padding: .5rem .75rem;
+  font-size: .79rem;
+  cursor: pointer;
+}
+#chat .turn-work summary::marker { color: var(--secondary) }
+#chat .turn-work summary:hover { background: var(--hover) }
+#chat .turn-work summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
+#chat .work-count { margin-inline-start: .65rem; color: var(--secondary) }
+#chat .work-body { border-top: 1px solid var(--side-edge); padding: .65rem .75rem }
+#chat .work-body h4 { margin: 0; font-size: .8rem; overflow-wrap: anywhere }
+#chat .work-body h4:not(:first-child) { margin-top: .75rem }
+#chat .work-body pre {
+  margin: .25rem 0 0;
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre;
+  tab-size: 4;
+  font: .78rem/1.5 Consolas, "SFMono-Regular", monospace;
+}
+#chat .work-diff { background: var(--canvas); padding: .35rem .5rem; border-radius: 5px }
+#chat .work-add { background: color-mix(in srgb, #48a868 18%, transparent) }
+#chat .work-remove { background: color-mix(in srgb, #cd6365 18%, transparent) }
+#chat .work-command { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4rem .8rem }
+#chat .work-exit, #chat .work-stream { font-size: .72rem; line-height: 1.5; color: var(--secondary) }
+#chat .work-exit { font-weight: normal }
+#chat .work-stream { margin-top: .35rem }

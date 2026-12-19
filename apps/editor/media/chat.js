@@ -11,9 +11,96 @@
   const prompt = by("prompt"),
     chat = by("chat"),
     status = by("status");
+  const transcript = !editor && window.createDesktopTranscript?.(chat);
+  let historyGap;
+  function focusSearchHit(index,gapBefore) {
+    const target = chat.querySelector('article[data-message-index="'+index+'"]');
+    if (!target) return;
+    if (gapBefore != null) {
+      historyGap = document.createElement("button");
+      historyGap.type = "button";
+      historyGap.className = "history-gap";
+      historyGap.textContent = "Load messages between these turns";
+      historyGap.dataset.before = gapBefore;
+      historyGap.onclick = () => {
+        if (historyGap.getAttribute("aria-busy") === "true") return;
+        historyGap.setAttribute("aria-busy","true");
+        post("historyPage",{before:Number(historyGap.dataset.before),gapAfter:index});
+      };
+      target.after(historyGap);
+    }
+    if (by("sideSearch")?.hidden || document.body.dataset.sideView !== "conversations") return;
+    target.classList.add("search-hit");
+    target.tabIndex = -1;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"center"});
+  }
   let reply,
     draftKey,
     locked = false;
+  const retryButton=by("editRetry"), retryFallback=retryButton.parentElement;
+  let failedMessage="", failedIndex="", outgoingRow;
+  function placeRetry() {
+    let target=failedMessage && outgoingRow?.isConnected ? outgoingRow : null;
+    if (!target && failedMessage && /^\d+$/.test(failedIndex)) {
+      target=chat.querySelector('article[data-message-index="'+failedIndex+'"]');
+    }
+    const parent=target || retryFallback;
+    if (parent && retryButton.parentElement!==parent) parent.append(retryButton);
+    retryButton.hidden=!failedMessage;
+  }
+  function readDraft(key) {
+    if (editor) return editor.getState()?.[key] || "";
+    const storage=transport.secondary ? sessionStorage : localStorage;
+    return storage.getItem("codefactory.draft."+key) || "";
+  }
+  function saveDraft(key,text) {
+    if (!key) return;
+    if (editor) {
+      const state={...editor.getState()};
+      if (text) state[key]=text;
+      else delete state[key];
+      editor.setState(state);
+    } else {
+      const storage=transport.secondary ? sessionStorage : localStorage;
+      if (text) storage.setItem("codefactory.draft."+key,text);
+      else storage.removeItem("codefactory.draft."+key);
+    }
+  }
+  function selectDraft(location) {
+    if (draftKey===location.draftKey) return placeRetry();
+    // Older versions saved a single draft per workspace. Give it to the
+    // unsent conversation once, since its original session is unknown.
+    const newKey=location.workspaceKey+".new";
+    const legacy=readDraft(location.workspaceKey);
+    if (legacy && !readDraft(newKey)) saveDraft(newKey,legacy);
+    if (legacy) saveDraft(location.workspaceKey,"");
+    if (draftKey && location.adoptFrom===draftKey) {
+      saveDraft(location.draftKey,prompt.value);
+      saveDraft(draftKey,"");
+      saveDraft(location.draftKey+".failed",failedMessage);
+      saveDraft(draftKey+".failed","");
+      saveDraft(location.draftKey+".failedIndex",failedIndex);
+      saveDraft(draftKey+".failedIndex","");
+    } else {
+      prompt.value=readDraft(location.draftKey);
+      failedMessage=readDraft(location.draftKey+".failed");
+      failedIndex=readDraft(location.draftKey+".failedIndex");
+    }
+    draftKey=location.draftKey;
+    placeRetry();
+  }
+  const jumpLatest = by("jumpLatest");
+  const awayFromLatest = () => chat.scrollHeight - chat.clientHeight - chat.scrollTop > 32;
+  const showLatest = () => {
+    chat.scrollTop = chat.scrollHeight;
+    jumpLatest.hidden = true;
+  };
+  chat.onscroll = () => { jumpLatest.hidden = !awayFromLatest(); };
+  jumpLatest.onclick = () => {
+    showLatest();
+    chat.focus({preventScroll:true});
+  };
   let estimateTimer, ticket = 0, submittedAt, turn;
   const clock = () => performance.now();
   function estimateDraft() {
@@ -42,19 +129,36 @@
       tool:tools[event.tool] || "Running a tool"};
     by("turnActivity").textContent = [event.model,labels[event.phase]].filter(Boolean).join(" · ");
   }
-  function row(label, text,prepend=false) {
+  function row(label, text, prepend=false,index,work) {
+    if (transcript) return transcript.row(label, text, prepend, index, work);
     const article = document.createElement("article");
+    if (Number.isSafeInteger(index)) article.dataset.messageIndex=String(index);
     const title = document.createElement("b");
     title.textContent = label;
-    const body = document.createElement("span");
-    body.textContent = text || "";
+    const body = document.createElement(label === "You" ? "span" : "div");
+    let renderer;
+    if (label === "You") body.textContent = text || "";
+    else {
+      body.className = "reply-markdown";
+      renderer = markdownReply(body);
+      if (text) renderer.append(text, true);
+    }
     article.append(title, body);
     if (prepend) chat.prepend(article);
-    else {chat.append(article);chat.scrollTop = chat.scrollHeight;}
-    return body;
+    else chat.append(article);
+    return renderer;
+  }
+  function finishReply(work, index) {
+    if (!reply) return;
+    const follow = !awayFromLatest();
+    if (transcript) reply.finish(work,index);
+    else reply.append("", true);
+    reply = undefined;
+    if (follow) showLatest();
   }
   function lock(value) {
     locked = value;
+    if (historyGap) historyGap.disabled = value;
     for (const id of [
       "setup",
       "new",
@@ -64,7 +168,7 @@
       "models",
       "sessions",
       "chooseWorkspace",
-      "send",
+      "send","editRetry",
       "report",
       "mode","memory","trees","importChat","compact","executePlan","showPlan","rules","restart","suggest","earlier",
     ])
@@ -101,18 +205,15 @@
       estimateDraft();
     } else if (m.type === "location") {
       by("location").textContent = m.workspace;
-      if (draftKey !== m.workspaceKey) {
-        draftKey = m.workspaceKey;
-        prompt.value = editor
-          ? editor.getState()?.[draftKey] || ""
-          : (transport.secondary ? sessionStorage : localStorage).getItem("codefactory.draft." + draftKey) || "";
-      }
+      selectDraft(m);
     } else if (m.type === "running") {
       lock(true);
       estimateDraft();
       turn = {start:submittedAt ?? clock(),toolCalls:0};
       submittedAt = undefined;
+      const follow = !awayFromLatest();
       reply = row("CodeFactory", "");
+      if (follow) showLatest();
       status.textContent = "";
       showPhase({phase:"preparing"});
     } else if (m.type === "turnActivity" && turn) {
@@ -120,10 +221,12 @@
       turn.toolCalls = m.toolCalls;
       showPhase(m);
     } else if (m.type === "delta") {
-      if (reply) reply.append(document.createTextNode(m.text));
-      chat.scrollTop = chat.scrollHeight;
+      const follow = !awayFromLatest();
+      reply?.append(m.text);
+      if (follow) showLatest();
       if (turn && m.text) turn.firstShownMs ??= clock()-turn.start;
     } else if (m.type === "finished") {
+      finishReply(m.work,m.replyIndex);
       lock(false);
       status.textContent = "";
       if (turn) showMetrics({...turn,...m.metrics,outcome:m.outcome,elapsedMs:clock()-turn.start},turn.firstShownMs);
@@ -131,13 +234,18 @@
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "clear") {
+      outgoingRow=undefined;
+      if (retryFallback && retryButton.parentElement!==retryFallback) retryFallback.append(retryButton);
+      retryButton.hidden=true;
       chat.replaceChildren();
+      historyGap = undefined;
+      jumpLatest.hidden = true;
       before=null;by("earlier").hidden=true;
       reply = undefined;
       turn = submittedAt = undefined;
       by("turnActivity").textContent = "";
       estimateDraft();
-      for (const id of ["reportDialog","issueDialog"]) if (by(id).open) by(id).close();
+      for (const id of ["reportDialog","issueDialog","retryDialog"]) if (by(id).open) by(id).close();
       status.textContent = "";
       by("attachment").textContent = "";
       by("sessions").value = "";
@@ -148,20 +256,46 @@
       by("openIssue").hidden = true;
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
-      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text);
+      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work);
+      showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
       status.textContent = "Conversation selected. The next message will continue it.";
+      if (Number.isSafeInteger(m.focusIndex)) focusSearchHit(m.focusIndex,m.gapBefore);
       by("sessions").value = m.sessionId;
       by("report").hidden = false;
     } else if (m.type === "historyPage") {
+      if (m.gapAfter != null) {
+        if (!historyGap?.isConnected) return;
+        const next = historyGap.nextSibling;
+        for (const entry of m.entries) {
+          if (entry.index <= m.gapAfter) continue;
+          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work);
+          chat.insertBefore(chat.lastElementChild,next);
+        }
+        if (m.before == null || m.before <= m.gapAfter+1) {
+          if (document.activeElement === historyGap) historyGap.previousElementSibling?.focus({preventScroll:true});
+          historyGap.remove();
+          historyGap = undefined;
+        } else {
+          historyGap.dataset.before = m.before;
+          historyGap.removeAttribute("aria-busy");
+        }
+        placeRetry();
+        return;
+      }
       // The next prompt may already be visible while the previous turn's
       // automatic refresh is in flight. Its completion requests a fresh page.
-      if (!m.prepend && locked) return;
+      if (!m.prepend && (locked || awayFromLatest())) return;
       const height=chat.scrollHeight;
+      const previousTop=chat.scrollTop;
+      const retryFocused=document.activeElement===retryButton;
       if (!m.prepend) chat.replaceChildren();
       for (const entry of m.prepend?[...m.entries].reverse():m.entries)
-        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend);
-      if(m.prepend) chat.scrollTop+=chat.scrollHeight-height;
+        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work);
+      placeRetry();
+      if (retryFocused) retryButton.focus({preventScroll:true});
+      if (m.prepend) chat.scrollTop = previousTop + chat.scrollHeight - height;
+      else showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
     } else if (m.type === "cost") {
       by("cost").textContent = "Conversation cost: " + m.cost.display;
@@ -179,11 +313,22 @@
       status.textContent = m.url;
       by("openIssue").hidden = false;
       by("previewIssue").hidden = true;
-    } else if (m.type === "attachmentRetry") {
+    } else if (m.type === "sendFailed") {
+      failedMessage=m.prompt;
+      failedIndex=Number.isSafeInteger(m.index) ? String(m.index) : "";
+      if (draftKey) {
+        saveDraft(draftKey+".failed",failedMessage);
+        saveDraft(draftKey+".failedIndex",failedIndex);
+      }
+      placeRetry();
       if (!prompt.value) {prompt.value=m.prompt;prompt.oninput();}
     } else if (m.type === "attached") by("attachment").textContent = m.name;
     else if (m.type === "error") {
-      if (!m.background) lock(false);
+      if (!m.background) {
+        historyGap?.removeAttribute("aria-busy");
+        finishReply();
+        lock(false);
+      }
       status.textContent = m.message;
     }
   };
@@ -226,21 +371,52 @@
     if (e.target.value) post("resume", { sessionId: e.target.value });
   };
   prompt.oninput = () => {
+    saveDraft(draftKey,prompt.value);
     estimateDraft();
-    if (!draftKey) return;
-    if (editor) editor.setState({ ...editor.getState(), [draftKey]: prompt.value });
-    else (transport.secondary ? sessionStorage : localStorage).setItem("codefactory.draft." + draftKey, prompt.value);
   };
-  prompt.form.onsubmit = (e) => {
-    e.preventDefault();
-    const text = prompt.value.trim();
+  function submit(text,clearComposer) {
     if (!text || locked) return;
     submittedAt = clock();
     row("You", text);
-    prompt.value = "";
-    prompt.oninput();
+    outgoingRow=chat.lastElementChild;
+    showLatest();
+    failedMessage="";
+    failedIndex="";
+    if (draftKey) {
+      saveDraft(draftKey+".failed","");
+      saveDraft(draftKey+".failedIndex","");
+    }
+    placeRetry();
+    if (clearComposer) {
+      prompt.value="";
+      prompt.oninput();
+    }
     lock(true);
     post("run", { prompt: text, model: by("models").value, profile: by("presets").value });
+  }
+  prompt.form.onsubmit = (e) => {
+    e.preventDefault();
+    submit(prompt.value.trim(),true);
+  };
+  by("editRetry").onclick=()=>{
+    if (!failedMessage || locked) return;
+    if (prompt.value && prompt.value!==failedMessage) {
+      by("retryText").value=failedMessage;
+      by("retryDialog").showModal();
+      by("retryText").focus();
+    } else {
+      prompt.value=failedMessage;
+      prompt.oninput();
+      prompt.focus();
+    }
+  };
+  by("closeRetry").onclick=()=>by("retryDialog").close();
+  by("sendRetry").onclick=()=>{
+    const text=by("retryText").value.trim();
+    if (!text) return by("retryText").focus();
+    by("retryDialog").close();
+    submit(text,false);
+    prompt.focus();
   };
   post("ready");
 })();

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -13,6 +14,7 @@ sys.dont_write_bytecode=True
 
 HERE=Path(__file__).resolve().parent
 EDITOR=HERE.parent/'editor'
+BRAND=HERE.parents[1]/'assets'/'brand'
 spec=importlib.util.spec_from_file_location('editor_packager',EDITOR/'package.py')
 packager=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packager)
@@ -30,6 +32,9 @@ def build(dist):
         appdir=tmp/'application'
         shutil.copytree(dist,appdir,ignore=shutil.ignore_patterns('default_app.asar'))
         (appdir/('electron.exe' if windows else 'electron')).rename(appdir/('CodeFactory.exe' if windows else 'codefactory'))
+        if windows:
+            subprocess.run(['node', HERE/'packaging'/'embed-icon.mjs', appdir/'CodeFactory.exe',
+                            BRAND/'factory-c.ico'], check=True)
         app=appdir/'resources'/'app'; app.mkdir()
         for filename in ('main.cjs','browser.cjs','workspace-files.cjs','preload.cjs','review-preload.cjs','package.json'):
             shutil.copyfile(HERE/filename,app/filename)
@@ -41,17 +46,27 @@ def build(dist):
         for filename,data in packager.engine_files():
             dest=app/filename; dest.parent.mkdir(exist_ok=True); dest.write_bytes(data)
         media=app/'media'; media.mkdir()
-        for filename in ('chat.css','chat.js','actions.js','context.js'): shutil.copyfile(EDITOR/'media'/filename,media/filename)
+        icon='factory-c.ico' if windows else 'factory-c.png'
+        shutil.copyfile(BRAND/icon,media/icon)
+        for filename in ('chat.css','chat.js','actions.js','context.js'):
+            shutil.copyfile(EDITOR/'media'/filename,media/filename)
         for filename in ('appearance.css','appearance.js','review.html','review.js'):
             shutil.copyfile(HERE/filename,media/filename)
-        for filename in ('sidebar.css','sidebar.js'):
+        for filename in ('sidebar.css','pane-size.js','sidebar.js','workbench.css','workbench.js','transcript.css','transcript.js'):
             shutil.copyfile(HERE/'media'/filename,media/filename)
-        page=(EDITOR/'media'/'chat.html').read_text().replace('{{source}}',"'self'").replace('{{js}}','chat.js').replace('{{css}}','chat.css')
-        page=page.replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('</head>','<link rel="stylesheet" href="appearance.css"><script src="appearance.js"></script></head>')
+        # Both clients use the same workflow dialogs and chat controller.
+        template=(EDITOR/'media'/'chat.html').read_text(encoding='utf-8')
+        head,body=template.split('<body>',1)
+        _,dialogs=body.split('</main>',1)
         sidebar=(HERE/'media'/'sidebar.html').read_text(encoding='utf-8')
-        page=page.replace('</head>','<link rel="stylesheet" href="sidebar.css"></head>')
-        page=page.replace('<body>','<body>'+sidebar)
-        page=page.replace('<script src="chat.js">','<script src="sidebar.js"></script><script src="chat.js">')
+        sidebar=sidebar.replace('{{brandmark}}',(BRAND/'factory-c.svg').read_text(encoding='utf-8').strip())
+        workbench=(HERE/'media'/'workbench.html').read_text(encoding='utf-8')
+        styles=''.join(f'<link rel="stylesheet" href="{name}.css">' for name in ('appearance','sidebar','workbench','transcript'))
+        head=head.replace('{{source}}',"'self'").replace('{{css}}','chat.css').replace('<link rel="stylesheet" href="{{transcriptCss}}">',styles)
+        head=head.replace('</head>','<script src="appearance.js"></script></head>')
+        scripts=''.join(f'<script src="{name}.js"></script>' for name in ('pane-size','sidebar','workbench','transcript'))
+        dialogs=dialogs.replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('<script src="{{transcript}}"></script>',scripts).replace('{{js}}','chat.js')
+        page=head+'<body>'+sidebar+workbench+dialogs
         (media/'index.html').write_text(page,encoding='utf-8')
         if windows:
             shutil.copyfile(HERE/'install.ps1',tmp/'install.ps1')

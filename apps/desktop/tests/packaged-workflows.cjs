@@ -14,6 +14,7 @@ const quality = require("../../../tests/quality-fixture.cjs");
 const restart = require("../../../tests/restart-fixture.cjs");
 const attachments = require("../../../tests/attachment-fixture.cjs");
 const parallel = require("../../editor/tests/parallel-ui.cjs");
+const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
 const exec = promisify(execFile);
 
 const sampleText = "Forecast < target & within tolerance.\n";
@@ -38,7 +39,7 @@ function provider() {
       }
       const last = body.messages.at(-1);
       const prompt = body.messages.filter(message => message.role === "user").at(-1).content;
-      if (prompt === "temporary error" && !failed) {
+      if (prompt === "draft recovery fixture" || (prompt === "temporary error" && !failed)) {
         failed = true;
         res.writeHead(503).end();
         return;
@@ -99,6 +100,9 @@ async function checkCommandReview(review, root) {
 // The OS dialogs receive explicit fixture choices. Rendering the actual review
 // window, executing tools and reading/writing the workspace still run end to end.
 async function selectPath(app,page,button,candidate) {
+  if (button === "#setup") await page.locator("#settingsToggle").click();
+  if (["#attach", "#attachSelection", "#attachImage"].includes(button))
+    await page.locator("#attachToggle").click();
   await app.evaluate(({dialog},value)=>{
     const original=dialog.showOpenDialog;
     dialog.showOpenDialog=async()=>{
@@ -107,6 +111,11 @@ async function selectPath(app,page,button,candidate) {
     };
   },candidate);
   await page.locator(button).click();
+}
+async function selectSetting(page,selector,value) {
+  await page.locator("#settingsToggle").click();
+  await page.locator(selector).selectOption(value);
+  await page.locator("#closeSettings").click();
 }
 async function main() {
   const exe=path.resolve(process.argv[2]);
@@ -129,7 +138,7 @@ async function main() {
     let page=await app.firstWindow();
     page.on("pageerror",error=>console.error("Renderer failure:",error.message));
     await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Choose profile"));
-    await page.locator("#theme").waitFor();
+    await page.locator("#theme").waitFor({state:"attached"});
     assert.equal(await page.locator("#theme").inputValue(),"dark");
     assert.equal(await app.evaluate(({nativeTheme})=>nativeTheme.themeSource),"dark");
     assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(23, 27, 32)");
@@ -142,17 +151,28 @@ async function main() {
       await fs.mkdir(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,{recursive:true});
       await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"desktop-dark-preview.png")});
     }
-    await page.locator("#theme").selectOption("light");
+    await selectSetting(page,"#theme","light");
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="light" && !document.querySelector("#theme").disabled);
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"light");
+    await page.locator("#sideFiles").click();
+    await page.getByRole("separator",{name:"Files pane width"}).press("Home");
+    await page.locator("#sideBrowser").click();
+    await page.getByRole("separator",{name:"Browser pane width"}).press("Home");
+    await page.getByRole("separator",{name:"Browser pane width"}).press("ArrowRight");
     await app.close();
     app=await _electron.launch({executablePath:exe,env,timeout:30000});
     page=await app.firstWindow();
     await page.waitForFunction(()=>document.querySelector("#theme")?.value==="light");
     assert.equal(await app.evaluate(({nativeTheme})=>nativeTheme.themeSource),"light");
     assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(247, 249, 250)");
+    for (const [tab,width] of [["#sideFiles",240],["#sideBrowser",296]]) {
+      await page.locator(tab).click();
+      assert.equal(await page.locator("#workspaceSidebar").evaluate(node=>node.getBoundingClientRect().width),width);
+    }
+    await page.locator("#sideConversations").click();
+    pass("Files and Browser widths survive a desktop restart independently");
     if(process.env.CODEFACTORY_QA_SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"desktop-light.png")});
-    await page.locator("#theme").selectOption("dark");
+    await selectSetting(page,"#theme","dark");
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark" && !document.querySelector("#theme").disabled);
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"dark");
     pass("Fresh native and rendered windows are dark, light choice survives restart, and dark can be restored");
@@ -173,31 +193,39 @@ async function main() {
     pass("Text attachment delivery, cleanup and size limit");
 
     const denied=path.join(one,"existing.txt"); await fs.writeFile(denied,"Original text");
-    await queueApproval(app,["Decline"]);
-    await send(page,"propose existing.txt");
-    await waitIdle(page);
-    assert.equal(await fs.readFile(denied,"utf8"),"Original text");
-    pass("Declining the approval preserves the existing file");
+    for (const dismiss of ["Decline", "Escape", "Close", "Stop"]) {
+      const review = await openReview(app, () => send(page, "propose existing.txt"));
+      await review.getByText("Replace entire file", {exact:true}).waitFor();
+      assert.equal(await review.locator("#filename").textContent(), "existing.txt");
+      assert.equal(await review.evaluate(() => document.activeElement.id), "decline");
+      if (dismiss === "Decline") await review.getByRole("button", {name:"Decline"}).click();
+      if (dismiss === "Escape") await review.keyboard.down("Escape");
+      if (dismiss === "Close") await review.close();
+      if (dismiss === "Stop") {
+        await Promise.all([
+          review.waitForEvent("close"),
+          page.evaluate(() => window.codefactory.postMessage({type:"cancel"})),
+        ]);
+      }
+      await waitIdle(page);
+      assert.equal(await fs.readFile(denied,"utf8"),"Original text", dismiss);
+    }
+    pass("Decline, Escape, closing the review, and cancellation preserve the existing file");
 
-    await queueApproval(app,["View proposed contents","Apply"]);
-    const nextWindow=app.waitForEvent("window",{timeout:30000});
-    await send(page,"propose new.txt");
-    const preview=await nextWindow;
+    const preview = await openReview(app, () => send(page,"propose new.txt"));
+    await preview.getByText("Create file", {exact:true}).waitFor();
     await preview.waitForFunction(expected=>document.querySelector("pre")?.textContent===expected,sampleText);
     assert.equal(await preview.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(23, 27, 32)");
     assert.equal(await fs.access(path.join(one,"new.txt")).then(()=>true,()=>false),false);
-    await preview.close();
+    await preview.getByRole("button", {name:"Apply change"}).click();
     await waitIdle(page);
     assert.equal(await fs.readFile(path.join(one,"new.txt"),"utf8"),sampleText);
     pass("Preview preserves proposed contents and writes only after Apply");
 
-    await queueApproval(app,["View proposed contents","Apply"]);
-    const finalReview=app.waitForEvent("window",{timeout:30000});
-    await send(page,"propose existing.txt");
-    const replace=await finalReview;
+    const replace = await openReview(app, () => send(page,"propose existing.txt"));
     await replace.waitForFunction(expected=>document.querySelector("pre")?.textContent===expected,sampleText);
     await fs.writeFile(denied,"Changed while reviewing");
-    await replace.close(); await waitIdle(page);
+    await replace.getByRole("button", {name:"Apply change"}).click(); await waitIdle(page);
     assert.equal(await fs.readFile(denied,"utf8"),"Changed while reviewing");
     assert.ok(calls.at(-1).messages.at(-1).content.includes("changed during approval"));
     pass("A concurrent workspace edit survives confirmation of a stale preview");
@@ -222,7 +250,9 @@ async function main() {
     await selectPath(app,page,"#chooseWorkspace",one);
     await page.waitForFunction(()=>document.querySelector("#location").textContent==="alpha");
     await page.waitForFunction(()=>document.querySelector("#sessions").options.length===2);
-    assert.equal(await page.locator("#prompt").inputValue(),"Draft from first workspace");
+    assert.equal(await page.locator("#prompt").inputValue(),"");
+    await page.locator('[data-session-id="'+failedId+'"]').click();
+    await page.waitForFunction(()=>document.querySelector("#prompt").value==="Draft from first workspace");
     assert.equal(await page.locator("#sessions option").nth(1).getAttribute("value"),failedId);
     pass("Workspace switching isolates drafts and history");
 
@@ -233,6 +263,7 @@ async function main() {
     assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMinimized()),false);
     assert.equal(await page.locator("#prompt").inputValue(),"Draft from first workspace");
     pass("Launching a second instance restores the minimized chat with its draft intact");
+    await require("./draft-usability.cjs")({app,page,home,calls,selectPath,waitIdle,pass});
 
     const root = path.join(home, "repair");
     await fs.mkdir(root);
@@ -248,12 +279,11 @@ async function main() {
     pass("The real command dialog defaults to Decline and reports a refusal");
 
     await page.locator("#new").click();
-    await queueApproval(app, ["View proposed contents", "Apply"]);
     const before = await openReview(app, () => send(page, repair.prompt));
     await checkCommandReview(before, root);
     const edit = await openReview(app, () => before.getByRole("button", {name: "Run once"}).click());
     await edit.locator("#contents").waitFor();
-    const after = await openReview(app, () => edit.close());
+    const after = await openReview(app, () => edit.getByRole("button", {name:"Apply change"}).click());
     await checkCommandReview(after, root);
     await after.getByRole("button", {name: "Run once"}).click();
     await page.getByText(repair.success, {exact: true}).waitFor();
@@ -269,14 +299,24 @@ async function main() {
     await page.locator('[data-session-id="'+repairId+'"]').click();
     await page.getByText(repair.success, {exact: true}).waitFor();
     const {readSession} = await import("../../../packages/engine/sessions.js");
+    const work=page.locator("#chat article").last().locator(".turn-work");
+    await work.locator("summary").getByText("1 file changed · 2 commands",{exact:true}).waitFor();
+    await work.locator("summary").click();
+    await work.getByText(repair.source,{exact:true}).waitFor();
+    assert.deepEqual(await work.locator(".work-command code").allTextContents(),["node --test total.test.cjs","node --test total.test.cjs"]);
+    assert.match((await work.locator(".work-exit").allTextContents()).join(", "),/^Exit [1-9]\d*, Exit 0$/);
+    assert.match(await work.innerText(),/adds the two totals/);
+    await work.locator("summary").click();
     const saved = await readSession(home, root, repairId);
     repair.assertHistory(saved.messages);
     assert.equal(saved.ledger.length, 6);
     await page.waitForFunction(expected => document.querySelector("#cost").textContent === expected, repairCost);
-    await page.locator("#report").click();
+    await clickTool(page,"#report");
     await page.locator("#description").fill("Review the test repair.");
     await page.getByRole("button", {name: "Save local report"}).click();
+    await openTools(page);
     await page.locator("#showReport").waitFor();
+    await page.keyboard.press("Escape");
     const [reportName] = await fs.readdir(path.join(home, "reports"));
     const report = JSON.parse(await fs.readFile(path.join(home, "reports", reportName), "utf8"));
     assert.equal(report.sessionId, repairId);
@@ -285,7 +325,7 @@ async function main() {
     assert.equal(Object.hasOwn(report, "transcript"), false);
     pass("Repair search, failed command, approved edit and passing command; history, costs and private report survive restart");
     await require("./conversation-workflows.cjs")({app,page,home,port:server.address().port,calls,probe,
-      queueApproval,openReview,selectPath,send,waitIdle,pass});
+      queueApproval,openReview,selectPath,selectSetting,send,waitIdle,pass});
     await require("./attachments.cjs")({app,page,home,port:server.address().port,calls,selectPath,send,waitIdle});
     pass("Selected lines and a reviewed image reached the vision model; rejection kept the draft and attachments");
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));

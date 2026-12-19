@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const {setTimeout:delay} = require("node:timers/promises");
+const { clickTool } = require("./conversation-tools.cjs");
 
 // Drive the same installed chat in both clients. Only OS-native approval
 // differs between the hosts; controls and process results are shared.
@@ -39,7 +40,7 @@ exports.verify = async function verify(frame,{workspace,approveJob}) {
     },previous);
   };
   try {
-    await frame.locator("#jobs").click();
+    await clickTool(frame,"#jobs");
     await start("build");
     await refresh("succeeded","Build succeeded");
     const first=await selected.inputValue();
@@ -49,7 +50,7 @@ exports.verify = async function verify(frame,{workspace,approveJob}) {
     const watch=await selected.inputValue();
     assert.ok(watch && watch!==first);
     await dialog.locator("#closeJobs").click();
-    await frame.locator("#jobs").click();
+    await clickTool(frame,"#jobs");
     await selected.selectOption(watch);
     await refresh("running","Tests are watching");
     await dialog.locator("#jobCancel").click();

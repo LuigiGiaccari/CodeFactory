@@ -18,6 +18,7 @@ import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
 import { readSelection, readImage, turnAttachments } from "./attachments.js";
 import { trackTurn } from "./turn-activity.js";
+import { saveTurnWork } from "./history.js";
 export { readSelection, readImage };
 
 function userMessage(prompt, attachments) {
@@ -122,6 +123,7 @@ async function runConversation(config, home, session, root, save, request, input
   }
   const { activity } = input;
   const trackedCall = meteredProvider(config, session, save);
+  const changedFiles=new Map();
   async function workspaceTool(call) {
     const editorContext={workspace:root,signal};
     if (editorDefinition && call.name==="editor_context") return {content:await editor.invoke(call,editorContext)};
@@ -145,8 +147,26 @@ async function runConversation(config, home, session, root, save, request, input
         };
       }
     }
-    let content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand:input.approveCommand,signal,
-      checkpoint: edit => captureEdit({home,root,session,start,save},edit)});
+    // Review the actual approved argv (read-only modes expand Git arguments)
+    // and record a command only when the runner returns a process result.
+    const redact=secondaryText(config,privateLines);
+    const reviewText=text=>redact(clean(text));
+    const recordChange=(name,preview)=>{
+      const key=process.platform==="win32" ? name.toLowerCase() : name;
+      let file=changedFiles.get(key);
+      if (!file) {
+        file={path:reviewText(name),diffs:[]};
+        changedFiles.set(key,file);
+        input.work.files.push(file);
+      }
+      file.diffs.push(preview);
+    };
+    const onCommand=(proposal,result,cancelled)=>{
+      input.work.commands.push({...result,command:reviewText(proposal.command),args:proposal.args.map(reviewText),
+        ...(cancelled && {cancelled:true}),stdout:reviewText(result.stdout),stderr:reviewText(result.stderr)});
+    };
+    let content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand:input.approveCommand,signal,onCommand,
+      checkpoint: edit => captureEdit({home,root,session,start,save,recordChange,clean:reviewText},edit)});
     if (baseline!==undefined && target?.edit) {
       try {
         const diagnostics=await editor.afterEdit(target.path,baseline,editorContext);
@@ -227,8 +247,9 @@ async function runConversation(config, home, session, root, save, request, input
       messages.push({ role: "assistant", content: clean(result.text || "") });
       session.outcome = "complete";
       session.restartTurns.at(-1).metrics = activity.finish("complete");
+      const review=await saveTurnWork(home,root,session,input.work);
       await save();
-      return { text: fullText, model: session.lastModel, sessionId: session.sessionId, attempted, cost: conversationCost(session), ...stateOf(home, root, session) };
+      return { text: fullText, model: session.lastModel, sessionId: session.sessionId, attempted, ...review, cost: conversationCost(session), ...stateOf(home, root, session) };
     }
     if (!toolsEnabled || result.toolCalls.length > 16) throw new Error("The provider requested unsupported tool use.");
     const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
@@ -367,17 +388,22 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
           session.mode = "act";
         } else session.mode = validMode(input.mode ?? session.mode ?? "act");
         const previousTurn = session.restartTurns?.at(-1);
-        try { return await runConversation(config, home, session, root, save, request, {...input,prepared,activity}); }
+        const work={files:[],commands:[]};
+        try { return await runConversation(config, home, session, root, save, request, {...input,prepared,activity,work}); }
         catch (error) {
           session.outcome = input.signal?.aborted ? "cancelled" : "failed";
           const turn = session.restartTurns?.at(-1);
-          if (turn && turn !== previousTurn) turn.metrics = activity.finish(session.outcome);
+          if (turn && turn !== previousTurn) {
+            turn.metrics = activity.finish(session.outcome);
+            error.userMessageIndex = turn.start;
+          }
           session.failure = { type: error.name === "ProviderError" ? "provider" : session.outcome,
             ...(Number.isInteger(error.status) && { httpStatus: error.status }), retryable: Boolean(error.retryable) };
           const answered = new Set(session.messages.filter(m => m.role === "tool").map(m => m.tool_call_id));
           for (const msg of [...session.messages]) for (const call of msg.tool_calls || []) {
             if (!answered.has(call.id)) session.messages.push({role:"tool",tool_call_id:call.id,content:"Interrupted. Inspect the workspace before proposing another edit."});
           }
+          if (turn && turn !== previousTurn) Object.assign(error,await saveTurnWork(home,root,session,work));
           await save();
           error.sessionId = session.sessionId;
           throw error;

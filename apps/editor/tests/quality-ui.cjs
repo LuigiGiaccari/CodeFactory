@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const quality = require("../../../tests/quality-fixture.cjs");
+const { clickTool } = require("./conversation-tools.cjs");
 
 exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HOME,selectSession=id=>frame.locator("#sessions").selectOption(id)}) {
   const {id,file} = await quality.seed(home,workspace);
@@ -13,7 +14,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   assert.ok(current>0 && current<quality.count);
   await frame.locator("#earlier").click();
   await frame.waitForFunction(count=>document.querySelectorAll("#chat article").length>count,current);
-  await frame.locator("#compact").click();
+  await clickTool(frame,"#compact");
   await frame.waitForFunction(()=>document.querySelector("#status").textContent==="Context compacted.");
   const after = JSON.parse(await fs.readFile(file,"utf8"));
   assert.ok(after.historyParts.messages.length>1);
@@ -23,7 +24,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   const draft = frame.locator("#prompt"),dialog=frame.locator("#suggestDialog[open]");
   await draft.fill(quality.draft);
   for (const use of [false,true]) {
-    await frame.locator("#suggest").click();
+    await clickTool(frame,"#suggest");
     await dialog.waitFor();
     await frame.waitForFunction(value=>document.querySelector("#suggestionText").textContent===value,quality.suggestion);
     await dialog.locator(use?"#useSuggestion":"#closeSuggestion").click();

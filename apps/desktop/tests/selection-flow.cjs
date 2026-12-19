@@ -96,13 +96,19 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
   const file=path.join(workspace,"src","selections.js");
   const rule = "Keep the original return value in explanations.";
   await fs.writeFile(path.join(workspace,"src","AGENTS.md"),rule);
-  await fs.writeFile(file,removed+"\r\n"+fileMarker+" "+code+" "+fileMarker+"\r\n");
+  await fs.writeFile(file,removed+"\r\n"+fileMarker+" "+code+" "+fileMarker+"\r\n"+("another line\r\n").repeat(50));
   await page.locator("#sideFiles").click();
   await page.locator("#sideFilesRefresh").click();
   await page.locator('#sideTree [data-path="src"]').click();
   await checkStalePreview(page);
   await page.locator('#sideTree [data-path="src/selections.js"]').click();
   await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value.includes("UNSELECTED_SOURCE_SENTINEL"));
+  assert.equal(await page.locator("#sideLineNumbers").textContent(),Array.from({length:54},(_,i)=>i+1).join("\n"));
+  await page.locator("#sideFilePreview").evaluate(preview=>{preview.scrollTop=preview.scrollHeight;});
+  await page.waitForFunction(()=>{
+    const offset=document.querySelector("#sideFilePreview").scrollTop;
+    return offset>0 && Math.abs(offset-document.querySelector("#sideLineNumbers").scrollTop)<1;
+  });
   await fs.writeFile(file,"NEW_DISK_CONTENT");
   await attachCode(page,removed);
   assert.equal(await page.locator("#prompt").inputValue(),"");
@@ -121,6 +127,7 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
   await attachCode(page,code,"#sideAskSelection");
   await page.waitForFunction(()=>document.activeElement===document.querySelector("#prompt"));
   assert.equal(await page.locator("#prompt").inputValue(),prompt);
+  assert.match(await page.locator("#attachment").textContent(),/src\/selections\.js · lines 2–3/);
   await page.locator("#reviewAttachments").click();
   await page.waitForFunction(text=>document.querySelector("#attachmentText").textContent===text,code);
   await page.locator("#closeAttachments").click();
@@ -152,7 +159,7 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
     assert.equal(await page.locator("#sessions").inputValue(),id);
     await page.locator("#send").click();
     await page.waitForFunction(()=>!document.querySelector("#send").disabled &&
-      document.querySelector("#attachment").textContent==="" && document.querySelector("#chat article:last-child span").textContent==="sample answer");
+      document.querySelector("#attachment").textContent==="" && document.querySelector("#chat article:last-child .turn-body").textContent==="sample answer");
     assert.equal(requests.length,before+1);
     const messages=requests.at(-1).messages;
     assert.ok(messages[0].content.includes(rule));

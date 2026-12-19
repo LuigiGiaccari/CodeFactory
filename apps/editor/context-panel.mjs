@@ -23,8 +23,9 @@ async function textFile(filename) {
 }
 
 export function contextPanel(api,getEngine,post) {
-  const attachments=new Map();
-  let source, result;
+  const parkedAttachments=new Map();
+  let attachments=new Map();
+  let draftKey, source, result;
   function report() {
     const items=Array.from(attachments,([id,a])=>({
       id,kind:a.kind || "text",name:a.name,
@@ -47,6 +48,17 @@ export function contextPanel(api,getEngine,post) {
   return {
     add,
     reset,
+    invalidateSelection() {source=result=undefined;},
+    selectDraft(key,adoptFrom) {
+      if (key===draftKey) return;
+      if (!draftKey || draftKey!==adoptFrom) {
+        if (draftKey && attachments.size) parkedAttachments.set(draftKey,attachments);
+        attachments=parkedAttachments.get(key) || new Map();
+        parkedAttachments.delete(key);
+      }
+      draftKey=key;
+      source=result=undefined;
+    },
     report,
     values:()=>Array.from(attachments.values()),
     sent() {reset();report();},

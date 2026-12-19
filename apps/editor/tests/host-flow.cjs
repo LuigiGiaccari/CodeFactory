@@ -53,6 +53,10 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
     }
     const last=type=>events.filter(event=>event.type===type).at(-1);
     await send("ready"); assert.match(last("error").message,/Choose.*profile/i);
+    await send("run",{prompt:"A plain text draft before setup"});
+    assert.equal(last("sendFailed").prompt,"A plain text draft before setup");
+    assert.equal(last("sendFailed").index,undefined);
+    assert.match(last("error").message,/Choose.*profile/i);
     selected=invalid;await send("setup");assert.match(last("error").message,/malformed JSON/);
     selected=config;await send("setup");assert.deepEqual(last("ready").models,["sample"]);
     await send("run",{prompt:"request a change"});
@@ -62,7 +66,11 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
     allow=true; await send("run",{prompt:"request a change"});
     assert.equal(approvals,2);assert.equal(await fs.readFile(original,"utf8"),"changed");
     await send("run",{prompt:"provider failure"});
+    assert.equal(last("sendFailed").prompt,"provider failure");
     assert.match(last("error").message,/503/);assert.equal(last("ready").sessionId,sessionId);
+    const failedIndex=last("sendFailed").index;
+    await send("historyPage");
+    assert.equal(last("historyPage").entries.find(entry=>entry.index===failedIndex)?.text,"provider failure");
     await send("report",{description:"Fixture failure."});
     const report=JSON.parse(await fs.readFile(last("reported").path,"utf8"));
     assert.equal(report.lastOutcome,"failed");assert.equal(report.failure.httpStatus,503);

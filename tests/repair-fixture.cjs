@@ -90,4 +90,4 @@ async function verify(root) {
   await promisify(execFile)("node", testCommand.args, { cwd: root, windowsHide: true, timeout: 10000 });
 }
 
-module.exports = { prompt, denied, success, testCommand, seed, reply, assertHistory, verify };
+module.exports = { prompt, denied, success, source, testCommand, seed, reply, assertHistory, verify };

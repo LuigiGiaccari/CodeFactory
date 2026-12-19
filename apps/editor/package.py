@@ -1,10 +1,12 @@
 """Build the extension package using Python's standard library."""
 from pathlib import Path
 import json
+import xml.etree.ElementTree as ET
 import zipfile
 
 HERE = Path(__file__).resolve().parent
 ENGINE = HERE.parents[1] / 'packages' / 'engine'
+BRAND = HERE.parents[1] / 'assets' / 'brand'
 def engine_files():
     modules = sorted(p for p in ENGINE.glob('*.js') if not p.name.endswith(('.test.js','.spec.js')))
     return [(f'engine/{p.name}', p.read_bytes()) for p in modules] + [('engine/package.json', b'{"type":"module"}')]
@@ -18,16 +20,26 @@ def build():
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
 <Metadata>{identity}<DisplayName>CodeFactory</DisplayName><Description xml:space="preserve">Workspace conversations with configured models.</Description>
 <Tags>chat</Tags><Categories>Machine Learning</Categories><GalleryFlags>Public</GalleryFlags>
-<Properties><Property Id="Microsoft.VisualStudio.Code.Engine" Value="{meta['engines']['vscode']}"/><Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace"/></Properties></Metadata>
+<Properties><Property Id="Microsoft.VisualStudio.Code.Engine" Value="{meta['engines']['vscode']}"/><Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace"/></Properties>
+<Icon>extension/{meta['icon']}</Icon></Metadata>
 <Installation><InstallationTarget Id="Microsoft.VisualStudio.Code"/></Installation><Dependencies/>
-<Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/></Assets></PackageManifest>'''
-    types = {'json':'application/json','cjs':'application/javascript','js':'application/javascript','mjs':'application/javascript','html':'text/html','css':'text/css','vsixmanifest':'text/xml'}
+<Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/>
+<Asset Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/{meta['icon']}" Addressable="true"/></Assets></PackageManifest>'''
+    types = {'json':'application/json','cjs':'application/javascript','js':'application/javascript','mjs':'application/javascript','html':'text/html','css':'text/css','png':'image/png','svg':'image/svg+xml','vsixmanifest':'text/xml'}
     content_types = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' + ''.join(f'<Default Extension="{ext}" ContentType="{mime}"/>' for ext,mime in types.items()) + '</Types>'
     with zipfile.ZipFile(out, 'w', compression=zipfile.ZIP_DEFLATED) as vsix:
         vsix.writestr('extension.vsixmanifest',manifest)
         vsix.writestr('[Content_Types].xml',content_types)
-        for name in ('package.json','host.mjs','context-panel.mjs','language.cjs','extension.cjs','update.cjs','media/chat.html','media/chat.js','media/actions.js','media/context.js','media/chat.css'):
+        for name in ('package.json','host.mjs','context-panel.mjs','language.cjs','extension.cjs','update.cjs','media/chat.html','media/chat.js','media/actions.js','media/context.js','media/chat.css','media/transcript.js','media/transcript.css'):
             vsix.write(HERE/name, 'extension/'+name)
+        vsix.write(BRAND/'factory-c.png', 'extension/'+meta['icon'])
+        glyph = BRAND/'factory-c.svg'
+        vsix.write(glyph, 'extension/media/factory-c.svg')
+        # Use the desktop light theme's accent to keep the tab glyph legible on white.
+        light = ET.parse(glyph).getroot()
+        light.set('fill', '#226551')
+        ET.register_namespace('', 'http://www.w3.org/2000/svg')
+        vsix.writestr('extension/media/factory-c-light.svg', ET.tostring(light, encoding='utf-8'))
         for name,content in engine_files(): vsix.writestr('extension/'+name, content)
     print(out)
 if __name__ == '__main__': build()

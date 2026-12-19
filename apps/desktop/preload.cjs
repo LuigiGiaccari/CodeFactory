@@ -2,11 +2,13 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("codefactory", {
   initialTheme: process.argv.includes("--codefactory-theme=light") ? "light" : "dark",
   secondary: process.argv.includes("--codefactory-secondary"),
+  copyText: text => ipcRenderer.invoke("codefactory:copy-text", text),
   setTheme: (theme) => ipcRenderer.invoke("codefactory:theme", theme),
   updateState: () => ipcRenderer.invoke("codefactory:update-state"),
   checkOrInstallUpdate: () => ipcRenderer.invoke("codefactory:update"),
   onUpdateState: fn => ipcRenderer.on("codefactory:update-state", (_event, state) => fn(state)),
   files: request => ipcRenderer.invoke("codefactory:files", request),
+  searchConversations: request => ipcRenderer.invoke("codefactory:search-conversations", request),
   addFileSelection: request => ipcRenderer.invoke("codefactory:add-file-selection", request),
   browser: request => ipcRenderer.send("codefactory:browser", request),
   postMessage: (value) => ipcRenderer.send("codefactory:request", value),

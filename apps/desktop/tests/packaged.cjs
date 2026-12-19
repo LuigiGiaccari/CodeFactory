@@ -5,6 +5,42 @@ const http = require("node:http");
 const os = require("node:os");
 const { once } = require("node:events");
 const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright");
+const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
+const transcript = require("./transcript-usability.cjs");
+
+async function checkComposerLayout(app, page) {
+  const original = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
+  const resize = async size => {
+    await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setContentSize(width, height), size);
+    await page.waitForFunction(([width, height]) => innerWidth === width && innerHeight === height, size);
+  };
+  try {
+    for (const size of [[1180,720], [900,650], [460,440]]) {
+      await resize(size);
+      const bounds = await page.evaluate(() => {
+        const chat = document.querySelector("#chat");
+        const send = document.querySelector("#send");
+        chat.scrollTop = chat.scrollHeight;
+        const before = send.getBoundingClientRect().bottom;
+        chat.scrollTop = 0;
+        const after = send.getBoundingClientRect().bottom;
+        const promptTop = document.querySelector("#prompt").getBoundingClientRect().top;
+        const rect = send.getBoundingClientRect();
+        const clickable = send.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        return { before, after, promptTop, clickable, transcriptBottom:chat.getBoundingClientRect().bottom,
+          scrollable:chat.scrollHeight > chat.clientHeight, height:innerHeight };
+      });
+      assert.ok(bounds.scrollable && bounds.transcriptBottom <= bounds.promptTop);
+      assert.ok(bounds.clickable && bounds.before === bounds.after && bounds.after <= bounds.height, JSON.stringify(bounds));
+    }
+    await page.locator("#toolsToggle").focus();
+    await page.keyboard.press("Enter");
+    await page.locator("#compact").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#toolsMenu").waitFor({state:"hidden"});
+  } finally { await resize(original); }
+  console.log("The transcript scrolls independently and Send stays visible at all three window sizes.");
+}
 
 async function main() {
   const executablePath = path.resolve(process.argv[2]);
@@ -20,6 +56,7 @@ async function main() {
     res.writeHead(200, { "content-type": "text/event-stream" });
     const send = (text) =>
       res.write("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n");
+    if (transcript.respond(message, send, res)) return;
     if (message.messages.at(-1).content === "wait") {
       send("pending");
       return;
@@ -56,10 +93,11 @@ async function main() {
     await page.waitForFunction(() =>
       document.querySelector("#cost").textContent.startsWith("Conversation cost: "),
     );
-    await page.locator("#report").click();
+    await clickTool(page, "#report");
     assert.equal(await page.locator("#includeTranscript").isChecked(), false);
     await page.locator("#description").fill("Review the displayed answer.");
     await page.getByRole("button", { name: "Save local report" }).click();
+    await openTools(page);
     await page.locator("#showReport").waitFor();
     const reportFile = (await fs.readdir(path.join(home, "reports")))[0];
     const report = JSON.parse(await fs.readFile(path.join(home, "reports", reportFile), "utf8"));
@@ -73,14 +111,22 @@ async function main() {
     assert.ok(id);
     await require("./sidebar-flow.cjs")(app,page,workspace);
     await require("./selection-flow.cjs")(app,page,workspace,requests);
+    await transcript.verify({app,page});
+    await checkComposerLayout(app,page);
     await page.locator("#new").click();
     await page.locator('[data-session-id="'+id+'"]').click();
     await page.getByText("Conversation selected.", { exact: false }).waitFor();
     await page.locator("#prompt").fill("wait");
     await page.locator("#send").click();
     await page.getByText("pending", { exact: true }).waitFor();
+    assert.equal(await page.locator("#send").isVisible(), false);
+    assert.equal(await page.locator("#cancel").isVisible(), true);
     await page.locator("#cancel").click();
     await page.waitForFunction(() => !document.querySelector("#send").disabled);
+    assert.equal(await page.locator("#cancel").isVisible(), false);
+    assert.equal(await page.locator("#send").isVisible(), true);
+    await require("./transcript-flow.cjs")(app,page);
+    await require("./workbench-flow.cjs")(app,page);
     console.log(
       "Packaged desktop shows profile models and cost, streams, saves a local report without transcript, resumes and cancels.",
     );

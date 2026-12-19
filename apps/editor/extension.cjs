@@ -46,6 +46,10 @@ exports.activate = (context) => {
       parallel ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active,
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [assets] },
     );
+    currentPanel.iconPath = {
+      light: vscode.Uri.joinPath(assets, "factory-c-light.svg"),
+      dark: vscode.Uri.joinPath(assets, "factory-c.svg"),
+    };
     current=currentPanel;
     panels.set(currentPanel,null);
     currentPanel.onDidChangeViewState(({webviewPanel})=>{if(webviewPanel.active) current=currentPanel;});
@@ -173,8 +177,8 @@ exports.activate = (context) => {
       if (msg?.type==="parallel") return open(true,workspace);
       return panelHost.handle(msg);
     });
-    const [template, css, script, actions, editorActions] = await Promise.all(
-      ["chat.html", "chat.css", "chat.js","actions.js","context.js"].map((name) =>
+    const [template, css, script, actions, editorActions, transcript, transcriptCss] = await Promise.all(
+      ["chat.html", "chat.css", "chat.js","actions.js","context.js","transcript.js","transcript.css"].map((name) =>
         fs.readFile(path.join(context.extensionPath, "media", name), "utf8"),
       ),
     );
@@ -184,6 +188,8 @@ exports.activate = (context) => {
       .replaceAll("{{source}}", "'nonce-" + nonce + "'")
       .replace('<script src="{{context}}"></script>',()=>'<script nonce="'+nonce+'">'+editorActions+'</script>')
       .replace('<script src="{{actions}}"></script>',()=>'<script nonce="'+nonce+'">'+actions+'</script>')
+      .replace('<script src="{{transcript}}"></script>',()=>'<script nonce="'+nonce+'">'+transcript+'</script>')
+      .replace('<link rel="stylesheet" href="{{transcriptCss}}">',()=>'<style nonce="'+nonce+'">'+transcriptCss+'</style>')
       .replace(
         '<link rel="stylesheet" href="{{css}}">',
         () => '<style nonce="' + nonce + '">' + css + "</style>",
