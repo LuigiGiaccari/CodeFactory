@@ -126,6 +126,10 @@ async function initialize() {
       if (!win.isDestroyed()) win.webContents.send("codefactory:response", msg);
     },
     getProfile: () => settings.profile,
+    getTree: root => settings.taskTrees?.[root],
+    setTree: (root,id) => save({taskTrees:{...settings.taskTrees,[root]:id}}),
+    chooseTranscript: () => pick("Import conversation",["openFile"],[{name:"Conversation",extensions:["json","jsonl","md","markdown"]}]),
+    confirmAction: async (message,detail) => (await dialog.showMessageBox(win,{type:"question",message,detail,buttons:["Cancel","Confirm"],defaultId:0,cancelId:0})).response===1,
     chooseProfile: async () => {
       const file = await pick(
         "Use profile",

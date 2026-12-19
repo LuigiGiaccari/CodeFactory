@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import {execFile} from "node:child_process";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import {promisify} from "node:util";
+import {privateActions,memoryPrompt,memoryCall} from "../packages/engine/private-state.js";
+import {readSession,withSession} from "../packages/engine/sessions.js";
+import {summarizeCosts} from "../packages/engine/accounting.js";
+
+async function setup(t) {
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-private-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
+  const workspace=path.join(tmp,"a"),other=path.join(tmp,"b"),home=path.join(tmp,"data");
+  await Promise.all([workspace,other].map(dir=>fs.mkdir(dir)));
+  const config={models:[]};
+  return {tmp,workspace,other,home,config,api:privateActions({home,config})};
+}
+
+test("private notes require trusted clone groups and reject stale edits",async t=>{
+  const {workspace,other,api,home,config}=await setup(t);
+  const git=promisify(execFile);
+  for (const [dir,url] of [[workspace,"https://example.invalid/team/project.git"],[other,"git@example.invalid:team/project.git"]]) {
+    await git("git",["init","--quiet",dir]);await git("git",["-C",dir,"remote","add","origin",url]);
+  }
+  const separate=await api.addMemory({workspace,scope:"workspace",text:"Separate note."});
+  assert.deepEqual(await api.listMemory({workspace:other}),[]);
+  await api.removeMemory({workspace,scope:"workspace",id:separate.id});
+  config.memory={sharedWorkspaces:{example:[workspace,other]}};
+  const note=await api.addMemory({workspace,scope:"workspace",text:"Use whole metres."});
+  assert.deepEqual(await api.listMemory({workspace:other}),[note]);
+  assert.equal((await api.addMemory({workspace,scope:"workspace",text:note.text})).id,note.id);
+  await api.updateMemory({workspace,...note,previousText:note.text,text:"Use millimetres."});
+  await assert.rejects(api.removeMemory({workspace,...note,previousText:note.text}),/changed/);
+  const data={home,config,workspace};
+  let captures=0;
+  const session={};
+  assert.match(await memoryPrompt({...data,session,save:async()=>captures++}),/millimetres/);
+  await api.removeMemory({workspace,...note});
+  assert.match(await memoryPrompt({...data,session,save:async()=>captures++}),/millimetres/);
+  assert.equal(captures,1);
+  assert.doesNotMatch(JSON.stringify(session),/millimetres/);
+  assert.equal(await memoryPrompt(data),"");
+  await api.memorySettings({workspace,enabled:false});
+  assert.equal(await memoryPrompt({...data,session}),"");
+  await api.memorySettings({workspace,enabled:true});
+  assert.equal(await memoryPrompt({...data,session}),"");
+  assert.deepEqual(await fs.readdir(workspace),[".git"]);
+});
+
+test("model-proposed memories require separate approval and recall leaves a neutral journal receipt",async t=>{
+  const {workspace,other,api,home,config}=await setup(t);
+  const data={home,config,workspace}, text="Synthetic scope note";
+  const call={name:"save_memory",arguments:JSON.stringify({scope:"workspace",text})};
+  assert.match((await memoryCall({...data,call})).content,/did not approve/);
+  const stop=new AbortController();
+  await assert.rejects(memoryCall({...data,signal:stop.signal,call,approveMemory:()=>{stop.abort();return true;}}),{name:"AbortError"});
+  assert.deepEqual(await api.listMemory({workspace}),[]);
+  await memoryCall({...data,call,approveMemory:async proposal=>proposal.text===text});
+  const found=await memoryCall({...data,call:{name:"recall_memory",arguments:'{"query":"scope"}'}});
+  assert.ok(found.content.includes(text) && !found.persisted.includes(text));
+  assert.deepEqual(await api.listMemory({workspace:other}),[]);
+  const inside=privateActions({config,home:path.join(workspace,"state")});
+  await assert.rejects(inside.addMemory({workspace,text}),/outside/);
+  assert.deepEqual(await fs.readdir(workspace),[]);
+});
+
+test("multi-conversation import is explicit, idempotent and preserves source, visible text and charges",async t=>{
+  const {workspace,other,api,home,tmp}=await setup(t);
+  const file=path.join(tmp,"history.json");
+  const data={tasks:[{id:"one",title:"First",messages:[{role:"user",text:"One"}]},{
+    id:"two",title:"Second",messages:[{role:"system",content:"hidden rule"},
+      {role:"user",content:[{type:"text",text:"Question"},{type:"tool_result",content:"private result"}]},
+      {role:"assistant",metrics:{inputTokens:12,outputTokens:6,cacheReadTokens:3,cost:.1},content:[{type:"thinking",text:"hidden thought"},{type:"text",text:"Answer"}]}]}]};
+  const original=JSON.stringify(data);await fs.writeFile(file,original);
+  assert.equal((await api.importConversation({workspace,file,preview:true})).choices.length,2);
+  await assert.rejects(api.importConversation({workspace,file}),/task ID/);
+  const args={workspace,file,task:"two"};
+  const copies=await Promise.all([api.importConversation(args),api.importConversation(args)]);
+  assert.equal(copies.filter(copy=>copy.imported).length,1);
+  assert.equal(copies[0].sessionId,copies[1].sessionId);
+  const id=copies[0].sessionId, record=await readSession(home,workspace,id);
+  assert.deepEqual(record.messages,[{role:"user",content:"Question"},{role:"assistant",content:"Answer"}]);
+  const totals=summarizeCosts(record.ledger);
+  assert.equal(totals.tokens.cachedInputTokens,3); assert.equal(totals.currencies[0].total,.1);
+  await withSession(home,workspace,id,async (s,_,save)=>{s.messages.push({role:"user",content:"Continue"});await save();});
+  assert.equal((await api.importConversation(args)).imported,false);
+  assert.equal((await readSession(home,workspace,id)).messages.at(-1).content,"Continue");
+  await assert.rejects(readSession(home,other,id),/not found/);
+  assert.equal(await fs.readFile(file,"utf8"),original);
+});
+
+test("Markdown preserves fenced speaker headings and imports reported totals from the export header",async t=>{
+  const {workspace,home,tmp,api}=await setup(t);
+  const file=path.join(tmp,"history.md");
+  const table="| **Exported by** | Example client |\n| **Cost** | $0.0040 |\n| **Tokens in** | 12 |";
+  const code=["~~~md","## User","~~~"].join("\n");
+  await fs.writeFile(file,"# Test\n"+table+"\n## User\nQuestion\n## Example client\n"+code+"\n## Activity\nDiagnostic");
+  const {sessionId}=await api.importConversation({workspace,file});
+  const record=await readSession(home,workspace,sessionId);
+  assert.deepEqual(record.messages.map(m=>m.content),["Question",code]);
+  assert.equal(summarizeCosts(record.ledger).currencies[0].measured,.004);
+  assert.equal(summarizeCosts(record.ledger).tokens.inputTokens,12);
+  assert.equal(summarizeCosts(record.ledger).calls,0);
+  await fs.writeFile(file,"# Test\n## You\nQuestion\n## Other speaker\nAnswer");
+  assert.deepEqual((await api.importConversation({workspace,file,preview:true})).possibleSpeakers,["Other speaker"]);
+  await assert.rejects(api.importConversation({workspace,file}),/speaker/);
+  assert.equal((await api.importConversation({workspace,file,speaker:"Other speaker"})).messageCount,2);
+});

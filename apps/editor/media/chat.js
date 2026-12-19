@@ -3,6 +3,7 @@
   const transport = editor || window.codefactory;
   const by = (id) => document.getElementById(id);
   const post = (type, rest = {}) => transport.postMessage({ type, ...rest });
+  const workflow = workflowUI(by,post);
   const prompt = by("prompt"),
     chat = by("chat"),
     status = by("status");
@@ -32,12 +33,14 @@
       "chooseWorkspace",
       "send",
       "report",
+      "mode","memory","trees","importChat","compact","executePlan","showPlan",
     ])
       by(id).disabled = value;
     by("cancel").disabled = !value;
   }
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
+    workflow(m);
     if (m.type === "ready") {
       const current = by("models").value;
       by("models").replaceChildren(new Option("Automatic model", ""));
@@ -51,6 +54,7 @@
       for (const s of m.sessions) by("sessions").add(new Option(s.title || s.sessionId, s.sessionId));
       if (m.sessionId) by("sessions").value = m.sessionId;
       by("report").hidden = !m.sessionId;
+      by("compact").hidden = !m.sessionId;
     } else if (m.type === "location") {
       by("location").textContent = m.workspace;
       if (draftKey !== m.workspaceKey) {
@@ -77,6 +81,7 @@
       by("attachment").textContent = "";
       by("sessions").value = "";
       by("report").hidden = true;
+      by("compact").hidden = true;
       by("showReport").hidden = true;
       by("previewIssue").hidden = true;
       by("openIssue").hidden = true;
@@ -163,3 +168,72 @@
   };
   post("ready");
 })();
+
+function workflowUI(by,post) {
+  let notes=[];
+  const open=id=>{if(!by(id).open) by(id).showModal();};
+  const click=(id,fn)=>{by(id).onclick=fn;};
+  const selectedNote=()=>notes.find(entry=>entry.id===by("memoryList").value);
+  const resetNote=()=>{
+    const note=selectedNote();
+    by("memoryText").value=note?.text || "";
+    by("memoryScope").value=note?.scope || "user";
+    by("memoryScope").disabled=!!note;
+    by("memoryRemove").disabled=!note;
+  };
+  by("mode").onchange=()=>post("setMode",{mode:by("mode").value});
+  for (const id of ["memory","trees","compact","importChat"]) click(id,()=>post(id));
+  click("executePlan",()=>post("executePlan",{model:by("models").value,profile:by("presets").value}));
+  click("showPlan",()=>post("readPlan"));
+  click("editPlan",()=>{
+    by("planEdit").value=by("planText").textContent;
+    by("planEdit").hidden=by("savePlan").hidden=false;
+    by("planText").hidden=by("editPlan").hidden=true;
+    by("planEdit").focus();
+  });
+  click("savePlan",()=>post("savePlan",{text:by("planEdit").value,previousText:by("planText").textContent}));
+  click("closePlan",()=>by("planDialog").close());
+  click("closeMemory",()=>by("memoryDialog").close());
+  click("closeTrees",()=>by("treesDialog").close());
+  by("memoryList").onchange=resetNote;
+  by("memoryEnabled").onchange=()=>post("memorySetting",{enabled:by("memoryEnabled").checked});
+  for (const id of ["memorySave","memoryRemove"]) click(id,()=>post(id,{
+    id:selectedNote()?.id,previousText:selectedNote()?.text,text:by("memoryText").value,scope:by("memoryScope").value}));
+  for (const id of ["treeCreate","treeUse","treePrimary","treeApply","treeRemove","treePublish"])
+    click(id,()=>post(id,{id:by("treeList").value,title:by("treeTitle").value,baseRef:by("treeBase").value.trim()}));
+  click("importChoice",()=>{const task=by("importList").value;by("importDialog").close();post("importChoice",{task,speaker:by("importSpeaker").value});});
+  click("cancelImport",()=>by("importDialog").close());
+  return m=>{
+    if (m.type==="workflowState") {
+      by("mode").value=m.state.mode;
+      by("showPlan").hidden=by("executePlan").hidden=!m.state.planPath;
+      by("workflowState").textContent=[m.tree,m.state.compactionCount ? "Compactions: "+m.state.compactionCount : ""].filter(Boolean).join(" · ");
+    } else if (m.type==="plan") {
+      by("planText").textContent=m.text;
+      by("planEdit").hidden=by("savePlan").hidden=true;
+      by("planText").hidden=by("editPlan").hidden=false;
+      by("planDialog").querySelector("[role=status]").textContent="";
+      open("planDialog");
+    }
+    else if (m.type==="memories") {
+      notes=m.entries;
+      by("memoryList").replaceChildren(new Option("New note",""),...notes.map(n=>new Option(n.scope+" · "+n.text.slice(0,80),n.id)));
+      by("memoryEnabled").checked=m.settings.enabled;
+      resetNote();open("memoryDialog");by("memoryDialog").querySelector("[role=status]").textContent="";
+    } else if (m.type==="worktrees") {
+      by("treeList").replaceChildren(...m.items.map(item=>new Option(item.branch,item.id)));
+      if (m.active) by("treeList").value=m.active;
+      for (const id of ["treeUse","treeApply","treeRemove","treePublish"]) by(id).disabled=!m.items.length;
+      open("treesDialog");by("treesDialog").querySelector("[role=status]").textContent=m.notice||"";
+    } else if (m.type==="importChoices") {
+      by("importList").replaceChildren(...m.choices.map(item=>new Option(item.title,item.id)));
+      by("speakerLabel").hidden=!m.possibleSpeakers.length;
+      by("importSpeaker").replaceChildren(...m.possibleSpeakers.map(name=>new Option(name,name)));
+      open("importDialog");
+    } else if (m.type==="notice") by("status").textContent=m.text;
+    else if (m.type==="error") {
+      const output=document.querySelector("dialog[open] [role=status]");
+      if (output) output.textContent=m.message;
+    }
+  };
+}

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 function requireValue(condition, message) {
   if (!condition) throw new Error("Invalid profile: " + message);
@@ -107,6 +107,27 @@ export function normalizeProfile(raw) {
   requireValue(record(raw) && raw.version === 1, "unsupported format");
   const connection = validateConnection(raw.connection);
   const modelIds = uniqueIds(raw.models, "model");
+  if (raw.memory !== undefined) {
+    requireValue(record(raw.memory) && (raw.memory.enabled === undefined || typeof raw.memory.enabled === "boolean"),"invalid memory settings");
+    const limit=raw.memory.maxTokens;
+    const groups=raw.memory.sharedWorkspaces;
+    requireValue(groups===undefined || (record(groups) && Object.entries(groups).every(([name,roots])=>
+      identifier(name) && Array.isArray(roots) && roots.length>0 && roots.every(root=>typeof root==="string" && isAbsolute(root)))),
+      "invalid trusted memory workspace groups");
+    requireValue(limit===undefined || limit==="auto" || (Number.isSafeInteger(limit) && limit>=0) ||
+      (typeof limit==="string" && /^\d+(?:\.\d+)?%$/.test(limit) && Number(limit.slice(0,-1))<=100),"invalid memory budget");
+  }
+  if (raw.importing !== undefined)
+    requireValue(record(raw.importing) && (raw.importing.assistantHeadings===undefined ||
+      (Array.isArray(raw.importing.assistantHeadings) && raw.importing.assistantHeadings.every(name=>identifier(name) && name.length<=80))),"invalid transcript speaker headings");
+  if (raw.compaction !== undefined) {
+    const settings = raw.compaction;
+    requireValue(record(settings), "invalid compaction settings");
+    requireValue(settings.inputTokens === undefined || Number.isSafeInteger(settings.inputTokens) && settings.inputTokens > 0, "invalid compaction input budget");
+    requireValue(settings.threshold === undefined || Number.isFinite(settings.threshold) && settings.threshold >= 0.1 && settings.threshold <= 0.95, "invalid compaction threshold");
+    requireValue(settings.strategy === undefined || ["basic","summary"].includes(settings.strategy), "unknown compaction strategy");
+    requireValue(settings.summaryModel === undefined || modelIds.has(settings.summaryModel), "unknown summary model");
+  }
   const groupIds = uniqueIds(raw.profiles, "routing profile");
   requireValue(![...groupIds].some(id => modelIds.has(id)), "model and routing identifiers overlap");
   const selectable = new Set([...modelIds,...groupIds]);

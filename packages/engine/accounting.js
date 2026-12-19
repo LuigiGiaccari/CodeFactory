@@ -87,28 +87,31 @@ export function accountCall({model, kind = "completion", status = "success", usa
 export function summarizeCosts(entries = []) {
   const tokens = Object.fromEntries(counters.map(key => [key, null]));
   const tokenCoverage = Object.fromEntries(counters.map(key => [key, 0]));
-  const summary = {calls: entries.length, measuredCalls: 0, estimatedCalls: 0, unknownCalls: 0,
+  const summary = {calls: entries.filter(entry=>entry.kind!=="import-total").length, measuredCalls: 0, estimatedCalls: 0, unknownCalls: 0,
     missingUsageCalls: 0, incompleteTokenCalls: 0, tokens, tokenCoverage, currencies: []};
   const groups = new Map();
   for (const entry of entries) {
+    const aggregate=entry.kind==="import-total";
+    if (aggregate) summary.importedTotals=true;
     const usage = normalizedUsage(entry.usage) ?? {};
-    if (!counters.some(key => usage[key] !== undefined)) summary.missingUsageCalls++;
-    if (usage.inputTokens === undefined || usage.outputTokens === undefined) summary.incompleteTokenCalls++;
+    if (!aggregate && !counters.some(key => usage[key] !== undefined)) summary.missingUsageCalls++;
+    if (usage.inputTokens === undefined || usage.outputTokens === undefined) { if (!aggregate) summary.incompleteTokenCalls++; }
     else usage.totalTokens ??= count(usage.inputTokens + usage.outputTokens);
     for (const key of counters) {
       if (usage[key] === undefined) continue;
-      tokenCoverage[key]++;
+      if (!aggregate) tokenCoverage[key]++;
       tokens[key] = (tokens[key] ?? 0) + usage[key];
     }
     const {source, amount: price, currency} = entry.cost ?? {};
     if (!["measured", "estimated"].includes(source) || amount(price) === undefined || !currencyCode(currency)) {
-      summary.unknownCalls++;
+      if (!aggregate) summary.unknownCalls++;
       continue;
     }
     const code = currencyCode(currency);
     const group = groups.get(code) ?? {currency: code, measured: 0, estimated: 0, total: 0, measuredCalls: 0, estimatedCalls: 0};
-    summary[source + "Calls"]++;
-    group[source + "Calls"]++;
+    if (!aggregate) summary[source + "Calls"]++;
+    if (!aggregate) group[source + "Calls"]++;
+    else group.importedTotal=true;
     group[source] += price;
     groups.set(code, group);
   }
@@ -124,12 +127,13 @@ export function summarizeCosts(entries = []) {
 }
 
 export function formatCostSummary(summary) {
-  if (!summary?.calls) return "No provider calls recorded";
+  if (!summary?.calls && !summary?.importedTotals) return "No provider calls recorded";
   const parts = [];
   for (const group of summary.currencies) {
-    if (group.measuredCalls) parts.push(group.currency + " " + group.measured + " reported");
+    if (group.measuredCalls || group.importedTotal) parts.push(group.currency + " " + group.measured + " reported");
     if (group.estimatedCalls) parts.push(group.currency + " " + group.estimated + " estimated");
   }
   if (summary.unknownCalls) parts.push("cost unknown for " + summary.unknownCalls + (summary.unknownCalls === 1 ? " call" : " calls"));
+  if (summary.importedTotals && !parts.length) parts.push("Imported usage totals; historical cost unavailable");
   return parts.join(", ");
 }

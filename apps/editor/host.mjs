@@ -8,13 +8,17 @@ export function createChatHost(api) {
   let workspace;
   let busy;
   let sessionId;
+  let baseWorkspace, tree, mode = "act", importFile;
   let attachment;
   let reportPath, reportId, issuePreview, issueUrl;
   let pending = Promise.resolve();
   let runRequested = false;
+  let cleanupTimer;
   const post = (type, data = {}) => api.post({ type, ...data });
   function changeConversation(id) {
     sessionId = id;
+    mode = "act";
+    importFile = undefined;
     attachment = reportPath = reportId = issuePreview = issueUrl = undefined;
     post("clear");
   }
@@ -31,12 +35,21 @@ export function createChatHost(api) {
     return engine;
   }
   async function refresh() {
-    workspace = await api.getWorkspace();
+    baseWorkspace = await api.getWorkspace();
+    workspace = tree?.workspace || baseWorkspace;
     const workspaceKey = createHash("sha256")
       .update(workspace || "")
       .digest("hex");
     post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey });
     const instance = await getEngine();
+    if (!tree && baseWorkspace && api.getTree) {
+      const id = await api.getTree(baseWorkspace);
+      if (id) {
+        tree = (await instance.worktrees({workspace:baseWorkspace})).find(t => t.id===id);
+        if (tree) return refresh();
+        await api.setTree(baseWorkspace,null);
+      }
+    }
     const sessions = workspace ? await instance.sessions(workspace) : [];
     post("ready", {
       models: instance.models(),
@@ -44,8 +57,26 @@ export function createChatHost(api) {
       sessions,
       sessionId,
     });
+    await postState(instance);
     if (sessionId && instance.conversationCost)
       post("cost", { cost: await instance.conversationCost({ workspace, sessionId }) });
+  }
+  async function postState(instance) {
+    const state = sessionId && instance.sessionState ? await instance.sessionState({workspace,sessionId}) : {mode,planPath:null,compactionCount:0};
+    mode = state.mode;
+    post("workflowState",{state,tree:tree?.branch});
+  }
+  async function resume(instance,id) {
+    const history=await instance.conversationHistory({workspace,sessionId:id});
+    changeConversation(id);
+    post("resumed",{sessionId:id,history});
+    await refresh();
+  }
+  async function selectTree(next) {
+    await api.setTree?.(baseWorkspace,next?.id || null);
+    tree=next;
+    changeConversation(undefined);
+    await refresh();
   }
   async function dispatch(message) {
     try {
@@ -57,10 +88,91 @@ export function createChatHost(api) {
         await refresh();
       } else if (message.type === "chooseWorkspace") {
         if (!(await api.chooseWorkspace())) return;
+        tree=undefined;
         changeConversation(undefined);
         await refresh();
       } else if (message.type === "ready") {
         await refresh();
+        if (!cleanupTimer) {
+          const collect=async ()=>{
+            cleanupTimer=setTimeout(collect,24*60*60*1000);
+            cleanupTimer.unref?.();
+            try {
+              const openWorkspaces=[baseWorkspace,workspace,...(api.openWorkspaces?.() || [])].filter(Boolean);
+              await engine?.cleanupWorktrees?.({openWorkspaces});
+            } catch { /* Maintenance can retry when a repository or Git becomes available. */ }
+          };
+          cleanupTimer=setTimeout(collect,5*60*1000);
+          cleanupTimer.unref?.();
+        }
+      } else if (message.type === "setMode") {
+        if (!["act","ask","plan"].includes(message.mode)) throw Error("Choose a conversation mode.");
+        const instance = await getEngine();
+        if (sessionId) await instance.setMode({workspace,sessionId,mode:message.mode});
+        mode=message.mode;
+        await postState(instance);
+      } else if (message.type === "readPlan") {
+        post("plan",{text:await (await getEngine()).readPlan({workspace,sessionId})});
+      } else if (message.type === "savePlan") {
+        post("plan",{text:await (await getEngine()).savePlan({workspace,sessionId,text:message.text,previousText:message.previousText})});
+      } else if (message.type === "compact") {
+        const instance=await getEngine();
+        const result=await instance.compact({workspace,sessionId});
+        await refresh();
+        post("notice",{text:result.compacted?"Context compacted.":"No earlier turns to compact."});
+      } else if (["memory","memorySave","memoryRemove","memorySetting"].includes(message.type)) {
+        const instance=await getEngine();
+        const fields={workspace,scope:message.scope,id:message.id,text:message.text,previousText:message.previousText};
+        if (message.type==="memorySave") await (message.id?instance.updateMemory:instance.addMemory)(fields);
+        if (message.type==="memoryRemove") await instance.removeMemory(fields);
+        if (message.type==="memorySetting") await instance.memorySettings({workspace,enabled:message.enabled});
+        post("memories",{entries:await instance.listMemory({workspace}),settings:await instance.memorySettings({workspace})});
+      } else if (message.type === "importChat" || message.type==="importChoice") {
+        if (!workspace) throw Error("Choose a workspace for the imported conversation.");
+        const instance=await getEngine();
+        if (message.type === "importChat") {
+          importFile=await api.chooseTranscript();
+          if (!importFile) return;
+          const {choices,possibleSpeakers}=await instance.importConversation({workspace,file:importFile,preview:true});
+          if (choices.length>1 || possibleSpeakers.length) { post("importChoices",{choices,possibleSpeakers}); return; }
+        }
+        if (!importFile) throw Error("Choose a transcript file first.");
+        const result=await instance.importConversation({workspace,file:importFile,task:message.task,speaker:message.speaker});
+        await resume(instance,result.sessionId);
+        post("notice",{text:(result.imported?"Imported ":"Opened existing import with ")+result.messageCount+" messages."});
+      } else if (["trees","treeCreate","treeUse","treePrimary","treeApply","treeRemove","treePublish"].includes(message.type)) {
+        if (!baseWorkspace) throw Error("Choose a Git workspace first.");
+        const instance=await getEngine();
+        let notice;
+        const fields={workspace:baseWorkspace,id:message.id};
+        if (message.type==="treeCreate") await selectTree(await instance.createWorktree({workspace:baseWorkspace,title:message.title,baseRef:message.baseRef||undefined}));
+        if (message.type==="treePrimary") await selectTree(undefined);
+        if (message.type==="treeUse") {
+          const selected=(await instance.worktrees(fields)).find(t=>t.id===message.id);
+          if (!selected) throw Error("Select an existing worktree.");
+          await selectTree(selected);
+        }
+        if (message.type==="treeApply") {
+          const info=await instance.inspectWorktree(fields);
+          if (!await api.confirmAction("Apply worktree changes to the primary workspace?",[info.branch,info.sourceWorkspace,...(info.files||[])].join("\n"))) return;
+          const result=await instance.applyWorktree(fields);
+          notice=result.applied?"Worktree changes applied.":"No changes to apply.";
+        }
+        if (message.type==="treeRemove") {
+          const info=await instance.inspectWorktree(fields);
+          const question=info.dirty?"Discard local files and changes and remove this worktree?":"Remove this worktree?";
+          if (!await api.confirmAction(question,[info.path,...(info.removalFiles||[])].join("\n"))) return;
+          await instance.removeWorktree({...fields,discard:info.dirty===true,removalRevision:info.removalRevision});
+          if (tree?.id===message.id) await selectTree(undefined);
+          notice="Worktree removed.";
+        }
+        if (message.type==="treePublish") {
+          const preview=await instance.previewWorktree(fields);
+          const detail=[message.title,preview.repository+" · "+preview.branch+" → "+preview.base,...preview.files].join("\n");
+          if (!await api.confirmAction("Commit, push and publish this pull request?",detail)) return;
+          notice=(await instance.publishWorktree({...fields,title:message.title,body:message.body,previewRevision:preview.revision,confirmed:true})).url;
+        }
+        post("worktrees",{items:await instance.worktrees({workspace:baseWorkspace}),active:tree?.id,notice});
       } else if (message.type === "report") {
         if (!workspace || !sessionId) throw Error("Select a conversation to report.");
         if (typeof message.description !== "string" || !message.description.trim())
@@ -121,11 +233,7 @@ export function createChatHost(api) {
         if (!sessions.some((s) => s.sessionId === message.sessionId))
           throw Error("This conversation is unavailable in the current workspace.");
         const instance = await getEngine();
-        const history = await instance.conversationHistory({ workspace, sessionId: message.sessionId });
-        changeConversation(message.sessionId);
-        post("resumed", { sessionId, history });
-        if (instance.conversationCost)
-          post("cost", { cost: await instance.conversationCost({ workspace, sessionId }) });
+        await resume(instance,message.sessionId);
       } else if (message.type === "attach") {
         const filename = await api.chooseAttachment();
         if (!filename) return;
@@ -140,11 +248,12 @@ export function createChatHost(api) {
           text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
         };
         post("attached", { name: attachment.name });
-      } else if (message.type === "run") {
+      } else if (message.type === "run" || message.type==="executePlan") {
         if (
+          message.type==="run" && (
           typeof message.prompt !== "string" ||
           !message.prompt.trim() ||
-          message.prompt.length > 200000
+          message.prompt.length > 200000)
         )
           return;
         const controller = busy;
@@ -157,7 +266,9 @@ export function createChatHost(api) {
           const result = await instance.run({
             workspace,
             sessionId,
-            prompt: message.prompt.trim(),
+            prompt: message.prompt?.trim(),
+            mode: message.type==="executePlan" ? "act" : mode,
+            executePlan: message.type==="executePlan",
             attachments: attachment ? [attachment] : [],
             model: message.model || undefined,
             profile: message.profile || undefined,
@@ -174,6 +285,8 @@ export function createChatHost(api) {
               if (controller.signal.aborted) return false;
               return (await api.approveCommand?.(command, controller.signal)) === true && !controller.signal.aborted;
             },
+            approveMemory: async ({scope,text}) => !controller.signal.aborted &&
+              await api.confirmAction("Save this private "+scope+" note?",text) && !controller.signal.aborted,
           });
           sessionId = result.sessionId;
           if (result.cost) post("cost", { cost: result.cost });
@@ -208,7 +321,8 @@ export function createChatHost(api) {
       return Promise.resolve();
     }
     if (runRequested) return Promise.resolve();
-    if (message.type === "run") {
+    const startsRun = message.type === "run" || message.type === "executePlan";
+    if (startsRun) {
       runRequested = true;
       busy = new AbortController();
     }
@@ -216,8 +330,8 @@ export function createChatHost(api) {
     // while a native dialog is open. Stop remains available outside this queue.
     const result = pending.then(() => dispatch(message));
     pending = result.catch(() => {});
-    if (message.type === "run") return result.finally(() => { runRequested = false; busy = undefined; });
+    if (startsRun) return result.finally(() => { runRequested = false; busy = undefined; });
     return result;
   }
-  return { handle, cancel: () => busy?.abort() };
+  return { handle, cancel: () => { clearTimeout(cleanupTimer); cleanupTimer=undefined; busy?.abort(); } };
 }

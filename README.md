@@ -47,7 +47,55 @@ For a noninteractive CLI run, supply `--command-approvals <file>` with a JSON ar
 
 Batch file edits also require `--approve-edits`. Use `--no-tools` for conversation without workspace access or command execution.
 
-## Conversation costs and bug reports
+## Conversation workflows
+
+### Modes, plans and context
+
+Choose **Ask** to explore a workspace, **Plan** to prepare Markdown, and **Act** to make approved changes. Ask and Plan offer read-only Git inspection alongside file reads and search. Plan can propose a private `PLAN.md` and companion files under `plan/`. Edits to project Markdown files such as `README.md` require approval. The **View plan** dialog lets you review and edit the saved plan. **Execute plan** reads the latest saved Markdown and begins an Act turn. A mode change alone sends no request.
+
+```sh
+codefactory run --workspace . --mode ask --prompt "Where does this project parse input?"
+codefactory mode --workspace . --session <id> --mode plan
+codefactory run --workspace . --session <id> --prompt "Prepare a plan to improve the parser tests."
+codefactory state --workspace . --session <id>
+codefactory execute-plan --workspace . --session <id>
+codefactory compact --workspace . --session <id>
+```
+
+In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Compact context** shortens the history sent to the model. The saved conversation keeps its original messages and cost ledger. Automatic compaction uses the selected model's budget and can retry a context overflow. The external profile accepts `compaction.strategy` (`summary` or `basic`), `threshold` (a fraction), `inputTokens`, and an optional `summaryModel`. Provider-generated summaries are metered. Basic compaction runs locally.
+
+### Private memory and conversation import
+
+Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. A conversation captures its automatic notes on first use and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
+
+```sh
+codefactory memory add --scope user --text "Use metric units."
+codefactory memory add --workspace . --scope workspace --text "Run the parser test before editing."
+codefactory memory list --workspace .
+codefactory import --workspace . --file transcript.md
+codefactory import --workspace . --file history.json --list
+codefactory import --workspace . --file history.json --task <id>
+```
+
+Linked Git worktrees share workspace notes. To share them across independent clones, define `memory.sharedWorkspaces` in the private profile as an object mapping a group name to an array of trusted absolute repository paths. The optional `memory.maxTokens` accepts a token count, a percentage, or `"auto"`.
+
+**Import conversation** opens a file picker. Supported inputs include Markdown with speaker headings, JSON or JSONL messages, structured text blocks, recorded chat activity, and multi-conversation task files. Choose a conversation for a multi-task file. For Markdown with a custom speaker, select its heading, pass `--speaker`, or configure `importing.assistantHeadings` in the private profile. The importer copies visible dialogue into the selected workspace's private history. It preserves available usage and charges, skips execution and approval records, and leaves the original file untouched. Repeating the import opens the same saved copy, including later turns.
+
+### Task worktrees
+
+Open **Worktrees** in a Git project to start a conversation in an isolated branch from the current commit or a selected local branch, commit or fetched remote-tracking ref. The CLI accepts the same selection with `--base`. Use **Use primary workspace** to return. **Apply changes** stages the task's changes in the original checkout after checking for conflicts and overlapping local edits. **Remove worktree** retains unmerged commits on the branch and preserves the conversation. Discarding local files requires explicit confirmation. **Publish pull request** previews the GitHub destination and changes before committing and pushing.
+
+```sh
+codefactory worktree create --workspace . --title "Parser tests"
+codefactory run --workspace . --worktree <id> --prompt "Inspect the parser tests."
+codefactory worktree inspect --workspace . --id <id>
+codefactory worktree apply --workspace . --id <id>
+codefactory worktree remove --workspace . --id <id>
+```
+
+The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees.branchPrefix`. The default branch prefix comes from the operating system username. Desktop and VS Code periodically check for clean, merged, idle managed worktrees. Set `worktrees.keepDays` to change the seven-day retention period or to `0` to turn cleanup off.
+
+### Costs and reports
 
 Each session keeps a ledger for model requests, retries, tool turns, and model-assisted routing. All clients show reported charges, estimates, and calls whose cost is unknown. To estimate from token usage, set a model's `pricing` in the external profile, for example `{"currency":"USD","inputPerMillion":1,"outputPerMillion":2}`. Optional cache read and write rates use the same units. If a provider rejects streaming usage requests, set `connection.includeUsage` to `false`. A resumed conversation retains its original rates and charges.
 

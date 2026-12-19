@@ -3,6 +3,7 @@ const fs = require("node:fs/promises");
 const http = require("node:http");
 const { once } = require("node:events");
 const repair = require("../../../tests/repair-fixture.cjs");
+const workflow = require("../../../tests/conversation-fixture.cjs");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 exports.run = async function run(vscode = require("vscode")) {
   const ext = vscode.extensions.getExtension("codefactory-tools.codefactory-editor");
@@ -29,7 +30,7 @@ exports.run = async function run(vscode = require("vscode")) {
         const messages=body.messages;
         let completion;
         try {
-          completion=repair.reply(body);
+          completion=workflow.reply(body) || repair.reply(body);
         } catch (error) {
           fixtureError=error;
           res.writeHead(500).end();
@@ -62,6 +63,7 @@ exports.run = async function run(vscode = require("vscode")) {
           models: [{ id: "sample", pricing: {currency:"USD",inputPerMillion:1,outputPerMillion:2} }],
           profiles: [{ id: "standard", pool: ["sample"], rules: [] }],
           defaultProfile: "standard",
+          compaction:{strategy:"basic",inputTokens:2048,threshold:0.9},
         }),
       );
     }
@@ -118,6 +120,20 @@ exports.run = async function run(vscode = require("vscode")) {
       assert.equal(recoveredReport.cost.calls, fixed.ledger.length);
       assert.equal(recoveredReport.cost.estimatedCalls, fixed.ledger.length);
       assert.ok(!Object.hasOwn(recoveredReport,"transcript"));
+      const stateDir=path.dirname(process.env.CODEFACTORY_QA_RECEIPT);
+      const transcript=path.join(stateDir,"selected.json"), content=JSON.stringify(workflow.importFile());
+      await fs.writeFile(transcript,content);
+      await fs.writeFile(path.join(stateDir,"workflow-input.json"),JSON.stringify({
+        workspace,transcript,prompts:workflow.prompts,userNote:workflow.userNote,workspaceNote:workflow.workspaceNote,contents:workflow.contents}));
+      await interact("Conversation");
+      assert.equal(await fs.readFile(transcript,"utf8"),content);
+      const result=(await readRecords(sessionDir)).find(s=>s.title===workflow.prompts.ask);
+      assert.equal(result.mode,"act");
+      assert.ok(result.compaction.count>=1 && result.ledger.length>=5);
+      assert.ok(result.messages.some(m=>m.role==="user" && m.content===workflow.prompts.ask));
+      const gitEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith("GIT_")));
+      const staged=await run("git",["-C",workspace,"diff","--cached","--name-only"],{windowsHide:true,env:gitEnv});
+      assert.deepEqual(staged.stdout.trim().split(/\r?\n/),["task-only.txt","workflow.txt"]);
     } else if (port) {
       const { chromium } = require(process.env.CODEFACTORY_PLAYWRIGHT);
       const browser = await chromium.connectOverCDP("http://127.0.0.1:" + port, { timeout: 10000 });

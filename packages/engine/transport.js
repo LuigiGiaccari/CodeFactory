@@ -65,6 +65,11 @@ function statusError(status) {
 
 function responseError(error) {
   const status = Number(error?.status ?? error?.code);
+  if (contextOverflow(error)) {
+    const failure = statusError(Number.isInteger(status) && status >= 400 ? status : 400);
+    failure.contextOverflow = true;
+    return failure;
+  }
   if (Number.isInteger(status) && status >= 400 && status < 600) return statusError(status);
   const retryable = [error?.type, error?.code].some(value =>
     ["rate_limit_exceeded", "rate_limit_error", "server_error", "overloaded_error", "service_unavailable", "timeout"].includes(value)
@@ -192,7 +197,13 @@ function parseJSON(raw) {
   catch { throw new ProviderError("The model provider returned invalid JSON."); }
 }
 
-async function errorResponseUsage(response, currency) {
+function contextOverflow(error) {
+  const code = error?.code ?? error?.type;
+  return ["context_length_exceeded", "context_window_exceeded", "input_too_long"].includes(code) ||
+    typeof error?.message === "string" && /maximum context length|context (?:window|length).{0,30}exceed|exceed.{0,30}context (?:window|length)/i.test(error.message);
+}
+
+async function errorResponseInfo(response, currency) {
   const body = response.body;
   if (!body) return undefined;
   if (!/\bjson\b/i.test(response.headers.get("content-type") ?? "")) {
@@ -212,7 +223,8 @@ async function errorResponseUsage(response, currency) {
     // Error diagnostics are never retained. Only return bounded, numeric
     // accounting fields if the provider supplied any alongside its error.
     const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    return readProviderUsage(data?.usage ?? data?.error?.usage, currency);
+    return {usage:readProviderUsage(data?.usage ?? data?.error?.usage, currency),
+      contextOverflow:contextOverflow(data?.error ?? data)};
   } catch { return undefined; }
   finally {
     try { await reader.cancel(); } catch { /* Response may already be closed. */ }
@@ -302,8 +314,11 @@ export async function complete({ connection, model, messages, tools, options, si
     requestStarted = true;
     const response = await sendRequest(url, headers, encoded, requestSignal);
     if (!response.ok) {
-      usage = await errorResponseUsage(response, connection.usageCurrency);
-      throw statusError(response.status);
+      const info = await errorResponseInfo(response, connection.usageCurrency);
+      usage = info?.usage;
+      const error = statusError(response.status);
+      error.contextOverflow = response.status === 413 || Boolean(info?.contextOverflow);
+      throw error;
     }
     if (!response.body) throw new ProviderError("The model provider returned an empty response.", true);
     if ((response.headers.get("content-type") ?? "").toLowerCase().includes("text/event-stream")) {

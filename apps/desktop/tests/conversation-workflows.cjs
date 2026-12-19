@@ -1,0 +1,130 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { promisify } = require("node:util");
+const exec = promisify(require("node:child_process").execFile);
+const fixture = require("../../../tests/conversation-fixture.cjs");
+
+module.exports = async ({app,page,home,port,calls,queueApproval,openReview,selectPath,send,waitIdle,pass}) => {
+  const project = path.join(home,"workflow-project"), second = path.join(home,"workflow-other");
+  await Promise.all([project,second].map(dir => fs.mkdir(dir)));
+  const git = (...args) => exec("git",args,{cwd:project,windowsHide:true,timeout:10000});
+  await git("init","-q");
+  await git("config","core.autocrlf","false");
+  await git("-c","user.name=Tester","-c","user.email=tester@example.invalid","commit","--allow-empty","-qm","Start fixture");
+  const config = path.join(home,"workflow-profile.json");
+  const settings = fixture.profile(port);
+  settings.models.push({id:"plan-executor"});
+  settings.profiles.push({id:"reviewed-plans",pool:["plan-executor"],rules:[]});
+  await fs.writeFile(config, JSON.stringify(settings));
+  await selectPath(app,page,"#setup",config);
+  await page.locator("#models option[value=sample]").waitFor({state:"attached"});
+  async function choose(dir) {
+    await selectPath(app,page,"#chooseWorkspace",dir);
+    await page.waitForFunction(value => document.querySelector("#location").textContent === value, path.basename(dir));
+  }
+  async function complete(prompt,text) {
+    await send(page,prompt);
+    await page.locator("#chat article").last().getByText(text,{exact:true}).waitFor();
+    await waitIdle(page);
+  }
+  async function approve(action,content) {
+    await queueApproval(app,["View proposed contents","Apply"]);
+    const preview = await openReview(app,action);
+    await preview.waitForFunction(expected => document.querySelector("#contents").textContent === expected,content);
+    await preview.close();
+    await waitIdle(page);
+  }
+  await choose(project);
+  await page.locator("#mode").selectOption("ask");
+  await complete(fixture.prompts.ask,"Tool failed: Ask mode is read-only.");
+  await assert.rejects(fs.stat(path.join(project,"workflow.txt")),{code:"ENOENT"});
+  await page.locator("#mode").selectOption("plan");
+  await approve(() => send(page,fixture.prompts.plan),fixture.plan);
+  await page.locator("#showPlan").click();
+  await page.locator("#planDialog[open]").waitFor();
+  assert.equal(await page.locator("#planText").textContent(),fixture.plan);
+  const reviewed = fixture.plan + "\nCheck the outcome with a second run.\n";
+  await page.locator("#editPlan").click();
+  await page.locator("#planEdit").fill(reviewed);
+  await page.locator("#savePlan").click();
+  await page.waitForFunction(text=>document.querySelector("#planText").textContent===text,reviewed);
+  await page.locator("#closePlan").click();
+  const requests = calls.length;
+  await page.locator("#mode").selectOption("act");
+  await page.locator("#showPlan").waitFor();
+  assert.equal(calls.length,requests);
+  await assert.rejects(fs.stat(path.join(project,"workflow.txt")),{code:"ENOENT"});
+  await page.locator("#presets").selectOption("reviewed-plans");
+  await approve(() => page.locator("#executePlan").click(), fixture.contents);
+  assert.equal(calls.at(-1).model,"plan-executor");
+  await page.locator("#presets").selectOption("");
+  assert.ok(calls.at(-1).messages.some(m=>m.role==="user" && m.content.includes(reviewed)));
+  assert.equal(await fs.readFile(path.join(project,"workflow.txt"),"utf8"),fixture.contents);
+  const baseline = "Task baseline\n";
+  await fs.writeFile(path.join(project,"workflow.txt"),baseline);
+  await git("add","workflow.txt");
+  await git("-c","user.name=Tester","-c","user.email=tester@example.invalid","commit","-qm","Complete plan");
+  await page.locator("#compact").click();
+  await page.waitForFunction(()=>document.querySelector("#workflowState").textContent.includes("Compactions: 1"));
+  const id = await page.locator("#sessions").inputValue();
+  await page.locator("#new").click();
+  await page.locator("#sessions").selectOption(id);
+  await page.waitForFunction(()=>document.querySelector("#workflowState").textContent.includes("Compactions: 1"));
+  assert.ok((await page.locator("#chat").innerText()).includes(fixture.prompts.ask));
+  pass("Ask guarded an edit, Plan saved private Markdown, explicit execution applied it, and compaction preserved history");
+
+  await page.locator("#memory").click();
+  for (const [scope,text] of [["user",fixture.userNote],["workspace",fixture.workspaceNote]]) {
+    await page.locator("#memoryScope").selectOption(scope);
+    await page.locator("#memoryText").fill(text);
+    await page.locator("#memorySave").click();
+    await page.waitForFunction(note=>document.querySelector("#memoryList").textContent.includes(note),text);
+  }
+  await page.locator("#closeMemory").click();
+  await page.locator("#new").click();
+  await complete(fixture.prompts.remember,[fixture.userNote,fixture.workspaceNote].join(" "));
+  await choose(second);
+  await complete(fixture.prompts.remember,fixture.userNote);
+  await choose(project);
+  pass("Personal notes carried across workspaces while project notes stayed scoped");
+
+  const file = path.join(home,"conversation-input.json");
+  const original = JSON.stringify(fixture.importFile());
+  await fs.writeFile(file,original);
+  await selectPath(app,page,"#importChat",file);
+  await page.getByText("Previously chose amber.",{exact:true}).waitFor();
+  await complete(fixture.prompts.continue,"Amber confirmed.");
+  assert.equal(await fs.readFile(file,"utf8"),original);
+  const imported = await page.locator("#sessions").inputValue();
+  await selectPath(app,page,"#importChat",file);
+  await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("existing import"));
+  assert.equal(await page.locator("#sessions").inputValue(),imported);
+  pass("Explicit conversation import preserved its source and resumed the same local session");
+
+  await page.locator("#trees").click();
+  await page.locator("#treeTitle").fill("Workflow isolation");
+  await page.locator("#treeCreate").click();
+  await page.waitForFunction(()=>Boolean(document.querySelector("#treeList").value));
+  await page.locator("#closeTrees").click();
+  await approve(() => send(page,fixture.prompts.write),fixture.contents);
+  assert.equal(await fs.readFile(path.join(project,"workflow.txt"),"utf8"),baseline);
+  const listings = (await git("worktree","list","--porcelain")).stdout;
+  const managed = listings.split(/\r?\n/).filter(line=>line.startsWith("worktree ")).at(-1).slice(9);
+  assert.equal(await fs.readFile(path.join(managed,"workflow.txt"),"utf8"),fixture.contents);
+  await git("-C",managed,"add","workflow.txt");
+  await git("-C",managed,"-c","user.name=Tester","-c","user.email=tester@example.invalid","commit","-qm","Finish task");
+  await page.locator("#trees").click();
+  await queueApproval(app,["Confirm"]);
+  await page.locator("#treeApply").click();
+  await page.waitForFunction(()=>document.querySelector("#treesDialog [role=status]").textContent.includes("applied"));
+  assert.equal(await fs.readFile(path.join(project,"workflow.txt"),"utf8"),fixture.contents);
+  await page.locator("#treePrimary").click();
+  await page.waitForFunction(()=>document.querySelector("#location").textContent==="workflow-project");
+  await queueApproval(app,["Confirm"]);
+  await page.locator("#treeRemove").click();
+  await page.waitForFunction(()=>document.querySelector("#treesDialog [role=status]").textContent.includes("removed"));
+  await assert.rejects(fs.stat(managed),{code:"ENOENT"});
+  await page.locator("#closeTrees").click();
+  pass("Worktree creation isolated task changes, Apply brought them into the primary checkout, and clean removal succeeded");
+};

@@ -17,3 +17,8 @@ dialog { max-width:min(500px,90vw); width:28rem; border:1px solid GrayText; bord
 dialog h2 { margin-top:0; font-size:1.15rem }
 #cost { margin-right:auto }
 #issueTitle { display:block;width:100%;margin-top:.3rem;font:inherit; }
+[hidden] { display:none !important }
+#planDialog { width:42rem; max-width:90vw }
+#planText, dialog [role=status] { white-space:pre-wrap; overflow-wrap:anywhere }
+dialog select, dialog input { max-width:100% }
+dialog:modal { max-height:85vh; overflow:auto }

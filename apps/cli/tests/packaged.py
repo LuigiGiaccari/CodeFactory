@@ -9,5 +9,5 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("archive", type=Path)
 archive = parser.parse_args().archive.resolve(strict=True)
 env = {**os.environ, "CODEFACTORY_TEST_CLI_ARCHIVE": str(archive), "CODEFACTORY_TEST_PYTHON": sys.executable}
-suite = Path(__file__).with_name("packaged.test.js")
-sys.exit(subprocess.run(["node", "--test", str(suite)], env=env, check=False).returncode)
+suites = [Path(__file__).with_name(name) for name in ("packaged.test.js", "conversation.test.js")]
+sys.exit(subprocess.run(["node", "--test", *map(str,suites)], env=env, check=False).returncode)

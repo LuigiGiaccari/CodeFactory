@@ -8,6 +8,7 @@ const { once } = require("node:events");
 const { promisify } = require("node:util");
 const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright");
 const repair = require("../../../tests/repair-fixture.cjs");
+const conversation = require("../../../tests/conversation-fixture.cjs");
 const exec = promisify(execFile);
 
 const sampleText = "Forecast < target & within tolerance.\n";
@@ -22,7 +23,7 @@ function provider() {
       for await (const chunk of req) text += chunk;
       const body = JSON.parse(text);
       calls.push(body);
-      const completion = repair.reply(body);
+      const completion = conversation.reply(body) || repair.reply(body);
       if (completion) {
         res.writeHead(200, {"content-type": "application/json"});
         res.end(JSON.stringify(completion));
@@ -276,6 +277,8 @@ async function main() {
     assert.equal(report.lastOutcome, "complete");
     assert.equal(Object.hasOwn(report, "transcript"), false);
     pass("Repair search, failed command, approved edit and passing command; history, costs and private report survive restart");
+    await require("./conversation-workflows.cjs")({app,page,home,port:server.address().port,calls,
+      queueApproval,openReview,selectPath,send,waitIdle,pass});
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
   } finally {
     if(app) await app.close();

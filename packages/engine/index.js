@@ -6,7 +6,11 @@ import { writeReport } from "./reports.js";
 import { selectRoute } from "./router.js";
 import { dataHome, listSessions, readSession, withSession } from "./sessions.js";
 import { complete } from "./transport.js";
-import { workspaceCall, workspaceTools } from "./workspace.js";
+import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode } from "./modes.js";
+import { budget, compactContext, estimateTokens, projected } from "./context.js";
+import { memoryCall, memoryEnabled, memoryPrompt, memoryTools, privateActions } from "./private-state.js";
+import { withWorktreeRun, worktreeActions } from "./worktrees.js";
+import fs from "node:fs/promises";
 
 function userMessage(prompt, attachments) {
   if (typeof prompt !== "string" || !prompt.trim()) throw new Error("Provide a prompt.");
@@ -25,17 +29,9 @@ function conversationCost(session) {
   return { ...summary, partialHistory, display };
 }
 
-async function runConversation(config, session, root, save, request, input) {
-  const { prompt, profile, model, onText, signal, approveEdit, features = {}, toolsEnabled = true } = input;
-  const messages = [...session.messages, request];
+function meteredProvider(config, session, save) {
   if (!Array.isArray(session.ledger)) { session.ledger = []; session.partialCostHistory = true; }
-  session.messages = messages;
-  session.title ||= prompt.trim().slice(0, 100);
-  session.outcome = "in_progress";
-  delete session.failure;
-  await save();
-
-  async function trackedCall(kind, options) {
+  return async (kind, options) => {
     const pricing = config.models.find(entry => entry.id === options.model)?.pricing;
     let response;
     try { response = await complete(options); }
@@ -49,18 +45,44 @@ async function runConversation(config, session, root, save, request, input) {
     session.ledger.push(accountCall({ model: options.model, kind, usage: response.usage, pricing }));
     await save();
     return response;
-  }
-
-  const routing = {
-    prompt, mode: "act",
-    estimatedTokens: Math.ceil(messages.reduce((bytes, msg) => bytes + Buffer.byteLength(JSON.stringify(msg)), 0) / 4),
-    stickyModelId: session.lastModel, ...features, profile, model,
   };
+}
+
+async function runConversation(config, home, session, root, save, request, input) {
+  const { profile, model, onText, signal, approveEdit, features = {}, toolsEnabled = true } = input;
+  const messages = [...session.messages, request];
+  const trackedCall = meteredProvider(config, session, save);
+  session.messages = messages;
+  session.title ||= request.content.trim().slice(0, 100);
+  session.outcome = "in_progress";
+  delete session.failure;
+  await save();
+
+  const scope = {home, workspace:root, config};
+  const notes = await memoryPrompt({...scope, prompt:request.content, session, save, model:input.model || session.lastModel});
+  const instructions = [modeInstruction(session.mode), notes].filter(Boolean).join("\n\n");
+  const prefix = instructions ? [{role:"system",content:instructions}] : [];
+  const memoryAllowed = toolsEnabled && await memoryEnabled(scope);
+  const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? memoryTools : [])] : [];
+  const live = new Map();
+  const providerMessages = () => prefix.concat(projected(session).map(message => live.get(message) ?? message));
+  const compact = (reason, selected) => compactContext({config, model:selected, session, reason, trackedCall, save, signal});
+  const threshold = config.compaction?.threshold ?? 0.9;
+  const routing = { stickyModelId:session.lastModel, ...features, prompt:request.content, profile, model, mode:session.mode,
+    estimatedTokens:estimateTokens(providerMessages()) };
+
   routing.classification = await classifyRequest(config, routing, { complete: opts => trackedCall("classification", opts), signal });
+  const probe = selectRoute(config, {...routing, diagnostic:true});
+  if (!probe.candidates.length && probe.excluded.context.length) {
+    await compact("threshold", probe.excluded.context[0]);
+    routing.estimatedTokens = estimateTokens(providerMessages());
+  }
   const choice = selectRoute(config, routing);
   const attempted = [];
   let current = 0;
   let fullText = "";
+  let recoveredOverflow = false;
+  let retryingSmallerRequest = false;
   for (let turn = 0; turn < 12; turn++) {
     let result;
     while (current < choice.candidates.length) {
@@ -68,10 +90,13 @@ async function runConversation(config, session, root, save, request, input) {
       const selected = choice.candidates[current];
       if (attempted.at(-1) !== selected) attempted.push(selected);
       let emitted = false;
+      if (!retryingSmallerRequest && estimateTokens(providerMessages()) + estimateTokens(tools) >= budget(config, selected) * threshold)
+        await compact("threshold", selected);
+      retryingSmallerRequest = false;
       try {
         result = await trackedCall("completion", {
-          connection: config.connection, model: selected, messages, options: completionOptions(config, choice, selected),
-          tools: toolsEnabled ? workspaceTools : [], signal,
+          connection: config.connection, model: selected, messages:providerMessages(), options: completionOptions(config, choice, selected),
+          tools, signal,
           onText(text) { if (text) { emitted = true; fullText += text; onText?.(text); } },
         });
         if (!result.text?.trim() && !result.toolCalls?.length) {
@@ -80,6 +105,13 @@ async function runConversation(config, session, root, save, request, input) {
         if (!emitted && result.text) { fullText += result.text; onText?.(result.text); }
         break;
       } catch (error) {
+        if (error.contextOverflow) {
+          if (emitted || signal?.aborted || recoveredOverflow) throw error;
+          recoveredOverflow = true;
+          if (!await compact("overflow", selected)) throw error;
+          retryingSmallerRequest = true;
+          continue;
+        }
         if (signal?.aborted || emitted || !error.retryable || current + 1 >= choice.candidates.length) throw error;
         current++;
       }
@@ -90,19 +122,31 @@ async function runConversation(config, session, root, save, request, input) {
       messages.push({ role: "assistant", content: result.text || "" });
       session.outcome = "complete";
       await save();
-      return { text: fullText, model: session.lastModel, sessionId: session.sessionId, attempted, cost: conversationCost(session) };
+      return { text: fullText, model: session.lastModel, sessionId: session.sessionId, attempted, cost: conversationCost(session), ...stateOf(home, root, session) };
     }
     if (!toolsEnabled || result.toolCalls.length > 16) throw new Error("The provider requested unsupported tool use.");
-    messages.push({
-      role: "assistant", content: result.text || null,
-      tool_calls: result.toolCalls.map(c => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })),
-    });
+    const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
+    const assistant = {role:"assistant", content:result.text || null,
+      tool_calls:result.toolCalls.map(c => ({id:c.id,type:"function",function:{name:c.name,arguments:c.arguments}}))};
+    const stored = {...assistant, tool_calls:assistant.tool_calls.map((c,i) => isMemory(result.toolCalls[i]) ?
+      {...c,function:{...c.function,arguments:"{}"}} : c)};
+    messages.push(stored);
+    live.set(stored, assistant);
     for (const call of result.toolCalls) {
       signal?.throwIfAborted();
-      let content;
-      try { content = await workspaceCall(call, root, approveEdit, signal, input.approveCommand); }
-      catch (error) { signal?.throwIfAborted(); content = "Tool failed: " + (error.code || error.message); }
-      messages.push({ role: "tool", tool_call_id: call.id, content });
+      let content, persisted;
+      try {
+        if (isMemory(call)) {
+          if (!memoryAllowed) throw new Error("Private memory is disabled.");
+          ({content, persisted} = await memoryCall({...scope, call, approveMemory:input.approveMemory, signal}));
+        } else content = await modeCall(call, {home, root, session, approveEdit, approveCommand:input.approveCommand, signal});
+      } catch (error) {
+        signal?.throwIfAborted();
+        content = isMemory(call) ? "Private memory request failed." : "Tool failed: " + (error.code || error.message);
+      }
+      const record = {role:"tool",tool_call_id:call.id,content:persisted ?? content};
+      messages.push(record);
+      if (persisted !== undefined) live.set(record, {...record,content});
     }
     await save();
   }
@@ -112,6 +156,37 @@ async function runConversation(config, session, root, save, request, input) {
 export async function createEngine({ profilePath, home = dataHome() } = {}) {
   const config = await loadProfile(profilePath);
   return {
+    ...worktreeActions({home, config}),
+    ...privateActions({home, config}),
+    async sessionState({ workspace, sessionId }) {
+      return stateOf(home, await fs.realpath(workspace || process.cwd()), await readSession(home, workspace, sessionId));
+    },
+    async readPlan({ workspace, sessionId }) {
+      return planContents(home, await fs.realpath(workspace || process.cwd()), await readSession(home, workspace, sessionId));
+    },
+    async savePlan({ workspace, sessionId, text, previousText }) {
+      if (!sessionId) throw new Error("Select a conversation.");
+      return withWorktreeRun(home, workspace, () => withSession(home, workspace, sessionId,
+        (session, root) => revisePlan(home, root, session, text, previousText)));
+    },
+    async setMode({ workspace, sessionId, mode }) {
+      if (!sessionId) throw new Error("Select a conversation.");
+      validMode(mode);
+      return withWorktreeRun(home, workspace, () => withSession(home, workspace, sessionId, async (session, root, save) => {
+        session.mode = mode;
+        await save();
+        return stateOf(home, root, session);
+      }));
+    },
+    async compact({ workspace, sessionId, signal }) {
+      if (!sessionId) throw new Error("Select a conversation.");
+      return withWorktreeRun(home, workspace, () => withSession(home, workspace, sessionId, async (session, root, save) => {
+        const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config).model;
+        const trackedCall = meteredProvider(config, session, save);
+        const compacted = await compactContext({config, model, session, reason:"manual", trackedCall, save, signal});
+        return {compacted, ...stateOf(home, root, session), cost:conversationCost(session)};
+      }));
+    },
     models: () => listModels(config),
     presets: () => config.profiles.map(group => group.id),
     route: options => selectRoute(config, options || {}),
@@ -130,10 +205,18 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
     prepareIssue: ({ reportId }) => prepareIssue(home, config, reportId),
     publishIssue: ({ reportId, previewId }) => publishIssue(home, config, reportId, previewId),
     async run(input) {
-      const request = userMessage(input.prompt, input.attachments || []);
+      if (input.mode !== undefined) validMode(input.mode);
+      if (input.executePlan === true && !input.sessionId) throw new Error("Select a conversation with a saved plan.");
+      let request = input.executePlan === true ? null : userMessage(input.prompt, input.attachments || []);
       input.signal?.throwIfAborted();
-      return withSession(home, input.workspace, input.sessionId, async (session, root, save) => {
-        try { return await runConversation(config, session, root, save, request, input); }
+      return withWorktreeRun(home, input.workspace, () => withSession(home, input.workspace, input.sessionId, async (session, root, save) => {
+        if (input.executePlan === true) {
+          const plan = await planContents(home, root, session);
+          if (!plan.trim()) throw new Error("The saved plan is empty.");
+          request = userMessage("Execute the following reviewed plan. Read companion files using plan/<filename>.\n\n" + plan, []);
+          session.mode = "act";
+        } else session.mode = validMode(input.mode ?? session.mode ?? "act");
+        try { return await runConversation(config, home, session, root, save, request, input); }
         catch (error) {
           session.outcome = input.signal?.aborted ? "cancelled" : "failed";
           session.failure = { type: error.name === "ProviderError" ? "provider" : session.outcome,
@@ -146,7 +229,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
           error.sessionId = session.sessionId;
           throw error;
         }
-      });
+      }));
     },
   };
 }

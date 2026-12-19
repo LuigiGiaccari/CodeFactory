@@ -13,7 +13,7 @@ target.parent.mkdir(parents=True, exist_ok=True)
 engine_files = sorted((root / "packages" / "engine").glob("*.js"))
 engine_files = [file for file in engine_files if not file.name.endswith(".test.js")]
 with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-    for file in [root / "package.json", root / "apps/cli/main.js", *engine_files]:
+    for file in [root / "package.json", *sorted((root / "apps/cli").glob("*.js")), *engine_files]:
         archive.write(file, file.relative_to(root).as_posix())
     launcher = zipfile.ZipInfo("codefactory")
     launcher.create_system = 3

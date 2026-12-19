@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { outsideWorkspace } from "./private-directory.js";
 
 export function dataHome() {
   const native = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
@@ -38,8 +39,26 @@ export async function readSession(home, workspace, id) {
   catch (error) { if (error.code === "ENOENT") throw new Error("Session not found in this workspace."); throw error; }
 }
 
+// Publish a complete import once. Repeating an import never overwrites later turns.
+export async function insertImportedSession(home, workspace, key, record) {
+  const { dir } = await location(home, workspace);
+  const hash = createHash("sha256").update(key).digest("hex");
+  await outsideWorkspace(dir,workspace);
+  const id = [hash.slice(0,8),hash.slice(8,12),hash.slice(12,16),hash.slice(16,20),hash.slice(20,32)].join("-");
+  const file = path.join(dir,id+".json");
+  await fs.mkdir(dir,{recursive:true,mode:0o700});
+  const tmp = file+"."+randomUUID()+".tmp";
+  try {
+    await fs.writeFile(tmp,JSON.stringify({...record,sessionId:id,updatedAt:new Date().toISOString()}),{mode:0o600,flag:"wx"});
+    try { await fs.link(tmp,file); }
+    catch (error) { if (error.code === "EEXIST") return {sessionId:id,imported:false}; throw error; }
+    return {sessionId:id,imported:true};
+  } finally { await fs.rm(tmp,{force:true}); }
+}
+
 export async function withSession(home, workspace, requested, callback) {
   const { root, dir } = await location(home, workspace);
+  await outsideWorkspace(dir,root);
   const id = requested ?? randomUUID();
   if (!validId.test(id)) throw new Error("Invalid session ID.");
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });

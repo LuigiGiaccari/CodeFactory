@@ -1,0 +1,84 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import fs from "node:fs/promises";
+import path from "node:path";
+import {setup} from "./package-fixture.js";
+import fixture from "../../../tests/conversation-fixture.cjs";
+
+const exec = promisify(execFile);
+const git = (root, ...args) => exec("git", ["-C", root, ...args], {windowsHide:true});
+
+test("packaged CLI manages private conversation workflows across processes",async t=>{
+  const {json, workspace, profile, home, requests} = await setup(t);
+  const a = await workspace("conversation"), b = await workspace("other");
+  const config = JSON.parse(await fs.readFile(profile,"utf8"));
+  config.compaction={strategy:"basic",inputTokens:2048,threshold:0.9};
+  await fs.writeFile(profile,JSON.stringify(config));
+  const options = {env:{PATH:process.env.PATH}};
+  const cli = (args, root=a) => json([...args,"--workspace",root],options);
+
+  const first = await cli(["run","--mode","ask","--prompt",fixture.prompts.ask,"--approve-edits"]);
+  await assert.rejects(fs.access(path.join(a,"workflow.txt")),{code:"ENOENT"});
+  const session = ["--session",first.sessionId];
+  assert.equal((await cli(["state",...session])).mode,"ask");
+  await cli(["mode",...session,"--mode","plan"]);
+  await cli(["run",...session,"--prompt",fixture.prompts.plan,"--approve-edits"]);
+  const state = await cli(["state",...session]);
+  assert.equal(state.mode,"plan");
+  assert.equal(await fs.readFile(state.planPath,"utf8"),fixture.plan);
+  assert.ok(path.relative(home,state.planPath).split(path.sep)[0] !== "..");
+  const count = requests.length;
+  await cli(["mode",...session,"--mode","act"]);
+  assert.equal(requests.length,count);
+  await assert.rejects(fs.access(path.join(a,"workflow.txt")),{code:"ENOENT"});
+  await cli(["execute-plan",...session,"--approve-edits"]);
+  assert.equal(await fs.readFile(path.join(a,"workflow.txt"),"utf8"),fixture.contents);
+
+  await cli(["compact",...session]);
+  assert.ok((await cli(["state",...session])).compactionCount>=1);
+  const costs = await cli(["cost",...session]);
+  const report = await cli(["report",...session,"--description","Check conversation workflows"]);
+  const diagnostic=JSON.parse(await fs.readFile(report.path,"utf8"));
+  assert.deepEqual(diagnostic.cost,costs);
+  assert.equal(diagnostic.transcript,undefined);
+
+  const user = await cli(["memory","add","--scope","user","--text",fixture.userNote]);
+  const local = await cli(["memory","add","--scope","workspace","--text",fixture.workspaceNote]);
+  assert.equal((await cli(["run","--prompt",fixture.prompts.remember])).text,fixture.userNote+" "+fixture.workspaceNote);
+  assert.equal((await cli(["run","--prompt",fixture.prompts.remember],b)).text,fixture.userNote);
+  await cli(["memory","remove","--scope","workspace","--id",local.id]);
+  await cli(["memory","remove","--scope","user","--id",user.id]);
+  assert.equal((await cli(["run","--prompt",fixture.prompts.remember])).text,"No fixture notes.");
+
+  const selectedFile = path.join(home,"selected.json"), content = JSON.stringify(fixture.importFile());
+  await fs.writeFile(selectedFile,content);
+  const imported = await cli(["import","--file",selectedFile]);
+  assert.equal(imported.imported,true);
+  assert.equal((await cli(["run","--session",imported.sessionId,"--prompt",fixture.prompts.continue])).text,"Amber confirmed.");
+  assert.equal(await fs.readFile(selectedFile,"utf8"),content);
+  assert.equal((await cli(["sessions"],b)).some(row=>row.sessionId===imported.sessionId),false);
+
+  await git(a,"init","-b","main");
+  await git(a,"config","user.name","Example");
+  await git(a,"config","user.email","dev@example.invalid");
+  await git(a,"config","core.autocrlf","false");
+  await fs.writeFile(path.join(a,"workflow.txt"),"from base\n");
+  await git(a,"add","-A");
+  await git(a,"commit","-m","Fixture base");
+  const tree = await cli(["worktree","create","--title","Workflow task"]);
+  const target=["--id",tree.id];
+  assert.ok((await cli(["worktree","list"])).some(t=>t.id===tree.id));
+  const isolated=await cli(["run","--prompt",fixture.prompts.write,"--approve-edits"],tree.workspace);
+  assert.equal(await fs.readFile(path.join(a,"workflow.txt"),"utf8"),"from base\n");
+  assert.equal(await fs.readFile(path.join(tree.workspace,"workflow.txt"),"utf8"),fixture.contents);
+  assert.equal((await cli(["worktree","inspect",...target])).changed,true);
+  await cli(["worktree","apply",...target,"--confirm",tree.id]);
+  assert.equal(await fs.readFile(path.join(a,"workflow.txt"),"utf8"),fixture.contents);
+  assert.equal((await git(a,"diff","--cached","--name-only")).stdout.trim(),"workflow.txt");
+  await git(tree.workspace,"commit","-am","Save work");
+  await cli(["worktree","remove",...target,"--confirm",tree.id]);
+  assert.deepEqual(await cli(["worktree","list"]),[]);
+  assert.ok((await cli(["sessions"])).some(row=>row.sessionId===isolated.sessionId));
+});

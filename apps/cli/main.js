@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createEngine } from "../../packages/engine/index.js";
+import { manage, management } from "./conversations.js";
 
 const help = `CodeFactory CLI 0.1.0
   codefactory models [--json]
@@ -11,6 +12,12 @@ const help = `CodeFactory CLI 0.1.0
   codefactory route [--profile <lane> | --model <id>] [--stdin] [--json]
   codefactory run --prompt <text> [--workspace <dir>] [--session <id>] [--json]
   codefactory chat [--workspace <dir>] [--session <id>]
+  codefactory run|chat [--mode ask|plan|act] [--worktree <id>]
+  codefactory mode --session <id> --mode ask|plan|act
+  codefactory state|plan|compact|execute-plan --session <id>
+  codefactory memory list|add|edit|remove|on|off|settings [--scope user|workspace] [--text <note>] [--id <id>]
+  codefactory worktree create|list|inspect|apply|remove|preview|publish [--id <id>] [--base <ref>] [--title <title>] [--confirm <id>]
+  codefactory import --file <transcript> [--list] [--task <id>] [--speaker <heading>]
   codefactory sessions [--workspace <dir>] [--json]
   codefactory cost --session <id> [--workspace <dir>] [--json]
   codefactory report --session <id> --description <text> [--include-transcript] [--github]
@@ -33,6 +40,9 @@ const argumentSpec = {
     "no-tools": { type: "boolean" }, "command-approvals": { type: "string" },
     description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"},
     report:{type:"string"}, confirm:{type:"string"},
+    mode:{type:"string"},scope:{type:"string"},text:{type:"string"},id:{type:"string"},title:{type:"string"},
+    body:{type:"string"},file:{type:"string"},task:{type:"string"},speaker:{type:"string"},list:{type:"boolean"},
+    worktree:{type:"string"},base:{type:"string"},revision:{type:"string"},discard:{type:"boolean"},"delete-branch":{type:"boolean"},
   },
 };
 const controller = new AbortController();
@@ -78,8 +88,21 @@ async function main() {
   const [command] = positionals;
   if (values.version) { console.log("0.1.0"); return; }
   if (values.help || !command) { console.log(help); return; }
-  if (positionals.length !== 1 || !["models","profiles","route","run","chat","sessions","cost","report","issue-preview","issue-create"].includes(command)) throw new Error("Unknown command. Use --help.");
+  if (positionals.length !== (["worktree","memory"].includes(command)?2:1) ||
+      (!management.has(command) && !["models","profiles","route","run","chat","execute-plan","sessions","cost","report","issue-preview","issue-create"].includes(command))) throw new Error("Unknown command. Use --help.");
   const engine = await createEngine({ profilePath: values.config });
+  if (values.worktree) {
+    const tree=(await engine.worktrees({workspace:values.workspace})).find(t=>t.id===values.worktree);
+    if (!tree) throw new Error("Choose a managed worktree.");
+    values.workspace=tree.workspace;
+  }
+  if (management.has(command)) {
+    const result=await manage(engine,command,positionals[1],values);
+    if (values.json) output(result);
+    else console.log(typeof result==="string"?result:JSON.stringify(result,null,2));
+    return;
+  }
+  if (command==="execute-plan" && !values.session) throw new Error("Select a conversation with a saved plan.");
   if (command === "cost") {
     const cost = await engine.conversationCost({workspace:values.workspace,sessionId:values.session});
     if (values.json) output(cost); else console.log(cost.display);
@@ -140,7 +163,7 @@ async function main() {
   const interactive = Boolean(process.stdin.isTTY && process.stderr.isTTY);
   if (command === "chat" && !interactive) throw new Error("Chat requires a terminal. Use run for pipeline input.");
   const approvalFile = values["command-approvals"];
-  if (approvalFile && command !== "run") throw new Error("Use command approval files only with run.");
+  if (approvalFile && !["run","execute-plan"].includes(command)) throw new Error("Use command approval files only with run or execute-plan.");
   const approvals = approvalFile ? await batchCommandApprovals(approvalFile, values.workspace) : [];
   const reader = interactive ? createInterface({ input: process.stdin, output: process.stderr }) : null;
   reader?.on("SIGINT", cancel);
@@ -165,11 +188,28 @@ async function main() {
     return answer.toLowerCase() === "y";
   };
   let sessionId = values.session;
+  let mode = values.mode;
+  const approveMemory = async ({scope,text})=>!!reader && (await reader.question("Save private "+scope+" note "+JSON.stringify(text)+"? [y/N] ",questionOptions)).toLowerCase()==="y";
   try {
     do {
       const prompt = command === "chat" ? await reader.question("> ", questionOptions)
         : values.stdin ? await stdinText() : values.prompt;
       if (command === "chat" && prompt === "/exit") break;
+      if (command === "chat" && ["/ask","/plan","/act"].includes(prompt)) {
+        mode=prompt.slice(1);
+        if (sessionId) await engine.setMode({workspace:values.workspace,sessionId,mode});
+        console.log("Mode: "+mode);
+        continue;
+      }
+      if (command === "chat" && prompt === "/compact") {
+        console.log(JSON.stringify(await manage(engine,"compact",undefined,{...values,session:sessionId}),null,2));
+        continue;
+      }
+      if (command === "chat" && prompt.startsWith("/remember ")) {
+        const note=prompt.slice(10).trim(), local=note.startsWith("--workspace ");
+        await engine.addMemory({workspace:values.workspace,scope:local?"workspace":"user",text:local?note.slice(12):note});
+        console.log("Private note saved."); continue;
+      }
       if (command === "chat" && prompt === "/cost") {
         console.log(sessionId ? (await engine.conversationCost({workspace:values.workspace,sessionId})).display : "Start a conversation first.");
         continue;
@@ -181,10 +221,12 @@ async function main() {
         console.log("Private report: " + saved.path + "\nReport ID: " + saved.reportId);
         continue;
       }
-      const result = await engine.run({ prompt, sessionId, profile: values.profile, model: values.model,
+      const executePlan=command==="execute-plan" || (command==="chat" && prompt==="/execute");
+      const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, mode:executePlan?"act":mode,executePlan,approveMemory,profile: values.profile, model: values.model,
         workspace: values.workspace, signal: controller.signal, approveEdit, approveCommand, toolsEnabled: !values["no-tools"],
         onText: values.json ? undefined : text => process.stdout.write(text) });
       sessionId = result.sessionId;
+      mode=result.mode;
       if (values.json) output(result);
       else { process.stdout.write("\n"); process.stderr.write("Session " + sessionId + "\n" + result.cost.display + "\n"); }
     } while (command === "chat");

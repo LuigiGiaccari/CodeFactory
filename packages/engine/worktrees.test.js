@@ -1,0 +1,145 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { withWorktreeRun, worktreeActions } from "./worktrees.js";
+import { listSessions, readSession, withSession } from "./sessions.js";
+
+const exec = promisify(execFile);
+const git = async (dir, ...args) => (await exec("git",["-C",dir,...args],{windowsHide:true})).stdout.trim();
+async function project(t) {
+  const parent = await fs.mkdtemp(path.join(os.tmpdir(),"cf-trees-"));
+  t.after(()=>fs.rm(parent,{recursive:true,force:true,maxRetries:5}));
+  const root = path.join(parent,"project");
+  const sub = path.join(root,"src");
+  const home = path.join(parent,"home");
+  await fs.mkdir(sub,{recursive:true});
+  await git(root,"init","-b","main");
+  await git(root,"config","core.autocrlf","false");
+  await git(root,"config","user.name","Example");
+  await git(root,"config","user.email","dev@example.invalid");
+  await fs.writeFile(path.join(root,".gitignore"),"*.tmp\n");
+  await fs.writeFile(path.join(sub,"value.txt"),"original\n");
+  await git(root,"add","-A");
+  await git(root,"commit","-m","Initial fixture");
+  return {root,sub,home,api:worktreeActions({home,config:{worktrees:{branchPrefix:"reviewer"}}})};
+}
+
+test("isolated task follows the selected subfolder and applies committed, pending and untracked changes",async t=>{
+  const {root,sub,api}=await project(t);
+  await fs.writeFile(path.join(root,"unrelated.txt"),"keep");
+  await git(root,"add","unrelated.txt");
+  const tree=await api.createWorktree({workspace:sub,title:"Fix the value"});
+  const sel={workspace:sub,id:tree.id};
+  assert.match(tree.branch,/^reviewer\/fix-the-value-[a-f0-9]{8}$/);
+  assert.equal(tree.workspace,path.join(tree.path,"src"));
+  assert.equal((await api.worktrees({workspace:sub}))[0].id,tree.id);
+  assert.equal((await api.inspectWorktree(sel)).changed,false);
+  await assert.rejects(fs.access(path.join(tree.path,"unrelated.txt")),{code:"ENOENT"});
+  await fs.writeFile(path.join(tree.workspace,"value.txt"),"committed\n");
+  await git(tree.path,"commit","-am","Task change");
+  await fs.writeFile(path.join(tree.workspace,"more.txt"),"untracked\n");
+  await fs.writeFile(path.join(tree.workspace,"ignored.tmp"),"private\n");
+  await assert.rejects(api.applyWorktree({workspace:root,id:tree.id}),/another workspace/);
+  assert.equal((await api.applyWorktree(sel)).applied,true);
+  assert.equal(await git(root,"diff","--cached","--name-only"),"src/more.txt\nsrc/value.txt\nunrelated.txt");
+  assert.equal(await fs.readFile(path.join(sub,"value.txt"),"utf8"),"committed\n");
+  assert.equal(await fs.readFile(path.join(sub,"more.txt"),"utf8"),"untracked\n");
+  await assert.rejects(fs.access(path.join(sub,"ignored.tmp")),{code:"ENOENT"});
+  assert.equal(await git(tree.path,"diff","--cached","--name-only"),"");
+  await assert.rejects(api.removeWorktree(sel),/local files/);
+  const preview=await api.inspectWorktree(sel);
+  assert.ok(preview.removalFiles.includes("src/ignored.tmp"));
+  await fs.writeFile(path.join(tree.workspace,"ignored.tmp"),"user edits during confirmation");
+  await assert.rejects(api.removeWorktree({...sel,discard:true,removalRevision:preview.removalRevision}),/changed during confirmation/);
+  assert.equal(await fs.readFile(path.join(tree.workspace,"ignored.tmp"),"utf8"),"user edits during confirmation");
+  await assert.rejects(api.publishWorktree({...sel,title:"Prepare task",confirmed:false}),/Confirm/);
+  const removed=await api.removeWorktree({...sel,discard:true});
+  assert.equal(removed.branchKept,true);
+  assert.ok(await git(root,"rev-parse","--verify","refs/heads/"+tree.branch));
+  assert.deepEqual(await api.worktrees({workspace:sub}),[]);
+});
+
+test("overlapping edits and diverging commits refuse before staging anything",async t=>{
+  const {root,sub,api}=await project(t);
+  const tree=await api.createWorktree({workspace:sub});
+  await fs.writeFile(path.join(tree.workspace,"value.txt"),"task content\n");
+  await fs.writeFile(path.join(tree.workspace,"fresh.txt"),"new");
+  await fs.writeFile(path.join(sub,"value.txt"),"my content\n");
+  const sel={workspace:sub,id:tree.id};
+  await assert.rejects(api.applyWorktree(sel),/overlaps/);
+  await git(root,"commit","-am","Other change");
+  await assert.rejects(api.applyWorktree(sel));
+  assert.equal(await git(root,"status","--porcelain"),"");
+  assert.equal(await fs.readFile(path.join(sub,"value.txt"),"utf8"),"my content\n");
+  await assert.rejects(fs.access(path.join(sub,"fresh.txt")),{code:"ENOENT"});
+});
+
+test("running conversation excludes management and released lock permits clean removal",async t=>{
+  const {root,sub,home,api}=await project(t);
+  const tree=await api.createWorktree({workspace:sub,title:"Clean task"});
+  const sel={workspace:sub,id:tree.id};
+  await withWorktreeRun(home,tree.workspace,async()=>{
+    await assert.rejects(api.removeWorktree(sel),/busy/);
+    await assert.rejects(api.applyWorktree(sel),/busy/);
+  });
+  const saved = await withSession(home,tree.workspace,undefined,async (session,_root,save) => {
+    session.title="Worktree conversation";
+    await save();
+    return session.sessionId;
+  });
+  assert.deepEqual(await listSessions(home,sub),[]);
+  assert.equal((await api.applyWorktree(sel)).applied,false);
+  const removed=await api.removeWorktree(sel);
+  assert.equal(removed.branchKept,false);
+  assert.equal((await readSession(home,sub,saved)).title,"Worktree conversation");
+  await assert.rejects(git(root,"rev-parse","--verify","refs/heads/"+tree.branch));
+});
+
+test("daily cleanup honors retention, open workspaces, branch ownership and ignored local data", async t => {
+  const {root,sub,home,api}=await project(t);
+  const tree=await api.createWorktree({workspace:sub,title:"Idle task"});
+  const manual=path.join(path.dirname(root),"manual");
+  await git(root,"worktree","add","--detach",manual,"HEAD");
+  const day=86400000;
+  let time=Date.now();
+  const gc=worktreeActions({home,config:{worktrees:{keepDays:7}},now:()=>time});
+  assert.deepEqual((await gc.cleanupWorktrees()).removed,[]);
+  time+=8*day;
+  const disabled=worktreeActions({home,config:{worktrees:{keepDays:0}},now:()=>time});
+  assert.deepEqual((await disabled.cleanupWorktrees()).removed,[]);
+  assert.equal((await gc.cleanupWorktrees({openWorkspaces:[tree.workspace]})).skipped,1);
+  assert.deepEqual((await gc.cleanupWorktrees()).removed,[]);
+  time+=day;
+  await fs.writeFile(path.join(tree.path,"output.tmp"),"keep");
+  assert.equal((await gc.cleanupWorktrees()).skipped,1);
+  time+=day;
+  await fs.rm(path.join(tree.path,"output.tmp"));
+  await git(root,"config","--unset","branch."+tree.branch+".codefactoryWorktree");
+  assert.equal((await gc.cleanupWorktrees()).skipped,1);
+  time+=day;
+  await git(root,"config","branch."+tree.branch+".codefactoryWorktree",tree.id);
+  assert.deepEqual((await gc.cleanupWorktrees()).removed,[tree.id]);
+  assert.deepEqual(await api.worktrees({workspace:sub}),[]);
+  assert.ok((await fs.stat(manual)).isDirectory());
+});
+
+test("configured local base and explicit remote-tracking base leave the source checkout intact", async t => {
+  const {root,sub,home}=await project(t);
+  const earlier=await git(root,"rev-parse","HEAD");
+  await git(root,"update-ref","refs/remotes/origin/stable",earlier);
+  await fs.writeFile(path.join(sub,"value.txt"),"current\n");
+  await git(root,"commit","-am","Advance fixture");
+  const api=worktreeActions({home,config:{worktrees:{baseRef:"origin/stable"}}});
+  const tree=await api.createWorktree({workspace:sub,title:"Alternate base"});
+  assert.equal(tree.base,earlier);
+  assert.equal(await git(tree.path,"rev-parse","HEAD"),earlier);
+  assert.equal(await fs.readFile(path.join(tree.workspace,"value.txt"),"utf8"),"original\n");
+  assert.equal(await fs.readFile(path.join(sub,"value.txt"),"utf8"),"current\n");
+  const override=await api.createWorktree({workspace:sub,title:"Override base",baseRef:"main"});
+  assert.equal(override.base,await git(root,"rev-parse","HEAD"));
+  await assert.rejects(api.createWorktree({workspace:sub,baseRef:"unknown-reference"}),/no local commit/);
+});

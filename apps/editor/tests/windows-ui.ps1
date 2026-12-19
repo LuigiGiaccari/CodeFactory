@@ -1,5 +1,5 @@
 param([Parameter(Mandatory)][string]$WindowTitle,[Parameter(Mandatory)][int]$ExtensionPid,
-      [ValidateSet('Report','Approve','Deny','DenyCommand','Repair','ResumeRepair')][string]$Phase='Report',
+      [ValidateSet('Report','Approve','Deny','DenyCommand','Repair','ResumeRepair','Conversation')][string]$Phase='Report',
       [string]$RepairPrompt)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
@@ -58,6 +58,10 @@ function Wait-Completion {
         Start-Sleep -Milliseconds 200
     }
     throw 'The packaged chat did not finish its request.'
+}
+if ($Phase -eq 'Conversation') {
+    . (Join-Path $PSScriptRoot 'conversation-ui.ps1')
+    return
 }
 if ($Phase -in 'Approve','Deny') {
     Send-Prompt 'propose an edit'

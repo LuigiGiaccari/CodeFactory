@@ -52,6 +52,12 @@ exports.activate = (context) => {
       createEngine,
       post: (msg) => currentPanel.webview.postMessage(msg),
       getProfile: () => context.globalState.get("codefactory.profile"),
+      getTree: root => context.workspaceState.get("codefactory.tree."+root),
+      openWorkspaces: () => (vscode.workspace.workspaceFolders || []).map(folder=>folder.uri.fsPath),
+      setTree: (root,id) => context.workspaceState.update("codefactory.tree."+root,id || undefined),
+      chooseTranscript: async () => (await vscode.window.showOpenDialog({canSelectMany:false,canSelectFolders:false,
+        openLabel:"Import conversation",filters:{Conversation:["json","jsonl","md","markdown"]}}))?.[0]?.fsPath,
+      confirmAction: async (message,detail) => (await vscode.window.showWarningMessage(message,{modal:true,detail},"Confirm"))==="Confirm",
       chooseProfile: pickProfile,
       getWorkspace: () => workspace,
       chooseWorkspace: async () => {

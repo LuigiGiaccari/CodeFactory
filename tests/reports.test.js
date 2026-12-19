@@ -9,14 +9,14 @@ import { prepareIssue, publishIssue } from "../packages/engine/issues.js";
 test("private reports omit messages and tool output by default, redact explicit transcripts, and require reviewed contents for GitHub", async t => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(),"cf-report-"));
   t.after(() => fs.rm(home,{recursive:true,force:true}));
-  const config = {connection:{baseURL:"https://service.example.invalid/v1"},models:[{id:"synthetic-private-model"}],
+  const config = {connection:{baseURL:"https://service.example.invalid/v1",headers:{"X-Deployment":"fixture-tenant"}},models:[{id:"synthetic-private-model"}],
     reporting:{githubRepository:"example/project"}};
   const session = {sessionId:"test-session",outcome:"failed",failure:{type:"provider",httpStatus:503},
     messages:[{role:"user",content:"private prompt, api_key=synthetic-secret"},{role:"tool",content:"private file contents"}]};
-  const params = {home,config,session,cost:{calls:1},description:"synthetic-private-model errored at service.example.invalid"};
+  const params = {home,config,session,cost:{calls:1},description:"synthetic-private-model errored at service.example.invalid fixture-tenant "+home};
   const saved = await writeReport(params);
   const text = await fs.readFile(saved.path,"utf8");
-  for (const value of ["private prompt","private file contents","synthetic-private-model","service.example.invalid","synthetic-secret"]) assert.ok(!text.includes(value));
+  for (const value of ["private prompt","private file contents","synthetic-private-model","service.example.invalid","synthetic-secret","fixture-tenant",JSON.stringify(home).slice(1,-1)]) assert.ok(!text.includes(value));
   assert.equal(JSON.parse(text).failure.httpStatus,503);
   const explicit = await writeReport({...params,includeTranscript:true});
   const withText = await fs.readFile(explicit.path,"utf8");

@@ -1,0 +1,156 @@
+import { createHash } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { accountCall } from "./accounting.js";
+import { outsideWorkspace } from "./private-directory.js";
+import { insertImportedSession } from "./sessions.js";
+
+const limit = 32 * 1024 * 1024;
+const money = v => typeof v === "number" && Number.isFinite(v) && v >= 0;
+const counted = v => Number.isSafeInteger(v) && v >= 0;
+const textBlock = value => typeof value === "string" ? value : Array.isArray(value)
+  ? value.filter(part => part?.type === "text" && typeof part.text === "string").map(part=>part.text).join("\n") : "";
+
+function fromMarkdown(raw,aliases) {
+  const rows = [], sections = new Map([["you","user"],["user","user"],["assistant","assistant"],["agent","assistant"],
+    ...aliases.map(name=>[name.toLowerCase(),"assistant"]),["activity",null],["error",null],["thinking",null]]);
+  let title, role, content = [], fence, started = false;
+  const metrics={};
+  const unknownHeadings=new Set();
+  const flush = () => { if (role && content.join("\n").trim()) rows.push({role,content:content.join("\n").trim()}); content=[]; };
+  for (const line of raw.split(/\r?\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (marker) {
+      if (!fence) fence=marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length>=fence.length && !marker[2].trim()) fence=undefined;
+    }
+    const heading = !fence && /^##\s+(.+?)\s*$/.exec(line);
+    if (heading && sections.has(heading[1].toLowerCase())) {
+      flush(); role=sections.get(heading[1].toLowerCase()); started=true;
+    } else if (started) { if (heading) unknownHeadings.add(heading[1]); content.push(line); }
+    else {
+      title ??= /^#\s+(.+)/.exec(line)?.[1];
+      const m = /^\|\s*\*\*Cost\*\*\s*\|\s*\$([\d.]+)\s*\|/i.exec(line);
+      if (m && money(Number(m[1]))) metrics.cost=Number(m[1]);
+      const exporter=/^\|\s*\*\*Exported by\*\*\s*\|\s*([^|]{1,80})\s*\|/i.exec(line);
+      if (exporter && !sections.has(exporter[1].trim().toLowerCase())) sections.set(exporter[1].trim().toLowerCase(),"assistant");
+      const tokens=/^\|\s*\*\*(Tokens in|Tokens out|Cache reads|Cache writes)\*\*\s*\|\s*([\d,]+)\s*\|/i.exec(line);
+      if (tokens) metrics[{"tokens in":"inputTokens","tokens out":"outputTokens","cache reads":"cacheReadTokens","cache writes":"cacheWriteTokens"}[tokens[1].toLowerCase()]]=Number(tokens[2].replaceAll(",",""));
+    }
+  }
+  flush();
+  const aggregate=metricEntry(metrics);
+  return {title,messages:rows,...(aggregate&&{ledger:[{...aggregate,kind:"import-total"}],partialCostHistory:true}),
+    possibleSpeakers: !rows.some(row=>row.role==="assistant") ? [...unknownHeadings] : []};
+}
+
+function metricEntry(metrics) {
+  if (!metrics || typeof metrics !== "object") return null;
+  const usage = {};
+  for (const [to, keys] of Object.entries({inputTokens:["inputTokens","tokensIn"],outputTokens:["outputTokens","tokensOut"],
+    cachedInputTokens:["cacheReadTokens","cacheReads"],cacheWriteTokens:["cacheWriteTokens","cacheWrites"]})) {
+    const key = keys.find(k=>counted(metrics[k]));
+    if (key) usage[to]=metrics[key];
+  }
+  if (money(metrics.cost)) { usage.actualCost=metrics.cost; usage.currency="USD"; }
+  return Object.keys(usage).length ? accountCall({kind:"import",usage}) : null;
+}
+
+function importedLedger(rows) {
+  return rows.map(row=>{
+    const usage = row?.usage || {};
+    const clean = {};
+    for (const key of ["inputTokens","outputTokens","totalTokens","cachedInputTokens","cacheReadTokens","cacheWriteTokens"])
+      if (counted(usage[key])) clean[key]=usage[key];
+    const kind=["classification","compaction","completion","import-total"].includes(row?.kind)?row.kind:"import";
+    const entry = accountCall({kind,usage:clean,status:row?.status==="failed"?"failed":"success",
+      model:typeof row?.model==="string"?row.model.slice(0,200):undefined});
+    const cost=row?.cost;
+    if (["measured","estimated"].includes(cost?.source) && money(cost.amount) && /^[A-Z]{3}$/.test(cost.currency))
+      entry.cost = {source:cost.source,amount:cost.amount,currency:cost.currency};
+    return entry;
+  });
+}
+
+function normalize(document) {
+  const input = Array.isArray(document) ? document : document?.messages;
+  if (!Array.isArray(input)) throw new Error("Choose a supported conversation transcript.");
+  const messages=[], ledger=[];
+  const excluded=new Set(Array.isArray(document.offTheRecordMessageIndices)?document.offTheRecordMessageIndices:[]);
+  let skipped=0, assistantTurns=0, meteredTurns=0;
+  for (let i=0;i<input.length;i++) {
+    const row=input[i];
+    if (!row || row.partial === true || excluded.has(i)) { skipped++; continue; }
+    let role=row.role, content=textBlock(row.content ?? row.text);
+    if (row.type === "say") {
+      if (row.say === "api_req_started") {
+        try { const entry=metricEntry(JSON.parse(row.text)); if(entry) ledger.push(entry); } catch { /* Incomplete activity. */ }
+      }
+      role=["task","user_feedback","user_feedback_diff"].includes(row.say)?"user":["text","completion_result"].includes(row.say)?"assistant":null;
+    }
+    if (role==="assistant") {
+      const metric = metricEntry(row.metrics);
+      if (metric) { ledger.push(metric); meteredTurns++; }
+    }
+    if (!["user","assistant"].includes(role) || !content.trim()) { skipped++; continue; }
+    if (role==="assistant") assistantTurns++;
+    messages.push({role,content});
+  }
+  if (!messages.length) throw new Error("The transcript has no visible user or assistant messages.");
+  let partialCostHistory=assistantTurns===0 || meteredTurns<assistantTurns;
+  if (Array.isArray(document.ledger)) {
+    ledger.splice(0,ledger.length,...importedLedger(document.ledger));
+    partialCostHistory=document.partialCostHistory===true || (!ledger.length && assistantTurns>0);
+  } else if (money(document.totalCost) && ledger.every(entry=>entry.cost.source==="unknown")) {
+    ledger.push({...metricEntry({cost:document.totalCost}),kind:"import-total"});
+  }
+  const title=(typeof document.title==="string" && document.title.trim()) || messages.find(m=>m.role==="user")?.content || messages[0].content;
+  return {record:{title:title.slice(0,160),messages,ledger,partialCostHistory,outcome:"complete"},skipped};
+}
+
+async function load(file,config,speaker) {
+  if (typeof file !== "string" || !file) throw new Error("Choose a transcript file.");
+  const handle = await fs.open(file,"r");
+  let bytes;
+  try {
+    const stat=await handle.stat();
+    if (!stat.isFile() || stat.size>limit) throw new Error("Choose a transcript file of 32 MiB or less.");
+    bytes=Buffer.alloc(stat.size);
+    let offset=0;
+    while (offset<bytes.length) {
+      const {bytesRead}=await handle.read(bytes,offset,bytes.length-offset,offset);
+      if (!bytesRead) throw new Error("Transcript changed during import.");
+      offset+=bytesRead;
+    }
+    if ((await handle.stat()).size !== stat.size) throw new Error("Transcript changed during import.");
+  } finally { await handle.close(); }
+  const raw=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
+  let data;
+  if (/\.(md|markdown)$/i.test(file) || /^\s*#/.test(raw)) data=fromMarkdown(raw,[...(config.importing?.assistantHeadings || []),...(speaker?[speaker]:[])]);
+  else {
+    try { data=JSON.parse(raw); }
+    catch {
+      try { data=raw.split(/\r?\n/).filter(line=>line.trim()).map(line=>JSON.parse(line)); }
+      catch { throw new Error("Could not read the conversation format."); }
+    }
+  }
+  return {data,key:createHash("sha256").update(bytes).digest("hex")};
+}
+
+export async function importConversation(home,config,{workspace,file,task,speaker,preview=false}) {
+  const {data,key}=await load(file,config,speaker);
+  const tasks=Array.isArray(data?.tasks) ? data.tasks : [data];
+  if (!tasks.length || tasks.length>10000) throw new Error("Choose a file containing conversations.");
+  const choices=tasks.map((item,i)=>({id:String(item?.id ?? i),title:String(item?.title || "Conversation "+(i+1)).slice(0,160)}));
+  if (preview) return {choices,possibleSpeakers:data?.possibleSpeakers || []};
+  if (data?.possibleSpeakers?.length && !speaker)
+    throw new Error("Choose the assistant heading with --speaker or configure importing.assistantHeadings.");
+  if (tasks.length>1 && task===undefined) throw new Error("Select a conversation from this file using its task ID.");
+  const index=task===undefined ? 0 : choices.findIndex(item=>item.id===String(task));
+  if (index<0) throw new Error("Selected conversation was not found.");
+  const {record,skipped}=normalize(tasks[index]);
+  // Avoid creating private conversation files in the selected project.
+  await outsideWorkspace(path.join(home,"sessions"),workspace);
+  const result=await insertImportedSession(home,workspace,key+"#"+index+"#"+createHash("sha256").update(JSON.stringify(record.messages)).digest("hex"),record);
+  return {...result,title:record.title,messageCount:record.messages.length,skipped,partialCostHistory:record.partialCostHistory};
+}

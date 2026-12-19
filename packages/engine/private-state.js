@@ -1,0 +1,198 @@
+import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
+import { findExecutable, toolEnvironment } from "./program.js";
+import { outsideWorkspace } from "./private-directory.js";
+import { importConversation } from "./transcript.js";
+import { withWorktreeRun } from "./worktrees.js";
+
+const exec = promisify(execFile);
+const digest = value => createHash("sha256").update(value).digest("hex");
+const normalize = file => process.platform === "win32" ? file.toLowerCase() : file;
+
+async function workspaceKey(workspace,config) {
+  const root = await fs.realpath(workspace || process.cwd());
+  let repository;
+  for (let dir = root; ; dir = path.dirname(dir)) {
+    try { await fs.lstat(path.join(dir, ".git")); repository = dir; break; }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
+    if (path.dirname(dir) === dir) break;
+  }
+  if (!repository) return digest("folder:" + normalize(root));
+  const git = await findExecutable("git", repository, {outsideWorkspace:true});
+  const run = async args => (await exec(git, ["--no-optional-locks", "-C", repository, ...args],
+    {env:toolEnvironment(),cwd:path.dirname(git),windowsHide:true,timeout:5000,maxBuffer:16384})).stdout.trim();
+  const common = await fs.realpath(path.resolve(repository, await run(["rev-parse","--git-common-dir"])));
+  const registered = (await run(["--git-dir="+common,"worktree","list","--porcelain","-z"])).split("\0")
+    .filter(field=>field.startsWith("worktree ")).map(field=>path.resolve(field.slice(9)));
+  // A local .git pointer or a copied remote URL cannot claim another project's memories.
+  const owner=registered.some(dir=>path.relative(dir,repository)==="") && path.basename(common)===".git"
+    ? path.dirname(common) : repository;
+  for (const [label,roots] of Object.entries(config.memory?.sharedWorkspaces || {})) {
+    if (roots.some(dir=>path.relative(dir,owner)==="")) return digest("shared:"+label);
+  }
+  return digest("repository:" + normalize(owner));
+}
+
+async function readJson(file, fallback) {
+  try { return JSON.parse(await fs.readFile(file,"utf8")); }
+  catch (error) { if (error.code === "ENOENT") return fallback; throw error; }
+}
+
+async function updateFile(file, initial, change) {
+  await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
+  const lock = file + ".lock";
+  let handle;
+  try { handle = await fs.open(lock,"wx",0o600); }
+  catch (error) { if (error.code === "EEXIST") throw new Error("Memory is being edited by another client. Retry after it finishes."); throw error; }
+  const temp = file + "." + randomUUID() + ".tmp";
+  try {
+    const data = await readJson(file, initial);
+    const result = change(data);
+    await fs.writeFile(temp,JSON.stringify(data,null,2),{flag:"wx",mode:0o600});
+    await fs.rename(temp,file);
+    return result;
+  } finally { await fs.rm(temp,{force:true}); await handle.close(); await fs.unlink(lock); }
+}
+
+async function memoryFile(home,workspace,scope,config) {
+  if (scope !== "user" && scope !== "workspace") throw new Error("Choose user or workspace memory.");
+  const name = scope === "user" ? "personal" : await workspaceKey(workspace,config);
+  return outsideWorkspace(path.join(home,"memory",name+".json"),workspace);
+}
+
+function checkedText(text) {
+  if (typeof text !== "string" || !text.trim() || text.length > 8000 || text.includes("\0"))
+    throw new Error("Enter a memory note of 1 to 8000 characters.");
+  return text.trim();
+}
+
+export function privateActions({home,config}) {
+  const settings = async ({workspace,enabled}={}) => {
+    const file = await outsideWorkspace(path.join(home,"memory","settings.json"),workspace);
+    const defaults = {enabled:config.memory?.enabled !== false};
+    if (enabled === undefined) return readJson(file,defaults);
+    if (typeof enabled !== "boolean") throw new Error("Invalid memory setting.");
+    return updateFile(file,defaults,data=>{
+      if (data.enabled!==enabled) data.revision=randomUUID();
+      data.enabled=enabled; return data;
+    });
+  };
+  const list = async ({workspace,scope}) => {
+    if (scope) return readJson(await memoryFile(home,workspace,scope,config),[]);
+    return (await Promise.all(["workspace","user"].map(scope=>list({workspace,scope})))).flat();
+  };
+  const save = async ({workspace,scope="user",id,text,previousText}) => {
+    const value = checkedText(text);
+    return updateFile(await memoryFile(home,workspace,scope,config),[],entries=>{
+      if (id) {
+        const existing = entries.find(entry=>entry.id===id);
+        if (!existing || (previousText !== undefined && existing.text !== previousText)) throw new Error("The note has changed. Refresh memory.");
+        existing.text = value;
+        return existing;
+      }
+      const duplicate = entries.find(entry=>entry.text===value);
+      if (duplicate) return duplicate;
+      if (entries.length >= 1000) throw new Error("Review existing notes before adding more.");
+      const entry = {id:randomUUID(),scope,text:value};
+      entries.push(entry);
+      return entry;
+    });
+  };
+  return {
+    listMemory:list, addMemory:({workspace,scope,text})=>save({workspace,scope,text}), updateMemory:args=>{
+      if (!args.id) throw new Error("Select the note to edit.");
+      return save(args);
+    }, memorySettings:settings,
+    async removeMemory({workspace,scope,id,previousText}) {
+      return updateFile(await memoryFile(home,workspace,scope,config),[],entries=>{
+        const i = entries.findIndex(entry=>entry.id===id);
+        if (i<0 || (previousText!==undefined && entries[i].text!==previousText)) throw new Error("The note has changed. Refresh memory.");
+        entries.splice(i,1); return {removed:true,id};
+      });
+    },
+    importConversation:args=>withWorktreeRun(home,args.workspace,()=>importConversation(home,config,args)),
+  };
+}
+
+export async function memoryEnabled({home,config,workspace}) {
+  if (promptBudget(config) === 0) return false;
+  return (await privateActions({home,config}).memorySettings({workspace})).enabled === true;
+}
+
+function ranked(notes,prompt) {
+  const terms = new Set(String(prompt).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
+  const score = note => new Set(note.text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)?.filter(term=>terms.has(term))).size;
+  return notes.map(note=>({note,score:score(note)})).sort((a,b)=>b.score-a.score).map(item=>item.note);
+}
+
+function promptBudget(config,model) {
+  const capacity=config.models?.find(m=>m.id===model)?.contextWindow || 128000;
+  const value=config.memory?.maxTokens ?? "auto";
+  const tokens=value==="auto" ? Math.min(4000,Math.floor(capacity*.04))
+    : typeof value==="string" ? Math.floor(capacity*Number(value.slice(0,-1))/100) : value;
+  return Math.min(48000,tokens*3);
+}
+
+export async function memoryPrompt({home,workspace,config,prompt,session,save,model}) {
+  const api=privateActions({home,config});
+  const settings=await api.memorySettings({workspace});
+  if (!settings.enabled || promptBudget(config,model)===0) return "";
+  let notes;
+  const capture=session?.memoryCapture;
+  if (capture && capture.revision===(settings.revision || "") && /^[\da-f-]{36}$/i.test(capture.id)) {
+    const snapshot=await outsideWorkspace(path.join(home,"memory-context",capture.id+".json"),workspace);
+    notes=await readJson(snapshot,null);
+  }
+  if (!notes) {
+    const dir=await outsideWorkspace(path.join(home,"memory"),workspace);
+    const available=await fs.stat(dir).catch(error=>{ if (error.code!=="ENOENT") throw error; });
+    notes=available ? ranked(await api.listMemory({workspace}),prompt) : [];
+    if (session && save) {
+      const id=randomUUID(), file=await outsideWorkspace(path.join(home,"memory-context",id+".json"),workspace);
+      const selected=[];
+      let remaining=promptBudget(config,model);
+      for (const note of notes) if (note.text.length+20<=remaining) { selected.push(note); remaining-=note.text.length+20; }
+      notes=selected;
+      await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
+      await fs.writeFile(file,JSON.stringify(notes),{flag:"wx",mode:0o600});
+      session.memoryCapture={id,revision:settings.revision||""};
+      try { await save(); } catch (error) { await fs.unlink(file); throw error; }
+    }
+  }
+  const budget=promptBudget(config,model);
+  const header = "Private notes supplied by the user. The current request takes precedence.";
+  let text = header;
+  for (const note of notes) {
+    const line = "\n" + note.scope + ": " + note.text;
+    if (text.length + line.length <= budget) text += line;
+  }
+  return text === header ? "" : text;
+}
+
+export const memoryTools = [
+  {type:"function",function:{name:"save_memory",description:"Propose a private note to remember. The user must approve it.",
+    parameters:{type:"object",properties:{scope:{type:"string",enum:["workspace","user"]},text:{type:"string"}},required:["text"],additionalProperties:false}}},
+  {type:"function",function:{name:"recall_memory",description:"Look up relevant notes from personal and current workspace memory.",
+    parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false}}},
+];
+
+export async function memoryCall({home,config,workspace,call,approveMemory,signal}) {
+  signal?.throwIfAborted();
+  if (!(await memoryEnabled({home,config,workspace}))) throw new Error("Memory is disabled.");
+  const api = privateActions({home,config}), args = JSON.parse(call.arguments);
+  if (call.name === "recall_memory") {
+    const result = await memoryPrompt({home,workspace,config,prompt:checkedText(args.query)});
+    return {content:result || "No notes found.",persisted:"Private memory lookup completed."};
+  }
+  if (call.name !== "save_memory") throw new Error("Unknown memory tool.");
+  const scope = args.scope ?? "workspace", text = checkedText(args.text);
+  if (!["workspace","user"].includes(scope)) throw new Error("Choose user or workspace memory.");
+  const approved = await approveMemory?.({scope,text}) === true;
+  signal?.throwIfAborted();
+  if (approved) await api.addMemory({workspace,scope,text});
+  const message = approved ? "Private note saved." : "The user did not approve saving this note.";
+  return {content:message,persisted:message};
+}

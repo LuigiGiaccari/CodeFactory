@@ -11,19 +11,22 @@ function scrub(text, sensitive) {
     .replace(/\b(?:github_pat_|gh[pousr]_|sk-)[A-Za-z0-9_-]{12,}/g, "[redacted]");
 }
 
-function reportSanitizer(config, workspace) {
+function reportSanitizer(config, workspace, home) {
   const conn = config.connection;
   const credential = conn.apiKeyEnv && process.env[conn.apiKeyEnv];
-  const sensitive = [credential, conn.baseURL, new URL(conn.baseURL).hostname,
-    path.resolve(workspace || process.cwd()), ...config.models.map(model => model.id),
-    ...Object.entries(conn.headers ?? {}).filter(([key]) => /authorization|token|key|secret/i.test(key)).map(([,val])=>val)];
-  return text => scrub(text, sensitive.filter(Boolean).sort((a,b) => b.length-a.length));
+  const paths=[path.resolve(workspace || process.cwd()),path.resolve(home)];
+  const sensitive = [credential, conn.apiKeyEnv, conn.baseURL, new URL(conn.baseURL).hostname,
+    ...paths.flatMap(file=>[file,file.replaceAll("\\","/")]), ...config.models.map(model => model.id),
+    ...(config.profiles||[]).map(profile=>profile.id),
+    ...Object.entries(conn.headers ?? {}).filter(([key])=>!["accept","content-type"].includes(key.toLowerCase())).map(([,val])=>val)];
+  const tokens=sensitive.filter(value=>typeof value==="string" && value).sort((a,b)=>b.length-a.length);
+  return text => scrub(text,tokens);
 }
 
 export async function writeReport({ home, config, workspace, session, cost, description, includeTranscript = false }) {
   if (typeof description !== "string" || !description.trim() || description.length > 8000) throw new Error("Describe the issue in 1 to 8,000 characters.");
   if (typeof includeTranscript !== "boolean") throw new Error("Transcript consent must be explicit.");
-  const clean = reportSanitizer(config, workspace);
+  const clean = reportSanitizer(config, workspace, home);
   const reportId = randomUUID();
   const turns = session.messages;
   const roles = {};
