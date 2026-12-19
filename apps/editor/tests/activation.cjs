@@ -179,6 +179,7 @@ exports.run = async function run(vscode = require("vscode")) {
       await frame.waitForFunction(() =>
         document.querySelector("#cost").textContent.startsWith("Conversation cost: "),
       );
+      await frame.locator("#moreActions").click();
       await frame.locator("#report").click();
       assert.equal(await frame.locator("#includeTranscript").isChecked(), false);
       await frame.locator("#description").fill("Review this answer.");

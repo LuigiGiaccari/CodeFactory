@@ -78,6 +78,7 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await page.locator("#sideAddress").fill("file:///unavailable");
     await page.locator("#sideGo").click();
     await page.waitForFunction(()=>/https?/i.test(document.querySelector("#sideBrowserStatus").textContent));
+    await page.locator("#moreActions").click();
     await page.locator("#report").click();
     await page.locator("#reportDialog[open]").waitFor();
     await eventually(async()=>await attached()===0);

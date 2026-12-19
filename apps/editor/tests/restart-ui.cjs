@@ -17,6 +17,7 @@ exports.verify=async function verify(frame,{workspace,send,reply,approveEdit,fre
   const source=await sessions.inputValue();
   assert.ok(source);
   async function review() {
+    await frame.locator("#moreActions").click();
     await frame.locator("#restart").click();
     await frame.locator("#restartDialog[open]").waitFor();
     await frame.locator("#restartTurn").selectOption("2");

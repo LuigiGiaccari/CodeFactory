@@ -38,7 +38,7 @@ function provider() {
       }
       const last = body.messages.at(-1);
       const prompt = body.messages.filter(message => message.role === "user").at(-1).content;
-      if (prompt === "temporary error" && !failed) {
+      if (prompt === "draft recovery fixture" || (prompt === "temporary error" && !failed)) {
         failed = true;
         res.writeHead(503).end();
         return;
@@ -173,31 +173,39 @@ async function main() {
     pass("Text attachment delivery, cleanup and size limit");
 
     const denied=path.join(one,"existing.txt"); await fs.writeFile(denied,"Original text");
-    await queueApproval(app,["Decline"]);
-    await send(page,"propose existing.txt");
-    await waitIdle(page);
-    assert.equal(await fs.readFile(denied,"utf8"),"Original text");
-    pass("Declining the approval preserves the existing file");
+    for (const dismiss of ["Decline", "Escape", "Close", "Stop"]) {
+      const review = await openReview(app, () => send(page, "propose existing.txt"));
+      await review.getByText("Replace entire file", {exact:true}).waitFor();
+      assert.equal(await review.locator("#filename").textContent(), "existing.txt");
+      assert.equal(await review.evaluate(() => document.activeElement.id), "decline");
+      if (dismiss === "Decline") await review.getByRole("button", {name:"Decline"}).click();
+      if (dismiss === "Escape") await review.keyboard.down("Escape");
+      if (dismiss === "Close") await review.close();
+      if (dismiss === "Stop") {
+        await Promise.all([
+          review.waitForEvent("close"),
+          page.evaluate(() => window.codefactory.postMessage({type:"cancel"})),
+        ]);
+      }
+      await waitIdle(page);
+      assert.equal(await fs.readFile(denied,"utf8"),"Original text", dismiss);
+    }
+    pass("Decline, Escape, closing the review, and cancellation preserve the existing file");
 
-    await queueApproval(app,["View proposed contents","Apply"]);
-    const nextWindow=app.waitForEvent("window",{timeout:30000});
-    await send(page,"propose new.txt");
-    const preview=await nextWindow;
+    const preview = await openReview(app, () => send(page,"propose new.txt"));
+    await preview.getByText("Create file", {exact:true}).waitFor();
     await preview.waitForFunction(expected=>document.querySelector("pre")?.textContent===expected,sampleText);
     assert.equal(await preview.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(23, 27, 32)");
     assert.equal(await fs.access(path.join(one,"new.txt")).then(()=>true,()=>false),false);
-    await preview.close();
+    await preview.getByRole("button", {name:"Apply change"}).click();
     await waitIdle(page);
     assert.equal(await fs.readFile(path.join(one,"new.txt"),"utf8"),sampleText);
     pass("Preview preserves proposed contents and writes only after Apply");
 
-    await queueApproval(app,["View proposed contents","Apply"]);
-    const finalReview=app.waitForEvent("window",{timeout:30000});
-    await send(page,"propose existing.txt");
-    const replace=await finalReview;
+    const replace = await openReview(app, () => send(page,"propose existing.txt"));
     await replace.waitForFunction(expected=>document.querySelector("pre")?.textContent===expected,sampleText);
     await fs.writeFile(denied,"Changed while reviewing");
-    await replace.close(); await waitIdle(page);
+    await replace.getByRole("button", {name:"Apply change"}).click(); await waitIdle(page);
     assert.equal(await fs.readFile(denied,"utf8"),"Changed while reviewing");
     assert.ok(calls.at(-1).messages.at(-1).content.includes("changed during approval"));
     pass("A concurrent workspace edit survives confirmation of a stale preview");
@@ -222,7 +230,9 @@ async function main() {
     await selectPath(app,page,"#chooseWorkspace",one);
     await page.waitForFunction(()=>document.querySelector("#location").textContent==="alpha");
     await page.waitForFunction(()=>document.querySelector("#sessions").options.length===2);
-    assert.equal(await page.locator("#prompt").inputValue(),"Draft from first workspace");
+    assert.equal(await page.locator("#prompt").inputValue(),"");
+    await page.locator('[data-session-id="'+failedId+'"]').click();
+    await page.waitForFunction(()=>document.querySelector("#prompt").value==="Draft from first workspace");
     assert.equal(await page.locator("#sessions option").nth(1).getAttribute("value"),failedId);
     pass("Workspace switching isolates drafts and history");
 
@@ -233,6 +243,7 @@ async function main() {
     assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMinimized()),false);
     assert.equal(await page.locator("#prompt").inputValue(),"Draft from first workspace");
     pass("Launching a second instance restores the minimized chat with its draft intact");
+    await require("./draft-usability.cjs")({app,page,home,calls,selectPath,waitIdle,pass});
 
     const root = path.join(home, "repair");
     await fs.mkdir(root);
@@ -248,12 +259,11 @@ async function main() {
     pass("The real command dialog defaults to Decline and reports a refusal");
 
     await page.locator("#new").click();
-    await queueApproval(app, ["View proposed contents", "Apply"]);
     const before = await openReview(app, () => send(page, repair.prompt));
     await checkCommandReview(before, root);
     const edit = await openReview(app, () => before.getByRole("button", {name: "Run once"}).click());
     await edit.locator("#contents").waitFor();
-    const after = await openReview(app, () => edit.close());
+    const after = await openReview(app, () => edit.getByRole("button", {name:"Apply change"}).click());
     await checkCommandReview(after, root);
     await after.getByRole("button", {name: "Run once"}).click();
     await page.getByText(repair.success, {exact: true}).waitFor();
@@ -273,6 +283,7 @@ async function main() {
     repair.assertHistory(saved.messages);
     assert.equal(saved.ledger.length, 6);
     await page.waitForFunction(expected => document.querySelector("#cost").textContent === expected, repairCost);
+    await page.locator("#moreActions").click();
     await page.locator("#report").click();
     await page.locator("#description").fill("Review the test repair.");
     await page.getByRole("button", {name: "Save local report"}).click();

@@ -5,6 +5,41 @@ const http = require("node:http");
 const os = require("node:os");
 const { once } = require("node:events");
 const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright");
+const transcript = require("./transcript-usability.cjs");
+
+async function checkComposerLayout(app, page) {
+  const original = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
+  const resize = async size => {
+    await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setContentSize(width, height), size);
+    await page.waitForFunction(([width, height]) => innerWidth === width && innerHeight === height, size);
+  };
+  try {
+    for (const size of [[1180,720], [900,650], [460,440]]) {
+      await resize(size);
+      const bounds = await page.evaluate(() => {
+        const chat = document.querySelector("#chat");
+        const send = document.querySelector("#send");
+        chat.scrollTop = chat.scrollHeight;
+        const before = send.getBoundingClientRect().bottom;
+        chat.scrollTop = 0;
+        const after = send.getBoundingClientRect().bottom;
+        const promptTop = document.querySelector("#prompt").getBoundingClientRect().top;
+        const rect = send.getBoundingClientRect();
+        const clickable = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === send;
+        return { before, after, promptTop, clickable, transcriptBottom:chat.getBoundingClientRect().bottom,
+          scrollable:chat.scrollHeight > chat.clientHeight, height:innerHeight };
+      });
+      assert.ok(bounds.scrollable && bounds.transcriptBottom <= bounds.promptTop);
+      assert.ok(bounds.clickable && bounds.before === bounds.after && bounds.after <= bounds.height, JSON.stringify(bounds));
+    }
+    await page.locator("#moreActions").focus();
+    await page.keyboard.press("Enter");
+    await page.locator("#compact").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#conversationActions").waitFor({state:"hidden"});
+  } finally { await resize(original); }
+  console.log("The transcript scrolls independently and Send stays visible at all three window sizes.");
+}
 
 async function main() {
   const executablePath = path.resolve(process.argv[2]);
@@ -20,6 +55,7 @@ async function main() {
     res.writeHead(200, { "content-type": "text/event-stream" });
     const send = (text) =>
       res.write("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n");
+    if (transcript.respond(message, send, res)) return;
     if (message.messages.at(-1).content === "wait") {
       send("pending");
       return;
@@ -56,6 +92,7 @@ async function main() {
     await page.waitForFunction(() =>
       document.querySelector("#cost").textContent.startsWith("Conversation cost: "),
     );
+    await page.locator("#moreActions").click();
     await page.locator("#report").click();
     assert.equal(await page.locator("#includeTranscript").isChecked(), false);
     await page.locator("#description").fill("Review the displayed answer.");
@@ -73,6 +110,8 @@ async function main() {
     assert.ok(id);
     await require("./sidebar-flow.cjs")(app,page,workspace);
     await require("./selection-flow.cjs")(app,page,workspace,requests);
+    await transcript.verify({app,page});
+    await checkComposerLayout(app,page);
     await page.locator("#new").click();
     await page.locator('[data-session-id="'+id+'"]').click();
     await page.getByText("Conversation selected.", { exact: false }).waitFor();

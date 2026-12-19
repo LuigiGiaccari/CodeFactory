@@ -26,6 +26,8 @@
   const dateFormat = new Intl.DateTimeFormat(undefined, { month:"short", day:"numeric" });
   const fileTree = by("sideTree");
   const filePreview = by("sideFilePreview");
+  const lineNumbers = by("sideLineNumbers");
+  filePreview.addEventListener("scroll", () => { lineNumbers.scrollTop = filePreview.scrollTop; });
   const addSelection = by("sideAddSelection");
   const selectionStatus = by("sideSelectionStatus");
   let previewId, conversationKey, addingSelection = false, highlighted = false;
@@ -200,6 +202,7 @@
     selectedFile = undefined;
     by("sidePreviewPane").hidden = true;
     filePreview.textContent = "";
+    lineNumbers.textContent = "";
     markSelected();
   }
   async function preview(path) {
@@ -211,6 +214,7 @@
     by("sidePreviewPane").hidden = false;
     by("sideFileTitle").textContent = path;
     filePreview.textContent = "";
+    lineNumbers.textContent = "";
     const status = by("sidePreviewStatus");
     status.textContent = "Loading file…";
     try {
@@ -218,6 +222,9 @@
       if (request !== previewRequest) return;
       status.textContent = result.truncated ? "Showing the beginning of this file." : result.text ? "" : "Empty file.";
       filePreview.textContent = result.text;
+      const lineCount = filePreview.value.split("\n").length;
+      lineNumbers.textContent = Array.from({length:lineCount}, (_, index) => index + 1).join("\n");
+      filePreview.scrollTop = filePreview.scrollLeft = lineNumbers.scrollTop = 0;
       previewId = result.previewId;
       updateSelection();
     } catch (error) {
@@ -294,7 +301,7 @@
   by("sideFilesRefresh").onclick = reloadTree;
 
   function updateBrowserBounds() {
-    if (!expanded || view !== "browser" || document.querySelector("dialog[open]")) {
+    if (!expanded || view !== "browser" || document.querySelector("dialog[open], :popover-open")) {
       if (nativeBounds) api.browser({ action:"hide" });
       nativeBounds = "";
       return;
@@ -320,6 +327,7 @@
     }
   }
   const observer = new MutationObserver(updateBrowserBounds);
+  by("conversationActions").addEventListener("toggle", updateBrowserBounds);
   for (const dialog of document.querySelectorAll("dialog")) observer.observe(dialog, { attributes:true, attributeFilter:["open"] });
   new ResizeObserver(updateBrowserBounds).observe(by("sideViewport"));
   window.addEventListener("resize", updateBrowserBounds);

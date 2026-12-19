@@ -1,16 +1,37 @@
 * { box-sizing: border-box }
 :root { color-scheme: light dark; font-family: var(--vscode-font-family,system-ui,sans-serif); color:var(--vscode-foreground,CanvasText); background:var(--vscode-editor-background,Canvas) }
-body { margin:0; min-height:100vh }
+body { margin:0; height:100dvh; display:flex; flex-direction:column; overflow:hidden }
 header, main { padding:16px clamp(14px,4vw,36px); max-width:860px; margin:auto }
-header { display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid GrayText }
+header { display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid GrayText; width:100%; flex:none }
+main { flex:1; min-height:0; width:100%; display:flex; flex-direction:column; gap:.45rem; overflow:hidden }
 header strong { font-size:1.35rem }
 .tools { display:flex; align-items:center; flex-wrap:wrap; gap:.55rem; margin:.6rem 0 }
 button,select,textarea { font:inherit; color:inherit; border:1px solid GrayText; border-radius:5px; background:var(--vscode-input-background,Field); padding:.45rem .7rem }
 button { cursor:pointer } button:disabled { opacity:.55 } button:focus-visible,select:focus-visible,textarea:focus-visible { outline:2px solid Highlight }
 #send { background:var(--vscode-button-background,#37635f); color:var(--vscode-button-foreground,white) } #cancel { margin-left:auto }
-#chat { min-height:25vh; max-height:56vh; overflow:auto; overflow-wrap:anywhere; margin:1.1rem 0 }
+.chat-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem .8rem; flex:none; max-height:29%; overflow:auto }
+.chat-toolbar .tools, .composer-actions { margin:0; gap:.35rem }
+.chat-toolbar .tools { min-width:0 }
+.chat-toolbar select { max-width:100% }
+#moreActions { margin-left:auto; anchor-name:--conversation-actions }
+#conversationActions { margin:0; inset:auto; position-anchor:--conversation-actions; position-area:bottom span-left; justify-self:end; position-try-fallbacks:flip-block; max-height:75vh; max-width:95vw; overflow:auto; padding:.35rem; border:1px solid GrayText; border-radius:6px; background:var(--vscode-editor-background,Canvas); color:inherit }
+#conversationActions:popover-open { display:grid; gap:.15rem }
+#conversationActions button { text-align:left }
+.transcript-pane { position:relative; flex:1 1 0; min-height:0; display:flex; flex-direction:column }
+#earlier { align-self:center }
+#chat { flex:1; min-height:0; overflow:auto; overflow-wrap:anywhere; overscroll-behavior:contain }
+#jumpLatest { position:absolute; bottom:.5rem; right:1rem }
+#chat #editRetry { display:block; margin-top:.4rem }
+.conversation-feedback { flex:none; font-size:.85em; max-height:15vh; overflow:auto }
+.conversation-feedback #status { min-height:0 }
+#composer { flex:none; min-width:0; margin:0 auto }
+#prompt { resize:none; max-height:18vh }
+.composer-actions { margin-top:.4rem }
+.pending-attachments { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem; max-height:8vh; overflow:auto }
+.pending-attachments:has(#reviewAttachments:not([hidden])) { margin-top:.4rem }
 article { border-top:1px solid color-mix(in srgb, currentColor 20%, transparent); padding:.8rem 0; white-space:pre-wrap; line-height:1.5 }
 article b { display:block; font-size:.8rem; margin-bottom:.2rem }
+#chat article > #editRetry { display:block; margin-top:.45rem }
 #status { white-space:pre-wrap; min-height:1.3em; overflow-wrap:anywhere } form { margin-top:.6rem }
 textarea { display:block; width:100%; margin-top:.3rem; resize:vertical }
 dialog { max-width:min(500px,90vw); width:28rem; border:1px solid GrayText; border-radius:8px; padding:1.2rem }

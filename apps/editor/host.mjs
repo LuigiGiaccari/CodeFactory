@@ -24,7 +24,7 @@ export function createChatHost(api) {
     mode = "act";
     importFile = undefined;
     restartReview = undefined;
-    context.reset();
+    context.invalidateSelection();
     reportPath = reportId = issuePreview = issueUrl = undefined;
     post("clear");
   }
@@ -40,13 +40,17 @@ export function createChatHost(api) {
     }
     return engine;
   }
-  async function refresh() {
+  async function refresh(adoptNewDraft=false) {
     baseWorkspace = await api.getWorkspace();
     workspace = tree?.workspace || baseWorkspace;
     const workspaceKey = createHash("sha256")
       .update(workspace || "")
       .digest("hex");
-    post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey });
+    const draftKey=workspaceKey+"."+(sessionId || "new");
+    const adoptFrom=adoptNewDraft ? workspaceKey+".new" : undefined;
+    context.selectDraft(draftKey,adoptFrom);
+    post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey, draftKey, adoptFrom });
+    context.report();
     const instance = await getEngine();
     if (!tree && baseWorkspace && api.getTree) {
       const id = await api.getTree(baseWorkspace);
@@ -68,6 +72,11 @@ export function createChatHost(api) {
     await postState(instance);
     if (sessionId && instance.conversationCost)
       post("cost", { cost: await instance.conversationCost({ workspace, sessionId }) });
+  }
+  async function refreshSession(id) {
+    const adoptNewDraft=!sessionId && !!id;
+    sessionId=id;
+    await refresh(adoptNewDraft);
   }
   async function postState(instance) {
     const state = sessionId && instance.sessionState ? await instance.sessionState({workspace,sessionId}) : {mode,planPath:null,compactionCount:0};
@@ -103,7 +112,6 @@ export function createChatHost(api) {
         await refresh();
       } else if (message.type === "ready") {
         await refresh();
-        context.report();
         if (!cleanupTimer) {
           const collect=async ()=>{
             cleanupTimer=setTimeout(collect,24*60*60*1000);
@@ -141,8 +149,7 @@ export function createChatHost(api) {
       } else if (message.type === "suggest") {
         if (!workspace) throw Error("Choose a workspace first.");
         const result=await (await getEngine()).suggestPrompt({workspace,sessionId,draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal:lifetime.signal});
-        sessionId=result.sessionId;
-        await refresh();
+        await refreshSession(result.sessionId);
         post("suggestion",{draft:message.draft,text:result.suggestion});
       } else if (["inbox","sendMessage"].includes(message.type)) {
         const instance=await getEngine();
@@ -307,9 +314,10 @@ export function createChatHost(api) {
         const controller = busy;
         conversationKey = randomUUID();
         post("running",{conversationKey});
+        let delivered=false;
         try {
           const instance = await getEngine();
-          if (controller.signal.aborted) return;
+          controller.signal.throwIfAborted();
           if (!workspace) throw Error("Choose a workspace before starting a conversation.");
           let streamed = false;
           const result = await instance.run({
@@ -329,7 +337,7 @@ export function createChatHost(api) {
             },
             approveEdit: async (change) => {
               if (controller.signal.aborted) return false;
-              return (await api.approve({...change,workspace})) && !controller.signal.aborted;
+              return (await api.approve({...change,workspace}, controller.signal)) && !controller.signal.aborted;
             },
             approveCommand: async (command) => {
               if (controller.signal.aborted) return false;
@@ -338,17 +346,16 @@ export function createChatHost(api) {
             approveMemory: async ({scope,text}) => !controller.signal.aborted &&
               await api.confirmAction("Save this private "+scope+" note?",text) && !controller.signal.aborted,
           });
-          sessionId = result.sessionId;
+          delivered=true;
           if (result.cost) post("cost", { cost: result.cost });
           if (!streamed && result.text) post("delta", { text: result.text });
           if (message.type==="run") context.sent();
-          await refresh();
+          await refreshSession(result.sessionId);
         } catch (error) {
-          if (message.type==="run" && context.values().length) post("attachmentRetry",{prompt:message.prompt});
           if (error.sessionId) {
-            sessionId = error.sessionId;
-            await refresh().catch(() => {});
+            await refreshSession(error.sessionId).catch(() => {});
           }
+          if (message.type==="run" && !delivered) post("sendFailed",{prompt:message.prompt,index:error.userMessageIndex});
           throw error;
         } finally {
           busy = undefined;

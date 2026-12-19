@@ -13,6 +13,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   assert.ok(current>0 && current<quality.count);
   await frame.locator("#earlier").click();
   await frame.waitForFunction(count=>document.querySelectorAll("#chat article").length>count,current);
+  await frame.locator("#moreActions").click();
   await frame.locator("#compact").click();
   await frame.waitForFunction(()=>document.querySelector("#status").textContent==="Context compacted.");
   const after = JSON.parse(await fs.readFile(file,"utf8"));

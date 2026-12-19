@@ -332,6 +332,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
           request = userMessage("Execute the following reviewed plan. Read companion files using plan/<filename>.\n\n" + plan, prepared);
           session.mode = "act";
         } else session.mode = validMode(input.mode ?? session.mode ?? "act");
+        const requestIndex=session.messages.length;
         try { return await runConversation(config, home, session, root, save, request, {...input,prepared}); }
         catch (error) {
           session.outcome = input.signal?.aborted ? "cancelled" : "failed";
@@ -343,6 +344,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
           }
           await save();
           error.sessionId = session.sessionId;
+          if (session.messages[requestIndex]?.role==="user") error.userMessageIndex=requestIndex;
           throw error;
         }
       }));

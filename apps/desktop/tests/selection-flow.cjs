@@ -94,13 +94,19 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
   const before=requests.length, id=await page.locator("#sessions").inputValue();
   assert.ok(id);
   const file=path.join(workspace,"src","selections.js");
-  await fs.writeFile(file,removed+"\r\n"+fileMarker+" "+code+" "+fileMarker+"\r\n");
+  await fs.writeFile(file,removed+"\r\n"+fileMarker+" "+code+" "+fileMarker+"\r\n"+("another line\r\n").repeat(50));
   await page.locator("#sideFiles").click();
   await page.locator("#sideFilesRefresh").click();
   await page.locator('#sideTree [data-path="src"]').click();
   await checkStalePreview(page);
   await page.locator('#sideTree [data-path="src/selections.js"]').click();
   await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value.includes("UNSELECTED_SOURCE_SENTINEL"));
+  assert.equal(await page.locator("#sideLineNumbers").textContent(),Array.from({length:54},(_,i)=>i+1).join("\n"));
+  await page.locator("#sideFilePreview").evaluate(preview=>{preview.scrollTop=preview.scrollHeight;});
+  await page.waitForFunction(()=>{
+    const offset=document.querySelector("#sideFilePreview").scrollTop;
+    return offset>0 && Math.abs(offset-document.querySelector("#sideLineNumbers").scrollTop)<1;
+  });
   await fs.writeFile(file,"NEW_DISK_CONTENT");
   await attachCode(page,removed);
   await page.locator("#reviewAttachments").click();
@@ -108,6 +114,7 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
   await page.locator("#removeAttachment").click();
   await page.locator("#attachmentsDialog[open]").waitFor({state:"hidden"});
   await attachCode(page,code);
+  assert.match(await page.locator("#attachment").textContent(),/src\/selections\.js · lines 2–3/);
   await page.locator("#reviewAttachments").click();
   await page.waitForFunction(text=>document.querySelector("#attachmentText").textContent===text,code);
   await page.locator("#closeAttachments").click();

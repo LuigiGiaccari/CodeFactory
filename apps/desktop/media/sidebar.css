@@ -20,16 +20,16 @@ body > header {
 }
 body > header strong { font-size:.95rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 body > main {
-  grid-area:chat; width:100%; min-width:0; min-height:0; max-width:none; margin:0; overflow:auto;
-  padding:8px clamp(14px,2.4vw,36px) 25px;
+  grid-area:chat; width:100%; min-width:0; min-height:0; max-width:none; margin:0;
+  padding:8px clamp(14px,2.4vw,36px) 12px;
 }
-body > main > * { max-width:1100px; margin-inline:auto }
-body > main > .tools,body > main > form .tools { gap:6px; font-size:.86rem }
+body > main > * { width:100%; max-width:1100px; margin-inline:auto }
+body > main .chat-toolbar,body > main > form .tools { gap:6px; font-size:.86rem }
 body > main button, body > main select,header button,header select { border-color:var(--side-edge) }
 body > main > form { padding:12px; border:1px solid var(--side-edge); border-radius:12px; background:var(--surface) }
 body > main > form > label { font-size:.82rem; font-weight:600 }
 body > main textarea#prompt { padding:.65rem; border-color:var(--side-edge) }
-body > main #chat:empty { min-height:clamp(50px,18vh,200px) }
+#conversationActions { background:var(--surface); border-color:var(--side-edge) }
 #sideToggle { flex:none; width:32px; height:32px; display:grid; place-items:center; padding:0; border:0; color:var(--secondary); background:transparent }
 .side-toggle-icon { width:17px; height:14px; border:1.6px solid currentColor; border-radius:3px; position:relative }
 .side-toggle-icon::before { content:""; position:absolute; inset:0 auto 0 4px; border-left:1.5px solid currentColor }
@@ -86,7 +86,9 @@ body > main #chat:empty { min-height:clamp(50px,18vh,200px) }
 #sidePreviewPane { flex:none; border-top:1px solid var(--side-edge); padding:9px 0 0; min-height:0 }
 #sideFileTitle { font:600 .8rem system-ui; overflow-wrap:anywhere }
 #sideCloseFile { padding:2px 8px; background:transparent }
-#sideFilePreview { display:block; width:100%; field-sizing:content; resize:none; white-space:pre; tab-size:4; margin:5px 0; padding:8px; max-height:32vh; overflow:auto; background:var(--field); border:1px solid var(--side-edge); border-radius:5px; font:12px/1.6 Consolas,monospace }
+.side-code-preview { position:relative; padding-left:6.5ch; margin:5px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:5px; font:12px/1.6 Consolas,monospace }
+#sideLineNumbers { position:absolute; inset:0 auto 0 0; width:6.5ch; margin:0; padding:8px .6ch 28px 0; overflow:hidden; border-right:1px solid var(--side-edge); color:var(--secondary); font:inherit; text-align:right; user-select:none; pointer-events:none }
+#sideFilePreview { display:block; width:100%; field-sizing:content; resize:none; white-space:pre; tab-size:4; margin:0; padding:8px; max-height:32vh; overflow:auto; background:transparent; border:0; font:inherit }
 #sideAddressForm { margin:0; display:flex; gap:5px }
 #sideAddress { min-width:0; flex:1; font:inherit; font-size:.83rem; border:1px solid var(--side-edge); border-radius:5px; padding:6px 8px }
 #workspaceSidebar #sideGo { font-size:.8rem; padding:5px 10px; font-weight:600; color:var(--accent); background:var(--side-selected) }
@@ -103,4 +105,9 @@ body > main #chat:empty { min-height:clamp(50px,18vh,200px) }
   #sideScrim:not([hidden]) { display:block; z-index:3; position:fixed; inset:0; width:100%; height:100%; background:rgb(0 0 0/.5); border:0; border-radius:0 }
   body > header { gap:6px; padding-inline:8px }
   body > header strong { font-size:.84rem }
+}
+@media (max-height:550px) {
+  body > main { padding-block:5px; gap:.3rem }
+  body > main > form { padding:7px }
+  body > main .composer-actions button { padding:.3rem .5rem }
 }

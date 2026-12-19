@@ -22,8 +22,11 @@
     <section id="sidePreviewPane" aria-label="File preview" hidden>
       <div class="side-heading"><strong id="sideFileTitle"></strong><button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview">×</button></div>
       <div id="sidePreviewStatus" class="side-muted" role="status"></div>
-      <textarea id="sideFilePreview" rows="2" readonly wrap="off" spellcheck="false" aria-label="File contents"></textarea>
-      <button id="sideAddSelection" class="side-small" type="button" disabled>Add selection to conversation</button>
+      <div class="side-code-preview">
+        <pre id="sideLineNumbers" aria-hidden="true"></pre>
+        <textarea id="sideFilePreview" rows="2" readonly wrap="off" spellcheck="false" aria-label="File contents"></textarea>
+      </div>
+      <button id="sideAddSelection" class="side-small" type="button" disabled>Add selected lines to message</button>
       <p id="sideSelectionStatus" class="side-muted" role="status"></p>
     </section>
   </section>

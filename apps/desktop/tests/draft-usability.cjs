@@ -1,0 +1,79 @@
+const assert = require("node:assert/strict");
+const {createHash} = require("node:crypto");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+
+module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
+  const project=path.join(home,"draft-scope"), file=path.join(project,"context.txt");
+  await fs.mkdir(project);
+  await fs.writeFile(file,"Selected context for the first thread.");
+  const legacyKey="codefactory.draft."+createHash("sha256").update(project).digest("hex");
+  await page.evaluate(key=>localStorage.setItem(key,"Legacy unsent draft"),legacyKey);
+  await selectPath(app,page,"#chooseWorkspace",project);
+  const prompt=page.locator("#prompt");
+  const waitDraft=value=>page.waitForFunction(text=>document.getElementById("prompt").value===text,value);
+  await waitDraft("Legacy unsent draft");
+  assert.equal(await page.evaluate(key=>localStorage.getItem(key),legacyKey),null);
+
+  // Dispatch both UI operations before the local provider can complete so a fast
+  // machine still exercises editing the next draft during this turn.
+  async function sendAndContinue(message,nextDraft) {
+    await prompt.fill(message);
+    await page.evaluate(text=>{
+      document.getElementById("send").click();
+      const input=document.getElementById("prompt");
+      input.value=text;
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    },nextDraft);
+  }
+  const newer="My unfinished next message";
+  await sendAndContinue("draft recovery fixture",newer);
+  await page.waitForFunction(()=>document.getElementById("status").textContent.includes("503"));
+  const first=await page.locator("#sessions").inputValue();
+  assert.ok(first);
+  assert.equal(await prompt.inputValue(),newer);
+  const failedRow=page.locator("#chat article").filter({has:page.getByText("draft recovery fixture",{exact:true})});
+  const retry=failedRow.getByRole("button",{name:"Edit and retry"});
+  await retry.waitFor();
+  await page.locator("#new").click();
+  await waitDraft("");
+  await page.locator('[data-session-id="'+first+'"]').click();
+  await waitDraft(newer);
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#retryText").inputValue(),"draft recovery fixture");
+  assert.equal(await page.evaluate(()=>document.activeElement.id),"retryText");
+  await page.locator("#retryText").fill("Revised first request");
+  await page.getByRole("button",{name:"Send edited message"}).click();
+  await waitIdle(page);
+  assert.equal(await page.evaluate(()=>document.activeElement.id),"prompt");
+  assert.equal(calls.at(-1).messages.at(-1).content,"Revised first request");
+  assert.equal(await prompt.inputValue(),newer);
+  assert.equal(await page.locator("#sessions").inputValue(),first);
+  await selectPath(app,page,"#attach",file);
+  await page.waitForFunction(()=>document.getElementById("attachment").textContent==="context.txt");
+  await page.locator("#new").click();
+  await waitDraft("");
+  assert.equal(await page.locator("#attachment").textContent(),"");
+
+  const unsent="New conversation draft";
+  await prompt.fill(unsent);
+  await page.locator('[data-session-id="'+first+'"]').click();
+  await waitDraft(newer);
+  await page.waitForFunction(()=>document.getElementById("attachment").textContent==="context.txt");
+  await page.locator("#new").click();
+  await waitDraft(unsent);
+  assert.equal(await page.locator("#attachment").textContent(),"");
+  await sendAndContinue(unsent,"Second thread follow-up");
+  await waitIdle(page);
+  const second=await page.locator("#sessions").inputValue();
+  assert.ok(second && second!==first);
+  assert.equal(calls.at(-1).messages.at(-1).content,unsent);
+  await page.locator("#new").click();
+  await waitDraft("");
+  await page.locator('[data-session-id="'+second+'"]').click();
+  await waitDraft("Second thread follow-up");
+  await page.locator('[data-session-id="'+first+'"]').click();
+  await waitDraft(newer);
+  pass("Conversation drafts and pending attachments stay separate, first sends adopt the draft, and retry preserves newer typing");
+};

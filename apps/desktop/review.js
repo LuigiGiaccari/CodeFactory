@@ -1,27 +1,43 @@
 document.documentElement.dataset.theme = window.fileReview.initialTheme;
 window.fileReview.receive((change) => {
+  const by = id => document.getElementById(id);
+  const accept = by("accept");
   if (change.kind === "command") {
     document.title = "Review command";
-    document.getElementById("filename").textContent = "Run this command?";
-    document.getElementById("contents").hidden = true;
-    document.getElementById("directory").textContent = change.workspace;
-    document.getElementById("executable").textContent = JSON.stringify(change.command);
-    document.getElementById("arguments").textContent = JSON.stringify(change.args, null, 2);
-    document.getElementById("command-review").hidden = false;
-    const decline = document.getElementById("decline");
-    decline.onclick = () => window.fileReview.decideCommand(false);
-    document.getElementById("run").onclick = () => window.fileReview.decideCommand(true);
-    document.addEventListener("keydown", event => {
-      if (event.key === "Escape") decline.click();
-    });
-    decline.focus();
-    return;
+    by("filename").textContent = "Run this command?";
+    by("directory").textContent = change.workspace;
+    by("executable").textContent = JSON.stringify(change.command);
+    by("arguments").textContent = JSON.stringify(change.args, null, 2);
+    by("command-review").hidden = false;
+    accept.textContent = "Run once";
+  } else {
+    document.title = "Review file change";
+    by("filename").textContent = change.path;
+    by("file-operation").textContent = change.diff ? "Edit file" : change.exists ? "Replace entire file" : "Create file";
+    if (change.diff) {
+      const contents = by("contents");
+      for (const [index, line] of change.diff.split("\n").entries()) {
+        const row = document.createElement("span");
+        if (line.startsWith("+")) row.className = "diff-added";
+        if (line.startsWith("-")) row.className = "diff-removed";
+        row.textContent = line;
+        if (index) contents.append("\n");
+        contents.append(row);
+      }
+      by("full-file").hidden = false;
+      by("proposed").textContent = change.content;
+    } else {
+      by("contents").textContent = change.content;
+    }
+    by("file-review").hidden = false;
+    accept.textContent = "Apply change";
   }
-  document.getElementById("filename").textContent = change.path;
-  document.getElementById("contents").textContent = change.diff || change.content;
-  if (change.diff) {
-    document.title = "Review changes";
-    document.getElementById("full-file").hidden = false;
-    document.getElementById("proposed").textContent = change.content;
-  }
+  const decline = by("decline");
+  decline.onclick = () => window.fileReview.decide(false);
+  accept.onclick = () => window.fileReview.decide(true);
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") decline.click();
+  });
+  document.querySelector("footer").hidden = false;
+  decline.focus();
 });

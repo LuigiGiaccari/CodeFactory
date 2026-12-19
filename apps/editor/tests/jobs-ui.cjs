@@ -39,6 +39,7 @@ exports.verify = async function verify(frame,{workspace,approveJob}) {
     },previous);
   };
   try {
+    await frame.locator("#moreActions").click();
     await frame.locator("#jobs").click();
     await start("build");
     await refresh("succeeded","Build succeeded");
@@ -49,6 +50,7 @@ exports.verify = async function verify(frame,{workspace,approveJob}) {
     const watch=await selected.inputValue();
     assert.ok(watch && watch!==first);
     await dialog.locator("#closeJobs").click();
+    await frame.locator("#moreActions").click();
     await frame.locator("#jobs").click();
     await selected.selectOption(watch);
     await refresh("running","Tests are watching");

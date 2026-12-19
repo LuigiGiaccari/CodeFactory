@@ -55,12 +55,14 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await Promise.all([reply(sender,"Build conversation finished."),reply(recipient,"Test conversation finished.")]);
     const recipientId=await recipient.locator("#sessions").inputValue();
     assert.ok(recipientId && recipientId!==await sender.locator("#sessions").inputValue());
+    await sender.locator("#moreActions").click();
     await sender.locator("#mail").click();
     await sender.locator("#recipient").selectOption(recipientId);
     await sender.locator("#mailText").fill(note);
     await sender.locator("#sendMail").click();
     await sender.locator("#mailDialog").getByText("Message sent.",{exact:true}).waitFor();
     await sender.locator("#closeMail").click();
+    await recipient.locator("#moreActions").click();
     await recipient.locator("#mail").click();
     await recipient.locator("#inbox").getByText(note,{exact:false}).waitFor();
     await recipient.locator("#closeMail").click();
