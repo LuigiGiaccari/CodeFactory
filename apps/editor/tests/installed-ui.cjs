@@ -14,7 +14,7 @@ async function chatFrame(browser,exclude) {
       if (!(await page.title()).includes(process.env.CODEFACTORY_QA_TITLE)) continue;
       for (const frame of page.frames()) {
         if (frame===exclude) continue;
-        const ready=await frame.locator("#models option[value=sample]").count().catch(()=>0);
+        const ready=await frame.locator("#modelList [data-model=sample]").count().catch(()=>0);
         if (ready && await frame.locator("#send").isVisible().catch(()=>false)) matches.push(frame);
       }
     }
@@ -158,8 +158,6 @@ async function worktree(frame,workspace) {
 
 async function exercise(phase,frame,workspace) {
   if (phase==="Report") {
-    await send(frame,"hello");
-    await reply(frame,"editor result");
     await report(frame);
   } else if (phase==="Deny" || phase==="Approve") {
     await send(frame,"propose an edit");

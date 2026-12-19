@@ -22,8 +22,8 @@ module.exports = async function setupRecents({app,page,home,one,profile,settings
   const [parallel] = await Promise.all([app.waitForEvent("window"),page.locator("#parallel").click()]);
   await parallel.locator("#welcomeProfile").waitFor();
   await selectPath(app,page,"#welcomeProfile",profile);
-  await page.locator("#models option[value="+model+"]").waitFor({state:"attached"});
-  await parallel.locator("#models option[value="+model+"]").waitFor({state:"attached"});
+  await page.locator("#modelList [data-model="+model+"]").waitFor({state:"attached"});
+  await parallel.locator("#modelList [data-model="+model+"]").waitFor({state:"attached"});
   await parallel.close();
   assert.equal(await page.locator("#welcomeProfile").isVisible(),false);
   assert.equal(await send.isDisabled(),true);

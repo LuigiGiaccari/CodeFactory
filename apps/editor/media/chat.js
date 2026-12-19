@@ -6,6 +6,7 @@
   const workflow = workflowUI(by,post);
   const context = attachmentControls(by,post);
   const actions = conversationActions(by,post);
+  const models = modelPicker(by, post, estimateDraft);
   let before;
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before});};
   const prompt = by("prompt"),
@@ -117,7 +118,7 @@
     estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:prompt.value,
       model:by("models").value,profile:by("presets").value}),300);
   }
-  by("models").onchange = by("presets").onchange = estimateDraft;
+  by("presets").onchange = estimateDraft;
   function showMetrics(metrics, firstShownMs) {
     const seconds = ms => (ms/1000).toFixed(2)+" s";
     const outcome = {complete:"Completed",failed:"Failed",cancelled:"Cancelled"}[metrics.outcome];
@@ -187,6 +188,7 @@
     workflow(m);
     context(m);
     actions(m);
+    models(m);
     if (["workflowState","attached","memories"].includes(m.type)) estimateDraft();
     if (m.type === "contextEstimate" && m.ticket===ticket && !locked) {
       const estimate = by("contextEstimate");
@@ -199,10 +201,6 @@
       setupIncomplete = !m.profileName || !m.workspace;
       by("send").disabled = locked || setupIncomplete;
     } else if (m.type === "ready") {
-      const current = by("models").value;
-      by("models").replaceChildren(new Option("Automatic model", ""));
-      for (const model of m.models) by("models").add(new Option(model, model));
-      if (m.models.includes(current)) by("models").value = current;
       const preset = by("presets").value;
       by("presets").replaceChildren(new Option("Default routing profile", ""));
       for (const id of m.presets) by("presets").add(new Option(id, id));

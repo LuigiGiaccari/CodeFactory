@@ -167,12 +167,12 @@ body > main {
   padding-left: 7px;
   border-left: 1px solid var(--side-edge);
 }
-.composer-options select, #attachToggle {
+.composer-options select, .composer-options #models, #attachToggle {
   color: var(--secondary);
   background: transparent;
   border: 1px solid transparent;
 }
-.composer-options select {
+.composer-options select, .composer-options #models {
   max-width: 100%; min-width: 0; font-size: .82rem;
   text-overflow: ellipsis; padding: 4px 2px;
 }

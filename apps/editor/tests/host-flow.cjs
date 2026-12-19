@@ -59,6 +59,9 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
     assert.match(last("error").message,/Choose.*profile/i);
     selected=invalid;await send("setup");assert.match(last("error").message,/malformed JSON/);
     selected=config;await send("setup");assert.deepEqual(last("ready").models,["sample"]);
+    assert.equal(last("ready").modelCatalog[0].priceTier,"paid");
+    await send("setModelFavorite",{id:"sample",favorite:true});
+    assert.deepEqual(last("modelFavorites").favoriteModels,["sample"]);
     await send("run",{prompt:"request a change"});
     assert.equal(approvals,1);assert.equal(await fs.readFile(original,"utf8"),"original");
     const sessionId=last("ready").sessionId;
@@ -82,6 +85,10 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
     // conversation and resume it through the same message handlers as the UI.
     host.cancel(); host=createChatHost(adapter);
     await send("ready"); assert.equal(last("ready").sessions[0].sessionId,sessionId);
+    assert.deepEqual(last("ready").favoriteModels,["sample"]);
+    await send("setModelFavorite",{id:"sample",favorite:false});
+    await send("getModelFavorites");
+    assert.deepEqual(last("modelFavorites").favoriteModels,[]);
     await send("resume",{sessionId});
     assert.ok(last("resumed").history.some(msg=>msg.role==="user" && msg.text==="request a change"));
     assert.ok(last("resumed").history.some(msg=>msg.role==="assistant" && msg.text==="Fixture reply."));

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadProfile, normalizeProfile, listModels } from "../packages/engine/profile.js";
+import { loadProfile, normalizeProfile, listModels, modelCatalog } from "../packages/engine/profile.js";
 import { selectRoute } from "../packages/engine/router.js";
 
 function example() {
@@ -57,6 +57,7 @@ test("rejects unknown policy inputs and ambiguous or unsafe connection configura
     raw => {raw.profiles[0].rules[0].match.pattern="[";},
     raw => {raw.profiles[0].rules[0].match.mispelled=true;},
     raw => {raw.models.push(raw.models[0]);},
+    raw => {raw.models[0].priceTier="maybe";},
     raw => {raw.profiles[0].modelId="sample-text";},
     raw => {raw.profiles[0].pool=["unlisted"];},
     raw => {raw.defaultProfile="unlisted";},
@@ -64,6 +65,23 @@ test("rejects unknown policy inputs and ambiguous or unsafe connection configura
     const raw=example(); mutate(raw);
     assert.throws(() => normalizeProfile(raw),/Invalid profile/);
   }
+});
+
+test("builds picker metadata for priced, unpriced and legacy models from the external profile", () => {
+  const raw = example();
+  const zeroRates = {currency:"USD", inputPerMillion:0, outputPerMillion:0};
+  Object.assign(raw.models[0], {
+    displayName:"Writer", description:"Drafts and edits text.", pricing:zeroRates, internal:"private"
+  });
+  Object.assign(raw.models[1], {capabilities:["tools", "reasoning"]});
+  raw.models.push({id:"cache-fee", pricing:{...zeroRates, cacheReadPerMillion:1}},
+    {id:"included", priceTier:"free"}, {id:"metered", priceTier:"paid"});
+  const catalog = modelCatalog(normalizeProfile(raw));
+  assert.deepEqual(catalog[0], {id:"sample-text", displayName:"Writer", description:"Drafts and edits text.", priceTier:"free"});
+  assert.deepEqual(catalog[1], {id:"sample-image", displayName:"sample-image", priceTier:"unknown",
+    description:"Text and image input · tool use · reasoning · 1,600-token context"});
+  assert.deepEqual(catalog.slice(2).map(model => model.priceTier), ["paid", "free", "paid"]);
+  assert.equal(catalog[2].description, "Text input");
 });
 
 test("uses rule order and configured classification fallbacks, with explicit model or profile overrides",() => {

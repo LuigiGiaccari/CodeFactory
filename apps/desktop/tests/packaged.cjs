@@ -7,6 +7,7 @@ const { once } = require("node:events");
 const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright");
 const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
 const transcript = require("./transcript-usability.cjs");
+const modelPicker = require("../../../tests/model-picker-fixture.cjs");
 
 async function checkComposerLayout(app, page) {
   const original = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
@@ -76,7 +77,7 @@ async function main() {
       JSON.stringify({
         version: 1,
         connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true },
-        models: [{ id: "sample" }],
+        models: modelPicker.models,
         profiles: [{ id: "default", pool: ["sample"], rules: [] }],
         defaultProfile: "default",
       }),
@@ -85,10 +86,9 @@ async function main() {
     delete env.ELECTRON_RUN_AS_NODE;
     app = await _electron.launch({ executablePath, env, timeout: 30000 });
     const page = await app.firstWindow();
-    await page.locator("#models option[value=sample]").waitFor({ state: "attached", timeout: 12000 });
-    await page.locator("#prompt").fill("hello");
-    await page.locator("#prompt").press("Control+Enter");
-    await page.getByText("sample answer", { exact: true }).waitFor();
+    await page.locator("#modelList [data-model=sample]").waitFor({ state: "attached", timeout: 12000 });
+    await modelPicker.verify(page, "sample answer");
+    assert.equal(requests.at(-1).model, "quick-edit");
     await page.waitForFunction(() => document.querySelector("#sessions").options.length === 2);
     await page.waitForFunction(() =>
       document.querySelector("#cost").textContent.startsWith("Conversation cost: "),
@@ -149,7 +149,7 @@ async function main() {
       app = await _electron.launch({ executablePath, timeout:30000,
         env: { ...env, CODEFACTORY_PROFILE:process.env.CODEFACTORY_QA_PRIVATE_PROFILE } });
       const privatePage=await app.firstWindow();
-      await privatePage.waitForFunction(()=>document.querySelector("#models")?.options.length>1);
+      await privatePage.locator("#modelList .model-row").first().waitFor({state:"attached"});
       console.log("The external private profile populated the packaged model selector. No live request was made.");
     }
   } finally {

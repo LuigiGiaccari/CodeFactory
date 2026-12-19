@@ -161,7 +161,7 @@ async function main() {
     app=await _electron.launch({executablePath:exe,env,timeout:30000});
     page=await app.firstWindow();
     await page.waitForFunction(()=>document.querySelector("#theme")?.value==="light");
-    await page.locator("#models option[value="+model+"]").waitFor({state:"attached"});
+    await page.locator("#modelList [data-model="+model+"]").waitFor({state:"attached"});
     assert.equal(await page.locator("#activeProfile").textContent(),path.basename(profile));
     assert.equal(await page.locator("#recentWorkspaces button").count(),3);
     assert.equal(await app.evaluate(({nativeTheme})=>nativeTheme.themeSource),"light");
