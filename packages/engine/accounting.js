@@ -84,15 +84,20 @@ export function accountCall({model, kind = "completion", status = "success", usa
   return {model, kind, status, usage: data ?? null, cost};
 }
 
-export function summarizeCosts(entries = []) {
-  const tokens = Object.fromEntries(counters.map(key => [key, null]));
-  const tokenCoverage = Object.fromEntries(counters.map(key => [key, 0]));
-  const summary = {calls: entries.filter(entry=>entry.kind!=="import-total").length, measuredCalls: 0, estimatedCalls: 0, unknownCalls: 0,
-    missingUsageCalls: 0, incompleteTokenCalls: 0, tokens, tokenCoverage, currencies: []};
-  const groups = new Map();
+// Keep unrounded prefix sums so continuing from an archived checkpoint uses
+// the same arithmetic, including mixed currencies, as replaying every call.
+export function accumulateCosts(entries, previous) {
+  const summary = previous ? structuredClone(previous) : {
+    calls: 0, measuredCalls: 0, estimatedCalls: 0, unknownCalls: 0, missingUsageCalls: 0, incompleteTokenCalls: 0,
+    tokens: Object.fromEntries(counters.map(key => [key, null])),
+    tokenCoverage: Object.fromEntries(counters.map(key => [key, 0])), currencies: []
+  };
+  const {tokens, tokenCoverage} = summary;
+  const groups = new Map(summary.currencies.map(group => [group.currency,group]));
   for (const entry of entries) {
     const aggregate=entry.kind==="import-total";
     if (aggregate) summary.importedTotals=true;
+    else summary.calls++;
     const usage = normalizedUsage(entry.usage) ?? {};
     if (!aggregate && !counters.some(key => usage[key] !== undefined)) summary.missingUsageCalls++;
     if (usage.inputTokens === undefined || usage.outputTokens === undefined) { if (!aggregate) summary.incompleteTokenCalls++; }
@@ -115,14 +120,20 @@ export function summarizeCosts(entries = []) {
     group[source] += price;
     groups.set(code, group);
   }
-  for (const group of groups.values()) {
+  summary.currencies = [...groups.values()];
+  return summary;
+}
+
+export function summarizeCosts(entries = [], previous) {
+  const summary = accumulateCosts(entries, previous);
+  for (const group of summary.currencies) {
     // Keep microcharges visible, including values below the currency's standard
     // retail precision. This is a usage report, not a financial transaction.
     group.measured = Number(group.measured.toPrecision(15));
     group.estimated = Number(group.estimated.toPrecision(15));
     group.total = Number((group.measured + group.estimated).toPrecision(15));
   }
-  summary.currencies = [...groups.values()].sort((a,b) => a.currency.localeCompare(b.currency));
+  summary.currencies.sort((a,b) => a.currency.localeCompare(b.currency));
   return summary;
 }
 

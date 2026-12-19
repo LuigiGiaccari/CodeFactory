@@ -58,8 +58,12 @@ export async function readSession(home, workspace, id) {
   return expandJournal(home,await readManifest(home,workspace,id));
 }
 
+export async function readActiveSession(home, workspace, id) {
+  return expandJournal(home,await readManifest(home,workspace,id),["messages","ledger"],true);
+}
+
 export async function readAccounting(home, workspace, id) {
-  return expandJournal(home,await readManifest(home,workspace,id),["ledger"]);
+  return expandJournal(home,await readManifest(home,workspace,id),["ledger"],true);
 }
 
 export async function readHistoryPage(home,{workspace,sessionId,...page}) {
@@ -84,7 +88,11 @@ export async function insertImportedSession(home, workspace, key, record) {
   } finally { await fs.rm(tmp,{force:true}); }
 }
 
-export async function withSession(home, workspace, requested, callback) {
+export function withActiveSession(home, workspace, requested, callback) {
+  return withSession(home,workspace,requested,callback,true);
+}
+
+export async function withSession(home, workspace, requested, callback, active=false) {
   const { root, dir } = await location(home, workspace);
   await outsideWorkspace(dir,root);
   const id = requested ?? randomUUID();
@@ -103,7 +111,7 @@ export async function withSession(home, workspace, requested, callback) {
     if (requested) {
       try {
         manifest = JSON.parse(await fs.readFile(file, "utf8"));
-        session = await expandJournal(home,manifest);
+        session = await expandJournal(home,manifest,["messages","ledger"],active);
       }
       catch (error) { if (error.code === "ENOENT") throw new Error("Session not found in this workspace."); throw error; }
     }

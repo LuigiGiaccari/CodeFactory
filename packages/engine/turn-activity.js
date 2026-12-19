@@ -1,0 +1,17 @@
+// Only timing, model IDs and known tool names leave the engine through this channel.
+export function trackTurn(onActivity) {
+  const start = performance.now();
+  const elapsed = () => Math.round(performance.now() - start);
+  let model, firstTextMs, toolCalls = 0;
+  return {
+    phase(phase, details = {}) {
+      if (details.model) model = details.model;
+      if (phase === "tool") toolCalls++;
+      onActivity?.({ phase, model, toolCalls, ...details });
+    },
+    text() { firstTextMs ??= elapsed(); },
+    finish(outcome) {
+      return { outcome, model, elapsedMs: elapsed(), firstTextMs, toolCalls };
+    },
+  };
+}

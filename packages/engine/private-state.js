@@ -150,12 +150,14 @@ export async function memoryPrompt({home,workspace,config,prompt,session,save,mo
     const dir=await outsideWorkspace(path.join(home,"memory"),workspace);
     const available=await fs.stat(dir).catch(error=>{ if (error.code!=="ENOENT") throw error; });
     notes=available ? ranked(await api.listMemory({workspace}),prompt) : [];
-    if (session && save) {
-      const id=randomUUID(), file=await outsideWorkspace(path.join(home,"memory-context",id+".json"),workspace);
+    if (session) {
       const selected=[];
       let remaining=promptBudget(config,model);
       for (const note of notes) if (note.text.length+20<=remaining) { selected.push(note); remaining-=note.text.length+20; }
       notes=selected;
+    }
+    if (session && save) {
+      const id=randomUUID(), file=await outsideWorkspace(path.join(home,"memory-context",id+".json"),workspace);
       await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
       await fs.writeFile(file,JSON.stringify(notes),{flag:"wx",mode:0o600});
       session.memoryCapture={id,revision:settings.revision||""};

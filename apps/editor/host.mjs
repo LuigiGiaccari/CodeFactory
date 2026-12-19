@@ -18,7 +18,25 @@ export function createChatHost(api) {
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage"]);
   const post = (type, data = {}) => api.post({ type, ...data });
   const context=contextPanel(api,getEngine,post);
+  let estimation;
+  async function estimateDraft(message) {
+    estimation?.abort();
+    const controller = new AbortController();
+    estimation = controller;
+    const key = conversationKey;
+    try {
+      if (!workspace || !message.prompt?.trim() || message.prompt.length > 200000) return;
+      const instance = await getEngine();
+      const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
+        model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(),
+        editorTools:api.editorContext?.tools,signal:controller.signal});
+      if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,...estimate});
+    } catch {
+      if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,unavailable:true});
+    }
+  }
   function changeConversation(id) {
+    estimation?.abort();
     sessionId = id;
     conversationKey = randomUUID();
     mode = "act";
@@ -307,6 +325,14 @@ export function createChatHost(api) {
         const controller = busy;
         conversationKey = randomUUID();
         post("running",{conversationKey});
+        let lastTurn, outcome = "cancelled";
+        let activity = {phase:"preparing",toolCalls:0};
+        async function approval(action) {
+          if (controller.signal.aborted) return false;
+          post("turnActivity",{...activity,phase:"approval"});
+          try { return await action() === true && !controller.signal.aborted; }
+          finally { if (!controller.signal.aborted) post("turnActivity",activity); }
+        }
         try {
           const instance = await getEngine();
           if (controller.signal.aborted) return;
@@ -323,27 +349,24 @@ export function createChatHost(api) {
             model: message.model || undefined,
             profile: message.profile || undefined,
             signal: controller.signal,
+            onActivity(event) { activity = event; post("turnActivity",event); },
             onText: (chunk) => {
               streamed = true;
               post("delta", { text: String(chunk) });
             },
-            approveEdit: async (change) => {
-              if (controller.signal.aborted) return false;
-              return (await api.approve({...change,workspace})) && !controller.signal.aborted;
-            },
-            approveCommand: async (command) => {
-              if (controller.signal.aborted) return false;
-              return (await api.approveCommand?.(command, controller.signal)) === true && !controller.signal.aborted;
-            },
-            approveMemory: async ({scope,text}) => !controller.signal.aborted &&
-              await api.confirmAction("Save this private "+scope+" note?",text) && !controller.signal.aborted,
+            approveEdit: change => approval(() => api.approve({...change,workspace})),
+            approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),
+            approveMemory: ({scope,text}) => approval(() => api.confirmAction("Save this private "+scope+" note?",text)),
           });
+          outcome = "complete";
+          lastTurn = result.lastTurn;
           sessionId = result.sessionId;
           if (result.cost) post("cost", { cost: result.cost });
           if (!streamed && result.text) post("delta", { text: result.text });
           if (message.type==="run") context.sent();
           await refresh();
         } catch (error) {
+          outcome = controller.signal.aborted ? "cancelled" : "failed";
           if (message.type==="run" && context.values().length) post("attachmentRetry",{prompt:message.prompt});
           if (error.sessionId) {
             sessionId = error.sessionId;
@@ -352,7 +375,7 @@ export function createChatHost(api) {
           throw error;
         } finally {
           busy = undefined;
-          post("finished");
+          post("finished",{outcome,metrics:lastTurn});
         }
       }
     } catch (error) {
@@ -372,9 +395,11 @@ export function createChatHost(api) {
       busy?.abort();
       return Promise.resolve();
     }
+    if (message.type === "estimateContext") return runRequested ? Promise.resolve() : estimateDraft(message);
     if (runRequested) return concurrentActions.has(message.type) && sessionId ? dispatch(message) : Promise.resolve();
     const startsRun = message.type === "run" || message.type === "executePlan";
     if (startsRun) {
+      estimation?.abort();
       runRequested = true;
       busy = new AbortController();
     }
@@ -401,6 +426,7 @@ export function createChatHost(api) {
     });
   }
   return { handle, attachSelection, selectionTarget, activeWorkspace:()=>workspace, cancel: () => {
+    estimation?.abort();
     clearTimeout(cleanupTimer); cleanupTimer=undefined; lifetime.abort(); busy?.abort();
   } };
 }

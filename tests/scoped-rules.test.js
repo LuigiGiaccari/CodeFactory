@@ -86,6 +86,23 @@ test("linked directories, hard-linked instruction files and binary inputs do not
   assert.ok(!rules.prompt.includes(userRule));
 });
 
+test("the first completion applies instructions scoped to selected source paths", async t => {
+  const {workspace,engine,calls} = await setup(t, () => ({content:"Reviewed."}));
+  const selection = {kind:"selection",name:"catalog/detail/item",startLine:1,endLine:1,text:"before"};
+  const attachments = [selection, {kind:"text",name:"unrelated/notes",text:"A note."}];
+  await engine.run({workspace,mode:"ask",prompt:"Explain these lines.",attachments});
+  assert.equal(calls.length,1);
+  assert.ok(calls[0].messages[0].content.includes(nestedRule));
+  assert.ok(calls[0].messages[0].content.includes(deepRule));
+  assert.ok(!calls[0].messages[0].content.includes("different convention"));
+  await engine.run({workspace,mode:"ask",prompt:"Read both scopes.",paths:["unrelated"],attachments});
+  assert.ok(calls[1].messages[0].content.includes("different convention"));
+  assert.ok(calls[1].messages[0].content.includes(deepRule));
+  await engine.run({workspace,prompt:"Explain the text only.",toolsEnabled:false,attachments});
+  assert.ok(!calls[2].messages[0].content.includes(rootRule));
+  assert.ok(!calls[2].messages[0].content.includes(deepRule));
+});
+
 test("the model sees new scoped instructions before a blind edit, even in a read and edit batch",async t => {
   const file = "catalog/detail/item";
   const edit = tool("edit","replace_text",{path:file,oldText:"before",newText:"after"});
