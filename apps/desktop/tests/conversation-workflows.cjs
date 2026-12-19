@@ -36,6 +36,21 @@ module.exports = async ({app,page,home,port,calls,queueApproval,openReview,selec
     await preview.close();
     await waitIdle(page);
   }
+  async function closeBeforeReply(action, close, type, notice) {
+    // Both clicks occur in the same renderer turn, before the real host can reply.
+    await page.evaluate(({action,close,type,notice}) => new Promise((resolve,reject) => {
+      const timer = setTimeout(() => reject(Error("Missing host reply: " + type)), 10000);
+      window.codefactory.onMessage(message => {
+        if (message.type === type && (!notice || message.notice === notice)) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      document.querySelector(action).click();
+      document.querySelector(close).click();
+    }), {action,close,type,notice});
+    assert.equal(await page.locator("dialog[open]").count(), 0, "A late response reopened a dismissed dialog");
+  }
   await choose(project);
   await page.locator("#mode").selectOption("ask");
   await complete(fixture.prompts.ask,"Tool failed: Ask mode is read-only.");
@@ -123,10 +138,8 @@ module.exports = async ({app,page,home,port,calls,queueApproval,openReview,selec
   await page.locator("#treePrimary").click();
   await page.waitForFunction(()=>document.querySelector("#location").textContent==="workflow-project");
   await queueApproval(app,["Confirm"]);
-  await page.locator("#treeRemove").click();
-  await page.waitForFunction(()=>document.querySelector("#treesDialog [role=status]").textContent.includes("removed"));
+  await closeBeforeReply("#treeRemove","#closeTrees","worktrees","Worktree removed.");
   await assert.rejects(fs.stat(managed),{code:"ENOENT"});
-  await page.locator("#closeTrees").click();
   pass("Worktree creation isolated task changes, Apply brought them into the primary checkout, and clean removal succeeded");
   const userFile=path.join(home,"guide.md");
   await catalog.seed(second,userFile);
@@ -138,7 +151,7 @@ module.exports = async ({app,page,home,port,calls,queueApproval,openReview,selec
   await page.locator("#rulesPath").fill(catalog.target);
   await page.locator("#lookupRules").click();
   await page.locator("#ruleSources").getByText(/catalog\/AGENTS\.md/).waitFor();
-  await page.locator("#closeRules").click();
+  await closeBeforeReply("#lookupRules","#closeRules","ruleSources");
   for (const [decision,reply,contents] of [["Decline",catalog.declined,catalog.before],["Apply",catalog.accepted,catalog.after]]) {
     await page.locator("#new").click();
     await queueApproval(app,["Review changes",decision]);

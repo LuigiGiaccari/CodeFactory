@@ -182,12 +182,26 @@ function workflowUI(by,post) {
     by("memoryRemove").disabled=!note;
   };
   by("mode").onchange=()=>post("setMode",{mode:by("mode").value});
-  for (const id of ["memory","trees","compact","importChat"]) click(id,()=>post(id));
-  click("rules",()=>{by("rulesPath").value="";post("rules");});
-  click("lookupRules",()=>{
-    by("ruleSources").replaceChildren();
-    post("rules",{path:by("rulesPath").value.trim()});
+  for (const id of ["memory","compact","importChat"]) click(id,()=>post(id));
+  const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
+  click("trees",()=>{
+    by("treeList").replaceChildren();
+    for (const id of treeActions) by(id).disabled=true;
+    by("treesDialog").querySelector("[role=status]").textContent="Loading worktrees…";
+    open("treesDialog");
+    post("trees");
   });
+  function loadRules() {
+    by("ruleSources").replaceChildren();
+    by("rulesDialog").querySelector("[role=status]").textContent="Loading instructions…";
+    post("rules",{path:by("rulesPath").value.trim()});
+  }
+  click("rules",()=>{
+    by("rulesPath").value="";
+    open("rulesDialog");
+    loadRules();
+  });
+  click("lookupRules",loadRules);
   click("closeRules",()=>by("rulesDialog").close());
   click("executePlan",()=>post("executePlan",{model:by("models").value,profile:by("presets").value}));
   click("showPlan",()=>post("readPlan"));
@@ -215,13 +229,13 @@ function workflowUI(by,post) {
       by("showPlan").hidden=by("executePlan").hidden=!m.state.planPath;
       by("workflowState").textContent=[m.tree,m.state.compactionCount ? "Compactions: "+m.state.compactionCount : ""].filter(Boolean).join(" · ");
     } else if (m.type==="ruleSources") {
+      if (!by("rulesDialog").open) return;
       by("ruleSources").replaceChildren(...m.sources.map(source=>{
         const item=document.createElement("li");
         item.textContent=source.path+" · "+(source.kind==="user"?"Personal":source.scope==="."?"Workspace root":source.scope);
         return item;
       }));
       by("rulesDialog").querySelector("[role=status]").textContent=m.truncated?"Instruction budget reached.":m.sources.length?"":"No instructions apply to this path.";
-      open("rulesDialog");
     } else if (m.type==="plan") {
       by("planText").textContent=m.text;
       by("planEdit").hidden=by("savePlan").hidden=true;
@@ -235,10 +249,11 @@ function workflowUI(by,post) {
       by("memoryEnabled").checked=m.settings.enabled;
       resetNote();open("memoryDialog");by("memoryDialog").querySelector("[role=status]").textContent="";
     } else if (m.type==="worktrees") {
+      if (!by("treesDialog").open) return;
       by("treeList").replaceChildren(...m.items.map(item=>new Option(item.branch,item.id)));
       if (m.active) by("treeList").value=m.active;
-      for (const id of ["treeUse","treeApply","treeRemove","treePublish"]) by(id).disabled=!m.items.length;
-      open("treesDialog");by("treesDialog").querySelector("[role=status]").textContent=m.notice||"";
+      for (const id of treeActions) by(id).disabled=!m.items.length;
+      by("treesDialog").querySelector("[role=status]").textContent=m.notice||"";
     } else if (m.type==="importChoices") {
       by("importList").replaceChildren(...m.choices.map(item=>new Option(item.title,item.id)));
       by("speakerLabel").hidden=!m.possibleSpeakers.length;
