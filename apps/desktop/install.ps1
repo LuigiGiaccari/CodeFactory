@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param([string] $Destination = (Join-Path $env:LOCALAPPDATA 'Programs/CodeFactory'), [switch] $NoShortcut,
-    [string] $Source = (Join-Path $PSScriptRoot 'application'))
+    [string] $Source)
 $ErrorActionPreference = 'Stop'
+if (!$PSBoundParameters.ContainsKey('Source')) { $Source = Join-Path $PSScriptRoot 'application' }
 $source = [IO.Path]::GetFullPath($Source).TrimEnd('\')
 $exe = Join-Path $source 'CodeFactory.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Extract the entire CodeFactory package first.' }

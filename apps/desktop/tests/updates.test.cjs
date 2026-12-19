@@ -54,6 +54,20 @@ test("startup checks, consent, retries and installation on user exit", async t =
   assert.equal(installs, 1);
 });
 
+test("Windows PowerShell installs from the extracted ZIP layout without an explicit source", {
+  skip: process.platform !== "win32",
+}, async t => {
+  const { root, data, destination } = await fixture(t);
+  const extracted = path.join(root, "unpacked release");
+  await fs.mkdir(path.join(extracted, "application"), { recursive: true });
+  await fs.writeFile(path.join(extracted, "application/CodeFactory.exe"), "packaged application");
+  const script = path.join(extracted, "install.ps1");
+  await fs.copyFile(path.join(__dirname, "../install.ps1"), script);
+  execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", script, "-Destination", destination, "-NoShortcut"],
+    { windowsHide: true, cwd: data });
+  assert.equal(await fs.readFile(path.join(destination, "CodeFactory.exe"), "utf8"), "packaged application");
+});
+
 test("Windows helper leaves the running install alone until normal exit and preserves private data", {
   skip: process.platform !== "win32", timeout: 60_000,
 }, async t => {
