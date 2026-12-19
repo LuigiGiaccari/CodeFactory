@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const {setTimeout:delay} = require("node:timers/promises");
+const { clickTool } = require("./conversation-tools.cjs");
 
 const first="Hold the build conversation open.";
 const second="Check the tests while the build conversation is working.";
@@ -47,7 +48,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await frame.locator("#send").click();
   };
   const reply=(frame,text)=>frame.waitForFunction(value=>
-    !document.querySelector("#send").disabled && document.querySelector("#chat article:last-child span")?.textContent===value,text);
+    !document.querySelector("#send").disabled && document.querySelector("#chat article:last-child > :last-child")?.textContent===value,text);
   try {
     await send(sender,first);
     await probe.waitForBuild();
@@ -55,13 +56,13 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await Promise.all([reply(sender,"Build conversation finished."),reply(recipient,"Test conversation finished.")]);
     const recipientId=await recipient.locator("#sessions").inputValue();
     assert.ok(recipientId && recipientId!==await sender.locator("#sessions").inputValue());
-    await sender.locator("#mail").click();
+    await clickTool(sender,"#mail");
     await sender.locator("#recipient").selectOption(recipientId);
     await sender.locator("#mailText").fill(note);
     await sender.locator("#sendMail").click();
     await sender.locator("#mailDialog").getByText("Message sent.",{exact:true}).waitFor();
     await sender.locator("#closeMail").click();
-    await recipient.locator("#mail").click();
+    await clickTool(recipient,"#mail");
     await recipient.locator("#inbox").getByText(note,{exact:false}).waitFor();
     await recipient.locator("#closeMail").click();
     await send(recipient,follow);

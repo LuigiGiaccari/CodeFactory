@@ -140,7 +140,7 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
     await page.locator("#prompt").fill(prompt);
     await page.locator("#send").click();
     await page.waitForFunction(()=>!document.querySelector("#send").disabled &&
-      document.querySelector("#attachment").textContent==="" && document.querySelector("#chat article:last-child span").textContent==="sample answer");
+      document.querySelector("#attachment").textContent==="" && document.querySelector("#chat article:last-child .turn-body").textContent==="sample answer");
     assert.equal(requests.length,before+1);
     const messages=requests.at(-1).messages;
     assert.ok(messages.some(message=>message.role==="user" && message.content==="hello"));

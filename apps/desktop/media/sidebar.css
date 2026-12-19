@@ -1,5 +1,5 @@
 :root {
-  --side-width:clamp(244px,24vw,310px);
+  --side-width:clamp(204px,19vw,240px);
   --side-bg:color-mix(in srgb,var(--field) 67%,var(--canvas));
   --side-edge:color-mix(in srgb,var(--text) 13%,var(--side-bg));
   --side-selected:color-mix(in srgb,var(--accent) 11%,var(--side-bg));
@@ -14,22 +14,6 @@ body[data-side-view="browser"] { --side-width:clamp(304px,38vw,610px) }
 body[data-side-view="files"] { --side-width:clamp(270px,30vw,460px) }
 body.side-collapsed { grid-template-columns:0 minmax(0,1fr) }
 body.side-collapsed #workspaceSidebar { display:none }
-body > header {
-  grid-area:top; margin:0; max-width:none; min-width:0; min-height:58px;
-  padding:10px clamp(12px,2.4vw,36px); border-bottom:1px solid var(--side-edge);
-}
-body > header strong { font-size:.95rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-body > main {
-  grid-area:chat; width:100%; min-width:0; min-height:0; max-width:none; margin:0; overflow:auto;
-  padding:8px clamp(14px,2.4vw,36px) 25px;
-}
-body > main > * { max-width:1100px; margin-inline:auto }
-body > main > .tools,body > main > form .tools { gap:6px; font-size:.86rem }
-body > main button, body > main select,header button,header select { border-color:var(--side-edge) }
-body > main > form { padding:12px; border:1px solid var(--side-edge); border-radius:12px; background:var(--surface) }
-body > main > form > label { font-size:.82rem; font-weight:600 }
-body > main textarea#prompt { padding:.65rem; border-color:var(--side-edge) }
-body > main #chat:empty { min-height:clamp(50px,18vh,200px) }
 #sideToggle { flex:none; width:32px; height:32px; display:grid; place-items:center; padding:0; border:0; color:var(--secondary); background:transparent }
 .side-toggle-icon { width:17px; height:14px; border:1.6px solid currentColor; border-radius:3px; position:relative }
 .side-toggle-icon::before { content:""; position:absolute; inset:0 auto 0 4px; border-left:1.5px solid currentColor }
@@ -37,12 +21,12 @@ body > main #chat:empty { min-height:clamp(50px,18vh,200px) }
   grid-area:sidebar; display:flex; flex-direction:column; gap:0; min-width:0; min-height:0;
   border-right:1px solid var(--side-edge); background:var(--side-bg); color:var(--text); overflow:hidden;
 }
-.side-brand { min-height:58px; display:flex; align-items:center; gap:10px; padding:0 20px; font-size:1.12rem; font-weight:700; letter-spacing:-.04em }
+.side-brand { min-height:64px; display:flex; align-items:center; gap:10px; padding:0 20px; font-size:1.18rem; font-weight:650; letter-spacing:-.04em }
 #sideClose { display:none; margin-left:auto; background:transparent; padding:2px 6px }
 .side-brandmark { position:relative; flex:none; width:21px; height:22px; background:var(--accent); clip-path:polygon(0 21%,56% 0,100% 16%,100% 47%,61% 32%,30% 44%,30% 62%,60% 51%,92% 63%,92% 86%,37% 100%,0 84%) }
-.side-nav { display:flex; flex-direction:column; gap:3px; padding:10px 12px 16px; border-block:1px solid var(--side-edge) }
+.side-nav { display:flex; flex-direction:column; gap:3px; padding:0 12px 8px }
 #workspaceSidebar button { border:1px solid transparent; border-radius:6px; color:inherit; font:inherit }
-.side-nav button { display:flex; align-items:center; gap:12px; min-height:33px; width:100%; text-align:left; padding:6px 10px; background:transparent; font-size:.86rem!important }
+#workspaceSidebar .side-nav button { display:flex; align-items:center; gap:10px; min-height:33px; width:100%; text-align:left; padding:6px 9px; background:transparent; font-size:.85rem }
 #workspaceSidebar button:not(:disabled):hover,#sideToggle:hover { background:var(--hover) }
 #workspaceSidebar .side-nav [aria-current="page"] { color:var(--accent); background:var(--side-selected); font-weight:600 }
 .side-nav-icon { width:16px; height:14px; position:relative; display:inline-block; flex:none; color:inherit }
@@ -59,23 +43,35 @@ body > main #chat:empty { min-height:clamp(50px,18vh,200px) }
 .side-muted { color:var(--secondary); margin:0; font-size:.79rem; line-height:1.45; overflow-wrap:anywhere }
 .side-muted:empty,.side-path:empty { display:none }
 .side-path { color:var(--secondary); font-size:.79rem; overflow-wrap:anywhere }
-.side-actions { display:flex; gap:5px }
-#workspaceSidebar #new { flex:1; padding:6px 10px; background:var(--accent); color:var(--on-accent); text-align:left; font-size:.85rem; font-weight:600 }
-#new::before { content:"+"; font-weight:400; margin-right:8px }
-#workspaceSidebar #new:hover { background:color-mix(in srgb,var(--accent) 87%,var(--canvas)) }
-.side-search { display:flex; align-items:center; gap:8px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); padding:0 8px }
-.side-search > span { width:10px; height:10px; border:1.4px solid var(--secondary); border-radius:50%; position:relative }
-.side-search > span::after { content:""; position:absolute; width:5px; bottom:-2px; right:-4px; border-top:1.4px solid var(--secondary); transform:rotate(45deg) }
+.side-history-heading { padding-left:8px }
+.side-history-heading h2 { font-size:.77rem; color:var(--secondary); font-weight:600 }
+#sideConversationPane { gap:4px }
+.side-actions { display:flex; align-items:center; gap:3px }
+#workspaceSidebar #new, #workspaceSidebar #sideFilterToggle { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
+#new::before { content:"+"; font-weight:400; margin-right:4px }
+#workspaceSidebar #sideFilterToggle { display:grid; place-items:center; width:28px; color:var(--secondary) }
+#workspaceSidebar :is(#new,#sideFilterToggle):not(:disabled):hover,
+#workspaceSidebar #sideFilterToggle[aria-expanded="true"] { background:var(--hover) }
+.side-search { display:flex; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); padding:0 6px; margin:2px 0 }
+.side-search-icon { display:block; width:11px; height:11px; border:1.5px solid currentColor; border-radius:50%; position:relative }
+.side-search-icon::after { content:""; position:absolute; width:5px; bottom:-2px; right:-4px; border-top:1.5px solid currentColor; transform:rotate(45deg) }
 .side-search input { font:inherit; font-size:.79rem; flex:1; min-width:0; border:0; background:transparent; padding:7px 3px }
 #sideSessionList,#sideTree,#sideTree ul { padding:0; margin:0; list-style:none }
 #sideSessionList,#sideTree { min-height:0; overflow:auto }
 #sideSessionList { flex:0 1 auto }
-#sideSessionList button { display:flex; align-items:baseline; gap:6px; width:100%; padding:8px; text-align:left; background:transparent; font-size:.84rem }
-#sideSessionList button[aria-current="true"],#sideTree button[aria-current="true"] { box-shadow:inset 2px 0 var(--accent); background:var(--side-selected) }
+#workspaceSidebar #sideSessionList button { display:flex; align-items:baseline; gap:6px; width:100%; padding:6px 8px 6px 12px; text-align:left; background:transparent; color:var(--secondary); font-size:.83rem }
+#workspaceSidebar #sideSessionList button[aria-current="true"] { border-radius:2px; box-shadow:inset 2px 0 var(--accent); color:var(--text); font-weight:600 }
+#workspaceSidebar #sideSessionList button:focus-visible { outline-offset:-2px }
+#workspaceSidebar #sideSessionList button:not(:disabled):hover { background:var(--hover) }
+#sideSessionEmpty { padding:4px 8px }
+#sideTree button[aria-current="true"] { box-shadow:inset 2px 0 var(--accent); background:var(--side-selected) }
 .side-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #sideSessionList time { font-size:.68rem; color:var(--secondary); white-space:nowrap }
-.side-footer { display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; padding-top:12px; border-top:1px solid var(--side-edge) }
+.side-footer { flex:none; display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; padding-top:8px }
 #workspaceSidebar .side-footer button,#workspaceSidebar .side-small { padding:4px 6px; color:var(--secondary); background:transparent; font-size:.75rem }
+#sideSettingsSlot { flex:none; padding:8px 12px; border-top:1px solid var(--side-edge) }
+#workspaceSidebar #settingsToggle { display:flex; align-items:center; gap:10px; min-height:32px; width:100%; padding:5px 9px; color:var(--secondary); background:transparent; font-size:.83rem; text-align:left }
+#workspaceSidebar #settingsToggle:hover { background:var(--hover) }
 #sideTree { flex:1 }
 #sideTree ul { margin-left:9px; padding-left:6px; border-left:1px solid var(--side-edge) }
 #sideTree button { width:100%; display:flex; align-items:center; gap:7px; padding:4px 6px; background:transparent; text-align:left; font:inherit; font-size:.8rem; overflow-wrap:anywhere }
@@ -101,6 +97,4 @@ body > main #chat:empty { min-height:clamp(50px,18vh,200px) }
   #workspaceSidebar { position:fixed; z-index:4; inset:0 auto 0 0; width:min(340px,calc(100vw - 52px)); box-shadow:8px 0 32px rgb(0 0 0/.24) }
   body[data-side-view="browser"] #workspaceSidebar { width:calc(100vw - 52px) }
   #sideScrim:not([hidden]) { display:block; z-index:3; position:fixed; inset:0; width:100%; height:100%; background:rgb(0 0 0/.5); border:0; border-radius:0 }
-  body > header { gap:6px; padding-inline:8px }
-  body > header strong { font-size:.84rem }
 }

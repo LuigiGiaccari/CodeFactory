@@ -11,10 +11,12 @@
   const prompt = by("prompt"),
     chat = by("chat"),
     status = by("status");
+  const transcript = !editor && window.createDesktopTranscript?.(chat);
   let reply,
     draftKey,
     locked = false;
   function row(label, text,prepend=false) {
+    if (transcript) return transcript.row(label, text, prepend);
     const article = document.createElement("article");
     const title = document.createElement("b");
     title.textContent = label;
@@ -24,6 +26,12 @@
     if (prepend) chat.prepend(article);
     else {chat.append(article);chat.scrollTop = chat.scrollHeight;}
     return body;
+  }
+  function finishReply() {
+    if (transcript && reply) {
+      transcript.update(reply);
+      reply = undefined;
+    }
   }
   function lock(value) {
     locked = value;
@@ -75,9 +83,13 @@
       reply = row("CodeFactory", "");
       status.textContent = "Working…";
     } else if (m.type === "delta") {
-      if (reply) reply.append(document.createTextNode(m.text));
-      chat.scrollTop = chat.scrollHeight;
+      if (reply && transcript) transcript.update(reply, m.text);
+      else if (reply) {
+        reply.append(document.createTextNode(m.text));
+        chat.scrollTop = chat.scrollHeight;
+      }
     } else if (m.type === "finished") {
+      finishReply();
       lock(false);
       status.textContent = "";
       if (chat.childElementCount>120) post("historyPage");
@@ -131,7 +143,10 @@
       if (!prompt.value) {prompt.value=m.prompt;prompt.oninput();}
     } else if (m.type === "attached") by("attachment").textContent = m.name;
     else if (m.type === "error") {
-      if (!m.background) lock(false);
+      if (!m.background) {
+        finishReply();
+        lock(false);
+      }
       status.textContent = m.message;
     }
   };

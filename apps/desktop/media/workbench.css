@@ -1,0 +1,209 @@
+:root {
+  --reading-width: 800px;
+  --workbench-gutter: clamp(14px, 3vw, 36px);
+}
+
+body > header {
+  grid-area: top;
+  min-width: 0;
+  max-width: none;
+  min-height: 68px;
+  margin: 0;
+  padding: 8px var(--workbench-gutter) 8px 14px;
+  justify-content: flex-start;
+  border-bottom: 1px solid var(--side-edge);
+}
+.conversation-heading { min-width: 0; flex: 1 }
+#conversationTitle {
+  margin: 1px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.32rem;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+}
+.workspace-picker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 2px 3px;
+  margin-left: -3px;
+  background: transparent;
+  border: 0;
+  color: var(--secondary);
+  font-size: .79rem;
+}
+.workspace-picker .icon-files { width: 14px; height: 9px }
+#location { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#toolsToggle, #attachToggle, #send, #cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px 12px;
+  font-size: .84rem;
+  line-height: 1.4;
+  border-radius: 7px;
+}
+#toolsToggle { anchor-name: --tools-trigger; border-color: var(--side-edge) }
+.disclosure-arrow {
+  width: 6px; height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+body > main {
+  grid-area: chat;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  overflow: clip;
+  margin: 0;
+  padding: 0;
+}
+#chat {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 20px max(var(--workbench-gutter), calc((100% - var(--reading-width)) / 2));
+}
+#earlier {
+  flex: none;
+  align-self: center;
+  margin: 8px 0 0;
+  color: var(--secondary);
+  border-color: var(--side-edge);
+  font-size: .8rem;
+}
+.composer-dock {
+  flex: none;
+  margin-inline: auto;
+  width: min(calc(100% - 2 * var(--workbench-gutter)), var(--reading-width));
+  padding: 6px 0 clamp(12px, 2.5vh, 23px);
+}
+#status {
+  min-height: 0;
+  max-height: 12vh;
+  overflow: auto;
+  margin: 0 4px 7px;
+  font-size: .8rem;
+  line-height: 1.4;
+}
+#status:empty, .attachment-summary:not(:has(#attachment:not(:empty), button:not([hidden]))) { display: none }
+#composer {
+  width: 100%;
+  margin: 0;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--side-edge);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 2px 7px rgb(0 0 0 / 6%);
+}
+#composer:has(#prompt:focus-visible) { border-color: var(--focus) }
+#prompt {
+  field-sizing: content;
+  min-height: 2.8em;
+  max-height: min(20vh, 10rem);
+  margin: 0;
+  padding: 2px 1px;
+  resize: none;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  font-size: .96rem;
+  line-height: 1.5;
+}
+#prompt:focus-visible { outline: none }
+.attachment-summary {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  padding: 5px 0; font-size: .8rem;
+}
+#attachment { max-height: 3.8em; overflow: auto }
+#reviewAttachments { padding: 3px 6px; border-color: var(--side-edge); font-size: inherit }
+.composer-actions, .composer-options { display: flex; align-items: center; min-width: 0 }
+.composer-actions { gap: 8px; margin-top: 5px }
+.composer-options {
+  flex: 1;
+  gap: 3px;
+  padding-left: 7px;
+  border-left: 1px solid var(--side-edge);
+}
+.composer-options select, #attachToggle {
+  color: var(--secondary);
+  background: transparent;
+  border: 1px solid transparent;
+}
+.composer-options select {
+  max-width: 100%; min-width: 0; font-size: .82rem;
+  text-overflow: ellipsis; padding: 4px 2px;
+}
+.composer-options option { color: var(--text); background: var(--surface) }
+#mode { flex-shrink: 0 }
+#attachToggle { anchor-name: --attach-trigger; padding-inline: 5px }
+#send, #cancel { flex: none; min-width: 69px; font-weight: 600 }
+#cancel { border-color: var(--side-edge) }
+.send-icon { position: relative; width: 11px; height: 12px }
+.send-icon::before, .send-icon::after { content: ""; position: absolute }
+.send-icon::before { left: 5px; top: 1px; bottom: 1px; border-left: 1.6px solid currentColor }
+.send-icon::after { left: 2px; top: 2px; height: 7px; width: 7px; border: solid currentColor; border-width: 1.6px 1.6px 0 0; transform: rotate(-45deg) }
+.attachment-icon {
+  position: relative; width: 8px; height: 14px;
+  border: 1.5px solid currentColor; border-radius: 5px; transform: rotate(38deg);
+}
+.attachment-icon::after {
+  content: ""; position: absolute; inset: 3px 1px 1px;
+  border: solid currentColor; border-width: 0 1px 1px 0; border-radius: 0 0 3px 0;
+}
+
+.workbench-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 175px;
+  max-width: calc(100vw - 20px);
+  max-height: calc(100dvh - 82px);
+  overflow: auto;
+  padding: 5px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--side-edge);
+  border-radius: 9px;
+  box-shadow: 0 8px 26px rgb(0 0 0 / 22%);
+  font: .85rem/1.35 system-ui, sans-serif;
+}
+#toolsMenu { position-anchor: --tools-trigger; right: anchor(right); top: calc(anchor(bottom) + 6px) }
+#attachMenu { position-anchor: --attach-trigger; left: anchor(left); bottom: calc(anchor(top) + 6px) }
+.workbench-menu button { display: block; width: 100%; text-align: left; background: transparent; padding: 6px 9px; border: 0; font: inherit }
+.workbench-menu button:focus-visible { outline-offset: -2px }
+.menu-section + .menu-section { border-top: 1px solid var(--side-edge); padding-top: 4px; margin-top: 4px }
+.menu-section:not(:has(button:not([hidden]), #cost:not(:empty), #workflowState:not(:empty))) { display: none }
+#workflowState, #cost { display: block; margin: 5px 9px; color: var(--secondary); font-size: .79rem; overflow-wrap: anywhere }
+#workflowState:empty, #cost:empty { display: none }
+#settingsDialog h2 { margin-bottom: 12px }
+#settingsDialog .settings-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 9px 0; color: var(--text); font-size: .92rem;
+}
+#settingsDialog .settings-row select { min-width: 0; max-width: 65%; text-overflow: ellipsis }
+#settingsDialog form { display: flex; justify-content: flex-end; border-top: 1px solid var(--side-edge); padding-top: 12px }
+@media (max-width: 520px) {
+  body > header { gap: 7px; padding-left: 7px }
+  #conversationTitle { font-size: 1.12rem }
+  .composer-actions { gap: 4px }
+  .composer-options { gap: 1px; padding-left: 3px }
+  #composer { padding-inline: 9px }
+}
+@media (forced-colors: active) {
+  #composer:has(#prompt:focus-visible) { border-color: Highlight }
+  .workbench-menu { border-color: ButtonText }
+}

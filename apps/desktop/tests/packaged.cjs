@@ -5,6 +5,7 @@ const http = require("node:http");
 const os = require("node:os");
 const { once } = require("node:events");
 const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright");
+const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
 
 async function main() {
   const executablePath = path.resolve(process.argv[2]);
@@ -56,10 +57,11 @@ async function main() {
     await page.waitForFunction(() =>
       document.querySelector("#cost").textContent.startsWith("Conversation cost: "),
     );
-    await page.locator("#report").click();
+    await clickTool(page, "#report");
     assert.equal(await page.locator("#includeTranscript").isChecked(), false);
     await page.locator("#description").fill("Review the displayed answer.");
     await page.getByRole("button", { name: "Save local report" }).click();
+    await openTools(page);
     await page.locator("#showReport").waitFor();
     const reportFile = (await fs.readdir(path.join(home, "reports")))[0];
     const report = JSON.parse(await fs.readFile(path.join(home, "reports", reportFile), "utf8"));
@@ -79,8 +81,14 @@ async function main() {
     await page.locator("#prompt").fill("wait");
     await page.locator("#send").click();
     await page.getByText("pending", { exact: true }).waitFor();
+    assert.equal(await page.locator("#send").isVisible(), false);
+    assert.equal(await page.locator("#cancel").isVisible(), true);
     await page.locator("#cancel").click();
     await page.waitForFunction(() => !document.querySelector("#send").disabled);
+    assert.equal(await page.locator("#cancel").isVisible(), false);
+    assert.equal(await page.locator("#send").isVisible(), true);
+    await require("./transcript-flow.cjs")(app,page);
+    await require("./workbench-flow.cjs")(app,page);
     console.log(
       "Packaged desktop shows profile models and cost, streams, saves a local report without transcript, resumes and cancels.",
     );

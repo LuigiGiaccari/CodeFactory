@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
@@ -94,6 +94,10 @@ async function initialize() {
     const chat = conversations.get(event.sender);
     if (chat && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === pathToFileURL(page).href) return chat;
   };
+  ipcMain.handle("codefactory:copy-text", (event, text) => {
+    if (!fromChat(event) || typeof text !== "string") throw Error("Invalid clipboard request.");
+    clipboard.writeText(text);
+  });
   ipcMain.handle("codefactory:files", async (event, request) => {
     const chat = fromChat(event);
     const workspace = chat?.host.activeWorkspace();
