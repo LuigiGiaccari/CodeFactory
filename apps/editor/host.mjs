@@ -14,11 +14,15 @@ export function createChatHost(api) {
   let pending = Promise.resolve();
   let runRequested = false;
   let cleanupTimer;
+  let restartReview;
+  const lifetime=new AbortController();
+  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage"]);
   const post = (type, data = {}) => api.post({ type, ...data });
   function changeConversation(id) {
     sessionId = id;
     mode = "act";
     importFile = undefined;
+    restartReview = undefined;
     attachment = reportPath = reportId = issuePreview = issueUrl = undefined;
     post("clear");
   }
@@ -67,9 +71,10 @@ export function createChatHost(api) {
     post("workflowState",{state,tree:tree?.branch});
   }
   async function resume(instance,id) {
-    const history=await instance.conversationHistory({workspace,sessionId:id});
+    const page=instance.conversationPage ? await instance.conversationPage({workspace,sessionId:id})
+      : {entries:await instance.conversationHistory({workspace,sessionId:id}),before:null};
     changeConversation(id);
-    post("resumed",{sessionId:id,history});
+    post("resumed",{sessionId:id,history:page.entries,before:page.before});
     await refresh();
   }
   async function selectTree(next) {
@@ -105,6 +110,52 @@ export function createChatHost(api) {
           cleanupTimer=setTimeout(collect,5*60*1000);
           cleanupTimer.unref?.();
         }
+      } else if (message.type === "historyPage") {
+        const page=await (await getEngine()).conversationPage({workspace,sessionId,before:message.before});
+        post("historyPage",{...page,prepend:message.before!=null});
+      } else if (message.type === "restartPoints") {
+        restartReview=undefined;
+        post("restartPoints",{points:await (await getEngine()).restartPoints({workspace,sessionId})});
+      } else if (message.type === "previewRestart") {
+        restartReview=undefined;
+        const review=await (await getEngine()).previewRestart({workspace,sessionId,turn:message.turn});
+        restartReview=review;
+        post("restartReview",review);
+      } else if (message.type === "fork") {
+        const instance=await getEngine();
+        const review=restartReview;
+        if (!review || review.turn!==message.turn) throw Error("Review the selected turn first.");
+        if (message.restore) {
+          if (!review.canRestore || message.revision!==review.revision) throw Error("Review the current file changes before restoring.");
+          await api.checkRestore?.(workspace,review.files);
+        }
+        const result=await instance.restart({workspace,sessionId,turn:review.turn,restore:message.restore===true,revision:review.revision});
+        await resume(instance,result.sessionId);
+        post("restartDraft",{prompt:result.prompt});
+      } else if (message.type === "suggest") {
+        if (!workspace) throw Error("Choose a workspace first.");
+        const result=await (await getEngine()).suggestPrompt({workspace,sessionId,draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal:lifetime.signal});
+        sessionId=result.sessionId;
+        await refresh();
+        post("suggestion",{draft:message.draft,text:result.suggestion});
+      } else if (["inbox","sendMessage"].includes(message.type)) {
+        const instance=await getEngine();
+        if (message.type==="sendMessage") await instance.sendMessage({workspace,sessionId,to:message.to,text:message.text});
+        const page=await instance.inbox({workspace,sessionId,before:message.before});
+        post("inbox",{...page,older:!!message.before,recipients:(await instance.sessions(workspace)).filter(s=>s.sessionId!==sessionId),sent:message.type==="sendMessage"});
+      } else if (["jobList","jobStart","jobCancel"].includes(message.type)) {
+        const instance=await getEngine();
+        const scope={workspace,sessionId};
+        let id=message.id;
+        if (message.type==="jobStart") {
+          const job=await instance.startJob({...scope,command:message.command,args:message.args,signal:lifetime.signal,
+            approveCommand:proposal=>api.approveCommand?.(proposal,lifetime.signal)});
+          id=job.id;
+        }
+        if (message.type==="jobCancel") await instance.cancelJob({...scope,id});
+        const items=await instance.jobs(scope);
+        id=items.some(item=>item.id===id)?id:items[0]?.id;
+        post("jobs",{ticket:message.ticket,items,id,output:id?await instance.jobOutput({...scope,id}):null});
       } else if (message.type === "rules") {
         if (!workspace) throw Error("Choose a workspace to inspect its instructions.");
         const instance = await getEngine();
@@ -312,6 +363,8 @@ export function createChatHost(api) {
       }
     } catch (error) {
       post("error", {
+        background:concurrentActions.has(message.type),
+        ...(message.ticket!==undefined && {ticket:message.ticket}),
         message:
           error.name === "AbortError"
             ? "Request cancelled."
@@ -325,7 +378,7 @@ export function createChatHost(api) {
       busy?.abort();
       return Promise.resolve();
     }
-    if (runRequested) return Promise.resolve();
+    if (runRequested) return concurrentActions.has(message.type) && sessionId ? dispatch(message) : Promise.resolve();
     const startsRun = message.type === "run" || message.type === "executePlan";
     if (startsRun) {
       runRequested = true;
@@ -338,5 +391,7 @@ export function createChatHost(api) {
     if (startsRun) return result.finally(() => { runRequested = false; busy = undefined; });
     return result;
   }
-  return { handle, cancel: () => { clearTimeout(cleanupTimer); cleanupTimer=undefined; busy?.abort(); } };
+  return { handle, activeWorkspace:()=>workspace, cancel: () => {
+    clearTimeout(cleanupTimer); cleanupTimer=undefined; lifetime.abort(); busy?.abort();
+  } };
 }

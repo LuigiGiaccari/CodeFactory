@@ -10,6 +10,9 @@ const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright"
 const repair = require("../../../tests/repair-fixture.cjs");
 const conversation = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
+const quality = require("../../../tests/quality-fixture.cjs");
+const restart = require("../../../tests/restart-fixture.cjs");
+const parallel = require("../../editor/tests/parallel-ui.cjs");
 const exec = promisify(execFile);
 
 const sampleText = "Forecast < target & within tolerance.\n";
@@ -17,6 +20,7 @@ const model = "example-test-model";
 
 function provider() {
   const calls = [];
+  const probe = parallel.provider();
   let failed = false;
   const server = http.createServer(async (req, res) => {
     try {
@@ -24,7 +28,8 @@ function provider() {
       for await (const chunk of req) text += chunk;
       const body = JSON.parse(text);
       calls.push(body);
-      const completion = catalog.reply(body) || conversation.reply(body) || repair.reply(body);
+      const completion = await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
+        catalog.reply(body) || conversation.reply(body) || repair.reply(body);
       if (completion) {
         res.writeHead(200, {"content-type": "application/json"});
         res.end(JSON.stringify(completion));
@@ -53,7 +58,7 @@ function provider() {
       res.destroy(error);
     }
   });
-  return {server,calls};
+  return {server,calls,probe};
 }
 
 async function queueApproval(app, choices) {
@@ -106,7 +111,7 @@ async function main() {
   const exe=path.resolve(process.argv[2]);
   const home=await fs.mkdtemp(path.join(os.tmpdir(),"codefactory-ui-"));
   const one=path.join(home,"alpha"), two=path.join(home,"beta");
-  const {server,calls}=provider();
+  const {server,calls,probe}=provider();
   let app;
   const passed=[];
   const pass=name=>{passed.push(name);console.log("PASS "+name);};
@@ -278,7 +283,7 @@ async function main() {
     assert.equal(report.lastOutcome, "complete");
     assert.equal(Object.hasOwn(report, "transcript"), false);
     pass("Repair search, failed command, approved edit and passing command; history, costs and private report survive restart");
-    await require("./conversation-workflows.cjs")({app,page,home,port:server.address().port,calls,
+    await require("./conversation-workflows.cjs")({app,page,home,port:server.address().port,calls,probe,
       queueApproval,openReview,selectPath,send,waitIdle,pass});
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
   } finally {

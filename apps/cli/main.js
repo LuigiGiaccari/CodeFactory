@@ -5,6 +5,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createEngine } from "../../packages/engine/index.js";
 import { manage, management } from "./conversations.js";
+import { manageRestart } from "./restart.js";
+import { jobCommand } from "./jobs.js";
+import { suggest, history } from "./suggestions.js";
 
 const help = `CodeFactory CLI 0.1.0
   codefactory models [--json]
@@ -20,6 +23,12 @@ const help = `CodeFactory CLI 0.1.0
   codefactory worktree create|list|inspect|apply|remove|preview|publish [--id <id>] [--base <ref>] [--title <title>] [--confirm <id>]
   codefactory import --file <transcript> [--list] [--task <id>] [--speaker <heading>]
   codefactory sessions [--workspace <dir>] [--json]
+  codefactory history --session <id> [--before <index>] [--limit <count>]
+  codefactory restart list|preview|fork --session <id> [--turn <number>] [--restore --revision <review-token>]
+  codefactory job start|list|status|output|cancel --session <id> [--id <job>] [--command <program> --arg <value>]
+  codefactory message send --session <sender> --to <recipient> --text <message>
+  codefactory message inbox --session <recipient> [--before <message-id>]
+  codefactory suggest --prompt <draft> [--session <id>] [--model <id>]
   codefactory cost --session <id> [--workspace <dir>] [--json]
   codefactory report --session <id> --description <text> [--include-transcript] [--github]
   codefactory issue-preview --report <id> [--json]
@@ -43,6 +52,8 @@ const argumentSpec = {
     report:{type:"string"}, confirm:{type:"string"},
     mode:{type:"string"},scope:{type:"string"},text:{type:"string"},id:{type:"string"},title:{type:"string"},
     path:{type:"string",multiple:true},
+    turn:{type:"string"},restore:{type:"boolean"},command:{type:"string"},arg:{type:"string",multiple:true},
+    to:{type:"string"},before:{type:"string"},limit:{type:"string"},
     body:{type:"string"},file:{type:"string"},task:{type:"string"},speaker:{type:"string"},list:{type:"boolean"},
     worktree:{type:"string"},base:{type:"string"},revision:{type:"string"},discard:{type:"boolean"},"delete-branch":{type:"boolean"},
   },
@@ -90,8 +101,8 @@ async function main() {
   const [command] = positionals;
   if (values.version) { console.log("0.1.0"); return; }
   if (values.help || !command) { console.log(help); return; }
-  if (positionals.length !== (["worktree","memory"].includes(command)?2:1) ||
-      (!management.has(command) && !["models","profiles","route","run","chat","execute-plan","sessions","cost","report","issue-preview","issue-create"].includes(command))) throw new Error("Unknown command. Use --help.");
+  if (positionals.length !== (["worktree","memory","restart","job","message"].includes(command)?2:1) ||
+      (!management.has(command) && !["models","profiles","route","run","chat","execute-plan","sessions","cost","report","issue-preview","issue-create","restart","job","message","history","suggest"].includes(command))) throw new Error("Unknown command. Use --help.");
   const engine = await createEngine({ profilePath: values.config });
   if (values.worktree) {
     const tree=(await engine.worktrees({workspace:values.workspace})).find(t=>t.id===values.worktree);
@@ -102,6 +113,20 @@ async function main() {
     const result=await manage(engine,command,positionals[1],values);
     if (values.json) output(result);
     else console.log(typeof result==="string"?result:JSON.stringify(result,null,2));
+    return;
+  }
+  if (["restart","message","suggest","history"].includes(command)) {
+    let result;
+    const context = {workspace:values.workspace,sessionId:values.session};
+    if (command==="restart") result=await manageRestart(engine,positionals[1],values);
+    if (command==="suggest") result=await suggest(engine,values);
+    if (command==="history") result=await history(engine,values);
+    if (command==="message") {
+      if (positionals[1]==="send") result=await engine.sendMessage({...context,to:values.to,text:values.text});
+      else if (positionals[1]==="inbox") result=await engine.inbox({...context,before:values.before});
+      else throw Error("Choose message send or inbox.");
+    }
+    console.log(JSON.stringify(result,null,values.json?0:2));
     return;
   }
   if (command==="execute-plan" && !values.session) throw new Error("Select a conversation with a saved plan.");
@@ -165,7 +190,7 @@ async function main() {
   const interactive = Boolean(process.stdin.isTTY && process.stderr.isTTY);
   if (command === "chat" && !interactive) throw new Error("Chat requires a terminal. Use run for pipeline input.");
   const approvalFile = values["command-approvals"];
-  if (approvalFile && !["run","execute-plan"].includes(command)) throw new Error("Use command approval files only with run or execute-plan.");
+  if (approvalFile && !["run","execute-plan","job"].includes(command)) throw new Error("Use a command approval file with a run or job.");
   const approvals = approvalFile ? await batchCommandApprovals(approvalFile, values.workspace) : [];
   const reader = interactive ? createInterface({ input: process.stdin, output: process.stderr }) : null;
   reader?.on("SIGINT", cancel);
@@ -198,6 +223,11 @@ async function main() {
     const answer = await reader.question("Write " + JSON.stringify(path) + "?\n" + preview + "\nApprove [y/N] ", questionOptions);
     return answer.toLowerCase() === "y";
   };
+  if (command==="job") {
+    try { console.log(JSON.stringify(await jobCommand(engine,positionals[1],values,approveCommand),null,values.json?0:2)); }
+    finally { reader?.close(); }
+    return;
+  }
   let sessionId = values.session;
   let mode = values.mode;
   const approveMemory = async ({scope,text})=>!!reader && (await reader.question("Save private "+scope+" note "+JSON.stringify(text)+"? [y/N] ",questionOptions)).toLowerCase()==="y";

@@ -13,6 +13,7 @@
   "contributes": {
     "commands": [
       { "command": "codefactory.open", "title": "CodeFactory: Open Chat" },
+      { "command": "codefactory.parallel", "title": "CodeFactory: Open Parallel Conversation" },
       { "command": "codefactory.chooseProfile", "title": "CodeFactory: Choose Profile" }
     ]
   }

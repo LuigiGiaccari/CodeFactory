@@ -5,7 +5,8 @@ const { pathToFileURL } = require("node:url");
 const { randomBytes } = require("node:crypto");
 
 exports.activate = (context) => {
-  let panel, host, workspace;
+  const panels = new Map();
+  let current;
   const previews = new Map();
   context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider("codefactory-proposal", {
     provideTextDocumentContent: uri => previews.get(uri.toString()) || "",
@@ -23,38 +24,51 @@ exports.activate = (context) => {
     await context.globalState.update("codefactory.profile", uri.fsPath);
     return true;
   }
-  async function open() {
-    if (panel) {
-      panel.reveal();
+  async function open(parallel=false, initialWorkspace) {
+    if (!parallel && current) {
+      current.reveal();
       return;
     }
     const assets = vscode.Uri.joinPath(context.extensionUri, "media");
-    panel = vscode.window.createWebviewPanel(
+    const currentPanel = vscode.window.createWebviewPanel(
       "codefactory.chat",
-      "CodeFactory",
-      vscode.ViewColumn.Active,
+      parallel ? "CodeFactory · Conversation" : "CodeFactory",
+      parallel ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active,
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [assets] },
     );
-    const currentPanel = panel;
+    current=currentPanel;
+    panels.set(currentPanel,null);
+    currentPanel.onDidChangeViewState(({webviewPanel})=>{if(webviewPanel.active) current=currentPanel;});
     let panelHost;
     currentPanel.onDidDispose(() => {
       panelHost?.cancel();
-      if (panel === currentPanel) { host = undefined; panel = undefined; }
+      panels.delete(currentPanel);
+      if (current===currentPanel) current=Array.from(panels.keys()).at(-1);
     });
     const load = (name) => import(pathToFileURL(path.join(context.extensionPath, name)).href);
     const [{ createChatHost }, { createEngine }] = await Promise.all([
       load("host.mjs"),
       load("engine/index.js"),
     ]);
-    if (panel !== currentPanel) return;
-    workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!panels.has(currentPanel)) return;
+    let workspace = initialWorkspace || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const trees=new Map();
     panelHost = createChatHost({
       createEngine,
       post: (msg) => currentPanel.webview.postMessage(msg),
       getProfile: () => context.globalState.get("codefactory.profile"),
-      getTree: root => context.workspaceState.get("codefactory.tree."+root),
-      openWorkspaces: () => (vscode.workspace.workspaceFolders || []).map(folder=>folder.uri.fsPath),
-      setTree: (root,id) => context.workspaceState.update("codefactory.tree."+root,id || undefined),
+      getTree: root => {
+        if (!trees.has(root)) trees.set(root,context.workspaceState.get("codefactory.tree."+root));
+        return trees.get(root);
+      },
+      openWorkspaces: () => [...(vscode.workspace.workspaceFolders || []).map(folder=>folder.uri.fsPath),
+        ...Array.from(panels.values(),value=>value?.activeWorkspace()).filter(Boolean)],
+      setTree: (root,id) => {trees.set(root,id); return context.workspaceState.update("codefactory.tree."+root,id || undefined);},
+      checkRestore: (root,files) => {
+        if (!vscode.workspace.isTrusted || !panels.has(currentPanel)) throw Error("Open a trusted workspace to restore files.");
+        if (files.some(file=>vscode.workspace.textDocuments.some(doc=>doc.isDirty && doc.uri.scheme==="file" &&
+            path.relative(path.resolve(root,file.path),doc.uri.fsPath)===""))) throw Error("Save or discard unsaved editor changes before restoring these files.");
+      },
       chooseTranscript: async () => (await vscode.window.showOpenDialog({canSelectMany:false,canSelectFolders:false,
         openLabel:"Import conversation",filters:{Conversation:["json","jsonl","md","markdown"]}}))?.[0]?.fsPath,
       confirmAction: async (message,detail) => (await vscode.window.showWarningMessage(message,{modal:true,detail},"Confirm"))==="Confirm",
@@ -88,7 +102,7 @@ exports.activate = (context) => {
         vscode.window.showTextDocument(await vscode.workspace.openTextDocument(filename)),
       openIssue: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       approveCommand: async ({ command, args, workspace: directory }, signal) => {
-        const canRun = () => vscode.workspace.isTrusted && panel === currentPanel && !signal?.aborted
+        const canRun = () => vscode.workspace.isTrusted && panels.has(currentPanel) && !signal?.aborted
           && vscode.workspace.workspaceFolders?.some(folder => folder.uri.fsPath === workspace);
         if (!canRun()) return false;
         const selection = await vscode.window.showWarningMessage(
@@ -115,7 +129,7 @@ exports.activate = (context) => {
         if (diff) previews.set(patch.toString(),diff);
         try {
           let showDiff = Boolean(diff);
-          while (panel === currentPanel) {
+          while (panels.has(currentPanel)) {
             const document = await vscode.workspace.openTextDocument(showDiff ? patch : uri);
             await vscode.window.showTextDocument(document, {
               viewColumn: vscode.ViewColumn.Beside, preview: true, preserveFocus: true,
@@ -126,7 +140,7 @@ exports.activate = (context) => {
               {modal:true,detail:showDiff ? diff : "The proposed contents are open in the preview editor."},
               "Apply", ...(diff ? [toggle] : []));
             if (diff && answer === toggle) { showDiff = !showDiff; continue; }
-            if (answer !== "Apply" || panel !== currentPanel) return false;
+            if (answer !== "Apply" || !panels.has(currentPanel)) return false;
             checkBuffer();
             return true;
           }
@@ -137,17 +151,21 @@ exports.activate = (context) => {
         }
       },
     });
-    host = panelHost;
-    currentPanel.webview.onDidReceiveMessage((msg) => void panelHost.handle(msg));
-    const [template, css, script] = await Promise.all(
-      ["chat.html", "chat.css", "chat.js"].map((name) =>
+    panels.set(currentPanel,panelHost);
+    currentPanel.webview.onDidReceiveMessage((msg) => {
+      if (msg?.type==="parallel") return open(true,workspace);
+      return panelHost.handle(msg);
+    });
+    const [template, css, script, actions] = await Promise.all(
+      ["chat.html", "chat.css", "chat.js","actions.js"].map((name) =>
         fs.readFile(path.join(context.extensionPath, "media", name), "utf8"),
       ),
     );
     const nonce = randomBytes(18).toString("base64");
-    if (panel !== currentPanel) return;
+    if (!panels.has(currentPanel)) return;
     currentPanel.webview.html = template
       .replaceAll("{{source}}", "'nonce-" + nonce + "'")
+      .replace('<script src="{{actions}}"></script>',()=>'<script nonce="'+nonce+'">'+actions+'</script>')
       .replace(
         '<link rel="stylesheet" href="{{css}}">',
         () => '<style nonce="' + nonce + '">' + css + "</style>",
@@ -158,11 +176,12 @@ exports.activate = (context) => {
       );
   }
   context.subscriptions.push(
-    vscode.commands.registerCommand("codefactory.open", open),
+    vscode.commands.registerCommand("codefactory.open", () => open()),
+    vscode.commands.registerCommand("codefactory.parallel", () => open(true)),
     vscode.commands.registerCommand("codefactory.chooseProfile", async () => {
-      if (panel) await host?.handle({ type: "setup" });
+      if (current) await panels.get(current)?.handle({ type: "setup" });
       else if (await pickProfile()) await open();
     }),
-    { dispose: () => panel?.dispose() },
+    { dispose: () => {for (const panel of panels.keys()) panel.dispose();} },
   );
 };

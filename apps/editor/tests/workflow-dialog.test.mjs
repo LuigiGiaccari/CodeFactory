@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 
-const script = await fs.readFile(new URL("../media/chat.js",import.meta.url),"utf8");
+const script = (await Promise.all(["actions.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
 
 // Drive the packaged chat script through the two real message interfaces.
 // Hosting only the DOM operations used here lets a test deliver replies in an
@@ -13,23 +13,42 @@ function view(client) {
   let active, receive;
   const get = id => {
     if (!elements.has(id)) elements.set(id,{
-      value:"",open:false,disabled:false,
+      value:"",open:false,disabled:false,children:[],
       showModal() { this.open=true; active=id; },
       close() { this.open=false; if (active===id) active=undefined; },
       replaceChildren(...children) { this.children=children; },
+      append(...children) { this.children.push(...children); },
+      get childElementCount() {return this.children.length;},
       querySelector:selector=>get(id+selector),
     });
     return elements.get(id);
   };
   const transport = {postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;}};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
-  const document = {getElementById:get,querySelector:get,createElement:()=>({})};
+  const document = {getElementById:get,querySelector:get,createElement:()=>({append(...children){this.children=children;}})};
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
   vm.runInNewContext(script,{window,document,Option,...(client==="editor" && {acquireVsCodeApi:()=>transport})});
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
 
 for (const client of ["editor","desktop"]) {
+  test(client+" trims long active history without dropping a newly submitted turn",()=>{
+    const ui=view(client),chat=ui.get("chat");
+    const rows=Array.from({length:121},(_,i)=>({role:"user",text:"Prior turn "+i}));
+    ui.receive({type:"resumed",sessionId:"example",history:rows});
+    ui.receive({type:"finished"});
+    assert.equal(ui.sent.at(-1).type,"historyPage");
+    ui.get("prompt").value="Next user turn";
+    ui.get("form").onsubmit({preventDefault(){}});
+    assert.equal(ui.sent.at(-1).type,"run");
+    ui.receive({type:"historyPage",entries:rows.slice(-50),before:71,prepend:false});
+    assert.equal(chat.children.at(-1).children[1].textContent,"Next user turn");
+    ui.receive({type:"finished"});
+    assert.equal(ui.sent.at(-1).type,"historyPage");
+    ui.receive({type:"historyPage",entries:[...rows.slice(-49),{role:"user",text:"Next user turn"}],before:72,prepend:false});
+    assert.equal(chat.childElementCount,50);
+    assert.equal(ui.get("earlier").hidden,false);
+  });
   test(client+" opens workflow dialogs on request and ignores responses after dismissal",()=>{
     const ui=view(client);
     ui.click("trees");

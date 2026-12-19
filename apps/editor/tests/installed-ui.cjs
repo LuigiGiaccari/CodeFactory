@@ -6,13 +6,14 @@ const repair = require("../../../tests/repair-fixture.cjs");
 const flow = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
 
-async function chatFrame(browser) {
+async function chatFrame(browser,exclude) {
   const end=Date.now()+15000;
   while (Date.now()<end) {
     const matches=[];
     for (const page of browser.contexts().flatMap(c=>c.pages())) {
       if (!(await page.title()).includes(process.env.CODEFACTORY_QA_TITLE)) continue;
       for (const frame of page.frames()) {
+        if (frame===exclude) continue;
         const ready=await frame.locator("#models option[value=sample]").count().catch(()=>0);
         if (ready && await frame.locator("#send").isVisible().catch(()=>false)) matches.push(frame);
       }
@@ -201,6 +202,36 @@ async function exercise(phase,frame,workspace) {
 }
 
 exports.chatFrame = chatFrame;
+exports.advanced = async function(browser,vscode,probe) {
+  const workspace=vscode.workspace.workspaceFolders[0].uri.fsPath;
+  await vscode.commands.executeCommand("codefactory.open");
+  const frame=await chatFrame(browser);
+  let phase="restart";
+  try {
+    await require("./restart-ui.cjs").verify(frame,{
+      workspace,send:text=>send(frame,text),reply:text=>reply(frame,text),fresh:()=>fresh(frame),
+      approveEdit:async action=>{await action();await native(phase,"ApproveEdit");},
+    });
+    phase="background jobs";
+    await require("./jobs-ui.cjs").verify(frame,{workspace,approveJob:async action=>{
+      await action();await native(phase,"ApproveCommand");
+    }});
+    phase="concurrent conversations";
+    await require("./parallel-ui.cjs").verify(frame,{probe,openSecond:async()=>{
+      await frame.locator("#parallel").click();
+      const recipient=await chatFrame(browser,frame);
+      return {recipient,close:async()=>{
+        const second=vscode.window.tabGroups.all.flatMap(group=>group.tabs).find(tab=>tab.label==="CodeFactory · Conversation");
+        assert.ok(second && await vscode.window.tabGroups.close(second));
+      }};
+    }});
+    phase="long conversations and suggestions";
+    await require("./quality-ui.cjs").verify(frame,{workspace});
+  } catch (error) {
+    const status=await frame.locator("#status").textContent({timeout:1000}).catch(()=>"");
+    throw Error("Installed editor "+phase+" failed. Status: "+JSON.stringify(status)+". "+error.message);
+  }
+};
 exports.interact = async function(phase,browser,vscode,requests) {
   let frame;
   try {

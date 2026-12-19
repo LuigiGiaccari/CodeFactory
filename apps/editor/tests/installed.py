@@ -83,3 +83,4 @@ if env.get('CODEFACTORY_QA_NATIVE_UI'):
     print('Native command rejection, failing test, approved edit, passing rerun, session resume and private report passed.')
     print('Ask/Plan/Act, private plan, explicit execution, context compaction, scoped memory, native transcript import and task worktree application passed.')
     print('Scoped instructions, large-file range read, native diff approval and declined edit passed.')
+    print('Reviewed restart, background jobs, overlapping panels, message delivery, long history, compaction and prompt suggestions passed.')

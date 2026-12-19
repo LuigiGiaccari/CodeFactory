@@ -1,0 +1,38 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const quality = require("../../../tests/quality-fixture.cjs");
+
+exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HOME}) {
+  const {id,file} = await quality.seed(home,workspace);
+  await frame.locator("#new").click();
+  await frame.locator("#sessions option[value='"+id+"']").waitFor({state:"attached"});
+  await frame.locator("#sessions").selectOption(id);
+  const rows = frame.locator("#chat article");
+  await rows.last().getByText("Pending: validate catalog.csv against the sample rows.",{exact:true}).waitFor();
+  const current = await rows.count();
+  assert.ok(current>0 && current<quality.count);
+  await frame.locator("#earlier").click();
+  await frame.waitForFunction(count=>document.querySelectorAll("#chat article").length>count,current);
+  await frame.locator("#compact").click();
+  await frame.waitForFunction(()=>document.querySelector("#status").textContent==="Context compacted.");
+  const after = JSON.parse(await fs.readFile(file,"utf8"));
+  assert.ok(after.historyParts.messages.length>1);
+  assert.equal(after.compaction.strategy,"summary");
+  assert.match(after.compaction.summary,/comet manifest/);
+  const chat = await rows.count();
+  const draft = frame.locator("#prompt"),dialog=frame.locator("#suggestDialog[open]");
+  await draft.fill(quality.draft);
+  for (const use of [false,true]) {
+    await frame.locator("#suggest").click();
+    await dialog.waitFor();
+    await frame.waitForFunction(value=>document.querySelector("#suggestionText").textContent===value,quality.suggestion);
+    await dialog.locator(use?"#useSuggestion":"#closeSuggestion").click();
+    await dialog.waitFor({state:"hidden"});
+    assert.equal(await draft.inputValue(),use?quality.suggestion:quality.draft);
+    assert.equal(await rows.count(),chat);
+  }
+  const result = JSON.parse(await fs.readFile(file,"utf8"));
+  assert.equal(result.ledger.filter(row=>row.kind==="suggestion" && row.status==="success").length,2);
+  assert.equal(result.messages.length+result.historyParts.messages.reduce((n,part)=>n+part.count,0),quality.count);
+  await draft.fill("");
+};

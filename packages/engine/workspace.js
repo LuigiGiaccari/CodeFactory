@@ -26,7 +26,7 @@ function isWithin(root, target) {
   return rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);
 }
 
-async function targetFile(root, ref) {
+export async function targetFile(root, ref) {
   if (typeof ref !== "string" || !ref.trim() || path.isAbsolute(ref) || /[:\0]/.test(ref) ||
       (path.sep === "/" && ref.includes("\\"))) throw new Error("Use a relative workspace file path.");
   const parts = ref.split(/[\\/]/);
@@ -45,7 +45,19 @@ async function targetFile(root, ref) {
   return { file, stat };
 }
 
-export async function workspaceCall(call, root, approveEdit, signal, approveCommand) {
+export async function lockEdit(file) {
+  const key = process.platform === "win32" ? file.toLowerCase() : file;
+  const lock = path.join(path.dirname(file),".codefactory-edit-" + createHash("sha256").update(key).digest("hex") + ".lock");
+  let handle;
+  try { handle = await fs.open(lock,"wx",0o600); }
+  catch (error) {
+    if (error.code === "EEXIST") throw new Error("Another edit holds this file's lock. Read the file again before retrying.");
+    throw error;
+  }
+  return async () => { await handle.close(); await fs.unlink(lock); };
+}
+
+export async function workspaceCall(call, root, approveEdit, signal, approveCommand, checkpoint) {
   const args = JSON.parse(call.arguments);
   if (call.name === "search_workspace") return searchWorkspace(args, root, signal);
   if (call.name === "run_command") return runCommand(args, root, approveCommand, signal);
@@ -71,26 +83,22 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
   await checkTarget();
   // Coordinate final writes across hosts. Approvals never hold a lock while a
   // user is reviewing; the second writer checks its reviewed version again.
-  const key = process.platform === "win32" ? file.toLowerCase() : file;
-  const lock = path.join(path.dirname(file),".codefactory-edit-" + createHash("sha256").update(key).digest("hex") + ".lock");
-  let handle;
-  try { handle = await fs.open(lock,"wx",0o600); }
-  catch (error) {
-    if (error.code === "EEXIST") throw new Error("Another edit holds this file's lock. Read the file again before retrying.");
-    throw error;
-  }
+  const unlock = await lockEdit(file);
   const tmp = path.join(path.dirname(file), ".codefactory-" + randomUUID());
   try {
     await fs.writeFile(tmp, content, { flag: "wx", mode: stat?.mode ?? 0o600 });
     await checkTarget();
     if (replacement && await readText(file,stat,{},signal,replacementFileLimit) !== original) throw new Error("The file changed during approval. Request a new edit.");
     if (replacement) await checkTarget();
+    const finish = await checkpoint?.({file,stat,content,mode:(await fs.stat(tmp)).mode});
+    await checkTarget();
     signal?.throwIfAborted();
     if (stat) await fs.rename(tmp, file);
     else await fs.link(tmp, file);
+    await finish?.();
   } finally {
     try { await fs.rm(tmp,{force:true}); }
-    finally { await handle.close(); await fs.unlink(lock); }
+    finally { await unlock(); }
   }
   return replacement ? "Replaced text in " + args.path + " at line " + replacement.line + "." : "Wrote " + args.path;
 }

@@ -6,7 +6,7 @@ const exec = promisify(require("node:child_process").execFile);
 const fixture = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
 
-module.exports = async ({app,page,home,port,calls,queueApproval,openReview,selectPath,send,waitIdle,pass}) => {
+module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview,selectPath,send,waitIdle,pass}) => {
   const project = path.join(home,"workflow-project"), second = path.join(home,"workflow-other");
   await Promise.all([project,second].map(dir => fs.mkdir(dir)));
   const git = (...args) => exec("git",args,{cwd:project,windowsHide:true,timeout:10000});
@@ -15,6 +15,7 @@ module.exports = async ({app,page,home,port,calls,queueApproval,openReview,selec
   await git("-c","user.name=Tester","-c","user.email=tester@example.invalid","commit","--allow-empty","-qm","Start fixture");
   const config = path.join(home,"workflow-profile.json");
   const settings = fixture.profile(port);
+  settings.compaction.strategy="summary";
   settings.models.push({id:"plan-executor"});
   settings.profiles.push({id:"reviewed-plans",pool:["plan-executor"],rules:[]});
   await fs.writeFile(config, JSON.stringify(settings));
@@ -166,4 +167,23 @@ module.exports = async ({app,page,home,port,calls,queueApproval,openReview,selec
     await catalog.verifyFile(second,contents);
   }
   pass("Scoped instructions, a large-file line range, and declined and approved partial edits passed in the installed app");
+  await require("../../editor/tests/restart-ui.cjs").verify(page,{
+    workspace:second,send:text=>send(page,text),approveEdit:approve,
+    reply:async text=>{await page.locator("#chat article").last().getByText(text,{exact:true}).waitFor();await waitIdle(page);},
+    fresh:async()=>{await page.locator("#new").click();await page.waitForFunction(()=>!document.querySelector("#sessions").value);},
+  });
+  pass("Restart preview, dismissal, history-only fork and reviewed file restoration");
+  await require("../../editor/tests/jobs-ui.cjs").verify(page,{workspace:second,approveJob:async action=>{
+    const review=await openReview(app,action);
+    await review.getByRole("button",{name:"Run once"}).click();
+  }});
+  pass("Background build and watch command, persisted output, status and cancellation");
+  await require("../../editor/tests/parallel-ui.cjs").verify(page,{probe,openSecond:async()=>{
+    const recipient=await openReview(app,()=>page.locator("#parallel").click());
+    await recipient.locator("#models option[value=sample]").waitFor({state:"attached"});
+    return {recipient,close:()=>recipient.close()};
+  }});
+  pass("Two concurrent Desktop windows completed overlapping requests and exchanged a message");
+  await require("../../editor/tests/quality-ui.cjs").verify(page,{workspace:second,home});
+  pass("Long conversation paging, evidence-based compaction and reviewed prompt suggestions");
 };

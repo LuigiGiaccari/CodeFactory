@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { privateRuleFilter } from "./rules.js";
 
-function scrub(text, sensitive) {
+export function scrub(text, sensitive) {
   let value = String(text);
   for (const token of sensitive) if (token) value = value.split(token).join("[redacted]");
   return value

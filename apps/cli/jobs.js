@@ -1,0 +1,14 @@
+export function jobCommand(engine,action,values,approveCommand) {
+  const scope={workspace:values.workspace,sessionId:values.session};
+  if (!values.session) throw Error("Select the conversation that owns this job.");
+  if (action === "start") {
+    if (values["no-tools"]) throw Error("Workspace tools are disabled for this command.");
+    return engine.startJob({...scope,command:values.command,args:values.arg ?? [],approveCommand});
+  }
+  if (action === "list") return engine.jobs(scope);
+  const selection={...scope,id:values.id};
+  if (action === "status") return engine.jobStatus(selection);
+  if (action === "output") return engine.jobOutput(selection);
+  if (action === "cancel") return engine.cancelJob(selection);
+  throw Error("Choose job start, list, status, output or cancel.");
+}

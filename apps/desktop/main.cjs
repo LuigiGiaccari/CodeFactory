@@ -76,7 +76,7 @@ async function initialize() {
   let writing = Promise.resolve();
   const save = (updates) => {
     const change = writing.then(async () => {
-      const next = { ...settings, ...updates };
+      const next = { ...settings, ...(typeof updates==="function" ? updates(settings) : updates) };
       const tmp = settingsFile + "." + process.pid + ".tmp";
       await fs.writeFile(tmp, JSON.stringify(next), { mode: 0o600 });
       await fs.rename(tmp, settingsFile);
@@ -86,108 +86,129 @@ async function initialize() {
     return change;
   };
   const page = path.join(__dirname, "media", "index.html");
-  const win = new BrowserWindow({
-    title: "CodeFactory",
-    minWidth: 430,
-    minHeight: 420,
-    width: 880,
-    height: 720,
-    backgroundColor: colors[nativeTheme.themeSource],
-    autoHideMenuBar: true,
-    webPreferences: {
-      preload: path.join(__dirname, "preload.cjs"),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      additionalArguments: ["--codefactory-theme="+nativeTheme.themeSource],
-    },
-  });
-  mainWindow = win;
-  const fromMainPage = event => event.sender === win.webContents &&
-    event.senderFrame === win.webContents.mainFrame && event.senderFrame.url === pathToFileURL(page).href;
+  const conversations = new Map();
+  const fromChat = event => {
+    const chat = conversations.get(event.sender);
+    if (chat && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === pathToFileURL(page).href) return chat;
+  };
   ipcMain.handle("codefactory:theme", async (event, theme) => {
-    if (!fromMainPage(event) || (theme !== "dark" && theme !== "light")) throw Error("Invalid theme.");
-    await save({ theme });
-    nativeTheme.themeSource = theme;
-    win.setBackgroundColor(colors[theme]);
+    if (!fromChat(event) || !["dark","light"].includes(theme)) throw Error("Invalid theme.");
+    await save({theme});
+    nativeTheme.themeSource=theme;
+    for (const {win} of conversations.values()) win.setBackgroundColor(colors[theme]);
   });
-  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  win.webContents.on("will-navigate", (e) => e.preventDefault());
+  ipcMain.on("codefactory:request", (event,msg) => {
+    const chat = fromChat(event);
+    if (!chat) return;
+    if (msg?.type === "parallel") {
+      void openConversation(chat.workspace(),true).catch(error=>chat.win.webContents.send("codefactory:response",{type:"error",message:error.message}));
+    } else void chat.host.handle(msg);
+  });
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
-  const pick = async (label, properties, filters) => {
-    const res = await dialog.showOpenDialog(win, { buttonLabel: label, properties, filters });
-    return res.canceled ? undefined : res.filePaths[0];
-  };
-  const host = createChatHost({
-    createEngine: engineMod.createEngine,
-    post: (msg) => {
-      if (!win.isDestroyed()) win.webContents.send("codefactory:response", msg);
-    },
-    getProfile: () => settings.profile,
-    getTree: root => settings.taskTrees?.[root],
-    setTree: (root,id) => save({taskTrees:{...settings.taskTrees,[root]:id}}),
-    chooseTranscript: () => pick("Import conversation",["openFile"],[{name:"Conversation",extensions:["json","jsonl","md","markdown"]}]),
-    confirmAction: async (message,detail) => (await dialog.showMessageBox(win,{type:"question",message,detail,buttons:["Cancel","Confirm"],defaultId:0,cancelId:0})).response===1,
-    chooseProfile: async () => {
-      const file = await pick(
-        "Use profile",
-        ["openFile"],
-        [{ name: "Configuration", extensions: ["json"] }],
-      );
-      if (file) await save({ profile: file });
-      return !!file;
-    },
-    getWorkspace: () => settings.workspace,
-    chooseWorkspace: async () => {
-      const folder = await pick("Use workspace", ["openDirectory"]);
-      if (folder) await save({ workspace: folder });
-      return !!folder;
-    },
-    chooseAttachment: () => pick("Attach text file", ["openFile"]),
-    showReport: async (filename) => shell.showItemInFolder(filename),
-    openIssue: (url) => shell.openExternal(url),
-    approveCommand: (proposal, signal) => reviewCommand(win, proposal, signal),
-    approve: async (change) => {
-      const targeted = change.kind === "replace";
-      const response = await dialog.showMessageBox(win, {
-        type: "question",
-        buttons: ["Decline", targeted ? "Review changes" : "View proposed contents"],
-        defaultId: 0,
-        cancelId: 0,
-        message: (targeted ? "Edit " : change.exists ? "Replace " : "Create ") + change.path + "?",
-      });
-      if (response.response !== 1) return false;
-      const preview = createReviewWindow(win, targeted ? "Review changes" : "Review file contents");
-      const closed = new Promise((resolve) => preview.once("closed", resolve));
-      try {
-        await preview.loadFile(reviewPage);
-        if (preview.isDestroyed()) return false;
-        preview.webContents.send("codefactory:review-file",{path:change.path,content:change.content,diff:change.diff});
-        await closed;
-      } finally {
-        if (!preview.isDestroyed()) preview.destroy();
-      }
-      if (win.isDestroyed()) return false;
-      return (
-        (
-          await dialog.showMessageBox(win, {
-            type: "question",
-            buttons: ["Decline", "Apply"],
-            defaultId: 0,
-            cancelId: 0,
-            message: "Apply the reviewed change to " + change.path + "?",
-          })
-        ).response === 1
-      );
-    },
-  });
-  ipcMain.on("codefactory:request", (event, msg) => {
-    if (fromMainPage(event)) void host.handle(msg);
-  });
-  win.once("closed", () => { mainWindow=undefined; host.cancel(); });
-  await win.loadFile(page);
+  await openConversation(settings.workspace,false);
+
+  async function openConversation(initialWorkspace,parallel) {
+    let currentWorkspace=initialWorkspace;
+    const trees=new Map(Object.entries(settings.taskTrees || {}));
+    const win = new BrowserWindow({
+      title: "CodeFactory",
+      minWidth: 430,
+      minHeight: 420,
+      width: 880,
+      height: 720,
+      backgroundColor: colors[nativeTheme.themeSource],
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(__dirname, "preload.cjs"),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        additionalArguments: ["--codefactory-theme="+nativeTheme.themeSource,...(parallel?["--codefactory-secondary"]:[])],
+      },
+    });
+    mainWindow = win;
+    win.on("focus",()=>{mainWindow=win;});
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    win.webContents.on("will-navigate", (e) => e.preventDefault());
+    const pick = async (label, properties, filters) => {
+      const res = await dialog.showOpenDialog(win, { buttonLabel: label, properties, filters });
+      return res.canceled ? undefined : res.filePaths[0];
+    };
+    const host = createChatHost({
+      createEngine: engineMod.createEngine,
+      post: (msg) => {
+        if (!win.isDestroyed()) win.webContents.send("codefactory:response", msg);
+      },
+      getProfile: () => settings.profile,
+      getTree: root => trees.get(root),
+      setTree: (root,id) => {trees.set(root,id); return save(s=>({taskTrees:{...s.taskTrees,[root]:id}}));},
+      openWorkspaces: () => Array.from(conversations.values(),chat=>chat.host.activeWorkspace()).filter(Boolean),
+      chooseTranscript: () => pick("Import conversation",["openFile"],[{name:"Conversation",extensions:["json","jsonl","md","markdown"]}]),
+      confirmAction: async (message,detail) => (await dialog.showMessageBox(win,{type:"question",message,detail,buttons:["Cancel","Confirm"],defaultId:0,cancelId:0})).response===1,
+      chooseProfile: async () => {
+        const file = await pick(
+          "Use profile",
+          ["openFile"],
+          [{ name: "Configuration", extensions: ["json"] }],
+        );
+        if (file) await save({ profile: file });
+        return !!file;
+      },
+      getWorkspace: () => currentWorkspace,
+      chooseWorkspace: async () => {
+        const folder = await pick("Use workspace", ["openDirectory"]);
+        if (folder) { await save({ workspace: folder }); currentWorkspace=folder; }
+        return !!folder;
+      },
+      chooseAttachment: () => pick("Attach text file", ["openFile"]),
+      showReport: async (filename) => shell.showItemInFolder(filename),
+      openIssue: (url) => shell.openExternal(url),
+      approveCommand: (proposal, signal) => reviewCommand(win, proposal, signal),
+      approve: async (change) => {
+        const targeted = change.kind === "replace";
+        const response = await dialog.showMessageBox(win, {
+          type: "question",
+          buttons: ["Decline", targeted ? "Review changes" : "View proposed contents"],
+          defaultId: 0,
+          cancelId: 0,
+          message: (targeted ? "Edit " : change.exists ? "Replace " : "Create ") + change.path + "?",
+        });
+        if (response.response !== 1) return false;
+        const preview = createReviewWindow(win, targeted ? "Review changes" : "Review file contents");
+        const closed = new Promise((resolve) => preview.once("closed", resolve));
+        try {
+          await preview.loadFile(reviewPage);
+          if (preview.isDestroyed()) return false;
+          preview.webContents.send("codefactory:review-file",{path:change.path,content:change.content,diff:change.diff});
+          await closed;
+        } finally {
+          if (!preview.isDestroyed()) preview.destroy();
+        }
+        if (win.isDestroyed()) return false;
+        return (
+          (
+            await dialog.showMessageBox(win, {
+              type: "question",
+              buttons: ["Decline", "Apply"],
+              defaultId: 0,
+              cancelId: 0,
+              message: "Apply the reviewed change to " + change.path + "?",
+            })
+          ).response === 1
+        );
+      },
+    });
+    const contents=win.webContents;
+    conversations.set(contents,{win,host,workspace:()=>currentWorkspace});
+    win.once("closed", () => {
+      conversations.delete(contents);
+      if (mainWindow===win) mainWindow=Array.from(conversations.values()).at(-1)?.win;
+      host.cancel();
+    });
+    await win.loadFile(page);
+  }
 }
 app.on("window-all-closed", () => app.quit());
 if (!app.requestSingleInstanceLock()) {

@@ -30,17 +30,31 @@ async function locked(home, id, action) {
   let handle;
   try { handle = await fs.open(file, "wx", 0o600); }
   catch (error) { if (error.code === "EEXIST") throw new Error("The worktree is busy with another operation or conversation."); throw error; }
-  try { return await action(); } finally { await handle.close(); await fs.unlink(file); }
+  try {
+    for (const name of (await fs.readdir(registry(home))).filter(n=>n.startsWith(id+".run-"))) {
+      const owner = Number(name.split(".run-")[1].split("-")[0]);
+      try { process.kill(owner,0); }
+      catch (error) {
+        if (error.code === "ESRCH") { await fs.rm(path.join(registry(home),name),{force:true}); continue; }
+      }
+      throw new Error("The worktree is busy with an active conversation or job.");
+    }
+    return await action();
+  } finally { await handle.close(); await fs.unlink(file); }
 }
 
 export async function withWorktreeRun(home, workspace, run) {
   const root = await fs.realpath(workspace || process.cwd());
   const tree = (await records(home)).find(t => contains(t.path, root));
   if (!tree) return run();
-  return locked(home, tree.id, async () => {
+  const lease = path.join(registry(home),tree.id+".run-"+process.pid+"-"+randomUUID());
+  await fs.writeFile(lease,String(process.pid),{flag:"wx",mode:0o600});
+  try {
+    try { await fs.stat(path.join(registry(home),tree.id+".lock")); throw Error("The worktree is busy with another operation."); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
     await verifyTree(tree);
-    return run();
-  });
+    return await run();
+  } finally { await fs.unlink(lease); }
 }
 
 async function preserveHistory(home, tree) {
@@ -65,6 +79,19 @@ async function preserveHistory(home, tree) {
   if (sessions.some(n => n.endsWith(".lock"))) throw new Error("A conversation in this worktree is busy.");
   for (const name of sessions.filter(n => n.endsWith(".json") && idPattern.test(n.slice(0,-5)))) {
     const id = name.slice(0,-5);
+    const jobs=path.join(home,"jobs",from,id);
+    for (const job of (await names(jobs)).filter(n=>idPattern.test(n))) {
+      const target=path.join(home,"jobs",to,id,job);
+      for (const part of (await names(path.join(jobs,job))).filter(n=>n==="request.json"||n==="state.json")) {
+        await fs.mkdir(target,{recursive:true,mode:0o700});
+        await linkFile(path.join(jobs,job,part),path.join(target,part));
+      }
+    }
+    const inbox = path.join(home,"mail",from,id), movedInbox = path.join(home,"mail",to,id);
+    for (const note of (await names(inbox)).filter(n => /^\d{13}-[a-f\d-]{36}\.json$/.test(n))) {
+      await fs.mkdir(movedInbox,{recursive:true,mode:0o700});
+      await linkFile(path.join(inbox,note),path.join(movedInbox,note));
+    }
     const planDir = path.join(home,"plans",from,id), sourcePlans = path.join(home,"plans",to,id);
     for (const plan of await names(planDir)) {
       await fs.mkdir(sourcePlans,{recursive:true,mode:0o700});

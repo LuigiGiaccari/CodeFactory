@@ -4,21 +4,24 @@
   const by = (id) => document.getElementById(id);
   const post = (type, rest = {}) => transport.postMessage({ type, ...rest });
   const workflow = workflowUI(by,post);
+  const actions = conversationActions(by,post);
+  let before;
+  by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before});};
   const prompt = by("prompt"),
     chat = by("chat"),
     status = by("status");
   let reply,
     draftKey,
     locked = false;
-  function row(label, text) {
+  function row(label, text,prepend=false) {
     const article = document.createElement("article");
     const title = document.createElement("b");
     title.textContent = label;
     const body = document.createElement("span");
     body.textContent = text || "";
     article.append(title, body);
-    chat.append(article);
-    chat.scrollTop = chat.scrollHeight;
+    if (prepend) chat.prepend(article);
+    else {chat.append(article);chat.scrollTop = chat.scrollHeight;}
     return body;
   }
   function lock(value) {
@@ -33,7 +36,7 @@
       "chooseWorkspace",
       "send",
       "report",
-      "mode","memory","trees","importChat","compact","executePlan","showPlan","rules",
+      "mode","memory","trees","importChat","compact","executePlan","showPlan","rules","restart","suggest","earlier",
     ])
       by(id).disabled = value;
     by("cancel").disabled = !value;
@@ -41,6 +44,7 @@
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
     workflow(m);
+    actions(m);
     if (m.type === "ready") {
       const current = by("models").value;
       by("models").replaceChildren(new Option("Automatic model", ""));
@@ -61,7 +65,7 @@
         draftKey = m.workspaceKey;
         prompt.value = editor
           ? editor.getState()?.[draftKey] || ""
-          : localStorage.getItem("codefactory.draft." + draftKey) || "";
+          : (transport.secondary ? sessionStorage : localStorage).getItem("codefactory.draft." + draftKey) || "";
       }
     } else if (m.type === "running") {
       lock(true);
@@ -73,8 +77,10 @@
     } else if (m.type === "finished") {
       lock(false);
       status.textContent = "";
+      if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "clear") {
       chat.replaceChildren();
+      before=null;by("earlier").hidden=true;
       reply = undefined;
       for (const id of ["reportDialog","issueDialog"]) if (by(id).open) by(id).close();
       status.textContent = "";
@@ -88,9 +94,20 @@
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
       for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text);
+      before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
       status.textContent = "Conversation selected. The next message will continue it.";
       by("sessions").value = m.sessionId;
       by("report").hidden = false;
+    } else if (m.type === "historyPage") {
+      // The next prompt may already be visible while the previous turn's
+      // automatic refresh is in flight. Its completion requests a fresh page.
+      if (!m.prepend && locked) return;
+      const height=chat.scrollHeight;
+      if (!m.prepend) chat.replaceChildren();
+      for (const entry of m.prepend?[...m.entries].reverse():m.entries)
+        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend);
+      if(m.prepend) chat.scrollTop+=chat.scrollHeight-height;
+      before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
     } else if (m.type === "cost") {
       by("cost").textContent = "Conversation cost: " + m.cost.display;
     } else if (m.type === "reported") {
@@ -109,7 +126,7 @@
       by("previewIssue").hidden = true;
     } else if (m.type === "attached") by("attachment").textContent = m.name;
     else if (m.type === "error") {
-      lock(false);
+      if (!m.background) lock(false);
       status.textContent = m.message;
     }
   };
@@ -154,7 +171,7 @@
   prompt.oninput = () => {
     if (!draftKey) return;
     if (editor) editor.setState({ ...editor.getState(), [draftKey]: prompt.value });
-    else localStorage.setItem("codefactory.draft." + draftKey, prompt.value);
+    else (transport.secondary ? sessionStorage : localStorage).setItem("codefactory.draft." + draftKey, prompt.value);
   };
   document.querySelector("form").onsubmit = (e) => {
     e.preventDefault();

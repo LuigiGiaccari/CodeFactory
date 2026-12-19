@@ -1,0 +1,224 @@
+import { createHash, randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { readSession, withSession } from "./sessions.js";
+import { outsideWorkspace } from "./private-directory.js";
+import { lockEdit, targetFile } from "./workspace.js";
+import { withWorktreeRun } from "./worktrees.js";
+import { replacementFileLimit, unchanged, validText } from "./text-file.js";
+import { hunk } from "./replacement.js";
+
+const digest = value => createHash("sha256").update(value).digest("hex");
+const key = name => process.platform === "win32" ? name.toLowerCase() : name;
+const modeOf = mode => process.platform === "win32" ? 0 : mode & 0o777;
+const same = (left,right) => left?.hash === right?.hash && left?.mode === right?.mode;
+
+async function blobPath(home,root,hash) {
+  if (!/^[a-f0-9]{64}$/.test(hash)) throw Error("Invalid private checkpoint.");
+  return outsideWorkspace(path.join(home,"checkpoints",hash),root);
+}
+
+async function storeBlob(home,root,bytes) {
+  const hash=digest(bytes), file=await blobPath(home,root,hash);
+  await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
+  const tmp=file+"."+randomUUID();
+  async function verifyExisting() {
+    if (digest(await fs.readFile(file))!==hash) throw Error("The existing private checkpoint is damaged.");
+  }
+  try {
+    await verifyExisting();
+  } catch (error) {
+    if (error.code!=="ENOENT") throw error;
+    try {
+      await fs.writeFile(tmp,bytes,{flag:"wx",mode:0o600});
+      try { await fs.link(tmp,file); }
+      catch (race) {
+        if (race.code!=="EEXIST") throw race;
+        await verifyExisting();
+      }
+    } finally { await fs.rm(tmp,{force:true}); }
+  }
+  return hash;
+}
+
+async function blob(home,root,ref) {
+  if (!ref) return null;
+  const file=await blobPath(home,root,ref.hash);
+  const data=await fs.readFile(file);
+  if (digest(data)!==ref.hash) throw Error("The private checkpoint is damaged.");
+  return data;
+}
+
+async function fileBytes(file,stat) {
+  if (!stat) return null;
+  if (stat.size>replacementFileLimit || stat.nlink!==1) throw Error("File is too large or has multiple hard links.");
+  const handle=await fs.open(file,"r");
+  try {
+    if (!unchanged(await handle.stat(),stat)) throw Error("File changed while reading a checkpoint.");
+    const bytes=Buffer.alloc(stat.size);
+    let offset=0;
+    while (offset<bytes.length) {
+      const {bytesRead}=await handle.read(bytes,offset,bytes.length-offset,offset);
+      if (!bytesRead) throw Error("File changed while reading a checkpoint.");
+      offset+=bytesRead;
+    }
+    if (!unchanged(await handle.stat(),stat)) throw Error("File changed while reading a checkpoint.");
+    return bytes;
+  } finally { await handle.close(); }
+}
+
+// Persist the intended change before replacing the workspace file. An
+// interrupted edit remains explicitly unverified rather than authorizing a restore.
+export async function captureEdit({home,root,session,start,save},{file,stat,content,mode}) {
+  const edit={start,path:path.relative(root,file).split(path.sep).join("/"),root:digest(key(root)),pending:true};
+  if (stat && (stat.size>replacementFileLimit || stat.nlink!==1)) edit.unavailable=true;
+  else {
+    const bytes=await fileBytes(file,stat);
+    // Binary content overwritten by a full write can still be recovered exactly.
+    edit.before=bytes && {hash:await storeBlob(home,root,bytes),mode:modeOf(stat.mode)};
+    edit.after={hash:await storeBlob(home,root,Buffer.from(content)),mode:modeOf(mode)};
+  }
+  (session.checkpointEdits ??= []).push(edit);
+  await save();
+  return async () => { delete edit.pending; await save(); };
+}
+
+function points(session) {
+  const result=[];
+  const drafts=new Map((session.restartTurns || []).filter(mark=>typeof mark.draft==="string").map(mark=>[mark.start,mark.draft]));
+  session.messages.forEach((m,index)=>{
+    if (m.role==="user") result.push({start:index,turn:result.length+1,text:drafts.get(index) ?? m.content});
+  });
+  return result;
+}
+
+function pointAt(session,turn) {
+  const point=points(session)[turn-1];
+  if (!Number.isSafeInteger(turn) || !point) throw Error("Select an existing user turn.");
+  return point;
+}
+
+function diff(current,desired) {
+  const before=current?.toString("utf8") ?? "", after=desired?.toString("utf8") ?? "";
+  if (!validText(before) || !validText(after) || current && !current.equals(Buffer.from(before)) ||
+      desired && !desired.equals(Buffer.from(after))) {
+    let offset=0;
+    while (current && desired && offset<current.length && offset<desired.length && current[offset]===desired[offset]) offset++;
+    const describe=bytes=>bytes ? bytes.length+" bytes (SHA-256 "+digest(bytes)+")" : "absent";
+    return ["Binary change at byte "+offset+".","- "+describe(current),"+ "+describe(desired),
+      "- "+(current?.subarray(offset,offset+24).toString("hex") || "(end)"),
+      "+ "+(desired?.subarray(offset,offset+24).toString("hex") || "(end)")].join("\n");
+  }
+  if (before===after) return "File metadata or existence changes; text is identical.";
+  let offset=0;
+  while (offset<before.length && offset<after.length && before[offset]===after[offset]) offset++;
+  return hunk(before,after,offset);
+}
+
+async function inspect(home,root,source,turn) {
+  const point=pointAt(source,turn);
+  const unavailable=new Set();
+  const changes=new Map();
+  if (!(source.restartTurns || []).some(entry=>entry.start===point.start))
+    unavailable.add("This turn predates file checkpoints.");
+  for (const edit of source.checkpointEdits || []) {
+    if (edit.start<point.start) continue;
+    if (edit.pending || edit.unavailable || edit.root!==digest(key(root))) { unavailable.add(edit.path); continue; }
+    const name=key(edit.path), previous=changes.get(name);
+    if (previous && !same(previous.after,edit.before)) unavailable.add(edit.path);
+    changes.set(name,{path:edit.path,before:previous ? previous.before : edit.before,after:edit.after});
+  }
+  const files=[];
+  const remaining=[];
+  const revisionParts=[source.sessionId,source.updatedAt,turn,key(root)];
+  for (const edit of changes.values()) {
+    if (same(edit.before,edit.after)) continue;
+    let current, desired, conflict=false, satisfied=false, detail;
+    try {
+      const {file,stat}=await targetFile(root,edit.path);
+      current=await fileBytes(file,stat);
+      const observed=current && {hash:digest(current),mode:modeOf(stat.mode)};
+      satisfied=same(observed,edit.before);
+      conflict=!satisfied && !same(observed,edit.after);
+      revisionParts.push(edit,observed);
+      desired=await blob(home,root,edit.before);
+      detail=satisfied ? "Already at the checkpoint. No write is needed." : diff(current,desired);
+    } catch { conflict=true; detail="Cannot safely read this file or its private checkpoint."; }
+    files.push({path:edit.path,action:edit.before?"restore":"remove",diff:detail,conflict,alreadyRestored:satisfied});
+    if (!satisfied) remaining.push(edit);
+  }
+  const preview={turn,prompt:point.text,files,unavailable:[...unavailable],
+    canRestore:unavailable.size===0 && files.every(file=>!file.conflict),
+    revision:digest(JSON.stringify([revisionParts,files,[...unavailable]]))};
+  return {point,preview,remaining};
+}
+
+async function apply(home,root,edit,reverse=false) {
+  const {file,stat}=await targetFile(root,edit.path);
+  const actual=await fileBytes(file,stat);
+  const observed=actual && {hash:digest(actual),mode:modeOf(stat.mode)};
+  const expected=reverse?edit.before:edit.after, desired=reverse?edit.after:edit.before;
+  if (!same(observed,expected)) throw Error("A file changed after review: "+edit.path);
+  const tmp=path.join(path.dirname(file),".codefactory-"+randomUUID());
+  try {
+    if (desired) {
+      await fs.writeFile(tmp,await blob(home,root,desired),{flag:"wx",mode:0o600});
+      if (process.platform!=="win32") await fs.chmod(tmp,desired.mode);
+    }
+    const checked=await targetFile(root,edit.path);
+    if (checked.file!==file || !unchanged(checked.stat,stat)) throw Error("A file changed after review: "+edit.path);
+    if (!desired) await fs.unlink(file);
+    else if (stat) await fs.rename(tmp,file);
+    else await fs.link(tmp,file);
+  } finally { await fs.rm(tmp,{force:true}); }
+}
+
+export function restartActions(home) {
+  return {
+    async restartPoints({workspace,sessionId}) {
+      return points(await readSession(home,workspace,sessionId)).map(({turn,text})=>({turn,text:text.length>160?text.slice(0,159)+"…":text}));
+    },
+    async previewRestart({workspace,sessionId,turn}) {
+      const root=await fs.realpath(workspace || process.cwd());
+      const source=await readSession(home,root,sessionId);
+      return (await inspect(home,root,source,turn)).preview;
+    },
+    async restart({workspace,sessionId,turn,restore=false,revision}) {
+      if (!sessionId || typeof restore!=="boolean") throw Error("Select a conversation and restart option.");
+      return withWorktreeRun(home,workspace,()=>withSession(home,workspace,sessionId,async (source,root)=>{
+        const point=pointAt(source,turn), restored=[], locks=[];
+        try {
+          if (restore) {
+            const review=await inspect(home,root,source,turn);
+            if (!revision || revision!==review.preview.revision || !review.preview.canRestore)
+              throw Error("Restore is unavailable or the preview changed. Review the current files.");
+            for (const file of review.preview.files) locks.push(await lockEdit((await targetFile(root,file.path)).file));
+            const checked=await inspect(home,root,source,turn);
+            if (checked.preview.revision!==revision || !checked.preview.canRestore) throw Error("Files changed during review.");
+            for (const edit of checked.remaining) { await apply(home,root,edit); restored.push(edit); }
+          }
+          return await withSession(home,root,undefined,async (fork,_root,save)=>{
+            fork.messages=source.messages.slice(0,point.start);
+            fork.mode=(source.restartTurns || []).find(mark=>mark.start===point.start)?.mode ?? "act";
+            fork.title=("Restart: "+String(point.text).trim()).slice(0,100);
+            fork.outcome="ready";
+            fork.forkedFrom={sessionId,turn};
+            fork.restartTurns=(source.restartTurns || []).filter(mark=>mark.start<point.start);
+            fork.checkpointEdits=(source.checkpointEdits || []).filter(edit=>edit.start<point.start);
+            // Ledger, plans, model projection and later private memory captures
+            // belong to the original conversation. The fork starts new accounting.
+            await save();
+            return {sessionId:fork.sessionId,prompt:point.text,restored:restored.map(edit=>edit.path)};
+          });
+        } catch (error) {
+          const failed=[];
+          for (const edit of restored.reverse()) {
+            try { await apply(home,root,edit,true); } catch { failed.push(edit.path); }
+          }
+          if (failed.length) throw Error("Restore interrupted. Inspect these files before retrying: "+failed.join(", "),{cause:error});
+          throw error;
+        } finally { for (const unlock of locks.reverse()) await unlock(); }
+      }));
+    },
+  };
+}

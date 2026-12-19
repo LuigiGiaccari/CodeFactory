@@ -72,11 +72,18 @@ $start.RedirectStandardInput = $true
 $start.EnvironmentVariables.Remove('CODEFACTORY_CHILD_FILE')
 $start.EnvironmentVariables.Remove('CODEFACTORY_CHILD_ARGS')
 $start.EnvironmentVariables.Remove('CODEFACTORY_CHILD_WORKSPACE')
+if ($env:CODEFACTORY_CHILD_OWNER) {
+    $start.EnvironmentVariables.Remove('CODEFACTORY_CHILD_OWNER')
+    $ownerProcess = [System.Diagnostics.Process]::GetProcessById([int]$env:CODEFACTORY_CHILD_OWNER)
+    [void]$ownerProcess.Handle
+}
 $childProcess = [System.Diagnostics.Process]::Start($start)
 $childProcess.StandardInput.Close()
 $outStream = $childProcess.StandardOutput.BaseStream.CopyToAsync([Console]::OpenStandardOutput())
 $errStream = $childProcess.StandardError.BaseStream.CopyToAsync([Console]::OpenStandardError())
-$childProcess.WaitForExit()
+if ($ownerProcess) {
+    while (!$childProcess.WaitForExit(250)) { if ($ownerProcess.HasExited) { exit 1 } }
+} else { $childProcess.WaitForExit() }
 # A background descendant may still hold a pipe open after its parent exits.
 [void][System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($outStream, $errStream), 500)
 exit $childProcess.ExitCode
@@ -88,26 +95,27 @@ function windowsArgument(value) {
   return '"' + value.replace(/(\\*)"/g, '$1$1\\"').replace(/\\+$/, '$&$&') + '"';
 }
 
-function startProcess(executable, args, root) {
+export function startProcess(executable, args, root, { monitorOwner = false } = {}) {
   const env = toolEnvironment();
   const options = { cwd: root, env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] };
   if (!windows) return spawn(executable, args, { ...options, detached: true });
   env.CODEFACTORY_CHILD_FILE = executable;
   env.CODEFACTORY_CHILD_ARGS = args.map(windowsArgument).join(" ");
   env.CODEFACTORY_CHILD_WORKSPACE = root;
+  if (monitorOwner) env.CODEFACTORY_CHILD_OWNER = String(process.pid);
   const powershell = path.join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe");
   return spawn(powershell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", supervisor],
     { ...options, cwd: path.dirname(powershell) });
 }
 
-function killGroup(child) {
+export function killGroup(child) {
   if (!child.pid) return;
   if (windows) { child.kill(); return; }
   try { process.kill(-child.pid, "SIGKILL"); }
   catch (error) { if (error.code !== "ESRCH") throw error; }
 }
 
-export async function runCommand(input, root, approveCommand, signal, timeoutMs = 120_000) {
+export function commandProposal(input, root) {
   const { command, args } = input || {};
   if (typeof command !== "string" || !command.trim() || !Array.isArray(args) ||
       args.length > 128 || args.some(arg => typeof arg !== "string") ||
@@ -116,14 +124,18 @@ export async function runCommand(input, root, approveCommand, signal, timeoutMs 
       Object.keys(input).some(key => key !== "command" && key !== "args")) {
     throw new Error("Supply an executable and literal arguments without control characters.");
   }
-  signal?.throwIfAborted();
   const argv = Object.freeze([...args]);
-  const proposal = Object.freeze({ command, args: argv, workspace: root });
+  return Object.freeze({ command, args: argv, workspace: root });
+}
+
+export async function runCommand(input, root, approveCommand, signal, timeoutMs = 120_000) {
+  const proposal = commandProposal(input, root);
+  signal?.throwIfAborted();
   if (!approveCommand || await approveCommand(proposal) !== true) return "The user did not approve this command.";
   signal?.throwIfAborted();
-  const executable = await findExecutable(command, root);
+  const executable = await findExecutable(proposal.command, root);
   signal?.throwIfAborted();
-  const child = startProcess(executable, argv, root);
+  const child = startProcess(executable, proposal.args, root);
   const stdout = [], stderr = [];
   let total = 0, truncated = false, timedOut = false;
   function collect(chunks, data) {

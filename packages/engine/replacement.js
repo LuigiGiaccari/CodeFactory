@@ -37,7 +37,7 @@ function rawOffset(text, normalizedOffset) {
 }
 
 // Keep offsets instead of splitting the file into a potentially huge line array.
-function hunk(before, after, offset) {
+export function hunk(before, after, offset) {
   const start = lineStart(before,offset);
   let oldEnd = before.length, newEnd = after.length;
   while (oldEnd>offset && newEnd>offset && before[oldEnd-1]===after[newEnd-1]) { oldEnd--; newEnd--; }

@@ -70,7 +70,40 @@ codefactory execute-plan --workspace . --session <id>
 codefactory compact --workspace . --session <id>
 ```
 
-In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Compact context** shortens the history sent to the model. The saved conversation keeps its original messages and cost ledger. Automatic compaction uses the selected model's budget and can retry a context overflow. The external profile accepts `compaction.strategy` (`summary` or `basic`), `threshold` (a fraction), `inputTokens`, and an optional `summaryModel`. Provider-generated summaries are metered. Basic compaction runs locally.
+In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Compact context** shortens the history sent to the model. It retains conversation evidence by message number, including goals, constraints, decisions, tool actions, results and open work. Provider summaries and the local fallback share these references. The saved conversation keeps its original messages and cost ledger. Automatic compaction uses the selected model's budget and can retry a context overflow. The external profile accepts `compaction.strategy` (`summary` or `basic`), `threshold` (a fraction), `inputTokens`, and an optional `summaryModel`. Provider-generated summaries are metered. Basic compaction runs locally.
+
+### Restart and review file changes
+
+Choose **Restart from a message** in Desktop or VS Code, select a user turn, and review the proposed file changes. **Restart and keep files** opens a new conversation with the earlier history and an editable draft. **Restart and restore reviewed files** also restores the recorded file contents and removes files that the conversation created during those turns. Changes made by shell commands are outside these checkpoints. A conflicting file or a turn without checkpoints still allows a conversation-only restart. Costs already incurred stay with the original session.
+
+```sh
+codefactory restart list --session <id>
+codefactory restart preview --session <id> --turn 2
+codefactory restart fork --session <id> --turn 2 --restore --revision <review-token>
+```
+
+### Background builds and tests
+
+Open **Background jobs** in a saved Act conversation. Enter the executable and its arguments, review the command, and start it. You can continue chatting, reopen the conversation, inspect the job's state and output, or cancel its process tree. Each job keeps a bounded 32 KiB view of stdout and stderr. The CLI supports the same one-use command approvals as foreground commands.
+
+```sh
+codefactory job start --session <id> --command node --arg=--test
+codefactory job list --session <id>
+codefactory job output --session <id> --id <job-id>
+codefactory job cancel --session <id> --id <job-id>
+```
+
+### Parallel conversations and messages
+
+Choose **Open parallel conversation** for a second Desktop window or VS Code panel. In the CLI, start a separate `chat` or `run` process. Conversations can work in the same workspace at the same time. Each conversation owns its own history, costs and stop control.
+
+Open **Conversation messages** to send a note to another saved conversation in the same workspace. The recipient can inspect its inbox immediately. On its next user-initiated turn, the engine delivers up to eight unread notes as quoted context. Sending a note starts no model request. Use `message send --session <sender> --to <recipient> --text <message>` and `message inbox --session <recipient>` from the CLI.
+
+### Long histories and prompt suggestions
+
+Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
+
+Type a draft and choose **Suggest prompt** to ask the configured model for a revision using the conversation's recent work, compacted context and mode. Inspect the result, then choose **Use suggestion** or **Discard**. The preview has its own cost entry and sending the revised prompt is a separate action. In the CLI, use `suggest --session <id> --prompt "Investigate the remaining failure"`.
 
 ### Private memory and conversation import
 

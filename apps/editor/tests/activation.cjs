@@ -6,6 +6,9 @@ const repair = require("../../../tests/repair-fixture.cjs");
 const workflow = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
 const installedUI = require("./installed-ui.cjs");
+const quality = require("../../../tests/quality-fixture.cjs");
+const restart = require("../../../tests/restart-fixture.cjs");
+const parallel = require("./parallel-ui.cjs");
 exports.run = async function run(vscode = require("vscode")) {
   const ext = vscode.extensions.getExtension("codefactory-tools.codefactory-editor");
   assert.ok(ext);
@@ -22,6 +25,7 @@ exports.run = async function run(vscode = require("vscode")) {
   let server;
   let fixtureError;
   const requests=[];
+  const probe=parallel.provider();
   const port = process.env.CODEFACTORY_QA_PORT;
   try {
     if (port || process.env.CODEFACTORY_QA_NATIVE_UI) {
@@ -33,7 +37,8 @@ exports.run = async function run(vscode = require("vscode")) {
         requests.push(messages.at(-1)?.role+"/"+messages.length);
         let completion;
         try {
-          completion=catalog.reply(body) || workflow.reply(body) || repair.reply(body);
+          completion=await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
+            catalog.reply(body) || workflow.reply(body) || repair.reply(body);
         } catch (error) {
           fixtureError=error;
           res.writeHead(500).end();
@@ -69,7 +74,7 @@ exports.run = async function run(vscode = require("vscode")) {
           profiles: [{ id: "standard", pool: ["sample"], rules: [] }],
           defaultProfile: "standard",
           rules:{userFiles:[guide]},
-          compaction:{strategy:"basic",inputTokens:2048,threshold:0.9},
+          compaction:{strategy:"summary",inputTokens:2048,threshold:0.9},
         }),
       );
     }
@@ -159,6 +164,7 @@ exports.run = async function run(vscode = require("vscode")) {
         await catalog.verifyFile(workspace,expected);
         assert.ok((await readRecords(sessionDir)).some(record=>record.messages.at(-1)?.content===outcome));
       }
+      await installedUI.advanced(browser,vscode,probe);
     } else if (port) {
       const frame=await installedUI.chatFrame(browser);
       await frame.locator("#prompt").fill("hello");

@@ -1,5 +1,5 @@
 param([Parameter(Mandatory)][string]$Phase,[Parameter(Mandatory)][int]$ExtensionPid,
-      [Parameter(Mandatory)][ValidateSet('ApproveEdit','DeclineEdit','DeclineCommand','Repair','Confirm','RejectPatch','AcceptPatch','SelectFile')][string]$Action,
+      [Parameter(Mandatory)][ValidateSet('ApproveEdit','DeclineEdit','ApproveCommand','DeclineCommand','Repair','Confirm','RejectPatch','AcceptPatch','SelectFile')][string]$Action,
       [string]$FilePath)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
@@ -122,6 +122,7 @@ public class FilePickerControls {
 switch ($Action) {
     'SelectFile' { Select-File $FilePath }
     'ApproveEdit' { Click-Button 'Apply' }
+    'ApproveCommand' { Click-Button 'Run command' }
     'DeclineEdit' { $null=Find-Element $window $desc 'Apply' $type::Button; Click-Button 'Cancel' }
     'DeclineCommand' { $null=Find-Element $window $desc 'Run command' $type::Button; Click-Button 'Cancel' }
     'Repair' { Click-Button 'Run command'; Click-Button 'Apply'; Click-Button 'Run command' }

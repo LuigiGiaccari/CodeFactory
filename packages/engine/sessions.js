@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { outsideWorkspace } from "./private-directory.js";
+import { expandJournal, historyPage, packJournal } from "./history.js";
 
 export function dataHome() {
   const native = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
@@ -33,7 +34,7 @@ export async function listSessions(home, workspace) {
 
 const validId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
-async function publishJournal(tmp, file) {
+export async function publishJournal(tmp, file) {
   // Windows can deny the atomic replacement while another program reads the
   // destination without sharing delete access. Keep the same snapshot and
   // writer lock during the bounded retry; readers always see complete JSON.
@@ -46,11 +47,23 @@ async function publishJournal(tmp, file) {
   }
 }
 
-export async function readSession(home, workspace, id) {
+export async function readManifest(home, workspace, id) {
   if (typeof id !== "string" || !validId.test(id)) throw new Error("Choose a valid session ID.");
   const { dir } = await location(home, workspace);
   try { return JSON.parse(await fs.readFile(path.join(dir, id + ".json"), "utf8")); }
   catch (error) { if (error.code === "ENOENT") throw new Error("Session not found in this workspace."); throw error; }
+}
+
+export async function readSession(home, workspace, id) {
+  return expandJournal(home,await readManifest(home,workspace,id));
+}
+
+export async function readAccounting(home, workspace, id) {
+  return expandJournal(home,await readManifest(home,workspace,id),["ledger"]);
+}
+
+export async function readHistoryPage(home,{workspace,sessionId,...page}) {
+  return historyPage(home,await readManifest(home,workspace,sessionId),page);
 }
 
 // Publish a complete import once. Repeating an import never overwrites later turns.
@@ -63,7 +76,8 @@ export async function insertImportedSession(home, workspace, key, record) {
   await fs.mkdir(dir,{recursive:true,mode:0o700});
   const tmp = file+"."+randomUUID()+".tmp";
   try {
-    await fs.writeFile(tmp,JSON.stringify({...record,sessionId:id,updatedAt:new Date().toISOString()}),{mode:0o600,flag:"wx"});
+    const manifest = await packJournal(home,workspace,{...record,sessionId:id,updatedAt:new Date().toISOString()});
+    await fs.writeFile(tmp,JSON.stringify(manifest),{mode:0o600,flag:"wx"});
     try { await fs.link(tmp,file); }
     catch (error) { if (error.code === "EEXIST") return {sessionId:id,imported:false}; throw error; }
     return {sessionId:id,imported:true};
@@ -85,16 +99,22 @@ export async function withSession(home, workspace, requested, callback) {
   }
   try {
     let session = { sessionId: id, title: "", messages: [], updatedAt: "", ledger: [] };
+    let manifest = {};
     if (requested) {
-      try { session = JSON.parse(await fs.readFile(file, "utf8")); }
+      try {
+        manifest = JSON.parse(await fs.readFile(file, "utf8"));
+        session = await expandJournal(home,manifest);
+      }
       catch (error) { if (error.code === "ENOENT") throw new Error("Session not found in this workspace."); throw error; }
     }
     const save = async () => {
       session.updatedAt = new Date().toISOString();
       const tmp = file + "." + randomUUID() + ".tmp";
       try {
-        await fs.writeFile(tmp, JSON.stringify(session), { mode: 0o600, flag: "wx" });
+        const next = await packJournal(home,root,session,manifest);
+        await fs.writeFile(tmp, JSON.stringify(next), { mode: 0o600, flag: "wx" });
         await publishJournal(tmp,file);
+        manifest = next;
       } finally { await fs.rm(tmp, { force: true }); }
     };
     return await callback(session, root, save);

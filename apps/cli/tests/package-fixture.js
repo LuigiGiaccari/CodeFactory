@@ -10,6 +10,8 @@ import {promisify} from "node:util";
 import repair from "../../../tests/repair-fixture.cjs";
 import conversation from "../../../tests/conversation-fixture.cjs";
 import catalog from "../../../tests/scoped-edit-fixture.cjs";
+import quality from "../../../tests/quality-fixture.cjs";
+import restart from "../../../tests/restart-fixture.cjs";
 
 const exec = promisify(execFile);
 const project = fileURLToPath(new URL("../../../", import.meta.url));
@@ -27,7 +29,7 @@ function provider(requests, stream) {
     const body = JSON.parse(Buffer.concat(chunks).toString());
     requests.push(body);
     let completion;
-    try { completion = catalog.reply(body) || conversation.reply(body) || repair.reply(body); }
+    try { completion = restart.reply(body) || quality.reply(body) || catalog.reply(body) || conversation.reply(body) || repair.reply(body); }
     catch {
       res.writeHead(400, {"content-type": "application/json"});
       res.end(JSON.stringify({error: {message: "Unexpected repair tool trace."}}));
@@ -39,6 +41,7 @@ function provider(requests, stream) {
       return;
     }
     const prompt = body.messages.filter(m => m.role === "user").at(-1)?.content;
+    if (prompt==="Wait for the other conversation." && stream.hold) await stream.hold();
     if (prompt === "provider failure" || body.model === "unavailable") {
       res.writeHead(503,{"content-type":"application/json"});
       res.end(JSON.stringify({error:{message:"synthetic-private-diagnostic"}}));
@@ -129,11 +132,11 @@ export async function setup(t) {
   for (const key of ["SystemRoot","SystemDrive","ComSpec","PATHEXT","WINDIR","LANG","LC_ALL"]) {
     if (process.env[key]) env[key] = process.env[key];
   }
-  function run(args,{input = "",onStdout,cancelAtPrompt,env:overrides} = {}) {
+  function run(args,{input = "",onStdout,cancelAtPrompt,env:overrides,timeout=15000} = {}) {
     return new Promise((resolve,reject) => {
       const exe = windows ? process.env.ComSpec : path.join(extracted,"codefactory");
       const childArgs = windows ? ["/d","/c","codefactory.cmd",...args] : args;
-      const child = spawn(exe,childArgs,{cwd:extracted,env:{...env,...overrides},stdio:["pipe","pipe","pipe"],windowsHide:true,timeout:15000});
+      const child = spawn(exe,childArgs,{cwd:extracted,env:{...env,...overrides},stdio:["pipe","pipe","pipe"],windowsHide:true,timeout});
       let out = "", err = "";
       child.stdout.setEncoding("utf8").on("data",chunk => { out += chunk; onStdout?.(out); });
       child.stderr.setEncoding("utf8").on("data",chunk => {

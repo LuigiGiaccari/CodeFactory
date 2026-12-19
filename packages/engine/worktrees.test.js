@@ -7,6 +7,9 @@ import os from "node:os";
 import path from "node:path";
 import { withWorktreeRun, worktreeActions } from "./worktrees.js";
 import { listSessions, readSession, withSession } from "./sessions.js";
+import { mailActions } from "./mail.js";
+import { jobActions } from "./jobs.js";
+import { setTimeout as delay } from "node:timers/promises";
 
 const exec = promisify(execFile);
 const git = async (dir, ...args) => (await exec("git",["-C",dir,...args],{windowsHide:true})).stdout.trim();
@@ -88,6 +91,7 @@ test("running conversation excludes management and released lock permits clean r
   });
   const saved = await withSession(home,tree.workspace,undefined,async (session,_root,save) => {
     session.title="Worktree conversation";
+    session.messages=Array.from({length:300},(_,i)=>({role:"user",content:"Observation "+i}));
     await save();
     return session.sessionId;
   });
@@ -95,8 +99,35 @@ test("running conversation excludes management and released lock permits clean r
   assert.equal((await api.applyWorktree(sel)).applied,false);
   const removed=await api.removeWorktree(sel);
   assert.equal(removed.branchKept,false);
-  assert.equal((await readSession(home,sub,saved)).title,"Worktree conversation");
+  const transferred=await readSession(home,sub,saved);
+  assert.equal(transferred.title,"Worktree conversation");
+  assert.equal(transferred.messages.length,300);
+  assert.equal(transferred.messages[129].content,"Observation 129");
   await assert.rejects(git(root,"rev-parse","--verify","refs/heads/"+tree.branch));
+});
+
+test("parallel worktree conversations retain their messages and finished jobs in the primary workspace",async t=>{
+  const {sub,home,api}=await project(t);
+  const tree=await api.createWorktree({workspace:sub,title:"Parallel tasks"});
+  const workspace=tree.workspace, selection={workspace:sub,id:tree.id};
+  const sessions=await Promise.all(["Build","Review"].map(title=>withWorktreeRun(home,workspace,()=>
+    withSession(home,workspace,undefined,async(session,_root,save)=>{
+      session.title=title; await save(); return session.sessionId;
+    }))));
+  const mail=mailActions(home), jobs=jobActions(home);
+  const scope={workspace,sessionId:sessions[0]};
+  await mail.sendMessage({...scope,to:sessions[1],text:"The build is running."});
+  const {id}=await jobs.startJob({...scope,command:"node",args:["-e","setTimeout(()=>console.log('finished'),10000)"],approveCommand:()=>true});
+  try {
+    await assert.rejects(api.removeWorktree(selection),/busy/);
+    await jobs.cancelJob({...scope,id});
+    for (let i=0;i<80 && (await fs.readdir(path.join(home,"task-worktrees"))).some(n=>n.startsWith(tree.id+".run-"));i++)
+      await delay(50);
+    await api.removeWorktree(selection);
+    assert.equal((await jobs.jobStatus({...scope,workspace:sub,id})).state,"cancelled");
+    const inbox=await mail.inbox({workspace:sub,sessionId:sessions[1]});
+    assert.equal(inbox.messages[0].text,"The build is running.");
+  } finally { await jobs.cancelJob({...scope,id}).catch(()=>{}); }
 });
 
 test("daily cleanup honors retention, open workspaces, branch ownership and ignored local data", async t => {

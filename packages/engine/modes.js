@@ -104,7 +104,7 @@ async function inspectCommand(args, root, approveCommand, signal) {
   return runCommand({command:git,args:[...options,...tail]}, root, approveCommand, signal);
 }
 
-export async function modeCall(call, {home, root, session, approveEdit, approveCommand, signal}) {
+export async function modeCall(call, {home, root, session, approveEdit, approveCommand, signal, checkpoint}) {
   const mode = session.mode;
   if (mode !== "act" && call.name === "run_command")
     return inspectCommand(JSON.parse(call.arguments), root, approveCommand, signal);
@@ -135,5 +135,5 @@ export async function modeCall(call, {home, root, session, approveEdit, approveC
       return workspaceCall({...call,arguments:JSON.stringify({...JSON.parse(call.arguments),path:name})},dir,undefined,signal);
     }
   }
-  return workspaceCall(call, root, approveEdit, signal, approveCommand);
+  return workspaceCall(call, root, approveEdit, signal, approveCommand, checkpoint);
 }

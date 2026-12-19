@@ -1,0 +1,125 @@
+import { spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { commandProposal } from "./command.js";
+import { publish, read, snapshot, terminal } from "./job-store.js";
+import { outsideWorkspace } from "./private-directory.js";
+import { findExecutable, toolEnvironment } from "./program.js";
+import { readManifest, withSession } from "./sessions.js";
+import { withWorktreeRun } from "./worktrees.js";
+
+const worker = fileURLToPath(new URL("./job-worker.js",import.meta.url));
+const validId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+async function location(home, root, sessionId) {
+  const canonical = process.platform === "win32" ? root.toLowerCase() : root;
+  const key = createHash("sha256").update(canonical).digest("hex");
+  return outsideWorkspace(path.join(home,"jobs",key,sessionId),root);
+}
+function metadata(request,state) {
+  return {
+    id:request.id,command:request.command,args:request.args,startedAt:request.startedAt,
+    state:state.state,updatedAt:state.updatedAt,
+    ...(state.exitCode != null && {exitCode:state.exitCode}),
+    ...(state.signal && {signal:state.signal}),...(state.error && {error:state.error}),
+  };
+}
+function checkMode(session) {
+  if ((session.mode ?? "act") !== "act") throw Error("Switch to Act mode before starting a background command.");
+}
+export function jobActions(home) {
+  async function scope({workspace,sessionId}) {
+    const root = await fs.realpath(workspace || process.cwd());
+    const session = await readManifest(home,root,sessionId);
+    return {root,session,parent:await location(home,root,session.sessionId)};
+  }
+  async function selected(input) {
+    if (typeof input.id !== "string" || !validId.test(input.id)) throw Error("Choose a valid job ID.");
+    const {parent} = await scope(input);
+    const dir = path.join(parent,input.id);
+    let request;
+    try { request=await read(path.join(dir,"request.json")); }
+    catch (error) { if (error.code === "ENOENT") throw Error("Job not found in this conversation."); throw error; }
+    return {dir,request,state:await snapshot(dir,request)};
+  }
+  return {
+    async startJob(input) {
+      const {root,session,parent} = await scope(input);
+      checkMode(session);
+      const proposal = commandProposal({command:input.command,args:input.args},root);
+      if (await input.approveCommand?.(proposal) !== true) throw Error("The user did not approve this background command.");
+      const executable = await findExecutable(proposal.command,root);
+      return withWorktreeRun(home,root,()=>withSession(home,root,session.sessionId,async current=>{
+        // The user can change modes or close the client during approval.
+        checkMode(current);
+        input.signal?.throwIfAborted();
+        const id=randomUUID(), dir=path.join(parent,id);
+        const request={...proposal,id,executable,startedAt:new Date().toISOString()};
+        await fs.mkdir(parent,{recursive:true,mode:0o700});
+        await fs.mkdir(dir,{mode:0o700});
+        const draft=path.join(dir,"request.tmp");
+        await fs.writeFile(draft,JSON.stringify(request),{flag:"wx",mode:0o600});
+        await fs.rename(draft,path.join(dir,"request.json"));
+        let child;
+        try {
+          child=spawn(process.execPath,[worker,dir,path.resolve(home)],{
+            detached:true,windowsHide:true,cwd:path.dirname(worker),stdio:"ignore",
+            env:{...toolEnvironment(),ELECTRON_RUN_AS_NODE:"1"},
+          });
+          await once(child,"spawn");
+          child.unref();
+        } catch (error) {
+          await publish(dir,{state:"failed",updatedAt:new Date().toISOString(),error:error.message});
+        }
+        for (let i=0;i<80;i++) {
+          const state=await snapshot(dir,request);
+          if (state.state !== "starting") return metadata(request,state);
+          if (child?.exitCode != null || child?.signalCode) {
+            await publish(dir,{state:"failed",updatedAt:new Date().toISOString(),error:"The background worker could not start."});
+            break;
+          }
+          await delay(50);
+        }
+        return metadata(request,await snapshot(dir,request));
+      }));
+    },
+    async jobs(input) {
+      const {parent}=await scope(input);
+      let names;
+      try { names=await fs.readdir(parent); }
+      catch (error) { if (error.code === "ENOENT") return []; throw error; }
+      const items=[];
+      for (const id of names.filter(id=>validId.test(id))) {
+        const dir=path.join(parent,id);
+        try {
+          const request=await read(path.join(dir,"request.json"));
+          items.push(metadata(request,await snapshot(dir,request)));
+        } catch (error) { if (error.code !== "ENOENT") throw error; }
+      }
+      return items.sort((a,b)=>b.startedAt.localeCompare(a.startedAt));
+    },
+    async jobStatus(input) {
+      const {request,state}=await selected(input);
+      return metadata(request,state);
+    },
+    async jobOutput(input) {
+      const {request,state}=await selected(input);
+      return {...metadata(request,state),output:state.output ?? "",truncated:!!state.truncated};
+    },
+    async cancelJob(input) {
+      const {dir,request,state}=await selected(input);
+      if (terminal(state.state)) return metadata(request,state);
+      await fs.writeFile(path.join(dir,"cancel"),"",{mode:0o600});
+      for (let i=0;i<80;i++) {
+        const current=await snapshot(dir,request);
+        if (terminal(current.state)) return metadata(request,current);
+        await delay(50);
+      }
+      return {...metadata(request,await snapshot(dir,request)),cancelRequested:true};
+    },
+  };
+}

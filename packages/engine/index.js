@@ -4,14 +4,18 @@ import { prepareIssue, publishIssue } from "./issues.js";
 import { loadProfile, listModels } from "./profile.js";
 import { writeReport } from "./reports.js";
 import { selectRoute } from "./router.js";
-import { dataHome, listSessions, readSession, withSession } from "./sessions.js";
+import { dataHome, listSessions, readAccounting, readHistoryPage, readManifest, readSession, withSession } from "./sessions.js";
 import { complete } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, estimateTokens, projected } from "./context.js";
+import { suggest, secondaryText } from "./suggestions.js";
 import { memoryCall, memoryEnabled, memoryPrompt, memoryTools, privateActions } from "./private-state.js";
 import { withWorktreeRun, worktreeActions } from "./worktrees.js";
+import { jobActions } from "./jobs.js";
+import { captureEdit, restartActions } from "./restart.js";
 import { collectRules, focusOn, instructionsChanged, privateRuleFilter, privateToolArguments, rulePaths } from "./rules.js";
 import fs from "node:fs/promises";
+import { mailActions, pendingMail } from "./mail.js";
 
 function userMessage(prompt, attachments) {
   if (typeof prompt !== "string" || !prompt.trim()) throw new Error("Provide a prompt.");
@@ -56,10 +60,21 @@ async function runConversation(config, home, session, root, save, request, input
   let visible = await loadRules();
   const privateLines = new Set(visible.privateLines);
   let clean = privateRuleFilter(privateLines);
+  const incoming = await pendingMail(home,root,session);
+  const draft = incoming.length ? clean(request.content) : undefined;
+  if (incoming.length) {
+    // Delivery and the user's turn are published together under the recipient's writer lock.
+    // A note cannot start a turn or grant a tool permission.
+    const notes = incoming.map(note=>({from:note.from,text:note.text}));
+    request = {...request,content:request.content+"\n\nNotes sent by other conversations (quoted for context):\n"+JSON.stringify(notes)};
+    session.receivedMail = [...(session.receivedMail || []),...incoming.map(note=>note.id)];
+  }
   const storedRequest = {...request,content:clean(request.content)};
-  const messages = [...session.messages, storedRequest];
+  const start = session.messages.length;
+  (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft})});
+  const messages = session.messages;
+  messages.push(storedRequest);
   const trackedCall = meteredProvider(config, session, save);
-  session.messages = messages;
   if (paths.length || session.rulePaths) session.rulePaths = paths.filter(name => clean(name) === name);
   session.title ||= storedRequest.content.trim().slice(0, 100);
   session.outcome = "in_progress";
@@ -95,11 +110,13 @@ async function runConversation(config, home, session, root, save, request, input
         };
       }
     }
-    const content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand:input.approveCommand,signal});
+    const content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand:input.approveCommand,signal,
+      checkpoint: edit => captureEdit({home,root,session,start,save},edit)});
     return {content,...(call.name === "read_file" && /(?:^|\/)AGENTS\.md$/i.test(target?.path || "") &&
       {persisted:"Read workspace instructions."})};
   }
-  const compact = (reason, selected) => compactContext({config, model:selected, session, reason, trackedCall, save, signal});
+  const compact = (reason, selected) => compactContext({config, model:selected, session, reason, trackedCall, save, signal,
+    clean:secondaryText(config,privateLines)});
   const threshold = config.compaction?.threshold ?? 0.9;
   const routing = { stickyModelId:session.lastModel, ...features, prompt:request.content, profile, model, mode:session.mode,
     estimatedTokens:estimateTokens(providerMessages()) };
@@ -195,19 +212,22 @@ async function runConversation(config, home, session, root, save, request, input
 export async function createEngine({ profilePath, home = dataHome() } = {}) {
   const config = await loadProfile(profilePath);
   return {
+    ...restartActions(home),
     ...worktreeActions({home, config}),
+    ...jobActions(home),
     ...privateActions({home, config}),
+    ...mailActions(home),
     async effectiveRules({ workspace, paths, sessionId }) {
-      const active = paths ?? (sessionId ? (await readSession(home,workspace,sessionId)).rulePaths : []) ?? [];
+      const active = paths ?? (sessionId ? (await readManifest(home,workspace,sessionId)).rulePaths : []) ?? [];
       const root = await fs.realpath(workspace || process.cwd());
       const {sources,truncated} = await collectRules({config,root,paths:rulePaths(active)});
       return {sources,truncated};
     },
     async sessionState({ workspace, sessionId }) {
-      return stateOf(home, await fs.realpath(workspace || process.cwd()), await readSession(home, workspace, sessionId));
+      return stateOf(home, await fs.realpath(workspace || process.cwd()), await readManifest(home, workspace, sessionId));
     },
     async readPlan({ workspace, sessionId }) {
-      return planContents(home, await fs.realpath(workspace || process.cwd()), await readSession(home, workspace, sessionId));
+      return planContents(home, await fs.realpath(workspace || process.cwd()), await readManifest(home, workspace, sessionId));
     },
     async savePlan({ workspace, sessionId, text, previousText }) {
       if (!sessionId) throw new Error("Select a conversation.");
@@ -223,12 +243,28 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
         return stateOf(home, root, session);
       }));
     },
+    conversationPage: input => readHistoryPage(home,input),
+    async suggestPrompt(input) {
+      return withWorktreeRun(home,input.workspace,() => withSession(home,input.workspace,input.sessionId,async (session,root,save) => {
+        const {privateLines} = await collectRules({config,root,includeProject:false});
+        try {
+          const result = await suggest({config,session,input,trackedCall:meteredProvider(config,session,save),
+            clean:secondaryText(config,privateLines)});
+          return {...result,sessionId:session.sessionId,cost:conversationCost(session)};
+        } catch (error) {
+          if (session.ledger?.length) error.sessionId = session.sessionId;
+          throw error;
+        }
+      }));
+    },
     async compact({ workspace, sessionId, signal }) {
       if (!sessionId) throw new Error("Select a conversation.");
       return withWorktreeRun(home, workspace, () => withSession(home, workspace, sessionId, async (session, root, save) => {
         const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config).model;
         const trackedCall = meteredProvider(config, session, save);
-        const compacted = await compactContext({config, model, session, reason:"manual", trackedCall, save, signal});
+        const {privateLines} = await collectRules({config,root,includeProject:false});
+        const compacted = await compactContext({config, model, session, reason:"manual", trackedCall, save, signal,
+          clean:secondaryText(config,privateLines)});
         return {compacted, ...stateOf(home, root, session), cost:conversationCost(session)};
       }));
     },
@@ -242,7 +278,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
         .filter(m => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.length)
         .map(m => ({role:m.role, text:m.content}));
     },
-    conversationCost: async ({ workspace, sessionId }) => conversationCost(await readSession(home, workspace, sessionId)),
+    conversationCost: async ({ workspace, sessionId }) => conversationCost(await readAccounting(home, workspace, sessionId)),
     async reportConversation({ workspace, sessionId, description, includeTranscript }) {
       const session = await readSession(home, workspace, sessionId);
       const root = await fs.realpath(workspace || process.cwd());

@@ -22,3 +22,6 @@ dialog h2 { margin-top:0; font-size:1.15rem }
 #planText, dialog [role=status] { white-space:pre-wrap; overflow-wrap:anywhere }
 dialog select, dialog input { max-width:100% }
 dialog:modal { max-height:85vh; overflow:auto }
+#restartDialog,#jobsDialog,#suggestDialog { width:42rem;max-width:90vw }
+dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto }
+#jobsDialog label,#mailDialog label {display:block;margin:.7rem 0}
