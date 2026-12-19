@@ -86,3 +86,40 @@
   #chat .chat-turn[data-role="user"], #chat .code-block { border: 1px solid CanvasText }
   #chat .copy-code { border-color: ButtonText }
 }
+
+#chat .turn-work {
+  max-width: 74ch;
+  margin-top: .75rem;
+  border: 1px solid var(--side-edge);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--text);
+  overflow: hidden;
+}
+#chat .turn-work summary {
+  padding: .5rem .75rem;
+  font-size: .79rem;
+  cursor: pointer;
+}
+#chat .turn-work summary::marker { color: var(--secondary) }
+#chat .turn-work summary:hover { background: var(--hover) }
+#chat .turn-work summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
+#chat .work-count { margin-inline-start: .65rem; color: var(--secondary) }
+#chat .work-body { border-top: 1px solid var(--side-edge); padding: .65rem .75rem }
+#chat .work-body h4 { margin: 0; font-size: .8rem; overflow-wrap: anywhere }
+#chat .work-body h4:not(:first-child) { margin-top: .75rem }
+#chat .work-body pre {
+  margin: .25rem 0 0;
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre;
+  tab-size: 4;
+  font: .78rem/1.5 Consolas, "SFMono-Regular", monospace;
+}
+#chat .work-diff { background: var(--canvas); padding: .35rem .5rem; border-radius: 5px }
+#chat .work-add { background: color-mix(in srgb, #48a868 18%, transparent) }
+#chat .work-remove { background: color-mix(in srgb, #cd6365 18%, transparent) }
+#chat .work-command { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4rem .8rem }
+#chat .work-exit, #chat .work-stream { font-size: .72rem; line-height: 1.5; color: var(--secondary) }
+#chat .work-exit { font-weight: normal }
+#chat .work-stream { margin-top: .35rem }

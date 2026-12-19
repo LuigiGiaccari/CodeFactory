@@ -167,6 +167,16 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     await page.locator("#chat").getByText(reply,{exact:true}).waitFor();
     await waitIdle(page);
     await catalog.verifyFile(second,contents);
+    const work=page.locator("#chat article").last().locator(".turn-work");
+    if (decision==="Decline") assert.equal(await work.count(),0);
+    else {
+      await work.locator("summary").getByText("1 file changed",{exact:true}).waitFor();
+      assert.equal(await work.evaluate(details=>details.open),false);
+      await work.locator("summary").click();
+      await work.getByText(catalog.target,{exact:true}).waitFor();
+      assert.match(await work.locator(".work-diff").textContent(),/-widget=teh blue/);
+      assert.match(await work.locator(".work-diff").textContent(),/\+widget=the blue/);
+    }
   }
   pass("Scoped instructions, a large-file line range, and declined and approved partial edits passed in the installed app");
   const selectSession=id=>page.locator('[data-session-id="'+id+'"]').click();

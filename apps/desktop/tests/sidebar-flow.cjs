@@ -23,13 +23,17 @@ module.exports = async function verifySidebar(app,page,workspace) {
   assert(recentBox && createBox && recentBox.x < createBox.x &&
     recentBox.y + recentBox.height >= createBox.y && createBox.y + createBox.height >= recentBox.y);
   assert.equal(await page.locator("#sideSessionFilter").isVisible(),false);
-  await page.getByRole("button", { name:"Filter conversations" }).click();
+  await page.getByRole("button", { name:"Search conversations" }).click();
   assert.equal(await page.locator("#sideSessionFilter").evaluate(input=>input===document.activeElement),true);
   await page.locator("#sideSessionFilter").fill("no matching conversation");
-  assert.equal(await history.filter({visible:true}).count(),0);
+  await page.getByText("No matching conversations.",{exact:true}).waitFor();
   await page.locator("#sideSessionFilter").fill("hello");
-  await history.getByText("hello",{exact:true}).waitFor();
+  await page.locator(".side-match-heading mark").filter({hasText:"hello"}).waitFor();
+  await page.locator("#sideSessionFilter").fill("sample answer");
+  await page.locator(".side-match").click();
+  assert.equal(await page.locator("#chat article.search-hit:focus .turn-body").textContent(),"sample answer");
   await page.locator("#sideSessionFilter").press("Escape");
+  assert.equal(await page.locator("#chat article.search-hit").count(),0);
   assert.equal(await page.locator("#sideFilterToggle").getAttribute("aria-expanded"),"false");
   assert.equal(await page.locator("#sideFilterToggle").evaluate(button=>button===document.activeElement),true);
   const peerOpened=app.waitForEvent("window");
@@ -42,6 +46,39 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await page.locator("[data-session-id]").filter({hasText:"A second workspace conversation"}).waitFor();
     assert.equal(await page.locator("#chat article").first().locator(".turn-body").textContent(),"hello");
   } finally {await peer.close();}
+
+  // A match in a sealed segment can sit many pages away from recent history.
+  const {withSession} = await import("../../../packages/engine/sessions.js");
+  const home = await app.evaluate(() => process.env.CODEFACTORY_HOME);
+  await withSession(home,workspace,undefined,async(session,_root,save) => {
+    session.title = "Archived design discussion";
+    session.messages = Array.from({length:160},(_,i) => ({
+      role:i%2 ? "assistant" : "user",content:i === 17 ? "The archived compass is brass." : "Observation "+i
+    }));
+    await save();
+  });
+  await page.locator("#sideFilterToggle").click();
+  await page.locator("#sideSessionFilter").fill("archived compass");
+  await page.locator(".side-match").press("Enter");
+  const target = page.locator("#chat article.search-hit:focus");
+  assert.equal(await target.getAttribute("data-message-index"),"17");
+  assert.equal(await target.locator(".turn-body").textContent(),"The archived compass is brass.");
+  assert.equal(await page.locator("#chat article").last().getAttribute("data-message-index"),"159");
+  const gap = page.getByRole("button",{name:"Load messages between these turns"});
+  await gap.click();
+  await page.locator('#chat [data-message-index="60"]').waitFor({state:"attached"});
+  await gap.click();
+  await gap.waitFor({state:"detached"});
+  await page.locator("#earlier").click();
+  await page.locator('#chat [data-message-index="0"]').waitFor({state:"attached"});
+  assert.deepEqual(await page.locator("#chat article").evaluateAll(rows=>rows.map(row=>Number(row.dataset.messageIndex))),
+    Array.from({length:160},(_,i)=>i));
+  await page.locator("#sideBrowser").click();
+  assert.equal(await page.locator("#chat article.search-hit").count(),0);
+  await page.locator("#sideConversations").click();
+  await page.locator("#sideSessionFilter").press("Escape");
+  await history.filter({hasText:"hello"}).click();
+  await page.locator('#chat article[data-message-index="1"]').getByText("sample answer",{exact:true}).waitFor();
 
   await fs.mkdir(path.join(workspace,"src"));
   const code="export const sidebarFixture = 42;";
@@ -75,6 +112,32 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await eventually(async()=> (await webPage(base+"/first"))?.title==="First");
     assert.deepEqual(await webPage(base+"/first"),{title:"First",bridge:"undefined",node:"undefined"});
     assert.equal(await attached(),1);
+    const divider=page.getByRole("separator",{name:"Browser pane width"});
+    const sideWidth=()=>page.locator("#workspaceSidebar").evaluate(node=>Math.round(node.getBoundingClientRect().width));
+    const originalWidth=await sideWidth();
+    const handle=await divider.boundingBox();
+    const x=handle.x+handle.width/2, y=handle.y+handle.height/2;
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await eventually(async()=>await attached()===0);
+    await page.mouse.move(x-64,y,{steps:5});
+    await page.mouse.up();
+    const newWidth=Math.max(280,originalWidth-64);
+    assert.equal(await sideWidth(),newWidth);
+    assert.equal(await divider.getAttribute("aria-valuenow"),String(newWidth));
+    await eventually(async()=>await attached()===1);
+    await page.locator("#sideFiles").click();
+    const filesDivider=page.getByRole("separator",{name:"Files pane width"});
+    await filesDivider.press("End");
+    assert.equal(await sideWidth(),await page.evaluate(()=>innerWidth-400));
+    await filesDivider.press("Home");
+    await filesDivider.press("ArrowRight");
+    assert.equal(await sideWidth(),256);
+    await page.locator("#sideConversations").click();
+    assert.equal(await page.locator("#sideDivider").isVisible(),false);
+    await page.locator("#sideBrowser").click();
+    assert.equal(await sideWidth(),newWidth);
+    await eventually(async()=>await attached()===1);
     await page.locator("#sideAddress").fill(base+"/second");
     await page.locator("#sideAddress").press("Enter");
     await eventually(async()=> (await webPage(base+"/second"))?.title==="Second");
@@ -112,6 +175,9 @@ module.exports = async function verifySidebar(app,page,workspace) {
     });
     await page.waitForFunction(()=>document.querySelector("#sideToggle").getAttribute("aria-expanded")==="false");
     await page.locator("#sideToggle").press("Enter");
+    await page.locator("#sideFiles").click();
+    assert.equal(await page.locator("#sideDivider").isVisible(),false);
+    await page.locator("#sideConversations").click();
     const settings = page.getByRole("button", {name:"Settings",exact:true});
     await settings.press("Space");
     await page.getByRole("dialog",{name:"Settings"}).waitFor();

@@ -65,6 +65,17 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar #sideSessionList button:focus-visible { outline-offset:-2px }
 #workspaceSidebar #sideSessionList button:not(:disabled):hover { background:var(--hover) }
 #sideSessionEmpty { padding:4px 8px }
+.side-match-group { margin:5px 0 8px }
+.side-match-heading { display:block; padding:4px 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-size:.8rem; font-weight:600 }
+#workspaceSidebar #sideSessionList .side-match { display:block; padding:5px 8px; font-weight:400 }
+.side-match-role,.side-snippet { display:block }
+.side-match-role { font-size:.68rem; font-weight:600; color:var(--secondary); margin-bottom:2px }
+.side-snippet { line-height:1.35; color:var(--text); overflow-wrap:anywhere }
+#sideSessionList mark { background:color-mix(in srgb,var(--accent) 18%,transparent); color:inherit; border-radius:2px }
+#chat article.search-hit { position:relative; outline:0 }
+#chat article.search-hit::before { content:""; position:absolute; inset-block:2px; inset-inline-start:-11px; border-inline-start:3px solid color-mix(in srgb,var(--accent) 70%,var(--canvas)); border-radius:3px }
+@media (forced-colors:active) { #chat article.search-hit::before { border-color:Highlight } }
+#chat .history-gap { display:block; margin:10px auto; font-size:.79rem; color:var(--accent); background:var(--field) }
 #sideTree button[aria-current="true"] { box-shadow:inset 2px 0 var(--accent); background:var(--side-selected) }
 .side-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #sideSessionList time { font-size:.68rem; color:var(--secondary); white-space:nowrap }
@@ -94,6 +105,21 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sidePageTitle { min-width:0; margin-left:4px; color:var(--secondary); font-size:.77rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 #sideViewport { flex:1; min-height:55px; border:1px solid var(--side-edge); background:var(--field); display:grid; place-items:center; text-align:center; font-size:.8rem; color:var(--secondary) }
 #sideScrim { display:none }
+#sideDivider {
+  position:fixed; z-index:2; left:var(--side-width); top:0; bottom:0; width:12px;
+  transform:translateX(-50%); touch-action:none; cursor:col-resize;
+}
+#sideDivider::before {
+  content:""; position:absolute; top:50%; left:4px; width:4px; height:26px;
+  transform:translateY(-50%); border-radius:3px; background:var(--secondary);
+}
+#sideDivider:is(:hover,:focus-visible)::before, .side-resizing #sideDivider::before { background:var(--accent) }
+#sideDivider:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+.side-resizing { cursor:col-resize; user-select:none }
+@media (pointer:coarse) {
+  #sideDivider { width:24px }
+  #sideDivider::before { left:10px }
+}
 @media (max-width:760px) {
   #sideClose { display:block }
   body { grid-template-columns:0 minmax(0,1fr) }
