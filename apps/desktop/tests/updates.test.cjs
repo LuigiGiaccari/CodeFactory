@@ -54,6 +54,20 @@ test("startup checks, consent, retries and installation on user exit", async t =
   assert.equal(installs, 1);
 });
 
+test("development builds can recheck releases without offering installation", async t => {
+  const { data } = await fixture(t);
+  let checks = 0;
+  const updater = createDesktopUpdater({
+    currentVersion: "1.0.0", data, destination: null, publish() {},
+    async checkUpdate() { checks++; return { available: true, version: "1.0.1" }; },
+  });
+  await updater.check();
+  assert.equal(updater.getState().canInstall, false);
+  assert.match(updater.getState().message, /1\.0\.1.*packaged Windows x64 Desktop/);
+  await updater.act(() => assert.fail("This build must not confirm or download an installer."));
+  assert.equal(checks, 2);
+});
+
 test("Windows PowerShell installs from the extracted ZIP layout without an explicit source", {
   skip: process.platform !== "win32",
 }, async t => {

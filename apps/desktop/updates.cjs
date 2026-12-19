@@ -32,9 +32,9 @@ async function prepareInstaller({ archive, update, directory, destination, resul
 
 function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, downloadUpdate, publish, schedule = prepareInstaller }) {
   const resultFile = path.join(data, "update-result.json");
-  let state = { phase: "idle", message: "" };
+  let state = { phase: "idle", message: "", canInstall: Boolean(destination) };
   let release, onExit, pending;
-  const set = (phase, message) => { state = { phase, message }; publish(state); };
+  const set = (phase, message) => { state = { ...state, phase, message }; publish(state); };
   const problem = error => set("error", error.message.includes("contact your administrator") ? error.message :
     `Update failed. ${error.message} Retry the update or contact your administrator.`);
   function run(action) {
@@ -49,7 +49,8 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
       const update = await checkUpdate("desktop-windows", currentVersion);
       if (update.available) {
         release = update;
-        set("available", `CodeFactory ${update.version} is available.`);
+        const installNote = destination ? "" : " Automatic installation requires the packaged Windows x64 Desktop.";
+        set("available", `CodeFactory ${update.version} is available.${installNote}`);
       } else set("current", automatic ? "" : `CodeFactory ${currentVersion} is up to date.`);
     });
   }
@@ -67,7 +68,7 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
   }
   function act(confirm) {
     if (onExit || pending) return pending;
-    if (!release || state.phase !== "available") return check();
+    if (!destination || !release || state.phase !== "available") return check();
     return run(async () => {
       const update = release;
       if (!await confirm(update.version)) return;
@@ -86,6 +87,6 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
       set("scheduled", `CodeFactory ${update.version} will install when you close all Desktop windows. Reopen Desktop after installation.`);
     });
   }
-  return { start, act, getState: () => state, exiting: () => onExit?.() };
+  return { start, check, act, getState: () => state, exiting: () => onExit?.() };
 }
 module.exports = { createDesktopUpdater, prepareInstaller };
