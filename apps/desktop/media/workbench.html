@@ -30,6 +30,14 @@
       <output id="cost" aria-label="Conversation cost"></output>
     </div>
   </div>
+  <div class="desktop-release" role="group" aria-label="CodeFactory version and updates">
+    <span id="desktop-version" title="Running CodeFactory version"></span>
+    <button id="desktop-update" type="button" aria-describedby="desktop-version">Check for updates</button>
+  </div>
+  <div class="desktop-release-feedback">
+    <span id="desktop-update-status" role="status"></span>
+    <button id="desktop-install" type="button" hidden>Install update…</button>
+  </div>
 </header>
 <main>
   <select id="sessions" aria-label="Saved conversations" hidden><option value="">Conversations</option></select>

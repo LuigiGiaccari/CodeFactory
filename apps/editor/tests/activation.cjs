@@ -15,7 +15,7 @@ const attachments=require("../../../tests/attachment-fixture.cjs");
 exports.run = async function run(vscode = require("vscode")) {
   const ext = vscode.extensions.getExtension("codefactory-tools.codefactory-editor");
   assert.ok(ext);
-  assert.equal(ext.packageJSON.version, "0.1.0");
+  assert.equal(ext.packageJSON.version, require("../package.json").version);
   await ext.activate();
   const path = require("node:path");
   const {pathToFileURL} = require("node:url");
@@ -24,7 +24,7 @@ exports.run = async function run(vscode = require("vscode")) {
   await require("./host-flow.cjs").verifyHostFlow({createEngine:packagedEngine.createEngine,createChatHost:packagedHost.createChatHost,
     dir:path.join(path.dirname(process.env.CODEFACTORY_QA_RECEIPT),"host-workflows")});
   const commands = await vscode.commands.getCommands(true);
-  assert.ok(commands.includes("codefactory.open") && commands.includes("codefactory.chooseProfile"));
+  assert.ok(commands.includes("codefactory.open") && commands.includes("codefactory.chooseProfile") && commands.includes("codefactory.checkForUpdates"));
   let server;
   let fixtureError;
   const requests=[];

@@ -16,4 +16,34 @@ document.addEventListener("DOMContentLoaded", () => {
       control.disabled = false;
     }
   });
+
+  const updateButton = document.getElementById("desktop-update");
+  const installButton = document.getElementById("desktop-install");
+  const version = document.getElementById("desktop-version");
+  version.textContent = "v" + window.codefactory.currentVersion;
+  const updateStatus = document.getElementById("desktop-update-status");
+  function renderUpdate(state) {
+    if (!state) return;
+    updateButton.disabled = ["checking", "downloading", "scheduled"].includes(state.phase);
+    installButton.hidden = !state.canInstall || state.phase !== "available";
+    updateStatus.textContent = state.message;
+  }
+  function showUpdateError() {
+    updateStatus.textContent = "Could not read the update status. Retry or contact your administrator.";
+    updateButton.disabled = false;
+    installButton.hidden = true;
+  }
+  async function runUpdate(action) {
+    updateButton.disabled = true;
+    installButton.disabled = true;
+    try {
+      await action();
+      renderUpdate(await window.codefactory.updateState());
+    } catch { showUpdateError(); }
+    finally { installButton.disabled = false; }
+  }
+  window.codefactory.onUpdateState(renderUpdate);
+  void window.codefactory.updateState().then(renderUpdate).catch(showUpdateError);
+  updateButton.addEventListener("click", () => runUpdate(window.codefactory.checkForUpdates));
+  installButton.addEventListener("click", () => runUpdate(window.codefactory.installUpdate));
 });
