@@ -41,7 +41,7 @@ test("attachment actions use only the results and file chosen in the active work
 
 test("a cold editor panel recovers its native selection and sends it only on an explicit message",async t=>{
   const root=path.resolve("project"), posts=[], runs=[];
-  const engine={models:()=>[], sessions:async()=>[], run:async input=>{
+  const engine={models:()=>[], modelCatalog:()=>[], favoriteModels:async()=>[], sessions:async()=>[], run:async input=>{
     runs.push(input);
     return {sessionId:"conversation",text:"done"};
   }};
@@ -65,7 +65,7 @@ test("a cold editor panel recovers its native selection and sends it only on an 
 
 test("native selection actions are bound to a single draft, including queued switches and the next turn",async t=>{
   const root=path.resolve("project"), runs=[];
-  const engine={models:()=>[],sessions:async()=>[],run:async input=>{
+  const engine={models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[],run:async input=>{
     runs.push(input);
     return {sessionId:"same-conversation",text:"done"};
   }};

@@ -1,7 +1,7 @@
 import { accountCall, formatCostSummary, summarizeCosts } from "./accounting.js";
 import { classifyRequest, completionOptions } from "./classify.js";
 import { prepareIssue, publishIssue } from "./issues.js";
-import { loadProfile, listModels } from "./profile.js";
+import { loadProfile, listModels, modelCatalog } from "./profile.js";
 import { writeReport } from "./reports.js";
 import { selectRoute } from "./router.js";
 import { dataHome, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, withActiveSession, withSession } from "./sessions.js";
@@ -18,6 +18,7 @@ import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
 import { readSelection, readImage, turnAttachments } from "./attachments.js";
 import { trackTurn } from "./turn-activity.js";
+import { modelFavorites } from "./model-favorites.js";
 import { saveTurnWork } from "./history.js";
 export { readSelection, readImage };
 
@@ -293,6 +294,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
     ...worktreeActions({home, config}),
     ...jobActions(home),
     ...privateActions({home, config}),
+    ...modelFavorites(home, config.models),
     ...mailActions(home),
     async effectiveRules({ workspace, paths, sessionId }) {
       const active = paths ?? (sessionId ? (await readManifest(home,workspace,sessionId)).rulePaths : []) ?? [];
@@ -346,6 +348,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
       }));
     },
     models: () => listModels(config),
+    modelCatalog: () => modelCatalog(config),
     presets: () => config.profiles.map(group => group.id),
     route: options => selectRoute(config, options || {}),
     async estimateContext(input) {
