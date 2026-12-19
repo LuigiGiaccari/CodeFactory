@@ -54,6 +54,23 @@ test("preview bounds bytes, handles UTF-8 boundaries and rejects binary or inval
   }
 });
 
+test("a recorded change opens a bounded range with absolute line numbers for attachments",async t => {
+  const {workspace} = await fixture(t);
+  const {readText} = await import("../../../packages/engine/text-file.js");
+  const {selectionFromPreview} = await import("../../../packages/engine/attachments.js");
+  const ref = "large.txt", needle = "line 30000";
+  await fs.writeFile(path.join(workspace,ref),Array.from({length:30030},(_,i)=>`line ${i+1}\r\n`).join(""));
+  const page = await previewFile(workspace,ref,30000,readText);
+  assert.equal(page.firstLine,29980);
+  assert.equal(page.truncated,true);
+  const start = page.text.indexOf(needle);
+  const excerpt = selectionFromPreview(ref,page.text,start,start+needle.length,page.firstLine);
+  assert.equal(excerpt.startLine,30000);
+  assert.equal(excerpt.text,needle);
+  const beyond = await previewFile(workspace,ref,90000,readText);
+  assert.ok(beyond.text.startsWith("line 1\r\n"));
+});
+
 test("tree actions reject traversal, metadata and aliased paths",async t => {
   const {workspace,other} = await fixture(t);
   await fs.writeFile(path.join(other,"outside.txt"),"outside");

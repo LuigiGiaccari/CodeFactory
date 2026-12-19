@@ -45,8 +45,7 @@
       <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate" rows="2" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
       <span id="contextEstimate"></span>
       <div class="attachment-summary">
-        <span id="attachment"></span>
-        <button id="reviewAttachments" type="button" hidden>Review attachments</button>
+        <fieldset id="attachmentChips" aria-label="Pending attachments" hidden><ul id="attachment"></ul></fieldset>
         <button id="editRetry" type="button" hidden>Edit and retry</button>
       </div>
       <div class="composer-actions">

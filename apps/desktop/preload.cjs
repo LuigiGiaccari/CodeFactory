@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("codefactory", {
   setTheme: (theme) => ipcRenderer.invoke("codefactory:theme", theme),
   files: request => ipcRenderer.invoke("codefactory:files", request),
   searchConversations: request => ipcRenderer.invoke("codefactory:search-conversations", request),
+  organizeConversation: request => ipcRenderer.invoke("codefactory:organize-conversation", request),
   addFileSelection: request => ipcRenderer.invoke("codefactory:add-file-selection", request),
   browser: request => ipcRenderer.send("codefactory:browser", request),
   postMessage: (value) => ipcRenderer.send("codefactory:request", value),

@@ -28,14 +28,31 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,send,w
   await selectPath(app,page,"#attachImage",image);
   await page.waitForFunction(()=>document.querySelector("#attachment").textContent.includes("swatch.png"));
   const review=page.locator("#attachmentsDialog[open]");
-  await page.locator("#reviewAttachments").click();
+  await page.locator("#attachment .attachment-thumbnail").waitFor();
+  assert.equal(await page.locator("#attachment .attachment-chip").count(),2);
+  const size=await app.evaluate(({BrowserWindow})=>{
+    const window=BrowserWindow.getAllWindows()[0], previous=window.getContentSize();
+    window.setContentSize(460,550);
+    return previous;
+  });
+  try {
+    await page.waitForFunction(()=>window.innerWidth<=520);
+    assert.ok(await page.locator("#attachment").evaluate(list=>list.scrollWidth<=list.clientWidth+1));
+    const sendButton=await page.locator("#send").boundingBox();
+    assert.ok(sendButton && sendButton.y+sendButton.height<=await page.evaluate(()=>innerHeight));
+  } finally {
+    await app.evaluate(({BrowserWindow},previous)=>BrowserWindow.getAllWindows()[0].setContentSize(...previous),size);
+  }
+  await page.getByRole("button",{name:"Preview swatch.js · lines 2–2"}).press("Enter");
   await review.locator("#attachmentText").getByText(sample.selected,{exact:true}).waitFor();
   assert.equal((await review.locator("#attachmentText").textContent()).includes(sample.outside),false);
-  await review.locator("#pendingAttachments").selectOption({label:"swatch.png"});
-  await page.waitForFunction(()=>document.querySelector("#attachmentImage").naturalWidth===2);
-  await review.locator("#removeAttachment").click();
-  await page.waitForFunction(()=>!document.querySelector("#attachment").textContent.includes("swatch.png"));
   await review.locator("#closeAttachments").click();
+  await page.getByRole("button",{name:"Preview swatch.png"}).click();
+  await page.waitForFunction(()=>document.querySelector("#attachmentImage").naturalWidth===2);
+  await review.locator("#closeAttachments").click();
+  await page.getByRole("button",{name:"Remove swatch.png"}).press("Enter");
+  await page.waitForFunction(()=>!document.querySelector("#attachment").textContent.includes("swatch.png"));
+  assert.equal(await page.locator(":focus").getAttribute("aria-label"),"Preview swatch.js · lines 2–2");
   await selectPath(app,page,"#attachImage",image);
   await page.waitForFunction(()=>document.querySelector("#attachment").textContent.includes("swatch.png"));
   await page.locator("#models").selectOption("words");
@@ -44,6 +61,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,send,w
   await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("image-capable"));
   assert.equal(calls.length,before);
   assert.equal(await page.locator("#prompt").inputValue(),sample.prompt);
+  assert.equal(await page.locator("#attachment .attachment-chip").count(),2);
   await page.locator("#models").selectOption("");
   await page.locator("#send").click();
   await page.getByText(sample.answer,{exact:true}).waitFor();

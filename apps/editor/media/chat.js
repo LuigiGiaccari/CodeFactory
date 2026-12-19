@@ -163,7 +163,7 @@
       "setup",
       "new",
       "attach",
-      "attachImage","attachSelection","editorContext","reviewAttachments",
+      "attachImage","attachSelection","editorContext",
       "presets",
       "models",
       "sessions",
@@ -173,6 +173,7 @@
       "mode","memory","trees","importChat","compact","executePlan","showPlan","rules","restart","suggest","earlier",
     ])
       by(id).disabled = value;
+    (by("attachmentChips") || by("reviewAttachments")).disabled = value;
     by("cancel").disabled = !value;
   }
   const receive = (m) => {
@@ -322,8 +323,7 @@
       }
       placeRetry();
       if (!prompt.value) {prompt.value=m.prompt;prompt.oninput();}
-    } else if (m.type === "attached") by("attachment").textContent = m.name;
-    else if (m.type === "error") {
+    } else if (m.type === "error") {
       if (!m.background) {
         historyGap?.removeAttribute("aria-busy");
         finishReply();
