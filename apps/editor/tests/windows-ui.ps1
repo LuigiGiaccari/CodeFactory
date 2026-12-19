@@ -1,5 +1,5 @@
 param([Parameter(Mandatory)][string]$WindowTitle,[Parameter(Mandatory)][int]$ExtensionPid,
-      [ValidateSet('Report','Approve','Deny','DenyCommand','Repair','ResumeRepair','PlanAndCompact','MemoryAndImport','TaskWorktree','DeclineEdit','AcceptEdit')][string]$Phase='Report',
+      [ValidateSet('Report','Approve','Deny','DenyCommand','Repair','ResumeRepair','PlanAndCompact','RecallAndImport','TaskWorktree','DeclineEdit','AcceptEdit')][string]$Phase='Report',
       [string]$RepairPrompt)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
@@ -67,70 +67,11 @@ function Fill-Edit([string]$Name,[string]$Value) {
     $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
 }
 function Select-Option([string]$Name,[string]$Value) {
-    $comboCondition = Element-Condition $Name $type::ComboBox
-    $itemCondition = Element-Condition $Value $type::ListItem
-    $expandPattern = [System.Windows.Automation.ExpandCollapsePattern]::Pattern
-    $selectionPattern = [System.Windows.Automation.SelectionPattern]::Pattern
-    $itemPattern = [System.Windows.Automation.SelectionItemPattern]::Pattern
-    $valuePattern = [System.Windows.Automation.ValuePattern]::Pattern
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    $lastAction = -1000
-    $requested = $false
-    $detail = 'selector missing'
-    while ($timer.ElapsedMilliseconds -lt 16000) {
-        Start-Sleep -Milliseconds 150
-        try {
-            # Chromium can replace the select, its popup and its options between
-            # any two UIA calls as conversations load. Reacquire on every poll.
-            $combo = $window.FindFirst($desc,$comboCondition)
-            if (!$combo -or !$combo.Current.IsEnabled) { $detail='selector unavailable'; continue }
-            $expand = $combo.GetCurrentPattern($expandPattern)
-            $state = $expand.Current.ExpandCollapseState
-            $current = @()
-            $pattern = $null
-            if ($combo.TryGetCurrentPattern($selectionPattern,[ref]$pattern)) {
-                $current += @($pattern.GetCurrentSelection() | ForEach-Object { $_.Current.Name })
-            }
-            if ($combo.TryGetCurrentPattern($valuePattern,[ref]$pattern)) {
-                $current += @($pattern.Current.Value)
-            }
-            $current = @($current | Where-Object { $_ })
-            $detail = "$state, selected '$($current -join ', ')'"
-            if ($state -eq 'Collapsed' -and ($current -contains $Value -or ($requested -and !$current.Count))) { return }
-            # Expand/Select may return before the native menu transition finishes.
-            if ($timer.ElapsedMilliseconds-$lastAction -lt 750) { continue }
-            if ($state -eq 'Collapsed') {
-                $lastAction = $timer.ElapsedMilliseconds
-                $expand.Expand()
-                continue
-            }
-            if ($state -ne 'Expanded') { continue }
-            if ($current -contains $Value) {
-                $lastAction = $timer.ElapsedMilliseconds
-                $expand.Collapse()
-                continue
-            }
-            $item = $combo.FindFirst($desc,$itemCondition)
-            if (!$item) {
-                # The native popup may be a sibling of the webview select.
-                $item = $window.FindAll($desc,$itemCondition) | Where-Object { !$_.Current.IsOffscreen } | Select-Object -First 1
-            }
-            if (!$item -or $item.Current.Name -cne $Value -or !$item.Current.IsEnabled) { continue }
-            $choice = $item.GetCurrentPattern($itemPattern)
-            $lastAction = $timer.ElapsedMilliseconds
-            if ($choice.Current.IsSelected) { $expand.Collapse() } else { $choice.Select() }
-            $requested = $true
-        } catch {
-            $cause = $_.Exception.GetBaseException()
-            if ($cause -isnot [System.InvalidOperationException] -and
-                $cause -isnot [System.Windows.Automation.ElementNotAvailableException] -and
-                $cause -isnot [System.Runtime.InteropServices.COMException]) {
-                throw "[$Phase] Selecting '$Value' in '$Name' failed: $($cause.Message)"
-            }
-            $detail = $cause.Message
-        }
-    }
-    throw "[$Phase] Could not select '$Value' in '$Name' ($detail)."
+    # Ask the connected test driver to select the actual HTML option. Native
+    # confirmation dialogs and the file picker stay on this isolated window.
+    $request = @{name=$Name;value=$Value} | ConvertTo-Json -Compress
+    [Console]::WriteLine("CF-SELECT "+$request)
+    if ([Console]::ReadLine() -ne 'selected') { throw "[$Phase] Could not select '$Value' in '$Name'." }
 }
 function Send-Prompt([string]$PromptText) {
     Fill-Edit 'Message' $PromptText
@@ -144,7 +85,7 @@ function Wait-Completion {
     }
     throw "[$Phase] The packaged chat did not finish its request."
 }
-if ($Phase -in 'PlanAndCompact','MemoryAndImport','TaskWorktree') {
+if ($Phase -in 'PlanAndCompact','RecallAndImport','TaskWorktree') {
     . (Join-Path $PSScriptRoot 'conversation-ui.ps1')
     return
 }

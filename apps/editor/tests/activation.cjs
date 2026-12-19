@@ -5,7 +5,7 @@ const { once } = require("node:events");
 const repair = require("../../../tests/repair-fixture.cjs");
 const workflow = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const memoryUI = require("./memory-ui.cjs");
 exports.run = async function run(vscode = require("vscode")) {
   const ext = vscode.extensions.getExtension("codefactory-tools.codefactory-editor");
   assert.ok(ext);
@@ -21,6 +21,7 @@ exports.run = async function run(vscode = require("vscode")) {
   assert.ok(commands.includes("codefactory.open") && commands.includes("codefactory.chooseProfile"));
   let server;
   let fixtureError;
+  const requests=[];
   const port = process.env.CODEFACTORY_QA_PORT;
   try {
     if (port || process.env.CODEFACTORY_QA_NATIVE_UI) {
@@ -29,6 +30,7 @@ exports.run = async function run(vscode = require("vscode")) {
         for await (const part of req) payload+=part;
         const body=JSON.parse(payload);
         const messages=body.messages;
+        requests.push(messages.at(-1)?.role+"/"+messages.length);
         let completion;
         try {
           completion=catalog.reply(body) || workflow.reply(body) || repair.reply(body);
@@ -71,22 +73,16 @@ exports.run = async function run(vscode = require("vscode")) {
         }),
       );
     }
+    // Attach before the panel is created. VS Code hosts its chat out of
+    // process and an already-open webview may be missing from the frame tree.
+    const browser=port ? await require(process.env.CODEFACTORY_PLAYWRIGHT).chromium.connectOverCDP(
+      "http://127.0.0.1:"+port,{timeout:10000}) : undefined;
     await vscode.commands.executeCommand("codefactory.open");
     await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT + ".commands", "activated");
     if (process.env.CODEFACTORY_QA_NATIVE_UI) {
       const run=require('node:util').promisify(require('node:child_process').execFile);
       const path=require('node:path');
-      async function interact(phase) {
-        const timeout = 90000;
-        try {
-          await run("powershell.exe",["-NoProfile","-NonInteractive","-File",path.join(__dirname,"windows-ui.ps1"),
-            "-WindowTitle",process.env.CODEFACTORY_QA_TITLE,"-ExtensionPid",String(process.pid),"-Phase",phase,
-            "-RepairPrompt",repair.prompt],{timeout,windowsHide:true});
-        } catch (error) {
-          const reason=error.killed ? "timed out after "+timeout/1000+" seconds." : "failed.";
-          throw new Error("Native editor phase "+phase+" "+reason+" "+(error.stderr?.trim() || error.message));
-        }
-      }
+      const interact=phase=>memoryUI.interact(phase,browser,repair.prompt,requests);
       async function reopenPanel() {
         const panel=vscode.window.tabGroups.all.flatMap(group=>group.tabs).find(tab=>tab.label==="CodeFactory");
         assert.ok(panel && await vscode.window.tabGroups.close(panel));
@@ -139,7 +135,10 @@ exports.run = async function run(vscode = require("vscode")) {
       await fs.writeFile(transcript,content);
       await fs.writeFile(path.join(stateDir,"workflow-input.json"),JSON.stringify({
         workspace,transcript,prompts:workflow.prompts,userNote:workflow.userNote,workspaceNote:workflow.workspaceNote,contents:workflow.contents}));
-      for (const phase of ["PlanAndCompact","MemoryAndImport","TaskWorktree"]) await interact(phase);
+      await interact("PlanAndCompact");
+      await memoryUI.verify(workflow,browser);
+      await interact("RecallAndImport");
+      await interact("TaskWorktree");
       assert.equal(await fs.readFile(transcript,"utf8"),content);
       const result=(await readRecords(sessionDir)).find(s=>s.title===workflow.prompts.ask);
       assert.equal(result.mode,"act");
@@ -163,48 +162,7 @@ exports.run = async function run(vscode = require("vscode")) {
         assert.ok((await readRecords(sessionDir)).some(record=>record.messages.at(-1)?.content===outcome));
       }
     } else if (port) {
-      const { chromium } = require(process.env.CODEFACTORY_PLAYWRIGHT);
-      const browser = await chromium.connectOverCDP("http://127.0.0.1:" + port, { timeout: 10000 });
-      let frame;
-      for (const page of browser.contexts().flatMap(c=>c.pages())) await page.bringToFront();
-      for (let attempt = 0; attempt < 140 && !frame; attempt++) {
-        for (const page of browser.contexts().flatMap((c) => c.pages())) {
-          for (const candidate of page.frames()) {
-            if (
-              await candidate
-                .locator("#models option[value=sample]")
-                .count()
-                .catch(() => 0)
-            ) {
-              frame = candidate;
-              break;
-            }
-          }
-        }
-        if (!frame) await sleep(250);
-      }
-      if (!frame) {
-        const frames = [];
-        for (const page of browser.contexts().flatMap((c) => c.pages())) {
-          for (const candidate of page.frames())
-            frames.push({
-              url: candidate.url().split("?")[0],
-              status: await candidate
-                .locator("#status")
-                .allTextContents()
-                .catch(() => []),
-              iframes: await candidate
-                .locator("iframe")
-                .evaluateAll((nodes) => nodes.map((n) => [n.title, n.src.split("?")[0]])),
-              landmarks: await candidate
-                .locator("[role=dialog],.editor-group-container .tab-label")
-                .allTextContents()
-                .catch(() => []),
-            });
-        }
-        await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT + ".diagnostic", JSON.stringify(frames));
-      }
-      assert.ok(frame, "Packaged chat renderer did not show the configured model.");
+      const frame=await memoryUI.chatFrame(browser);
       await frame.locator("#prompt").fill("hello");
       await frame.locator("#send").click();
       await frame.getByText("editor result", { exact: true }).waitFor({ timeout: 15000 });

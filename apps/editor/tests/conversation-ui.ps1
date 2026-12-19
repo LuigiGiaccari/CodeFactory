@@ -131,23 +131,7 @@ if ($Phase -eq 'PlanAndCompact') {
     return
 }
 
-if ($Phase -eq 'MemoryAndImport') {
-    Click-Button 'Memory'
-    Select-Option 'Memory scope' 'Personal'
-    Fill-Edit 'Note' $f.userNote
-    Click-Button 'Save note'
-    Wait-For {
-        $input = Find-Element $window $desc 'Note' $type::Edit
-        $input.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq ''
-    } 'saved personal note'
-    Select-Option 'Memory scope' 'Workspace'
-    Fill-Edit 'Note' $f.workspaceNote
-    Click-Button 'Save note'
-    Wait-For {
-        $input = Find-Element $window $desc 'Note' $type::Edit
-        $input.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq ''
-    } 'saved workspace note'
-    Click-Button 'Close memory'
+if ($Phase -eq 'RecallAndImport') {
     Click-Button 'New conversation'
     Send-Prompt $f.prompts.remember
     Wait-Reply ($f.userNote + ' ' + $f.workspaceNote)

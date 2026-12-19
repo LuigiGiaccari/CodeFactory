@@ -45,8 +45,10 @@ with zipfile.ZipFile(package) as archive:
                 assert actual==archive.read(member), member
 tests=Path(__file__).with_name('activation.cjs')
 if env.get('CODEFACTORY_QA_NATIVE_UI'):
+    if not env.get('CODEFACTORY_PLAYWRIGHT'):
+        raise SystemExit('Set CODEFACTORY_PLAYWRIGHT to run the installed webview and native dialog checks.')
     args.append('--force-renderer-accessibility')
-elif env.get('CODEFACTORY_PLAYWRIGHT'):
+if env.get('CODEFACTORY_PLAYWRIGHT'):
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0))
         port=sock.getsockname()[1]
