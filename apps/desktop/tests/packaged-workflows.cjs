@@ -101,6 +101,7 @@ async function checkCommandReview(review, root) {
 // window, executing tools and reading/writing the workspace still run end to end.
 async function selectPath(app,page,button,candidate) {
   if (button === "#setup") await page.locator("#settingsToggle").click();
+  if (button === "#chooseWorkspace") await page.locator("#workspaceMenuToggle").click();
   if (["#attach", "#attachSelection", "#attachImage"].includes(button))
     await page.locator("#attachToggle").click();
   await app.evaluate(({dialog},value)=>{
@@ -128,7 +129,7 @@ async function main() {
   try {
     await Promise.all([one,two,path.join(home,"desktop")].map(dir=>fs.mkdir(dir)));
     const settings=path.join(home,"desktop","settings.json");
-    await fs.writeFile(settings,JSON.stringify({workspace:one}));
+    await fs.writeFile(settings,"{}");
     server.listen(0,"127.0.0.1"); await once(server,"listening");
     const profile=path.join(home,"profile.json");
     await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:"+server.address().port+"/v1",stream:false},models:[{id:model}],profiles:[{id:"default",pool:[model],rules:[]}],defaultProfile:"default"}));
@@ -137,16 +138,13 @@ async function main() {
     app=await _electron.launch({executablePath:exe,env,timeout:30000});
     let page=await app.firstWindow();
     page.on("pageerror",error=>console.error("Renderer failure:",error.message));
-    await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Choose profile"));
+    await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Choose a provider profile"));
     await page.locator("#theme").waitFor({state:"attached"});
     assert.equal(await page.locator("#theme").inputValue(),"dark");
     assert.equal(await app.evaluate(({nativeTheme})=>nativeTheme.themeSource),"dark");
     assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(23, 27, 32)");
     assert.equal(await page.locator("#prompt").evaluate(node=>getComputedStyle(node).color),"rgb(230, 237, 242)");
-    await selectPath(app,page,"#setup",profile);
-    await page.locator("#modelList [data-model="+model+"]").waitFor({state:"attached"});
-    assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).profile,profile);
-    pass("Missing profile resolved with the profile picker");
+    await require("./setup-recents.cjs")({app,page,home,one,profile,settings,selectPath,model,pass});
     if(process.env.CODEFACTORY_QA_SCREENSHOT_DIR) {
       await fs.mkdir(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,{recursive:true});
       await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"desktop-dark-preview.png")});
@@ -163,6 +161,9 @@ async function main() {
     app=await _electron.launch({executablePath:exe,env,timeout:30000});
     page=await app.firstWindow();
     await page.waitForFunction(()=>document.querySelector("#theme")?.value==="light");
+    await page.locator("#modelList [data-model="+model+"]").waitFor({state:"attached"});
+    assert.equal(await page.locator("#activeProfile").textContent(),path.basename(profile));
+    assert.equal(await page.locator("#recentWorkspaces button").count(),3);
     assert.equal(await app.evaluate(({nativeTheme})=>nativeTheme.themeSource),"light");
     assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(247, 249, 250)");
     for (const [tab,width] of [["#sideFiles",240],["#sideBrowser",296]]) {

@@ -8,13 +8,13 @@ const { clickTool } = require("./conversation-tools.cjs");
 // differs between the hosts; controls and process results are shared.
 exports.verify = async function verify(frame,{workspace,approveJob}) {
   const folder=await fs.mkdtemp(path.join(workspace,"job-fixture-"));
-  const build=path.join(folder,"build.cjs");
+  const build=path.join(folder,"build task.cjs");
   await fs.writeFile(build,[
     "if (process.argv[2] === 'watch') {",
     "  console.error('Tests are watching');",
     "  setTimeout(()=>{},60000);",
     "} else {",
-    "  console.log('Build succeeded');",
+    "  console.log('Build succeeded', JSON.stringify(process.argv.slice(2)));",
     "}",
   ].join("\n"));
   const dialog=frame.locator("#jobsDialog[open]");
@@ -32,7 +32,20 @@ exports.verify = async function verify(frame,{workspace,approveJob}) {
   const start=async task=>{
     const previous=await selected.inputValue();
     await dialog.locator("#jobCommand").fill("node");
-    await dialog.locator("#jobArgs").fill(JSON.stringify([path.relative(workspace,build),task]));
+    const args=dialog.locator("#jobArgs input");
+    const values=[path.relative(workspace,build),task,"two words",""];
+    if (await args.count()===0) {
+      for (const _ of values) await dialog.locator("#addJobArg").click();
+      await dialog.locator("#addJobArg").click();
+      await dialog.getByRole("button",{name:"Remove argument 5",exact:true}).click();
+    }
+    for (const [i,value] of values.entries()) await args.nth(i).fill(value);
+    await frame.waitForFunction(()=>!!document.querySelector("#jobDirectory").textContent);
+    assert.equal(path.relative(workspace,await dialog.locator("#jobDirectory").textContent()),"");
+    const preview=await dialog.locator("#jobCommandPreview").textContent();
+    assert.ok(preview.includes(JSON.stringify(values[0])) && preview.endsWith('"two words" ""'),preview);
+    if (task==="build" && process.env.CODEFACTORY_QA_SCREENSHOT_DIR)
+      await dialog.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"background-job-arguments.png")});
     await approveJob(()=>dialog.locator("#jobStart").click());
     await frame.waitForFunction(old=>{
       const current=document.querySelector("#jobList").value;
@@ -42,7 +55,7 @@ exports.verify = async function verify(frame,{workspace,approveJob}) {
   try {
     await clickTool(frame,"#jobs");
     await start("build");
-    await refresh("succeeded","Build succeeded");
+    await refresh("succeeded",'Build succeeded ["build","two words",""]');
     const first=await selected.inputValue();
     assert.ok(first);
     await start("watch");

@@ -37,6 +37,17 @@ body > header {
   font-size: .79rem;
 }
 .workspace-picker .icon-files { width: 14px; height: 9px }
+#workspaceMenuToggle { anchor-name: --workspace-trigger }
+#workspaceMenu { position-anchor: --workspace-trigger; left: anchor(left); top: calc(anchor(bottom) + 6px); max-width: min(32rem, 55vw) }
+#recentWorkspaces:not(:empty) { border-bottom: 1px solid var(--side-edge); padding-bottom: 4px; margin-bottom: 4px }
+#recentWorkspaces button { position: relative; padding-left: 25px; overflow-wrap: anywhere }
+#recentWorkspaces strong { font-size: inherit; font-weight: 600 }
+#recentWorkspaces small { display: block; color: var(--secondary) }
+#recentWorkspaces [aria-current]::before { content: "✓"; position: absolute; left: 6px }
+#setupActions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px }
+#setupActions button { font-size: .85rem }
+.composer-dock #send:disabled { opacity: .55 }
+#activeProfile { display: block; font-size: .85rem; overflow-wrap: anywhere }
 #location { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 #toolsToggle, #attachToggle, #send, #cancel {
   display: inline-flex;
@@ -199,10 +210,7 @@ body > main {
 #attachToggle { anchor-name: --attach-trigger; padding-inline: 5px }
 #send, #cancel { flex: none; min-width: 69px; font-weight: 600 }
 #cancel { border-color: var(--side-edge) }
-.send-icon { position: relative; width: 11px; height: 12px }
-.send-icon::before, .send-icon::after { content: ""; position: absolute }
-.send-icon::before { left: 5px; top: 1px; bottom: 1px; border-left: 1.6px solid currentColor }
-.send-icon::after { left: 2px; top: 2px; height: 7px; width: 7px; border: solid currentColor; border-width: 1.6px 1.6px 0 0; transform: rotate(-45deg) }
+#send kbd { font: 500 .72rem system-ui; white-space: nowrap }
 .attachment-icon {
   position: relative; width: 8px; height: 14px;
   border: 1.5px solid currentColor; border-radius: 5px; transform: rotate(38deg);

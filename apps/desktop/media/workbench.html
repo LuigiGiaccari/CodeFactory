@@ -1,8 +1,12 @@
 <header>
   <div class="conversation-heading">
-    <button id="chooseWorkspace" class="workspace-picker" type="button" aria-label="Choose workspace" aria-describedby="location" title="Choose workspace">
-      <span class="side-nav-icon icon-files" aria-hidden="true"></span><span id="location">Choose workspace</span>
+    <button id="workspaceMenuToggle" class="workspace-picker" type="button" popovertarget="workspaceMenu" aria-label="Choose workspace" aria-describedby="location" title="Choose workspace">
+      <span class="side-nav-icon icon-files" aria-hidden="true"></span><span id="location">Choose workspace</span><span class="disclosure-arrow" aria-hidden="true"></span>
     </button>
+    <div id="workspaceMenu" class="workbench-menu" popover="auto" role="group" aria-label="Choose workspace">
+      <div id="recentWorkspaces" aria-label="Recent workspaces"></div>
+      <button id="chooseWorkspace" type="button">Browse…</button>
+    </div>
     <h1 id="conversationTitle">New conversation</h1>
   </div>
   <button id="toolsToggle" type="button" popovertarget="toolsMenu">Tools<span class="disclosure-arrow" aria-hidden="true"></span></button>
@@ -48,6 +52,10 @@
   </div>
   <div class="composer-dock">
     <div id="status" role="status"></div>
+    <div id="setupActions" hidden>
+      <button id="welcomeProfile" type="button">Choose provider profile</button>
+      <button id="welcomeWorkspace" type="button">Choose workspace</button>
+    </div>
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
     <form id="composer" aria-label="Compose a message">
       <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate" rows="2" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
@@ -71,14 +79,14 @@
           <button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog">Automatic model</button>
         </div>
         <button id="cancel" type="button" disabled hidden>Stop</button>
-        <button id="send" type="submit">Send<span class="send-icon" aria-hidden="true"></span></button>
+        <button id="send" type="submit" title="Send (Ctrl+Enter)" aria-keyshortcuts="Control+Enter">Send <kbd aria-hidden="true">Ctrl+Enter</kbd></button>
       </div>
     </form>
   </div>
 </main>
 <dialog id="settingsDialog" aria-labelledby="settingsHeading">
   <h2 id="settingsHeading">Settings</h2>
-  <div class="settings-row"><span>Provider profile</span><button id="setup" type="button">Choose profile</button></div>
+  <div class="settings-row"><span>Provider profile <strong id="activeProfile">None selected</strong></span><button id="setup" type="button">Choose profile</button></div>
   <label class="settings-row">Routing profile
     <select id="presets" aria-label="Routing profile"><option value="">Default routing profile</option></select>
   </label>

@@ -51,7 +51,8 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   assert.equal(await prompt.inputValue(),newer);
   assert.equal(await page.locator("#sessions").inputValue(),first);
   await selectPath(app,page,"#attach",file);
-  await page.waitForFunction(()=>document.getElementById("attachment").textContent==="context.txt");
+  const contextChip=page.getByRole("button",{name:"Preview context.txt",exact:true});
+  await contextChip.waitFor();
   await page.locator("#new").click();
   await waitDraft("");
   assert.equal(await page.locator("#attachment").textContent(),"");
@@ -60,7 +61,9 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   await prompt.fill(unsent);
   await page.locator('[data-session-id="'+first+'"]').click();
   await waitDraft(newer);
-  await page.waitForFunction(()=>document.getElementById("attachment").textContent==="context.txt");
+  await contextChip.click();
+  await page.locator("#attachmentsDialog").getByText("Selected context for the first thread.",{exact:true}).waitFor();
+  await page.locator("#closeAttachments").click();
   await page.locator("#new").click();
   await waitDraft(unsent);
   assert.equal(await page.locator("#attachment").textContent(),"");

@@ -106,7 +106,7 @@ codefactory restart fork --session <id> --turn 2 --restore --revision <review-to
 
 ### Background builds and tests
 
-Open **Background jobs** in a saved Act conversation. Enter the executable and its arguments, review the command, and start it. You can continue chatting, reopen the conversation, inspect the job's state and output, or cancel its process tree. Each job keeps a bounded 32 KiB view of stdout and stderr. The CLI supports the same one-use command approvals as foreground commands.
+Open **Background jobs** in a saved Act conversation. Enter the executable and add one row per argument. A path containing spaces goes in a single row. Check the command preview and working directory, then choose **Review and start**. You can continue chatting, reopen the conversation, inspect the job's state and output, or cancel its process tree. Each job keeps a bounded 32 KiB view of stdout and stderr. The CLI supports the same one-use command approvals as foreground commands.
 
 ```sh
 codefactory job start --session <id> --command node --arg=--test
@@ -129,7 +129,7 @@ Type a draft and choose **Suggest prompt** to ask the configured model for a rev
 
 ### Private memory and conversation import
 
-Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. A conversation captures its automatic notes on first use and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
+Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. You can switch between unfinished notes in the dialog. Closing it with unsaved edits lets you save them, discard them, or keep editing. A conversation captures its automatic notes on first use and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
 
 ```sh
 codefactory memory add --scope user --text "Use metric units."
@@ -160,9 +160,11 @@ The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees
 
 ### Desktop sidebar
 
+On first use, choose a workspace and a provider profile beside the message box. **Settings** shows the active profile filename. To switch projects, open the workspace picker in the header. Each recent entry shows its parent folder. Choose **Browse…** to open another folder.
+
 **Conversations** lists the current workspace’s chats. Open a conversation’s row menu to rename it or pin it above **Recent**. Unpinning returns it to **Recent**. Search finds titles and saved messages in both lists, including older pages of a conversation. Select a highlighted snippet to jump to that message, or a matching title to resume at the latest reply. **Open parallel conversation** opens another window. Completed conversations appear in other windows for the same workspace.
 
-**Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview of its first 64 KiB. **Browser** opens HTTP and HTTPS pages beside the conversation and supports back, forward and reload. Switching views keeps the page open. Each window has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
+**Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview of its first 64 KiB. **Refresh** updates the open preview and keeps the expanded folders and reading position. **Browser** opens HTTP and HTTPS pages beside the conversation and supports back, forward and reload. Switching views keeps the page open. Each window has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
 
 To quote code, highlight the characters in the numbered file preview and choose **Add selected lines to message**. The excerpt keeps its original spacing and line endings. To quote a web page, highlight the passage, right-click the highlighted text and choose **Add selection to conversation**. This creates a **Web selection** attachment containing only the selected page text. The command is available for regular page text, including text in frames. The desktop composer shows each attachment in the current draft, including the line range for selected code and a thumbnail for images. Select an attachment to preview it, or use its remove button to take it out of the draft.
 
@@ -170,7 +172,7 @@ Choose **Ask about these lines** to attach the highlighted code and move to the 
 
 Drag the right edge of **Files** or **Browser** to resize it. You can also focus the divider and use the Left and Right arrow keys, Home, or End. Desktop remembers the width of each pane separately. The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
 
-The message box stays visible while you read the conversation. Scroll up during a response to pause automatic scrolling, then choose **Jump to latest** to follow it again. Formatted replies support headings, lists, and **Copy** on fenced code blocks. Open **Tools** in Desktop or **Conversation actions** in VS Code for background jobs, messages, instructions, memory, worktrees, restart, context compaction, and reports. When Desktop proposes a file edit, **Apply change** and **Decline** appear in the review window.
+The message box stays visible while you read the conversation. In Desktop, press **Enter** for a new line or **Ctrl+Enter** to send. Scroll up during a response to pause automatic scrolling, then choose **Jump to latest** to follow it again. Formatted replies support headings, lists, and **Copy** on fenced code blocks. Open **Tools** in Desktop or **Conversation actions** in VS Code for background jobs, messages, instructions, memory, worktrees, restart, context compaction, and reports. When Desktop proposes a file edit, **Apply change** and **Decline** appear in the review window.
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
 

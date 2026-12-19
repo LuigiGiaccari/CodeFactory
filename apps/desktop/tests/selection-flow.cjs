@@ -99,7 +99,9 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
   await fs.writeFile(file,removed+"\r\n"+fileMarker+" "+code+" "+fileMarker+"\r\n"+("another line\r\n").repeat(50));
   await page.locator("#sideFiles").click();
   await page.locator("#sideFilesRefresh").click();
-  await page.locator('#sideTree [data-path="src"]').click();
+  const src = page.locator('#sideTree [data-path="src"]');
+  if (await src.getAttribute("aria-expanded") !== "true") await src.click();
+  await page.locator('#sideTree [data-path="src/selections.js"]').waitFor();
   await checkStalePreview(page);
   await page.locator('#sideTree [data-path="src/selections.js"]').click();
   await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value.includes("UNSELECTED_SOURCE_SENTINEL"));

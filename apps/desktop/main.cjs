@@ -216,6 +216,7 @@ async function initialize() {
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
+  const {defaultProfilePath} = await import(pathToFileURL(path.join(__dirname, "engine/profile.js")).href);
   const {withWorktreeRun} = await import(pathToFileURL(path.join(__dirname, "engine/worktrees.js")).href);
   const {selectionFromPreview} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readText} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
@@ -226,6 +227,7 @@ async function initialize() {
 
   async function openConversation(initialWorkspace,parallel) {
     let currentWorkspace=initialWorkspace;
+    let activeProfile;
     const trees=new Map(Object.entries(settings.taskTrees || {}));
     const win = new BrowserWindow({
       title: "CodeFactory",
@@ -264,6 +266,21 @@ async function initialize() {
     const send = msg => {
       if (!win.isDestroyed()) win.webContents.send("codefactory:response",msg);
     };
+    const sameFolder = (a,b) => path.relative(a,b) === "";
+    function recentFolders(saved, current) {
+      const recent = [];
+      for (const dir of [current, saved.workspace, ...(Array.isArray(saved.recentWorkspaces) ? saved.recentWorkspaces : [])]) {
+        if (typeof dir === "string" && path.isAbsolute(dir) && !recent.some(item => sameFolder(item,dir))) recent.push(dir);
+      }
+      return recent.slice(0,8);
+    }
+    function reportSetup() {
+      send({type:"desktopSetup", profileName:activeProfile ? path.basename(activeProfile) : "",
+        workspace:currentWorkspace, activePath:host.activeWorkspace(),
+        recentWorkspaces:recentFolders(settings,currentWorkspace).map(dir => ({
+          path:dir, name:path.basename(dir) || dir, parent:path.dirname(dir)
+        }))});
+    }
     const browser = createBrowserPane(win, state => send({type:"browserState",...state}), () => {
       const key=host.selectionTarget(), workspace=host.activeWorkspace();
       if (key) return text=>host.attachSelection({kind:"text",name:"Web selection",text},workspace,key);
@@ -281,7 +298,13 @@ async function initialize() {
       }
     }
     const host = createChatHost({
-      createEngine: engineMod.createEngine,
+      createEngine: async ({profilePath}) => {
+        const file = profilePath || process.env.CODEFACTORY_PROFILE || defaultProfilePath();
+        const instance = await engineMod.createEngine({profilePath:file});
+        activeProfile = file;
+        reportSetup();
+        return instance;
+      },
       post: (msg) => {
         if (msg.type === "location") locationRevision = revision;
         if (msg.type === "location" && msg.workspaceKey!==chat.workspaceKey) {
@@ -299,6 +322,7 @@ async function initialize() {
           }
         }
         send(msg);
+        if (msg.type === "location") reportSetup();
       },
       getProfile: () => settings.profile,
       getTree: root => trees.get(root),
@@ -312,14 +336,26 @@ async function initialize() {
           ["openFile"],
           [{ name: "Configuration", extensions: ["json"] }],
         );
-        if (file) await save({ profile: file });
-        return !!file;
+        if (!file) return false;
+        const engine = await engineMod.createEngine({profilePath:file});
+        await save({profile:file});
+        activeProfile = file;
+        for (const other of conversations.values()) {
+          if (other !== chat && !other.hasProfile()) void other.host.handle({type:"ready"});
+        }
+        return {engine};
       },
       getWorkspace: () => currentWorkspace,
-      chooseWorkspace: async () => {
-        const folder = await pick("Use workspace", ["openDirectory"]);
-        if (folder) { await save({ workspace: folder }); currentWorkspace=folder; }
-        return !!folder;
+      chooseWorkspace: async recent => {
+        const choices = recentFolders(settings,currentWorkspace);
+        if (recent !== undefined && !choices.includes(recent)) throw Error("Choose a listed workspace or browse for a folder.");
+        const folder = recent ?? await pick("Use workspace", ["openDirectory"]);
+        if (!folder || (currentWorkspace && sameFolder(currentWorkspace,folder))) return false;
+        if (!(await fs.stat(folder).catch(() => undefined))?.isDirectory()) throw Error("Workspace unavailable. Browse for its folder.");
+        await save(s => ({workspace:folder, recentWorkspaces:recentFolders(s,folder)}));
+        currentWorkspace=folder;
+        for (const other of conversations.values()) if (other !== chat) other.reportSetup();
+        return true;
       },
       chooseAttachment: () => pick("Attach text file", ["openFile"]),
       chooseImage: () => pick("Attach image",["openFile"],[{name:"Images",extensions:["png","jpg","jpeg","webp"]}]),
@@ -330,7 +366,7 @@ async function initialize() {
       approve: (change, signal) => reviewProposal(win, "Review file change", change, signal),
     });
     const contents=win.webContents;
-    const chat = {win,host,browser,refreshHistory,workspace:()=>currentWorkspace,workspaceKey:undefined};
+    const chat = {win,host,browser,refreshHistory,reportSetup,hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined};
     conversations.set(contents,chat);
     win.on("focus",refreshHistory);
     win.once("closed", () => {

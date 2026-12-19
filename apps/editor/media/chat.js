@@ -39,6 +39,7 @@
   let reply,
     draftKey,
     locked = false;
+  let setupIncomplete = !editor && !!by("setupActions");
   const retryButton=by("editRetry"), retryFallback=retryButton.parentElement;
   let failedMessage="", failedIndex="", outgoingRow;
   function placeRetry() {
@@ -76,6 +77,11 @@
     const legacy=readDraft(location.workspaceKey);
     if (legacy && !readDraft(newKey)) saveDraft(newKey,legacy);
     if (legacy) saveDraft(location.workspaceKey,"");
+    if (draftKey && location.firstWorkspace && !readDraft(location.draftKey)) {
+      saveDraft(location.draftKey,prompt.value);
+      saveDraft(draftKey,"");
+      post("adoptSetupAttachments",{draftKey:location.draftKey});
+    }
     if (draftKey && location.adoptFrom===draftKey) {
       saveDraft(location.draftKey,prompt.value);
       saveDraft(draftKey,"");
@@ -176,6 +182,7 @@
       by(id).disabled = value;
     (by("attachmentChips") || by("reviewAttachments")).disabled = value;
     by("cancel").disabled = !value;
+    by("send").disabled = value || setupIncomplete;
   }
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
@@ -191,7 +198,10 @@
       estimate.title = m.unavailable ? "" : "Includes "+m.toolTokens+" tool-definition tokens and "+m.imageTokens+" image tokens.";
     }
     if (m.type === "workflowState" && !locked && m.state?.lastTurn) showMetrics(m.state.lastTurn);
-    if (m.type === "ready") {
+    if (m.type === "desktopSetup" && !editor) {
+      setupIncomplete = !m.profileName || !m.workspace;
+      by("send").disabled = locked || setupIncomplete;
+    } else if (m.type === "ready") {
       const preset = by("presets").value;
       by("presets").replaceChildren(new Option("Default routing profile", ""));
       for (const id of m.presets) by("presets").add(new Option(id, id));
@@ -373,7 +383,7 @@
     estimateDraft();
   };
   function submit(text,clearComposer) {
-    if (!text || locked) return;
+    if (!text || locked || setupIncomplete) return;
     submittedAt = clock();
     row("You", text);
     outgoingRow=chat.lastElementChild;
@@ -420,19 +430,11 @@
 })();
 
 function workflowUI(by,post) {
-  let notes=[];
+  const memory=memoryControls(by,post);
   const open=id=>{if(!by(id).open) by(id).showModal();};
   const click=(id,fn)=>{by(id).onclick=fn;};
-  const selectedNote=()=>notes.find(entry=>entry.id===by("memoryList").value);
-  const resetNote=()=>{
-    const note=selectedNote();
-    by("memoryText").value=note?.text || "";
-    by("memoryScope").value=note?.scope || "user";
-    by("memoryScope").disabled=!!note;
-    by("memoryRemove").disabled=!note;
-  };
   by("mode").onchange=()=>post("setMode",{mode:by("mode").value});
-  for (const id of ["memory","compact","importChat"]) click(id,()=>post(id));
+  for (const id of ["compact","importChat"]) click(id,()=>post(id));
   const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
   click("trees",()=>{
     by("treeList").replaceChildren();
@@ -463,17 +465,13 @@ function workflowUI(by,post) {
   });
   click("savePlan",()=>post("savePlan",{text:by("planEdit").value,previousText:by("planText").textContent}));
   click("closePlan",()=>by("planDialog").close());
-  click("closeMemory",()=>by("memoryDialog").close());
   click("closeTrees",()=>by("treesDialog").close());
-  by("memoryList").onchange=resetNote;
-  by("memoryEnabled").onchange=()=>post("memorySetting",{enabled:by("memoryEnabled").checked});
-  for (const id of ["memorySave","memoryRemove"]) click(id,()=>post(id,{
-    id:selectedNote()?.id,previousText:selectedNote()?.text,text:by("memoryText").value,scope:by("memoryScope").value}));
   for (const id of ["treeCreate","treeUse","treePrimary","treeApply","treeRemove","treePublish"])
     click(id,()=>post(id,{id:by("treeList").value,title:by("treeTitle").value,baseRef:by("treeBase").value.trim()}));
   click("importChoice",()=>{const task=by("importList").value;by("importDialog").close();post("importChoice",{task,speaker:by("importSpeaker").value});});
   click("cancelImport",()=>by("importDialog").close());
   return m=>{
+    if (memory(m)) return;
     if (m.type==="workflowState") {
       by("mode").value=m.state.mode;
       by("showPlan").hidden=by("executePlan").hidden=!m.state.planPath;
@@ -493,12 +491,7 @@ function workflowUI(by,post) {
       by("planDialog").querySelector("[role=status]").textContent="";
       open("planDialog");
     }
-    else if (m.type==="memories") {
-      notes=m.entries;
-      by("memoryList").replaceChildren(new Option("New note",""),...notes.map(n=>new Option(n.scope+" · "+n.text.slice(0,80),n.id)));
-      by("memoryEnabled").checked=m.settings.enabled;
-      resetNote();open("memoryDialog");by("memoryDialog").querySelector("[role=status]").textContent="";
-    } else if (m.type==="worktrees") {
+    else if (m.type==="worktrees") {
       if (!by("treesDialog").open) return;
       by("treeList").replaceChildren(...m.items.map(item=>new Option(item.branch,item.id)));
       if (m.active) by("treeList").value=m.active;

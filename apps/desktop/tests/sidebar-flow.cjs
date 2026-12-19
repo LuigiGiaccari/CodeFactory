@@ -105,6 +105,7 @@ module.exports = async function verifySidebar(app,page,workspace) {
   await page.locator('#sideTree [data-path="src"]').click();
   await page.locator('#sideTree [data-path="src/example.js"]').click();
   await page.waitForFunction(expected=>document.querySelector("#sideFilePreview").textContent===expected,code);
+  await require("./files-refresh.cjs")(page,workspace);
 
   const visits=[];
   const server=http.createServer((req,res)=>{
