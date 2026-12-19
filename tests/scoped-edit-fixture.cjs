@@ -30,27 +30,27 @@ function reply(body) {
   const rules = body.messages.filter(m=>m.role==="system").map(m=>m.content).join("\n");
   assert.ok(rules.includes(userNote) && rules.includes(rootNote));
   assert.ok(!rules.includes(unrelated));
-  const results = body.messages.slice(start+1).filter(m=>m.role==="tool");
-  const call = (name,args) => ({role:"assistant",content:null,tool_calls:[{id:"catalog-"+results.length,
+  const last = body.messages.at(-1);
+  const call = (id,name,args) => ({role:"assistant",content:null,tool_calls:[{id,
     type:"function",function:{name,arguments:JSON.stringify(args)}}]});
   let message;
-  if (!results.length) {
-    message = call("read_file",{path:target,startLine:lineCount+1,endLine:lineCount+1});
+  if (last.role==="user") {
+    message = call("catalog-reference","read_file",{path:target,startLine:lineCount+1,endLine:lineCount+1});
   } else {
+    assert.equal(last.role,"tool");
     assert.ok(rules.includes(nestedNote));
-    assert.equal(results[0].content.trim(),reference);
-    if (results.length===1) message=call("read_file",{path:target,startLine:2,endLine:2});
-    else {
-      assert.equal(results[1].content.trim(),"widget=teh blue");
-      if (results.length===2) message=call("replace_text",{path:target,oldText:"teh blue",newText:"the blue"});
+    if (last.tool_call_id==="catalog-reference") {
+      assert.equal(last.content.trim(),reference);
+      message=call("catalog-label","read_file",{path:target,startLine:2,endLine:2});
+    } else if (last.tool_call_id==="catalog-label") {
+      assert.equal(last.content.trim(),"widget=teh blue");
+      message=call("catalog-edit","replace_text",{path:target,oldText:"teh blue",newText:"the blue"});
+    } else {
+      assert.equal(last.tool_call_id,"catalog-edit");
+      if (last.content.includes("did not approve")) message={role:"assistant",content:declined};
       else {
-        assert.equal(results.length,3);
-        const result=results[2].content;
-        if (result.includes("did not approve")) message={role:"assistant",content:declined};
-        else {
-          assert.match(result,/Replaced text.*line 2/i);
-          message={role:"assistant",content:accepted};
-        }
+        assert.match(last.content,/Replaced text.*line 2/i);
+        message={role:"assistant",content:accepted};
       }
     }
   }

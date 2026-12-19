@@ -42,26 +42,28 @@ function tool(name, args, index) {
 function reply(body) {
   const start = body.messages.findLastIndex(message => message.role === "user");
   if (body.messages[start]?.content !== prompt) return null;
-  const results = body.messages.slice(start + 1).filter(message => message.role === "tool");
-  const previous = results.at(-1)?.content;
+  const last = body.messages.at(-1);
+  const previous = last.content;
   let message;
-  if (!results.length) message = tool("search_workspace", { query: "exports.total" }, 1);
-  else if (results.length === 1) {
+  // The model can see a compacted projection even though the saved journal
+  // contains every step. Respond to the actual tool call that just completed.
+  if (last.role === "user") message = tool("search_workspace", { query: "exports.total" }, 1);
+  else if (last.tool_call_id === "repair-1") {
     const hit = JSON.parse(previous).matches.find(match => match.text.includes("exports.total"));
     assert.equal(hit.path, source);
     message = tool("read_file", { path: hit.path }, 2);
-  } else if (results.length === 2) {
+  } else if (last.tool_call_id === "repair-2") {
     assert.equal(previous, broken);
     message = tool("run_command", testCommand, 3);
-  } else if (/did not approve/.test(previous)) message = { role: "assistant", content: denied };
-  else if (results.length === 3) {
+  } else if (last.tool_call_id === "repair-3" && /did not approve/.test(previous)) message = { role: "assistant", content: denied };
+  else if (last.tool_call_id === "repair-3") {
     commandResult(previous, false);
     message = tool("write_file", { path: source, content: fixed }, 4);
-  } else if (results.length === 4) {
+  } else if (last.tool_call_id === "repair-4") {
     assert.equal(previous, "Wrote " + source);
     message = tool("run_command", testCommand, 5);
   } else {
-    assert.equal(results.length, 5);
+    assert.equal(last.tool_call_id, "repair-5");
     commandResult(previous, true);
     message = { role: "assistant", content: success };
   }
