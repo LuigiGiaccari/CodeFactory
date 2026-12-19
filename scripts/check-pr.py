@@ -136,7 +136,7 @@ def main():
                         else:
                             run(sys.executable,"apps/editor/package.py")
                             package = snapshot / f"apps/editor/dist/CodeFactory-Editor-{version}.vsix"
-                            run(sys.executable,"apps/editor/tests/installed.py",editor,package,tmp/"editor-test")
+                            run(sys.executable,"apps/editor/tests/installed.py",editor,package,tmp/"editor-test",timeout=540)
                             prefix = "extension/engine/"
                         digest = inspect_package(package,prefix,snapshot,marker)
                         shutil.copyfile(package,output/package.name)

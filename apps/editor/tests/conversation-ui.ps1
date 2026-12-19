@@ -10,7 +10,17 @@ function Wait-For([scriptblock]$Probe,[string]$Description) {
 function Read-Records {
     $store = Join-Path $env:CODEFACTORY_HOME 'sessions'
     Get-ChildItem -LiteralPath $store -Recurse -Filter '*.json' -File | ForEach-Object {
-        try { Get-Content -LiteralPath $_.FullName -Raw -ErrorAction Stop | ConvertFrom-Json } catch { }
+        # The engine saves by renaming over its journal. A test observer must
+        # allow that rename on Windows, even while the old file is still open.
+        try {
+            $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+            $stream = [IO.File]::Open($_.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,$share)
+            $reader = [IO.StreamReader]::new($stream)
+            try { $json = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            $json | ConvertFrom-Json -ErrorAction Stop
+        } catch [IO.FileNotFoundException] {
+            # A journal was moved between enumeration and opening.
+        }
     }
 }
 function Task-Session { Read-Records | Where-Object title -eq $f.prompts.ask | Select-Object -First 1 }
@@ -87,48 +97,66 @@ public class FilePickerControls {
     [FilePickerControls]::Choose([IntPtr]$picker.Current.NativeWindowHandle,$hwnd,$File)
 }
 
-Click-Button 'New conversation'
-Select-Option 'Conversation mode' 'Ask'
-Send-Prompt $f.prompts.ask
-Wait-Reply 'Tool failed: Ask mode is read-only.'
-Set-SavedMode 'Plan'
-Send-Prompt $f.prompts.plan
-Click-Button 'Apply'
-Wait-Reply 'Wrote PLAN.md'
-Click-Button 'View plan'
-Click-Button 'Close saved plan'
-Set-SavedMode 'Act'
 $target = Join-Path $f.workspace 'workflow.txt'
-if (Test-Path -LiteralPath $target) {throw 'The plan wrote into the primary workspace before it was executed.'}
-Click-Button 'Execute plan'
-Click-Button 'Apply'
-Wait-Reply 'Wrote workflow.txt'
-$beforeCompact = (Task-Session).compaction.count
-Click-Button 'Compact context'
-Wait-For { (Task-Session).compaction.count -eq $beforeCompact+1 } 'one compacted context saved after clicking Compact context'
-Click-Button 'Memory'
-Select-Option 'Memory scope' 'Personal'
-Fill-Edit 'Note' $f.userNote
-Click-Button 'Save note'
-Wait-For {
-    $input = Find-Element $window $desc 'Note' $type::Edit
-    $input.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq ''
-} 'saved personal note'
-Select-Option 'Memory scope' 'Workspace'
-Fill-Edit 'Note' $f.workspaceNote
-Click-Button 'Save note'
-Wait-For {
-    $input = Find-Element $window $desc 'Note' $type::Edit
-    $input.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq ''
-} 'saved workspace note'
-Click-Button 'Close memory'
-Click-Button 'New conversation'
-Send-Prompt $f.prompts.remember
-Wait-Reply ($f.userNote + ' ' + $f.workspaceNote)
-Select-File $f.transcript
-Wait-For { @(Read-Records | Where-Object { $_.messages[-1].content -eq 'Previously chose amber.' }).Count } 'imported transcript'
-Send-Prompt $f.prompts.continue
-Wait-Reply 'Amber confirmed.'
+if ($Phase -eq 'PlanAndCompact') {
+    Click-Button 'New conversation'
+    Select-Option 'Conversation mode' 'Ask'
+    Send-Prompt $f.prompts.ask
+    Wait-Reply 'Tool failed: Ask mode is read-only.'
+    Set-SavedMode 'Plan'
+    Send-Prompt $f.prompts.plan
+    Click-Button 'Apply'
+    Wait-Reply 'Wrote PLAN.md'
+    Click-Button 'View plan'
+    Click-Button 'Close saved plan'
+    Set-SavedMode 'Act'
+    if (Test-Path -LiteralPath $target) {throw 'The plan wrote into the primary workspace before it was executed.'}
+    Click-Button 'Execute plan'
+    Click-Button 'Apply'
+    Wait-Reply 'Wrote workflow.txt'
+    $beforeCompact = (Task-Session).compaction.count
+    Click-Button 'Compact context'
+    try {
+        Wait-For { (Task-Session).compaction.count -eq $beforeCompact+1 } 'one compacted context saved after clicking Compact context'
+    } catch {
+        $record = Task-Session
+        $id = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'status')
+        $status = $window.FindFirst($desc,$id)
+        $notice = if ($status) {
+            $content = $status.FindAll($desc,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+            ((@($status.Current.Name)+@($content)) -join ' ').Trim()
+        } else { 'unavailable' }
+        throw "[$Phase] Compact context: session $($record.sessionId), before $beforeCompact, after $($record.compaction.count), outcome $($record.outcome), notice '$notice'."
+    }
+    return
+}
+
+if ($Phase -eq 'MemoryAndImport') {
+    Click-Button 'Memory'
+    Select-Option 'Memory scope' 'Personal'
+    Fill-Edit 'Note' $f.userNote
+    Click-Button 'Save note'
+    Wait-For {
+        $input = Find-Element $window $desc 'Note' $type::Edit
+        $input.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq ''
+    } 'saved personal note'
+    Select-Option 'Memory scope' 'Workspace'
+    Fill-Edit 'Note' $f.workspaceNote
+    Click-Button 'Save note'
+    Wait-For {
+        $input = Find-Element $window $desc 'Note' $type::Edit
+        $input.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq ''
+    } 'saved workspace note'
+    Click-Button 'Close memory'
+    Click-Button 'New conversation'
+    Send-Prompt $f.prompts.remember
+    Wait-Reply ($f.userNote + ' ' + $f.workspaceNote)
+    Select-File $f.transcript
+    Wait-For { @(Read-Records | Where-Object { $_.messages[-1].content -eq 'Previously chose amber.' }).Count } 'imported transcript'
+    Send-Prompt $f.prompts.continue
+    Wait-Reply 'Amber confirmed.'
+    return
+}
 
 # Commit the fixture before branching, so the isolated task starts from a known HEAD.
 [Environment]::SetEnvironmentVariable('GIT_CONFIG_COUNT',$null,'Process')

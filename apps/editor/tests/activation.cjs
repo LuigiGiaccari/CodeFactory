@@ -77,12 +77,14 @@ exports.run = async function run(vscode = require("vscode")) {
       const run=require('node:util').promisify(require('node:child_process').execFile);
       const path=require('node:path');
       async function interact(phase) {
+        const timeout = 90000;
         try {
           await run("powershell.exe",["-NoProfile","-NonInteractive","-File",path.join(__dirname,"windows-ui.ps1"),
             "-WindowTitle",process.env.CODEFACTORY_QA_TITLE,"-ExtensionPid",String(process.pid),"-Phase",phase,
-            "-RepairPrompt",repair.prompt],{timeout:85000,windowsHide:true});
+            "-RepairPrompt",repair.prompt],{timeout,windowsHide:true});
         } catch (error) {
-          throw new Error("Native editor phase "+phase+" failed. "+(error.stderr?.trim() || error.message));
+          const reason=error.killed ? "timed out after "+timeout/1000+" seconds." : "failed.";
+          throw new Error("Native editor phase "+phase+" "+reason+" "+(error.stderr?.trim() || error.message));
         }
       }
       async function reopenPanel() {
@@ -137,7 +139,7 @@ exports.run = async function run(vscode = require("vscode")) {
       await fs.writeFile(transcript,content);
       await fs.writeFile(path.join(stateDir,"workflow-input.json"),JSON.stringify({
         workspace,transcript,prompts:workflow.prompts,userNote:workflow.userNote,workspaceNote:workflow.workspaceNote,contents:workflow.contents}));
-      await interact("Conversation");
+      for (const phase of ["PlanAndCompact","MemoryAndImport","TaskWorktree"]) await interact(phase);
       assert.equal(await fs.readFile(transcript,"utf8"),content);
       const result=(await readRecords(sessionDir)).find(s=>s.title===workflow.prompts.ask);
       assert.equal(result.mode,"act");
