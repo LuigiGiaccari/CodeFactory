@@ -33,8 +33,11 @@
 </header>
 <main>
   <select id="sessions" aria-label="Saved conversations" hidden><option value="">Conversations</option></select>
-  <button id="earlier" type="button" hidden>Load earlier messages</button>
-  <section id="chat" aria-label="Conversation" role="log"></section>
+  <div class="transcript-pane">
+    <button id="earlier" type="button" hidden>Load earlier messages</button>
+    <section id="chat" aria-label="Conversation" role="log" tabindex="0"></section>
+    <button id="jumpLatest" type="button" hidden>Jump to latest</button>
+  </div>
   <div class="composer-dock">
     <div id="status" role="status"></div>
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
@@ -44,6 +47,7 @@
       <div class="attachment-summary">
         <span id="attachment"></span>
         <button id="reviewAttachments" type="button" hidden>Review attachments</button>
+        <button id="editRetry" type="button" hidden>Edit and retry</button>
       </div>
       <div class="composer-actions">
         <button id="attachToggle" type="button" popovertarget="attachMenu"><span class="attachment-icon" aria-hidden="true"></span>Attach</button>

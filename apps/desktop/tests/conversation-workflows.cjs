@@ -32,10 +32,9 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     await waitIdle(page);
   }
   async function approve(action,content) {
-    await queueApproval(app,["View proposed contents","Apply"]);
     const preview = await openReview(app,action);
     await preview.waitForFunction(expected => document.querySelector("#contents").textContent === expected,content);
-    await preview.close();
+    await preview.getByRole("button", {name:"Apply change"}).click();
     await waitIdle(page);
   }
   async function closeBeforeReply(action, close, type, notice) {
@@ -156,15 +155,15 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#lookupRules").click();
   await page.locator("#ruleSources").getByText(/catalog\/AGENTS\.md/).waitFor();
   await closeBeforeReply("#lookupRules","#closeRules","ruleSources");
-  for (const [decision,reply,contents] of [["Decline",catalog.declined,catalog.before],["Apply",catalog.accepted,catalog.after]]) {
+  for (const [decision,reply,contents] of [["Decline",catalog.declined,catalog.before],["Apply change",catalog.accepted,catalog.after]]) {
     await page.locator("#new").click();
-    await queueApproval(app,["Review changes",decision]);
     const review=await openReview(app,()=>send(page,catalog.prompt));
+    await review.getByText("Edit file", {exact:true}).waitFor();
     await review.waitForFunction(()=>document.querySelector("#contents").textContent.includes("-widget=teh blue"));
     assert.match(await review.locator("#contents").textContent(),/\+widget=the blue/);
     await review.locator("#full-file summary").click();
     assert.ok((await review.locator("#proposed").textContent())===catalog.after,"Full proposal differs from the intended edit");
-    await review.close();
+    await review.getByRole("button", {name:decision}).click();
     await page.locator("#chat").getByText(reply,{exact:true}).waitFor();
     await waitIdle(page);
     await catalog.verifyFile(second,contents);

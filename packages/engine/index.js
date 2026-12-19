@@ -371,7 +371,10 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
         catch (error) {
           session.outcome = input.signal?.aborted ? "cancelled" : "failed";
           const turn = session.restartTurns?.at(-1);
-          if (turn && turn !== previousTurn) turn.metrics = activity.finish(session.outcome);
+          if (turn && turn !== previousTurn) {
+            turn.metrics = activity.finish(session.outcome);
+            error.userMessageIndex = turn.start;
+          }
           session.failure = { type: error.name === "ProviderError" ? "provider" : session.outcome,
             ...(Number.isInteger(error.status) && { httpStatus: error.status }), retryable: Boolean(error.retryable) };
           const answered = new Set(session.messages.filter(m => m.role === "tool").map(m => m.tool_call_id));

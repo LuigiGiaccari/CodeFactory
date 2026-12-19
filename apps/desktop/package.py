@@ -45,7 +45,8 @@ def build(dist):
         media=app/'media'; media.mkdir()
         icon='factory-c.ico' if windows else 'factory-c.png'
         shutil.copyfile(BRAND/icon,media/icon)
-        for filename in ('chat.css','chat.js','actions.js','context.js'): shutil.copyfile(EDITOR/'media'/filename,media/filename)
+        for filename in ('chat.css','chat.js','actions.js','context.js'):
+            shutil.copyfile(EDITOR/'media'/filename,media/filename)
         for filename in ('appearance.css','appearance.js','review.html','review.js'):
             shutil.copyfile(HERE/filename,media/filename)
         for filename in ('sidebar.css','sidebar.js','workbench.css','workbench.js','transcript.css','transcript.js'):
@@ -58,9 +59,10 @@ def build(dist):
         sidebar=sidebar.replace('{{brandmark}}',(BRAND/'factory-c.svg').read_text(encoding='utf-8').strip())
         workbench=(HERE/'media'/'workbench.html').read_text(encoding='utf-8')
         styles=''.join(f'<link rel="stylesheet" href="{name}.css">' for name in ('appearance','sidebar','workbench','transcript'))
-        head=head.replace('{{source}}',"'self'").replace('{{css}}','chat.css').replace('</head>',styles+'<script src="appearance.js"></script></head>')
-        scripts=''.join(f'<script src="{name}.js"></script>' for name in ('sidebar','workbench','transcript','chat'))
-        dialogs=dialogs.replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('<script src="{{js}}"></script>',scripts)
+        head=head.replace('{{source}}',"'self'").replace('{{css}}','chat.css').replace('<link rel="stylesheet" href="{{transcriptCss}}">',styles)
+        head=head.replace('</head>','<script src="appearance.js"></script></head>')
+        scripts=''.join(f'<script src="{name}.js"></script>' for name in ('sidebar','workbench','transcript'))
+        dialogs=dialogs.replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('<script src="{{transcript}}"></script>',scripts).replace('{{js}}','chat.js')
         page=head+'<body>'+sidebar+workbench+dialogs
         (media/'index.html').write_text(page,encoding='utf-8')
         if windows:

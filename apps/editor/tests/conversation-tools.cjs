@@ -1,13 +1,12 @@
-// Desktop groups conversation actions under Tools. The editor shows them inline.
 async function openTools(frame) {
-  const toggle = frame.locator("#toolsToggle");
-  if (await toggle.count() && !await frame.locator("#toolsMenu").isVisible())
-    await toggle.click();
+  if (!await frame.locator("#toolsMenu, #conversationActions").isVisible())
+    await frame.locator("#toolsToggle, #moreActions").click();
 }
 
 async function clickTool(frame, selector) {
-  await openTools(frame);
-  await frame.locator(selector).click();
+  const action = frame.locator(selector);
+  if (!await action.isVisible()) await openTools(frame);
+  await action.click();
 }
 
 module.exports = { openTools, clickTool };

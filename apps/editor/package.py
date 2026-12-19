@@ -30,7 +30,7 @@ def build():
     with zipfile.ZipFile(out, 'w', compression=zipfile.ZIP_DEFLATED) as vsix:
         vsix.writestr('extension.vsixmanifest',manifest)
         vsix.writestr('[Content_Types].xml',content_types)
-        for name in ('package.json','host.mjs','context-panel.mjs','language.cjs','extension.cjs','media/chat.html','media/chat.js','media/actions.js','media/context.js','media/chat.css'):
+        for name in ('package.json','host.mjs','context-panel.mjs','language.cjs','extension.cjs','media/chat.html','media/chat.js','media/actions.js','media/context.js','media/chat.css','media/transcript.js','media/transcript.css'):
             vsix.write(HERE/name, 'extension/'+name)
         vsix.write(BRAND/'factory-c.png', 'extension/'+meta['icon'])
         glyph = BRAND/'factory-c.svg'

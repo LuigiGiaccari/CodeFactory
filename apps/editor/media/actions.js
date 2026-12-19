@@ -1,5 +1,9 @@
 function conversationActions(by,post) {
   const click=(id,fn)=>{by(id).onclick=fn;};
+  const menu = by("conversationActions");
+  if (menu) menu.onclick = event => {
+    if (event.target.closest("button")) menu.hidePopover();
+  };
   const say=(dialog,text)=>{by(dialog).querySelector("[role=status]").textContent=text;};
   const draft=text=>{by("prompt").value=text; by("prompt").oninput(); by("prompt").focus();};
   const dialogs=["jobsDialog","restartDialog","suggestDialog","mailDialog"];

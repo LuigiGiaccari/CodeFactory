@@ -1,13 +1,15 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
-<link rel="stylesheet" href="appearance.css"><script src="review.js"></script><title>Review file contents</title></head>
-<body class="review"><h1 id="filename"></h1><pre id="contents"></pre>
-<details id="full-file" hidden><summary>Full proposed file</summary><pre id="proposed"></pre></details>
+<link rel="stylesheet" href="appearance.css"><script src="review.js"></script><title>Review proposal</title></head>
+<body class="review"><main tabindex="0" aria-labelledby="filename"><h1 id="filename"></h1>
+<section id="file-review" hidden><p id="file-operation"></p><pre id="contents"></pre>
+<details id="full-file" hidden><summary>Full proposed file</summary><pre id="proposed"></pre></details></section>
 <section id="command-review" hidden>
   <dl><dt>Working directory</dt><dd><code id="directory"></code></dd>
     <dt>Executable</dt><dd><code id="executable"></code></dd>
-    <dt>Arguments</dt><dd><pre id="arguments"></pre></dd></dl>
+    <dt>Arguments</dt><dd><pre id="arguments"></pre></dd></dl></section></main>
+<footer hidden>
   <button type="button" id="decline">Decline</button>
-  <button type="button" id="run">Run once</button>
-</section></body></html>
+  <button type="button" id="accept"></button>
+</footer></body></html>

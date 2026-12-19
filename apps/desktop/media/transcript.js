@@ -144,12 +144,11 @@ function createDesktopTranscript(chat) {
     return { append, finish };
   }
 
-  const atBottom = () => chat.scrollHeight - chat.clientHeight - chat.scrollTop <= 8;
-  function row(label, text, prepend) {
+  function row(label, text, prepend, index) {
     const user = label === "You";
-    const follow = !prepend && (user || text || atBottom());
     const article = element("article", "chat-turn");
     article.dataset.role = user ? "user" : "assistant";
+    if (user && Number.isSafeInteger(index)) article.dataset.messageIndex = String(index);
     const body = element("div", "turn-body");
     const author = element("b", "turn-author", label);
     if (!user && brandmark) author.prepend(brandmark.cloneNode(true));
@@ -165,14 +164,7 @@ function createDesktopTranscript(chat) {
     }
     if (prepend) chat.prepend(article);
     else chat.append(article);
-    if (follow) chat.scrollTop = chat.scrollHeight;
     return writer;
   }
-  function update(writer, chunk) {
-    const follow = atBottom();
-    if (chunk === undefined) writer.finish();
-    else writer.append(chunk);
-    if (follow) chat.scrollTop = chat.scrollHeight;
-  }
-  return { row, update };
+  return { row };
 }

@@ -67,6 +67,15 @@ body > main {
   overflow: clip;
   margin: 0;
   padding: 0;
+  gap: 0;
+}
+#jumpLatest {
+  right: max(var(--workbench-gutter), calc((100% - var(--reading-width)) / 2));
+  bottom: 6px;
+  border-color: var(--side-edge);
+  border-radius: 7px;
+  font-size: .82rem;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 16%);
 }
 #chat {
   flex: 1 1 0;

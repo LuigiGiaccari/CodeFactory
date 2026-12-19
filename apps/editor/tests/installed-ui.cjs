@@ -58,6 +58,7 @@ async function native(phase,action,file) {
 }
 
 async function report(frame) {
+  await click(frame,"Conversation actions");
   await click(frame,"Report conversation");
   const form=frame.locator("#reportDialog[open]");
   assert.equal(await form.getByRole("checkbox").isChecked(),false);
@@ -90,12 +91,14 @@ async function planAndCompact(frame,workspace) {
   await native("PlanAndCompact","ApproveEdit");
   await reply(frame,"Wrote workflow.txt");
   const before=Number(/Compactions: (\d+)/.exec(await frame.locator("#workflowState").innerText())?.[1] || 0);
+  await click(frame,"Conversation actions");
   await click(frame,"Compact context");
   await frame.waitForFunction(count=>document.querySelector("#workflowState").textContent.includes("Compactions: "+count)
     && document.querySelector("#status").textContent==="Context compacted.",before+1);
 }
 
 async function memory(frame) {
+  await click(frame,"Conversation actions");
   await click(frame,"Memory");
   const dialog=frame.locator("#memoryDialog[open]");
   for (const [label,value,text] of [["Personal","user",flow.userNote],["Workspace","workspace",flow.workspaceNote]]) {
@@ -116,6 +119,7 @@ async function worktree(frame,workspace) {
   await git("config","core.autocrlf","false");
   await git("add","--","workflow.txt");
   await git("commit","-qm","Fixture baseline");
+  await click(frame,"Conversation actions");
   await click(frame,"Worktrees");
   const dialog=frame.locator("#treesDialog[open]");
   await dialog.getByRole("textbox",{name:"Worktree title",exact:true}).fill("Workflow isolation");
@@ -133,6 +137,7 @@ async function worktree(frame,workspace) {
   assert.equal(await fs.readFile(target,"utf8"),"task baseline");
   assert.equal(await fs.readFile(path.join(tree.workspace,"workflow.txt"),"utf8"),flow.contents);
   await fs.writeFile(path.join(tree.workspace,"task-only.txt"),"task work");
+  await click(frame,"Conversation actions");
   await click(frame,"Worktrees");
   await click(dialog,"Apply changes");
   await native("TaskWorktree","Confirm");
@@ -187,6 +192,7 @@ async function exercise(phase,frame,workspace) {
   } else if (phase==="DeclineEdit" || phase==="AcceptEdit") {
     await fresh(frame);
     if (phase==="DeclineEdit") {
+      await click(frame,"Conversation actions");
       await click(frame,"Instructions");
       const dialog=frame.locator("#rulesDialog[open]");
       await dialog.getByRole("textbox",{name:"Workspace path",exact:true}).fill(catalog.target);
