@@ -45,6 +45,24 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await peer.locator("#send").click();
     await page.locator("[data-session-id]").filter({hasText:"A second workspace conversation"}).waitFor();
     assert.equal(await page.locator("#chat article").first().locator(".turn-body").textContent(),"hello");
+    const actions = page.getByRole("button",{name:"Actions for A second workspace conversation",exact:true});
+    await actions.press("Enter");
+    await page.getByRole("menuitem",{name:"Rename"}).press("Enter");
+    await page.locator("#sideNameInput").fill("Invoice audit");
+    await page.locator("#sideNameInput").press("Enter");
+    await peer.getByRole("heading",{name:"Invoice audit",exact:true}).waitFor();
+    await page.getByRole("button",{name:"Actions for Invoice audit"}).press("Enter");
+    await page.getByRole("menuitem",{name:"Rename"}).press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await peer.locator("#sidePinnedList").getByRole("button",{name:"Invoice audit",exact:true}).waitFor();
+    await page.locator("#sideFilterToggle").click();
+    await page.locator("#sideSessionFilter").fill("invoice");
+    await page.locator(".side-match-heading mark").filter({hasText:"Invoice"}).waitFor();
+    await page.getByRole("button",{name:"Actions for Invoice audit"}).click();
+    await page.getByRole("menuitem",{name:"Unpin"}).click();
+    await peer.locator("#sidePinnedList").waitFor({state:"hidden"});
+    await page.locator("#sideSessionFilter").press("Escape");
+    assert.equal(await page.locator("#chat article").first().locator(".turn-body").textContent(),"hello");
   } finally {await peer.close();}
 
   // A match in a sealed segment can sit many pages away from recent history.

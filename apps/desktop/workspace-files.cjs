@@ -110,9 +110,26 @@ function sameFile(a, b) {
     a.ctimeMs === b.ctimeMs && b.isFile() && b.nlink === 1;
 }
 
-async function previewFile(workspace, ref) {
+async function previewFile(workspace, ref, atLine, readText) {
   try {
     const {file, stat} = await locate(workspace, ref, false);
+    if (atLine !== undefined && (!Number.isSafeInteger(atLine) || atLine < 1))
+      throw Error("Choose a valid line in this file.");
+    if (atLine && stat.size > previewLimit) {
+      // Reuse the engine's bounded range reader so a change beyond the first
+      // 64 KiB is visible without loading the complete file into the renderer.
+      const firstLine = Math.max(1,atLine-20);
+      try {
+        const text = await readText(file,stat,{startLine:firstLine,endLine:firstLine+127});
+        const current = await locate(workspace,ref,false);
+        if (!sameFile(stat,current.stat)) throw Error("The file changed while reading. Open it again.");
+        return {path:ref,text,firstLine,size:stat.size,truncated:firstLine > 1 || Buffer.byteLength(text) < stat.size};
+      } catch (error) {
+        // The current file may be shorter, or its lines too large to preview.
+        // The ordinary file preview remains available in either case.
+        if (!/Range starts beyond|range is beyond|selected text exceeds/.test(error.message)) throw error;
+      }
+    }
     const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const changed = () => Error("The file changed while reading. Open it again.");

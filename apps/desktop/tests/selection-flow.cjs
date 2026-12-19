@@ -19,7 +19,7 @@ async function attachCode(page, excerpt, action = "#sideAddSelection") {
     element.setSelectionRange(start,start+text.length,"backward");
   },excerpt.replaceAll("\r\n","\n"));
   await page.locator(action).click();
-  await page.locator("#reviewAttachments").waitFor();
+  await page.locator("#attachment .attachment-open").waitFor();
 }
 
 async function selectWebPhrase(app,url,elementId) {
@@ -87,7 +87,7 @@ async function checkStalePreview(page) {
   await page.locator('#sideTree [data-path="src/example.js"]').click();
   await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value.includes("sidebarFixture"));
   await assert.rejects(page.evaluate(request=>window.codefactory.addFileSelection(request),stale),/preview/i);
-  assert.equal(await page.locator("#reviewAttachments").isVisible(),false);
+  assert.equal(await page.locator("#attachmentChips").isVisible(),false);
 }
 
 module.exports = async function verifySelections(app,page,workspace,requests) {
@@ -114,7 +114,7 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
   await fs.writeFile(file,"NEW_DISK_CONTENT");
   await attachCode(page,removed);
   assert.equal(await page.locator("#prompt").inputValue(),"");
-  await page.locator("#reviewAttachments").click();
+  await page.locator("#attachment .attachment-open").click();
   await page.locator("#removeAttachment").click();
   await page.locator("#attachmentsDialog[open]").waitFor({state:"hidden"});
   await attachCode(page,removed,"#sideAskSelection");
@@ -122,7 +122,7 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
     document.activeElement.value==="What do these selected lines do?");
   assert.equal(requests.length,before);
   await page.locator("#prompt").fill(prompt);
-  await page.locator("#reviewAttachments").click();
+  await page.locator("#attachment .attachment-open").click();
   await page.waitForFunction(text=>document.querySelector("#attachmentText").textContent===text,removed);
   await page.locator("#removeAttachment").click();
   await page.locator("#attachmentsDialog[open]").waitFor({state:"hidden"});
@@ -130,7 +130,7 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
   await page.waitForFunction(()=>document.activeElement===document.querySelector("#prompt"));
   assert.equal(await page.locator("#prompt").inputValue(),prompt);
   assert.match(await page.locator("#attachment").textContent(),/src\/selections\.js · lines 2–3/);
-  await page.locator("#reviewAttachments").click();
+  await page.getByRole("button",{name:"Preview src/selections.js · lines 2–3"}).click();
   await page.waitForFunction(text=>document.querySelector("#attachmentText").textContent===text,code);
   await page.locator("#closeAttachments").click();
 
@@ -152,9 +152,8 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
     assert.equal(oversized?.length,68000,"Chromium truncated a selected browser excerpt");
     await page.waitForFunction(()=>document.querySelector("#sideBrowserStatus").textContent.includes("64 KiB"));
     assert.equal(await selectWebPhrase(app,url,"phrase"),phrase);
-    await page.locator("#reviewAttachments").click();
+    await page.getByRole("button",{name:"Preview Web selection",exact:true}).click();
     await page.waitForFunction(()=>document.querySelector("#pendingAttachments").options.length===2);
-    await page.locator("#pendingAttachments").selectOption({index:1});
     await page.waitForFunction(text=>document.querySelector("#attachmentText").textContent===text,phrase);
     await page.locator("#closeAttachments").click();
     assert.equal(requests.length,before);

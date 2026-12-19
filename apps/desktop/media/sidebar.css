@@ -45,7 +45,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-muted:empty,.side-path:empty { display:none }
 .side-path { color:var(--secondary); font-size:.79rem; overflow-wrap:anywhere }
 .side-history-heading { padding-left:8px }
-.side-history-heading h2 { font-size:.77rem; color:var(--secondary); font-weight:600 }
+.side-history-heading h2,#sideRecentHeading { font-size:.77rem; color:var(--secondary); font-weight:600 }
+#sideRecentHeading { margin:10px 0 1px 8px }
 #sideConversationPane { gap:4px }
 .side-actions { display:flex; align-items:center; gap:3px }
 #workspaceSidebar #new, #workspaceSidebar #sideFilterToggle { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
@@ -57,16 +58,36 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-search-icon { display:block; width:11px; height:11px; border:1.5px solid currentColor; border-radius:50%; position:relative }
 .side-search-icon::after { content:""; position:absolute; width:5px; bottom:-2px; right:-4px; border-top:1.5px solid currentColor; transform:rotate(45deg) }
 .side-search input { font:inherit; font-size:.79rem; flex:1; min-width:0; border:0; background:transparent; padding:7px 3px }
-#sideSessionList,#sideTree,#sideTree ul { padding:0; margin:0; list-style:none }
-#sideSessionList,#sideTree { min-height:0; overflow:auto }
-#sideSessionList { flex:0 1 auto }
-#workspaceSidebar #sideSessionList button { display:flex; align-items:baseline; gap:6px; width:100%; padding:6px 8px 6px 12px; text-align:left; background:transparent; color:var(--secondary); font-size:.83rem }
-#workspaceSidebar #sideSessionList button[aria-current="true"] { border-radius:2px; box-shadow:inset 2px 0 var(--accent); color:var(--text); font-weight:600 }
-#workspaceSidebar #sideSessionList button:focus-visible { outline-offset:-2px }
-#workspaceSidebar #sideSessionList button:not(:disabled):hover { background:var(--hover) }
+.side-session-list,#sideTree,#sideTree ul { padding:0; margin:0; list-style:none }
+.side-session-list,#sideTree { min-height:0; overflow:auto }
+.side-session-list { flex:0 1 auto }
+.side-session-row { position:relative }
+#workspaceSidebar .side-session-list button { display:flex; align-items:baseline; gap:6px; width:100%; padding:6px 8px 6px 12px; text-align:left; background:transparent; color:var(--secondary); font-size:.83rem }
+#workspaceSidebar .side-session-list button[aria-current="true"] { border-radius:2px; box-shadow:inset 2px 0 var(--accent); color:var(--text); font-weight:600 }
+#workspaceSidebar .side-session-list button:focus-visible { outline-offset:-2px }
+#workspaceSidebar .side-session-list button:not(:disabled):hover { background:var(--hover) }
+#workspaceSidebar .side-session-list .side-row-actions {
+  position:absolute; inset-inline-end:2px; top:50%; transform:translateY(-50%);
+  width:28px; height:24px; padding:0; display:grid; place-items:center;
+  background:var(--side-bg); font-size:1.04rem; line-height:1; opacity:0;
+}
+#workspaceSidebar .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) .side-row-actions { opacity:1 }
+.side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) time { visibility:hidden }
+.side-row-actions[aria-expanded="true"] { anchor-name:--row-actions }
+#sideRowMenu { position-anchor:--row-actions; right:anchor(right); top:calc(anchor(bottom) + 2px); position-try-fallbacks:flip-block; min-width:128px }
+#sideNameForm { display:grid; gap:8px }
+#sideNameForm label { font-size:.85rem; color:var(--secondary) }
+#sideNameInput { width:100%; padding:7px 9px }
+#sideNameForm div { display:flex; justify-content:flex-end; gap:6px; margin-top:8px }
+#sideNameSave { color:var(--on-accent); background:var(--accent) }
+@media (hover:none) {
+  #workspaceSidebar .side-session-list .side-row-actions { opacity:1 }
+  .side-session-row time { visibility:hidden }
+}
 #sideSessionEmpty { padding:4px 8px }
 .side-match-group { margin:5px 0 8px }
 .side-match-heading { display:block; padding:4px 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-size:.8rem; font-weight:600 }
+.side-match-group .side-session-row { padding-inline-end:29px }
 #workspaceSidebar #sideSessionList .side-match { display:block; padding:5px 8px; font-weight:400 }
 .side-match-role,.side-snippet { display:block }
 .side-match-role { font-size:.68rem; font-weight:600; color:var(--secondary); margin-bottom:2px }
@@ -78,13 +99,22 @@ body.side-collapsed #workspaceSidebar { display:none }
 #chat .history-gap { display:block; margin:10px auto; font-size:.79rem; color:var(--accent); background:var(--field) }
 #sideTree button[aria-current="true"] { box-shadow:inset 2px 0 var(--accent); background:var(--side-selected) }
 .side-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-#sideSessionList time { font-size:.68rem; color:var(--secondary); white-space:nowrap }
+.side-session-list time { font-size:.68rem; color:var(--secondary); white-space:nowrap }
 .side-footer { flex:none; display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; padding-top:8px }
 #workspaceSidebar .side-footer button,#workspaceSidebar .side-small { padding:4px 6px; color:var(--secondary); background:transparent; font-size:.75rem }
 #sideSettingsSlot { flex:none; padding:8px 12px; border-top:1px solid var(--side-edge) }
 #workspaceSidebar #settingsToggle { display:flex; align-items:center; gap:10px; min-height:32px; width:100%; padding:5px 9px; color:var(--secondary); background:transparent; font-size:.83rem; text-align:left }
 #workspaceSidebar #settingsToggle:hover { background:var(--hover) }
 #sideTree { flex:1 }
+#sideTurnReview { border-top:1px solid var(--side-edge); padding-top:10px; min-height:0 }
+#sideTurnPath { margin:2px 0 10px; overflow-wrap:anywhere; font:600 .89rem system-ui }
+#sideTurnDiff { max-height:46vh; overflow:auto; background:var(--field); border:1px solid var(--side-edge); border-radius:6px; padding:6px 0 }
+#sideTurnDiff .work-diff { margin:0; width:max-content; min-width:100%; font:12px/1.6 Consolas, monospace; white-space:pre }
+#sideTurnDiff .work-diff + .work-diff { border-top:1px solid var(--side-edge); margin-top:6px; padding-top:6px }
+#sideTurnDiff .work-diff span { display:block; padding:0 6px; height:1.6em }
+#sideTurnDiff .work-add { background:color-mix(in srgb,#48a868 18%,transparent) }
+#sideTurnDiff .work-remove { background:color-mix(in srgb,#cd6365 18%,transparent) }
+#workspaceSidebar #sideOpenCurrent { margin:9px 0 3px; padding:5px 9px; font-size:.8rem; color:var(--accent); background:var(--side-selected) }
 #sideTree ul { margin-left:9px; padding-left:6px; border-left:1px solid var(--side-edge) }
 #sideTree button { width:100%; display:flex; align-items:center; gap:7px; padding:4px 6px; background:transparent; text-align:left; font:inherit; font-size:.8rem; overflow-wrap:anywhere }
 #sideTree .side-muted { padding:3px 6px }

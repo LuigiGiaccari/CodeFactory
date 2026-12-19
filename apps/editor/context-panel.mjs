@@ -104,12 +104,14 @@ export function contextPanel(api,getEngine,post) {
           break;
         }
         case "removeAttachment": attachments.delete(message.id);report();break;
+        case "attachmentThumbnail":
         case "attachmentPreview": {
           const item=attachments.get(message.id);
+          if (message.type==="attachmentThumbnail" && item?.kind!=="image") break;
           if (!item) throw Error("Choose an attachment to review.");
           if (item.kind==="image") {
             if (!["image/png","image/jpeg","image/webp"].includes(item.mimeType)) throw Error("Unsupported image format.");
-            post("attachmentPreview",{id:message.id,name:item.name,image:"data:"+item.mimeType+";base64,"+Buffer.from(item.bytes).toString("base64"),width:item.width,height:item.height});
+            post(message.type,{id:message.id,name:item.name,image:"data:"+item.mimeType+";base64,"+Buffer.from(item.bytes).toString("base64"),width:item.width,height:item.height});
           } else post("attachmentPreview",{id:message.id,name:item.name,text:item.text});
           break;
         }

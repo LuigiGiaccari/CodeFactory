@@ -293,11 +293,14 @@ async function main() {
     const repairId = await page.locator("#sessions").inputValue();
     const repairCost = await page.locator("#cost").textContent();
     assert.ok(repairId && repairCost.startsWith("Conversation cost: "));
+    await page.locator('[data-actions-for="'+repairId+'"]').click();
+    await page.getByRole("menuitem",{name:"Pin",exact:true}).click();
+    await page.locator('#sidePinnedList [data-session-id="'+repairId+'"]').waitFor();
 
     await app.close();
     app = await _electron.launch({executablePath: exe, env, timeout: 30000});
     page = await app.firstWindow();
-    await page.locator('[data-session-id="'+repairId+'"]').click();
+    await page.locator('#sidePinnedList [data-session-id="'+repairId+'"]').click();
     await page.getByText(repair.success, {exact: true}).waitFor();
     const {readSession} = await import("../../../packages/engine/sessions.js");
     const work=page.locator("#chat article").last().locator(".turn-work");
@@ -307,6 +310,27 @@ async function main() {
     assert.deepEqual(await work.locator(".work-command code").allTextContents(),["node --test total.test.cjs","node --test total.test.cjs"]);
     assert.match((await work.locator(".work-exit").allTextContents()).join(", "),/^Exit [1-9]\d*, Exit 0$/);
     assert.match(await work.innerText(),/adds the two totals/);
+    const changedFile = work.getByRole("button",{name:repair.source,exact:true});
+    const currentSource = await fs.readFile(path.join(root,repair.source),"utf8");
+    await changedFile.click();
+    const recorded = page.locator("#sideTurnReview");
+    await recorded.getByText("At this turn",{exact:true}).waitFor();
+    const turnText = await recorded.locator(".work-diff").textContent();
+    assert.ok(turnText.includes("+"+currentSource.trimEnd()));
+    await recorded.getByRole("button",{name:"Open current file"}).click();
+    const currentFile = page.locator("#sideFilePreview");
+    await page.waitForFunction(()=>!document.querySelector("#sideAskSelection").disabled);
+    assert.equal(await currentFile.evaluate(file=>file.value.slice(file.selectionStart,file.selectionEnd)),currentSource.trimEnd());
+    await fs.writeFile(path.join(root,repair.source),"// changed after this turn\n");
+    try {
+      await changedFile.click();
+      assert.equal(await recorded.locator(".work-diff").textContent(),turnText);
+      await recorded.getByRole("button",{name:"Open current file"}).click();
+      await page.locator("#sidePreviewStatus").filter({hasText:"could not be located"}).waitFor();
+      assert.equal(await currentFile.inputValue(),"// changed after this turn\n");
+      assert.equal(await page.locator("#sideAskSelection").isDisabled(),true);
+    } finally { await fs.writeFile(path.join(root,repair.source),currentSource); }
+    await page.locator("#sideConversations").click();
     await work.locator("summary").click();
     const saved = await readSession(home, root, repairId);
     repair.assertHistory(saved.messages);

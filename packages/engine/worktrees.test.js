@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { withWorktreeRun, worktreeActions } from "./worktrees.js";
-import { listSessions, readSession, withSession } from "./sessions.js";
+import { listSessions, organizeSession, readSession, withSession } from "./sessions.js";
 import { mailActions } from "./mail.js";
 import { jobActions } from "./jobs.js";
 import { setTimeout as delay } from "node:timers/promises";
@@ -116,6 +116,8 @@ test("parallel worktree conversations retain their messages and finished jobs in
     }))));
   const mail=mailActions(home), jobs=jobActions(home);
   const scope={workspace,sessionId:sessions[0]};
+  await organizeSession(home,workspace,{sessionId:sessions[0],action:"rename",title:"Nightly build"});
+  await organizeSession(home,workspace,{sessionId:sessions[0],action:"pin"});
   await mail.sendMessage({...scope,to:sessions[1],text:"The build is running."});
   const {id}=await jobs.startJob({...scope,command:"node",args:["-e","setTimeout(()=>console.log('finished'),10000)"],approveCommand:()=>true});
   try {
@@ -124,6 +126,9 @@ test("parallel worktree conversations retain their messages and finished jobs in
     for (let i=0;i<80 && (await fs.readdir(path.join(home,"task-worktrees"))).some(n=>n.startsWith(tree.id+".run-"));i++)
       await delay(50);
     await api.removeWorktree(selection);
+    const retained = (await listSessions(home,sub)).find(item=>item.sessionId===sessions[0]);
+    assert.equal(retained.title,"Nightly build");
+    assert.equal(retained.pinned,true);
     assert.equal((await jobs.jobStatus({...scope,workspace:sub,id})).state,"cancelled");
     const inbox=await mail.inbox({workspace:sub,sessionId:sessions[1]});
     assert.equal(inbox.messages[0].text,"The build is running.");

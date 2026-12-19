@@ -428,6 +428,7 @@ export function createChatHost(api) {
       return Promise.resolve();
     }
     if (message.type === "estimateContext") return runRequested ? Promise.resolve() : estimateDraft(message);
+    if (message.type === "attachmentThumbnail") return dispatch(message);
     if (runRequested) return concurrentActions.has(message.type) && sessionId ? dispatch(message) : Promise.resolve();
     const startsRun = message.type === "run" || message.type === "executePlan";
     if (startsRun) {

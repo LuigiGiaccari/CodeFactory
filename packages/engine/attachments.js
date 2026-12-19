@@ -119,7 +119,7 @@ export function selection(name,startLine,endLine,text) {
   return {kind:"selection",name:name.replaceAll("\\","/"),startLine,endLine,text};
 }
 
-export function selectionFromPreview(name,source,start,end) {
+export function selectionFromPreview(name,source,start,end,firstLine=1) {
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start<0 || end>source.length || start>=end)
     throw Error("Highlight text within the current file preview.");
   for (const offset of [start,end]) {
@@ -127,7 +127,7 @@ export function selectionFromPreview(name,source,start,end) {
   }
   const breaks=text=>(text.match(/\r\n|[\r\n]/g) || []).length;
   const text=source.slice(start,end);
-  const first=1+breaks(source.slice(0,start));
+  const first=firstLine+breaks(source.slice(0,start));
   const last=first+breaks(text)-Number(/[\r\n]$/.test(text));
   return selection(name,first,last,text);
 }

@@ -30,13 +30,14 @@ module.exports = async function setupRecents({app,page,home,one,profile,settings
   const note = path.join(home,"intro.txt");
   await fs.writeFile(note,"Review this example.");
   await selectPath(app,page,"#attach",note);
-  await page.waitForFunction(()=>document.querySelector("#attachment").textContent==="intro.txt");
+  const previewNote = page.getByRole("button",{name:"Preview intro.txt",exact:true});
+  await previewNote.waitFor();
   await selectPath(app,page,"#welcomeWorkspace",one);
   await welcome.waitFor({state:"hidden"});
   assert.equal(await send.isEnabled(),true);
   assert.equal(await prompt.inputValue(),"Review the test workspace");
-  await page.waitForFunction(()=>document.querySelector("#attachment").textContent==="intro.txt");
-  await page.locator("#reviewAttachments").click();
+  await previewNote.click();
+  await page.getByText("Review this example.",{exact:true}).waitFor();
   await page.locator("#removeAttachment").click();
   await page.locator("#attachmentsDialog").waitFor({state:"hidden"});
   await prompt.fill("");

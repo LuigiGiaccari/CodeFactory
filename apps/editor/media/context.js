@@ -42,18 +42,24 @@ function attachmentControls(by,post) {
     const id=by("pendingAttachments").value;
     if (id) post("attachmentPreview",{id});
   }
-  function list() {
-    const select=by("pendingAttachments"), old=select.value;
+  function list(selected=by("pendingAttachments").value) {
+    const select=by("pendingAttachments");
     select.replaceChildren(...items.map(item=>new Option(item.label,item.id)));
-    if (items.some(item=>item.id===old)) select.value=old;
+    if (items.some(item=>item.id===selected)) select.value=selected;
     if (items.length) preview();
     else by("attachmentsDialog").close();
   }
   click("attachSelection",()=>post("attachSelection"));
   click("attachImage",()=>post("attachImage"));
-  click("reviewAttachments",()=>{by("attachmentsDialog").showModal();list();});
+  function review(id) { by("attachmentsDialog").showModal(); list(id); }
+  const chips=window.createAttachmentChips?.(by,post,review);
+  if (!chips) click("reviewAttachments",()=>review());
   by("pendingAttachments").onchange=preview;
-  by("attachmentsDialog").onclose=clearPreview;
+  by("attachmentsDialog").onclose=()=>{
+    clearPreview();
+    if (chips && document.activeElement===document.body)
+      (by("attachment").querySelector("button") || by("prompt")).focus();
+  };
   click("removeAttachment",()=>post("removeAttachment",{id:by("pendingAttachments").value}));
   click("closeAttachments",()=>by("attachmentsDialog").close());
   click("addLines",()=>{
@@ -76,7 +82,9 @@ function attachmentControls(by,post) {
   return m=>{
     if (m.type==="ready") by("editorContext").hidden=!m.editorContext;
     else if (m.type==="clear") {
-      items=[];by("reviewAttachments").hidden=true;
+      items=[];
+      if (chips) chips.update(items);
+      else by("reviewAttachments").hidden=true;
       for (const id of ["editorContextDialog","selectionDialog","attachmentsDialog"]) if (by(id).open) by(id).close();
       clearResults();
     } else if (m.type==="chooseLines") {
@@ -85,8 +93,15 @@ function attachmentControls(by,post) {
       say("selectionDialog","");by("selectionDialog").showModal();
     } else if (m.type==="linesAdded" && by("selectionDialog").open) by("selectionDialog").close();
     else if (m.type==="attached") {
-      items=m.items||[];by("reviewAttachments").hidden=!items.length;
+      items=m.items||[];
+      if (chips) chips.update(items);
+      else {
+        by("attachment").textContent=m.name || "";
+        by("reviewAttachments").hidden=!items.length;
+      }
       if (by("attachmentsDialog").open) list();
+    } else if (m.type==="attachmentThumbnail") {
+      chips?.thumbnail(m);
     } else if (m.type==="attachmentPreview" && by("attachmentsDialog").open && m.id===by("pendingAttachments").value) {
       if (m.image) {
         by("attachmentImage").src=m.image;by("attachmentImage").alt=m.name;
