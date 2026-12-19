@@ -5,6 +5,7 @@
   const narrow = matchMedia("(max-width:760px)");
   const header = document.querySelector("header");
   const heading = by("conversationTitle");
+  const selectResizablePane = createPaneResizer(updateBrowserBounds);
   header.prepend(toggle);
   const select = by("sessions");
 
@@ -59,6 +60,7 @@
     }
     if (expanded && view === "files" && !treeRequested && workspaceKey) reloadTree();
     if (!expanded || view !== "files") clearHighlight();
+    selectResizablePane(expanded && !narrow.matches ? view : null);
     updateBrowserBounds();
   }
   function collapse() {
@@ -80,29 +82,113 @@
   for (const [name, [tab]] of Object.entries(views)) {
     tab.onclick = () => {
       view = name;
+      if (view !== "conversations") clearSearchHit();
       updateLayout();
       if (view === "browser") api.browser({ action:"state" });
     };
   }
 
+  let searchTicket = 0, searchTimer, pendingSearch, searchResult, searchNotice = "";
+  function clearSearchHit() {
+    by("chat").querySelector(".search-hit")?.classList.remove("search-hit");
+  }
+  function resumeSession(sessionId,focusIndex) {
+    if (select.disabled || locked) return;
+    api.postMessage({type:"resume",sessionId,focusIndex,workspaceKey});
+    if (narrow.matches) collapse();
+  }
+  function matchText(container,snippet) {
+    const mark = document.createElement("mark");
+    mark.textContent = snippet.match;
+    container.append(snippet.prefix,mark,snippet.suffix);
+  }
+  function renderSearch(fragment,oldFocus) {
+    let refocus;
+    for (const group of searchResult?.groups || []) {
+      const item = document.createElement("li");
+      item.className = "side-match-group";
+      const name = group.title || "Untitled conversation";
+      item.setAttribute("aria-label",name);
+      const heading = group.titleMatch ? button("",() => resumeSession(group.sessionId)) : document.createElement("span");
+      heading.className = "side-match-heading";
+      heading.title = name;
+      if (group.titleMatch) {
+        matchText(heading,group.titleMatch);
+        heading.disabled = locked;
+        heading.dataset.searchKey = group.sessionId;
+        if (group.sessionId === oldFocus) refocus = heading;
+      } else heading.textContent = name;
+      item.append(heading);
+      for (const hit of group.matches) {
+        const row = button("",() => resumeSession(group.sessionId,hit.index));
+        row.className = "side-match";
+        row.disabled = locked;
+        row.dataset.searchKey = group.sessionId+"."+hit.index;
+        if (row.dataset.searchKey === oldFocus) refocus = row;
+        const role = document.createElement("span");
+        role.className = "side-match-role";
+        role.textContent = hit.role === "user" ? "You" : "CodeFactory";
+        const snippet = document.createElement("span");
+        snippet.className = "side-snippet";
+        matchText(snippet,hit.snippet);
+        row.append(role,snippet);
+        item.append(row);
+      }
+      fragment.append(item);
+    }
+    return refocus;
+  }
+  function updateSearch() {
+    clearTimeout(searchTimer);
+    const query = filter.value.trim();
+    const ticket = ++searchTicket;
+    searchResult = undefined;
+    searchNotice = "Searching…";
+    renderSessions();
+    if (!query || !workspaceKey) {
+      if (pendingSearch && pendingSearch.workspaceKey === workspaceKey)
+        void api.searchConversations({workspaceKey,query:""}).catch(() => {});
+      return;
+    }
+    searchTimer = setTimeout(async () => {
+      const request = {workspaceKey,query};
+      pendingSearch = request;
+      try {
+        const results = await api.searchConversations(request);
+        if (ticket !== searchTicket) return;
+        searchResult = results;
+        searchNotice = results.truncated ? "Showing the first 60 matches. Refine your search to see others."
+          : results.groups.length ? "" : "No matching conversations.";
+      } catch {
+        if (ticket !== searchTicket) return;
+        searchNotice = "Could not search saved conversations.";
+      } finally {
+        if (pendingSearch === request) pendingSearch = undefined;
+      }
+      renderSessions();
+    },140);
+  }
+  function refreshSessions(items) {
+    const changed = items.length !== sessionItems.length || items.some((item,index) =>
+      item.sessionId !== sessionItems[index]?.sessionId || item.updatedAt !== sessionItems[index]?.updatedAt);
+    sessionItems = items;
+    if (changed && filter.value.trim()) updateSearch();
+    else renderSessions();
+  }
   function renderSessions() {
     const title = sessionItems.find(item => item.sessionId === activeId)?.title;
     heading.textContent = title || (activeId ? "Conversation" : "New conversation");
     heading.title = heading.textContent;
     const list = by("sideSessionList");
     const oldFocus = document.activeElement?.dataset.sessionId;
-    const query = filter.value.trim().toLocaleLowerCase();
+    const query = filter.value.trim();
     const fragment = document.createDocumentFragment();
     let refocus;
-    for (const session of sessionItems) {
+    if (query) refocus = renderSearch(fragment,document.activeElement?.dataset.searchKey);
+    else for (const session of sessionItems) {
       const name = session.title || "Untitled conversation";
-      if (query && !name.toLocaleLowerCase().includes(query)) continue;
       const item = document.createElement("li");
-      const row = button("", () => {
-        if (select.disabled || locked) return;
-        api.postMessage({ type:"resume", sessionId:session.sessionId });
-        if (narrow.matches) collapse();
-      });
+      const row = button("", () => resumeSession(session.sessionId));
       label(row, name);
       row.dataset.sessionId = session.sessionId;
       row.disabled = locked;
@@ -124,16 +210,18 @@
       fragment.append(item);
     }
     list.replaceChildren(fragment);
-    by("sideSessionEmpty").hidden = !!list.childElementCount;
-    by("sideSessionEmpty").textContent = query ? "No matching conversations." : "No conversations yet.";
+    const notice = query ? searchNotice : list.childElementCount ? "" : "No conversations yet.";
+    by("sideSessionEmpty").hidden = !notice;
+    by("sideSessionEmpty").textContent = notice;
     refocus?.focus({ preventScroll:true });
   }
-  filter.oninput = renderSessions;
+  filter.oninput = () => { clearSearchHit(); updateSearch(); };
   function closeFilter() {
+    clearSearchHit();
     search.hidden = true;
     filterToggle.setAttribute("aria-expanded", "false");
     filter.value = "";
-    renderSessions();
+    updateSearch();
   }
   filterToggle.onclick = () => {
     if (!search.hidden) return closeFilter();
@@ -141,13 +229,13 @@
     filterToggle.setAttribute("aria-expanded", "true");
     filter.focus();
   };
-  filter.onkeydown = event => {
-    if (event.key !== "Escape") return;
+  by("sideConversationPane").addEventListener("keydown",event => {
+    if (event.key !== "Escape" || search.hidden) return;
     event.preventDefault();
     event.stopPropagation();
     closeFilter();
     filterToggle.focus();
-  };
+  });
   by("new").addEventListener("click", () => {
     closeFilter();
     if (narrow.matches) collapse();
@@ -331,7 +419,8 @@
   by("sideFilesRefresh").onclick = reloadTree;
 
   function updateBrowserBounds() {
-    if (!expanded || view !== "browser" || document.querySelector("dialog[open], :popover-open")) {
+    if (!expanded || view !== "browser" || document.body.classList.contains("side-resizing") ||
+        document.querySelector("dialog[open], :popover-open")) {
       if (nativeBounds) api.browser({ action:"hide" });
       nativeBounds = "";
       return;
@@ -394,18 +483,15 @@
       conversationKey = m.conversationKey;
       updateSelection();
       activeId = m.sessionId;
-      sessionItems = m.sessions;
-      renderSessions();
+      refreshSessions(m.sessions);
     } else if (m.type === "sidebarSessions" && m.workspaceKey === workspaceKey) {
-      sessionItems = m.sessions;
-      renderSessions();
+      refreshSessions(m.sessions);
     } else if (m.type === "location" && workspaceKey !== m.workspaceKey) {
       workspaceKey = m.workspaceKey;
       by("sideFileWorkspace").textContent = m.workspace;
-      filter.value = "";
       sessionItems = [];
       activeId = undefined;
-      renderSessions();
+      closeFilter();
       ++treeGeneration;
       closePreview();
       fileTree.replaceChildren();

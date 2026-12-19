@@ -4,12 +4,44 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
-import { readActiveSession, readManifest, readSession, withActiveSession, withSession } from "../packages/engine/sessions.js";
+import { readActiveSession, readManifest, readSession, searchSessions, withActiveSession, withSession } from "../packages/engine/sessions.js";
 import { summarizeCosts } from "../packages/engine/accounting.js";
 import { restartActions } from "../packages/engine/restart.js";
 import { compactContext, estimateTokens, projected } from "../packages/engine/context.js";
 import { secondaryText, suggest } from "../packages/engine/suggestions.js";
 import { expandJournal, historyPage, packJournal } from "../packages/engine/history.js";
+
+test("workspace search returns literal title and visible message matches at their journal positions",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-search-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const home=path.join(tmp,"home"),one=path.join(tmp,"one"),two=path.join(tmp,"two");
+  await Promise.all([fs.mkdir(one),fs.mkdir(two)]);
+  const seed=(workspace,title,messages)=>withSession(home,workspace,undefined,async(session,_root,save)=>{
+    Object.assign(session,{title,messages});
+    await save();
+    return session.sessionId;
+  });
+  const messages=Array.from({length:132},()=>({role:"user",content:"Continue"}));
+  messages[3]={role:"assistant",content:"x".repeat(90)+"Point [A]."+"y".repeat(90)};
+  messages[128]={role:"tool",content:"[a]."};
+  messages[129]={role:"system",content:"[a]."};
+  messages[130]={role:"user",content:"Review [a]."};
+  const archived=await seed(one,"Geometry",messages);
+  const legacy=await seed(one,"Title [a].",[{role:"user",content:"Other text."}]);
+  await seed(two,"Private [a].",[{role:"assistant",content:"[a]."}]);
+  const result=await searchSessions(home,one,"[a].");
+  assert.equal(result.truncated,false);
+  assert.deepEqual(new Set(result.groups.map(g=>g.sessionId)),new Set([archived,legacy]));
+  assert.equal(result.groups.find(g=>g.sessionId===legacy).titleMatch.match,"[a].");
+  const hits=result.groups.find(g=>g.sessionId===archived).matches;
+  assert.deepEqual(hits.map(hit=>[hit.index,hit.role]),[[130,"user"],[3,"assistant"]]);
+  assert.equal(hits[1].snippet.match,"[A].");
+  assert.ok(hits[1].snippet.prefix.startsWith("…") && hits[1].snippet.suffix.endsWith("…"));
+  const common=await searchSessions(home,one,"Continue");
+  assert.equal(common.truncated,true);
+  assert.equal(common.groups[0].matches.length,60);
+  await assert.rejects(searchSessions(home,one,"Geometry",AbortSignal.abort()),{name:"AbortError"});
+});
 
 test("large discussion entries page without splitting or skipping their contents",async()=>{
   const content="x".repeat(600000);

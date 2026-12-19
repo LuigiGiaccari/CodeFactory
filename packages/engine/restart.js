@@ -69,18 +69,26 @@ async function fileBytes(file,stat) {
 
 // Persist the intended change before replacing the workspace file. An
 // interrupted edit remains explicitly unverified rather than authorizing a restore.
-export async function captureEdit({home,root,session,start,save},{file,stat,content,mode}) {
+export async function captureEdit({home,root,session,start,save,recordChange,clean},{file,stat,content,mode}) {
   const edit={start,path:path.relative(root,file).split(path.sep).join("/"),root:digest(key(root)),pending:true};
+  let bytes;
   if (stat && (stat.size>replacementFileLimit || stat.nlink!==1)) edit.unavailable=true;
   else {
-    const bytes=await fileBytes(file,stat);
+    bytes=await fileBytes(file,stat);
     // Binary content overwritten by a full write can still be recovered exactly.
     edit.before=bytes && {hash:await storeBlob(home,root,bytes),mode:modeOf(stat.mode)};
     edit.after={hash:await storeBlob(home,root,Buffer.from(content)),mode:modeOf(mode)};
   }
   (session.checkpointEdits ??= []).push(edit);
   await save();
-  return async () => { delete edit.pending; await save(); };
+  return async () => {
+    delete edit.pending;
+    if (recordChange && (edit.unavailable || !same(edit.before,edit.after))) {
+      const preview=edit.unavailable ? "Diff unavailable for this file." : diff(bytes,Buffer.from(content),clean);
+      recordChange(edit.path,preview);
+    }
+    await save();
+  };
 }
 
 function points(session) {
@@ -98,16 +106,23 @@ function pointAt(session,turn) {
   return point;
 }
 
-function diff(current,desired) {
-  const before=current?.toString("utf8") ?? "", after=desired?.toString("utf8") ?? "";
+function diff(current,desired,clean) {
+  let before=current?.toString("utf8") ?? "", after=desired?.toString("utf8") ?? "";
   if (!validText(before) || !validText(after) || current && !current.equals(Buffer.from(before)) ||
       desired && !desired.equals(Buffer.from(after))) {
+    if (clean) return "Binary file changed.";
     let offset=0;
     while (current && desired && offset<current.length && offset<desired.length && current[offset]===desired[offset]) offset++;
     const describe=bytes=>bytes ? bytes.length+" bytes (SHA-256 "+digest(bytes)+")" : "absent";
     return ["Binary change at byte "+offset+".","- "+describe(current),"+ "+describe(desired),
       "- "+(current?.subarray(offset,offset+24).toString("hex") || "(end)"),
       "+ "+(desired?.subarray(offset,offset+24).toString("hex") || "(end)")].join("\n");
+  }
+  if (clean) {
+    const sameText=before===after;
+    before=clean(before);
+    after=clean(after);
+    if (!sameText && before===after) return "The change affects redacted text.";
   }
   if (before===after) return "File metadata or existence changes; text is identical.";
   let offset=0;

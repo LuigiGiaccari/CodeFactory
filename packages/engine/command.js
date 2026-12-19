@@ -128,7 +128,7 @@ export function commandProposal(input, root) {
   return Object.freeze({ command, args: argv, workspace: root });
 }
 
-export async function runCommand(input, root, approveCommand, signal, timeoutMs = 120_000) {
+export async function runCommand(input, root, approveCommand, signal, timeoutMs = 120_000, onResult) {
   const proposal = commandProposal(input, root);
   signal?.throwIfAborted();
   if (!approveCommand || await approveCommand(proposal) !== true) return "The user did not approve this command.";
@@ -155,8 +155,10 @@ export async function runCommand(input, root, approveCommand, signal, timeoutMs 
       child.once("error", reject);
       child.once("close", (exitCode, terminationSignal) => resolve({ exitCode, terminationSignal }));
     });
+    const receipt={ ...result, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString(), truncated, timedOut };
+    onResult?.(proposal,receipt,signal?.aborted);
     signal?.throwIfAborted();
-    return JSON.stringify({ ...result, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString(), truncated, timedOut });
+    return JSON.stringify(receipt);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", stop);

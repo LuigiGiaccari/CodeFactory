@@ -110,11 +110,18 @@ async function exited(pid) {
 test("cancelling an active command also terminates its workers", async t => {
   const root = await childFixture(t, true);
   const ac = new AbortController();
-  const result = runCommand({ command: "node", args: ["parent.cjs"] }, root, () => true, ac.signal);
+  let review;
+  const command={ command: "node", args: ["parent.cjs"] };
+  const result = runCommand(command, root, () => true, ac.signal, undefined, (proposal,receipt,cancelled)=>{
+    review={proposal,receipt,cancelled};
+  });
   try {
     const pid = await workerPid(root);
     ac.abort(new Error("Cancelled by operator"));
     await assert.rejects(result, /Cancelled by operator/);
+    assert.deepEqual(review.proposal,{...command,workspace:root});
+    assert.equal(review.cancelled,true);
+    assert.equal(review.receipt.timedOut,false);
     await exited(pid);
   } finally { ac.abort(); await result.catch(() => {}); }
 });
