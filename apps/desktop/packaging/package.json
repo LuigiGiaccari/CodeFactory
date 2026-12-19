@@ -1,0 +1,7 @@
+{
+  "name": "codefactory-desktop-packaging",
+  "private": true,
+  "devDependencies": {
+    "resedit": "3.1.1"
+  }
+}
