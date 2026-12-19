@@ -7,6 +7,7 @@ const { execFile } = require("node:child_process");
 const { once } = require("node:events");
 const { promisify } = require("node:util");
 const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright");
+const repair = require("../../../tests/repair-fixture.cjs");
 const exec = promisify(execFile);
 
 const sampleText = "Forecast < target & within tolerance.\n";
@@ -21,6 +22,12 @@ function provider() {
       for await (const chunk of req) text += chunk;
       const body = JSON.parse(text);
       calls.push(body);
+      const completion = repair.reply(body);
+      if (completion) {
+        res.writeHead(200, {"content-type": "application/json"});
+        res.end(JSON.stringify(completion));
+        return;
+      }
       const last = body.messages.at(-1);
       const prompt = body.messages.filter(message => message.role === "user").at(-1).content;
       if (prompt === "temporary error" && !failed) {
@@ -66,6 +73,19 @@ async function send(page,text) {
 }
 async function waitIdle(page) {
   await page.waitForFunction(()=>!document.querySelector("#send").disabled);
+}
+
+async function openReview(app, action) {
+  const [window] = await Promise.all([app.waitForEvent("window", {timeout: 30000}), action()]);
+  return window;
+}
+
+async function checkCommandReview(review, root) {
+  await review.getByRole("button", {name: "Run once"}).waitFor();
+  assert.equal(await review.locator("#directory").textContent(), await fs.realpath(root));
+  assert.equal(JSON.parse(await review.locator("#executable").textContent()), repair.testCommand.command);
+  assert.deepEqual(JSON.parse(await review.locator("#arguments").textContent()), repair.testCommand.args);
+  assert.equal(await review.evaluate(() => document.activeElement.id), "decline");
 }
 
 // The OS dialogs receive explicit fixture choices. Rendering the actual review
@@ -205,6 +225,57 @@ async function main() {
     assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMinimized()),false);
     assert.equal(await page.locator("#prompt").inputValue(),"Draft from first workspace");
     pass("Launching a second instance restores the minimized chat with its draft intact");
+
+    const root = path.join(home, "repair");
+    await fs.mkdir(root);
+    await repair.seed(root);
+    await selectPath(app, page, "#chooseWorkspace", root);
+    await page.getByText("repair", {exact: true}).waitFor();
+    const refused = await openReview(app, () => send(page, repair.prompt));
+    await checkCommandReview(refused, root);
+    await refused.getByRole("button", {name: "Decline"}).click();
+    await page.getByText(repair.denied, {exact: true}).waitFor();
+    await waitIdle(page);
+    await assert.rejects(fs.stat(path.join(root, ".test-runs")), {code: "ENOENT"});
+    pass("The real command dialog defaults to Decline and reports a refusal");
+
+    await page.locator("#new").click();
+    await queueApproval(app, ["View proposed contents", "Apply"]);
+    const before = await openReview(app, () => send(page, repair.prompt));
+    await checkCommandReview(before, root);
+    const edit = await openReview(app, () => before.getByRole("button", {name: "Run once"}).click());
+    await edit.locator("#contents").waitFor();
+    const after = await openReview(app, () => edit.close());
+    await checkCommandReview(after, root);
+    await after.getByRole("button", {name: "Run once"}).click();
+    await page.getByText(repair.success, {exact: true}).waitFor();
+    await waitIdle(page);
+    await repair.verify(root);
+    const repairId = await page.locator("#sessions").inputValue();
+    const repairCost = await page.locator("#cost").textContent();
+    assert.ok(repairId && repairCost.startsWith("Conversation cost: "));
+
+    await app.close();
+    app = await _electron.launch({executablePath: exe, env, timeout: 30000});
+    page = await app.firstWindow();
+    await page.locator("#sessions").selectOption(repairId);
+    await page.getByText(repair.success, {exact: true}).waitFor();
+    const {readSession} = await import("../../../packages/engine/sessions.js");
+    const saved = await readSession(home, root, repairId);
+    repair.assertHistory(saved.messages);
+    assert.equal(saved.ledger.length, 6);
+    await page.waitForFunction(expected => document.querySelector("#cost").textContent === expected, repairCost);
+    await page.locator("#report").click();
+    await page.locator("#description").fill("Review the test repair.");
+    await page.getByRole("button", {name: "Save local report"}).click();
+    await page.locator("#showReport").waitFor();
+    const [reportName] = await fs.readdir(path.join(home, "reports"));
+    const report = JSON.parse(await fs.readFile(path.join(home, "reports", reportName), "utf8"));
+    assert.equal(report.sessionId, repairId);
+    assert.equal(report.cost.calls, 6);
+    assert.equal(report.lastOutcome, "complete");
+    assert.equal(Object.hasOwn(report, "transcript"), false);
+    pass("Repair search, failed command, approved edit and passing command; history, costs and private report survive restart");
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
   } finally {
     if(app) await app.close();

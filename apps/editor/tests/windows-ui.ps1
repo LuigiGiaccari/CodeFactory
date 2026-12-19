@@ -1,5 +1,6 @@
 param([Parameter(Mandatory)][string]$WindowTitle,[Parameter(Mandatory)][int]$ExtensionPid,
-      [ValidateSet('Report','Approve','Deny')][string]$Phase='Report')
+      [ValidateSet('Report','Approve','Deny','DenyCommand','Repair','ResumeRepair')][string]$Phase='Report',
+      [string]$RepairPrompt)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -46,25 +47,47 @@ function Fill-Edit([string]$Name,[string]$Value) {
     $edit = Find-Element $window $desc $Name $type::Edit
     $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
 }
-if($Phase -ne 'Report') {
-    Fill-Edit 'Message' 'propose an edit'
+function Send-Prompt([string]$PromptText) {
+    Fill-Edit 'Message' $PromptText
     Click-Button 'Send'
-    $apply=Find-Element $window $desc 'Apply' $type::Button
-    if($Phase -eq 'Approve'){
-        $apply.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    }else{
-        Click-Button 'Cancel'
-    }
-    # This button becomes enabled only after the tool result and final response.
+}
+function Wait-Completion {
     for($i=0;$i -lt 50;$i++) {
         $report=Find-Element $window $desc 'Report conversation' $type::Button
         if($report.Current.IsEnabled){return}
         Start-Sleep -Milliseconds 200
     }
-    throw 'The packaged chat did not finish its edit request.'
+    throw 'The packaged chat did not finish its request.'
 }
-Fill-Edit 'Message' 'hello'
-Click-Button 'Send'
+if ($Phase -in 'Approve','Deny') {
+    Send-Prompt 'propose an edit'
+    $null=Find-Element $window $desc 'Apply' $type::Button
+    if ($Phase -eq 'Approve') { Click-Button 'Apply' } else { Click-Button 'Cancel' }
+    Wait-Completion
+    return
+}
+if ($Phase -in 'DenyCommand','Repair') {
+    Send-Prompt $RepairPrompt
+    $null=Find-Element $window $desc 'Run command' $type::Button
+    if ($Phase -eq 'DenyCommand') {
+        Click-Button 'Cancel'
+    } else {
+        Click-Button 'Run command'
+        Click-Button 'Apply'
+        Click-Button 'Run command'
+    }
+    Wait-Completion
+    return
+}
+if ($Phase -eq 'ResumeRepair') {
+    # Select by title inside the isolated editor, independent of global keyboard focus.
+    $combo = Find-Element $window $desc 'Saved conversations' $type::ComboBox
+    $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    $item = Find-Element $window $desc $RepairPrompt $type::ListItem
+    $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+} else {
+    Send-Prompt 'hello'
+}
 Click-Button 'Report conversation'
 Fill-Edit 'Describe the problem' 'Review this answer.'
 $checkbox = Find-Element $window $desc 'Include conversation text in the report' $type::CheckBox

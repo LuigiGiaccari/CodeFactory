@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { createEngine } from "../../packages/engine/index.js";
 
 const help = `CodeFactory CLI 0.1.0
@@ -19,15 +21,16 @@ const help = `CodeFactory CLI 0.1.0
 Select an external configuration with --config <file> or CODEFACTORY_PROFILE.
 For route --stdin, provide a JSON object or array of routing inputs.
 For run --stdin, provide the prompt on standard input. Interactive edits require
-approval. In batch mode file edits require --approve-edits. --no-tools disables
-workspace reads and edits. Sessions use CODEFACTORY_HOME or your user data directory.`;
+approval. Commands prompt for each invocation. For batch runs, use --command-approvals
+<file> for exact one-use command approvals and --approve-edits to permit file edits.
+--no-tools disables all workspace tools. Sessions use CODEFACTORY_HOME or your user data directory.`;
 const argumentSpec = {
   allowPositionals: true, options: {
     help: { type: "boolean", short: "h" }, version: { type: "boolean" },
     config: { type: "string" }, profile: { type: "string" }, model: { type: "string" },
     prompt: { type: "string" }, workspace: { type: "string" }, session: { type: "string" },
     json: { type: "boolean" }, stdin: { type: "boolean" }, "approve-edits": { type: "boolean" },
-    "no-tools": { type: "boolean" },
+    "no-tools": { type: "boolean" }, "command-approvals": { type: "string" },
     description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"},
     report:{type:"string"}, confirm:{type:"string"},
   },
@@ -45,6 +48,21 @@ async function stdinText() {
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+async function batchCommandApprovals(filename, workspace) {
+  const file = await fs.realpath(filename);
+  const root = await fs.realpath(workspace || process.cwd());
+  const relative = path.relative(root, file);
+  if (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep))
+    throw new Error("Keep the command approval file outside the workspace.");
+  const stat = await fs.stat(file);
+  if (!stat.isFile() || stat.size > 65536) throw new Error("Choose an approval file of 64 KiB or less.");
+  let entries;
+  try { entries = JSON.parse(await fs.readFile(file, "utf8")); } catch { throw new Error("Invalid command approval file."); }
+  if (!Array.isArray(entries) || !entries.every(item => item && Object.keys(item).every(k => k === "command" || k === "args") && typeof item.command === "string" &&
+      Array.isArray(item.args) && item.args.every(arg => typeof arg === "string"))) throw new Error("Invalid command approval entries.");
+  return entries;
 }
 
 async function main() {
@@ -118,7 +136,22 @@ async function main() {
   }
   const interactive = Boolean(process.stdin.isTTY && process.stderr.isTTY);
   if (command === "chat" && !interactive) throw new Error("Chat requires a terminal. Use run for pipeline input.");
+  const approvalFile = values["command-approvals"];
+  if (approvalFile && command !== "run") throw new Error("Use command approval files only with run.");
+  const approvals = approvalFile ? await batchCommandApprovals(approvalFile, values.workspace) : [];
   const reader = interactive ? createInterface({ input: process.stdin, output: process.stderr }) : null;
+  const approveCommand = async ({ command, args, workspace }) => {
+    const index = approvals.findIndex(entry => entry.command === command &&
+      entry.args.length === args.length && entry.args.every((arg, i) => arg === args[i]));
+    if (index >= 0) {
+      approvals.splice(index, 1);
+      return true;
+    }
+    if (!reader || approvalFile) return false;
+    const preview = "Workspace: " + JSON.stringify(workspace) + "\nCommand and arguments: " + JSON.stringify([command, ...args]);
+    const answer = await reader.question(preview + "\nRun once [y/N] ", { signal: controller.signal });
+    return answer.toLowerCase() === "y";
+  };
   const approveEdit = async ({ path, content }) => {
     if (values["approve-edits"]) return true;
     if (!reader) return false;
@@ -145,7 +178,7 @@ async function main() {
         continue;
       }
       const result = await engine.run({ prompt, sessionId, profile: values.profile, model: values.model,
-        workspace: values.workspace, signal: controller.signal, approveEdit, toolsEnabled: !values["no-tools"],
+        workspace: values.workspace, signal: controller.signal, approveEdit, approveCommand, toolsEnabled: !values["no-tools"],
         onText: values.json ? undefined : text => process.stdout.write(text) });
       sessionId = result.sessionId;
       if (values.json) output(result);

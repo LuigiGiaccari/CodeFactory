@@ -30,6 +30,23 @@ A minimal external profile for a local service can use this shape. Replace the s
 
 For a remote service, use HTTPS and set `connection.apiKeyEnv` to your credential variable name. Streamed OpenAI-compatible chat completions and non-streaming JSON responses are supported. The provider connection uses the system trust store where the runtime supports it.
 
+## Search and run a project test
+
+Ask any client to find the code behind a failing test, reproduce the failure, fix it, and rerun the test. The shared engine searches for literal text or filenames. Text matches include the relative path and line number. Search skips hidden paths, symlinks, common build and dependency directories, and binary or oversized text files. In Git checkouts, Git must be on PATH so search can enumerate tracked and unignored files.
+
+Before each command, the client shows the workspace, executable, and literal arguments. Review them and choose whether to run it once. File changes proposed through the editor have their own approval. An approved program runs from the workspace with your OS permissions and can change files itself. Its exit status and up to 32 KiB of output go back to the model and into the conversation. Foreground commands have a two-minute limit. Windows uses Windows PowerShell to manage child processes and requires an explicit interpreter for scripts.
+
+For a noninteractive CLI run, supply `--command-approvals <file>` with a JSON array in a file outside the workspace. Each matching entry authorizes one execution in that invocation. To run the same test before and after a repair, supply two entries:
+
+```json
+[
+  { "command": "node", "args": ["--test", "total.test.cjs"] },
+  { "command": "node", "args": ["--test", "total.test.cjs"] }
+]
+```
+
+Batch file edits also require `--approve-edits`. Use `--no-tools` for conversation without workspace access or command execution.
+
 ## Conversation costs and bug reports
 
 Each session keeps a ledger for model requests, retries, tool turns, and model-assisted routing. All clients show reported charges, estimates, and calls whose cost is unknown. To estimate from token usage, set a model's `pricing` in the external profile, for example `{"currency":"USD","inputPerMillion":1,"outputPerMillion":2}`. Optional cache read and write rates use the same units. If a provider rejects streaming usage requests, set `connection.includeUsage` to `false`. A resumed conversation retains its original rates and charges.

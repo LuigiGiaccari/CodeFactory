@@ -16,6 +16,53 @@ app.setAppUserModelId("tools.codefactory.desktop");
 const colors = { dark: "#171b20", light: "#f7f9fa" };
 nativeTheme.themeSource = "dark";
 let mainWindow;
+
+const reviewPage = path.join(__dirname, "media", "review.html");
+
+function createReviewWindow(parent, title) {
+  const window = new BrowserWindow({
+    parent, modal: true, width: 730, height: 560, title,
+    backgroundColor: colors[nativeTheme.themeSource],
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, "review-preload.cjs"),
+      sandbox: true, contextIsolation: true, nodeIntegration: false,
+      additionalArguments: ["--codefactory-theme=" + nativeTheme.themeSource],
+    },
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-navigate", event => event.preventDefault());
+  return window;
+}
+
+async function reviewCommand(parent, proposal, signal) {
+  if (parent.isDestroyed() || signal?.aborted) return false;
+  const window = createReviewWindow(parent, "Review command");
+  let approved = false;
+  const close = () => { if (!window.isDestroyed()) window.destroy(); };
+  const decide = (event, decision) => {
+    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
+        event.senderFrame.url !== pathToFileURL(reviewPage).href) return;
+    approved = decision === true;
+    close();
+  };
+  const closed = new Promise(resolve => window.once("closed", resolve));
+  ipcMain.on("codefactory:command-decision", decide);
+  signal?.addEventListener("abort", close, { once: true });
+  window.webContents.once("render-process-gone", close);
+  try {
+    await window.loadFile(reviewPage);
+    if (window.isDestroyed()) return false;
+    window.webContents.send("codefactory:review-file", { kind: "command", ...proposal });
+    await closed;
+    return approved && !signal?.aborted && !parent.isDestroyed();
+  } finally {
+    ipcMain.off("codefactory:command-decision", decide);
+    signal?.removeEventListener("abort", close);
+    close();
+  }
+}
+
 async function initialize() {
   await fs.mkdir(data, { recursive: true });
   const settingsFile = path.join(data, "settings.json");
@@ -97,6 +144,7 @@ async function initialize() {
     chooseAttachment: () => pick("Attach text file", ["openFile"]),
     showReport: async (filename) => shell.showItemInFolder(filename),
     openIssue: (url) => shell.openExternal(url),
+    approveCommand: (proposal, signal) => reviewCommand(win, proposal, signal),
     approve: async (change) => {
       const response = await dialog.showMessageBox(win, {
         type: "question",
@@ -106,19 +154,10 @@ async function initialize() {
         message: (change.exists ? "Replace " : "Create ") + change.path + "?",
       });
       if (response.response !== 1) return false;
-      const preview = new BrowserWindow({
-        parent: win,
-        modal: true,
-        width: 730,
-        height: 560,
-        title: "Review file contents",
-        backgroundColor: colors[nativeTheme.themeSource],
-        autoHideMenuBar: true,
-        webPreferences: { preload: path.join(__dirname, "review-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, additionalArguments:["--codefactory-theme="+nativeTheme.themeSource] },
-      });
+      const preview = createReviewWindow(win, "Review file contents");
       const closed = new Promise((resolve) => preview.once("closed", resolve));
       try {
-        await preview.loadFile(path.join(__dirname, "media", "review.html"));
+        await preview.loadFile(reviewPage);
         if (preview.isDestroyed()) return false;
         preview.webContents.send("codefactory:review-file",{path:change.path,content:change.content});
         await closed;

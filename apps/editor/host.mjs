@@ -170,6 +170,10 @@ export function createChatHost(api) {
               if (controller.signal.aborted) return false;
               return (await api.approve(change)) && !controller.signal.aborted;
             },
+            approveCommand: async (command) => {
+              if (controller.signal.aborted) return false;
+              return (await api.approveCommand?.(command, controller.signal)) === true && !controller.signal.aborted;
+            },
           });
           sessionId = result.sessionId;
           if (result.cost) post("cost", { cost: result.cost });

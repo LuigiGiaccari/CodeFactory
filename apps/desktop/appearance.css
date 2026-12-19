@@ -53,6 +53,10 @@ dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .review { padding:1.2rem; margin:0; font:1rem system-ui,sans-serif; }
 .review h1 { font-size:1.15rem; overflow-wrap:anywhere; }
 .review pre { white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4; }
+.review dt { color:var(--secondary); }
+.review dd { margin:.25rem 0 1.25rem; overflow-wrap:anywhere; }
+.review dd pre { margin:0; }
+.review button { font:inherit; border:1px solid var(--border); border-radius:.3rem; padding:.4rem .8rem; }
 @media (forced-colors: active) {
   :root { scrollbar-color: auto; }
   button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline-color: Highlight; }

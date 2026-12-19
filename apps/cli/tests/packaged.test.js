@@ -3,9 +3,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import {setup} from "./package-fixture.js";
+import repair from "../../../tests/repair-fixture.cjs";
 
 test("CLI from the extracted portable ZIP", async t => {
-  const {run,json,fail,workspace,requests,stream,profile,version} = await setup(t);
+  const {run,json,fail,workspace,requests,stream,profile,home,version} = await setup(t);
 
   await t.test("launcher help, version, configuration, commands and pipeline routing", async () => {
     // Help and version are usable before a profile exists.
@@ -95,6 +96,59 @@ test("CLI from the extracted portable ZIP", async t => {
     assert.equal(requests.length,calls+1);
     assert.equal(requests.at(-1).tools,undefined);
     assert.equal(await fs.readFile(target,"utf8"),"untouched");
+  });
+
+  await t.test("test commands require exact, per-invocation permission separate from edit approval", async () => {
+    const root = await workspace("command approval");
+    await repair.seed(root);
+    const runTest = ["run", "--workspace", root, "--prompt", repair.prompt];
+    const projectTicket = path.join(root, "commands.json");
+    await fs.writeFile(projectTicket, JSON.stringify([repair.testCommand]));
+    const initialRequestCount = requests.length;
+    await fail([...runTest, "--command-approvals", projectTicket, "--json"], /outside the workspace/);
+    assert.equal(requests.length, initialRequestCount);
+    for (const flags of [[], ["--approve-edits"]]) {
+      const refusal = await json([...runTest, ...flags]);
+      assert.equal(refusal.text, repair.denied);
+      await assert.rejects(fs.stat(path.join(root, ".test-runs")), {code: "ENOENT"});
+    }
+    const ticket = path.join(home, "commands.json");
+    const authorized = [...runTest, "--approve-edits", "--command-approvals", ticket];
+    await fs.writeFile(ticket, JSON.stringify([{command: "node", args: ["--version"]}]));
+    assert.equal((await json(authorized)).text, repair.denied);
+    await assert.rejects(fs.stat(path.join(root, ".test-runs")), {code: "ENOENT"});
+
+    await fs.writeFile(ticket, JSON.stringify([repair.testCommand]));
+    await fail([...authorized, "--no-tools", "--json"], /unsupported tool use/);
+    assert.equal(requests.at(-1).tools, undefined);
+    await assert.rejects(fs.stat(path.join(root, ".test-runs")), {code: "ENOENT"});
+    const partial = await json(authorized);
+    assert.equal(partial.text, repair.denied);
+    assert.equal(await fs.readFile(path.join(root, ".test-runs"), "utf8"), "run\n");
+  });
+
+  await t.test("repair via search, failing test, approved edit and passing test, then resume and report", async () => {
+    const root = await workspace("repair");
+    await repair.seed(root);
+    const ticket = path.join(home, "repair-commands.json");
+    await fs.writeFile(ticket, JSON.stringify([repair.testCommand, repair.testCommand]));
+    const result = await json(["run", "--workspace", root, "--prompt", repair.prompt, "--approve-edits", "--command-approvals", ticket]);
+    assert.equal(result.text, repair.success);
+    assert.equal(result.cost.calls, 6);
+    assert.equal(result.cost.estimatedCalls, 6);
+    await repair.verify(root);
+    const selected = ["--workspace", root, "--session", result.sessionId];
+    assert.deepEqual(await json(["cost", ...selected]), result.cost);
+    const continued = await json(["run", ...selected, "--prompt", "resume"]);
+    assert.equal(continued.text, "continued");
+    repair.assertHistory(requests.at(-1).messages);
+    assert.equal(continued.cost.calls, 7);
+    const saved = await json(["report", ...selected, "--description", "Review the test repair."]);
+    const report = JSON.parse(await fs.readFile(saved.path, "utf8"));
+    assert.equal(report.sessionId, result.sessionId);
+    assert.deepEqual(report.cost, continued.cost);
+    assert.equal(report.lastOutcome, "complete");
+    assert.equal(Object.hasOwn(report, "transcript"), false);
   });
 
   await t.test("safe provider failures preserve costs and local reports; reviewed previews stay offline", async () => {

@@ -100,7 +100,7 @@ async function runConversation(config, session, root, save, request, input) {
     for (const call of result.toolCalls) {
       signal?.throwIfAborted();
       let content;
-      try { content = await workspaceCall(call, root, approveEdit, signal); }
+      try { content = await workspaceCall(call, root, approveEdit, signal, input.approveCommand); }
       catch (error) { signal?.throwIfAborted(); content = "Tool failed: " + (error.code || error.message); }
       messages.push({ role: "tool", tool_call_id: call.id, content });
     }

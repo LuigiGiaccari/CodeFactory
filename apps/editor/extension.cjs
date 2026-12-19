@@ -81,6 +81,19 @@ exports.activate = (context) => {
       showReport: async (filename) =>
         vscode.window.showTextDocument(await vscode.workspace.openTextDocument(filename)),
       openIssue: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+      approveCommand: async ({ command, args, workspace: directory }, signal) => {
+        const canRun = () => vscode.workspace.isTrusted && panel === currentPanel && !signal?.aborted
+          && vscode.workspace.workspaceFolders?.some(folder => folder.uri.fsPath === workspace);
+        if (!canRun()) return false;
+        const selection = await vscode.window.showWarningMessage(
+          "Run this command?",
+          { modal: true, detail: "Workspace: " + JSON.stringify(directory) +
+            "\nExecutable: " + JSON.stringify(command) + "\nArguments: " + JSON.stringify(args) },
+          { title: "Cancel", isCloseAffordance: true },
+          { title: "Run command" },
+        );
+        return canRun() && selection?.title === "Run command";
+      },
       approve: async ({ path: filename, content, exists }) => {
         const uri = vscode.Uri.from({scheme:"codefactory-proposal",path:"/"+randomBytes(12).toString("hex")+"/"+path.basename(filename)});
         previews.set(uri.toString(), String(content));

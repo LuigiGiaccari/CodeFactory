@@ -2,4 +2,11 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
 <link rel="stylesheet" href="appearance.css"><script src="review.js"></script><title>Review file contents</title></head>
-<body class="review"><h1 id="filename"></h1><pre></pre></body></html>
+<body class="review"><h1 id="filename"></h1><pre id="contents"></pre>
+<section id="command-review" hidden>
+  <dl><dt>Working directory</dt><dd><code id="directory"></code></dd>
+    <dt>Executable</dt><dd><code id="executable"></code></dd>
+    <dt>Arguments</dt><dd><pre id="arguments"></pre></dd></dl>
+  <button type="button" id="decline">Decline</button>
+  <button type="button" id="run">Run once</button>
+</section></body></html>

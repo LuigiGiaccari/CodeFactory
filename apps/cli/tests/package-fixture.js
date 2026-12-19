@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {promisify} from "node:util";
+import repair from "../../../tests/repair-fixture.cjs";
 
 const exec = promisify(execFile);
 const project = fileURLToPath(new URL("../../../", import.meta.url));
@@ -23,6 +24,12 @@ function provider(requests, stream) {
     for await (const chunk of req) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString());
     requests.push(body);
+    const completion = repair.reply(body);
+    if (completion) {
+      res.writeHead(200, {"content-type": "application/json"});
+      res.end(JSON.stringify(completion));
+      return;
+    }
     const prompt = body.messages.filter(m => m.role === "user").at(-1)?.content;
     if (prompt === "provider failure" || body.model === "unavailable") {
       res.writeHead(503,{"content-type":"application/json"});

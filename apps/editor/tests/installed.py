@@ -74,3 +74,5 @@ if not (run/'verified.txt').is_file():
     raise AssertionError(str(run)+': '+detail)
 assert (run/'verified.txt').read_text()==expected
 print('Packaged extension installed and activated in '+exe.name+'.')
+if env.get('CODEFACTORY_QA_NATIVE_UI'):
+    print('Native command rejection, failing test, approved edit, passing rerun, session resume and private report passed.')

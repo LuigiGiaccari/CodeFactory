@@ -1,9 +1,13 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { commandTool, runCommand } from "./command.js";
+import { searchTool, searchWorkspace } from "./search.js";
 
 const limit = 512 * 1024;
 export const workspaceTools = [
+  searchTool,
+  commandTool,
   { type: "function", function: { name: "read_file", description: "Read a UTF-8 text file in the user's workspace.", parameters: {
     type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false,
   } } },
@@ -32,14 +36,16 @@ async function targetFile(root, ref) {
   return { file, stat };
 }
 
-export async function workspaceCall(call, root, approveEdit, signal) {
+export async function workspaceCall(call, root, approveEdit, signal, approveCommand) {
   const args = JSON.parse(call.arguments);
+  if (call.name === "search_workspace") return searchWorkspace(args, root, signal);
+  if (call.name === "run_command") return runCommand(args, root, approveCommand, signal);
+  if (call.name !== "read_file" && call.name !== "write_file") throw new Error("Unknown workspace tool.");
   const { file, stat } = await targetFile(root, args.path);
   if (call.name === "read_file") {
     if (!stat || stat.size > limit) throw new Error("File is missing or exceeds the text limit.");
     return await fs.readFile(file, "utf8");
   }
-  if (call.name !== "write_file") throw new Error("Unknown workspace tool.");
   if (typeof args.content !== "string" || Buffer.byteLength(args.content) > limit) throw new Error("Edit exceeds the text limit.");
   if (!approveEdit || !(await approveEdit({ path: args.path, content: args.content, exists: Boolean(stat) }))) return "The user did not approve this edit.";
   signal?.throwIfAborted();
