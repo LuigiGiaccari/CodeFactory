@@ -13,6 +13,7 @@ sys.dont_write_bytecode=True
 
 HERE=Path(__file__).resolve().parent
 EDITOR=HERE.parent/'editor'
+BRAND=HERE.parents[1]/'assets'/'brand'
 spec=importlib.util.spec_from_file_location('editor_packager',EDITOR/'package.py')
 packager=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packager)
@@ -38,7 +39,10 @@ def build(dist):
         for filename,data in packager.engine_files():
             dest=app/filename; dest.parent.mkdir(exist_ok=True); dest.write_bytes(data)
         media=app/'media'; media.mkdir()
-        for filename in ('chat.css','chat.js','actions.js','context.js','transcript.js','transcript.css'): shutil.copyfile(EDITOR/'media'/filename,media/filename)
+        icon='factory-c.ico' if windows else 'factory-c.png'
+        shutil.copyfile(BRAND/icon,media/icon)
+        for filename in ('chat.css','chat.js','actions.js','context.js','transcript.js','transcript.css'):
+            shutil.copyfile(EDITOR/'media'/filename,media/filename)
         for filename in ('appearance.css','appearance.js','review.html','review.js'):
             shutil.copyfile(HERE/filename,media/filename)
         for filename in ('sidebar.css','sidebar.js'):
@@ -47,6 +51,7 @@ def build(dist):
         page=page.replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('</head>','<link rel="stylesheet" href="appearance.css"><script src="appearance.js"></script></head>')
         page=page.replace('{{transcript}}','transcript.js').replace('{{transcriptCss}}','transcript.css')
         sidebar=(HERE/'media'/'sidebar.html').read_text(encoding='utf-8')
+        sidebar=sidebar.replace('{{brandmark}}',(BRAND/'factory-c.svg').read_text(encoding='utf-8').strip())
         page=page.replace('</head>','<link rel="stylesheet" href="sidebar.css"></head>')
         page=page.replace('<body>','<body>'+sidebar)
         page=page.replace('<script src="chat.js">','<script src="sidebar.js"></script><script src="chat.js">')

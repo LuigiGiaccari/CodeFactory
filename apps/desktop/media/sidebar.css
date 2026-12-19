@@ -39,7 +39,8 @@ body > main textarea#prompt { padding:.65rem; border-color:var(--side-edge) }
 }
 .side-brand { min-height:58px; display:flex; align-items:center; gap:10px; padding:0 20px; font-size:1.12rem; font-weight:700; letter-spacing:-.04em }
 #sideClose { display:none; margin-left:auto; background:transparent; padding:2px 6px }
-.side-brandmark { position:relative; flex:none; width:21px; height:22px; background:var(--accent); clip-path:polygon(0 21%,56% 0,100% 16%,100% 47%,61% 32%,30% 44%,30% 62%,60% 51%,92% 63%,92% 86%,37% 100%,0 84%) }
+.side-brandmark { flex:none }
+.side-brandmark svg { display:block; width:22px; height:22px; fill:var(--accent) }
 .side-nav { display:flex; flex-direction:column; gap:3px; padding:10px 12px 16px; border-block:1px solid var(--side-edge) }
 #workspaceSidebar button { border:1px solid transparent; border-radius:6px; color:inherit; font:inherit }
 .side-nav button { display:flex; align-items:center; gap:12px; min-height:33px; width:100%; text-align:left; padding:6px 10px; background:transparent; font-size:.86rem!important }

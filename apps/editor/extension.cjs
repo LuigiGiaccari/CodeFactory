@@ -45,6 +45,10 @@ exports.activate = (context) => {
       parallel ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active,
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [assets] },
     );
+    currentPanel.iconPath = {
+      light: vscode.Uri.joinPath(assets, "factory-c-light.svg"),
+      dark: vscode.Uri.joinPath(assets, "factory-c.svg"),
+    };
     current=currentPanel;
     panels.set(currentPanel,null);
     currentPanel.onDidChangeViewState(({webviewPanel})=>{if(webviewPanel.active) current=currentPanel;});
