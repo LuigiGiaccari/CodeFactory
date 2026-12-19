@@ -115,7 +115,7 @@ async function main() {
       await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"desktop-dark-preview.png")});
     }
     await page.locator("#theme").selectOption("light");
-    await page.waitForFunction(()=>matchMedia("(prefers-color-scheme: light)").matches && !document.querySelector("#theme").disabled);
+    await page.waitForFunction(()=>document.documentElement.dataset.theme==="light" && !document.querySelector("#theme").disabled);
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"light");
     await app.close();
     app=await _electron.launch({executablePath:exe,env,timeout:30000});
@@ -125,7 +125,7 @@ async function main() {
     assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(247, 249, 250)");
     if(process.env.CODEFACTORY_QA_SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"desktop-light.png")});
     await page.locator("#theme").selectOption("dark");
-    await page.waitForFunction(()=>matchMedia("(prefers-color-scheme: dark)").matches && !document.querySelector("#theme").disabled);
+    await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark" && !document.querySelector("#theme").disabled);
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"dark");
     pass("Fresh native and rendered windows are dark, light choice survives restart, and dark can be restored");
 

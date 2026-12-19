@@ -40,7 +40,7 @@ def build(dist):
         for filename in ('appearance.css','appearance.js','review.html','review.js'):
             shutil.copyfile(HERE/filename,media/filename)
         page=(EDITOR/'media'/'chat.html').read_text().replace('{{source}}',"'self'").replace('{{js}}','chat.js').replace('{{css}}','chat.css')
-        page=page.replace('</head>','<link rel="stylesheet" href="appearance.css"><script defer src="appearance.js"></script></head>')
+        page=page.replace('</head>','<link rel="stylesheet" href="appearance.css"><script src="appearance.js"></script></head>')
         (media/'index.html').write_text(page,encoding='utf-8')
         if windows:
             shutil.copyfile(HERE/'install.ps1',tmp/'install.ps1')

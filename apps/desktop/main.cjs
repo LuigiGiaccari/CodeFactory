@@ -52,6 +52,7 @@ async function initialize() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      additionalArguments: ["--codefactory-theme="+nativeTheme.themeSource],
     },
   });
   mainWindow = win;
@@ -113,7 +114,7 @@ async function initialize() {
         title: "Review file contents",
         backgroundColor: colors[nativeTheme.themeSource],
         autoHideMenuBar: true,
-        webPreferences: { preload: path.join(__dirname, "review-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false },
+        webPreferences: { preload: path.join(__dirname, "review-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, additionalArguments:["--codefactory-theme="+nativeTheme.themeSource] },
       });
       const closed = new Promise((resolve) => preview.once("closed", resolve));
       try {
