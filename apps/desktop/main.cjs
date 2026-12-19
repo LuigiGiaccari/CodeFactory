@@ -15,16 +15,19 @@ const data = path.resolve(
   "desktop",
 );
 app.setPath("userData", data);
-app.setAppUserModelId("tools.codefactory.desktop");
+const appId = "tools.codefactory.desktop";
+app.setAppUserModelId(appId);
 const colors = { dark: "#171b20", light: "#f7f9fa" };
 nativeTheme.themeSource = "dark";
 let mainWindow;
 
 const reviewPage = path.join(__dirname, "media", "review.html");
+const windowIcon = path.join(__dirname, "media", process.platform === "win32" ? "factory-c.ico" : "factory-c.png");
 
 function createReviewWindow(parent, title) {
   const window = new BrowserWindow({
     parent, modal: true, width: 730, height: 560, title,
+    icon: windowIcon,
     backgroundColor: colors[nativeTheme.themeSource],
     autoHideMenuBar: true,
     webPreferences: {
@@ -155,6 +158,7 @@ async function initialize() {
     const trees=new Map(Object.entries(settings.taskTrees || {}));
     const win = new BrowserWindow({
       title: "CodeFactory",
+      icon: windowIcon,
       minWidth: 430,
       minHeight: 420,
       width: 1180,
@@ -169,6 +173,14 @@ async function initialize() {
         additionalArguments: ["--codefactory-theme="+nativeTheme.themeSource,...(parallel?["--codefactory-secondary"]:[])],
       },
     });
+    if (process.platform === "win32") {
+      win.setAppDetails({
+        appId,
+        appIconPath: windowIcon,
+        relaunchCommand: '"' + process.execPath + '"',
+        relaunchDisplayName: app.getName(),
+      });
+    }
     mainWindow = win;
     win.on("focus",()=>{mainWindow=win;});
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
