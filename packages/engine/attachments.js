@@ -4,6 +4,7 @@ import { readText, unchanged, validText } from "./text-file.js";
 import { targetFile } from "./workspace.js";
 
 const imageLimit = 4 * 1024 * 1024;
+const reviewedImages = new WeakMap();
 const selectionLimit = 64 * 1024;
 const mimeTypes = {".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp"};
 const invalidImage = () => Error("Choose an intact, static PNG, JPEG or WebP image with a matching file extension.");
@@ -102,7 +103,9 @@ export async function readImage(file) {
       offset+=bytesRead;
     }
     if (!unchanged(await handle.stat(),stat)) throw Error("Image changed while reading.");
-    return imageAttachment(path.basename(file),bytes);
+    const image = imageAttachment(path.basename(file),bytes);
+    reviewedImages.set(image,{name:image.name,width:image.width,height:image.height,size:bytes.length});
+    return image;
   } finally { await handle.close(); }
 }
 
@@ -139,27 +142,33 @@ export async function readSelection(workspace,name,startLine,endLine) {
   return selection(path.relative(root,file),startLine,endLine,text);
 }
 
-export function turnAttachments(items) {
+export function turnAttachments(items, {estimateOnly=false} = {}) {
   if (!Array.isArray(items) || items.length>8) throw Error("Choose up to eight attachments per turn.");
-  const sections=[],images=[];
+  const sections=[],images=[],selectionPaths=[];
   let total=0,tokens=0;
   for (const item of items) {
     if (typeof item?.name!=="string") throw Error("Attachments must contain a name.");
     if (item.kind==="image") {
-      const image=imageAttachment(item.name,item.bytes);
-      total+=image.bytes.length;
+      // Reuse the dimensions of images already reviewed in the picker while typing.
+      // Sending always validates the bytes again.
+      const image=(estimateOnly && reviewedImages.get(item)) || imageAttachment(item.name,item.bytes);
+      total+=image.size ?? image.bytes.length;
       if (total>2*imageLimit) throw Error("Choose up to 8 MiB of images per turn.");
-      const base64=image.bytes.toString("base64");
-      images.push({base64,url:"data:"+image.mimeType+";base64,"+base64});
+      if (estimateOnly) images.push({width:image.width,height:image.height});
+      else {
+        const base64=image.bytes.toString("base64");
+        images.push({base64,url:"data:"+image.mimeType+";base64,"+base64});
+      }
       tokens+=85+170*Math.ceil(image.width/512)*Math.ceil(image.height/512);
       sections.push("Image: "+image.name+" ("+image.width+"×"+image.height+")");
     } else if (item.kind==="selection") {
       const {name,startLine,endLine,text}=selection(item.name,item.startLine,item.endLine,item.text);
+      if (!selectionPaths.includes(name)) selectionPaths.push(name);
       sections.push("Selected code: "+name+":"+startLine+"-"+endLine+"\n"+text);
     } else {
       if (item.kind && item.kind!=="text" || typeof item.text!=="string") throw Error("Attachments must contain a name and text.");
       sections.push("Attachment: "+item.name+"\n"+item.text);
     }
   }
-  return {sections,images,tokens};
+  return {sections,images,tokens,selectionPaths};
 }

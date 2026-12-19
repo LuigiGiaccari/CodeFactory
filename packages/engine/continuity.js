@@ -10,7 +10,7 @@ export function excerpt(text, max) {
   return text.slice(0,head) + "…" + text.slice(text.length-(max-head-1));
 }
 
-export function continuityNotes(previous, messages, start, end, clean=text=>text) {
+export function continuityNotes(previous, messages, start, end, clean=text=>text, offset=0) {
   const notes = Object.fromEntries(groups.map(name=>[name,[]]));
   function remember(group, number, value) {
     if (!value) return;
@@ -25,7 +25,7 @@ export function continuityNotes(previous, messages, start, end, clean=text=>text
   for (const group of groups)
     for (const {number,text} of previous?.[group] ?? []) remember(group,number,text);
   for (let i=start;i<end;i++) {
-    const message = messages[i], number = i+1, body = message.content;
+    const message = messages[i], number = offset+i+1, body = message.content;
     if (typeof body === "string" && body.trim()) {
       if (message.role === "user") remember("Goal",number,body);
       if (message.role === "assistant") remember("Result",number,body);
