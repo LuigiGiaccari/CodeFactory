@@ -100,6 +100,37 @@ async function initialize() {
     const chat = conversations.get(event.sender);
     if (chat && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === pathToFileURL(page).href) return chat;
   };
+  const packagedWindows = process.platform === "win32" && process.arch === "x64" && app.isPackaged &&
+    path.basename(process.execPath).toLowerCase() === "codefactory.exe" &&
+    path.resolve(__dirname) === path.join(path.dirname(process.execPath), "resources", "app");
+  const { checkUpdate, downloadUpdate } = await import(pathToFileURL(path.join(__dirname, "engine/updates.js")).href);
+  const currentVersion = require("./package.json").version;
+  const updater = require("./updates.cjs").createDesktopUpdater({
+    currentVersion, destination: packagedWindows ? path.dirname(process.execPath) : null,
+    data, checkUpdate, downloadUpdate,
+    publish: state => {
+      for (const { win } of conversations.values())
+        if (!win.isDestroyed()) win.webContents.send("codefactory:update-state", state);
+    },
+  });
+  if (packagedWindows) {
+    app.once("will-quit", () => {
+      try { updater.exiting(); }
+      catch (error) { dialog.showErrorBox("CodeFactory update", error.message + " Retry the update or contact your administrator."); }
+    });
+  }
+  ipcMain.handle("codefactory:update-state", event => fromChat(event) ? updater.getState() : undefined);
+  ipcMain.handle("codefactory:update", (event, action) => {
+    const chat = fromChat(event);
+    if (!chat) return;
+    if (action === "check") return updater.check();
+    if (action !== "install" || !packagedWindows) return;
+    return updater.act(async version => (await dialog.showMessageBox(chat.win, {
+      type: "question", buttons: ["Cancel", "Install after exit"], defaultId: 0, cancelId: 0,
+      message: `Update to CodeFactory ${version}?`,
+      detail: "Download the Windows release from GitHub and install it after you close all Desktop windows.",
+    })).response === 1);
+  });
   ipcMain.handle("codefactory:copy-text", (event, text) => {
     if (!fromChat(event) || typeof text !== "string") throw Error("Invalid clipboard request.");
     clipboard.writeText(text);
@@ -180,6 +211,7 @@ async function initialize() {
   const {dataHome,listSessions,searchSessions} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   await openConversation(settings.workspace,false);
+  if (packagedWindows) void updater.start();
 
   async function openConversation(initialWorkspace,parallel) {
     let currentWorkspace=initialWorkspace;
@@ -199,7 +231,8 @@ async function initialize() {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        additionalArguments: ["--codefactory-theme="+nativeTheme.themeSource,...(parallel?["--codefactory-secondary"]:[])],
+        additionalArguments: ["--codefactory-theme="+nativeTheme.themeSource, "--codefactory-version="+currentVersion,
+          ...(parallel?["--codefactory-secondary"]:[])],
       },
     });
     if (process.platform === "win32") {

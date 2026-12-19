@@ -15,10 +15,11 @@ engine_files = [file for file in engine_files if not file.name.endswith(".test.j
 with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
     for file in [root / "package.json", *sorted((root / "apps/cli").glob("*.js")), *engine_files]:
         archive.write(file, file.relative_to(root).as_posix())
+    archive.write(root / "scripts/cli-launch.cjs", "codefactory-launch.cjs")
     launcher = zipfile.ZipInfo("codefactory")
     launcher.create_system = 3
     launcher.external_attr = 0o100755 << 16
-    archive.writestr(launcher, '#!/bin/sh\nexec node "$(dirname "$0")/apps/cli/main.js" "$@"\n')
-    archive.writestr("codefactory.cmd", '@echo off\r\nnode "%~dp0apps\\cli\\main.js" %*\r\n')
-    archive.writestr("INSTALL.txt", "Install Node.js 22 or later. Extract this archive into a new directory.\nRun codefactory --help (codefactory.cmd on Windows).\n")
+    archive.writestr(launcher, '#!/bin/sh\nexec node "$(dirname "$0")/codefactory-launch.cjs" "$@"\n')
+    archive.writestr("codefactory.cmd", '@echo off\r\nnode "%~dp0codefactory-launch.cjs" %*\r\n')
+    archive.writestr("INSTALL.txt", "Install Node.js 22 or later. Extract this archive into a new directory.\nRun codefactory --help (codefactory.cmd on Windows).\nCheck with codefactory update. Install with codefactory update --install.\n")
 print(target)

@@ -1,6 +1,18 @@
 # <img src="assets/brand/factory-c.png" alt="" width="40" height="40" align="center"> CodeFactory
 
-CodeFactory 0.1.0 provides a CLI, a Windows desktop app, and a VS Code extension. They share the same engine for routing, streaming, workspace file tools, edit approval, and session history. The clients load provider settings from a private file on the machine that makes the request.
+CodeFactory provides a CLI, a Windows desktop app, and a VS Code extension. They share the same engine for routing, streaming, workspace file tools, edit approval, and session history. The clients load provider settings from a private file on the machine that makes the request.
+
+## Install and update
+
+Download your package from [CodeFactory Releases](https://github.com/LuigiGiaccari/CodeFactory/releases/latest). If you already have 0.1.0, install the new package once using the instructions below. The built-in updater starts with 0.1.1.
+
+| Client | Install the release | Check for future releases |
+| --- | --- | --- |
+| Windows Desktop | Extract the entire Desktop ZIP, close CodeFactory, and run the included `install.ps1`. | Choose **Check for updates**. Approve an available update and close the app to finish installation. |
+| Portable CLI | Extract the CLI ZIP to a new folder. Use its `codefactory.cmd` on Windows or `codefactory` on Unix with Node.js 22+ on PATH. | Run `codefactory update` to check, then `codefactory update --install` to install. Unix installations require `/usr/bin/unzip` to apply an update. |
+| VS Code | Use **Extensions: Install from VSIX…** and select the downloaded `.vsix` file. | Run **CodeFactory: Check for Updates** from the Command Palette and accept the installation prompt. |
+
+Updates use the public GitHub release and verify the downloaded package's size and SHA-256 digest. Your provider profile and conversations remain in their external data directories.
 
 ## Run locally
 
@@ -208,7 +220,7 @@ Before building the Windows desktop ZIP, run `npm ci --prefix apps/desktop/packa
 
 | Client | Build | Use |
 | --- | --- | --- |
-| CLI | `python scripts/package-cli.py` | Extract `dist/CodeFactory-CLI-0.1.0.zip` and run `codefactory` or `codefactory.cmd` with Node on PATH. |
+| CLI | `python scripts/package-cli.py` | Extract the CLI ZIP from `dist/` and run `codefactory` or `codefactory.cmd` with Node on PATH. |
 | Editor | `python apps/editor/package.py` | Install the VSIX in `apps/editor/dist`, then run **CodeFactory: Open Chat** in a trusted workspace. |
 | Desktop | `python apps/desktop/package.py --electron-dist <stock-electron-directory>` | Use the x64 Electron version pinned in `apps/desktop/package.json`. Extract the Windows zip in `apps/desktop/dist` and launch `application/CodeFactory.exe`. |
 

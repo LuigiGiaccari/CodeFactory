@@ -8,9 +8,12 @@ import { manage, management } from "./conversations.js";
 import { manageRestart } from "./restart.js";
 import { jobCommand } from "./jobs.js";
 import { suggest, history } from "./suggestions.js";
+import { updateCLI } from "./update.js";
 import { listOrStarModels } from "./models.js";
 
-const help = `CodeFactory CLI 0.1.0
+const {version} = JSON.parse(await fs.readFile(new URL("../../package.json", import.meta.url), "utf8"));
+const help = `CodeFactory CLI ${version}
+  codefactory update [--install] [--json]
   codefactory models [--tier free|paid|unknown] [--favorites] [--json]
   codefactory models --star <id> | --unstar <id>
   codefactory profiles [--json]
@@ -46,7 +49,7 @@ approval. Commands prompt for each invocation. For batch runs, use --command-app
 --no-tools disables all workspace tools. Sessions use CODEFACTORY_HOME or your user data directory.`;
 const argumentSpec = {
   allowPositionals: true, options: {
-    help: { type: "boolean", short: "h" }, version: { type: "boolean" },
+    help: { type: "boolean", short: "h" }, version: { type: "boolean" }, install: { type: "boolean" },
     config: { type: "string" }, profile: { type: "string" }, model: { type: "string" },
     tier: { type: "string" }, favorites: { type: "boolean" }, star: { type: "string" }, unstar: { type: "string" },
     prompt: { type: "string" }, workspace: { type: "string" }, session: { type: "string" },
@@ -104,12 +107,21 @@ async function main() {
   }
   const { values, positionals } = args;
   const [command] = positionals;
-  if (values.version) { console.log("0.1.0"); return; }
+  if (values.version) { console.log(version); return; }
   if (values.help || !command) { console.log(help); return; }
-  if ((values.select || values.image) && !["run","chat"].includes(command)) throw Error("Use selection or image attachments with run or chat.");
   if (command !== "models" && ["tier", "favorites", "star", "unstar"].some(key => key in values)) {
     throw new Error("Use model filters and star options with models.");
   }
+  if (command === "update" && positionals.length === 1) {
+    const result = await updateCLI({ currentVersion: version, install: values.install, signal: controller.signal });
+    if (values.json) output(result);
+    else console.log(result.installed ? "Installed CodeFactory CLI " + result.version + "."
+      : result.available ? "CodeFactory CLI " + result.version + " is available. Run codefactory update --install."
+      : "CodeFactory CLI " + version + " is up to date.");
+    return;
+  }
+  if (values.install) throw new Error("Use --install with the update command.");
+  if ((values.select || values.image) && !["run","chat"].includes(command)) throw Error("Use selection or image attachments with run or chat.");
   if (positionals.length !== (["worktree","memory","restart","job","message"].includes(command)?2:1) ||
       (!management.has(command) && !["models","profiles","route","run","chat","execute-plan","sessions","cost","report","issue-preview","issue-create","restart","job","message","history","suggest"].includes(command))) throw new Error("Unknown command. Use --help.");
   const engine = await createEngine({ profilePath: values.config });
