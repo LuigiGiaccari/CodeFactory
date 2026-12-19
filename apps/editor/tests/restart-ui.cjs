@@ -4,7 +4,7 @@ const path=require("node:path");
 const fixture=require("../../../tests/restart-fixture.cjs");
 
 // Both installed GUI clients exercise the same visible controls and fixture.
-exports.verify=async function verify(frame,{workspace,send,reply,approveEdit,fresh}) {
+exports.verify=async function verify(frame,{workspace,send,reply,approveEdit,fresh,selectSession=id=>frame.locator("#sessions").selectOption(id)}) {
   const file=path.join(workspace,fixture.path);
   await fs.writeFile(file,fixture.before,{flag:"wx"});
   await fresh();
@@ -33,7 +33,7 @@ exports.verify=async function verify(frame,{workspace,send,reply,approveEdit,fre
     return sessions.inputValue();
   }
   async function sourceAgain() {
-    await sessions.selectOption(source);
+    await selectSession(source);
     await frame.locator("#chat").getByText(fixture.editedReply,{exact:true}).waitFor();
     assert.equal(await sessions.inputValue(),source);
   }

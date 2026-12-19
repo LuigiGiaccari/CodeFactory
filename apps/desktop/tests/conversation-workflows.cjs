@@ -167,8 +167,9 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     await catalog.verifyFile(second,contents);
   }
   pass("Scoped instructions, a large-file line range, and declined and approved partial edits passed in the installed app");
+  const selectSession=id=>page.locator('[data-session-id="'+id+'"]').click();
   await require("../../editor/tests/restart-ui.cjs").verify(page,{
-    workspace:second,send:text=>send(page,text),approveEdit:approve,
+    workspace:second,send:text=>send(page,text),approveEdit:approve,selectSession,
     reply:async text=>{await page.locator("#chat article").last().getByText(text,{exact:true}).waitFor();await waitIdle(page);},
     fresh:async()=>{await page.locator("#new").click();await page.waitForFunction(()=>!document.querySelector("#sessions").value);},
   });
@@ -184,6 +185,6 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     return {recipient,close:()=>recipient.close()};
   }});
   pass("Two concurrent Desktop windows completed overlapping requests and exchanged a message");
-  await require("../../editor/tests/quality-ui.cjs").verify(page,{workspace:second,home});
+  await require("../../editor/tests/quality-ui.cjs").verify(page,{workspace:second,home,selectSession});
   pass("Long conversation paging, evidence-based compaction and reviewed prompt suggestions");
 };

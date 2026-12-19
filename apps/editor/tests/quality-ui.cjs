@@ -2,11 +2,11 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const quality = require("../../../tests/quality-fixture.cjs");
 
-exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HOME}) {
+exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HOME,selectSession=id=>frame.locator("#sessions").selectOption(id)}) {
   const {id,file} = await quality.seed(home,workspace);
   await frame.locator("#new").click();
   await frame.locator("#sessions option[value='"+id+"']").waitFor({state:"attached"});
-  await frame.locator("#sessions").selectOption(id);
+  await selectSession(id);
   const rows = frame.locator("#chat article");
   await rows.last().getByText("Pending: validate catalog.csv against the sample rows.",{exact:true}).waitFor();
   const current = await rows.count();
