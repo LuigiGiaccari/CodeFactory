@@ -1,0 +1,73 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+
+async function screenshot(page,name) {
+  const dir = process.env.CODEFACTORY_QA_SCREENSHOT_DIR;
+  if (!dir) return;
+  await fs.mkdir(dir,{recursive:true});
+  await page.screenshot({path:path.join(dir,name+".png")});
+}
+
+module.exports = async function setupRecents({app,page,home,one,profile,settings,selectPath,model,pass}) {
+  const prompt = page.locator("#prompt");
+  const send = page.locator("#send");
+  const welcome = page.locator("#setupActions");
+  const menu = page.locator("#workspaceMenuToggle");
+  await page.locator("#welcomeProfile").waitFor();
+  await page.locator("#welcomeWorkspace").waitFor();
+  assert.equal(await send.isDisabled(),true);
+  await prompt.fill("Review the test workspace");
+  await screenshot(page,"desktop-setup");
+  const [parallel] = await Promise.all([app.waitForEvent("window"),page.locator("#parallel").click()]);
+  await parallel.locator("#welcomeProfile").waitFor();
+  await selectPath(app,page,"#welcomeProfile",profile);
+  await page.locator("#models option[value="+model+"]").waitFor({state:"attached"});
+  await parallel.locator("#models option[value="+model+"]").waitFor({state:"attached"});
+  await parallel.close();
+  assert.equal(await page.locator("#welcomeProfile").isVisible(),false);
+  assert.equal(await send.isDisabled(),true);
+  const note = path.join(home,"intro.txt");
+  await fs.writeFile(note,"Review this example.");
+  await selectPath(app,page,"#attach",note);
+  await page.waitForFunction(()=>document.querySelector("#attachment").textContent==="intro.txt");
+  await selectPath(app,page,"#welcomeWorkspace",one);
+  await welcome.waitFor({state:"hidden"});
+  assert.equal(await send.isEnabled(),true);
+  assert.equal(await prompt.inputValue(),"Review the test workspace");
+  await page.waitForFunction(()=>document.querySelector("#attachment").textContent==="intro.txt");
+  await page.locator("#reviewAttachments").click();
+  await page.locator("#removeAttachment").click();
+  await page.locator("#attachmentsDialog").waitFor({state:"hidden"});
+  await prompt.fill("");
+  const broken = path.join(home,"invalid.json");
+  await fs.writeFile(broken,"{");
+  await selectPath(app,page,"#setup",broken);
+  await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("malformed JSON"));
+  assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).profile,profile);
+  assert.equal(await page.locator("#activeProfile").textContent(),path.basename(profile));
+  assert.equal(await send.isEnabled(),true);
+  pass("First-run setup preserves the draft and keeps the working provider after an invalid replacement");
+
+  const copies = ["client-a","client-b"].map(parent=>path.join(home,parent,"storefront"));
+  for (const dir of copies) {
+    await fs.mkdir(dir,{recursive:true});
+    await selectPath(app,page,"#chooseWorkspace",dir);
+    await page.waitForFunction(path=>document.querySelector("#workspaceMenuToggle").title===path,dir);
+  }
+  await menu.click();
+  const list = page.locator("#recentWorkspaces");
+  assert.equal(await list.getByText("storefront",{exact:true}).count(),2);
+  assert.deepEqual((await list.locator("small").allTextContents()).slice(0,2),copies.map(dir=>path.dirname(dir)).reverse());
+  assert.equal(await list.locator('[aria-current="true"]').getAttribute("title"),copies[1]);
+  await screenshot(page,"desktop-workspace-picker");
+  await list.getByTitle(copies[0],{exact:true}).click();
+  await page.waitForFunction(path=>document.querySelector("#workspaceMenuToggle").title===path,copies[0]);
+  await menu.click();
+  assert.equal(await list.locator('[aria-current="true"]').getAttribute("title"),copies[0]);
+  await list.getByTitle(one,{exact:true}).click();
+  await page.waitForFunction(path=>document.querySelector("#workspaceMenuToggle").title===path,one);
+  const saved = JSON.parse(await fs.readFile(settings,"utf8"));
+  assert.deepEqual(saved.recentWorkspaces,[one,copies[0],copies[1]]);
+  pass("Recent workspace paths disambiguate same-name folders and restore the active selection");
+};

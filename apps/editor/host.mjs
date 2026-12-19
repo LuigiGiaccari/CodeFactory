@@ -52,13 +52,13 @@ export function createChatHost(api) {
         engine = await api.createEngine({ profilePath: (await api.getProfile()) || undefined });
       } catch (error) {
         if (error.code === "ENOENT")
-          throw Error("Choose a configuration file using Choose profile to start a conversation.");
+          throw Error("Choose a provider profile (.json) to start a conversation.");
         throw error;
       }
     }
     return engine;
   }
-  async function refresh(adoptNewDraft=false) {
+  async function refresh(adoptNewDraft=false, firstWorkspace=false) {
     baseWorkspace = await api.getWorkspace();
     workspace = tree?.workspace || baseWorkspace;
     const workspaceKey = createHash("sha256")
@@ -66,8 +66,8 @@ export function createChatHost(api) {
       .digest("hex");
     const draftKey=workspaceKey+"."+(sessionId || "new");
     const adoptFrom=adoptNewDraft ? workspaceKey+".new" : undefined;
-    context.selectDraft(draftKey,adoptFrom);
-    post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey, draftKey, adoptFrom });
+    context.selectDraft(draftKey,adoptFrom,firstWorkspace);
+    post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey, draftKey, adoptFrom, firstWorkspace });
     context.report();
     const instance = await getEngine();
     if (!tree && baseWorkspace && api.getTree) {
@@ -132,14 +132,15 @@ export function createChatHost(api) {
       if (message.type === "setup") {
         const selected = await api.chooseProfile();
         if (!selected) return;
-        engine = undefined;
+        engine = selected.engine;
         changeConversation(undefined);
         await refresh();
       } else if (message.type === "chooseWorkspace") {
-        if (!(await api.chooseWorkspace())) return;
+        const firstWorkspace = !baseWorkspace;
+        if (!(await api.chooseWorkspace(message.recent))) return;
         tree=undefined;
         changeConversation(undefined);
-        await refresh();
+        await refresh(false,firstWorkspace);
       } else if (message.type === "ready") {
         await refresh();
         if (!cleanupTimer) {
@@ -198,7 +199,7 @@ export function createChatHost(api) {
         if (message.type==="jobCancel") await instance.cancelJob({...scope,id});
         const items=await instance.jobs(scope);
         id=items.some(item=>item.id===id)?id:items[0]?.id;
-        post("jobs",{ticket:message.ticket,items,id,output:id?await instance.jobOutput({...scope,id}):null});
+        post("jobs",{ticket:message.ticket,workspace,items,id,output:id?await instance.jobOutput({...scope,id}):null});
       } else if (message.type === "rules") {
         if (!workspace) throw Error("Choose a workspace to inspect its instructions.");
         const instance = await getEngine();
@@ -225,7 +226,7 @@ export function createChatHost(api) {
         if (message.type==="memorySave") await (message.id?instance.updateMemory:instance.addMemory)(fields);
         if (message.type==="memoryRemove") await instance.removeMemory(fields);
         if (message.type==="memorySetting") await instance.memorySettings({workspace,enabled:message.enabled});
-        post("memories",{entries:await instance.listMemory({workspace}),settings:await instance.memorySettings({workspace})});
+        post("memories",{ticket:message.ticket,entries:await instance.listMemory({workspace}),settings:await instance.memorySettings({workspace})});
       } else if (message.type === "importChat" || message.type==="importChoice") {
         if (!workspace) throw Error("Choose a workspace for the imported conversation.");
         const instance=await getEngine();

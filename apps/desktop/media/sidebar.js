@@ -323,7 +323,7 @@
     lineNumbers.textContent = "";
     markSelected();
   }
-  async function preview(path) {
+  async function preview(path, refresh = false) {
     const request = ++previewRequest;
     previewId = undefined;
     clearHighlight();
@@ -331,22 +331,29 @@
     markSelected();
     by("sidePreviewPane").hidden = false;
     by("sideFileTitle").textContent = path;
-    filePreview.textContent = "";
-    lineNumbers.textContent = "";
+    if (!refresh) {
+      filePreview.textContent = "";
+      lineNumbers.textContent = "";
+    }
     const status = by("sidePreviewStatus");
     status.textContent = "Loading file…";
     try {
       const result = await api.files({ action:"preview", path, workspaceKey });
       if (request !== previewRequest) return;
       status.textContent = result.truncated ? "Showing the beginning of this file." : result.text ? "" : "Empty file.";
+      const top = refresh ? filePreview.scrollTop : 0, left = refresh ? filePreview.scrollLeft : 0;
       filePreview.textContent = result.text;
       const lineCount = filePreview.value.split("\n").length;
       lineNumbers.textContent = Array.from({length:lineCount}, (_, index) => index + 1).join("\n");
-      filePreview.scrollTop = filePreview.scrollLeft = lineNumbers.scrollTop = 0;
+      filePreview.scrollTop = lineNumbers.scrollTop = top;
+      filePreview.scrollLeft = left;
       previewId = result.previewId;
       updateSelection();
     } catch (error) {
-      if (request === previewRequest) status.textContent = errorText(error);
+      if (request !== previewRequest) return;
+      filePreview.textContent = "";
+      lineNumbers.textContent = "";
+      status.textContent = errorText(error).replace(/^Error invoking remote method 'codefactory:files': Error: /, "");
     }
   }
   by("sideCloseFile").onclick = () => {
@@ -366,6 +373,7 @@
         row.setAttribute("aria-expanded", "false");
       } else {
         children = document.createElement("ul");
+        children.dataset.directory = entry.path;
         item.append(children);
         row.setAttribute("aria-expanded", "true");
         listDirectory(children, entry.path);
@@ -374,7 +382,7 @@
     row.title = entry.path;
     row.dataset.path = entry.path;
     if (directory) row.setAttribute("aria-expanded", "false");
-    if (entry.path === selectedFile) row.setAttribute("aria-current", "true");
+    if (!directory && entry.path === selectedFile) row.setAttribute("aria-current", "true");
     const glyph = document.createElement("span");
     glyph.className = "file-glyph";
     glyph.setAttribute("aria-hidden", "true");
@@ -384,37 +392,57 @@
   }
   async function listDirectory(list, path, cursor) {
     const generation = treeGeneration;
+    const loadedPages = Number(list.dataset.pages || 0);
+    list.querySelector(":scope > .side-list-status")?.remove();
     const note = document.createElement("li");
-    note.className = "side-muted";
+    note.className = "side-muted side-list-status";
     note.setAttribute("role", "status");
     note.textContent = "Loading…";
     list.append(note);
     try {
-      const page = await api.files({ action:"list", path, workspaceKey, cursor });
-      if (generation !== treeGeneration || !list.isConnected) return;
-      note.remove();
-      list.append(...page.entries.map(fileEntry));
-      if (page.nextCursor) {
-        const more = document.createElement("li");
-        more.append(button("Load more", () => {
-          more.remove();
-          listDirectory(list, path, page.nextCursor);
-        }));
-        list.append(more);
-      } else if (page.truncated || !list.childElementCount) {
-        note.textContent = page.truncated ? "Directory listing limited." : "Empty folder.";
-        list.append(note);
+      // Reload the number of pages the reader had open. Reuse matching rows
+      // and their child lists so expansion and scroll positions survive.
+      const entries = [];
+      let page, pageCount = 0, next = cursor;
+      do {
+        page = await api.files({ action:"list", path, workspaceKey, cursor:next });
+        if (generation !== treeGeneration || !note.isConnected) return;
+        entries.push(...page.entries);
+        next = page.nextCursor;
+        pageCount++;
+      } while (!cursor && next && pageCount < loadedPages);
+      list.dataset.pages = String(cursor ? loadedPages + pageCount : pageCount);
+      if (cursor) {
+        note.before(...entries.map(fileEntry));
+      } else {
+        const existing = new Map(Array.from(list.children, item => [item.firstElementChild?.dataset.path, item]));
+        const items = entries.map(entry => {
+          const item = existing.get(entry.path);
+          const sameKind = item && item.firstElementChild.hasAttribute("aria-expanded") === (entry.kind === "directory");
+          return sameKind ? item : fileEntry(entry);
+        });
+        const focus = list.contains(document.activeElement) ? document.activeElement : null;
+        list.replaceChildren(...items, note);
+        if (focus?.isConnected) focus.focus({preventScroll:true});
       }
+      if (page.nextCursor) {
+        note.replaceChildren(button("Load more", () => listDirectory(list, path, page.nextCursor)));
+      } else if (page.truncated || list.childElementCount === 1) {
+        note.textContent = page.truncated ? "Directory listing limited." : "Empty folder.";
+      } else note.remove();
     } catch (error) {
-      if (generation === treeGeneration && list.isConnected) note.textContent = errorText(error);
+      if (generation === treeGeneration && note.isConnected) note.textContent = errorText(error);
     }
   }
-  function reloadTree() {
-    ++treeGeneration;
+  async function reloadTree() {
+    const generation = ++treeGeneration;
     treeRequested = true;
-    closePreview();
-    fileTree.replaceChildren();
-    if (workspaceKey) listDirectory(fileTree, "");
+    if (!workspaceKey) return;
+    if (selectedFile !== undefined) void preview(selectedFile, true);
+    for (const list of [fileTree, ...fileTree.querySelectorAll("ul")]) {
+      if (generation !== treeGeneration) return;
+      if (list.isConnected) await listDirectory(list, list.dataset.directory || "");
+    }
   }
   by("sideFilesRefresh").onclick = reloadTree;
 
@@ -495,6 +523,7 @@
       ++treeGeneration;
       closePreview();
       fileTree.replaceChildren();
+      delete fileTree.dataset.pages;
       treeRequested = false;
       if (expanded && view === "files" && workspaceKey) reloadTree();
     } else if (m.type === "resumed" || m.type === "clear") {

@@ -46,6 +46,12 @@ dialog:modal { max-height:85vh; overflow:auto }
 #restartDialog,#jobsDialog,#suggestDialog { width:42rem;max-width:90vw }
 dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto }
 #jobsDialog label,#mailDialog label {display:block;margin:.7rem 0}
+#memoryFields,#jobFields {border:0; margin:0; padding:0; min-width:0}
+#memoryFields {margin-bottom:.55rem}
+#jobArgs > div {display:flex; align-items:center; gap:.6rem; margin:.5rem 0}
+#jobArgs label {flex:1; min-width:0; margin:0}
+#jobArgs input {display:block; width:100%}
+#jobPreview dd {margin:0 0 .75rem; white-space:pre-wrap; overflow-wrap:anywhere}
 #editorContextDialog,#attachmentsDialog {width:42rem;max-width:90vw}
 #editorContextDialog label {display:block;margin:.6em 0}
 #contextResults {width:100%}

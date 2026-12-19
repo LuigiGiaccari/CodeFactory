@@ -1,3 +1,114 @@
+// Drafts live for one open Memory dialog. Each existing note keeps the text it
+// was based on so the engine can reject a concurrent edit by another window.
+function memoryControls(by,post) {
+  const dialog=by("memoryDialog"), leave=by("memoryLeave");
+  const list=by("memoryList"), text=by("memoryText"), scope=by("memoryScope");
+  const status=by("memoryStatus");
+  const drafts=new Map();
+  let entries=[], sequence=0, pending, saveAndClose=false;
+  const noteFor=id=>entries.find(entry=>entry.id===id);
+  function optionLabel(id) {
+    const note=noteFor(id);
+    const label=note ? note.scope+" · "+note.text.slice(0,80) : id ? "Removed note" : "New note";
+    return label+(drafts.has(id)?" · Unsaved":"");
+  }
+  function showSelected() {
+    const id=list.value;
+    const value=drafts.get(id) || noteFor(id);
+    text.value=value?.text ?? "";
+    scope.value=value?.scope || "user";
+    scope.disabled=!!id;
+    by("memorySave").disabled=!drafts.has(id) || !text.value.trim();
+    by("memoryRemove").disabled=!id || drafts.has(id);
+    status.textContent=drafts.has(id)?"Unsaved changes.":"";
+  }
+  function updateDraft() {
+    const id=list.value;
+    const original=drafts.get(id)?.previousText ?? noteFor(id)?.text ?? "";
+    if (text.value===original) drafts.delete(id);
+    else drafts.set(id,{text:text.value,scope:scope.value,previousText:original});
+    list.selectedOptions[0].text=optionLabel(id);
+    by("memorySave").disabled=!drafts.has(id) || !text.value.trim();
+    by("memoryRemove").disabled=!id || drafts.has(id);
+    status.textContent=drafts.has(id)?"Unsaved changes.":"";
+  }
+  function request(action,id,fields={}) {
+    pending={action,id,ticket:"memory-"+(++sequence)};
+    by("memoryFields").disabled=true;
+    by("closeMemory").disabled=action!=="memory";
+    post(action,{...fields,ticket:pending.ticket});
+  }
+  function save(id) {
+    const draft=drafts.get(id);
+    list.value=id;
+    showSelected();
+    request("memorySave",id,{id:id||undefined,...draft});
+  }
+  function close() {
+    if (pending && pending.action!=="memory") return;
+    if (!drafts.size) {
+      pending=undefined;
+      dialog.close();
+      return;
+    }
+    const n=drafts.size;
+    by("memoryLeaveSummary").textContent=n+(n===1?" note has":" notes have")+" unsaved changes.";
+    leave.showModal();
+  }
+  by("memory").onclick=()=>{
+    drafts.clear();
+    entries=[];
+    list.replaceChildren(new Option("New note",""));
+    showSelected();
+    status.textContent="Loading notes…";
+    dialog.showModal();
+    request("memory","");
+  };
+  text.oninput=scope.onchange=updateDraft;
+  list.onchange=showSelected;
+  by("memoryEnabled").onchange=()=>request("memorySetting",list.value,{enabled:by("memoryEnabled").checked});
+  by("memorySave").onclick=()=>save(list.value);
+  by("memoryRemove").onclick=()=>{
+    const note=noteFor(list.value);
+    request("memoryRemove",note.id,{scope:note.scope,id:note.id,previousText:note.text});
+  };
+  by("closeMemory").onclick=close;
+  dialog.oncancel=event=>{event.preventDefault();close();};
+  by("memoryKeep").onclick=()=>leave.close();
+  by("memoryDiscard").onclick=()=>{drafts.clear();leave.close();close();};
+  by("memorySaveAll").onclick=()=>{
+    leave.close();
+    saveAndClose=true;
+    save(drafts.keys().next().value);
+  };
+  return message=>{
+    if (!pending || message.ticket!==pending.ticket || !["memories","error"].includes(message.type)) return false;
+    const {id,action}=pending;
+    pending=undefined;
+    by("closeMemory").disabled=false;
+    by("memoryFields").disabled=false;
+    if (message.type==="error") {
+      saveAndClose=false;
+      by("memoryFields").disabled=action==="memory";
+      if (action==="memorySetting") by("memoryEnabled").checked=!by("memoryEnabled").checked;
+      status.textContent=message.message;
+      return true;
+    }
+    if (action==="memorySave") drafts.delete(id);
+    entries=message.entries;
+    by("memoryEnabled").checked=message.settings.enabled;
+    const ids=new Set(["",...entries.map(note=>note.id),...drafts.keys()]);
+    list.replaceChildren(...Array.from(ids,key=>new Option(optionLabel(key),key)));
+    list.value=ids.has(id)?id:"";
+    showSelected();
+    if (saveAndClose) {
+      if (drafts.size) save(drafts.keys().next().value);
+      else {saveAndClose=false;close();}
+    }
+    return true;
+  };
+}
+
 function conversationActions(by,post) {
   const click=(id,fn)=>{by(id).onclick=fn;};
   const menu = by("conversationActions");
@@ -42,27 +153,66 @@ function conversationActions(by,post) {
   });
   function jobControls(pending) {
     jobPending=pending;
+    by("jobFields").disabled=pending;
     by("jobRefresh").disabled=by("jobList").disabled=pending;
-    by("jobStart").disabled=running||pending;
+    by("jobStart").disabled=running||pending||!by("jobDirectory").textContent||!by("jobCommand").value.trim();
     by("jobCancel").disabled=pending||!["running","starting"].includes(by("jobState").textContent);
   }
+  const argRows=by("jobArgs");
+  const jobArguments=()=>Array.from(argRows.querySelectorAll("input"),input=>input.value);
+  function updateJobPreview() {
+    const program=by("jobCommand").value;
+    // Display each literal argument distinctly, including empty strings. The
+    // preview is never parsed or executed as a shell command.
+    by("jobCommandPreview").textContent=program ? [program,...jobArguments()]
+      .map(value=>/^[\w.\/:=-]+$/.test(value)?value:JSON.stringify(value)).join(" ") : "Enter a program.";
+    jobControls(jobPending);
+  }
+  function numberArguments() {
+    Array.from(argRows.children).forEach((row,index)=>{
+      row.querySelector("span").textContent="Argument "+(index+1);
+      row.querySelector("button").setAttribute("aria-label","Remove argument "+(index+1));
+    });
+    by("addJobArg").disabled=argRows.childElementCount>=128;
+  }
+  click("addJobArg",()=>{
+    const row=document.createElement("div");
+    const label=document.createElement("label");
+    const input=document.createElement("input");
+    input.placeholder="Empty argument";
+    const remove=document.createElement("button");
+    remove.type="button";
+    remove.textContent="Remove";
+    remove.onclick=()=>{
+      const next=row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      numberArguments();
+      updateJobPreview();
+      (next?.querySelector("input") || by("addJobArg")).focus();
+    };
+    label.append(document.createElement("span"),input);
+    row.append(label,remove);
+    argRows.append(row);
+    numberArguments();
+    updateJobPreview();
+    input.focus();
+  });
+  by("jobCommand").oninput=argRows.oninput=updateJobPreview;
   function requestJobs() {
     if (!jobPending && by("jobsDialog").open) post("jobList",{ticket:++jobTicket,id:by("jobList").value});
   }
   click("jobs",()=>{
-    jobControls(false);by("jobsDialog").showModal(); say("jobsDialog","Loading jobs…"); requestJobs();
+    by("jobDirectory").textContent="";
+    jobPending=false;updateJobPreview();
+    by("jobsDialog").showModal(); say("jobsDialog","Loading jobs…"); requestJobs();
   });
   by("jobsDialog").onclose=()=>clearTimeout(jobTimer);
   click("jobRefresh",requestJobs);
   by("jobList").onchange=requestJobs;
   click("jobStart",()=>{
-    let args;
-    try { args=JSON.parse(by("jobArgs").value||"[]"); }
-    catch { say("jobsDialog","Enter arguments as a JSON array of strings.");return; }
-    if (!Array.isArray(args)||args.some(arg=>typeof arg!=="string")) {say("jobsDialog","Enter arguments as a JSON array of strings.");return;}
     clearTimeout(jobTimer);
     jobControls(true); say("jobsDialog","Waiting for command review…");
-    post("jobStart",{ticket:++jobTicket,command:by("jobCommand").value,args});
+    post("jobStart",{ticket:++jobTicket,command:by("jobCommand").value,args:jobArguments()});
   });
   click("jobCancel",()=>{clearTimeout(jobTimer);jobControls(true);post("jobCancel",{ticket:++jobTicket,id:by("jobList").value});});
   click("mail",()=>{by("mailDialog").showModal();say("mailDialog","Loading messages…");post("inbox");});
@@ -71,7 +221,7 @@ function conversationActions(by,post) {
   click("sendMail",()=>post("sendMessage",{to:by("recipient").value,text:by("mailText").value}));
   return m=>{
     if (m.type==="running" || m.type==="finished") {
-      running=m.type==="running";by("jobStart").disabled=running||jobPending;
+      running=m.type==="running";jobControls(jobPending);
     } else if (m.type==="ready") {
       for (const id of ["restart","jobs","mail"]) by(id).hidden=!m.sessionId;
     } else if (m.type==="clear") {
@@ -91,6 +241,7 @@ function conversationActions(by,post) {
       suggestion=m; by("suggestionText").textContent=m.text; by("useSuggestion").disabled=false; say("suggestDialog","");
     } else if (m.type==="jobs" && m.ticket===jobTicket && by("jobsDialog").open) {
       clearTimeout(jobTimer);
+      by("jobDirectory").textContent=m.workspace;
       by("jobList").replaceChildren(...m.items.map(item=>new Option(item.command+" · "+item.state+" · "+item.id.slice(0,8),item.id)));
       if (m.id) by("jobList").value=m.id;
       const item=m.items.find(j=>j.id===m.id);

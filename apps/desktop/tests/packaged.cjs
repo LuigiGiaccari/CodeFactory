@@ -87,7 +87,7 @@ async function main() {
     const page = await app.firstWindow();
     await page.locator("#models option[value=sample]").waitFor({ state: "attached", timeout: 12000 });
     await page.locator("#prompt").fill("hello");
-    await page.locator("#send").click();
+    await page.locator("#prompt").press("Control+Enter");
     await page.getByText("sample answer", { exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelector("#sessions").options.length === 2);
     await page.waitForFunction(() =>
@@ -121,10 +121,24 @@ async function main() {
     await page.getByText("pending", { exact: true }).waitFor();
     assert.equal(await page.locator("#send").isVisible(), false);
     assert.equal(await page.locator("#cancel").isVisible(), true);
+    const callsBeforeFollowup = requests.length;
+    const prompt = page.locator("#prompt");
+    await prompt.fill("First line");
+    await prompt.press("End");
+    await prompt.press("Enter");
+    await page.keyboard.insertText("Second line");
+    await prompt.press("Control+Enter");
+    assert.equal(await prompt.inputValue(), "First line\nSecond line");
+    assert.equal(requests.length, callsBeforeFollowup);
     await page.locator("#cancel").click();
     await page.waitForFunction(() => !document.querySelector("#send").disabled);
     assert.equal(await page.locator("#cancel").isVisible(), false);
     assert.equal(await page.locator("#send").isVisible(), true);
+    assert.equal(await page.locator("#send").getAttribute("aria-keyshortcuts"), "Control+Enter");
+    await prompt.press("Control+Enter");
+    await page.waitForFunction(() => !document.querySelector("#send").disabled);
+    assert.equal(requests.length, callsBeforeFollowup + 1);
+    assert.equal(requests.at(-1).messages.at(-1).content, "First line\nSecond line");
     await require("./transcript-flow.cjs")(app,page);
     await require("./workbench-flow.cjs")(app,page);
     console.log(

@@ -29,6 +29,7 @@ function view(client) {
   const document = {getElementById:get,querySelector:get,createElement:()=>({append(...children){this.children=children;}})};
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
   vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,...(client==="editor" && {acquireVsCodeApi:()=>transport})});
+  if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
 

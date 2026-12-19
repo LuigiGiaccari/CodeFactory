@@ -32,8 +32,8 @@ async function locate(workspace, ref, directory) {
   return {file, stat};
 }
 
-function readableError(error) {
-  if (["ENOENT", "ENOTDIR", "ESTALE"].includes(error.code)) return Error("The workspace path no longer exists. Refresh the file tree.");
+function readableError(error, missing = "The workspace path no longer exists. Refresh the file tree.") {
+  if (["ENOENT", "ENOTDIR", "ESTALE"].includes(error.code)) return Error(missing);
   if (["EPERM", "EACCES"].includes(error.code)) return Error("Permission denied reading this workspace path.");
   if (error.code) return Error("Could not read the workspace path.");
   return error;
@@ -136,7 +136,7 @@ async function previewFile(workspace, ref) {
       if (/[\x00-\x08\x0e-\x1f\x7f]/u.test(text)) throw Error("Preview is available for UTF-8 text files only.");
       return {path:ref, text, size:stat.size, truncated};
     } finally { await handle.close(); }
-  } catch (error) { throw readableError(error); }
+  } catch (error) { throw readableError(error, "This file no longer exists in the workspace."); }
 }
 
 module.exports = {listDirectory, previewFile};

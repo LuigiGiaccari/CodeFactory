@@ -25,7 +25,7 @@ async function textFile(filename) {
 export function contextPanel(api,getEngine,post) {
   const parkedAttachments=new Map();
   let attachments=new Map();
-  let draftKey, source, result;
+  let draftKey, source, result, setupAttachments;
   function report() {
     const items=Array.from(attachments,([id,a])=>({
       id,kind:a.kind || "text",name:a.name,
@@ -49,8 +49,9 @@ export function contextPanel(api,getEngine,post) {
     add,
     reset,
     invalidateSelection() {source=result=undefined;},
-    selectDraft(key,adoptFrom) {
+    selectDraft(key,adoptFrom,firstWorkspace) {
       if (key===draftKey) return;
+      setupAttachments=firstWorkspace && attachments.size ? {from:draftKey,to:key} : undefined;
       if (!draftKey || draftKey!==adoptFrom) {
         if (draftKey && attachments.size) parkedAttachments.set(draftKey,attachments);
         attachments=parkedAttachments.get(key) || new Map();
@@ -64,6 +65,14 @@ export function contextPanel(api,getEngine,post) {
     sent() {reset();report();},
     async handle(message,workspace) {
       switch (message.type) {
+        case "adoptSetupAttachments":
+          if (setupAttachments && setupAttachments.to===message.draftKey && draftKey===message.draftKey && !attachments.size) {
+            attachments=parkedAttachments.get(setupAttachments.from);
+            parkedAttachments.delete(setupAttachments.from);
+            setupAttachments=undefined;
+            report();
+          }
+          break;
         case "attach": {
           const file=await api.chooseAttachment();
           if (file) add(await textFile(file));
