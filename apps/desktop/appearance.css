@@ -34,8 +34,12 @@ body { color: var(--text); background: var(--canvas); }
 header { gap: .75rem; border-color: var(--border); }
 header strong { margin-right: auto; }
 body > header { flex-wrap: wrap; }
-#desktop-update-status { flex: 1 0 100%; color: var(--secondary); font-size: .86rem; overflow-wrap: anywhere; }
-#desktop-update-status:empty { display: none; }
+.desktop-release, .desktop-release-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.desktop-release { max-width: 100%; }
+#desktop-version { color: var(--text); font-size: .85rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.desktop-release button, #desktop-install { font-size: .84rem; padding: 6px 10px; border-radius: 7px; }
+.desktop-release-feedback { flex-basis: 100%; color: var(--secondary); font-size: .86rem; overflow-wrap: anywhere; }
+.desktop-release-feedback:has(#desktop-update-status:empty + #desktop-install[hidden]) { display: none; }
 #theme-label { display: inline-flex; gap: .45rem; align-items: center; color: var(--secondary); font-size: .9rem; }
 button, select, input, textarea, #issueTitle { color: var(--text); background: var(--field); border-color: var(--border); }
 button { background: var(--surface); }

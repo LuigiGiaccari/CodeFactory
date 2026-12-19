@@ -17,6 +17,16 @@ async function checkComposerLayout(app, page) {
   try {
     for (const size of [[1180,720], [900,650], [460,440]]) {
       await resize(size);
+      const versionLabel = page.locator("header #desktop-version");
+      assert.equal(await versionLabel.innerText(), "v" + require("../package.json").version);
+      for (const control of [versionLabel, page.getByRole("button", { name: "Check for updates", exact: true })]) {
+        assert.ok(await control.evaluate(element => {
+          const box = element.getBoundingClientRect();
+          return box.width > 0 && box.height > 0 && box.x >= 0 && box.right <= innerWidth &&
+            box.y >= 0 && box.bottom <= innerHeight &&
+            element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        }), "The version and update check must be visible in the conversation header.");
+      }
       const bounds = await page.evaluate(() => {
         const chat = document.querySelector("#chat");
         const send = document.querySelector("#send");

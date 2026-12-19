@@ -13,7 +13,7 @@ body > header {
   justify-content: flex-start;
   border-bottom: 1px solid var(--side-edge);
 }
-.conversation-heading { min-width: 0; flex: 1 }
+.conversation-heading { min-width: 0; flex: 1 1 10rem }
 #conversationTitle {
   margin: 1px 0 0;
   overflow: hidden;
