@@ -55,8 +55,9 @@ function reply(body) {
   } else if (last.tool_call_id === "repair-2") {
     assert.equal(previous, broken);
     message = tool("run_command", testCommand, 3);
-  } else if (last.tool_call_id === "repair-3" && /did not approve/.test(previous)) message = { role: "assistant", content: denied };
-  else if (last.tool_call_id === "repair-3") {
+  } else if (["repair-3","repair-5"].includes(last.tool_call_id) && /did not approve/.test(previous)) {
+    message = { role: "assistant", content: denied };
+  } else if (last.tool_call_id === "repair-3") {
     commandResult(previous, false);
     message = tool("write_file", { path: source, content: fixed }, 4);
   } else if (last.tool_call_id === "repair-4") {
