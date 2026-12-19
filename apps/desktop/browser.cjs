@@ -83,12 +83,12 @@ function createBrowserPane(win, notify, captureSelectionTarget) {
       const selected = pageSelection(params);
       if (!mounted || !selected || !captureSelectionTarget) return;
       const frame = params.frame, epoch = selectionEpoch;
-      if (!frame || frame.detached) return;
+      if (!frame || frame.isDestroyed() || frame.detached) return;
       const attach = captureSelectionTarget();
       const menu = Menu.buildFromTemplate([{
         id:"add-browser-selection", label:"Add selection to conversation", enabled:!!attach,
         click:async () => {
-          if (epoch !== selectionEpoch || !mounted || disposed || win.isDestroyed() || frame.detached || !attach) return;
+          if (epoch !== selectionEpoch || !mounted || disposed || win.isDestroyed() || frame.isDestroyed() || frame.detached || !attach) return;
           ++selectionEpoch;
           if (selected.error) return fail(selected.error);
           try {

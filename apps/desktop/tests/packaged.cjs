@@ -11,10 +11,12 @@ async function main() {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "codefactory-qa-"));
   const workspace = path.join(home, "workspace"),
     profile = path.join(home, "profile.json");
+  const requests = [];
   const server = http.createServer(async (req, res) => {
     let input = "";
     for await (const chunk of req) input += chunk;
     const message = JSON.parse(input);
+    requests.push(message);
     res.writeHead(200, { "content-type": "text/event-stream" });
     const send = (text) =>
       res.write("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n");
@@ -70,6 +72,7 @@ async function main() {
     const id = await page.locator("#sessions").inputValue();
     assert.ok(id);
     await require("./sidebar-flow.cjs")(app,page,workspace);
+    await require("./selection-flow.cjs")(app,page,workspace,requests);
     await page.locator("#new").click();
     await page.locator('[data-session-id="'+id+'"]').click();
     await page.getByText("Conversation selected.", { exact: false }).waitFor();
