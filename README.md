@@ -59,6 +59,8 @@ For a noninteractive CLI run, supply `--command-approvals <file>` with a JSON ar
 
 Batch file edits also require `--approve-edits`. Use `--no-tools` for conversation without workspace access or command execution.
 
+Workspace search accepts a workspace-relative `folder` and a filename pattern such as `*.cpp` in `fileGlob`. Patterns apply recursively under the selected folder. Filename searches rank exact names and stems first. Text searches prioritize whole identifiers and qualified names within the scan limit.
+
 ### Project instructions and precise edits
 
 Put project instructions in `AGENTS.md` at the workspace root. Put directory-specific guidance in a nested `AGENTS.md`. The engine loads applicable guides as it works on a path. You can also give the CLI a relative path with `run --path src/parser.js`. For personal instructions, set `rules.userFiles` to an array of absolute paths outside the workspace in your private profile. Applicable instruction text is sent to the configured model. Set `rules.enabled` to `false` to disable instruction files, or change `rules.maxTokens` from its default of 4,000. With `--no-tools`, only configured personal instructions can load.
@@ -156,6 +158,8 @@ The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees
 
 To quote code, highlight the characters in the file preview and choose **Add selection to conversation**. The excerpt keeps its original spacing and line endings, with the workspace-relative filename and line numbers. To quote a web page, highlight the passage, right-click the highlighted text and choose **Add selection to conversation**. This creates a **Web selection** attachment containing only the selected page text. The command is available for regular page text, including text in frames. Both actions stage the excerpt in the current draft. Use **Review attachments** to check or remove it, then **Send** when ready.
 
+Choose **Ask about these lines** to attach the highlighted code and move to the message box. An empty draft opens with a question you can edit. If you already wrote a question, you can continue editing it. When you send selected code with workspace tools enabled, CodeFactory includes applicable instructions from the selected file’s directory and its ancestors in the first completion request.
+
 The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
 
 ### Selected code, images and editor diagnostics
@@ -171,6 +175,12 @@ In Desktop, choose **Attach selected code**, pick a workspace file and enter its
 Each message accepts up to eight attachments. Each selection can span up to 256 lines and 64 KiB. Static PNG, JPEG and WebP files can be up to 4 MiB each and 8 MiB together, with a limit of 32 megapixels and 16,384 pixels per side. Choose a route or model configured to accept images. The provider receives the pixels on that turn, including retries and tool follow-ups. Saved history retains the selected text and an image receipt with the filename and dimensions. Reattach the image to send its pixels on a later turn.
 
 In a trusted VS Code workspace, **Diagnostics and symbols** lets you inspect file or workspace problems, look up symbols, jump to definitions and references, and inspect hover text and incoming or outgoing calls. Choose a result to open its source or attach it to the conversation. These operations use the installed language providers. The assistant can also query them and receive newly reported diagnostics after an approved edit. CLI and Desktop support selected lines and images independently of an editor language service.
+
+### Draft context and turn activity
+
+Desktop and VS Code estimate input tokens as you type. The estimate includes active conversation history, applicable instructions and memory, the draft and attachments, and the tools available in the selected mode. Routing and automatic compaction use the same estimate. Editing a draft computes the estimate locally. Provider token counts can differ.
+
+During a turn, the status line shows the active model and what it is doing, including searching, waiting for approval, compacting context and retrying. When the turn ends, it shows the total elapsed time, time until reply text first appeared, and tool-call count. Reopening the conversation shows the saved engine timings for its latest turn. Compacted conversations read the summary, the recent messages it needs, and previously accumulated costs. Earlier messages remain available through **Load earlier messages**.
 
 ### Costs and reports
 

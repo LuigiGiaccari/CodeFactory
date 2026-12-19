@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { createEngine } from "../packages/engine/index.js";
+import { estimateTokens } from "../packages/engine/context.js";
+import { readManifest } from "../packages/engine/sessions.js";
+
+test("the read-only draft estimate includes the context used to route and send each turn",async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-estimate-"));
+  t.after(() => fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
+  const workspace = path.join(tmp,"project"), home = path.join(tmp,"data"), profilePath = path.join(tmp,"profile.json");
+  await fs.mkdir(path.join(workspace,"src"),{recursive:true});
+  await fs.writeFile(path.join(workspace,"src","AGENTS.md"),"Keep the existing return type.");
+  await fs.writeFile(path.join(workspace,"src","sum.js"),"export const sum = (a,b) => a+b;");
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"small",maxInputTokens:250},{id:"large",maxInputTokens:5000}],
+    profiles:[{id:"default",pool:["small","large"],rules:[]},
+      {id:"overflow",pool:["small"],rules:[],allowContextOverflow:true}]}));
+  const calls = [];
+  t.mock.method(globalThis,"fetch",async (_url,{body}) => {
+    calls.push(JSON.parse(body));
+    return Response.json({choices:[{message:{content:"The function adds its two arguments."}}]});
+  });
+  const engine = await createEngine({profilePath,home});
+  await engine.addMemory({workspace,scope:"workspace",text:"Prefer numeric examples."});
+  const input = {workspace,prompt:"Explain this function.",mode:"ask",
+    attachments:[await engine.readSelection(workspace,"src/sum.js",1,1)]};
+  const preview = await engine.estimateContext(input);
+  assert.equal(preview.overBudget,false);
+  assert.equal((await engine.estimateContext({...input,profile:"overflow"})).overBudget,true);
+  assert.ok(preview.estimatedTokens>250 && preview.toolTokens>0);
+  assert.deepEqual(await engine.sessions(workspace),[]);
+  await assert.rejects(fs.access(path.join(home,"memory-context")),{code:"ENOENT"});
+  const activity = [];
+  const first = await engine.run({...input,onActivity:event=>activity.push(event)});
+  assert.deepEqual(calls.map(call=>call.model),["large"]);
+  const actual = calls[0];
+  assert.match(actual.messages[0].content,/Keep the existing return type/);
+  assert.match(actual.messages[0].content,/Prefer numeric examples/);
+  assert.equal(preview.estimatedTokens,estimateTokens(actual.messages)+estimateTokens(actual.tools));
+  assert.ok(activity.some(event=>event.phase==="generation" && event.model==="large"));
+  assert.equal(first.lastTurn.toolCalls,0);
+  assert.ok(first.lastTurn.elapsedMs>=first.lastTurn.firstTextMs);
+  const followup = {workspace,sessionId:first.sessionId,mode:"act",prompt:"Give an example."};
+  const before = await readManifest(home,workspace,first.sessionId);
+  const estimate = await engine.estimateContext(followup);
+  assert.deepEqual(await readManifest(home,workspace,first.sessionId),before);
+  assert.equal(calls.length,1);
+  await engine.run(followup);
+  assert.equal(estimate.estimatedTokens,estimateTokens(calls[1].messages)+estimateTokens(calls[1].tools));
+});
