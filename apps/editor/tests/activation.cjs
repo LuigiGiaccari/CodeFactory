@@ -3,12 +3,17 @@ const fs = require("node:fs/promises");
 const http = require("node:http");
 const { once } = require("node:events");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-exports.run = async function run() {
-  const vscode = require("vscode");
+exports.run = async function run(vscode = require("vscode")) {
   const ext = vscode.extensions.getExtension("codefactory-tools.codefactory-editor");
   assert.ok(ext);
   assert.equal(ext.packageJSON.version, "0.1.0");
   await ext.activate();
+  const path = require("node:path");
+  const {pathToFileURL} = require("node:url");
+  const [packagedEngine,packagedHost] = await Promise.all(["engine/index.js","host.mjs"].map(
+    file=>import(pathToFileURL(path.join(ext.extensionPath,file)).href)));
+  await require("./host-flow.cjs").verifyHostFlow({createEngine:packagedEngine.createEngine,createChatHost:packagedHost.createChatHost,
+    dir:path.join(path.dirname(process.env.CODEFACTORY_QA_RECEIPT),"host-workflows")});
   const commands = await vscode.commands.getCommands(true);
   assert.ok(commands.includes("codefactory.open") && commands.includes("codefactory.chooseProfile"));
   let server;
@@ -16,7 +21,15 @@ exports.run = async function run() {
   try {
     if (port || process.env.CODEFACTORY_QA_NATIVE_UI) {
       server = http.createServer(async (req, res) => {
-        for await (const part of req) {
+        let payload="";
+        for await (const part of req) payload+=part;
+        const messages=JSON.parse(payload).messages;
+        const last=messages.at(-1);
+        if (last.role === "user" && last.content === "propose an edit") {
+          res.writeHead(200,{"content-type":"application/json"});
+          res.end(JSON.stringify({choices:[{message:{role:"assistant",tool_calls:[{id:"native-"+messages.length,type:"function",
+            function:{name:"write_file",arguments:JSON.stringify({path:"native.txt",content:"approved fixture"})}}]}}]}));
+          return;
         }
         res.writeHead(200, { "content-type": "text/event-stream" });
         for (const text of ["editor ", "result"])
@@ -41,7 +54,8 @@ exports.run = async function run() {
     if (process.env.CODEFACTORY_QA_NATIVE_UI) {
       const run=require('node:util').promisify(require('node:child_process').execFile);
       const path=require('node:path');
-      await run("powershell.exe",["-NoProfile","-NonInteractive","-File",path.join(__dirname,"windows-ui.ps1"),"-WindowTitle",process.env.CODEFACTORY_QA_TITLE,"-ExtensionPid",String(process.pid)],{timeout:85000,windowsHide:true});
+      const interact=(phase)=>run("powershell.exe",["-NoProfile","-NonInteractive","-File",path.join(__dirname,"windows-ui.ps1"),"-WindowTitle",process.env.CODEFACTORY_QA_TITLE,"-ExtensionPid",String(process.pid),"-Phase",phase],{timeout:85000,windowsHide:true});
+      await interact("Report");
       const sessionRoot=path.join(process.env.CODEFACTORY_HOME,"sessions");
       const [scope]=await fs.readdir(sessionRoot);
       const [record]=await fs.readdir(path.join(sessionRoot,scope));
@@ -51,6 +65,15 @@ exports.run = async function run() {
       const [reportFile]=await fs.readdir(reports);
       const report=JSON.parse(await fs.readFile(path.join(reports,reportFile),"utf8"));
       assert.ok(report.cost && !Object.hasOwn(report,"transcript"));
+      const panel=vscode.window.tabGroups.all.flatMap(group=>group.tabs).find(tab=>tab.label==="CodeFactory");
+      assert.ok(panel && await vscode.window.tabGroups.close(panel));
+      await vscode.commands.executeCommand("codefactory.open");
+      const target=path.join(vscode.workspace.workspaceFolders[0].uri.fsPath,"native.txt");
+      await fs.writeFile(target,"original fixture");
+      await interact("Deny");
+      assert.equal(await fs.readFile(target,"utf8"),"original fixture");
+      await interact("Approve");
+      assert.equal(await fs.readFile(target,"utf8"),"approved fixture");
     } else if (port) {
       const { chromium } = require(process.env.CODEFACTORY_PLAYWRIGHT);
       const browser = await chromium.connectOverCDP("http://127.0.0.1:" + port, { timeout: 10000 });

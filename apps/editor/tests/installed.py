@@ -14,7 +14,7 @@ run=Path(tempfile.mkdtemp(prefix='editor-',dir=scratch))
 extensions=run/'extensions'
 user=run/'user'
 (user/'User').mkdir(parents=True)
-(user/'User'/'settings.json').write_text(json.dumps({'window.title':'CodeFactory QA '+run.name,'workbench.startupEditor':'none','telemetry.telemetryLevel':'off','security.workspace.trust.enabled':False,'window.restoreWindows':'none','workbench.welcomePage.walkthroughs.openOnInstall':False,'update.mode':'none'}))
+(user/'User'/'settings.json').write_text(json.dumps({'window.title':'CodeFactory QA '+run.name,'window.dialogStyle':'custom','workbench.startupEditor':'none','telemetry.telemetryLevel':'off','security.workspace.trust.enabled':False,'window.restoreWindows':'none','workbench.welcomePage.walkthroughs.openOnInstall':False,'update.mode':'none'}))
 workspace=run/'workspace'; workspace.mkdir()
 env={k:v for k,v in os.environ.items() if not k.startswith('VSCODE_') and k != 'ELECTRON_RUN_AS_NODE'}
 env['CODEFACTORY_HOME']=str(run/'data')
@@ -31,7 +31,15 @@ if not cli.is_file():
 subprocess.run([str(exe),str(cli),*args[1:],'--install-extension',str(package),'--force'],env={**env,'ELECTRON_RUN_AS_NODE':'1'},check=True,timeout=90)
 installed=next(extensions.glob('codefactory-tools.codefactory-editor-*'))
 with zipfile.ZipFile(package) as archive:
-    assert (installed/'extension.cjs').read_bytes()==archive.read('extension/extension.cjs')
+    for member in archive.namelist():
+        if member.startswith('extension/') and not member.endswith('/'):
+            actual=(installed/member[len('extension/'):]).read_bytes()
+            if member=='extension/package.json':
+                manifest=json.loads(actual)
+                manifest.pop('__metadata',None)  # Installation bookkeeping added by VS Code.
+                assert manifest==json.loads(archive.read(member)), member
+            else:
+                assert actual==archive.read(member), member
 tests=Path(__file__).with_name('activation.cjs')
 if env.get('CODEFACTORY_QA_NATIVE_UI'):
     args.append('--force-renderer-accessibility')
@@ -42,11 +50,27 @@ elif env.get('CODEFACTORY_PLAYWRIGHT'):
     env['CODEFACTORY_QA_PORT']=str(port)
     args.extend(['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+str(port)])
 with (run/'app.log').open('w',encoding='utf8') as log:
-    subprocess.run([*args,'--new-window','--extensionDevelopmentPath='+str(installed),'--extensionTestsPath='+str(tests),str(workspace)],env=env,check=True,timeout=100,stdout=log,stderr=log)
+    # VS Code suppresses all native confirmation dialogs in --extensionTestsPath
+    # mode. A separate disposable driver activates the normally installed VSIX.
+    driver=run/'driver'
+    driver.mkdir()
+    (driver/'package.json').write_text(json.dumps({'name':'local-editor-test-driver','publisher':'fixture','version':'0.0.1',
+        'engines':{'vscode':'^1.95.0'},'activationEvents':['onStartupFinished'],'main':'./main.cjs'}))
+    (driver/'main.cjs').write_text('''const vscode=require("vscode");
+exports.activate=()=>{setTimeout(async()=>{
+  try {await require(process.env.CODEFACTORY_QA_TEST_MODULE).run(vscode);}
+  catch(error) {require("fs").writeFileSync(process.env.CODEFACTORY_QA_RECEIPT+".driver-error",String(error.message));}
+  finally {await vscode.commands.executeCommand("workbench.action.quit");}
+},0);};''')
+    env['CODEFACTORY_QA_TEST_MODULE']=str(tests)
+    subprocess.run([*args,'--new-window','--extensionDevelopmentPath='+str(driver),str(workspace)],env=env,check=True,timeout=160,stdout=log,stderr=log)
 import time
 for attempt in range(60):
     if (run/'verified.txt').is_file(): break
     time.sleep(.25)
 expected='streamed' if env.get('CODEFACTORY_QA_PORT') or env.get('CODEFACTORY_QA_NATIVE_UI') else 'activated'
+if not (run/'verified.txt').is_file():
+    detail=next((p.read_text(encoding='utf8') for p in (run/'verified.txt.error',run/'verified.txt.driver-error') if p.is_file()),'Missing test receipt')
+    raise AssertionError(str(run)+': '+detail)
 assert (run/'verified.txt').read_text()==expected
 print('Packaged extension installed and activated in '+exe.name+'.')

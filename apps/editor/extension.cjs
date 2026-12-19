@@ -6,6 +6,10 @@ const { randomBytes } = require("node:crypto");
 
 exports.activate = (context) => {
   let panel, host, workspace;
+  const previews = new Map();
+  context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider("codefactory-proposal", {
+    provideTextDocumentContent: uri => previews.get(uri.toString()) || "",
+  }));
   async function pickProfile() {
     const [uri] =
       (await vscode.window.showOpenDialog({
@@ -32,13 +36,19 @@ exports.activate = (context) => {
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [assets] },
     );
     const currentPanel = panel;
+    let panelHost;
+    currentPanel.onDidDispose(() => {
+      panelHost?.cancel();
+      if (panel === currentPanel) { host = undefined; panel = undefined; }
+    });
     const load = (name) => import(pathToFileURL(path.join(context.extensionPath, name)).href);
     const [{ createChatHost }, { createEngine }] = await Promise.all([
       load("host.mjs"),
       load("engine/index.js"),
     ]);
+    if (panel !== currentPanel) return;
     workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    host = createChatHost({
+    panelHost = createChatHost({
       createEngine,
       post: (msg) => currentPanel.webview.postMessage(msg),
       getProfile: () => context.globalState.get("codefactory.profile"),
@@ -72,32 +82,34 @@ exports.activate = (context) => {
         vscode.window.showTextDocument(await vscode.workspace.openTextDocument(filename)),
       openIssue: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       approve: async ({ path: filename, content, exists }) => {
-        const document = await vscode.workspace.openTextDocument({
-          content: String(content),
-          language: "plaintext",
-        });
-        await vscode.window.showTextDocument(document, { preview: true, preserveFocus: true });
-        return (
-          (await vscode.window.showWarningMessage(
-            (exists ? "Replace " : "Create ") + filename + "?",
-            { modal: true, detail: "The proposed contents are open in the preview editor." },
-            "Apply",
-          )) === "Apply"
-        );
+        const uri = vscode.Uri.from({scheme:"codefactory-proposal",path:"/"+randomBytes(12).toString("hex")+"/"+path.basename(filename)});
+        previews.set(uri.toString(), String(content));
+        try {
+          const document = await vscode.workspace.openTextDocument(uri);
+          await vscode.window.showTextDocument(document, {
+            viewColumn: vscode.ViewColumn.Beside, preview: true, preserveFocus: true,
+          });
+          return (
+            (await vscode.window.showWarningMessage(
+              (exists ? "Replace " : "Create ") + filename + "?",
+              { modal: true, detail: "The proposed contents are open in the preview editor." },
+              "Apply",
+            )) === "Apply"
+          );
+        } finally {
+          previews.delete(uri.toString());
+        }
       },
     });
-    currentPanel.webview.onDidReceiveMessage((msg) => void host?.handle(msg));
-    currentPanel.onDidDispose(() => {
-      host?.cancel();
-      host = undefined;
-      panel = undefined;
-    });
+    host = panelHost;
+    currentPanel.webview.onDidReceiveMessage((msg) => void panelHost.handle(msg));
     const [template, css, script] = await Promise.all(
       ["chat.html", "chat.css", "chat.js"].map((name) =>
         fs.readFile(path.join(context.extensionPath, "media", name), "utf8"),
       ),
     );
     const nonce = randomBytes(18).toString("base64");
+    if (panel !== currentPanel) return;
     currentPanel.webview.html = template
       .replaceAll("{{source}}", "'nonce-" + nonce + "'")
       .replace(

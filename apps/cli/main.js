@@ -21,7 +21,7 @@ For route --stdin, provide a JSON object or array of routing inputs.
 For run --stdin, provide the prompt on standard input. Interactive edits require
 approval. In batch mode file edits require --approve-edits. --no-tools disables
 workspace reads and edits. Sessions use CODEFACTORY_HOME or your user data directory.`;
-const { values, positionals } = parseArgs({
+const argumentSpec = {
   allowPositionals: true, options: {
     help: { type: "boolean", short: "h" }, version: { type: "boolean" },
     config: { type: "string" }, profile: { type: "string" }, model: { type: "string" },
@@ -31,7 +31,7 @@ const { values, positionals } = parseArgs({
     description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"},
     report:{type:"string"}, confirm:{type:"string"},
   },
-});
+};
 const controller = new AbortController();
 process.once("SIGINT", () => controller.abort(new Error("Cancelled.")));
 const output = value => process.stdout.write(JSON.stringify(value) + "\n");
@@ -48,6 +48,13 @@ async function stdinText() {
 }
 
 async function main() {
+  let args;
+  try { args = parseArgs(argumentSpec); }
+  catch (error) {
+    if (error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") throw new Error("Unknown option. Use --help to list available flags.");
+    throw new Error("Invalid command-line options. Use --help for usage.");
+  }
+  const { values, positionals } = args;
   const [command] = positionals;
   if (values.version) { console.log("0.1.0"); return; }
   if (values.help || !command) { console.log(help); return; }
@@ -94,7 +101,12 @@ async function main() {
     return;
   }
   if (command === "route") {
-    const input = values.stdin ? JSON.parse(await stdinText()) : {};
+    let input = {};
+    if (values.stdin) {
+      const text = await stdinText();
+      try { input = JSON.parse(text); }
+      catch { throw new Error("Expected JSON routing options on standard input."); }
+    }
     const choose = obj => {
       if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new Error("Expected routing options.");
       return engine.route({ ...obj, ...(values.profile && { profile: values.profile }), ...(values.model && { model: values.model }) });

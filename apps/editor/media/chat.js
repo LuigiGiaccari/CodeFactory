@@ -71,6 +71,8 @@
       status.textContent = "";
     } else if (m.type === "clear") {
       chat.replaceChildren();
+      reply = undefined;
+      for (const id of ["reportDialog","issueDialog"]) if (by(id).open) by(id).close();
       status.textContent = "";
       by("attachment").textContent = "";
       by("sessions").value = "";
@@ -80,6 +82,7 @@
       by("openIssue").hidden = true;
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
+      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text);
       status.textContent = "Conversation selected. The next message will continue it.";
       by("sessions").value = m.sessionId;
       by("report").hidden = false;

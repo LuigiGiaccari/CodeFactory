@@ -1,0 +1,97 @@
+const assert = require("node:assert/strict");
+const { once } = require("node:events");
+const fs = require("node:fs/promises");
+const http = require("node:http");
+const path = require("node:path");
+
+// Exercise the exact host and engine loaded from the package. Dialog answers are
+// scripted here so approval outcomes can be asserted without touching user data.
+exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createChatHost, dir }) {
+  const locations = ["left","right"].map(name => path.join(dir,name));
+  const config = path.join(dir,"profile.json");
+  const invalid = path.join(dir,"invalid.json");
+  const original = path.join(locations[0],"note.txt");
+  for (const folder of locations) await fs.mkdir(folder,{recursive:true});
+  await Promise.all([fs.writeFile(original,"original"),fs.writeFile(invalid,"{")]);
+  const transcript = [];
+  const server = http.createServer(async (req,res) => {
+    let bytes = "";
+    for await (const chunk of req) bytes += chunk;
+    const body = JSON.parse(bytes);
+    transcript.push(body);
+    const prompt = body.messages.filter(msg => msg.role === "user").at(-1)?.content;
+    if (prompt === "provider failure") { res.writeHead(503).end(); return; }
+    let message = {role:"assistant",content:"Fixture reply."};
+    if (prompt === "request a change" && body.messages.at(-1).role === "user") {
+      message = {role:"assistant",content:null,tool_calls:[{id:"request-"+transcript.length,type:"function",
+        function:{name:"write_file",arguments:JSON.stringify({path:"note.txt",content:"changed"})}}]};
+    }
+    res.writeHead(200,{"content-type":"application/json"});
+    res.end(JSON.stringify({choices:[{message}],usage:{prompt_tokens:120,completion_tokens:10}}));
+  });
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  try {
+    await fs.writeFile(config,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:"+server.address().port,stream:false},
+      models:[{id:"sample",pricing:{currency:"USD",inputPerMillion:1,outputPerMillion:2}}],
+      defaultProfile:"standard",profiles:[{id:"standard",pool:["sample"],rules:[]}]}));
+    const events=[];
+    let profile=path.join(dir,"absent.json"), selected, workspace=locations[0], allow=false, approvals=0, publications=0;
+    const engine = async options => {
+      const instance=await createEngine({...options,home:path.join(dir,"data")});
+      return {...instance,publishIssue:async () => { publications++; throw Error("Unexpected issue publication"); }};
+    };
+    const adapter={
+      createEngine:engine,getWorkspace:()=>workspace,getProfile:()=>profile,post:event=>events.push(event),
+      chooseWorkspace:async()=>true,chooseProfile:async()=>{if (!selected) return false;profile=selected;return true;},
+      approve:async change=>{assert.equal(change.exists,true);assert.equal(change.content,"changed");approvals++;return allow;},
+      showReport:async file=>{assert.equal(path.extname(file),".json");},openIssue:async()=>{throw Error("Unexpected opening of an issue");},
+    };
+    let host=createChatHost(adapter);
+    async function send(type,extra={}) {
+      events.length=0; await host.handle({type,...extra}); return events;
+    }
+    const last=type=>events.filter(event=>event.type===type).at(-1);
+    await send("ready"); assert.match(last("error").message,/Choose.*profile/i);
+    selected=invalid;await send("setup");assert.match(last("error").message,/malformed JSON/);
+    selected=config;await send("setup");assert.deepEqual(last("ready").models,["sample"]);
+    await send("run",{prompt:"request a change"});
+    assert.equal(approvals,1);assert.equal(await fs.readFile(original,"utf8"),"original");
+    const sessionId=last("ready").sessionId;
+    assert.ok(sessionId && last("cost").cost.display.includes("USD"));
+    allow=true; await send("run",{prompt:"request a change"});
+    assert.equal(approvals,2);assert.equal(await fs.readFile(original,"utf8"),"changed");
+    await send("run",{prompt:"provider failure"});
+    assert.match(last("error").message,/503/);assert.equal(last("ready").sessionId,sessionId);
+    await send("report",{description:"Fixture failure."});
+    const report=JSON.parse(await fs.readFile(last("reported").path,"utf8"));
+    assert.equal(report.lastOutcome,"failed");assert.equal(report.failure.httpStatus,503);
+    assert.equal(report.sessionId,sessionId);assert.ok(report.cost.display.includes("USD"));assert.ok(!("transcript" in report));
+    await send("previewIssue"); assert.ok(last("issuePreview").title);
+    await send("new");await send("publishIssue",{confirmed:true});
+    assert.match(last("error").message,/Preview the issue/);assert.equal(publications,0);
+    // A closed editor tab creates a fresh host. Reopen, discover the existing
+    // conversation and resume it through the same message handlers as the UI.
+    host.cancel(); host=createChatHost(adapter);
+    await send("ready"); assert.equal(last("ready").sessions[0].sessionId,sessionId);
+    await send("resume",{sessionId});
+    assert.ok(last("resumed").history.some(msg=>msg.role==="user" && msg.text==="request a change"));
+    assert.ok(last("resumed").history.some(msg=>msg.role==="assistant" && msg.text==="Fixture reply."));
+    assert.ok(last("resumed").history.every(msg=>["user","assistant"].includes(msg.role) && msg.text.trim()));
+    assert.ok(last("cost").cost.display.includes("USD"));
+    await send("run",{prompt:"continue"});
+    assert.ok(transcript.at(-1).messages.some(msg=>msg.role==="user" && msg.content==="request a change"));
+    await send("report",{description:"Check retained conversation.",includeTranscript:true});
+    const optedIn=JSON.parse(await fs.readFile(last("reported").path,"utf8"));
+    assert.ok(optedIn.transcript.some(msg=>msg.text==="continue"));
+    await send("previewIssue");assert.ok(last("issuePreview").body);
+    workspace=locations[1];await send("chooseWorkspace");
+    assert.deepEqual(last("ready").sessions,[]);
+    await send("resume",{sessionId});assert.match(last("error").message,/current workspace/);
+    await send("previewIssue");assert.match(last("error").message,/Save a local report/);
+    await send("publishIssue",{confirmed:true});assert.equal(publications,0);
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve=>server.close(resolve));
+  }
+};

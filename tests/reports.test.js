@@ -39,3 +39,21 @@ test("private reports omit messages and tool output by default, redact explicit 
   const other = { ...config, reporting:{githubRepository:"example/elsewhere"} };
   await assert.rejects(publishIssue(home,other,saved.reportId,preview.previewId,submit),/Review/);
 });
+
+test("a report redacts the default workspace, and sharing recovers only from a definitively refused submission", async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(),"cf-issue-retry-"));
+  t.after(() => fs.rm(home,{recursive:true,force:true}));
+  const config = {connection:{baseURL:"https://service.example.invalid"},models:[],reporting:{githubRepository:"example/project"}};
+  const session = {sessionId:"example",messages:[],outcome:"cancelled"};
+  const {reportId,path:reportFile} = await writeReport({home,config,session,cost:{calls:0},description:"Interrupted in " + process.cwd()});
+  const {body,previewId} = await prepareIssue(home,config,reportId);
+  assert.equal(JSON.parse(await fs.readFile(reportFile,"utf8")).description,"Interrupted in [redacted]");
+  assert.ok(body.includes("Interrupted in [redacted]"));
+  const rejected = async () => { throw Object.assign(new Error("refused"),{definitelyUnsent:true}); };
+  await assert.rejects(publishIssue(home,config,reportId,previewId,rejected), /refused/);
+  let attempts = 0;
+  const uncertain = async () => { attempts++; throw new Error("ambiguous response"); };
+  await assert.rejects(publishIssue(home,config,reportId,previewId,uncertain), /ambiguous response/);
+  await assert.rejects(publishIssue(home,config,reportId,previewId,uncertain), /already has a submission attempt/);
+  assert.equal(attempts,1);
+});

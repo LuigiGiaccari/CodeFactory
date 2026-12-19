@@ -54,4 +54,18 @@ Run `node --test` from the repository root. The tests use synthetic profiles and
 | Editor | `python apps/editor/package.py` | Install the VSIX in `apps/editor/dist`, then run **CodeFactory: Open Chat** in a trusted workspace. |
 | Desktop | `python apps/desktop/package.py --electron-dist <stock-electron-directory>` | Use the x64 Electron version pinned in `apps/desktop/package.json`. Extract the Windows zip in `apps/desktop/dist` and launch `application/CodeFactory.exe`. |
 
-Both graphical clients can choose an external profile and workspace, stream or cancel a request, attach text, approve an edit, and resume a saved session. The broader migration and its parity criteria are in [the implementation scope](docs/implementation-scope.md).
+Both graphical clients can choose an external profile and workspace, stream or cancel a request, attach text, approve an edit, and resume a saved session. Desktop opens in dark mode on first launch. Use the **Theme** selector in the header to choose Dark or Light. Desktop remembers the choice, including for its edit review window. VS Code follows the editor theme. The broader migration and its parity criteria are in [the implementation scope](docs/implementation-scope.md).
+
+## Local pull request checks
+
+Run the full suite in an interactive Windows desktop session with Node.js 22+, Python 3.11+, Git, VS Code, the pinned x64 Electron distribution, and a local Playwright installation. Set `ELECTRON_DIST` to the stock runtime directory, `CODEFACTORY_PLAYWRIGHT` to the installed Playwright package directory, and `CODEFACTORY_VSCODE` to the VS Code executable. Run from a clean checkout of the commit under review.
+
+```powershell
+py -3 scripts/check-pr.py
+# For an open PR, publish the results of the run with an authenticated GitHub CLI.
+py -3 scripts/check-pr.py --pr <number> --publish
+```
+
+The command tests an archive of the commit and uses disposable settings, conversations, and loopback providers. Four GitHub statuses cover engine tests, the portable CLI, the installed Windows desktop app, and the installed VSIX in VS Code. Each package is also checked against the engine in the tested commit and scanned for the private test marker. The desktop and editor tests open isolated windows. Logs, package checksums, and a receipt are saved in `dist/pr-checks/<commit>/`.
+
+The publishing mode verifies that the commit is the open PR head and contains its current base. A new push needs a fresh run. Maintainers can require the four `local/*` statuses listed in the PR template in the default branch's protection settings.

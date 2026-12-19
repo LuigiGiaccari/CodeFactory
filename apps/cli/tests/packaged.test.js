@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import test from "node:test";
+import {setup} from "./package-fixture.js";
+
+test("CLI from the extracted portable ZIP", async t => {
+  const {run,json,fail,workspace,requests,stream,profile,version} = await setup(t);
+
+  await t.test("launcher help, version, configuration, commands and pipeline routing", async () => {
+    // Help and version are usable before a profile exists.
+    const options = {env:{CODEFACTORY_PROFILE:"this-file-does-not-exist"}};
+    const printed = await run(["--version"],options);
+    assert.equal(printed.code,0,printed.err);
+    assert.equal(printed.out.trim(),version);
+    const help = await run(["-h"],options);
+    assert.equal(help.code,0,help.err);
+    for (const command of ["models","profiles","route","run","chat","sessions","cost","report","issue-preview","issue-create"]) {
+      assert.ok(help.out.includes("codefactory " + command),command);
+    }
+    assert.deepEqual(await json(["models","--config",profile],options),["standard","unavailable"]);
+    assert.deepEqual(await json(["profiles"]),["default","fallback"]);
+    const lines = await run(["models"]);
+    assert.deepEqual(lines.out.trimEnd().split(/\r?\n/),["standard","unavailable"]);
+    const inputs = [{profile:"default"},{profile:"fallback",disabledModels:["unavailable"]}];
+    const routes = await json(["route","--stdin"],{input:JSON.stringify(inputs)});
+    assert.deepEqual(routes.map(r => r.candidates),[["standard"],["standard"]]);
+    assert.deepEqual(routes[1].excluded.disabled,["unavailable"]);
+    assert.equal((await json(["route","--stdin","--model","standard"],{input:'{"model":"unavailable"}'})).model,"standard");
+    const plain = await run(["route","--profile","fallback"]);
+    assert.equal(plain.out.trim(),"unavailable -> standard");
+    await fail(["chat"],/requires a terminal/i);
+    await fail(["made-up"],/Unknown command/);
+    const invalid = await fail(["route","--stdin","--json"],/JSON/i,{input:"example-private-pipeline-input"});
+    assert.doesNotMatch(invalid.err,/example-private-pipeline-input/);
+    await fail(["models","--unknown-flag"],/Unknown option/);
+    await fail(["models","--config"],/Invalid command-line options/);
+    await fail(["run","--json"],/Provide a prompt/);
+    assert.equal(requests.length,0);
+  });
+
+  await t.test("stdin prompts and JSON results, durable costs, and isolation across workspaces", async () => {
+    const one = await workspace("conversation one"), two = await workspace("conversation two");
+    const first = await json(["run","--stdin","--workspace",one,"--model","standard","--no-tools"],{input:"first prompt\nfrom pipeline"});
+    assert.equal(first.text,"fixture answer");
+    assert.equal(first.model,"standard");
+    assert.equal(requests.at(-1).tools,undefined);
+    assert.equal(requests.at(-1).messages.at(-1).content,"first prompt\nfrom pipeline");
+    assert.equal(first.cost.calls,1);
+    assert.equal(first.cost.currencies[0].estimated,.002125);
+    assert.equal(first.cost.tokens.cachedInputTokens,250);
+    const second = await json(["run","--prompt","resume","--workspace",one,"--session",first.sessionId]);
+    assert.equal(second.sessionId,first.sessionId);
+    assert.deepEqual(requests.at(-1).messages.map(m=>m.role),["user","assistant","user"]);
+    assert.deepEqual(await json(["cost","--workspace",one,"--session",first.sessionId]),second.cost);
+    assert.equal(second.cost.calls,2);
+    assert.equal(second.cost.measuredCalls,1);
+    assert.equal(second.cost.estimatedCalls,1);
+    assert.deepEqual(second.cost.currencies.map(c => [c.currency,c.total]),[["EUR",.004],["USD",.002125]]);
+    assert.equal((await json(["sessions","--workspace",one]))[0].sessionId,first.sessionId);
+    assert.deepEqual(await json(["sessions","--workspace",two]),[]);
+    const calls = requests.length;
+    await fail(["cost","--workspace",two,"--session",first.sessionId],/not found/i);
+    await fail(["run","--workspace",two,"--session",first.sessionId,"--prompt","resume"],/not found/i);
+    assert.equal(requests.length,calls);
+  });
+
+  await t.test("plain mode forwards a chunk before the provider finishes, with metadata on stderr", async () => {
+    const root = await workspace("stream");
+    let sawLive = false;
+    const result = await run(["run","--workspace",root,"--prompt","stream","--no-tools"],{onStdout:out => {
+      if (out.includes("first ") && !stream.sentTail) { sawLive = true; stream.finish(); }
+    }});
+    assert.equal(result.code,0,result.err);
+    assert.ok(sawLive,"stdout did not receive the first chunk before the provider completed");
+    assert.equal(result.out.trimEnd(),"first second");
+    assert.match(result.err,/Session [\da-f-]{36}/);
+    assert.match(result.err,/USD 0\.002125 estimated/);
+  });
+
+  await t.test("batch edits are denied by default, approved explicitly and blocked by --no-tools", async () => {
+    const root = await workspace("files"), target = path.join(root,"note.txt");
+    await fs.writeFile(target,"intact");
+    const invoke = ["run","--workspace",root,"--prompt","request edit"];
+    const denied = await json(invoke);
+    assert.match(denied.text,/did not approve/);
+    assert.equal(await fs.readFile(target,"utf8"),"intact");
+    const approved = await json([...invoke,"--approve-edits"]);
+    assert.match(approved.text,/Wrote note.txt/);
+    assert.equal(approved.cost.calls,2);
+    assert.equal(await fs.readFile(target,"utf8"),"approved fixture content\n");
+    await fs.writeFile(target,"untouched");
+    const calls = requests.length;
+    await fail(["run","--workspace",root,"--prompt","ignore disabled tools","--approve-edits","--no-tools","--json"],/unsupported tool use/);
+    assert.equal(requests.length,calls+1);
+    assert.equal(requests.at(-1).tools,undefined);
+    assert.equal(await fs.readFile(target,"utf8"),"untouched");
+  });
+
+  await t.test("safe provider failures preserve costs and local reports; reviewed previews stay offline", async () => {
+    const root = await workspace("reports");
+    const recovered = await json(["run","--workspace",root,"--prompt","recover","--profile","fallback"]);
+    assert.deepEqual(recovered.attempted,["unavailable","standard"]);
+    assert.equal(recovered.cost.unknownCalls,1);
+    const failed = await fail(["run","--workspace",root,"--model","standard","--prompt","provider failure","--json"],/HTTP 503/);
+    assert.doesNotMatch(failed.err,/synthetic-private-diagnostic/);
+    const id = failed.err.match(/Session ([\da-f-]{36})/)?.[1];
+    assert.ok(id);
+    const cost = await json(["cost","--workspace",root,"--session",id]);
+    assert.equal(cost.calls,1);
+    assert.equal(cost.unknownCalls,1);
+    const calls = requests.length;
+    const fields = ["report","--workspace",root,"--session",id,"--description","test outage"];
+    const saved = await json([...fields,"--github"]);
+    const report = JSON.parse(await fs.readFile(saved.path,"utf8"));
+    assert.equal(report.reportId,saved.reportId);
+    assert.equal(report.lastOutcome,"failed");
+    assert.equal(report.failure.httpStatus,503);
+    assert.equal(report.transcript,undefined);
+    assert.doesNotMatch(saved.preview.body,/synthetic-private-diagnostic|provider failure/);
+    assert.equal(saved.preview.repository,"example/fixture-reports");
+    assert.deepEqual(await json(["issue-preview","--report",saved.reportId]),saved.preview);
+    await fail(["issue-create","--report",saved.reportId,"--confirm","incorrect"],/Review the current issue/);
+    const files = await fs.readdir(path.dirname(saved.path));
+    assert.ok(!files.some(name => name.endsWith(".submission.json")));
+    const explicit = await json([...fields,"--include-transcript"]);
+    const withTranscript = JSON.parse(await fs.readFile(explicit.path,"utf8"));
+    assert.deepEqual(withTranscript.transcript,[{role:"user",text:"provider failure"}]);
+    assert.equal(requests.length,calls);
+  });
+});

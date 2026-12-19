@@ -1,4 +1,5 @@
-param([Parameter(Mandatory)][string]$WindowTitle,[Parameter(Mandatory)][int]$ExtensionPid)
+param([Parameter(Mandatory)][string]$WindowTitle,[Parameter(Mandatory)][int]$ExtensionPid,
+      [ValidateSet('Report','Approve','Deny')][string]$Phase='Report')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -44,6 +45,23 @@ function Click-Button([string]$Name) {
 function Fill-Edit([string]$Name,[string]$Value) {
     $edit = Find-Element $window $desc $Name $type::Edit
     $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
+}
+if($Phase -ne 'Report') {
+    Fill-Edit 'Message' 'propose an edit'
+    Click-Button 'Send'
+    $apply=Find-Element $window $desc 'Apply' $type::Button
+    if($Phase -eq 'Approve'){
+        $apply.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }else{
+        Click-Button 'Cancel'
+    }
+    # This button becomes enabled only after the tool result and final response.
+    for($i=0;$i -lt 50;$i++) {
+        $report=Find-Element $window $desc 'Report conversation' $type::Button
+        if($report.Current.IsEnabled){return}
+        Start-Sleep -Milliseconds 200
+    }
+    throw 'The packaged chat did not finish its edit request.'
 }
 Fill-Edit 'Message' 'hello'
 Click-Button 'Send'

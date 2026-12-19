@@ -95,7 +95,9 @@ async function main() {
     await fs.rm(home, { recursive: true, force: true, maxRetries: 4 });
   }
 }
-main().catch((e) => {
+main().then(async () => {
+  if (process.platform === "win32") await require("./packaged-workflows.cjs")();
+}).catch((e) => {
   console.error(e.message);
   process.exitCode = 1;
 });

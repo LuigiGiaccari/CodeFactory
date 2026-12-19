@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
@@ -13,6 +13,9 @@ const data = path.resolve(
 );
 app.setPath("userData", data);
 app.setAppUserModelId("tools.codefactory.desktop");
+const colors = { dark: "#171b20", light: "#f7f9fa" };
+nativeTheme.themeSource = "dark";
+let mainWindow;
 async function initialize() {
   await fs.mkdir(data, { recursive: true });
   const settingsFile = path.join(data, "settings.json");
@@ -22,12 +25,18 @@ async function initialize() {
   } catch (e) {
     if (e.code !== "ENOENT") throw new Error("Cannot read desktop settings.");
   }
-  const save = async (updates) => {
-    const next = { ...settings, ...updates };
-    const tmp = settingsFile + "." + process.pid + ".tmp";
-    await fs.writeFile(tmp, JSON.stringify(next), { mode: 0o600 });
-    await fs.rename(tmp, settingsFile);
-    settings = next;
+  nativeTheme.themeSource = settings.theme === "light" ? "light" : "dark";
+  let writing = Promise.resolve();
+  const save = (updates) => {
+    const change = writing.then(async () => {
+      const next = { ...settings, ...updates };
+      const tmp = settingsFile + "." + process.pid + ".tmp";
+      await fs.writeFile(tmp, JSON.stringify(next), { mode: 0o600 });
+      await fs.rename(tmp, settingsFile);
+      settings = next;
+    });
+    writing = change.catch(() => {});
+    return change;
   };
   const page = path.join(__dirname, "media", "index.html");
   const win = new BrowserWindow({
@@ -36,7 +45,7 @@ async function initialize() {
     minHeight: 420,
     width: 880,
     height: 720,
-    backgroundColor: "#f6f7f5",
+    backgroundColor: colors[nativeTheme.themeSource],
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -44,6 +53,15 @@ async function initialize() {
       nodeIntegration: false,
       sandbox: true,
     },
+  });
+  mainWindow = win;
+  const fromMainPage = event => event.sender === win.webContents &&
+    event.senderFrame === win.webContents.mainFrame && event.senderFrame.url === pathToFileURL(page).href;
+  ipcMain.handle("codefactory:theme", async (event, theme) => {
+    if (!fromMainPage(event) || (theme !== "dark" && theme !== "light")) throw Error("Invalid theme.");
+    await save({ theme });
+    nativeTheme.themeSource = theme;
+    win.setBackgroundColor(colors[theme]);
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
@@ -93,14 +111,19 @@ async function initialize() {
         width: 730,
         height: 560,
         title: "Review file contents",
-        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+        backgroundColor: colors[nativeTheme.themeSource],
+        autoHideMenuBar: true,
+        webPreferences: { preload: path.join(__dirname, "review-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false },
       });
-      const html =
-        '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><pre>' +
-        String(change.content).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") +
-        "</pre>";
-      await preview.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
-      await new Promise((resolve) => preview.once("closed", resolve));
+      const closed = new Promise((resolve) => preview.once("closed", resolve));
+      try {
+        await preview.loadFile(path.join(__dirname, "media", "review.html"));
+        if (preview.isDestroyed()) return false;
+        preview.webContents.send("codefactory:review-file",{path:change.path,content:change.content});
+        await closed;
+      } finally {
+        if (!preview.isDestroyed()) preview.destroy();
+      }
       if (win.isDestroyed()) return false;
       return (
         (
@@ -116,20 +139,22 @@ async function initialize() {
     },
   });
   ipcMain.on("codefactory:request", (event, msg) => {
-    if (
-      event.sender === win.webContents &&
-      event.senderFrame === win.webContents.mainFrame &&
-      event.senderFrame.url === pathToFileURL(page).href
-    )
-      void host.handle(msg);
+    if (fromMainPage(event)) void host.handle(msg);
   });
-  win.once("closed", () => host.cancel());
+  win.once("closed", () => { mainWindow=undefined; host.cancel(); });
   await win.loadFile(page);
 }
 app.on("window-all-closed", () => app.quit());
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  app.on("second-instance", () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    const review = mainWindow.getChildWindows().find(child => child.isVisible());
+    (review || mainWindow).focus();
+  });
   app
     .whenReady()
     .then(initialize)

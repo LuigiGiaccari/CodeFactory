@@ -15,7 +15,7 @@ function reportSanitizer(config, workspace) {
   const conn = config.connection;
   const credential = conn.apiKeyEnv && process.env[conn.apiKeyEnv];
   const sensitive = [credential, conn.baseURL, new URL(conn.baseURL).hostname,
-    workspace && path.resolve(workspace), ...config.models.map(model => model.id),
+    path.resolve(workspace || process.cwd()), ...config.models.map(model => model.id),
     ...Object.entries(conn.headers ?? {}).filter(([key]) => /authorization|token|key|secret/i.test(key)).map(([,val])=>val)];
   return text => scrub(text, sensitive.filter(Boolean).sort((a,b) => b.length-a.length));
 }

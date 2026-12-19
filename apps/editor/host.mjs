@@ -10,7 +10,14 @@ export function createChatHost(api) {
   let sessionId;
   let attachment;
   let reportPath, reportId, issuePreview, issueUrl;
+  let pending = Promise.resolve();
+  let runRequested = false;
   const post = (type, data = {}) => api.post({ type, ...data });
+  function changeConversation(id) {
+    sessionId = id;
+    attachment = reportPath = reportId = issuePreview = issueUrl = undefined;
+    post("clear");
+  }
   async function getEngine() {
     if (!engine) {
       try {
@@ -40,27 +47,17 @@ export function createChatHost(api) {
     if (sessionId && instance.conversationCost)
       post("cost", { cost: await instance.conversationCost({ workspace, sessionId }) });
   }
-  async function handle(message) {
-    if (!message || typeof message !== "object") return;
-    if (message.type === "cancel") {
-      busy?.abort();
-      return;
-    }
-    if (busy) return;
+  async function dispatch(message) {
     try {
       if (message.type === "setup") {
         const selected = await api.chooseProfile();
         if (!selected) return;
         engine = undefined;
-        sessionId = undefined;
-        attachment = undefined;
-        post("clear");
+        changeConversation(undefined);
         await refresh();
       } else if (message.type === "chooseWorkspace") {
         if (!(await api.chooseWorkspace())) return;
-        sessionId = undefined;
-        attachment = undefined;
-        post("clear");
+        changeConversation(undefined);
         await refresh();
       } else if (message.type === "ready") {
         await refresh();
@@ -116,20 +113,17 @@ export function createChatHost(api) {
       } else if (message.type === "openIssue") {
         if (issueUrl) await api.openIssue(issueUrl);
       } else if (message.type === "new") {
-        sessionId = undefined;
-        attachment = undefined;
-        post("clear");
+        changeConversation(undefined);
         await refresh();
       } else if (message.type === "resume") {
         if (!workspace) throw Error("Choose a workspace first.");
         const sessions = await (await getEngine()).sessions(workspace);
         if (!sessions.some((s) => s.sessionId === message.sessionId))
           throw Error("This conversation is unavailable in the current workspace.");
-        sessionId = message.sessionId;
-        attachment = undefined;
-        post("clear");
-        post("resumed", { sessionId });
         const instance = await getEngine();
+        const history = await instance.conversationHistory({ workspace, sessionId: message.sessionId });
+        changeConversation(message.sessionId);
+        post("resumed", { sessionId, history });
         if (instance.conversationCost)
           post("cost", { cost: await instance.conversationCost({ workspace, sessionId }) });
       } else if (message.type === "attach") {
@@ -153,8 +147,7 @@ export function createChatHost(api) {
           message.prompt.length > 200000
         )
           return;
-        const controller = new AbortController();
-        busy = controller;
+        const controller = busy;
         post("running");
         try {
           const instance = await getEngine();
@@ -203,6 +196,24 @@ export function createChatHost(api) {
             : String(error.message || "The request failed."),
       });
     }
+  }
+  function handle(message) {
+    if (!message || typeof message !== "object") return Promise.resolve();
+    if (message.type === "cancel") {
+      busy?.abort();
+      return Promise.resolve();
+    }
+    if (runRequested) return Promise.resolve();
+    if (message.type === "run") {
+      runRequested = true;
+      busy = new AbortController();
+    }
+    // Keep reports, previews and workspace changes in arrival order, including
+    // while a native dialog is open. Stop remains available outside this queue.
+    const result = pending.then(() => dispatch(message));
+    pending = result.catch(() => {});
+    if (message.type === "run") return result.finally(() => { runRequested = false; busy = undefined; });
+    return result;
   }
   return { handle, cancel: () => busy?.abort() };
 }

@@ -1,3 +1,4 @@
+import argparse
 import json
 import zipfile
 from pathlib import Path
@@ -5,7 +6,9 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 version = json.loads((root / "package.json").read_text(encoding="utf-8"))["version"]
-target = root / "dist" / f"CodeFactory-CLI-{version}.zip"
+parser = argparse.ArgumentParser(description="Build the portable CodeFactory CLI archive.")
+parser.add_argument("--output", type=Path, help="Override the destination archive path.")
+target = parser.parse_args().output or root / "dist" / f"CodeFactory-CLI-{version}.zip"
 target.parent.mkdir(parents=True, exist_ok=True)
 engine_files = sorted((root / "packages" / "engine").glob("*.js"))
 engine_files = [file for file in engine_files if not file.name.endswith(".test.js")]

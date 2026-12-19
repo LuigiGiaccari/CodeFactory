@@ -116,6 +116,12 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
     presets: () => config.profiles.map(group => group.id),
     route: options => selectRoute(config, options || {}),
     sessions: workspace => listSessions(home, workspace),
+    async conversationHistory({ workspace, sessionId }) {
+      const session = await readSession(home, workspace, sessionId);
+      return session.messages
+        .filter(m => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.length)
+        .map(m => ({role:m.role, text:m.content}));
+    },
     conversationCost: async ({ workspace, sessionId }) => conversationCost(await readSession(home, workspace, sessionId)),
     async reportConversation({ workspace, sessionId, description, includeTranscript }) {
       const session = await readSession(home, workspace, sessionId);

@@ -56,6 +56,12 @@ test("retries a failed model, applies an approved tool, and resumes only in its 
   assert.deepEqual(cost, resumed.cost);
   assert.equal(seen.at(-1).messages.filter(m => m.role === "user").length, 2);
   assert.equal((await engine.sessions(one))[0].sessionId, result.sessionId);
+  const transcript = await engine.conversationHistory({workspace:one,sessionId:result.sessionId});
+  assert.deepEqual(transcript, [
+    {role:"user", text:"Write a note"}, {role:"assistant", text:"done"},
+    {role:"user", text:"Continue"}, {role:"assistant", text:"done"},
+  ]);
+  await assert.rejects(engine.conversationHistory({workspace:two,sessionId:result.sessionId}), /not found/);
   assert.deepEqual(await engine.sessions(two), []);
   await assert.rejects(engine.run({ workspace: two, prompt: "Continue", sessionId: result.sessionId }), /not found/);
 });

@@ -1,0 +1,61 @@
+:root {
+  color-scheme: dark;
+  --canvas: #171b20;
+  --surface: #20262c;
+  --field: #12171b;
+  --text: #e6edf2;
+  --secondary: #aeb9c4;
+  --border: #626e79;
+  --accent: #9ce0cd;
+  --on-accent: #142a24;
+  --focus: #a5c9ff;
+  --hover: #303a42;
+  --scroll: #75828c;
+  color: var(--text);
+  background: var(--canvas);
+  scrollbar-color: var(--scroll) var(--canvas);
+  accent-color: var(--accent);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --canvas: #f7f9fa;
+    --surface: #ffffff;
+    --field: #ffffff;
+    --text: #19252d;
+    --secondary: #4a5966;
+    --border: #75818b;
+    --accent: #226551;
+    --on-accent: #ffffff;
+    --focus: #195da5;
+    --hover: #e4efed;
+    --scroll: #727f88;
+  }
+}
+body { color: var(--text); background: var(--canvas); }
+header { gap: .75rem; border-color: var(--border); }
+header strong { margin-right: auto; }
+#theme-label { display: inline-flex; gap: .45rem; align-items: center; color: var(--secondary); font-size: .9rem; }
+button, select, input, textarea, #issueTitle { color: var(--text); background: var(--field); border-color: var(--border); }
+button { background: var(--surface); }
+button:not(:disabled):hover, select:not(:disabled):hover { background: var(--hover); }
+input[type=checkbox] { accent-color: var(--accent); }
+textarea::placeholder, input::placeholder, #location, #status, #cost { color: var(--secondary); }
+article, header, dialog { border-color: var(--border); }
+article b { color: var(--secondary); }
+#send, #publishIssue { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+#send:not(:disabled):hover, #publishIssue:not(:disabled):hover { background: var(--accent); filter: brightness(1.09); }
+button:disabled, select:disabled { color: var(--secondary); background: var(--surface); opacity: .8; }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 2px;
+}
+dialog { color: var(--text); background: var(--surface); }
+dialog::backdrop { background: rgb(0 0 0 / 55%); }
+#reportDialog p, #issueDialog p { color: var(--secondary); }
+.review { padding:1.2rem; margin:0; font:1rem system-ui,sans-serif; }
+.review h1 { font-size:1.15rem; overflow-wrap:anywhere; }
+.review pre { white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4; }
+@media (forced-colors: active) {
+  :root { scrollbar-color: auto; }
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline-color: Highlight; }
+}
