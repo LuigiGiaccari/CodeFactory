@@ -5,13 +5,7 @@ function Wait-For([scriptblock]$Probe,[string]$Description) {
         if (& $Probe) {return}
         Start-Sleep -Milliseconds 150
     }
-    throw "Timed out waiting for $Description"
-}
-function Select-Option([string]$Name,[string]$Value) {
-    $select = Find-Element $window $desc $Name $type::ComboBox
-    $select.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-    $option = Find-Element $window $desc $Value $type::ListItem
-    $option.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    throw "[$Phase] Timed out waiting for $Description"
 }
 function Read-Records {
     $store = Join-Path $env:CODEFACTORY_HOME 'sessions'
@@ -109,8 +103,9 @@ if (Test-Path -LiteralPath $target) {throw 'The plan wrote into the primary work
 Click-Button 'Execute plan'
 Click-Button 'Apply'
 Wait-Reply 'Wrote workflow.txt'
+$beforeCompact = (Task-Session).compaction.count
 Click-Button 'Compact context'
-Wait-For { (Task-Session).compaction.count -ge 1 } 'durable compacted context'
+Wait-For { (Task-Session).compaction.count -eq $beforeCompact+1 } 'one compacted context saved after clicking Compact context'
 Click-Button 'Memory'
 Select-Option 'Memory scope' 'Personal'
 Fill-Edit 'Note' $f.userNote
