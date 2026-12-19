@@ -26,12 +26,9 @@
   font-weight: 650;
   color: var(--text);
 }
-#chat [data-role="assistant"] .turn-author::before {
-  content: "";
-  width: 14px;
+#chat .turn-author .side-brandmark svg {
+  width: 15px;
   height: 15px;
-  background: var(--accent);
-  clip-path: polygon(0 21%,56% 0,100% 16%,100% 47%,61% 32%,30% 44%,30% 62%,60% 51%,92% 63%,92% 86%,37% 100%,0 84%);
 }
 #chat [data-role="user"] .turn-author {
   font-size: .74rem;

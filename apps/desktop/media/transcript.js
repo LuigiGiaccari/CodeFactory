@@ -1,6 +1,7 @@
 // Convert only the formatting the desktop view supports. All message content
 // enters the document as text, including HTML-looking source in code blocks.
 function createDesktopTranscript(chat) {
+  const brandmark = document.querySelector("#workspaceSidebar .side-brandmark");
   function element(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -150,7 +151,9 @@ function createDesktopTranscript(chat) {
     const article = element("article", "chat-turn");
     article.dataset.role = user ? "user" : "assistant";
     const body = element("div", "turn-body");
-    article.append(element("b", "turn-author", label), body);
+    const author = element("b", "turn-author", label);
+    if (!user && brandmark) author.prepend(brandmark.cloneNode(true));
+    article.append(author, body);
     let writer;
     if (user) body.textContent = text;
     else {
