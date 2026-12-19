@@ -5,7 +5,7 @@ const { once } = require("node:events");
 const repair = require("../../../tests/repair-fixture.cjs");
 const workflow = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
-const memoryUI = require("./memory-ui.cjs");
+const installedUI = require("./installed-ui.cjs");
 exports.run = async function run(vscode = require("vscode")) {
   const ext = vscode.extensions.getExtension("codefactory-tools.codefactory-editor");
   assert.ok(ext);
@@ -82,7 +82,7 @@ exports.run = async function run(vscode = require("vscode")) {
     if (process.env.CODEFACTORY_QA_NATIVE_UI) {
       const run=require('node:util').promisify(require('node:child_process').execFile);
       const path=require('node:path');
-      const interact=phase=>memoryUI.interact(phase,browser,repair.prompt,requests);
+      const interact=phase=>installedUI.interact(phase,browser,vscode,requests);
       async function reopenPanel() {
         const panel=vscode.window.tabGroups.all.flatMap(group=>group.tabs).find(tab=>tab.label==="CodeFactory");
         assert.ok(panel && await vscode.window.tabGroups.close(panel));
@@ -133,22 +133,20 @@ exports.run = async function run(vscode = require("vscode")) {
       const stateDir=path.dirname(process.env.CODEFACTORY_QA_RECEIPT);
       const transcript=path.join(stateDir,"selected.json"), content=JSON.stringify(workflow.importFile());
       await fs.writeFile(transcript,content);
-      await fs.writeFile(path.join(stateDir,"workflow-input.json"),JSON.stringify({
-        workspace,transcript,prompts:workflow.prompts,userNote:workflow.userNote,workspaceNote:workflow.workspaceNote,contents:workflow.contents}));
       await interact("PlanAndCompact");
-      await memoryUI.verify(workflow,browser);
+      await interact("Memory");
       await interact("RecallAndImport");
       await interact("TaskWorktree");
       assert.equal(await fs.readFile(transcript,"utf8"),content);
       const result=(await readRecords(sessionDir)).find(s=>s.title===workflow.prompts.ask);
       assert.equal(result.mode,"act");
+      assert.equal(result.compaction.reason,"manual");
       assert.ok(result.compaction.count>=1 && result.ledger.length>=5);
       assert.ok(result.messages.some(m=>m.role==="user" && m.content===workflow.prompts.ask));
       const gitEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith("GIT_")));
       const staged=await run("git",["-C",workspace,"diff","--cached","--name-only"],{windowsHide:true,env:gitEnv});
       assert.deepEqual(staged.stdout.trim().split(/\r?\n/),["task-only.txt","workflow.txt"]);
       await catalog.seed(workspace,path.join(stateDir,"instructions.md"));
-      await fs.writeFile(path.join(stateDir,"catalog-input.json"),JSON.stringify({prompt:catalog.prompt,path:catalog.target}));
       for (const [phase,expected,outcome] of [["DeclineEdit",catalog.before,catalog.declined],["AcceptEdit",catalog.after,catalog.accepted]]) {
         let visibleDiff;
         const observer=vscode.window.onDidChangeVisibleTextEditors(editors=>{
@@ -162,7 +160,7 @@ exports.run = async function run(vscode = require("vscode")) {
         assert.ok((await readRecords(sessionDir)).some(record=>record.messages.at(-1)?.content===outcome));
       }
     } else if (port) {
-      const frame=await memoryUI.chatFrame(browser);
+      const frame=await installedUI.chatFrame(browser);
       await frame.locator("#prompt").fill("hello");
       await frame.locator("#send").click();
       await frame.getByText("editor result", { exact: true }).waitFor({ timeout: 15000 });

@@ -1,0 +1,218 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const execFile = require("node:util").promisify(require("node:child_process").execFile);
+const repair = require("../../../tests/repair-fixture.cjs");
+const flow = require("../../../tests/conversation-fixture.cjs");
+const catalog = require("../../../tests/scoped-edit-fixture.cjs");
+
+async function chatFrame(browser) {
+  const end=Date.now()+15000;
+  while (Date.now()<end) {
+    const matches=[];
+    for (const page of browser.contexts().flatMap(c=>c.pages())) {
+      if (!(await page.title()).includes(process.env.CODEFACTORY_QA_TITLE)) continue;
+      for (const frame of page.frames()) {
+        const ready=await frame.locator("#models option[value=sample]").count().catch(()=>0);
+        if (ready && await frame.locator("#send").isVisible().catch(()=>false)) matches.push(frame);
+      }
+    }
+    if (matches.length===1) {
+      matches[0].page().setDefaultTimeout(15000);
+      return matches[0];
+    }
+    await new Promise(resolve=>setTimeout(resolve,150));
+  }
+  throw Error("No unique visible CodeFactory chat in the isolated editor window.");
+}
+
+const click = (frame,name) => frame.getByRole("button",{name,exact:true}).click();
+async function send(frame,prompt) {
+  await frame.getByRole("textbox",{name:"Message",exact:true}).fill(prompt);
+  await click(frame,"Send");
+}
+async function reply(frame,text) {
+  await frame.waitForFunction(expected=>{
+    const row=document.querySelector("#chat article:last-child");
+    return !document.querySelector("#send").disabled && row?.querySelector("b")?.textContent==="CodeFactory"
+      && row.querySelector("span")?.textContent===expected;
+  },text,{timeout:20000});
+}
+async function fresh(frame) {
+  await click(frame,"New conversation");
+  await frame.waitForFunction(()=>document.querySelector("#chat").childElementCount===0 &&
+    !document.querySelector("#sessions").value && document.querySelector("#report").hidden);
+}
+async function select(frame,name,label) {
+  const control=frame.getByRole("combobox",{name,exact:true});
+  await control.selectOption({label});
+  assert.equal(await control.locator("option:checked").textContent(),label);
+}
+
+async function native(phase,action,file) {
+  const args=["-NoProfile","-NonInteractive","-File",path.join(__dirname,"windows-ui.ps1"),
+    "-Phase",phase,"-ExtensionPid",String(process.pid),"-Action",action];
+  if (file) args.push("-FilePath",file);
+  await execFile("powershell.exe",args,{timeout:70000,windowsHide:true});
+}
+
+async function report(frame) {
+  await click(frame,"Report conversation");
+  const form=frame.locator("#reportDialog[open]");
+  assert.equal(await form.getByRole("checkbox").isChecked(),false);
+  await form.getByRole("textbox",{name:"Describe the problem",exact:true}).fill("Review this answer.");
+  await click(form,"Save local report");
+  await frame.getByRole("button",{name:"Show report file",exact:true}).waitFor();
+  await click(frame,"Preview GitHub issue");
+  const preview=frame.locator("#issueDialog[open]");
+  assert.ok(await preview.getByRole("textbox",{name:"Issue title",exact:true}).inputValue());
+  assert.ok(await preview.getByRole("textbox",{name:"Issue body",exact:true}).inputValue());
+  await click(preview,"Cancel");
+  await preview.waitFor({state:"hidden"});
+}
+
+async function planAndCompact(frame,workspace) {
+  await fresh(frame);
+  await select(frame,"Conversation mode","Ask");
+  await send(frame,flow.prompts.ask);
+  await reply(frame,"Tool failed: Ask mode is read-only.");
+  await select(frame,"Conversation mode","Plan");
+  await send(frame,flow.prompts.plan);
+  await native("PlanAndCompact","ApproveEdit");
+  await reply(frame,"Wrote PLAN.md");
+  await click(frame,"View plan");
+  assert.equal(await frame.locator("#planDialog[open] #planText").textContent(),flow.plan);
+  await click(frame,"Close saved plan");
+  await select(frame,"Conversation mode","Act");
+  await assert.rejects(fs.stat(path.join(workspace,"workflow.txt")),{code:"ENOENT"});
+  await click(frame,"Execute plan");
+  await native("PlanAndCompact","ApproveEdit");
+  await reply(frame,"Wrote workflow.txt");
+  const before=Number(/Compactions: (\d+)/.exec(await frame.locator("#workflowState").innerText())?.[1] || 0);
+  await click(frame,"Compact context");
+  await frame.waitForFunction(count=>document.querySelector("#workflowState").textContent.includes("Compactions: "+count)
+    && document.querySelector("#status").textContent==="Context compacted.",before+1);
+}
+
+async function memory(frame) {
+  await click(frame,"Memory");
+  const dialog=frame.locator("#memoryDialog[open]");
+  for (const [label,value,text] of [["Personal","user",flow.userNote],["Workspace","workspace",flow.workspaceNote]]) {
+    await select(dialog,"Memory scope",label);
+    await dialog.getByRole("textbox",{name:"Note",exact:true}).fill(text);
+    await click(dialog,"Save note");
+    await dialog.getByRole("option",{name:value+" · "+text,exact:true}).waitFor({state:"attached"});
+  }
+  await click(dialog,"Close memory");
+}
+
+async function worktree(frame,workspace) {
+  const gitEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith("GIT_")));
+  const git=(...args)=>execFile("git",["-C",workspace,"-c","user.name=Tester","-c","user.email=tester@example.invalid",...args],
+    {env:gitEnv,windowsHide:true});
+  const target=path.join(workspace,"workflow.txt");
+  await fs.writeFile(target,"task baseline");
+  await git("config","core.autocrlf","false");
+  await git("add","--","workflow.txt");
+  await git("commit","-qm","Fixture baseline");
+  await click(frame,"Worktrees");
+  const dialog=frame.locator("#treesDialog[open]");
+  await dialog.getByRole("textbox",{name:"Worktree title",exact:true}).fill("Workflow isolation");
+  await click(dialog,"Create worktree");
+  await frame.waitForFunction(base=>document.querySelector("#treesDialog[open] #treeList option:checked") &&
+    !document.querySelector("#treeApply").disabled && document.querySelector("#location").textContent!==base,path.basename(workspace));
+  const id=await dialog.locator("#treeList").inputValue();
+  const registry=path.join(process.env.CODEFACTORY_HOME,"task-worktrees");
+  const tree=JSON.parse(await fs.readFile(path.join(registry,id+".json"),"utf8"));
+  assert.equal(path.dirname(await fs.realpath(tree.workspace)),await fs.realpath(workspace+".worktrees"));
+  await click(dialog,"Close worktrees");
+  await send(frame,flow.prompts.write);
+  await native("TaskWorktree","ApproveEdit");
+  await reply(frame,"Wrote workflow.txt");
+  assert.equal(await fs.readFile(target,"utf8"),"task baseline");
+  assert.equal(await fs.readFile(path.join(tree.workspace,"workflow.txt"),"utf8"),flow.contents);
+  await fs.writeFile(path.join(tree.workspace,"task-only.txt"),"task work");
+  await click(frame,"Worktrees");
+  await click(dialog,"Apply changes");
+  await native("TaskWorktree","Confirm");
+  await dialog.getByText("Worktree changes applied.",{exact:true}).waitFor();
+  assert.equal(await fs.readFile(path.join(workspace,"task-only.txt"),"utf8"),"task work");
+  await click(dialog,"Use primary workspace");
+  await frame.waitForFunction(base=>document.querySelector("#location").textContent===base &&
+    document.querySelector("#workflowState").textContent==="",
+    path.basename(workspace));
+  await dialog.locator("#treeList").selectOption(id);
+  await click(dialog,"Remove worktree");
+  await native("TaskWorktree","Confirm");
+  await dialog.getByText("Worktree removed.",{exact:true}).waitFor();
+  await assert.rejects(fs.stat(tree.workspace),{code:"ENOENT"});
+  await click(dialog,"Close worktrees");
+  await dialog.waitFor({state:"hidden"});
+}
+
+async function exercise(phase,frame,workspace) {
+  if (phase==="Report") {
+    await send(frame,"hello");
+    await reply(frame,"editor result");
+    await report(frame);
+  } else if (phase==="Deny" || phase==="Approve") {
+    await send(frame,"propose an edit");
+    await native(phase,phase==="Deny"?"DeclineEdit":"ApproveEdit");
+    await reply(frame,"editor result");
+  } else if (phase==="DenyCommand" || phase==="Repair") {
+    await send(frame,repair.prompt);
+    await native(phase,phase==="Repair"?"Repair":"DeclineCommand");
+    await reply(frame,phase==="Repair"?repair.success:repair.denied);
+  } else if (phase==="ResumeRepair") {
+    await select(frame,"Saved conversations",repair.prompt);
+    await reply(frame,repair.success);
+    await report(frame);
+  } else if (phase==="PlanAndCompact") {
+    await planAndCompact(frame,workspace);
+  } else if (phase==="Memory") {
+    await memory(frame);
+  } else if (phase==="RecallAndImport") {
+    await fresh(frame);
+    await send(frame,flow.prompts.remember);
+    await reply(frame,flow.userNote+" "+flow.workspaceNote);
+    const file=path.join(path.dirname(process.env.CODEFACTORY_QA_RECEIPT),"selected.json");
+    await click(frame,"Import conversation");
+    await native(phase,"SelectFile",file);
+    await reply(frame,"Previously chose amber.");
+    await send(frame,flow.prompts.continue);
+    await reply(frame,"Amber confirmed.");
+  } else if (phase==="TaskWorktree") {
+    await worktree(frame,workspace);
+  } else if (phase==="DeclineEdit" || phase==="AcceptEdit") {
+    await fresh(frame);
+    if (phase==="DeclineEdit") {
+      await click(frame,"Instructions");
+      const dialog=frame.locator("#rulesDialog[open]");
+      await dialog.getByRole("textbox",{name:"Workspace path",exact:true}).fill(catalog.target);
+      await click(dialog,"Show sources");
+      await dialog.locator("#ruleSources li").filter({hasText:"catalog/AGENTS.md"}).waitFor();
+      assert.equal(await dialog.locator("#ruleSources li").filter({hasText:"unrelated"}).count(),0);
+      await click(dialog,"Close instructions");
+    }
+    await send(frame,catalog.prompt);
+    await native(phase,phase==="DeclineEdit"?"RejectPatch":"AcceptPatch");
+    await reply(frame,phase==="DeclineEdit"?catalog.declined:catalog.accepted);
+  } else throw Error("Unknown installed editor phase "+phase);
+}
+
+exports.chatFrame = chatFrame;
+exports.interact = async function(phase,browser,vscode,requests) {
+  let frame;
+  try {
+    await vscode.commands.executeCommand("codefactory.open");
+    frame=await chatFrame(browser);
+    const workspace=vscode.workspace.workspaceFolders[0].uri.fsPath;
+    await frame.waitForFunction(base=>document.querySelector("#location").textContent===base,path.basename(workspace));
+    await exercise(phase,frame,workspace);
+  } catch (error) {
+    const status=await frame?.locator("#status").textContent({timeout:1500}).catch(()=>"");
+    const dialog=await frame?.locator("dialog[open]").getAttribute("id",{timeout:500}).catch(()=>"");
+    throw Error("Installed editor phase "+phase+" failed. Status: "+JSON.stringify(status)+", dialog: "+
+      JSON.stringify(dialog)+", recent fixture requests: "+requests.slice(-4).join(", ")+". "+(error.stderr?.trim() || error.message));
+  }
+};
