@@ -11,6 +11,7 @@
   const prompt = by("prompt"),
     chat = by("chat"),
     status = by("status");
+  const transcript = !editor && window.createDesktopTranscript?.(chat);
   let reply,
     draftKey,
     locked = false;
@@ -106,6 +107,7 @@
     by("turnActivity").textContent = [event.model,labels[event.phase]].filter(Boolean).join(" · ");
   }
   function row(label, text, prepend=false,index) {
+    if (transcript) return transcript.row(label, text, prepend, index);
     const article = document.createElement("article");
     if (label==="You" && Number.isSafeInteger(index)) article.dataset.messageIndex=String(index);
     const title = document.createElement("b");
@@ -122,6 +124,14 @@
     if (prepend) chat.prepend(article);
     else chat.append(article);
     return renderer;
+  }
+  function finishReply() {
+    if (!reply) return;
+    const follow = !awayFromLatest();
+    if (transcript) reply.finish();
+    else reply.append("", true);
+    reply = undefined;
+    if (follow) showLatest();
   }
   function lock(value) {
     locked = value;
@@ -192,10 +202,7 @@
       if (follow) showLatest();
       if (turn && m.text) turn.firstShownMs ??= clock()-turn.start;
     } else if (m.type === "finished") {
-      const follow = !awayFromLatest();
-      reply?.append("", true);
-      reply = undefined;
-      if (follow) showLatest();
+      finishReply();
       lock(false);
       status.textContent = "";
       if (turn) showMetrics({...turn,...m.metrics,outcome:m.outcome,elapsedMs:clock()-turn.start},turn.firstShownMs);
@@ -272,7 +279,10 @@
       if (!prompt.value) {prompt.value=m.prompt;prompt.oninput();}
     } else if (m.type === "attached") by("attachment").textContent = m.name;
     else if (m.type === "error") {
-      if (!m.background) lock(false);
+      if (!m.background) {
+        finishReply();
+        lock(false);
+      }
       status.textContent = m.message;
     }
   };

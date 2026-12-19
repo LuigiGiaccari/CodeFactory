@@ -150,7 +150,7 @@ Choose **Ask about these lines** to attach the highlighted code and move to the 
 
 The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
 
-The message box stays visible while you read the conversation. Scroll up during a response to pause automatic scrolling, then choose **Jump to latest** to follow it again. Formatted replies support headings, lists, and **Copy** on fenced code blocks. Open **Conversation actions** for background jobs, messages, instructions, memory, worktrees, restart, context compaction, and reports. When Desktop proposes a file edit, **Apply change** and **Decline** appear in the review window.
+The message box stays visible while you read the conversation. Scroll up during a response to pause automatic scrolling, then choose **Jump to latest** to follow it again. Formatted replies support headings, lists, and **Copy** on fenced code blocks. Open **Tools** in Desktop or **Conversation actions** in VS Code for background jobs, messages, instructions, memory, worktrees, restart, context compaction, and reports. When Desktop proposes a file edit, **Apply change** and **Decline** appear in the review window.
 
 Each conversation keeps its own draft, including the unsent draft under **New conversation**. Switching conversations in the same window also restores their pending attachments. If a send fails, choose **Edit and retry** to revise it. You can resend the edited message while keeping a follow-up you already started typing.
 
@@ -191,6 +191,8 @@ To file a GitHub issue, sign in with GitHub CLI. Review the exact title, body, a
 ## Build and test
 
 Run `node --test` from the repository root. The tests use synthetic profiles and a local provider. Package the clients with Python 3. On Windows, `py -3` can replace `python`.
+
+Before building the Windows desktop ZIP, run `npm ci --prefix apps/desktop/packaging --ignore-scripts` from the repository root. The packager embeds the Factory C artwork in the staged `CodeFactory.exe` for File Explorer.
 
 | Client | Build | Use |
 | --- | --- | --- |

@@ -5,6 +5,7 @@ const http = require("node:http");
 const os = require("node:os");
 const { once } = require("node:events");
 const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright");
+const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
 const transcript = require("./transcript-usability.cjs");
 
 async function checkComposerLayout(app, page) {
@@ -25,18 +26,18 @@ async function checkComposerLayout(app, page) {
         const after = send.getBoundingClientRect().bottom;
         const promptTop = document.querySelector("#prompt").getBoundingClientRect().top;
         const rect = send.getBoundingClientRect();
-        const clickable = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === send;
+        const clickable = send.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
         return { before, after, promptTop, clickable, transcriptBottom:chat.getBoundingClientRect().bottom,
           scrollable:chat.scrollHeight > chat.clientHeight, height:innerHeight };
       });
       assert.ok(bounds.scrollable && bounds.transcriptBottom <= bounds.promptTop);
       assert.ok(bounds.clickable && bounds.before === bounds.after && bounds.after <= bounds.height, JSON.stringify(bounds));
     }
-    await page.locator("#moreActions").focus();
+    await page.locator("#toolsToggle").focus();
     await page.keyboard.press("Enter");
     await page.locator("#compact").waitFor();
     await page.keyboard.press("Escape");
-    await page.locator("#conversationActions").waitFor({state:"hidden"});
+    await page.locator("#toolsMenu").waitFor({state:"hidden"});
   } finally { await resize(original); }
   console.log("The transcript scrolls independently and Send stays visible at all three window sizes.");
 }
@@ -92,11 +93,11 @@ async function main() {
     await page.waitForFunction(() =>
       document.querySelector("#cost").textContent.startsWith("Conversation cost: "),
     );
-    await page.locator("#moreActions").click();
-    await page.locator("#report").click();
+    await clickTool(page, "#report");
     assert.equal(await page.locator("#includeTranscript").isChecked(), false);
     await page.locator("#description").fill("Review the displayed answer.");
     await page.getByRole("button", { name: "Save local report" }).click();
+    await openTools(page);
     await page.locator("#showReport").waitFor();
     const reportFile = (await fs.readdir(path.join(home, "reports")))[0];
     const report = JSON.parse(await fs.readFile(path.join(home, "reports", reportFile), "utf8"));
@@ -118,8 +119,14 @@ async function main() {
     await page.locator("#prompt").fill("wait");
     await page.locator("#send").click();
     await page.getByText("pending", { exact: true }).waitFor();
+    assert.equal(await page.locator("#send").isVisible(), false);
+    assert.equal(await page.locator("#cancel").isVisible(), true);
     await page.locator("#cancel").click();
     await page.waitForFunction(() => !document.querySelector("#send").disabled);
+    assert.equal(await page.locator("#cancel").isVisible(), false);
+    assert.equal(await page.locator("#send").isVisible(), true);
+    await require("./transcript-flow.cjs")(app,page);
+    await require("./workbench-flow.cjs")(app,page);
     console.log(
       "Packaged desktop shows profile models and cost, streams, saves a local report without transcript, resumes and cancels.",
     );

@@ -17,11 +17,21 @@ async function eventually(check) {
 module.exports = async function verifySidebar(app,page,workspace) {
   const history=page.locator("[data-session-id]");
   assert.equal(await history.count(),1);
+  const recent = page.getByRole("heading", { name:"Recent", exact:true });
+  const create = page.getByRole("button", { name:"New conversation", exact:true });
+  const recentBox = await recent.boundingBox(), createBox = await create.boundingBox();
+  assert(recentBox && createBox && recentBox.x < createBox.x &&
+    recentBox.y + recentBox.height >= createBox.y && createBox.y + createBox.height >= recentBox.y);
+  assert.equal(await page.locator("#sideSessionFilter").isVisible(),false);
+  await page.getByRole("button", { name:"Filter conversations" }).click();
+  assert.equal(await page.locator("#sideSessionFilter").evaluate(input=>input===document.activeElement),true);
   await page.locator("#sideSessionFilter").fill("no matching conversation");
   assert.equal(await history.filter({visible:true}).count(),0);
   await page.locator("#sideSessionFilter").fill("hello");
   await history.getByText("hello",{exact:true}).waitFor();
-  await page.locator("#sideSessionFilter").fill("");
+  await page.locator("#sideSessionFilter").press("Escape");
+  assert.equal(await page.locator("#sideFilterToggle").getAttribute("aria-expanded"),"false");
+  assert.equal(await page.locator("#sideFilterToggle").evaluate(button=>button===document.activeElement),true);
   const peerOpened=app.waitForEvent("window");
   await page.locator("#parallel").click();
   const peer=await peerOpened;
@@ -30,7 +40,7 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await peer.locator("#prompt").fill("A second workspace conversation");
     await peer.locator("#send").click();
     await page.locator("[data-session-id]").filter({hasText:"A second workspace conversation"}).waitFor();
-    assert.equal(await page.locator("#chat article").first().locator("span").textContent(),"hello");
+    assert.equal(await page.locator("#chat article").first().locator(".turn-body").textContent(),"hello");
   } finally {await peer.close();}
 
   await fs.mkdir(path.join(workspace,"src"));
@@ -78,7 +88,7 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await page.locator("#sideAddress").fill("file:///unavailable");
     await page.locator("#sideGo").click();
     await page.waitForFunction(()=>/https?/i.test(document.querySelector("#sideBrowserStatus").textContent));
-    await page.locator("#moreActions").click();
+    await page.locator("#toolsToggle").click();
     await page.locator("#report").click();
     await page.locator("#reportDialog[open]").waitFor();
     await eventually(async()=>await attached()===0);
@@ -101,7 +111,17 @@ module.exports = async function verifySidebar(app,page,workspace) {
       return previous;
     });
     await page.waitForFunction(()=>document.querySelector("#sideToggle").getAttribute("aria-expanded")==="false");
-    await page.locator("#sideToggle").click();
+    await page.locator("#sideToggle").press("Enter");
+    const settings = page.getByRole("button", {name:"Settings",exact:true});
+    await settings.press("Space");
+    await page.getByRole("dialog",{name:"Settings"}).waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#settingsDialog").waitFor({state:"hidden"});
+    assert.equal(await settings.evaluate(button=>button===document.activeElement),true);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"false");
+    assert.equal(await page.locator("#sideToggle").evaluate(button=>button===document.activeElement),true);
+    await page.keyboard.press("Enter");
     await page.locator("[data-session-id]").filter({hasText:"hello"}).click();
     await page.waitForFunction(()=>document.querySelector("#sideToggle").getAttribute("aria-expanded")==="false");
     await app.evaluate(({BrowserWindow},previous)=>BrowserWindow.getAllWindows()[0].setContentSize(...previous),size);

@@ -8,12 +8,20 @@
     <button id="sideBrowser" type="button" aria-controls="sideBrowserPane"><span class="side-nav-icon icon-browser" aria-hidden="true"></span>Browser</button>
   </nav>
   <section id="sideConversationPane" class="side-pane" aria-labelledby="sideHistoryHeading">
-    <div class="side-heading"><h2 id="sideHistoryHeading">Conversations</h2></div>
-    <div id="sideNewSlot" class="side-actions"></div>
-    <label class="side-search"><span aria-hidden="true"></span><input id="sideSessionFilter" aria-label="Filter conversations" type="search" placeholder="Filter conversations"></label>
+    <div class="side-heading side-history-heading">
+      <h2 id="sideHistoryHeading">Recent</h2>
+      <div class="side-actions">
+        <button id="sideFilterToggle" type="button" aria-label="Filter conversations" title="Filter conversations" aria-controls="sideSearch" aria-expanded="false"><span class="side-search-icon" aria-hidden="true"></span></button>
+        <button id="new" type="button" aria-label="New conversation" title="New conversation">New</button>
+      </div>
+    </div>
+    <label id="sideSearch" class="side-search" hidden><input id="sideSessionFilter" aria-label="Filter conversations" type="search" placeholder="Filter conversations"></label>
     <ul id="sideSessionList" aria-label="Saved conversations"></ul>
     <p id="sideSessionEmpty" class="side-muted" role="status">No conversations yet.</p>
-    <div id="sideHistoryActions" class="side-footer"></div>
+    <div class="side-footer">
+      <button id="parallel" type="button" aria-label="Open parallel conversation" title="Open parallel conversation">Parallel chat</button>
+      <button id="importChat" type="button" aria-label="Import conversation" title="Import conversation">Import</button>
+    </div>
   </section>
   <section id="sideFilesPane" class="side-pane" aria-labelledby="sideFilesHeading" hidden>
     <div class="side-heading"><h2 id="sideFilesHeading">Files</h2><button id="sideFilesRefresh" type="button" class="side-small">Refresh</button></div>
@@ -44,4 +52,13 @@
     <p id="sideBrowserSelectionHint" class="side-muted" hidden>Right-click highlighted page text to add it to the conversation.</p>
     <div id="sideViewport" aria-label="Web page"><span id="sideBrowserHint">Enter an address to open a page.</span></div>
   </section>
+  <div id="sideSettingsSlot">
+    <button id="settingsToggle" type="button" aria-haspopup="dialog" aria-controls="settingsDialog">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+        <path d="M4 6h7m4 0h5M4 12h2m4 0h10M4 18h10m4 0h2"/>
+        <circle cx="13" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>
+      </svg>
+      Settings
+    </button>
+  </div>
 </aside>

@@ -2,6 +2,7 @@ const assert=require("node:assert/strict");
 const fs=require("node:fs/promises");
 const path=require("node:path");
 const fixture=require("../../../tests/restart-fixture.cjs");
+const { clickTool } = require("./conversation-tools.cjs");
 
 // Both installed GUI clients exercise the same visible controls and fixture.
 exports.verify=async function verify(frame,{workspace,send,reply,approveEdit,fresh,selectSession=id=>frame.locator("#sessions").selectOption(id)}) {
@@ -17,8 +18,7 @@ exports.verify=async function verify(frame,{workspace,send,reply,approveEdit,fre
   const source=await sessions.inputValue();
   assert.ok(source);
   async function review() {
-    await frame.locator("#moreActions").click();
-    await frame.locator("#restart").click();
+    await clickTool(frame,"#restart");
     await frame.locator("#restartDialog[open]").waitFor();
     await frame.locator("#restartTurn").selectOption("2");
     await frame.waitForFunction(()=>document.querySelector("#restoreDiff").textContent.includes("+Initial workflow."));

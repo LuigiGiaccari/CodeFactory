@@ -14,6 +14,7 @@ const quality = require("../../../tests/quality-fixture.cjs");
 const restart = require("../../../tests/restart-fixture.cjs");
 const attachments = require("../../../tests/attachment-fixture.cjs");
 const parallel = require("../../editor/tests/parallel-ui.cjs");
+const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
 const exec = promisify(execFile);
 
 const sampleText = "Forecast < target & within tolerance.\n";
@@ -99,6 +100,9 @@ async function checkCommandReview(review, root) {
 // The OS dialogs receive explicit fixture choices. Rendering the actual review
 // window, executing tools and reading/writing the workspace still run end to end.
 async function selectPath(app,page,button,candidate) {
+  if (button === "#setup") await page.locator("#settingsToggle").click();
+  if (["#attach", "#attachSelection", "#attachImage"].includes(button))
+    await page.locator("#attachToggle").click();
   await app.evaluate(({dialog},value)=>{
     const original=dialog.showOpenDialog;
     dialog.showOpenDialog=async()=>{
@@ -107,6 +111,11 @@ async function selectPath(app,page,button,candidate) {
     };
   },candidate);
   await page.locator(button).click();
+}
+async function selectSetting(page,selector,value) {
+  await page.locator("#settingsToggle").click();
+  await page.locator(selector).selectOption(value);
+  await page.locator("#closeSettings").click();
 }
 async function main() {
   const exe=path.resolve(process.argv[2]);
@@ -129,7 +138,7 @@ async function main() {
     let page=await app.firstWindow();
     page.on("pageerror",error=>console.error("Renderer failure:",error.message));
     await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Choose profile"));
-    await page.locator("#theme").waitFor();
+    await page.locator("#theme").waitFor({state:"attached"});
     assert.equal(await page.locator("#theme").inputValue(),"dark");
     assert.equal(await app.evaluate(({nativeTheme})=>nativeTheme.themeSource),"dark");
     assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(23, 27, 32)");
@@ -142,7 +151,7 @@ async function main() {
       await fs.mkdir(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,{recursive:true});
       await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"desktop-dark-preview.png")});
     }
-    await page.locator("#theme").selectOption("light");
+    await selectSetting(page,"#theme","light");
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="light" && !document.querySelector("#theme").disabled);
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"light");
     await app.close();
@@ -152,7 +161,7 @@ async function main() {
     assert.equal(await app.evaluate(({nativeTheme})=>nativeTheme.themeSource),"light");
     assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(247, 249, 250)");
     if(process.env.CODEFACTORY_QA_SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"desktop-light.png")});
-    await page.locator("#theme").selectOption("dark");
+    await selectSetting(page,"#theme","dark");
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark" && !document.querySelector("#theme").disabled);
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"dark");
     pass("Fresh native and rendered windows are dark, light choice survives restart, and dark can be restored");
@@ -283,11 +292,12 @@ async function main() {
     repair.assertHistory(saved.messages);
     assert.equal(saved.ledger.length, 6);
     await page.waitForFunction(expected => document.querySelector("#cost").textContent === expected, repairCost);
-    await page.locator("#moreActions").click();
-    await page.locator("#report").click();
+    await clickTool(page,"#report");
     await page.locator("#description").fill("Review the test repair.");
     await page.getByRole("button", {name: "Save local report"}).click();
+    await openTools(page);
     await page.locator("#showReport").waitFor();
+    await page.keyboard.press("Escape");
     const [reportName] = await fs.readdir(path.join(home, "reports"));
     const report = JSON.parse(await fs.readFile(path.join(home, "reports", reportName), "utf8"));
     assert.equal(report.sessionId, repairId);
@@ -296,7 +306,7 @@ async function main() {
     assert.equal(Object.hasOwn(report, "transcript"), false);
     pass("Repair search, failed command, approved edit and passing command; history, costs and private report survive restart");
     await require("./conversation-workflows.cjs")({app,page,home,port:server.address().port,calls,probe,
-      queueApproval,openReview,selectPath,send,waitIdle,pass});
+      queueApproval,openReview,selectPath,selectSetting,send,waitIdle,pass});
     await require("./attachments.cjs")({app,page,home,port:server.address().port,calls,selectPath,send,waitIdle});
     pass("Selected lines and a reviewed image reached the vision model; rejection kept the draft and attachments");
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
