@@ -36,7 +36,9 @@ const argumentSpec = {
   },
 };
 const controller = new AbortController();
-process.once("SIGINT", () => controller.abort(new Error("Cancelled.")));
+const cancel = () => controller.abort(new Error("Cancelled."));
+process.once("SIGINT", cancel);
+const questionOptions = { signal: controller.signal };
 const output = value => process.stdout.write(JSON.stringify(value) + "\n");
 
 async function stdinText() {
@@ -101,8 +103,9 @@ async function main() {
         console.log("Private report: " + report.path);
         showIssue(preview);
         const confirm = createInterface({input:process.stdin,output:process.stderr});
+        confirm.on("SIGINT", cancel);
         try {
-          if ((await confirm.question("Create this GitHub issue with the content shown? [y/N] ")).toLowerCase() === "y") {
+          if ((await confirm.question("Create this GitHub issue with the content shown? [y/N] ", questionOptions)).toLowerCase() === "y") {
             console.log((await engine.publishIssue({...report,previewId:preview.previewId})).url);
           }
         } finally { confirm.close(); }
@@ -140,6 +143,7 @@ async function main() {
   if (approvalFile && command !== "run") throw new Error("Use command approval files only with run.");
   const approvals = approvalFile ? await batchCommandApprovals(approvalFile, values.workspace) : [];
   const reader = interactive ? createInterface({ input: process.stdin, output: process.stderr }) : null;
+  reader?.on("SIGINT", cancel);
   const approveCommand = async ({ command, args, workspace }) => {
     const index = approvals.findIndex(entry => entry.command === command &&
       entry.args.length === args.length && entry.args.every((arg, i) => arg === args[i]));
@@ -149,7 +153,7 @@ async function main() {
     }
     if (!reader || approvalFile) return false;
     const preview = "Workspace: " + JSON.stringify(workspace) + "\nCommand and arguments: " + JSON.stringify([command, ...args]);
-    const answer = await reader.question(preview + "\nRun once [y/N] ", { signal: controller.signal });
+    const answer = await reader.question(preview + "\nRun once [y/N] ", questionOptions);
     return answer.toLowerCase() === "y";
   };
   const approveEdit = async ({ path, content }) => {
@@ -157,13 +161,13 @@ async function main() {
     if (!reader) return false;
     // Escape terminal control characters in provider-supplied text before previewing it.
     const preview = JSON.stringify(content.slice(0, 2048));
-    const answer = await reader.question("Write " + JSON.stringify(path) + "?\n" + preview + "\nApprove [y/N] ");
+    const answer = await reader.question("Write " + JSON.stringify(path) + "?\n" + preview + "\nApprove [y/N] ", questionOptions);
     return answer.toLowerCase() === "y";
   };
   let sessionId = values.session;
   try {
     do {
-      const prompt = command === "chat" ? await reader.question("> ")
+      const prompt = command === "chat" ? await reader.question("> ", questionOptions)
         : values.stdin ? await stdinText() : values.prompt;
       if (command === "chat" && prompt === "/exit") break;
       if (command === "chat" && prompt === "/cost") {
@@ -172,7 +176,7 @@ async function main() {
       }
       if (command === "chat" && prompt === "/report") {
         if (!sessionId) { console.log("Start a conversation first."); continue; }
-        const description = await reader.question("Describe the issue: ");
+        const description = await reader.question("Describe the issue: ", questionOptions);
         const saved = await engine.reportConversation({workspace:values.workspace,sessionId,description});
         console.log("Private report: " + saved.path + "\nReport ID: " + saved.reportId);
         continue;

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import fs from "node:fs/promises";
+import { findExecutable, toolEnvironment } from "./program.js";
 import path from "node:path";
 
 const windows = process.platform === "win32";
@@ -19,37 +19,6 @@ export const commandTool = {
     },
   },
 };
-
-// Keep ordinary tool discovery, OS paths and locale. Provider credentials and
-// runtime startup options from the host are never copied wholesale to children.
-function commandEnvironment() {
-  const allowed = new Set([
-    "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP",
-    "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "USERPROFILE",
-    "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
-    "HOMEDRIVE", "HOMEPATH", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS",
-  ]);
-  return Object.fromEntries(Object.entries(process.env).filter(([key]) => allowed.has(windows ? key.toUpperCase() : key)));
-}
-
-async function findExecutable(command, root) {
-  const explicit = path.isAbsolute(command) || command.includes("/") || (windows && command.includes("\\"));
-  const directories = explicit ? [root] : (process.env.PATH || "").split(path.delimiter).filter(dir => path.isAbsolute(dir));
-  const filename = windows && !path.extname(command) ? command + ".exe" : command;
-  if (windows && !/\.(?:exe|com)$/i.test(filename))
-    throw new Error("Choose a native executable. Scripts require an explicit interpreter.");
-  for (const dir of directories) {
-    const candidate = path.resolve(dir, filename);
-    try {
-      if (!(await fs.stat(candidate)).isFile()) continue;
-      await fs.access(candidate, fs.constants.X_OK);
-      return candidate;
-    } catch (error) {
-      if (!["EACCES", "ENOENT", "ENOTDIR"].includes(error.code)) throw error;
-    }
-  }
-  throw new Error("Executable unavailable. Check your PATH or supply an executable path.");
-}
 
 // A kill-on-close Windows job owns even descendants which outlive the requested
 // executable. The supervisor joins the job before creating any workspace process.
@@ -120,7 +89,7 @@ function windowsArgument(value) {
 }
 
 function startProcess(executable, args, root) {
-  const env = commandEnvironment();
+  const env = toolEnvironment();
   const options = { cwd: root, env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] };
   if (!windows) return spawn(executable, args, { ...options, detached: true });
   env.CODEFACTORY_CHILD_FILE = executable;

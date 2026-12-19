@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import { findExecutable, toolEnvironment } from "./program.js";
 
 const exec = promisify(execFile);
 const excluded = new Set(["node_modules", "dist", "build", "coverage", "target", "__pycache__"]);
@@ -32,26 +33,14 @@ async function* candidates(root, signal) {
   if (await inCheckout(root)) {
     // Let Git interpret nested ignore rules and negations. Launch outside the
     // project so Windows cannot pick up a git.exe from the workspace cwd.
-    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith("GIT_")));
-    const searchPath = (process.env.PATH || "").split(path.delimiter).filter(path.isAbsolute);
     let git;
-    for (const dir of searchPath) {
-      const binary = path.join(dir, process.platform === "win32" ? "git.exe" : "git");
-      try {
-        const resolved = await fs.realpath(binary);
-        const relative = path.relative(root, resolved);
-        if (!path.isAbsolute(relative) && !relative.startsWith(".." + path.sep)) continue;
-        await fs.access(resolved, fs.constants.X_OK);
-        git = resolved;
-        break;
-      } catch (error) { if (!["ENOENT", "EACCES", "ENOTDIR"].includes(error.code)) throw error; }
-    }
-    if (!git) throw new Error("Install Git on PATH to search this checkout with its ignore rules.");
+    try { git = await findExecutable("git", root, { outsideWorkspace: true }); }
+    catch { throw new Error("Install Git on PATH to search this checkout with its ignore rules."); }
     let listing;
     try {
       listing = await exec(git, ["--no-optional-locks", "-C", root, "-c", "core.fsmonitor=false",
         "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."],
-        { cwd: path.dirname(git), env, windowsHide: true, signal, maxBuffer: 8 * 1024 * 1024, timeout: 10000 });
+        { cwd: path.dirname(git), env: toolEnvironment(), windowsHide: true, signal, maxBuffer: 8 * 1024 * 1024, timeout: 10000 });
     } catch { signal?.throwIfAborted(); throw new Error("Git could not enumerate this checkout within the search limit."); }
     for (const name of new Set(listing.stdout.split("\0"))) {
       if (name && !name.split("/").some(excludedPart)) yield name;
