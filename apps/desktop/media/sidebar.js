@@ -4,13 +4,9 @@
   const toggle = by("sideToggle");
   const narrow = matchMedia("(max-width:760px)");
   const header = document.querySelector("header");
-  const heading = header.querySelector("strong");
+  const heading = by("conversationTitle");
   header.prepend(toggle);
   const select = by("sessions");
-  select.parentElement.hidden = true;
-  by("sideNewSlot").append(by("new"));
-  by("sideHistoryActions").append(by("parallel"), by("importChat"));
-  heading.textContent = "New conversation";
 
   const views = {
     conversations: [by("sideConversations"), by("sideConversationPane")],
@@ -23,6 +19,8 @@
   let treeGeneration = 0, previewRequest = 0, selectedFile, treeRequested = false;
   let nativeBounds = "", navigating = false, currentURL = "";
   const filter = by("sideSessionFilter");
+  const search = by("sideSearch");
+  const filterToggle = by("sideFilterToggle");
   const dateFormat = new Intl.DateTimeFormat(undefined, { month:"short", day:"numeric" });
   const fileTree = by("sideTree");
   const filePreview = by("sideFilePreview");
@@ -129,9 +127,27 @@
     refocus?.focus({ preventScroll:true });
   }
   filter.oninput = renderSessions;
-  by("new").addEventListener("click", () => {
+  function closeFilter() {
+    search.hidden = true;
+    filterToggle.setAttribute("aria-expanded", "false");
     filter.value = "";
     renderSessions();
+  }
+  filterToggle.onclick = () => {
+    if (!search.hidden) return closeFilter();
+    search.hidden = false;
+    filterToggle.setAttribute("aria-expanded", "true");
+    filter.focus();
+  };
+  filter.onkeydown = event => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeFilter();
+    filterToggle.focus();
+  };
+  by("new").addEventListener("click", () => {
+    closeFilter();
     if (narrow.matches) collapse();
     by("prompt").focus();
   });

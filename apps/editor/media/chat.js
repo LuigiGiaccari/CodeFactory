@@ -11,6 +11,7 @@
   const prompt = by("prompt"),
     chat = by("chat"),
     status = by("status");
+  const transcript = !editor && window.createDesktopTranscript?.(chat);
   let reply,
     draftKey,
     locked = false;
@@ -43,6 +44,7 @@
     by("turnActivity").textContent = [event.model,labels[event.phase]].filter(Boolean).join(" · ");
   }
   function row(label, text,prepend=false) {
+    if (transcript) return transcript.row(label, text, prepend);
     const article = document.createElement("article");
     const title = document.createElement("b");
     title.textContent = label;
@@ -52,6 +54,12 @@
     if (prepend) chat.prepend(article);
     else {chat.append(article);chat.scrollTop = chat.scrollHeight;}
     return body;
+  }
+  function finishReply() {
+    if (transcript && reply) {
+      transcript.update(reply);
+      reply = undefined;
+    }
   }
   function lock(value) {
     locked = value;
@@ -120,10 +128,14 @@
       turn.toolCalls = m.toolCalls;
       showPhase(m);
     } else if (m.type === "delta") {
-      if (reply) reply.append(document.createTextNode(m.text));
-      chat.scrollTop = chat.scrollHeight;
+      if (reply && transcript) transcript.update(reply, m.text);
+      else if (reply) {
+        reply.append(document.createTextNode(m.text));
+        chat.scrollTop = chat.scrollHeight;
+      }
       if (turn && m.text) turn.firstShownMs ??= clock()-turn.start;
     } else if (m.type === "finished") {
+      finishReply();
       lock(false);
       status.textContent = "";
       if (turn) showMetrics({...turn,...m.metrics,outcome:m.outcome,elapsedMs:clock()-turn.start},turn.firstShownMs);
@@ -183,7 +195,10 @@
       if (!prompt.value) {prompt.value=m.prompt;prompt.oninput();}
     } else if (m.type === "attached") by("attachment").textContent = m.name;
     else if (m.type === "error") {
-      if (!m.background) lock(false);
+      if (!m.background) {
+        finishReply();
+        lock(false);
+      }
       status.textContent = m.message;
     }
   };

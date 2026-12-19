@@ -44,15 +44,20 @@ def build(dist):
         for filename in ('chat.css','chat.js','actions.js','context.js'): shutil.copyfile(EDITOR/'media'/filename,media/filename)
         for filename in ('appearance.css','appearance.js','review.html','review.js'):
             shutil.copyfile(HERE/filename,media/filename)
-        for filename in ('sidebar.css','sidebar.js'):
+        for filename in ('sidebar.css','sidebar.js','workbench.css','workbench.js','transcript.css','transcript.js'):
             shutil.copyfile(HERE/'media'/filename,media/filename)
-        page=(EDITOR/'media'/'chat.html').read_text().replace('{{source}}',"'self'").replace('{{js}}','chat.js').replace('{{css}}','chat.css')
-        page=page.replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('</head>','<link rel="stylesheet" href="appearance.css"><script src="appearance.js"></script></head>')
+        # Both clients use the same workflow dialogs and chat controller.
+        template=(EDITOR/'media'/'chat.html').read_text(encoding='utf-8')
+        head,body=template.split('<body>',1)
+        _,dialogs=body.split('</main>',1)
         sidebar=(HERE/'media'/'sidebar.html').read_text(encoding='utf-8')
         sidebar=sidebar.replace('{{brandmark}}',(BRAND/'factory-c.svg').read_text(encoding='utf-8').strip())
-        page=page.replace('</head>','<link rel="stylesheet" href="sidebar.css"></head>')
-        page=page.replace('<body>','<body>'+sidebar)
-        page=page.replace('<script src="chat.js">','<script src="sidebar.js"></script><script src="chat.js">')
+        workbench=(HERE/'media'/'workbench.html').read_text(encoding='utf-8')
+        styles=''.join(f'<link rel="stylesheet" href="{name}.css">' for name in ('appearance','sidebar','workbench','transcript'))
+        head=head.replace('{{source}}',"'self'").replace('{{css}}','chat.css').replace('</head>',styles+'<script src="appearance.js"></script></head>')
+        scripts=''.join(f'<script src="{name}.js"></script>' for name in ('sidebar','workbench','transcript','chat'))
+        dialogs=dialogs.replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('<script src="{{js}}"></script>',scripts)
+        page=head+'<body>'+sidebar+workbench+dialogs
         (media/'index.html').write_text(page,encoding='utf-8')
         if windows:
             shutil.copyfile(HERE/'install.ps1',tmp/'install.ps1')

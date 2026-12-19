@@ -1,0 +1,78 @@
+<header>
+  <div class="conversation-heading">
+    <button id="chooseWorkspace" class="workspace-picker" type="button" aria-label="Choose workspace" aria-describedby="location" title="Choose workspace">
+      <span class="side-nav-icon icon-files" aria-hidden="true"></span><span id="location">Choose workspace</span>
+    </button>
+    <h1 id="conversationTitle">New conversation</h1>
+  </div>
+  <button id="toolsToggle" type="button" popovertarget="toolsMenu">Tools<span class="disclosure-arrow" aria-hidden="true"></span></button>
+  <div id="toolsMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="toolsToggle">
+    <div class="menu-section">
+      <button id="rules" type="button">Instructions</button>
+      <button id="memory" type="button">Memory</button>
+      <button id="trees" type="button">Worktrees</button>
+    </div>
+    <div class="menu-section">
+      <button id="suggest" type="button">Suggest prompt</button>
+      <button id="showPlan" type="button" hidden>View plan</button>
+      <button id="executePlan" type="button" hidden>Execute plan</button>
+      <button id="compact" type="button" hidden>Compact context</button>
+      <button id="restart" type="button" hidden>Restart from a message</button>
+      <button id="jobs" type="button" hidden>Background jobs</button>
+      <button id="mail" type="button" hidden>Conversation messages</button>
+    </div>
+    <div class="menu-section">
+      <button id="report" type="button" hidden>Report conversation</button>
+      <button id="showReport" type="button" hidden>Show report file</button>
+      <button id="previewIssue" type="button" hidden>Preview GitHub issue</button>
+      <button id="openIssue" type="button" hidden>Open GitHub issue</button>
+      <span id="workflowState"></span>
+      <output id="cost" aria-label="Conversation cost"></output>
+    </div>
+  </div>
+</header>
+<main>
+  <select id="sessions" aria-label="Saved conversations" hidden><option value="">Conversations</option></select>
+  <button id="earlier" type="button" hidden>Load earlier messages</button>
+  <section id="chat" aria-label="Conversation" role="log"></section>
+  <div class="composer-dock">
+    <div id="status" role="status"></div>
+    <div id="turnActivity" role="status" aria-label="Turn activity"></div>
+    <form id="composer" aria-label="Compose a message">
+      <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate" rows="2" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
+      <span id="contextEstimate"></span>
+      <div class="attachment-summary">
+        <span id="attachment"></span>
+        <button id="reviewAttachments" type="button" hidden>Review attachments</button>
+      </div>
+      <div class="composer-actions">
+        <button id="attachToggle" type="button" popovertarget="attachMenu"><span class="attachment-icon" aria-hidden="true"></span>Attach</button>
+        <div id="attachMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="attachToggle">
+          <button id="attach" type="button">Attach text</button>
+          <button id="attachSelection" type="button">Attach selected code</button>
+          <button id="attachImage" type="button">Attach image</button>
+          <button id="editorContext" type="button" hidden>Diagnostics and symbols</button>
+        </div>
+        <div class="composer-options">
+          <select id="mode" aria-label="Conversation mode" title="Conversation mode">
+            <option value="ask">Ask</option><option value="plan">Plan</option><option value="act" selected>Act</option>
+          </select>
+          <select id="models" aria-label="Model" title="Model"><option value="">Automatic model</option></select>
+        </div>
+        <button id="cancel" type="button" disabled hidden>Stop</button>
+        <button id="send" type="submit">Send<span class="send-icon" aria-hidden="true"></span></button>
+      </div>
+    </form>
+  </div>
+</main>
+<dialog id="settingsDialog" aria-labelledby="settingsHeading">
+  <h2 id="settingsHeading">Settings</h2>
+  <div class="settings-row"><span>Provider profile</span><button id="setup" type="button">Choose profile</button></div>
+  <label class="settings-row">Routing profile
+    <select id="presets" aria-label="Routing profile"><option value="">Default routing profile</option></select>
+  </label>
+  <label id="theme-label" class="settings-row">Theme
+    <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select>
+  </label>
+  <form method="dialog"><button id="closeSettings" type="submit">Done</button></form>
+</dialog>
