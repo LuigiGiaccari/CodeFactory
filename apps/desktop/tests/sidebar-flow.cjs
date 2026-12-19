@@ -40,7 +40,7 @@ module.exports = async function verifySidebar(app,page,workspace) {
   await page.locator("#parallel").click();
   const peer=await peerOpened;
   try {
-    await peer.locator("#models option[value=sample]").waitFor({state:"attached"});
+    await peer.locator("#modelList [data-model=sample]").waitFor({state:"attached"});
     await peer.locator("#prompt").fill("A second workspace conversation");
     await peer.locator("#send").click();
     await page.locator("[data-session-id]").filter({hasText:"A second workspace conversation"}).waitFor();

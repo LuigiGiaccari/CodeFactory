@@ -13,7 +13,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,send,w
   await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:"+port+"/v1",stream:false},
     models:[{id:"words"},{id:"pixels",images:true}],profiles:[{id:"sample",pool:["words","pixels"],rules:[]}],defaultProfile:"sample"}));
   await selectPath(app,page,"#setup",profile);
-  await page.locator("#models option[value=pixels]").waitFor({state:"attached"});
+  await page.locator("#modelList [data-model=pixels]").waitFor({state:"attached"});
   await selectPath(app,page,"#chooseWorkspace",project);
   await page.waitForFunction(()=>document.querySelector("#location").textContent==="selected-source");
   await page.locator("#attachToggle").click();
@@ -55,14 +55,16 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,send,w
   assert.equal(await page.locator(":focus").getAttribute("aria-label"),"Preview swatch.js · lines 2–2");
   await selectPath(app,page,"#attachImage",image);
   await page.waitForFunction(()=>document.querySelector("#attachment").textContent.includes("swatch.png"));
-  await page.locator("#models").selectOption("words");
+  await page.locator("#models").click();
+  await page.locator("[data-model=words] .model-choice").click();
   const before=calls.length;
   await send(page,sample.prompt);
   await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("image-capable"));
   assert.equal(calls.length,before);
   assert.equal(await page.locator("#prompt").inputValue(),sample.prompt);
   assert.equal(await page.locator("#attachment .attachment-chip").count(),2);
-  await page.locator("#models").selectOption("");
+  await page.locator("#models").click();
+  await page.locator("#modelAutomatic").click();
   await page.locator("#send").click();
   await page.getByText(sample.answer,{exact:true}).waitFor();
   await waitIdle(page);

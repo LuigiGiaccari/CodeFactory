@@ -144,7 +144,7 @@ async function main() {
     assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(23, 27, 32)");
     assert.equal(await page.locator("#prompt").evaluate(node=>getComputedStyle(node).color),"rgb(230, 237, 242)");
     await selectPath(app,page,"#setup",profile);
-    await page.locator("#models option[value="+model+"]").waitFor({state:"attached"});
+    await page.locator("#modelList [data-model="+model+"]").waitFor({state:"attached"});
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).profile,profile);
     pass("Missing profile resolved with the profile picker");
     if(process.env.CODEFACTORY_QA_SCREENSHOT_DIR) {

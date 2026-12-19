@@ -1,0 +1,113 @@
+function modelPicker(by, post, onSelect) {
+  const trigger = by("models"), dialog = by("modelDialog");
+  const filters = by("modelFilters"), list = by("modelList");
+  const automatic = by("modelAutomatic"), search = by("modelSearch");
+  const labels = {free: "Free", paid: "Paid", unknown: "Price unknown"};
+  let catalog = [], favoriteModels = [], filter = "all";
+
+  function showSelection() {
+    const selected = catalog.find(model => model.id === trigger.value);
+    if (!selected) trigger.value = "";
+    const label = selected?.displayName || selected?.id || "Automatic model";
+    trigger.textContent = label;
+    trigger.title = "Choose model · " + (selected?.id || label);
+    trigger.setAttribute("aria-label", "Choose model, current selection: " + label);
+    automatic.setAttribute("aria-pressed", String(!selected));
+  }
+
+  function choose(id) {
+    trigger.value = id;
+    showSelection();
+    dialog.close();
+    render();
+    onSelect();
+  }
+
+  function span(className, text) {
+    const node = document.createElement("span");
+    node.className = className;
+    node.textContent = text;
+    return node;
+  }
+
+  function rowFor(model, favorite) {
+    const row = document.createElement("li");
+    row.className = "model-row";
+    row.dataset.model = model.id;
+    const choice = document.createElement("button");
+    choice.type = "button";
+    choice.className = "model-choice";
+    choice.setAttribute("aria-pressed", String(model.id === trigger.value));
+    const name = model.displayName || model.id;
+    const heading = span("model-heading", "");
+    heading.append(span("model-name", name), span("model-price", labels[model.priceTier] || labels.unknown));
+    choice.append(heading);
+    if (name !== model.id) choice.append(span("model-id", model.id));
+    choice.append(span("model-description", model.description));
+    choice.onclick = () => choose(model.id);
+
+    const star = document.createElement("button");
+    star.type = "button";
+    star.className = "model-star";
+    star.textContent = favorite ? "★" : "☆";
+    star.setAttribute("aria-label", "Favorite " + name);
+    star.setAttribute("aria-pressed", String(favorite));
+    star.title = favorite ? "Remove from favorites" : "Add to favorites";
+    star.onclick = () => post("setModelFavorite", {id: model.id, favorite: !favorite});
+    row.append(choice, star);
+    return row;
+  }
+
+  function render() {
+    const focus = document.activeElement;
+    const focusedRow = focus?.closest(".model-row");
+    const ranks = new Map(favoriteModels.map((id, rank) => [id, rank]));
+    const query = search.value.trim().toLowerCase();
+    const visible = catalog.filter(model => {
+      const inFilter = filter === "all" || model.priceTier === filter || (filter === "favorites" && ranks.has(model.id));
+      return inFilter && [model.id, model.displayName].some(name => name?.toLowerCase().includes(query));
+    });
+    visible.sort((a, b) => (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
+    const rows = visible.map(model => rowFor(model, ranks.has(model.id)));
+    list.replaceChildren(...rows);
+    const empty = by("modelEmpty");
+    empty.hidden = rows.length > 0;
+    empty.textContent = query ? "No matching models in this view." : filter === "favorites" ? "Star a model to see it here."
+      : filter === "all" ? "No models are configured." : "No " + filter + " models in this profile.";
+    if (focusedRow) {
+      const replacement = rows.find(row => row.dataset.model === focusedRow.dataset.model);
+      (replacement?.querySelector("." + focus.className) || filters.querySelector("[aria-pressed=true]")).focus();
+    }
+  }
+
+  trigger.onclick = () => {
+    by("modelStatus").textContent = "";
+    if (search.value) {
+      search.value = "";
+      render();
+    }
+    dialog.showModal();
+    post("getModelFavorites");
+  };
+  by("closeModels").onclick = () => dialog.close();
+  search.oninput = render;
+  automatic.onclick = () => choose("");
+  filters.onclick = event => {
+    const button = event.target.closest("button[data-filter]");
+    if (!button) return;
+    filter = button.dataset.filter;
+    for (const item of filters.children) item.setAttribute("aria-pressed", String(item === button));
+    render();
+  };
+  return message => {
+    if (message.type === "ready") {
+      catalog = message.modelCatalog;
+      favoriteModels = message.favoriteModels;
+      showSelection();
+      render();
+    } else if (message.type === "modelFavorites") {
+      favoriteModels = message.favoriteModels;
+      render();
+    }
+  };
+}

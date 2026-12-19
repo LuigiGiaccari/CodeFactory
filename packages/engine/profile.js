@@ -18,9 +18,11 @@ function positiveNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
+const priceFields = ["inputPerMillion", "outputPerMillion", "cacheReadPerMillion", "cacheWritePerMillion"];
+
 function validatePricing(pricing) {
   requireValue(record(pricing) && pricing.currency === "USD","unknown price currency");
-  for (const key of ["inputPerMillion","outputPerMillion","cacheReadPerMillion","cacheWritePerMillion"]) {
+  for (const key of priceFields) {
     if (key.startsWith("cache") && pricing[key] === undefined) continue;
     requireValue(Number.isFinite(pricing[key]) && pricing[key] >= 0,"invalid model pricing");
   }
@@ -146,6 +148,7 @@ export function normalizeProfile(raw) {
     requireValue(["contextWindow","maxInputTokens","maxOutputTokens"].every(key =>
       model[key] === undefined || positiveNumber(model[key])), "invalid model token limit");
     requireValue(model.images === undefined || typeof model.images === "boolean", "invalid image capability");
+    requireValue(model.priceTier === undefined || ["free", "paid"].includes(model.priceTier), "invalid model price tier");
     if (model.pricing !== undefined) validatePricing(model.pricing);
     if (model.reasoning !== undefined) validateOptions(model.reasoning);
   }
@@ -195,4 +198,28 @@ export async function loadProfile(filePath = process.env.CODEFACTORY_PROFILE || 
 
 export function listModels(profile) {
   return profile.models.map(model => model.id);
+}
+
+function priceTier(model) {
+  if (!model.pricing) return model.priceTier ?? "unknown";
+  return priceFields.some(field => model.pricing[field] > 0) ? "paid" : "free";
+}
+
+function briefDescription(model) {
+  if (typeof model.description === "string" && model.description.trim()) return model.description.trim();
+  const capabilities = Array.isArray(model.capabilities) ? model.capabilities : [];
+  const details = [model.images ? "Text and image input" : "Text input"];
+  if (capabilities.includes("tools")) details.push("tool use");
+  if (model.reasoning || capabilities.includes("reasoning")) details.push("reasoning");
+  if (model.contextWindow) details.push(model.contextWindow.toLocaleString("en-US") + "-token context");
+  return details.join(" · ");
+}
+
+export function modelCatalog(profile) {
+  return profile.models.map(model => ({
+    id: model.id,
+    displayName: (typeof model.displayName === "string" && model.displayName.trim()) || model.id,
+    description: briefDescription(model),
+    priceTier: priceTier(model)
+  }));
 }
