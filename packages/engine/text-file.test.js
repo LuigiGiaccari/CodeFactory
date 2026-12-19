@@ -149,6 +149,33 @@ test("ambiguous, missing, denied, cancelled and superseded requests leave local 
   assert.deepEqual(await fs.readdir(root),["example.txt"]);
 });
 
+test("inserting and deleting lines with matching context retains its UTF-8 bytes and mixed line endings",async t=>{
+  const {file,tool}=await setup(t);
+  for (const finalBreak of ["","\n","\r\n","\r"]) {
+    const prefix="\uFEFFα🌍\r\n";
+    const tail="two\n三\r\nfin"+finalBreak;
+    const start=prefix+tail, expected=prefix+"added\n"+tail;
+    const lf=text=>text.replace(/\r\n?/g,"\n");
+    const verify=(original,changed,addition)=>async proposal=>{
+      assert.deepEqual(Buffer.from(proposal.content),Buffer.from(changed));
+      assert.deepEqual(await fs.readFile(file),Buffer.from(original));
+      const actual=proposal.diff.split("\n").filter(line=>/^[+-]/.test(line));
+      assert.deepEqual(actual,[addition]);
+      return true;
+    };
+    await fs.writeFile(file,start);
+    await tool("replace_text",{oldText:lf(start),newText:lf(expected)},verify(start,expected,"+added"));
+    assert.deepEqual(await fs.readFile(file),Buffer.from(expected));
+    await tool("replace_text",{oldText:lf(expected),newText:lf(start)},verify(expected,start,"-added"));
+    assert.deepEqual(await fs.readFile(file),Buffer.from(start));
+  }
+  // Deleting a final line may make an earlier intact context line the last
+  // line. Keep that existing terminator when it already ends the result.
+  await fs.writeFile(file,"first\r\nlast\n");
+  await tool("replace_text",{oldText:"first\nlast\n",newText:"first\n"},()=>true);
+  assert.deepEqual(await fs.readFile(file),Buffer.from("first\r\n"));
+});
+
 test("Ask excludes precise mutations and Plan reads and replaces only allowed project or private Markdown",async t=>{
   const {root,home}=await setup(t);
   const session={sessionId:"example",mode:"ask"};

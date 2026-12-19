@@ -1,6 +1,5 @@
 import { replacementFileLimit, textLimit, validText } from "./text-file.js";
 
-const endings = /\r\n|[\n\r]/g;
 function normalize(text) {
   if (!text.includes("\r")) return text;
   const chunks=[];
@@ -95,40 +94,39 @@ export function prepareReplacement(original, {oldText,newText}) {
   const second = includesBom ? -1 : before.indexOf(needle,pos+1);
   if (second!==-1) throw new Error("More than one match at lines " + lineNumber(before,pos) + " and " + lineNumber(before,second) + ". Include surrounding text.");
   const a=rawOffset(source,pos), b=rawOffset(source,pos+needle.length);
-  const old=source.slice(a,b);
-  const style=/\r\n|[\n\r]/g;
-  const suffixStyle=/\r\n|[\r\n]/.exec(source.slice(b))?.[0];
   const prefix=source.slice(0,a);
-  const lf=prefix.lastIndexOf("\n"), cr=prefix.lastIndexOf("\r");
-  const prefixStyle=cr>lf ? "\r" : lf>0 && cr===lf-1 ? "\r\n" : "\n";
-  let fallback=suffixStyle || prefixStyle;
   if (!bom && pos===0 && newText.startsWith("\uFEFF")) throw new Error("Targeted edits preserve the original byte order mark.");
-  let inserted=(bom && pos===0 && newText.startsWith(bom) ? newText.slice(1) : newText)
-    .replace(endings,()=>{
-      if (style.lastIndex<old.length) {
-        const match=style.exec(old);
-        if (match) fallback=match[0];
-        else style.lastIndex=old.length;
-      }
-      return fallback;
-    });
+  let replacement=normalize(bom && pos===0 && newText.startsWith(bom) ? newText.slice(1) : newText);
   if (b===source.length) {
-    const terminal=/(\r\n|[\n\r])$/.exec(source)?.[0];
-    if (terminal && inserted) {
-      inserted=/[\r\n]$/.test(inserted) ? inserted.replace(/(\r\n|[\n\r])$/,terminal) : inserted+terminal;
-    } else if (terminal && !/[\n\r]$/.test(prefix)) inserted=terminal;
-    else if (!terminal) {
-      inserted=inserted.replace(/[\n\r]+$/,"");
-      if (!inserted && /[\r\n]$/.test(prefix))
+    if (/[\n\r]$/.test(source)) {
+      if (!replacement.endsWith("\n") && (replacement || !/[\n\r]$/.test(prefix))) replacement+="\n";
+    } else {
+      replacement=replacement.replace(/\n+$/,"");
+      if (!replacement && /[\r\n]$/.test(prefix))
         throw new Error("Include the preceding line break in oldText to preserve the file's final newline setting.");
     }
   }
-  const changed=prefix+inserted+source.slice(b);
+
+  // The model often includes neighboring lines to identify a unique match.
+  // Preserve those original bytes before assigning terminators to new lines.
+  let lead=0;
+  while (lead<needle.length && lead<replacement.length && needle[lead]===replacement[lead]) lead++;
+  let oldEnd=needle.length, newEnd=replacement.length;
+  while (oldEnd>lead && newEnd>lead && needle[oldEnd-1]===replacement[newEnd-1]) { oldEnd--; newEnd--; }
+  const old=source.slice(a,b);
+  const start=a+rawOffset(old,lead), end=a+rawOffset(old,oldEnd);
+  const beforeEdit=source.slice(0,start), afterEdit=source.slice(end);
+  const removedBreaks=source.slice(start,end).matchAll(/\r\n|[\r\n]/g);
+  const lf=beforeEdit.lastIndexOf("\n"), cr=beforeEdit.lastIndexOf("\r");
+  const preceding=cr>lf ? "\r" : lf>0 && cr===lf-1 ? "\r\n" : "\n";
+  let style=/\r\n|[\r\n]/.exec(afterEdit)?.[0] || preceding;
+  const inserted=replacement.slice(lead,newEnd).replace(/\n/g,()=>{
+    style=removedBreaks.next().value?.[0] || style;
+    return style;
+  });
+  const changed=beforeEdit+inserted+afterEdit;
   const content=bom+changed;
   if (content===original) throw new Error("The replacement makes no change.");
   if (Buffer.byteLength(content)>replacementFileLimit) throw new Error("Targeted edits support files up to 8 MiB.");
-  const replacement=normalize(inserted);
-  let lead=0;
-  while (lead<needle.length && lead<replacement.length && needle[lead]===replacement[lead]) lead++;
   return {content,diff:hunk(before,normalize(changed),pos+lead),line:lineNumber(before,pos+lead)};
 }
