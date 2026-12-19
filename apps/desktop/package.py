@@ -33,6 +33,9 @@ def build(dist):
         app=appdir/'resources'/'app'; app.mkdir()
         for filename in ('main.cjs','browser.cjs','workspace-files.cjs','preload.cjs','review-preload.cjs','package.json'):
             shutil.copyfile(HERE/filename,app/filename)
+        if windows:
+            for filename in ('updates.cjs','launch-update.vbs','apply-update.ps1','install.ps1'):
+                shutil.copyfile(HERE/filename,app/filename)
         shutil.copyfile(EDITOR/'host.mjs',app/'host.mjs')
         shutil.copyfile(EDITOR/'context-panel.mjs',app/'context-panel.mjs')
         for filename,data in packager.engine_files():

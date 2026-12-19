@@ -100,6 +100,7 @@ async function stageArchive(directory, extracted) {
     " z.extractall(sys.argv[2])",
     " if os.name != 'nt': (Path(sys.argv[2]) / 'codefactory').chmod(mode & 0o777)",
   ].join("\n"),archive,extracted]);
+  return archive;
 }
 
 export async function setup(t) {
@@ -108,7 +109,7 @@ export async function setup(t) {
   const extracted = path.join(tmp,"installed CLI"), bin = path.join(tmp,"bin"), profile = path.join(tmp,"fixture profile.json");
   const home = path.join(tmp,"isolated home");
   await Promise.all([extracted,bin,home].map(directory => fs.mkdir(directory)));
-  await stageArchive(tmp,extracted);
+  const archive = await stageArchive(tmp,extracted);
   // Only Node and the launcher helper are available to children. There is no
   // GitHub CLI in their PATH and they receive no parent credentials or config.
   const node = path.join(bin,windows ? "node.exe" : "node");
@@ -175,6 +176,6 @@ export async function setup(t) {
     await fs.mkdir(dir);
     return dir;
   }
-  return {run,json,fail,workspace,requests,stream,profile,home,
+  return {run,json,fail,workspace,requests,stream,profile,home,extracted,archive,
     version:JSON.parse(await fs.readFile(path.join(extracted,"package.json"),"utf8")).version};
 }

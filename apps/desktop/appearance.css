@@ -33,6 +33,9 @@
 body { color: var(--text); background: var(--canvas); }
 header { gap: .75rem; border-color: var(--border); }
 header strong { margin-right: auto; }
+body > header { flex-wrap: wrap; }
+#desktop-update-status { flex: 1 0 100%; color: var(--secondary); font-size: .86rem; overflow-wrap: anywhere; }
+#desktop-update-status:empty { display: none; }
 #theme-label { display: inline-flex; gap: .45rem; align-items: center; color: var(--secondary); font-size: .9rem; }
 button, select, input, textarea, #issueTitle { color: var(--text); background: var(--field); border-color: var(--border); }
 button { background: var(--surface); }

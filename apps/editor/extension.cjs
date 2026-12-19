@@ -4,6 +4,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { randomBytes } = require("node:crypto");
 const {createEditorContext}=require("./language.cjs");
+const {updateExtension}=require("./update.cjs");
 
 exports.activate = (context) => {
   const panels = new Map();
@@ -194,6 +195,8 @@ exports.activate = (context) => {
     return panelHost;
   }
   context.subscriptions.push(
+    vscode.commands.registerCommand("codefactory.checkForUpdates", async () =>
+      updateExtension(vscode, context.extension.packageJSON.version, await load("engine/updates.js"))),
     vscode.commands.registerCommand("codefactory.open", () => open()),
     vscode.commands.registerCommand("codefactory.parallel", () => open(true)),
     vscode.commands.registerCommand("codefactory.attachSelection",async()=>{

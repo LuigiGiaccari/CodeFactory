@@ -94,6 +94,34 @@ async function initialize() {
     const chat = conversations.get(event.sender);
     if (chat && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === pathToFileURL(page).href) return chat;
   };
+  let updater;
+  const packagedWindows = process.platform === "win32" && process.arch === "x64" && app.isPackaged &&
+    path.basename(process.execPath).toLowerCase() === "codefactory.exe" &&
+    path.resolve(__dirname) === path.join(path.dirname(process.execPath), "resources", "app");
+  if (packagedWindows) {
+    const { checkUpdate, downloadUpdate } = await import(pathToFileURL(path.join(__dirname, "engine/updates.js")).href);
+    updater = require("./updates.cjs").createDesktopUpdater({
+      currentVersion: app.getVersion(), destination: path.dirname(process.execPath), data, checkUpdate, downloadUpdate,
+      publish: state => {
+        for (const { win } of conversations.values())
+          if (!win.isDestroyed()) win.webContents.send("codefactory:update-state", state);
+      },
+    });
+    app.once("will-quit", () => {
+      try { updater.exiting(); }
+      catch (error) { dialog.showErrorBox("CodeFactory update", error.message + " Retry the update or contact your administrator."); }
+    });
+  }
+  ipcMain.handle("codefactory:update-state", event => fromChat(event) ? updater?.getState() : undefined);
+  ipcMain.handle("codefactory:update", (event) => {
+    const chat = fromChat(event);
+    if (!chat || !updater) return;
+    return updater.act(async version => (await dialog.showMessageBox(chat.win, {
+      type: "question", buttons: ["Cancel", "Install after exit"], defaultId: 0, cancelId: 0,
+      message: `Update to CodeFactory ${version}?`,
+      detail: "Download the Windows release from GitHub and install it after you close all Desktop windows.",
+    })).response === 1);
+  });
   ipcMain.handle("codefactory:files", async (event, request) => {
     const chat = fromChat(event);
     const workspace = chat?.host.activeWorkspace();
@@ -149,6 +177,7 @@ async function initialize() {
   const {dataHome,listSessions} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   await openConversation(settings.workspace,false);
+  if (updater) void updater.start();
 
   async function openConversation(initialWorkspace,parallel) {
     let currentWorkspace=initialWorkspace;

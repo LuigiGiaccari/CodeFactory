@@ -3,7 +3,7 @@
   "displayName": "CodeFactory",
   "description": "Chat with configured models in your workspace.",
   "publisher": "codefactory-tools",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "engines": { "vscode": "^1.95.0" },
   "extensionKind": ["workspace"],
   "categories": ["Machine Learning"],
@@ -15,7 +15,8 @@
       { "command": "codefactory.open", "title": "CodeFactory: Open Chat" },
       { "command": "codefactory.parallel", "title": "CodeFactory: Open Parallel Conversation" },
       { "command": "codefactory.attachSelection", "title": "CodeFactory: Attach Selected Code" },
-      { "command": "codefactory.chooseProfile", "title": "CodeFactory: Choose Profile" }
+      { "command": "codefactory.chooseProfile", "title": "CodeFactory: Choose Profile" },
+      { "command": "codefactory.checkForUpdates", "title": "CodeFactory: Check for Updates" }
     ],
     "menus": {"editor/context":[{"command":"codefactory.attachSelection","when":"editorHasSelection && resourceScheme == file","group":"navigation"}]}
   }

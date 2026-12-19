@@ -1,20 +1,28 @@
 [CmdletBinding()]
-param([string] $Destination = (Join-Path $env:LOCALAPPDATA 'Programs/CodeFactory'), [switch] $NoShortcut)
+param([string] $Destination = (Join-Path $env:LOCALAPPDATA 'Programs/CodeFactory'), [switch] $NoShortcut,
+    [string] $Source = (Join-Path $PSScriptRoot 'application'))
 $ErrorActionPreference = 'Stop'
-$source = Join-Path $PSScriptRoot 'application'
+$source = [IO.Path]::GetFullPath($Source).TrimEnd('\')
 $exe = Join-Path $source 'CodeFactory.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Extract the entire CodeFactory package first.' }
-$target = [IO.Path]::GetFullPath($Destination)
+$target = [IO.Path]::GetFullPath($Destination).TrimEnd('\')
+$targetParent = [IO.Path]::GetDirectoryName($target)
+if (!$targetParent -or $source -eq $target -or $source.StartsWith($target + '\', 'OrdinalIgnoreCase') -or
+    $target.StartsWith($source + '\', 'OrdinalIgnoreCase')) { throw 'Choose a separate application installation directory.' }
 if ((Test-Path -LiteralPath $target) -and !(Test-Path -LiteralPath (Join-Path $target 'CodeFactory.exe'))) { throw 'Choose an empty installation path or an existing CodeFactory installation.' }
-if (Get-Process CodeFactory -ErrorAction SilentlyContinue | Where-Object Path -eq (Join-Path $target 'CodeFactory.exe')) { throw 'Close CodeFactory before updating.' }
 $stage = $target + '.staging-' + [Guid]::NewGuid().ToString('N')
 $backup = $target + '.previous-' + [Guid]::NewGuid().ToString('N')
-New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($target)) | Out-Null
-Copy-Item -LiteralPath $source -Destination $stage -Recurse
-if (Test-Path -LiteralPath $target) { Move-Item -LiteralPath $target -Destination $backup }
-try { Move-Item -LiteralPath $stage -Destination $target } catch {
-    if (Test-Path -LiteralPath $backup) { Move-Item -LiteralPath $backup -Destination $target }
-    throw
+New-Item -ItemType Directory -Force -Path $targetParent | Out-Null
+try {
+    Copy-Item -LiteralPath $source -Destination $stage -Recurse
+    if (Get-Process CodeFactory -ErrorAction SilentlyContinue | Where-Object Path -eq (Join-Path $target 'CodeFactory.exe')) { throw 'Close CodeFactory before updating.' }
+    if (Test-Path -LiteralPath $target) { [IO.Directory]::Move($target, $backup) }
+    try { [IO.Directory]::Move($stage, $target) } catch {
+        if (Test-Path -LiteralPath $backup) { [IO.Directory]::Move($backup, $target) }
+        throw
+    }
+} finally {
+    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }
 if (!$NoShortcut) {
     $shell = New-Object -ComObject WScript.Shell
