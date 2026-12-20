@@ -116,7 +116,7 @@ test("MCP settings messages can only update the active profile in a trusted, cur
     setMcpServerEnabled:async input=>{writes.push(input);return settings;},
   };
   const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>os.tmpdir(),getProfile:()=>null,
-    post:m=>events.push(m),canManageMcp:()=>trusted});
+    post:m=>events.push(m),canManageProfile:()=>trusted});
   t.after(()=>host.cancel());
   await host.handle({type:"ready"});
   const conversationKey=events.findLast(event=>event.type==="ready").conversationKey;
@@ -132,6 +132,37 @@ test("MCP settings messages can only update the active profile in a trusted, cur
   assert.deepEqual(writes,[{revision:"initial",name:"docs",enabled:false}]);
   await host.handle({type:"new"});
   await host.handle(toggle);
+  assert.match(events.at(-1).message,/current conversation/);
+  assert.equal(writes.length,1);
+});
+
+test("router settings only read and save priority in the active provider and trusted window",async t=>{
+  const events=[], writes=[], workspace=os.tmpdir();
+  const settings={defaultProfile:"fast",profiles:[{id:"fast",pool:["a","b"],priority:[],defaultOrder:["a","b"]}]};
+  let trusted=true;
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[],
+    actPermissions:async()=>({current:{},defaults:{}}),
+    routerSettings:async input=>{assert.deepEqual(input,{workspace});return settings;},
+    saveRouterPriority:async input=>{writes.push(input);return settings;},
+  };
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>null,
+    post:m=>events.push(m),canManageProfile:()=>trusted});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  const conversationKey=events.findLast(event=>event.type==="ready").conversationKey;
+  await host.handle({type:"getRouterSettings",conversationKey,ticket:"load",workspace:"another"});
+  assert.deepEqual(events.at(-1),{type:"routerSettings",conversationKey,ticket:"load",...settings});
+  const order={profile:"fast",priority:["b"],previousPriority:[]};
+  const save={type:"saveRouterSettings",conversationKey,ticket:"save",...order,workspace:"another",profilePath:"other.json"};
+  trusted=false;
+  await host.handle(save);
+  assert.match(events.at(-1).message,/trusted/);
+  trusted=true;
+  await host.handle(save);
+  assert.deepEqual(writes,[{workspace,...order}]);
+  await host.handle({type:"new"});
+  await host.handle(save);
   assert.match(events.at(-1).message,/current conversation/);
   assert.equal(writes.length,1);
 });
@@ -153,7 +184,7 @@ test("MCP connection tests use the host workspace and respect trust, cancellatio
     },
   };
   const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>null,
-    post:m=>events.push(m),canManageMcp:()=>trusted,canAutoAct:()=>activeFolder});
+    post:m=>events.push(m),canManageProfile:()=>trusted,canAutoAct:()=>activeFolder});
   t.after(()=>host.cancel());
   await host.handle({type:"ready"});
   const conversationKey=events.findLast(event=>event.type==="ready").conversationKey;

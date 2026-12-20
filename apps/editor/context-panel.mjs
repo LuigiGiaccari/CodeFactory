@@ -32,7 +32,7 @@ export function contextPanel(api,getEngine,post) {
       id,kind:a.kind || "text",name:a.name,
       label:a.kind==="selection"?a.name+" · lines "+a.startLine+"–"+a.endLine:a.name,
     }));
-    post("attached",{name:items.map(item=>item.label).join(", "),items});
+    post("attached",{draftKey,name:items.map(item=>item.label).join(", "),items});
   }
   async function replace(next) {
     if (store && draftKey) await store.save(draftKey,draftWorkspace,next,attachments);
@@ -58,6 +58,13 @@ export function contextPanel(api,getEngine,post) {
   return {
     add,addAll,
     reset,
+    async attachmentDrafts(sessions) {
+      if (!api.imageDrafts || !draftKey) return;
+      const prefix = draftKey.slice(0,draftKey.indexOf(".")+1);
+      const ids = ["new",...sessions.map(s=>s.sessionId)];
+      if (store) return store.withAttachments(prefix,ids,draftWorkspace);
+      return ids.filter(id=>(prefix+id === draftKey ? attachments : parkedAttachments.get(prefix+id))?.size);
+    },
     invalidateSelection() {source=result=undefined;},
     async selectDraft(key,adoptFrom,firstWorkspace,workspace) {
       if (key===draftKey) return;

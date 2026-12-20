@@ -67,6 +67,9 @@ test("uses Git visibility and confines a subdirectory workspace to its own files
   assert.deepEqual(result.matches.map(match => match.path).sort(), ["keep.cache","tracked.cache","untracked.js"]);
   const scoped = await search(root, "find-me", "text", { folder: "project", fileGlob: "*.CACHE" });
   assert.deepEqual(scoped.matches.map(match => match.path).sort(), ["project/keep.cache","project/tracked.cache"]);
+  const searchFile = selectedPath => searchWorkspace({query:"find-me"},sub,undefined,{previewLocations:true,selectedPath});
+  await assert.rejects(searchFile("ignore.cache"),/non-ignored/);
+  assert.deepEqual(JSON.parse(await searchFile("tracked.cache")).matches.map(match => match.path),["tracked.cache"]);
   await write(sub, "[one]/a.js", "find-me");
   await write(sub, "o/b.js", "find-me");
   assert.deepEqual((await search(sub, "find-me", "text", { folder: "[one]" })).matches.map(m => m.path), ["[one]/a.js"]);

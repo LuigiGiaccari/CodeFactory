@@ -6,14 +6,20 @@ function modelPicker(by, post, onSelect) {
   let catalog = [], favoriteModels = [], filter = "all";
   let imageRoutes, imageChoices = false;
 
-  function showSelection() {
+  function showSelection(keepMissing = false) {
     const selected = catalog.find(model => model.id === trigger.value);
-    if (!selected) trigger.value = "";
-    const label = selected?.displayName || selected?.id || "Automatic model";
+    const missing = keepMissing && !selected && !!trigger.value;
+    if (!selected && !missing) trigger.value = "";
+    const notice = by("draftModelNotice");
+    if (notice) {
+      notice.hidden = !missing;
+      notice.textContent = missing ? "Draft model “"+trigger.value+"” is unavailable. Choose a model before sending." : "";
+    }
+    const label = selected?.displayName || trigger.value || "Automatic model";
     trigger.textContent = label;
     trigger.title = "Choose model · " + (selected?.id || label);
     trigger.setAttribute("aria-label", "Choose model, current selection: " + label);
-    automatic.setAttribute("aria-pressed", String(!selected));
+    automatic.setAttribute("aria-pressed", String(!trigger.value));
   }
 
   function choose(id) {
@@ -116,12 +122,13 @@ function modelPicker(by, post, onSelect) {
     for (const item of filters.children) item.setAttribute("aria-pressed", String(item === button));
     render();
   };
-  return message => {
+  return (message,draftModel) => {
     if (message.type === "ready") {
       catalog = message.modelCatalog;
       imageRoutes = message.imageRoutes;
       favoriteModels = message.favoriteModels;
-      showSelection();
+      if (draftModel !== undefined) trigger.value = draftModel;
+      showSelection(draftModel !== undefined);
       render();
     } else if (message.type === "modelFavorites") {
       favoriteModels = message.favoriteModels;

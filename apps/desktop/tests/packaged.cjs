@@ -9,6 +9,7 @@ const { openTools, clickTool } = require("../../editor/tests/conversation-tools.
 const transcript = require("./transcript-usability.cjs");
 const quality = require("../../../tests/quality-fixture.cjs");
 const modelPicker = require("../../../tests/model-picker-fixture.cjs");
+const routerSettings = require("../../../tests/router-settings-fixture.cjs");
 const actPermissions = require("../../../tests/act-permissions-fixture.cjs");
 
 async function checkComposerLayout(app, page) {
@@ -68,6 +69,7 @@ async function main() {
   const workspace = path.join(home, "workspace"),
     profile = path.join(home, "profile.json");
   const requests = [];
+  const priorityRequests = [];
   const server = http.createServer(async (req, res) => {
     let input = "";
     for await (const chunk of req) input += chunk;
@@ -78,6 +80,7 @@ async function main() {
       return;
     }
     requests.push(message);
+    if (message.messages.at(-1)?.content === routerSettings.prompt) priorityRequests.push(message.model);
     res.writeHead(200, { "content-type": "text/event-stream" });
     const send = (text) =>
       res.write("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n");
@@ -102,7 +105,7 @@ async function main() {
         version: 1,
         connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true },
         models: modelPicker.models,
-        profiles: [{ id: "default", pool: ["sample"], rules: [] }],
+        profiles: [{ id: "default", pool: ["sample"], rules: [] }, routerSettings.preset],
         defaultProfile: "default",
       }),
     );
@@ -171,6 +174,7 @@ async function main() {
     await page.waitForFunction(() => !document.querySelector("#send").disabled);
     assert.equal(requests.length, callsBeforeFollowup + 1);
     assert.equal(requests.at(-1).messages.at(-1).content, "First line\nSecond line");
+    await routerSettings.verify(page, {desktop:true,profile,observedModels:priorityRequests,reply:"sample answer"});
     await require("./transcript-flow.cjs")(app,page);
     await require("./workbench-flow.cjs")(app,page);
     await require("./projects-flow.cjs")(app,page,home);

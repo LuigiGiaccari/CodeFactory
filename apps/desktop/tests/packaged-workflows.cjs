@@ -171,7 +171,7 @@ async function main() {
     await page.locator("#sideBrowser").click();
     await page.getByRole("separator",{name:"Browser pane width"}).press("Home");
     await page.getByRole("separator",{name:"Browser pane width"}).press("ArrowRight");
-    await require("./draft-attachments.cjs").prepare({app,page,home,selectPath});
+    await require("./draft-attachments.cjs").prepare({app,page,home,model,selectPath});
     await app.close();
     app=await _electron.launch({executablePath:exe,env,timeout:30000});
     page=await app.firstWindow();
@@ -192,7 +192,7 @@ async function main() {
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark" && !document.querySelector("#theme").disabled);
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"dark");
     pass("Fresh native and rendered windows are dark, light choice survives restart, and dark can be restored");
-    await require("./draft-attachments.cjs").verify({app,page,home,selectPath,pass});
+    await require("./draft-attachments.cjs").verify({app,page,home,model,selectPath,pass});
 
     const attached=path.join(one,"input.txt");
     await fs.writeFile(attached,"Attachment sample");

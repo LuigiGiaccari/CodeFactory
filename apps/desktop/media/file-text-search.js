@@ -1,7 +1,9 @@
-function createFileTextSearch(by, search, openMatch) {
+function createFileTextSearch(by, search, openMatch, currentFile) {
   const dialog = by("fileTextDialog"), input = by("fileTextInput");
   const results = by("fileTextResults"), status = by("fileTextStatus");
   let generation = 0, timer, pending, acceptFirst = false;
+  const skipped = by("fileTextSkipped"), files = by("fileTextFile"), back = by("fileTextWorkspace");
+  let selectedPath;
 
   function invalidate() {
     generation++;
@@ -12,6 +14,9 @@ function createFileTextSearch(by, search, openMatch) {
     }
     results.replaceChildren();
     status.textContent = "";
+    skipped.hidden = true;
+    back.hidden = !selectedPath;
+    by("fileTextHeading").textContent = selectedPath ? "Find in " + selectedPath : "Find in files";
     acceptFirst = false;
   }
   function render(found, query) {
@@ -44,10 +49,27 @@ function createFileTextSearch(by, search, openMatch) {
       }
       results.append(group);
     }
-    const count = found.matches.length, files = groups.size;
+    const count = found.matches.length, fileCount = groups.size;
     status.textContent = count ? count + " matching line" + (count === 1 ? "" : "s") +
-      " in " + files + " file" + (files === 1 ? "." : "s.") : "No matching lines.";
-    if (found.truncated) status.textContent += " Search limit reached.";
+      " in " + fileCount + " file" + (fileCount === 1 ? "." : "s.") : "No matching lines.";
+    if (found.limitReason === "entry") status.textContent += " Workspace scan stopped at the 20,000-entry limit.";
+    else if (found.limitReason === "bytes") status.textContent += " Workspace scan stopped at the 32 MiB read limit.";
+    else if (found.truncated && !found.byteLimited) status.textContent += " Search limit reached.";
+    if (selectedPath) {
+      status.textContent += " Searched " + selectedPath + (found.throughLine ? " through line " + found.throughLine : " through 0 complete lines") + ".";
+      if (found.byteLimited) status.textContent += " Search is limited to the first 8 MiB.";
+    } else if (found.skippedCount || found.truncated && currentFile()) {
+      if (found.skippedCount)
+        status.textContent += " Skipped " + found.skippedCount + (found.skippedCount === 1 ? " file" : " files") + " over 512 KiB.";
+      const paths = found.skippedPaths?.slice() || [];
+      const current = currentFile();
+      if (current && !paths.includes(current)) paths.push(current);
+      files.replaceChildren(...paths.map(path => new Option(path,path)));
+      if (current && paths.includes(current)) files.value = current;
+      skipped.hidden = !paths.length;
+      if (found.skippedCount > found.skippedPaths?.length)
+        status.textContent += " Open another large file in Files to select it here.";
+    }
     if (acceptFirst) results.querySelector("button")?.click();
   }
   function refresh() {
@@ -58,7 +80,7 @@ function createFileTextSearch(by, search, openMatch) {
     timer = setTimeout(async () => {
       pending = ticket;
       try {
-        const found = await search(query);
+        const found = await search(query,selectedPath);
         if (dialog.open && ticket === generation) render(found,query);
       } catch (error) {
         if (dialog.open && ticket === generation)
@@ -67,6 +89,8 @@ function createFileTextSearch(by, search, openMatch) {
     },160);
   }
   input.oninput = refresh;
+  by("fileTextSearchFile").onclick = () => { selectedPath = files.value; refresh(); input.focus(); };
+  back.onclick = () => { selectedPath = undefined; refresh(); input.focus(); };
   dialog.addEventListener("keydown",event => {
     if (event.isComposing) return;
     if (event.key === "Escape") {
@@ -86,12 +110,15 @@ function createFileTextSearch(by, search, openMatch) {
     else return;
     event.preventDefault();
   });
-  by("sideFindText").onclick = () => {
+  function showDialog(path) {
+    selectedPath = path;
     dialog.showModal();
     input.focus();
     input.select();
     refresh();
-  };
+  }
+  by("sideFindText").onclick = () => showDialog();
+  by("sideSearchCurrentFile").onclick = () => showDialog(currentFile());
   dialog.addEventListener("close",invalidate);
   return function changeWorkspace(available) {
     if (dialog.open) dialog.close();

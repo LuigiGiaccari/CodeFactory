@@ -294,7 +294,15 @@ function suggestionControls(by,post) {
   toggle.onclick=()=>post("setFollowups",{conversationKey:key,enabled:!enabled});
   return {
     invalidate,
-    updateButtons(disabled) { blocked=disabled; draw(); offer(); },
+    updateButtons(disabled) {
+      if (disabled && !blocked) {
+        const wasDismissed=dismissed;
+        invalidate();
+        dismissed=wasDismissed;
+      }
+      blocked=disabled;
+      draw(); offer();
+    },
     receive(m) {
       if (m.type==="clear" || m.type==="running" || (m.type==="location" && key!==m.conversationKey)) {
         invalidate();
@@ -334,6 +342,11 @@ function suggestionControls(by,post) {
   };
 }
 
+function formatJobCommand({command,args}) {
+  // Display literal arguments (including empty strings). Never parse this as a shell command.
+  return [command,...args].map(value=>/^[\w.\/:=-]+$/.test(value)?value:JSON.stringify(value)).join(" ");
+}
+
 function conversationActions(by,post) {
   const click=(id,fn)=>{by(id).onclick=fn;};
   const menu = by("conversationActions");
@@ -343,7 +356,7 @@ function conversationActions(by,post) {
   const say=(dialog,text)=>{by(dialog).querySelector("[role=status]").textContent=text;};
   const draft=text=>{by("prompt").value=text; by("prompt").oninput(); by("prompt").focus();};
   const dialogs=["jobsDialog","restartDialog","mailDialog"];
-  let review, jobTimer, selectedJob, mailCursor, running=false, jobTicket=0, jobPending=false;
+  let review, jobTimer, selectedJob, reuseId, mailCursor, running=false, jobTicket=0, jobPending=false;
   for (const [button,dialog] of [["closeJobs","jobsDialog"],["closeRestart","restartDialog"],
     ["closeMail","mailDialog"]]) click(button,()=>by(dialog).close());
   click("parallel",()=>post("parallel"));
@@ -376,10 +389,7 @@ function conversationActions(by,post) {
   const jobArguments=()=>Array.from(argRows.querySelectorAll("input"),input=>input.value);
   function updateJobPreview() {
     const program=by("jobCommand").value;
-    // Display each literal argument distinctly, including empty strings. The
-    // preview is never parsed or executed as a shell command.
-    by("jobCommandPreview").textContent=program ? [program,...jobArguments()]
-      .map(value=>/^[\w.\/:=-]+$/.test(value)?value:JSON.stringify(value)).join(" ") : "Enter a program.";
+    by("jobCommandPreview").textContent=program ? formatJobCommand({command:program,args:jobArguments()}) : "Enter a program.";
     jobControls(jobPending);
   }
   function numberArguments() {
@@ -416,8 +426,8 @@ function conversationActions(by,post) {
     updateJobPreview();
     input.focus();
   });
-  click("jobReuse",()=>{
-    if (jobPending || selectedJob?.id!==by("jobList").value) return;
+  function reuseCommand() {
+    if (jobPending || !selectedJob || selectedJob.id!==by("jobList").value) return;
     by("jobCommand").value=selectedJob.command;
     argRows.replaceChildren();
     for (const value of selectedJob.args) appendArgument(value);
@@ -425,17 +435,24 @@ function conversationActions(by,post) {
     updateJobPreview();
     say("jobsDialog","Command copied. Edit it or choose Review and start.");
     by("jobCommand").focus();
-  });
+  }
+  click("jobReuse",reuseCommand);
   by("jobCommand").oninput=argRows.oninput=updateJobPreview;
   function requestJobs() {
     if (!jobPending && by("jobsDialog").open) post("jobList",{ticket:++jobTicket,id:by("jobList").value});
   }
-  click("jobs",()=>{
+  function openJobs(id,reuse=false) {
+    delete by("jobs").dataset.inspectedJob;
     selectedJob=undefined;
+    reuseId=reuse ? id : undefined;
     by("jobDirectory").textContent="";
     jobPending=false;updateJobPreview();
-    by("jobsDialog").showModal(); say("jobsDialog","Loading jobs…"); requestJobs();
-  });
+    by("jobsDialog").showModal(); say("jobsDialog","Loading jobs…");
+    jobControls(true);
+    post("jobList",{ticket:++jobTicket,id:id || by("jobList").value});
+  }
+  click("jobs",()=>openJobs(by("jobs").dataset.inspectedJob));
+  if (by("jobMonitorReuse")) click("jobMonitorReuse",()=>openJobs(by("jobMonitorSelect").value,true));
   by("jobsDialog").onclose=()=>clearTimeout(jobTimer);
   click("jobRefresh",requestJobs);
   by("jobList").onchange=()=>{
@@ -478,12 +495,23 @@ function conversationActions(by,post) {
     else if (m.type==="jobs" && m.ticket===jobTicket && by("jobsDialog").open) {
       clearTimeout(jobTimer);
       by("jobDirectory").textContent=m.workspace;
-      by("jobList").replaceChildren(...m.items.map(item=>new Option(item.command+" · "+item.state+" · "+item.id.slice(0,8),item.id)));
+      by("jobList").replaceChildren(...m.items.map(item=>{
+        const command=formatJobCommand(item);
+        const preview=command.length>120?command.slice(0,119)+"…":command;
+        const option=new Option(preview+" · "+item.state+" · "+item.id.slice(0,8),item.id);
+        option.title=command;
+        return option;
+      }));
       if (m.id) by("jobList").value=m.id;
       selectedJob=m.output || m.items.find(j=>j.id===m.id);
       by("jobState").textContent=selectedJob?.state || "";
       by("jobOutput").textContent=(m.output?.truncated?"[Earlier output omitted]\n":"")+(m.output?.output || "");
       jobControls(false);say("jobsDialog",m.items.length?"":"No background jobs.");
+      if (reuseId) {
+        if (reuseId===selectedJob?.id) reuseCommand();
+        else say("jobsDialog","The inspected job is no longer available.");
+        reuseId=undefined;
+      }
       if (m.items.some(j=>["running","starting"].includes(j.state))) jobTimer=setTimeout(requestJobs,1500);
     } else if (m.type==="inbox" && by("mailDialog").open) {
       const selected=by("recipient").value;
