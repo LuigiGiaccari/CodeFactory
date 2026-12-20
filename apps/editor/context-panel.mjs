@@ -58,10 +58,11 @@ export function contextPanel(api,getEngine,post) {
   return {
     add,addAll,
     reset,
-    async attachmentDrafts(sessions) {
+    async attachmentDrafts(sessions,newDraftSessionId) {
       if (!api.imageDrafts || !draftKey) return;
       const prefix = draftKey.slice(0,draftKey.indexOf(".")+1);
       const ids = ["new",...sessions.map(s=>s.sessionId)];
+      if (newDraftSessionId) ids.push(newDraftSessionId);
       if (store) return store.withAttachments(prefix,ids,draftWorkspace);
       return ids.filter(id=>(prefix+id === draftKey ? attachments : parkedAttachments.get(prefix+id))?.size);
     },

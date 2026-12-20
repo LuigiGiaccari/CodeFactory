@@ -40,6 +40,37 @@ async function workspaceKey(workspace,config) {
 
 const updateFile = (file, initial, change) => updatePrivateFile(file, initial, change, "Memory",3000);
 
+// Several windows or tool calls can edit the same notes file at once. Apply
+// requests waiting for the same read in order and publish their results together.
+const pendingNotes = new Map();
+function updateNotes(file, change) {
+  const key = normalize(file);
+  const batch = pendingNotes.get(key) ?? [];
+  const result = new Promise((resolve,reject) => batch.push({change,resolve,reject}));
+  if (batch.length===1) {
+    pendingNotes.set(key,batch);
+    updateFile(file,[],entries=>{
+      pendingNotes.delete(key);
+      for (const edit of batch) {
+        // A later edit can change the same object. Return each caller its
+        // own result, and reject stale edits independently of other notes.
+        try { edit.result=structuredClone(edit.change(entries)); }
+        catch (error) { edit.error=error; }
+      }
+      if (batch.every(edit=>edit.error)) throw batch[0].error;
+    }).then(()=>{
+      for (const edit of batch) {
+        if (edit.error) edit.reject(edit.error);
+        else edit.resolve(edit.result);
+      }
+    },error=>{
+      if (pendingNotes.get(key)===batch) pendingNotes.delete(key);
+      for (const edit of batch) edit.reject(edit.error ?? error);
+    });
+  }
+  return result;
+}
+
 async function memoryFile(home,workspace,scope,config) {
   if (scope !== "user" && scope !== "workspace") throw new Error("Choose user or workspace memory.");
   const name = scope === "user" ? "personal" : await workspaceKey(workspace,config);
@@ -69,7 +100,7 @@ export function privateActions({home,config,sessionHome=home}) {
   };
   const save = async ({workspace,scope="user",id,text,previousText}) => {
     const value = checkedText(text);
-    return updateFile(await memoryFile(home,workspace,scope,config),[],entries=>{
+    return updateNotes(await memoryFile(home,workspace,scope,config),entries=>{
       if (id) {
         const existing = entries.find(entry=>entry.id===id);
         if (!existing || (previousText !== undefined && existing.text !== previousText)) throw new Error("The note has changed. Refresh memory.");
@@ -90,7 +121,7 @@ export function privateActions({home,config,sessionHome=home}) {
       return save(args);
     }, memorySettings:settings,
     async removeMemory({workspace,scope,id,previousText}) {
-      return updateFile(await memoryFile(home,workspace,scope,config),[],entries=>{
+      return updateNotes(await memoryFile(home,workspace,scope,config),entries=>{
         const i = entries.findIndex(entry=>entry.id===id);
         if (i<0 || (previousText!==undefined && entries[i].text!==previousText)) throw new Error("The note has changed. Refresh memory.");
         entries.splice(i,1); return {removed:true,id};

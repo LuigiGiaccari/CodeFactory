@@ -7,8 +7,58 @@ import path from "node:path";
 import {setup} from "./package-fixture.js";
 import fixture from "../../../tests/conversation-fixture.cjs";
 import catalog from "../../../tests/scoped-edit-fixture.cjs";
+import sample from "../../../tests/attachment-fixture.cjs";
 
 const exec = promisify(execFile);
+
+test("packaged interactive chat accepts another prompt after recoverable input and turn failures",async t=>{
+  const {workspace,home,run,json,requests,profile}=await setup(t);
+  const shim=path.join(home,"chat-terminal.cjs");
+  await fs.writeFile(shim,"process.stdin.isTTY = true; process.stderr.isTTY = true;\n");
+  const env={NODE_OPTIONS:"--require="+JSON.stringify(shim)};
+  for (const [label,first,diagnostic] of [
+    ["blank input","   "],["compact before starting","/compact",/conversation/i],
+    ["execute before starting","/execute",/saved plan/i],["provider failure","provider failure",/HTTP 503/],
+  ]) {
+    await t.test(label,async()=>{
+      const root=await workspace(label);
+      const prior=requests.length;
+      const result=await run(["chat","--workspace",root],{env,chatLines:[first,"resume","/exit"]});
+      assert.equal(result.code,0,result.err);
+      if (diagnostic) assert.match(result.out+result.err,diagnostic);
+      else assert.doesNotMatch(result.err,/Provide a prompt/);
+      assert.match(result.out,/continued/);
+      const sessions=await json(["sessions","--workspace",root]);
+      assert.equal(sessions.length,1);
+      const expected=first==="provider failure"?[first,"resume"]:["resume"];
+      assert.deepEqual(requests.slice(prior).map(body=>body.messages.at(-1).content),expected);
+      const page=await json(["history","--workspace",root,"--session",sessions[0].sessionId]);
+      assert.deepEqual(page.entries.filter(row=>row.role==="user").map(row=>row.text),expected);
+    });
+  }
+  for (const available of [true,false]) {
+    await t.test("captionless image on a "+(available?"successful":"failed")+" first turn",async()=>{
+      const root=await workspace("image-"+available);
+      await fs.writeFile(path.join(root,"swatch.png"),sample.png);
+      const config=JSON.parse(await fs.readFile(profile,"utf8"));
+      config.models.find(model=>model.id==="standard").images=available;
+      config.models.find(model=>model.id==="unavailable").images=!available;
+      config.profiles[0].pool=["standard","unavailable"];
+      await fs.writeFile(profile,JSON.stringify(config));
+      const prior=requests.length;
+      const result=await run(["chat","--workspace",root,"--image","swatch.png"],{env,chatLines:["","resume","/exit"]});
+      assert.equal(result.code,0,result.err);
+      if (available) assert.ok(result.out.includes(sample.imageOnlyAnswer));
+      else assert.match(result.err,/HTTP 503/);
+      assert.match(result.out,/continued/);
+      const turns=requests.slice(prior);
+      assert.equal(turns.length,2);
+      assert.ok(Array.isArray(turns[0].messages.at(-1).content));
+      assert.equal(turns[1].messages.at(-1).content,"resume");
+      assert.equal(turns[1].messages.some(message=>Array.isArray(message.content)),false);
+    });
+  }
+});
 
 test("packaged CLI uses scoped instructions, bounded reads and a reviewed exact edit",async t=>{
   const {workspace,profile,home,json}=await setup(t);

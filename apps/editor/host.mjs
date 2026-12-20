@@ -7,6 +7,9 @@ export function createChatHost(api) {
   let workspace;
   let busy;
   let sessionId;
+  // Improving a New draft can create a metered session before its first turn.
+  // Keep that draft reachable when another conversation becomes selected.
+  let promptDrafts = {...api.promptDrafts};
   let draftPermissions;
   let responseDetail = "default";
   let followups = true, eligibleTurn, suggestionRequest;
@@ -102,6 +105,15 @@ export function createChatHost(api) {
   function locationKey() {
     return createHash("sha256").update(api.getWorkspaceIdentity?.(workspace) || workspace || "").digest("hex");
   }
+  async function rememberPromptDraft(id) {
+    const key = locationKey();
+    if (promptDrafts[key] === id) return;
+    const next = {...promptDrafts};
+    if (id) next[key] = id;
+    else delete next[key];
+    await api.savePromptDrafts?.(next);
+    promptDrafts = next;
+  }
   async function showLocation(adoptNewDraft,firstWorkspace) {
     baseWorkspace = await api.getWorkspace();
     workspace = tree?.workspace || baseWorkspace;
@@ -126,6 +138,10 @@ export function createChatHost(api) {
     const instance = await getEngine();
     const records = workspace ? await instance.sessions(workspace,sessionId) : [];
     const sessions = records.filter(record=>!record.promptDraft);
+    const hidden = records.some(record=>record.promptDraft && record.sessionId===sessionId);
+    if (hidden) await rememberPromptDraft(sessionId);
+    else if (sessionId && promptDrafts[locationKey()] === sessionId) await rememberPromptDraft(undefined);
+    const newDraftSessionId = promptDrafts[locationKey()];
     const models = instance.models(), presets = instance.presets?.() || [];
     if (api.imageDrafts && routingEngine !== instance) {
       // Route locally so aliases, virtual models and profile pools match the actual send.
@@ -138,13 +154,14 @@ export function createChatHost(api) {
     responseDetail = await instance.responseDetail?.({workspace}) ?? "default";
     post("ready", {
       models, imageRoutes, responseDetail,
-      attachmentDrafts: await context.attachmentDrafts(sessions),
+      attachmentDrafts: await context.attachmentDrafts(sessions,newDraftSessionId),
+      newDraftSessionId,
       modelCatalog: instance.modelCatalog(),
       favoriteModels: await instance.favoriteModels({workspace}).catch(() => []),
       actPermissions: await permissionsFor(instance),
       presets,
       sessions,
-      sessionId:records.some(record=>record.promptDraft) ? undefined : sessionId,
+      sessionId:hidden ? undefined : sessionId,
       conversationKey,
       followups,
       suggestionReplyIndex:eligibleTurn,
@@ -195,11 +212,11 @@ export function createChatHost(api) {
     workspace=tree?.workspace || root;
     const treeId=!tree && root && await api.getTree?.(root);
     let instance;
-    if (treeId || (workspace && api.getSelectedSession?.(workspace))) {
+    if (treeId || (workspace && (api.getSelectedSession?.(workspace) || promptDrafts[locationKey()]))) {
       try { instance=await getEngine(); }
       catch (error) {
         // Keep the draft and profile picker available while the provider is offline or missing.
-        changeConversation(workspace && api.getSelectedSession?.(workspace));
+        changeConversation(workspace && (api.getSelectedSession?.(workspace) || promptDrafts[locationKey()]));
         await showLocation(false,firstWorkspace);
         throw error;
       }
@@ -210,13 +227,22 @@ export function createChatHost(api) {
     }
     workspace=tree?.workspace || root;
     const selected=workspace && api.getSelectedSession?.(workspace);
-    if (selected) {
-      const record=(await instance.sessions(workspace,selected)).find(item=>item.sessionId===selected);
+    const draftId = workspace && promptDrafts[locationKey()];
+    // VS Code keeps the open selection in this host for the panel's lifetime.
+    // A renderer refresh must leave an open conversation on its own draft.
+    if (!selected && sessionId) return refresh(false,firstWorkspace);
+    for (const candidate of new Set([selected,draftId])) {
+      if (!candidate) continue;
+      const record=(await instance.sessions(workspace,candidate)).find(item=>item.sessionId===candidate);
       if (record?.promptDraft) {
-        changeConversation(selected);
+        changeConversation(candidate);
+        if (selected !== candidate) await api.setSelectedSession?.(workspace,candidate);
         return refresh(false,firstWorkspace);
       }
-      if (record) return resume(instance,selected);
+      if (candidate===draftId) await rememberPromptDraft(undefined);
+      if (record && candidate===selected) return resume(instance,selected);
+    }
+    if (selected) {
       await api.setSelectedSession(workspace,undefined);
       if (sessionId) changeConversation(undefined);
     }
@@ -505,7 +531,7 @@ export function createChatHost(api) {
         if (message.workspaceKey && message.workspaceKey !== locationKey()) return;
         await api.setSelectedSession?.(workspace,undefined);
         changeConversation(undefined);
-        await refresh();
+        await activateWorkspace();
       } else if (message.type === "resume") {
         if (!workspace) throw Error("Choose a workspace first.");
         if (message.workspaceKey && message.workspaceKey !== locationKey()) return;
