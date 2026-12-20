@@ -16,6 +16,12 @@ body > header {
 .conversation-heading { min-width: 0; flex: 1 1 10rem }
 .conversation-title-row { display:flex; flex-wrap:wrap; gap:3px 9px; align-items:center }
 .conversation-title-row h1 { min-width:0 }
+#restartLinks { display:flex; flex-wrap:wrap; gap:0 12px; margin-top:1px }
+#restartLinks button { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:2px 0; border:0;
+  color:var(--accent); background:transparent; font:500 .78rem/1.35 system-ui; text-align:start }
+#restartLinks button:is(:hover,:focus-visible):enabled { text-decoration:underline; text-underline-offset:3px }
+#restartLinks button:disabled { color:var(--secondary) }
+.restart-point-label { margin-inline-start:8px; color:var(--accent); font-size:.72rem; font-weight:600 }
 #jobMonitorToggle {
   display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:100%;
   padding:3px 7px; color:var(--text); background:var(--field); border:1px solid var(--side-edge);
@@ -112,6 +118,11 @@ body > main {
 #jobMonitorCommand { white-space:pre-wrap; overflow-wrap:anywhere; max-height:5em; overflow:auto; font-size:.81rem }
 #jobMonitorState { font-size:.78rem; color:var(--secondary); overflow-wrap:anywhere }
 #jobMonitorCancel { flex:none; font-size:.77rem; padding:3px 7px }
+.job-selection-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px }
+#jobSelectionStatus { font-size:.76rem; color:var(--secondary) }
+#jobMonitorOutput[data-before]::before { content:"[Earlier output omitted]"; display:block; color:var(--secondary) }
+#jobMonitorOutput:empty::after { content:attr(data-placeholder); color:var(--secondary) }
+#jobLogExcerpt[data-before]:not(:empty)::before,#jobLogExcerpt[data-after]:not(:empty)::after { content:"…"; color:var(--secondary) }
 #jobMonitorOutput,#jobLogExcerpt {
   flex:1 0 3em; min-height:0; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; margin:0;
   padding:9px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); font:.77rem/1.5 Consolas,monospace;

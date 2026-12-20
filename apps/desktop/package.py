@@ -70,6 +70,7 @@ def build(dist):
             shutil.copyfile(EDITOR/'media'/filename,media/filename)
         for filename in ('appearance.css','appearance.js','review.html','review.js'):
             shutil.copyfile(HERE/filename,media/filename)
+        shutil.copyfile(HERE/'media'/'review-anchors.js',media/'review-anchors.js')
         for filename in ('sidebar.css','pane-size.js','turn-diff.js','quick-open.js','source-locations.js','file-text-search.js','changed-files.js','file-history.js','projects.js','sidebar.js','workbench.css','workbench.js','command-palette.js','job-monitor.js','transcript.css','transcript.js'):
             shutil.copyfile(HERE/'media'/filename,media/filename)
         # Both clients use the same workflow dialogs and chat controller.

@@ -5,12 +5,82 @@
   const select = by("jobMonitorSelect"), output = by("jobMonitorOutput"), cancel = by("jobMonitorCancel");
   const reuse = by("jobMonitorReuse");
   const search = by("jobLogSearch"), query = by("jobLogQuery"), excerpt = by("jobLogExcerpt");
+  const ask = by("jobAskOutput"), selectionStatus = by("jobSelectionStatus");
+  let selection, conversationKey, busy = false, attaching = false;
   let savedLog, matchIndex = 0, matchCount = 0;
   const active = item => item && (item.state === "running" || item.state === "starting");
   const labels = {starting:"Starting",running:"Running",succeeded:"Passed",failed:"Failed",
     cancelled:"Cancelled",interrupted:"Interrupted"};
   let items = [], selectedId, workspaceKey, sessionId, timer, ticket = 0, cancelling;
 
+  function clearSelection() {
+    selection = undefined;
+    ask.disabled = true;
+    selectionStatus.textContent = "";
+  }
+  function captureSelection() {
+    const region = search.hidden ? output : excerpt;
+    const native = window.getSelection();
+    if (busy || attaching || panel.hidden || !conversationKey || !sessionId || !selectedId ||
+        output.dataset.job !== selectedId || !native.rangeCount || native.isCollapsed) return;
+    const range = native.getRangeAt(0);
+    if (!region.contains(range.commonAncestorContainer)) return clearSelection();
+    const text = range.toString();
+    if (!text.trim()) return clearSelection();
+    // Keep an immutable copy even if link rendering or a later poll replaces the selected nodes.
+    selection = {conversationKey,workspaceKey,sessionId,id:selectedId,text};
+    ask.disabled = false;
+    const lines = text.split(/\r\n|\r|\n/).length - Number(/[\r\n]$/.test(text));
+    selectionStatus.textContent = lines + (lines===1 ? " line selected" : " lines selected");
+  }
+  document.addEventListener("selectionchange",captureSelection);
+  document.addEventListener("pointerdown",event=>{
+    if (!ask.contains(event.target) && selection) clearSelection();
+  });
+  for (const region of [output,excerpt]) {
+    region.addEventListener("pointerup",captureSelection);
+    region.addEventListener("keydown",event=>{
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        const range = document.createRange();
+        range.selectNodeContents(region);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+        captureSelection();
+      }
+    });
+    region.addEventListener("keyup",event=>{
+      if (["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End"].includes(event.key)) {
+        if (window.getSelection().isCollapsed) clearSelection();
+        else captureSelection();
+      }
+    });
+  }
+  ask.onclick = async () => {
+    const snapshot = selection;
+    if (!snapshot || ask.disabled) return;
+    ask.disabled = attaching = true;
+    try {
+      await api.addJobSelection(snapshot);
+      if (snapshot.conversationKey === conversationKey && snapshot.id === selectedId) {
+        window.getSelection().removeAllRanges();
+        clearSelection();
+        selectionStatus.textContent = "Output attached to draft.";
+        const prompt = by("prompt");
+        if (!prompt.value) {
+          prompt.value = "What does this job output mean?";
+          prompt.dispatchEvent(new Event("input",{bubbles:true}));
+          prompt.select();
+        }
+        prompt.focus();
+      }
+    } catch (error) {
+      if (selection === snapshot) {
+        ask.disabled = false;
+        selectionStatus.textContent = String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/,"");
+      }
+    } finally { attaching = false; }
+  };
   function duration(item) {
     const end = active(item) ? Date.now() : Date.parse(item.updatedAt);
     const seconds = Math.max(0, Math.floor((end - Date.parse(item.startedAt)) / 1000));
@@ -66,6 +136,7 @@
       id:selectedId,includeOutput:!panel.hidden,includeRetainedLog:!search.hidden && !savedLog});
   }
   function clearSearch() {
+    clearSelection();
     savedLog = undefined;
     matchIndex = matchCount = 0;
     query.value = "";
@@ -75,6 +146,7 @@
     by("jobLogCoverage").textContent = by("jobLogCount").textContent = "";
   }
   function findMatches() {
+    clearSelection();
     const word = query.value;
     const count = by("jobLogCount"), next = by("jobLogNext");
     next.disabled = true;
@@ -92,8 +164,9 @@
         const start = Math.max(0,match.index-600), end = match.index+match[0].length;
         const mark = document.createElement("mark");
         mark.textContent = match[0];
-        excerpt.append((start ? "…" : "") + part.slice(start,match.index),mark,
-          part.slice(end,end+600) + (end+600 < part.length ? "…" : ""));
+        excerpt.toggleAttribute("data-before",start > 0);
+        excerpt.toggleAttribute("data-after",end+600 < part.length);
+        excerpt.append(part.slice(start,match.index),mark,part.slice(end,end+600));
         excerpt.scrollTop = mark.getBoundingClientRect().top-excerpt.getBoundingClientRect().top-excerpt.clientHeight/2;
       }
     }
@@ -157,9 +230,11 @@
         active(job) ? "Searching a snapshot of the running job." : "Complete saved output.";
       findMatches();
     }
-    const text = [job.truncated && "[Earlier output omitted]",job.output,job.error].filter(Boolean).join("\n")
-      || (active(job) ? "Waiting for output…" : "No output.");
+    const text = [job.output,job.error].filter(Boolean).join("\n");
+    output.dataset.placeholder = active(job) ? "Waiting for output…" : "No output.";
+    output.toggleAttribute("data-before",!!job.truncated);
     if (output.textContent !== text || output.dataset.job !== job.id) {
+      captureSelection();
       const follow = output.dataset.job !== job.id || output.scrollHeight-output.scrollTop-output.clientHeight < 12;
       void renderOutputLinks(output,text,job.folder);
       output.dataset.job = job.id;
@@ -213,13 +288,17 @@
   // Discover jobs started from another window when returning to this one.
   window.addEventListener("focus",()=>{ if (!cancelling) request(); });
   api.onMessage(message=>{
-    if (message.type === "clear") reset();
+    if (message.type === "clear") { conversationKey=undefined; busy=false; reset(); }
+    if (message.type === "running") { busy=true; conversationKey=message.conversationKey; clearSelection(); }
+    if (message.type === "finished" || (message.type === "error" && !message.background)) busy=false;
     if (message.type === "location" && workspaceKey !== message.workspaceKey) {
       reset();
       workspaceKey = message.workspaceKey;
     }
     if (message.type === "ready") {
       if (sessionId !== message.sessionId) reset();
+      if (conversationKey !== message.conversationKey) clearSelection();
+      conversationKey = message.conversationKey;
       sessionId = message.sessionId;
       if (!cancelling) request();
     }

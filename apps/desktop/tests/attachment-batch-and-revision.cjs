@@ -4,17 +4,20 @@ const path = require("node:path");
 const {png} = require("../../../tests/attachment-fixture.cjs");
 
 const prompt = "Review the public method in revision.js";
-const note = "Keep the public method name.";
+const note = "Preserve the public interface.";
+const nameComment = "Keep the public method name.";
+const valueComment = "Use an integer for the default timeout.";
 const filename = "revision.js";
-const current = "export function existing() { return 1; }\n";
-const first = "export function renamed() { return 2; }\n";
-const revised = "export function existing() { return 2; }\n";
+const current = "export function existing() { return 1; }\n\n// Default in seconds\nexport const timeout = 30;\n";
+const first = current.replace("existing","renamed").replace("30","3.5");
+const revised = current.replace("30","4");
 
 function reply(body) {
   if (body.messages.findLast(message=>message.role==="user")?.content !== prompt) return;
   const last = body.messages.at(-1);
   const second = last.role === "tool";
-  if (second && !(last.content.includes(note) && last.content.includes(filename))) return;
+  if (second && ![note,filename,nameComment,valueComment,"Old lines 1 · New lines 1","Old lines 4 · New lines 4",
+    "+ export function renamed()", "- export const timeout = 30;"].every(part=>last.content.includes(part))) return;
   const message = {role:"assistant",content:null,tool_calls:[{id:second?"revised-edit":"initial-edit",type:"function",
     function:{name:"write_file",arguments:JSON.stringify({path:filename,content:second?revised:first})}}]};
   return {choices:[{message,finish_reason:"tool_calls"}],usage:{prompt_tokens:4,completion_tokens:2}};
@@ -66,15 +69,32 @@ async function verify({app,page,root,calls,openReview,send,waitIdle,pass}) {
   const original = await openReview(app,()=>send(page,prompt));
   await original.getByRole("button",{name:"Request changes…"}).click();
   assert.equal(await original.locator("#send-revision").isDisabled(),true);
+  await original.locator("#cancel-revision").click();
+  await original.locator("#comment-hunk").click();
+  await original.locator("#hunk-note").fill("Temporary wording");
+  await original.locator("#next-change").click();
+  await original.locator("#comment-hunk").click();
+  await original.locator("#hunk-note").fill(valueComment);
+  await original.locator("#remove-hunk-note").click();
+  assert.equal(await original.locator("#hunk-note").isHidden(),true);
+  await original.locator("#comment-hunk").click();
+  await original.locator("#hunk-note").fill(valueComment);
+  await original.locator("#previous-change").click();
+  assert.equal(await original.locator("#hunk-note").inputValue(),"Temporary wording");
+  await original.locator("#hunk-note").fill(nameComment);
+  await original.getByRole("button",{name:"Request changes…"}).click();
+  assert.equal(await original.locator("#send-revision").isEnabled(),true);
+  assert.deepEqual(await original.locator("#revision-summary li").allTextContents(),["Change 1 · "+nameComment,"Change 2 · "+valueComment]);
   await original.getByLabel("What should change in this proposal?").fill(note);
   const next = await openReview(app,()=>original.getByRole("button",{name:"Send feedback"}).click());
+  assert.equal(await next.locator("#hunk-note").isHidden(),true);
   await next.getByRole("button",{name:"Full proposed file"}).click();
   assert.equal(await next.locator("#complete-proposal").textContent(),revised);
   assert.equal(await fs.readFile(target,"utf8"),current);
   await next.getByRole("button",{name:"Apply change"}).click();
   await waitIdle(page);
   assert.equal(await fs.readFile(target,"utf8"),revised);
-  pass("Request changes sends file-specific feedback and leaves the original intact until the revised diff is approved");
+  pass("Edited comments from two changes and general feedback reach a fresh review without writing the first proposal");
 }
 
 module.exports = {verify,reply};
