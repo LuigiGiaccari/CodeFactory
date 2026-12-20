@@ -23,6 +23,11 @@
   <div id="mcpOverview">
     <p class="mcp-help">Enabled servers are available to Act in conversations using this profile.</p>
     <ul id="mcpList" aria-label="Configured servers"></ul>
+    <section id="mcpTestResult" aria-label="Connection test" hidden>
+      <p id="mcpTestStatus" role="status"></p>
+      <button id="mcpTestCancel" type="button" hidden>Cancel test</button>
+      <ul id="mcpTestTools" aria-label="Available tools" tabindex="0" hidden></ul>
+    </section>
     <p id="mcpEmpty" hidden>No MCP servers configured.</p>
     <div class="tools"><button id="mcpAdd" type="button">Add server</button><button id="mcpClose" type="button">Close</button></div>
   </div>

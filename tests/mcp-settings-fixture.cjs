@@ -54,15 +54,36 @@ async function verify(frame, profile, {desktop = false, checkCatalog} = {}) {
   await close();
 
   await open();
+  await assert.rejects(fs.access(log), {code:"ENOENT"});
+  const saved = await fs.readFile(profile, "utf8");
+  const probe = button("Test connection to " + name);
+  const status = dialog.locator("#mcpTestStatus");
+  const tools = dialog.locator("#mcpTestTools");
+  // An unavailable entry point fails without changing its saved configuration.
+  await fs.rename(script, script + ".offline");
+  try {
+    await probe.click();
+    await status.filter({hasText:/failed|could not|disconnected|unable to/i}).waitFor();
+    assert.ok((await status.textContent()).includes(name));
+    assert.equal(await tools.locator("li").count(), 0);
+  } finally { await fs.rename(script + ".offline", script); }
+  await probe.click();
+  await status.filter({hasText:/2 tools/i}).waitFor();
+  assert.deepEqual(await tools.locator("li strong").allTextContents(), ["echo", "second"]);
+  assert.deepEqual(await tools.locator("li p").allTextContents(), ["Synthetic tool", "Second <em>result</em>"]);
+  assert.equal(await tools.locator("em").count(), 0);
+  assert.equal(await fs.readFile(profile, "utf8"), saved);
+  assert.equal(await button("Enable " + name).isVisible(), true);
+  const discovery = await fs.readFile(log, "utf8");
+  assert.deepEqual(discovery.trim().split(/\r?\n/), ["start","initialize","notifications/initialized","tools/list","tools/list"]);
   await button("Enable " + name).click();
   await button("Disable " + name).waitFor();
   assert.equal(Boolean((await readProfile()).mcpServers[name].disabled), false);
   await close();
-  // Configuration changes alone must never start the supplied executable.
-  await assert.rejects(fs.access(log), {code:"ENOENT"});
+  assert.equal(await fs.readFile(log, "utf8"), discovery);
   if (checkCatalog) {
     await checkCatalog(name, true);
-    assert.match(await fs.readFile(log, "utf8"), /tools\/list/);
+    assert.match((await fs.readFile(log, "utf8")).slice(discovery.length), /tools\/list/);
   }
 
   await open();

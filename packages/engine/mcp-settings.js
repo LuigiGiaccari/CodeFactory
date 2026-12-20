@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { normalizeProfile } from "./profile.js";
+import { inspectMcpServer } from "./mcp.js";
 import { withFileLock } from "./private-json.js";
 import { replaceProfile } from "./replace-profile.js";
 
@@ -94,9 +95,35 @@ export function mcpProfileSettings(file, config) {
     });
   }
 
+  async function forWorkspace(root, savedMap) {
+    const rel = path.relative(root,file);
+    const local = !path.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + path.sep);
+    const latest = published.get(file);
+    // Workspace tools can edit a workspace-local profile. Keep the
+    // snapshot chosen by the user until a settings panel publishes a change.
+    if (local && observed === latest) return {...config,mcpServers:trusted};
+    const map = savedMap ?? readRaw(await read()).mcpServers ?? {};
+    if (!local) return {...config,mcpServers:map};
+    if (revision(file,map) === latest) trusted = map;
+    observed = latest;
+    return {...config,mcpServers:trusted};
+  }
+
   return {
     actions:{
       async mcpSettings() { return settings(file,readRaw(await read()).mcpServers ?? {}); },
+      async testMcpConnection({revision:expected,name,workspace,signal}) {
+        if (typeof workspace !== "string" || !workspace) throw new Error("Choose a workspace before testing an MCP server.");
+        const root = await fs.realpath(workspace);
+        if (!(await fs.stat(root)).isDirectory()) throw new Error("Choose a workspace directory before testing an MCP server.");
+        const map = readRaw(await read()).mcpServers ?? {};
+        if (expected !== revision(file,map)) throw new Error("MCP settings changed. Reload the server list before testing.");
+        if (typeof name !== "string" || !Object.hasOwn(map,name)) throw new Error("Choose a saved MCP server to test.");
+        const effective = await forWorkspace(root,map);
+        if (effective.mcpServers !== map && revision(file,effective.mcpServers) !== expected)
+          throw new Error("Workspace MCP settings changed outside the panel. Review and save the server before testing.");
+        return inspectMcpServer(map[name],root,signal);
+      },
       saveMcpServer({revision,originalName,server}) { return edit(revision,map => applyEdit(map,originalName,server)); },
       setMcpServerEnabled({revision,name,enabled}) {
         return edit(revision,map => {
@@ -106,18 +133,6 @@ export function mcpProfileSettings(file, config) {
         });
       },
     },
-    async forWorkspace(root) {
-      const rel = path.relative(root,file);
-      const local = !path.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + path.sep);
-      const latest = published.get(file);
-      // Workspace tools can edit a workspace-local profile. Keep the
-      // snapshot chosen by the user until a settings panel publishes a change.
-      if (local && observed === latest) return {...config,mcpServers:trusted};
-      const map = readRaw(await read()).mcpServers ?? {};
-      if (!local) return {...config,mcpServers:map};
-      if (revision(file,map) === latest) trusted = map;
-      observed = latest;
-      return {...config,mcpServers:trusted};
-    },
+    forWorkspace,
   };
 }

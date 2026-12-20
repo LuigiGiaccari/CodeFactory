@@ -2,7 +2,9 @@ function mcpServerControls(by, post, estimateDraft) {
   const trigger = by("mcpSettings"), dialog = by("mcpDialog"), list = by("mcpList");
   const overview = by("mcpOverview"), form = by("mcpForm"), fields = by("mcpFields");
   const args = by("mcpArgs"), env = by("mcpEnv"), status = by("mcpStatus"), reload = by("mcpReload");
+  const testResult = by("mcpTestResult"), testStatus = by("mcpTestStatus"), testTools = by("mcpTestTools"), testCancel = by("mcpTestCancel");
   let conversationKey, revision, servers = [], editingName, pending, sequence = 0, ready = false, running = false;
+  let connectionTest;
 
   function button(label, action, accessibleName = label) {
     const node = document.createElement("button");
@@ -25,10 +27,74 @@ function mcpServerControls(by, post, estimateDraft) {
     env.replaceChildren();
     editingName = undefined;
   }
+  function clearTest() {
+    if (connectionTest) {
+      connectionTest.source.disabled = false;
+      post("cancelMcpConnectionTest",{conversationKey:connectionTest.conversationKey,ticket:connectionTest.ticket});
+      connectionTest = undefined;
+    }
+    testTools.replaceChildren();
+    testStatus.textContent = "";
+    testResult.hidden = testCancel.hidden = testTools.hidden = true;
+  }
+  function startTest(server, row, source) {
+    if (pending) return;
+    clearTest();
+    reload.hidden = true;
+    status.textContent = "";
+    const ticket = "mcp-settings-test-" + ++sequence;
+    connectionTest = {ticket, conversationKey, name:server.name, source};
+    source.disabled = true;
+    row.append(testResult);
+    testResult.hidden = testCancel.hidden = false;
+    testStatus.textContent = "Testing connection to " + server.name + "…";
+    testCancel.focus();
+    post("testMcpConnection",{conversationKey,ticket,revision,name:server.name});
+  }
+  testCancel.onclick = () => {
+    if (!connectionTest) return;
+    const {name,source} = connectionTest;
+    clearTest();
+    testResult.hidden = false;
+    testStatus.textContent = "Connection test cancelled for " + name + ".";
+    source.focus();
+  };
+  function finishTest(message) {
+    const {name,source} = connectionTest;
+    connectionTest = undefined;
+    source.disabled = false;
+    if (document.activeElement === testCancel) source.focus();
+    testCancel.hidden = true;
+    if (message.type !== "mcpConnectionResult") {
+      testStatus.textContent = "Connection test failed for " + name + ". " + (message.message || "Try again.");
+      reload.textContent = "Reload";
+      reload.hidden = false;
+      return;
+    }
+    const tools = message.tools, count = tools.length;
+    const countText = count + (count === 1 ? " tool" : " tools");
+    let summary = count ? countText + " available." : "No tools available.";
+    if (message.truncated) summary = count ? "Showing the first " + countText + "." : "Tool list incomplete. No tools found so far.";
+    testStatus.textContent = "Connected to " + name + ". " + summary;
+    for (const tool of tools) {
+      const item = document.createElement("li"), title = document.createElement("strong");
+      title.textContent = tool.name;
+      item.append(title);
+      if (tool.description) {
+        const description = document.createElement("p");
+        description.textContent = tool.description;
+        item.append(description);
+      }
+      testTools.append(item);
+    }
+    testTools.hidden = !count;
+  }
   function reset() {
+    clearTest();
     clearDraft();
     pending = revision = undefined;
     servers = [];
+    overview.append(testResult);
     list.replaceChildren();
     status.textContent = "";
     reload.hidden = by("mcpEmpty").hidden = form.hidden = true;
@@ -42,6 +108,7 @@ function mcpServerControls(by, post, estimateDraft) {
   }
   function request(type, payload = {}, focusName) {
     if (pending) return;
+    clearTest();
     const ticket = "mcp-settings-" + ++sequence;
     pending = {ticket, write:type !== "getMcpSettings", focusName};
     setBusy(true);
@@ -68,7 +135,8 @@ function mcpServerControls(by, post, estimateDraft) {
       const toggle = button(action, () => request("setMcpServerEnabled", {
         revision,name:server.name,enabled:!server.enabled
       },server.name), action + " " + server.name);
-      row.append(info, edit, toggle);
+      const test = button("Test connection", () => startTest(server,row,test), "Test connection to " + server.name);
+      row.append(info, edit, toggle, test);
       list.append(row);
       if (server.name === focusName) focus = edit;
     }
@@ -112,6 +180,7 @@ function mcpServerControls(by, post, estimateDraft) {
   }
   function editServer(server) {
     if (pending) return;
+    clearTest();
     clearDraft();
     editingName = server?.name;
     by("mcpEditHeading").textContent = server ? "Edit server" : "Add server";
@@ -138,7 +207,11 @@ function mcpServerControls(by, post, estimateDraft) {
   by("mcpAddArg").onclick = () => addArgument().focus();
   by("mcpAddEnv").onclick = () => addVariable().focus();
   by("mcpCancel").onclick = cancelEdit;
-  by("mcpClose").onclick = () => dialog.close();
+  function closePanel() {
+    clearTest();
+    dialog.close();
+  }
+  by("mcpClose").onclick = closePanel;
   reload.onclick = () => request("getMcpSettings");
   trigger.onclick = () => {
     if (trigger.disabled || dialog.open) return;
@@ -150,7 +223,7 @@ function mcpServerControls(by, post, estimateDraft) {
     if (pending?.write || !form.hidden) {
       event.preventDefault();
       cancelEdit();
-    }
+    } else clearTest();
   };
   dialog.onclose = () => { if (!dialog.open) reset(); };
   form.onsubmit = event => {
@@ -186,7 +259,7 @@ function mcpServerControls(by, post, estimateDraft) {
     if (message.type === "clear" || (["location","ready","running"].includes(message.type) && conversationKey !== message.conversationKey)) {
       conversationKey = message.conversationKey;
       if (message.type !== "running") ready = false;
-      if (dialog.open) dialog.close();
+      if (dialog.open) closePanel();
     }
     if (message.type === "ready") ready = true;
     if (message.type === "running") running = true;
@@ -194,6 +267,13 @@ function mcpServerControls(by, post, estimateDraft) {
     trigger.disabled = !ready || running;
     const ours = typeof message.ticket === "string" && message.ticket.startsWith("mcp-settings-");
     if (!ours) return false;
+    if (message.ticket.startsWith("mcp-settings-test-")) {
+      if (dialog.open && connectionTest?.ticket === message.ticket && (
+        (message.type === "mcpConnectionResult" && message.conversationKey === conversationKey) ||
+        (message.type === "error" && (message.conversationKey === undefined || message.conversationKey === conversationKey))
+      )) finishTest(message);
+      return true;
+    }
     if (!dialog.open || !pending || message.ticket !== pending.ticket) return true;
     const {write, focusName} = pending;
     pending = undefined;
