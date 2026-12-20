@@ -79,16 +79,22 @@ test("a metered follow-up can finish between restart review and restore",async t
   assert.deepEqual((await api.restart({...context,restore:true,revision:preview.revision})).restored,["created"]);
 });
 
-test("a new conversation turn invalidates an earlier restore review even with unchanged files",async t=>{
+test("a change to fork inputs invalidates an earlier restore review even with unchanged files",async t=>{
   const {api,workspace,home,context,sessionId,write}=await fixture(t);
   await write("created","new file");
-  const preview=await api.previewRestart(context);
-  await withSession(home,workspace,sessionId,async (source,_root,save)=>{
-    source.messages.push({role:"user",content:"Continue from this work."});
-    await save();
-  });
-  await assert.rejects(api.restart({...context,restore:true,revision:preview.revision}),/preview changed/);
-  assert.equal(await fs.readFile(path.join(workspace,"created"),"utf8"),"new file");
+  for (const change of [
+    source=>{ source.messages[1].content="Revised earlier response"; },
+    source=>{ source.restartTurns[0].draft="Revised prompt"; },
+    source=>{ source.messages.push({role:"user",content:"Continue from this work."}); }
+  ]) {
+    const preview=await api.previewRestart(context);
+    await withSession(home,workspace,sessionId,async (source,_root,save)=>{
+      change(source);
+      await save();
+    });
+    await assert.rejects(api.restart({...context,restore:true,revision:preview.revision}),/preview changed/);
+    assert.equal(await fs.readFile(path.join(workspace,"created"),"utf8"),"new file");
+  }
 });
 
 test("missing checkpoints and intervening edits permit a transcript fork without unsafe file restore",async t=>{

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { publishFile as publishJournal } from "./private-json.js";
+import { publishFile as publishJournal, withFileLock } from "./private-json.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { workspaceStorageKey } from "./workspace-storage.js";
 import { readActDefaults } from "./act-permissions.js";
@@ -22,9 +22,9 @@ async function location(home, workspace) {
 
 // Keep the sidebar fields together on the first line of the same atomic JSON
 // manifest, so even a cold sidebar can list chats without loading transcripts.
-function serializeManifest({sessionId,title,updatedAt,outcome,promptDraft,attentionHeader,...body}) {
-  const header = JSON.stringify({sessionId,title,updatedAt,...(outcome && {outcome}),attentionHeader:true,
-    ...(promptDraft && {promptDraft:true})});
+function serializeManifest({sessionId,title,updatedAt,promptDraft,outcome,attentionHeader,...body}) {
+  const header = JSON.stringify({sessionId,title,updatedAt,...(promptDraft && {promptDraft:true}),
+    ...(outcome && {outcome}),attentionHeader:true});
   return header.slice(0,-1) + ",\n" + JSON.stringify(body).slice(1);
 }
 
@@ -198,14 +198,20 @@ export async function insertImportedSession(home, workspace, key, record, prefer
   const id = [hash.slice(0,8),hash.slice(8,12),hash.slice(12,16),hash.slice(16,20),hash.slice(20,32)].join("-");
   const file = path.join(dir,id+".json");
   await fs.mkdir(dir,{recursive:true,mode:0o700});
+  // An import of an existing chat must also work during an active turn.
+  try { await fs.access(file); return {sessionId:id,imported:false}; }
+  catch (error) { if (error.code !== "ENOENT") throw error; }
   const tmp = file+"."+randomUUID()+".tmp";
   try {
     const actPermissions = await readActDefaults(preferencesHome,workspace);
     const manifest = await packJournal(home,workspace,{...record,sessionId:id,actPermissions,updatedAt:new Date().toISOString()});
     await fs.writeFile(tmp,serializeManifest(manifest),{mode:0o600,flag:"wx"});
-    try { await fs.link(tmp,file); }
-    catch (error) { if (error.code === "EEXIST") return {sessionId:id,imported:false}; throw error; }
-    return {sessionId:id,imported:true};
+    // Worktree handoff uses the same lock while publishing this ID's sidecars and journal.
+    return await withFileLock(file,"Conversation",async()=>{
+      try { await fs.link(tmp,file); }
+      catch (error) { if (error.code === "EEXIST") return {sessionId:id,imported:false}; throw error; }
+      return {sessionId:id,imported:true};
+    },3000);
   } finally { await fs.rm(tmp,{force:true}); }
 }
 

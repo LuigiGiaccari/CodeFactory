@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
-import { readManifest } from "../packages/engine/sessions.js";
+import { readManifest, withSession } from "../packages/engine/sessions.js";
 
 async function fixture(t, respond) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-input-"));
@@ -51,28 +51,26 @@ test("side answers use the saved context and read tools; later prompts and summa
   assert.equal((await readManifest(home,workspace,sessionId)).ledger.length,calls.length);
 });
 
-test("side-question attachment receipts retain their parent index across repeated side exchanges",async t=>{
-  const {engine,workspace} = await fixture(t,()=>({content:"Answer."}));
-  const {sessionId} = await engine.run({workspace,prompt:"Start."});
-  const session={workspace,sessionId};
-  await engine.run({...session,prompt:"First aside.",sideQuestion:true});
-  await fs.writeFile(path.join(workspace,"sample.txt"),"Attached text.");
-  const selection=await engine.readSelection(workspace,"sample.txt",1,1);
+test("successive side questions keep their transcript positions and attachment receipts across reload", async t => {
+  const {engine,workspace} = await fixture(t,()=>({content:"Answer"}));
+  const first = await engine.run({workspace,prompt:"Main request"});
+  const context = {workspace,sessionId:first.sessionId};
+  const side = await engine.run({...context,prompt:"First question",sideQuestion:true});
   let receipt;
-  const result=await engine.run({...session,prompt:"Second aside.",sideQuestion:true,attachments:[selection],
-    onAttachmentReceipt:event=>{receipt=event;}});
-  const {entries}=await engine.conversationPage(session);
-  const attached=entries.find(entry=>entry.text.startsWith("Second aside."));
-  assert.equal(attached.index,4);
-  assert.equal(result.userMessageIndex,attached.index);
-  assert.deepEqual((await engine.restartPoints({...session,includeIndices:true})).map(point=>point.index),[0]);
-  assert.deepEqual(receipt,{index:attached.index,text:attached.text,attachments:attached.attachments});
-  assert.equal(attached.attachments.promptLength,"Second aside.".length);
+  const other = await engine.run({...context,prompt:"Second question",sideQuestion:true,
+    attachments:[{name:"notes.txt",text:"A note"}],onAttachmentReceipt:entry=>{ receipt=entry; }});
+  const last = await engine.run({...context,prompt:"Continue"});
+  assert.deepEqual([first,side,other,last].map(row=>[row.userMessageIndex,row.replyIndex]),[[0,1],[2,3],[4,5],[6,7]]);
+  assert.equal(receipt.index,4);
+  assert.equal(receipt.attachments.promptLength,"Second question".length);
+  const {entries} = await engine.conversationPage(context);
+  assert.deepEqual(entries[4],{role:"user",sideQuestion:true,...receipt});
+  assert.deepEqual((await engine.restartPoints({...context,includeIndices:true})).map(row=>row.index),[0,6]);
 });
 
 test("steering suppresses tools proposed before a correction, persists the correction and continues the same turn",async t => {
   let pending = [];
-  const {engine,workspace,calls} = await fixture(t,(_request,n) => {
+  const {engine,workspace,home,calls} = await fixture(t,(_request,n) => {
     if (n===1) {
       pending = [{id:"1",text:"Keep the file unchanged"}];
       return {tool_calls:[{id:"old",type:"function",function:{name:"write_file",arguments:JSON.stringify({path:"old",content:"bad"})}}]};
@@ -91,8 +89,15 @@ test("steering suppresses tools proposed before a correction, persists the corre
   assert.equal(calls[2].messages.at(-1).content,"Also mention the test");
   assert.equal(acknowledgements.length,2);
   await assert.rejects(fs.access(path.join(workspace,"old")),{code:"ENOENT"});
-  const {entries} = await engine.conversationPage({workspace,sessionId:result.sessionId});
-  assert.deepEqual(entries.filter(row=>row.steering).map(row=>row.text),["Keep the file unchanged","Also mention the test"]);
-  const points=await engine.restartPoints({workspace,sessionId:result.sessionId,includeIndices:true});
-  assert.deepEqual(points.map(point=>point.index),[result.userMessageIndex]);
+  const context = {workspace,sessionId:result.sessionId};
+  const corrections = async () => (await engine.conversationPage({...context,before:7})).entries
+    .filter(row=>row.steering).map(row=>row.text);
+  assert.deepEqual(await corrections(),["Keep the file unchanged","Also mention the test"]);
+  await withSession(home,workspace,result.sessionId,async (session,_root,save) => {
+    session.messages.push(...Array.from({length:128},()=>({role:"assistant",content:"Later response"})));
+    await save();
+  });
+  assert.ok((await readManifest(home,workspace,result.sessionId)).historyParts.messages.length);
+  assert.deepEqual(await corrections(),["Keep the file unchanged","Also mention the test"]);
+  assert.equal((await engine.restartPoints(context)).length,1);
 });

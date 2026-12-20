@@ -27,7 +27,7 @@
   const draftsToggle = by("sideDrafts");
   const draftStorage = api.secondary ? sessionStorage : localStorage;
   const textDrafts = new Set();
-  let attachmentDrafts = new Set(), draftsOnly = false;
+  let attachmentDrafts = new Set(), draftsOnly = false, newDraftSessionId;
   function loadTextDrafts() {
     textDrafts.clear();
     const prefix = "codefactory.draft."+workspaceKey+".";
@@ -439,7 +439,10 @@
     const fragment = document.createDocumentFragment();
     const pinned = document.createDocumentFragment();
     let refocus;
-    const hasDraft = id => textDrafts.has(id) || attachmentDrafts.has(id);
+    const hasDraft = id => {
+      const key = id === "new" && newDraftSessionId ? newDraftSessionId : id;
+      return textDrafts.has(key) || attachmentDrafts.has(key);
+    };
     const items = hasDraft("new") ? [{sessionId:"new",title:"New conversation"},...sessionItems] : sessionItems;
     if (query) refocus = renderSearch(fragment,document.activeElement?.dataset.searchKey);
     else for (const session of items) {
@@ -1060,6 +1063,7 @@
     } else if (m.type === "openQuickFile") {
       openQuickFile();
     } else if (m.type === "ready") {
+      newDraftSessionId = m.newDraftSessionId;
       loadTextDrafts();
       attachmentDrafts = new Set(m.attachmentDrafts);
       if (conversationKey !== m.conversationKey) clearHighlight();
@@ -1075,6 +1079,7 @@
       updateDraft(attachmentDrafts,m.draftKey,!!m.items?.length);
     } else if (m.type === "location" && (m.workspaceChanged || workspaceKey !== m.workspaceKey)) {
       workspaceKey = m.workspaceKey;
+      newDraftSessionId = undefined;
       textDrafts.clear();
       attachmentDrafts.clear();
       draftsOnly = false;

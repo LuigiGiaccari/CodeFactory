@@ -104,11 +104,13 @@
     const model = by("models").value;
     return model ? !imageRoutes.models.includes(model) : !imageRoutes.profiles.includes(by("presets").value);
   }
+  function draftBlocked() {
+    const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
+    return locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || waitingForModel;
+  }
   function updateSend() {
     drawWaiting();
-    const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
-    const draftBlocked = locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || waitingForModel;
-    suggestions.updateButtons(draftBlocked);
+    suggestions.updateButtons(draftBlocked());
     const incompatible = incompatibleImages();
     const warning = by("imageCompatibility");
     if (warning) {
@@ -120,7 +122,7 @@
         by("chooseImageModel").hidden = !imageRoutes.models.length;
       }
     }
-    by("send").disabled = draftBlocked || !!imagePastePending?.() || incompatible ||
+    by("send").disabled = draftBlocked() || !!imagePastePending?.() || incompatible ||
       hasMissingAttachments || (imageNames.length > 0 && !imageRoutes);
   }
   const retryButton=by("editRetry"), retryFallback=retryButton.parentElement;
@@ -250,7 +252,7 @@
     window.clearInterval?.(progressTimer);
     by("turnActivity").setAttribute("data-elapsed","");
   }
-  function row(label, text, prepend=false,index,work,sideQuestion=false,attachments,steering=false) {
+  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments}={}) {
     if (transcript) {
       const result = transcript.row(label, text, prepend, index, work, attachments,!sideQuestion && !steering);
       if (sideQuestion) (prepend ? chat.firstElementChild : chat.lastElementChild)?.querySelector(".turn-author")?.append(" · Side question");
@@ -359,12 +361,12 @@
       selectDraft(m);
       updateSend();
     } else if (m.type === "running") {
-      runningKey = m.conversationKey;
-      activeSide = m.sideQuestion === true;
-      replyHasText = false;
       by("reportFailure").hidden = true;
       by("openIssue").hidden = true;
       lastProblem = lastIssueUrl = "";
+      runningKey = m.conversationKey;
+      activeSide = m.sideQuestion === true;
+      replyHasText = false;
       lock(true);
       estimateDraft();
       turn = {start:submittedAt ?? clock(),toolCalls:0};
@@ -374,7 +376,7 @@
       progressTimer = window.setInterval?.(elapsed,1000);
       submittedAt = undefined;
       const follow = !awayFromLatest();
-      reply = row("CodeFactory", "",false,undefined,undefined,activeSide);
+      reply = row("CodeFactory", "",false,undefined,undefined,{sideQuestion:activeSide});
       if (follow) showLatest();
       status.textContent = "";
       showPhase({phase:"preparing"});
@@ -391,7 +393,7 @@
       else chat.lastElementChild?.remove();
       for (const item of m.items) {
         waiting = waiting.filter(other => other.id!==item.id);
-        row("You",item.text);
+        row("You",item.text,false,undefined,undefined,{steering:true});
       }
       reply = row("CodeFactory","");
       replyHasText = false;
@@ -416,10 +418,8 @@
       stopProgress();
       by("reportFailure").hidden = m.outcome !== "failed" || !by("sessions").value;
       finishReply(m.work,m.replyIndex);
-      if (outgoingRow?.isConnected && Number.isSafeInteger(m.userMessageIndex)) {
-        if (activeSide) outgoingRow.dataset.messageIndex=String(m.userMessageIndex);
-        else transcript?.setUserIndex(outgoingRow,m.userMessageIndex);
-      }
+      if (outgoingRow?.isConnected && Number.isSafeInteger(m.userMessageIndex))
+        transcript?.setUserIndex(outgoingRow,m.userMessageIndex);
       lock(false);
       status.textContent = "";
       if (turn) showMetrics({...turn,...m.metrics,outcome:m.outcome,elapsedMs:clock()-turn.start},turn.firstShownMs);
@@ -427,10 +427,10 @@
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "clear") {
-      runningKey=undefined; savedSession=false; by("sideQuestion").checked=false;
       stopProgress();
       lastProblem = lastIssueUrl = reportingKey = "";
       by("reportFailure").hidden = true;
+      runningKey=undefined; savedSession=false; by("sideQuestion").checked=false;
       outgoingRow=undefined;
       if (retryFallback && retryButton.parentElement!==retryFallback) retryFallback.append(retryButton);
       retryButton.hidden=true;
@@ -453,7 +453,7 @@
       by("openIssue").hidden = true;
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
-      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry.sideQuestion,entry.attachments,entry.steering);
+      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry);
       placeRetry();
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
@@ -467,7 +467,7 @@
         const next = historyGap.nextSibling;
         for (const entry of m.entries) {
           if (entry.index <= m.gapAfter) continue;
-          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work,entry.sideQuestion,entry.attachments,entry.steering);
+          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work,entry);
           chat.insertBefore(chat.lastElementChild,next);
         }
         if (m.before == null || m.before <= m.gapAfter+1) {
@@ -489,7 +489,7 @@
       const retryFocused=document.activeElement===retryButton;
       if (!m.prepend) chat.replaceChildren();
       for (const entry of m.prepend?[...m.entries].reverse():m.entries)
-        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work,entry.sideQuestion,entry.attachments,entry.steering);
+        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work,entry);
       placeRetry();
       if (retryFocused) retryButton.focus({preventScroll:true});
       if (m.prepend) chat.scrollTop = previousTop + chat.scrollHeight - height;
@@ -535,8 +535,8 @@
       by("openIssue").hidden = false;
       by("previewIssue").hidden = true;
     } else if (m.type === "sendFailed") {
-      failedSide=m.sideQuestion===true;
       lastProblem = m.problem || "";
+      failedSide=m.sideQuestion===true;
       failedMessage=m.prompt;
       failedIndex=Number.isSafeInteger(m.index) ? String(m.index) : "";
       if (draftKey) {
@@ -644,11 +644,11 @@
     estimateDraft();
   };
   function submit(text,clearComposer,{queued=false}={}) {
-    if ((!text && !imageNames.length) || (queued ? locked || setupIncomplete : by("send").disabled)) return false;
+    if ((!text && !imageNames.length) || (queued ? draftBlocked() : by("send").disabled)) return false;
     const sideQuestion = !queued && savedSession && by("sideQuestion").checked;
     if (sideQuestion) by("sideQuestion").checked=false;
     submittedAt = clock();
-    row("You", text || imageNames.map(name => "Image: "+name).join("\n"),false,undefined,undefined,sideQuestion);
+    row("You", text || imageNames.map(name => "Image: "+name).join("\n"),false,undefined,undefined,{sideQuestion});
     outgoingRow=chat.lastElementChild;
     showLatest();
     failedMessage="";
