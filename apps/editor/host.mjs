@@ -513,7 +513,7 @@ export function createChatHost(api) {
       context.addAll(items);
     });
   }
-  return { handle, attachSelection, attachPastedImages, selectionTarget, activeWorkspace:()=>workspace, cancel: () => {
+  return { handle, attachSelection, attachPastedImages, selectionTarget, activeWorkspace:()=>workspace, activeSession:()=>sessionId, cancel: () => {
     estimation?.abort();
     clearTimeout(cleanupTimer); cleanupTimer=undefined; lifetime.abort(); busy?.abort();
   } };

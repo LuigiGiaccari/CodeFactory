@@ -85,7 +85,7 @@
       || (active(job) ? "Waiting for output…" : "No output.");
     if (output.textContent !== text || output.dataset.job !== job.id) {
       const follow = output.dataset.job !== job.id || output.scrollHeight-output.scrollTop-output.clientHeight < 12;
-      output.textContent = text;
+      void renderOutputLinks(output,text);
       output.dataset.job = job.id;
       if (follow) output.scrollTop = output.scrollHeight;
     }

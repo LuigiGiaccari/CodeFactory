@@ -52,8 +52,49 @@ export async function saveTurnWork(home,root,session,work) {
   if (!work.files.length && !work.commands.length) return;
   const index=(session.messageOffset ?? 0)+session.messages.length-1;
   const part=await storePart(home,root,[work]);
-  session.restartTurns.at(-1).work={index,part,bytes:Buffer.byteLength(JSON.stringify(work))};
+  session.restartTurns.at(-1).work={index,part,bytes:Buffer.byteLength(JSON.stringify(work)),
+    paths:work.files.map(file=>file.path)};
   return {replyIndex:index,work};
+}
+
+// Turn labels count user prompts, including imported prompts and turns before
+// work summaries existed. A raw journal index also counts tool calls and replies.
+export async function changedFilesInChat(home,manifest,signal) {
+  const marks = new Map((manifest.restartTurns ?? []).filter(mark=>mark.work).map(mark=>[mark.start,mark.work]));
+  const files = new Map();
+  if (!marks.size) return [];
+  let start = 0, number = 0;
+  for (const part of [...descriptors(manifest,"messages"),null]) {
+    signal?.throwIfAborted();
+    if (part?.hasUser === false) { start += part.count; continue; }
+    const messages = part ? await readPart(home,part) : manifest.messages;
+    for (const message of messages) {
+      const index = start++;
+      if (message.role !== "user") continue;
+      number++;
+      const work = marks.get(index);
+      if (!work) continue;
+      // Older records keep paths only inside the immutable turn evidence.
+      const paths = work.paths ?? (await readPart(home,work.part))[0].files.map(file=>file.path);
+      for (const path of paths) {
+        const key = process.platform === "win32" ? path.toLowerCase() : path;
+        if (!files.has(key)) files.set(key,{path,turns:[]});
+        files.get(key).turns.push({start:index,number});
+      }
+    }
+  }
+  return [...files.values()].sort((a,b)=>a.path.localeCompare(b.path));
+}
+
+export async function recordedFileAtTurn(home,manifest,start,path) {
+  const mark = manifest.restartTurns?.find(turn=>turn.start === start);
+  if (!Number.isSafeInteger(start) || typeof path !== "string" || !mark?.work)
+    throw Error("This recorded change is unavailable.");
+  const [work] = await readPart(home,mark.work.part);
+  const file = work.files.find(file=>process.platform === "win32" ?
+    file.path.toLowerCase() === path.toLowerCase() : file.path === path);
+  if (!file) throw Error("This file did not change at the selected turn.");
+  return file;
 }
 
 const partCount = parts => parts.reduce((count,part) => count + part.count,0);

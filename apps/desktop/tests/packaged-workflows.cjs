@@ -287,6 +287,7 @@ async function main() {
     const root = path.join(home, "repair");
     await fs.mkdir(root);
     await repair.seed(root);
+    await fs.appendFile(path.join(root,"total.test.cjs"),'if (total(5,2) !== 7) console.error("src/total.cjs:1:9: unexpected total");\n');
     await selectPath(app, page, "#chooseWorkspace", root);
     await page.waitForFunction(()=>document.querySelector("#location").textContent==="repair");
     const refused = await openReview(app, () => send(page, repair.prompt));
@@ -328,6 +329,12 @@ async function main() {
     assert.deepEqual(await work.locator(".work-command code").allTextContents(),["node --test total.test.cjs","node --test total.test.cjs"]);
     assert.match((await work.locator(".work-exit").allTextContents()).join(", "),/^Exit [1-9]\d*, Exit 0$/);
     assert.match(await work.innerText(),/adds the two totals/);
+    const sourceLocation = work.getByRole("button",{name:"src/total.cjs:1:9",exact:true});
+    await sourceLocation.click();
+    await page.waitForFunction(() => {
+      const preview = document.getElementById("sideFilePreview");
+      return document.activeElement === preview && preview.selectionStart === 8;
+    });
     const changedFile = work.getByRole("button",{name:repair.source,exact:true});
     const currentSource = await fs.readFile(path.join(root,repair.source),"utf8");
     await changedFile.click();
@@ -348,8 +355,25 @@ async function main() {
       assert.equal(await currentFile.inputValue(),"// changed after this turn\n");
       assert.equal(await page.locator("#sideAskSelection").isDisabled(),true);
     } finally { await fs.writeFile(path.join(root,repair.source),currentSource); }
+    await page.locator("#sideChangedFilter").click();
+    const changeTurn = page.locator("#sideChangedList").getByRole("button",{name:"Turn 1 · "+repair.source,exact:true});
+    await changeTurn.click();
+    await recorded.getByText("At turn 1",{exact:true}).waitFor();
+    assert.equal(await recorded.locator(".work-diff").textContent(),turnText);
+    await page.locator("#sideOpenCurrent").click();
+    await page.waitForFunction(()=>!document.querySelector("#sideAskSelection").disabled);
+    assert.equal(await currentFile.inputValue(),currentSource);
     await page.locator("#sideConversations").click();
     await work.locator("summary").click();
+    await page.locator("#new").click();
+    await page.locator("#sideFiles").click();
+    await page.locator("#sideChangedStatus").filter({hasText:"No recorded file changes in this chat."}).waitFor();
+    assert.equal(await page.locator("#sideChangedList li").count(),0);
+    assert.equal(await currentFile.isVisible(),false);
+    await page.locator("#sideAllFilter").click();
+    await page.locator("#sideConversations").click();
+    await page.locator('#sidePinnedList [data-session-id="'+repairId+'"]').click();
+    await page.getByText(repair.success,{exact:true}).waitFor();
     const saved = await readSession(home, root, repairId);
     repair.assertHistory(saved.messages);
     assert.equal(saved.ledger.length, 6);
