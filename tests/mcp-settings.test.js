@@ -180,7 +180,7 @@ test("connection tests redact environment values while preserving opaque discove
   server.envFrom={MCP_REFERENCED:reference};
   const {engine,workspace}=await setup(t,{mcpServers:{docs:server}});
   const result=await engine.testMcpConnection({name:"docs",workspace,revision:(await engine.mcpSettings()).revision});
-  assert.deepEqual(result,{tools:Array(2).fill({name:"tool_[redacted]",description:"[redacted] / [redacted]"}),truncated:false});
+  assert.deepEqual(result,{tools:Array(2).fill({name:"[redacted]",description:"[redacted]"}),truncated:false});
 });
 
 test("discovery handles absent tools, catalogue limits and repeated cursors",async t=>{

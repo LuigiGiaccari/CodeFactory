@@ -69,9 +69,9 @@ export async function inspectMcpServer(config, workspace, signal) {
     const tools = [];
     if (!await client.initialize({requireTools:false})) return {tools, truncated:false};
 
-    const secrets = [...new Set(Object.values(options.extraEnv).filter(Boolean))].sort((a,b) => b.length-a.length);
+    const secrets = Object.values(options.extraEnv).filter(Boolean);
     function display(value) {
-      for (const secret of secrets) value = value.replaceAll(secret, "[redacted]");
+      if (secrets.some(secret => value.includes(secret))) return "[redacted]";
       value = value.replace(/[\p{Cc}\p{Cf}]/gu, " ");
       return value.length <= 1024 ? value : value.slice(0, 1023) + "…";
     }
