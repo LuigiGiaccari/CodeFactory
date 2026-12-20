@@ -174,6 +174,9 @@ test("large previews page in absolute complete lines and identify the final part
   assert.equal(previous.text,wide+"\r\n");
   await fs.writeFile(path.join(workspace,ref),"q".repeat(524290));
   await assert.rejects(read({startLine:1,endLine:128}),/Line 1 exceeds the 512 KiB preview limit/);
+  await fs.appendFile(path.join(workspace,ref),"\nshort target\n");
+  const target = await previewFile(workspace,ref,2,readTextPage);
+  assert.deepEqual([target.firstLine,target.lastLine,target.text],[2,2,"short target\n"]);
 });
 
 test("tree actions reject traversal, metadata and aliased paths",async t => {

@@ -191,8 +191,13 @@ async function previewFile(workspace, ref, atLine, readTextPage, page) {
       const firstLine = page?.startLine ?? Math.max(1,(atLine ?? 1)-20);
       try {
         let start = firstLine;
-        let range = await readTextPage(file,stat,{startLine:start,endLine:page?.endLine ?? start+127,alignEnd:page?.alignEnd === true});
-        if (!page && atLine && range.hasNext && range.lastLine < atLine) {
+        let range;
+        try {
+          range = await readTextPage(file,stat,{startLine:start,endLine:page?.endLine ?? start+127,alignEnd:page?.alignEnd === true});
+        } catch (error) {
+          if (page || !atLine || start === atLine || !/selected text exceeds/.test(error.message)) throw error;
+        }
+        if (!range || !page && atLine && range.hasNext && range.lastLine < atLine) {
           start = atLine;
           range = await readTextPage(file,stat,{startLine:start,endLine:start+127});
         }
