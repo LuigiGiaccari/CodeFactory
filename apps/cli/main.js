@@ -24,7 +24,7 @@ const help = `CodeFactory CLI ${version}
   codefactory run|chat [--mode ask|plan|act] [--worktree <id>]
   codefactory run|chat [--select <relative-file>:<first>-<last>] [--image <file>]
   codefactory mode --session <id> --mode ask|plan|act
-  codefactory permissions [--workspace <dir>] [--session <id>] [--auto-approve read,edit,commands,mcp|all|none] [--json]
+  codefactory permissions [--workspace <dir>] [--session <id>] [--auto-approve read,edit,commands,mcp,web|all|none] [--json]
   codefactory state|plan|compact|execute-plan --session <id>
   codefactory rules [--workspace <dir>] [--path <relative-file-or-directory>] [--json]
   codefactory memory list|add|edit|remove|on|off|settings [--scope user|workspace] [--text <note>] [--id <id>]

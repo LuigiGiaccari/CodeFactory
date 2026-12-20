@@ -21,6 +21,7 @@ import { trackTurn } from "./turn-activity.js";
 import { modelFavorites } from "./model-favorites.js";
 import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, readActDefaults, sessionPermissions, writeActDefaults } from "./act-permissions.js";
 import { createMcpTools } from "./mcp.js";
+import { webSearchTool, webSearchProposal, searchWeb } from "./web-search.js";
 import { lastMessageIndex, saveTurnWork } from "./history.js";
 export { readSelection, readImage };
 
@@ -121,7 +122,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const editor = toolsEnabled && input.editorTools;
   const editorDefinition=editor?.definitions?.find(tool=>tool.type==="function" && tool.function?.name==="editor_context");
   const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? memoryTools : []),
-    ...(editorDefinition?[editorDefinition]:[]), ...(mcp?.definitions ?? [])] : [];
+    ...(editorDefinition?[editorDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool] : [])] : [];
   const live = new Map([[storedRequest,request]]);
   const liveMessage = message => live.get(message) ?? message;
   const systemMessages = () => {
@@ -216,6 +217,14 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const threshold = config.compaction?.threshold ?? 0.9;
   const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
   async function dispatchTool(call, known) {
+    if (known && call.name === "web_search") {
+      const proposal = webSearchProposal(JSON.parse(call.arguments),root);
+      const approve = approvalFor(permissions.web,input.approveWeb,input.allowAutoWeb);
+      const allowed = await approve?.(proposal);
+      signal?.throwIfAborted();
+      if (allowed !== true) return {content:"The user did not approve this web search."};
+      return {content:await searchWeb(proposal,{signal})};
+    }
     if (permissions && !permissions.read && known && readTools.has(call.name)) {
       const args = JSON.parse(call.arguments);
       if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Provide an object of read arguments.");
@@ -344,17 +353,18 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
       return {defaults,current:sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : {...defaults}};
     },
     async setActPermissions({workspace,sessionId,scope,permissions,previousPermissions}) {
-      const next = checkedPermissions(permissions);
       if (scope === "defaults") {
-        const current = sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : {...next};
-        const defaults = await writeActDefaults(home,workspace,next,previousPermissions);
-        return {defaults,current};
+        const current = sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : undefined;
+        const defaults = await writeActDefaults(home,workspace,permissions,previousPermissions);
+        return {defaults,current:current ?? {...defaults}};
       }
       if (scope !== "conversation") throw new Error("Choose default or conversation Act permissions.");
       const defaults = await readActDefaults(home,workspace);
-      if (!sessionId) return {defaults,current:next};
+      if (!sessionId) return {defaults,current:checkedPermissions(permissions,defaults.web)};
       return withWorktreeRun(home,workspace,() => withActiveSession(home,workspace,sessionId,async (session,root,save) => {
-        checkPreviousPermissions(sessionPermissions(session),previousPermissions);
+        const current = sessionPermissions(session);
+        checkPreviousPermissions(current,previousPermissions);
+        const next = checkedPermissions(permissions,current.web);
         session.actPermissions = next;
         await save();
         return {defaults,current:next};

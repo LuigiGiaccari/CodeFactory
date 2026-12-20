@@ -180,8 +180,13 @@ export function createChatHost(api) {
         if (message.conversationKey !== conversationKey) throw Error("Reopen permissions in the current conversation.");
         const instance = await getEngine();
         if (message.type === "setActPermissions") {
-          const {scope, permissions, previousPermissions} = message;
+          let {scope, permissions, previousPermissions} = message;
           const unsaved = !sessionId && scope === "conversation";
+          // A renderer opened before web search existed can change only its four known grants.
+          if (unsaved && draftPermissions && permissions && !Object.hasOwn(permissions,"web")) {
+            permissions = {...permissions,web:draftPermissions.web};
+            if (previousPermissions) previousPermissions = {web:draftPermissions.web,...previousPermissions};
+          }
           if (unsaved && previousPermissions && draftPermissions &&
               Object.keys(draftPermissions).some(key => draftPermissions[key] !== previousPermissions[key]))
             throw Error("Conversation permissions changed. Reopen permissions to see the current settings.");
@@ -436,9 +441,11 @@ export function createChatHost(api) {
             approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),
             approveRead: proposal => toolApproval("Allow this read?",proposal),
             approveMcp: proposal => toolApproval(proposal.kind === "connect" ? "Start this MCP server?" : "Allow this MCP tool call?",proposal),
+            approveWeb: proposal => toolApproval("Send this search to "+proposal.provider+"?",proposal),
             allowAutoEdit: change => (api.canAutoEdit || api.canAutoAct)?.({...change,workspace},controller.signal) === true,
             allowAutoCommand: command => api.canAutoAct?.(command,controller.signal) === true,
             allowAutoMcp: proposal => api.canAutoAct?.(proposal,controller.signal) === true,
+            allowAutoWeb: proposal => api.canAutoAct?.(proposal,controller.signal) === true,
             approveMemory: ({scope,text}) => approval(() => api.confirmAction("Save this private "+scope+" note?",text)),
           });
           outcome = "complete";

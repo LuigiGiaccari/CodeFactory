@@ -1,11 +1,11 @@
-const categories = ["read", "edit", "commands", "mcp"];
-const labels = {read:"Read", edit:"Edit", commands:"Commands", mcp:"MCP"};
+const categories = ["read", "edit", "commands", "mcp", "web"];
+const labels = {read:"Read", edit:"Edit", commands:"Commands", mcp:"MCP", web:"Web search"};
 
 function parseSelection(values) {
   const [selection] = values;
   const enabled = selection === "all" ? categories : selection === "none" ? [] : selection.split(",");
   if (values.length !== 1 || enabled.some(key => !categories.includes(key)) || new Set(enabled).size !== enabled.length) {
-    throw new Error("Choose all, none, or a comma-separated list of read, edit, commands and mcp with --auto-approve.");
+    throw new Error("Choose all, none, or a comma-separated list of read, edit, commands, mcp and web with --auto-approve.");
   }
   return Object.fromEntries(categories.map(key => [key, enabled.includes(key)]));
 }
@@ -35,6 +35,9 @@ export function terminalValue(value) {
 export function reviewAccess(reader, questionOptions) {
   const ask = async lines => !!reader && (await reader.question(lines.join("\n") + "\nAllow once [y/N] ", questionOptions)).toLowerCase() === "y";
   return {
+    approveWeb: ({query, provider}) => ask([
+      "Search provider: " + terminalValue(provider), "Query to send: " + terminalValue(query),
+    ]),
     approveRead: ({workspace, tool, arguments:args}) => ask([
       "Workspace: " + terminalValue(workspace), "Read tool: " + terminalValue(tool), "Arguments: " + terminalValue(args),
     ]),

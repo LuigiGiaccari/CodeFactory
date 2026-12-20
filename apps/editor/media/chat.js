@@ -129,7 +129,7 @@
       metrics.toolCalls+" tool call"+(metrics.toolCalls===1?"":"s")].filter(Boolean).join(" · ");
   }
   function showPhase(event) {
-    const tools = {search_workspace:"Searching files",read_file:"Reading a file",
+    const tools = {search_workspace:"Searching files",web_search:"Searching the web",read_file:"Reading a file",
       write_file:"Writing a file",replace_text:"Editing a file",run_command:"Running a command",
       editor_context:"Checking editor context",recall_memory:"Reading memory",save_memory:"Saving memory"};
     const labels = {preparing:"Preparing context",classification:"Choosing a model",compaction:"Compacting context",

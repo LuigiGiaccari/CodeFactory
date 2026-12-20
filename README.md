@@ -89,14 +89,18 @@ In Desktop or VS Code, choose **Act → Permissions**. Select **Current conversa
 | Edit files | Create, replace, and edit workspace files. |
 | Run commands | Launch a foreground process with its supplied arguments. |
 | Use MCP tools | Start a configured MCP server and invoke its tools. |
+| Search the web | Send a query to DuckDuckGo and return result titles, URLs, and snippets to the model. |
 
-New installations enable **Read** only. **Full Automatic** selects all four. Clear all four to ask every time. Choose **Apply** to save. With MCP set to ask, you review the server launch and each tool invocation separately. Commands and MCP servers run with your operating-system permissions.
+New installations enable **Read** only. **Full Automatic** selects all five permissions. Clear all five to ask every time. Choose **Apply** to save. With MCP set to ask, you review the server launch and each tool invocation separately. Commands and MCP servers run with your operating-system permissions.
 
-The CLI uses the same settings. Use `--auto-approve all` for Full Automatic. These examples inspect the defaults, auto-approve reads and edits for future conversations, and require approval for every category in one saved conversation.
+To try built-in web search, ask an Act conversation to search the web for a topic. The approval shows the provider and the exact query before it leaves your machine. Search uses DuckDuckGo’s HTML results and requires no API key or MCP setup. Conversations and defaults saved before Web was added ask for approval until you explicitly enable automatic web searches.
+
+The CLI uses the same settings. Use `permissions` to inspect them and `--auto-approve` to set the complete list for the selected scope. Use `all` for Full Automatic or `none` to ask every time.
 
 ```sh
 codefactory permissions
 codefactory permissions --auto-approve read,edit
+codefactory permissions --workspace . --session <id> --auto-approve read,web
 codefactory permissions --workspace . --session <id> --auto-approve none
 ```
 
