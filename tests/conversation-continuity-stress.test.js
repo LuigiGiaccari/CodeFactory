@@ -33,7 +33,8 @@ test("a reopened investigation retains compacted evidence for rewrites and limit
       message={role:"assistant",tool_calls:[{id:"fixture-check",type:"function",function:{name:"run_command",
         arguments:JSON.stringify({command:"node",args:["-e","process.stderr.write('"+diagnostic+"');process.exitCode=19"]})}}]};
     } else if (packet.model==="summary") message.content="The catalog check is pending.";
-    else if (packet.model==="writer") message.content=followup;
+    else if (packet.model==="writer") message.content=JSON.parse(last.content).draft
+      ? followup : "The catalog check is outstanding.\n"+JSON.stringify({suggestion:followup});
     return Response.json({choices:[{message}],usage:{prompt_tokens:100,completion_tokens:10}});
   });
   const engine=await createEngine({profilePath,home});

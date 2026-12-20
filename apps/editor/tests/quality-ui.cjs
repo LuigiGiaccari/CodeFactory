@@ -55,11 +55,15 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   for (const action of ["dismissFollowup","useFollowup"]) {
     await draft.fill(quality.progress);
     await frame.locator("#send").click();
-    await frame.locator("#followupPreview").getByText(quality.followup,{exact:true}).waitFor();
+    await frame.locator("#useFollowup").waitFor({state:"visible"});
+    const preview=await frame.locator("#followupText").textContent();
+    assert.equal(preview,quality.followup);
     assert.equal(await draft.inputValue(),"");
+    const beforeAction=await rows.count();
     await frame.locator("#"+action).click();
     await frame.locator("#followupPreview").waitFor({state:"hidden"});
-    assert.equal(await draft.inputValue(),action==="useFollowup"?quality.followup:"");
+    assert.equal(await draft.inputValue(),action==="useFollowup"?preview:"");
+    assert.equal(await rows.count(),beforeAction);
   }
   const completed=JSON.parse(await fs.readFile(file,"utf8"));
   assert.equal(completed.ledger.filter(row=>row.kind==="suggestion" && row.status==="success").length,5);
