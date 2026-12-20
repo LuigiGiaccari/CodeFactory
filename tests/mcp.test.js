@@ -5,6 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {createMcpTools} from "../packages/engine/mcp.js";
+import {McpStdio} from "../packages/engine/mcp-stdio.js";
 import {normalizeProfile} from "../packages/engine/profile.js";
 
 const script = fileURLToPath(new URL("./mcp-fixture.cjs", import.meta.url));
@@ -68,10 +69,18 @@ test("bounded MCP transport closes on cancellation and invalid or oversized inpu
   await second.api.close();
 });
 
-test("unresponsive MCP tools time out", async t => {
-  const {api} = await setup(t, () => true, {timeoutMs:4000});
-  await api.invoke(list());
-  await assert.rejects(api.invoke(invoke("hang")), /timed out/);
+test("unresponsive MCP tools time out", {timeout:45_000}, async t => {
+  const workspace = await mkdtemp(join(tmpdir(), "cf-mcp-timeout-"));
+  const log = join(workspace, "events");
+  const client = new McpStdio({executable:process.execPath, args:[script], workspace,
+    extraEnv:{MCP_FIXTURE_LOG:log}, timeoutMs:30_000});
+  t.after(async () => { await client.close(); await rm(workspace, {recursive:true, force:true, maxRetries:3}); });
+  await client.initialize();
+  await client.request("tools/list", {});
+  // The short deadline exercises the hung call after the real server is ready.
+  client.timeoutMs = 2_000;
+  await assert.rejects(client.request("tools/call", {name:"hang", arguments:{}}), /MCP request timed out/);
+  assert.match(await readFile(log,"utf8"), /tools\/call/);
 });
 
 test("profile validates only supported stdio launch settings", () => {
