@@ -124,7 +124,7 @@ test("CLI from the extracted portable ZIP", async t => {
     assert.equal(await fs.readFile(target,"utf8"),"untouched");
   });
 
-  await t.test("saved Act permissions control reads, edits and private MCP servers", async () => {
+  await t.test("saved Act permissions control reads, edits, private MCP servers and web search", async () => {
     const root = await workspace("Act permissions");
     const isolated = await workspace("permission settings home");
     const config = JSON.parse(await fs.readFile(profile, "utf8"));
@@ -135,11 +135,11 @@ test("CLI from the extracted portable ZIP", async t => {
     const opts = {env:{CODEFACTORY_HOME:isolated, CODEFACTORY_PROFILE:privateProfile}};
     const perms = ["permissions", "--workspace", root];
     const command = ["run", "--workspace", root, "--prompt"];
-    const initial = {read:true, edit:false, commands:false, mcp:false};
-    const none = {read:false, edit:false, commands:false, mcp:false};
+    const initial = {read:true, edit:false, commands:false, mcp:false, web:false};
+    const none = {read:false, edit:false, commands:false, mcp:false, web:false};
     assert.deepEqual(await json(perms, opts), initial);
     await fail([...perms, "--auto-approve", "edit,all"], /Choose all, none/, opts);
-    await fail([...perms, "--auto-approve", "web"], /Choose all, none/, opts);
+    await fail([...perms, "--auto-approve", "unknown"], /Choose all, none/, opts);
     await fail([...perms, "--auto-approve", "read,read"], /Choose all, none/, opts);
     await fail([...perms, "--prompt", "unused"], /Use permissions with/, opts);
     await fail(["models", "--auto-approve", "all"], /with permissions/, opts);
@@ -151,10 +151,12 @@ test("CLI from the extracted portable ZIP", async t => {
     const manual = await json([...command, "review read"], opts);
     assert.match(manual.text, /did not approve this read/);
     const session = ["--session", manual.sessionId];
+    assert.deepEqual(await json([...perms, ...session, "--auto-approve", "web"], opts), {...none, web:true});
     const selection = {...none, edit:true, mcp:true};
     assert.deepEqual(await json([...perms, ...session, "--auto-approve", "edit,mcp"], opts), selection);
     assert.deepEqual(await json(perms, opts), none);
     assert.deepEqual(await json([...perms, ...session], opts), selection);
+    assert.match((await json([...command, "review web search", ...session], opts)).text, /did not approve.*web search/i);
     assert.equal(JSON.parse((await json([...command, "review MCP", ...session], opts)).text).text, "MCP fixture reply");
     assert.match(await fs.readFile(log, "utf8"), /tools\/call/);
     assert.match((await json([...command, "request edit", ...session], opts)).text, /Wrote note.txt/);

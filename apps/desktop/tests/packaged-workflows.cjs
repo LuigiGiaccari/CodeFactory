@@ -52,6 +52,9 @@ function provider() {
       } else if (prompt === "invoke fixture MCP echo") {
         message = {role:"assistant",content:null,tool_calls:[{id:"fixture-echo",type:"function",function:{
           name:"use_mcp_tool",arguments:JSON.stringify({server:"local",tool:"echo",arguments:{message:"Desktop MCP response"}})}}]};
+      } else if (prompt === "request a web search") {
+        message = {role:"assistant",content:null,tool_calls:[{id:"fixture-web-search",type:"function",function:{
+          name:"web_search",arguments:JSON.stringify({query:"desktop fixture query"})}}]};
       } else if (prompt.startsWith("propose ")) {
         const name = prompt.slice(8);
         const arg = {path:name,content:name === "existing.txt" ? updatedText : sampleText};
@@ -398,6 +401,16 @@ async function main() {
     assert.match(await fs.readFile(mcpLog,"utf8"),/tools\/call/);
     assert.equal(JSON.parse(calls.at(-1).messages.at(-1).content).text,"Desktop MCP response");
     pass("MCP launch and tool reviews show the proposal; enabling MCP sends the real tool result to the model");
+    const searchReview = await openReview(app,()=>send(page,"request a web search"));
+    await accept(searchReview).waitFor();
+    const search = JSON.parse(await searchReview.locator("#tool-details").textContent());
+    assert.equal(search.query,"desktop fixture query");
+    assert.ok(search.provider);
+    assert.ok((await searchReview.title()).includes(search.provider));
+    await searchReview.getByRole("button",{name:"Decline"}).click();
+    await waitIdle(page);
+    assert.match(calls.at(-1).messages.at(-1).content,/did not approve.*web search/i);
+    pass("The web search review shows the outgoing query and provider and honors Decline with automatic MCP enabled");
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
   } finally {
     if(app) await app.close();

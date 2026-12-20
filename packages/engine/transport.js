@@ -118,8 +118,8 @@ function providerResponse(message) {
   return new Response(Readable.toWeb(body), { status, headers: { "content-type": message.headers["content-type"] ?? "" } });
 }
 
-function sendRequest(url, headers, body, signal) {
-  const defaultRequest = () => fetch(url, { method: "POST", headers, body, signal, redirect: "error" });
+export function fetchWithSystemCertificates(url, {method, headers, body, signal}) {
+  const defaultRequest = () => fetch(url, { method, headers, body, signal, redirect: "error", credentials:"omit" });
   if (url.protocol !== "https:" || typeof tls.getCACertificates !== "function") {
     return defaultRequest();
   }
@@ -130,7 +130,7 @@ function sendRequest(url, headers, body, signal) {
   catch { return defaultRequest(); } // Some embedded runtimes expose only part of Node's TLS API.
   return new Promise((resolve, reject) => {
     const request = https.request(url, {
-      method: "POST", headers: Object.fromEntries(headers), rejectUnauthorized: true, ca, signal
+      method, headers: Object.fromEntries(new Headers(headers)), rejectUnauthorized: true, ca, signal
     }, message => {
       try { resolve(providerResponse(message)); }
       catch (error) { message.destroy(); reject(error); }
@@ -140,10 +140,15 @@ function sendRequest(url, headers, body, signal) {
   });
 }
 
+export function untrustedCertificate(error) {
+  const code = error?.cause?.code ?? error?.code;
+  return ["UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "UNABLE_TO_GET_ISSUER_CERT", "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+       "SELF_SIGNED_CERT_IN_CHAIN", "DEPTH_ZERO_SELF_SIGNED_CERT", "CERT_UNTRUSTED"].includes(code);
+}
+
 function networkError(error) {
   const code = error?.cause?.code ?? error?.code;
-  if (["UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "UNABLE_TO_GET_ISSUER_CERT", "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-       "SELF_SIGNED_CERT_IN_CHAIN", "DEPTH_ZERO_SELF_SIGNED_CERT", "CERT_UNTRUSTED"].includes(code)) {
+  if (untrustedCertificate(error)) {
     return new ProviderError("The provider certificate chain is untrusted. Consult your administrator about the approved system CA or NODE_EXTRA_CA_CERTS.");
   }
   if (["ERR_TLS_CERT_ALTNAME_INVALID", "CERT_REVOKED", "CERT_HAS_EXPIRED", "CERT_NOT_YET_VALID"].includes(code)) {
@@ -314,7 +319,7 @@ export async function complete({ connection, model, messages, tools, options, si
   try {
     signal?.throwIfAborted();
     requestStarted = true;
-    const response = await sendRequest(url, headers, encoded, requestSignal);
+    const response = await fetchWithSystemCertificates(url,{method:"POST", headers, body:encoded, signal:requestSignal});
     if (!response.ok) {
       const info = await errorResponseInfo(response, connection.usageCurrency);
       usage = info?.usage;

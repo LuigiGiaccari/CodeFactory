@@ -74,8 +74,8 @@ for (const client of ["editor","desktop"]) {
   });
   test(client+" applies Act permissions to the selected scope and discards cancelled edits",()=>{
     const ui=view(client), conversationKey="task-one";
-    const none={read:false,edit:false,commands:false,mcp:false};
-    const defaults={...none,read:true}, current={...none,edit:true}, full={read:true,edit:true,commands:true,mcp:true};
+    const none={read:false,edit:false,commands:false,mcp:false,web:false};
+    const defaults={...none,read:true}, current={...none,edit:true}, full={read:true,edit:true,commands:true,mcp:true,web:true};
     const state={current,defaults,conversationKey};
     const reply=(values=state,ticket=ui.sent.at(-1).ticket)=>ui.receive({type:"actPermissions",ticket,...values});
     const toggle=(id,on)=>{ui.get(id).checked=on;ui.get(id).onchange();};
@@ -108,6 +108,7 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("permissionRead").checked,true);
     assert.equal(ui.get("permissionEdit").checked,false);
     toggle("permissionFull",true);
+    assert.equal(ui.get("permissionWeb").checked,true);
     ui.click("savePermissions");
     const sent=ui.sent.at(-1);
     assert.equal(sent.type,"setActPermissions");

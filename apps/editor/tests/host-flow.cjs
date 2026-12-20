@@ -68,9 +68,13 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
     assert.equal(last("ready").modelCatalog[0].priceTier,"paid");
     const initial=last("ready").actPermissions;
     const conversationKey=last("ready").conversationKey;
-    const manual={read:false,edit:false,commands:false,mcp:false};
+    const manual={read:false,edit:false,commands:false,mcp:false,web:false};
     assert.deepEqual(initial.current,{...manual,read:true});
-    await send("setActPermissions",{conversationKey,scope:"conversation",previousPermissions:initial.current,permissions:manual,ticket:"save"});
+    await send("setActPermissions",{conversationKey,scope:"conversation",previousPermissions:initial.current,permissions:{...initial.current,web:true}});
+    const fourSwitches={read:true,edit:false,commands:false,mcp:false};
+    await send("setActPermissions",{conversationKey,scope:"conversation",previousPermissions:fourSwitches,permissions:{...fourSwitches,read:false}});
+    assert.deepEqual(last("actPermissions").current,{...manual,web:true});
+    await send("setActPermissions",{conversationKey,scope:"conversation",previousPermissions:{...manual,web:true},permissions:manual,ticket:"save"});
     assert.deepEqual(last("actPermissions").current,manual);
     assert.equal(last("actPermissions").ticket,"save");
     await send("setActPermissions",{conversationKey,scope:"conversation",previousPermissions:initial.current,permissions:initial.current});
