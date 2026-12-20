@@ -6,6 +6,10 @@ const first="Hold the build conversation open.";
 const second="Check the tests while the build conversation is working.";
 const note="The widget suite passed in the other conversation.";
 const follow="What happened to the widget suite?";
+const steer="Keep the build read-only.";
+const queued="Record the build result next.";
+const side="Explain the side-only folder.";
+const resume="Continue the main build discussion.";
 const completion=content=>({choices:[{message:{role:"assistant",content},finish_reason:"stop"}],usage:{prompt_tokens:4,completion_tokens:2}});
 
 exports.provider=function provider() {
@@ -28,6 +32,16 @@ exports.provider=function provider() {
         overlap=true; release();
         return {choices:[{message:{role:"assistant",tool_calls:[{id:"parallel-search",type:"function",
           function:{name:"search_workspace",arguments:JSON.stringify({query:"tests",mode:"path"})}}]},finish_reason:"tool_calls"}]};
+      }
+      if (last.content===steer) return completion("Kept the build read-only.");
+      if (last.content===queued) {
+        assert.ok(body.messages.some(message=>message.content==="Kept the build read-only."));
+        return completion("Queued build result recorded.");
+      }
+      if (last.content===side) return completion("Side-only folder explained.");
+      if (last.content===resume) {
+        assert.ok(!JSON.stringify(body.messages).toLowerCase().includes("side-only"));
+        return completion("Main build discussion resumed.");
       }
       if (last.content.startsWith(follow)) {
         assert.ok(overlap && last.content.includes(note),"The recipient's next request must include the sent note.");
@@ -60,8 +74,14 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await sender.locator("#send").click();
     await probe.waitForBuild();
     await sender.locator("#turnActivity").filter({hasText:/generating an answer/i}).waitFor();
+    await sender.locator("#prompt").fill(steer);
+    await sender.locator("#steerTurn").click();
+    await sender.locator("#pendingTurns").getByText("Steering pending · "+steer).waitFor();
+    await sender.locator("#prompt").fill(queued);
+    await sender.locator("#queueTurn").click();
+    await sender.locator("#pendingTurns").getByText("Queued · "+queued).waitFor();
     await send(recipient,second);
-    await Promise.all([reply(sender,"Build conversation finished."),reply(recipient,"Test conversation finished.")]);
+    await Promise.all([reply(sender,"Queued build result recorded."),reply(recipient,"Test conversation finished.")]);
     for (const [frame,count] of [[sender,0],[recipient,1]]) {
       const completed=frame.locator("#turnActivity").filter({hasText:/completed/i});
       await completed.waitFor();
@@ -83,5 +103,11 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await recipient.locator("#closeMail").click();
     await send(recipient,follow);
     await reply(recipient,"Confirmed the widget suite passed.");
+    await recipient.locator("#sideQuestion").check();
+    await send(recipient,side);
+    await reply(recipient,"Side-only folder explained.");
+    assert.match(await recipient.locator("#chat article:last-child > b").innerText(),/Side question/);
+    await send(recipient,resume);
+    await reply(recipient,"Main build discussion resumed.");
   } finally { await close(); }
 };

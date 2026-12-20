@@ -15,6 +15,14 @@
 <div class="transcript-pane"><button id="earlier" hidden>Load earlier messages</button><section id="chat" aria-label="Conversation" role="log" tabindex="0"></section><button id="jumpLatest" type="button" hidden>Jump to latest</button></div>
 <div class="conversation-feedback"><output id="cost" aria-label="Conversation cost"></output><button type="button" id="showReport" hidden>Show report file</button><button type="button" id="previewIssue" hidden>Preview GitHub issue</button><button type="button" id="openIssue" hidden>Open GitHub issue</button><div id="turnActivity" role="status"></div><div id="status" role="status"></div></div>
 <form id="composer"><div id="followupPreview" hidden><span>Suggested follow-up</span><p id="followupText"></p><button id="useFollowup" type="button">Use in draft</button> <button id="dismissFollowup" type="button">Dismiss</button></div><label for="prompt">Message</label><textarea id="prompt" rows="2" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
+<div class="pending-input">
+  <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
+    <input type="checkbox" id="sideQuestion"> Side question
+  </label>
+  <button type="button" id="steerTurn" hidden title="Deliver a correction before the next agent action">Steer task</button>
+  <button type="button" id="queueTurn" hidden title="Send a separate turn after this one completes">Queue follow-up</button>
+  <ul id="pendingTurns" aria-label="Pending messages" hidden></ul>
+</div>
 <div class="prompt-tools">
   <span id="contextEstimate"></span>
   <button id="improve" type="button" aria-haspopup="dialog" aria-controls="suggestDialog" title="Improve the current draft with the selected model" disabled>Improve prompt</button>

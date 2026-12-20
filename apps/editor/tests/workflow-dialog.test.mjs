@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
+import { randomUUID } from "node:crypto";
 
 const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
 
 // Drive the packaged chat script through the two real message interfaces.
 // Hosting only the DOM operations used here lets a test deliver replies in an
 // exact order, including after a user has closed one modal and opened another.
-function view(client) {
+function view(client,saved=new Map()) {
   const elements = new Map(), sent = [];
   let active, receive;
   const get = id => {
@@ -25,7 +26,9 @@ function view(client) {
     return elements.get(id);
   };
   get("prompt").form=get("form");
-  const transport = {postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;}};
+  const storage = {getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value),removeItem:key=>saved.delete(key)};
+  const transport = {postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;},
+    getState:()=>saved.get("state"),setState:state=>saved.set("state",state)};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
   const document = {getElementById:get,querySelector:get,createElement:()=>({
     dataset:{},children:[], focus(){}, setAttribute(name,value){this[name]=value;},
@@ -33,13 +36,32 @@ function view(client) {
     get firstElementChild(){return this.children[0];},
   })};
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
-  vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,
+  vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage,crypto:{randomUUID},
     markdownReply:()=>({append(){}}),...(client==="editor" && {acquireVsCodeApi:()=>transport})});
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
 
 for (const client of ["editor","desktop"]) {
+  test(client+" holds queued messages after cancellation and reopening until Send next",()=>{
+    const saved=new Map(), ready={type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],sessionId:"session",conversationKey:"key"};
+    const location={type:"location",workspace:"repo",workspaceKey:"repo",draftKey:"repo.session"};
+    let ui=view(client,saved);
+    ui.receive(location); ui.receive(ready);
+    ui.receive({type:"running",conversationKey:"turn"});
+    ui.get("prompt").value="Wait for my next build."; ui.click("queueTurn");
+    ui.receive({type:"finished",outcome:"cancelled"});
+    ui.receive({type:"runSettled",outcome:"cancelled",conversationKey:"turn"});
+    assert.equal(ui.sent.some(message=>message.type==="run"),false);
+    ui=view(client,saved);
+    ui.receive(location); ui.receive(ready);
+    const item=ui.get("pendingTurns").children[0];
+    assert.match(item.children[0].textContent,/^Held.*next build/);
+    assert.equal(item.children[1].textContent,"Send next");
+    assert.equal(ui.sent.some(message=>message.type==="run"),false);
+    item.children[1].onclick();
+    assert.ok(ui.sent.some(message=>message.type==="run" && message.queued && message.prompt==="Wait for my next build."));
+  });
   test(client+" tests a saved disabled MCP server and shows its tools",()=>{
     const ui=view(client), conversationKey="scope";
     ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey});

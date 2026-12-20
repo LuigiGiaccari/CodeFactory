@@ -22,12 +22,12 @@ async function location(home, workspace) {
 
 // Keep the sidebar fields together on the first line of the same atomic JSON
 // manifest, so even a cold sidebar can list chats without loading transcripts.
-function serializeManifest({sessionId,title,updatedAt,...body}) {
-  const header = JSON.stringify({sessionId,title,updatedAt});
+function serializeManifest({sessionId,title,updatedAt,outcome,...body}) {
+  const header = JSON.stringify({sessionId,title,updatedAt,...(outcome && {outcome}),attentionHeader:true});
   return header.slice(0,-1) + ",\n" + JSON.stringify(body).slice(1);
 }
 
-async function readSessionHeader(file) {
+async function readSessionHeader(file, needOutcome) {
   const handle = await fs.open(file,"r");
   try {
     const buffer = Buffer.alloc(1024);
@@ -37,7 +37,7 @@ async function readSessionHeader(file) {
     if (end !== -1 && prefix.startsWith('{"sessionId":')) {
       try {
         const header = JSON.parse(prefix.slice(0,end)+"}");
-        if (typeof header.updatedAt === "string" && typeof header.title === "string") return header;
+        if (typeof header.updatedAt === "string" && typeof header.title === "string" && (!needOutcome || header.attentionHeader)) return header;
       } catch { /* A legacy JSON document can wrap inside a nested value. */ }
     }
     // The positional read leaves the handle at byte zero. The fallback reads
@@ -46,7 +46,7 @@ async function readSessionHeader(file) {
   } finally { await handle.close(); }
 }
 
-export async function listSessions(home, workspace, signal) {
+export async function listSessions(home, workspace, signal, needOutcome=false) {
   const { dir } = await location(home, workspace);
   let names;
   try { names = await fs.readdir(dir); }
@@ -54,10 +54,12 @@ export async function listSessions(home, workspace, signal) {
   const items = [];
   const entries = new Set(names);
   async function readItem(name) {
-    const { sessionId, title, updatedAt } = await readSessionHeader(path.join(dir,name));
+    const { sessionId, title, updatedAt, outcome } = await readSessionHeader(path.join(dir,name),needOutcome);
     const stem = name.slice(0,-5);
     const displayTitle = entries.has(stem+".title") ? await fs.readFile(path.join(dir,stem+".title"),"utf8") : title;
-    return { sessionId, title:displayTitle, updatedAt, ...(entries.has(stem+".pin") && {pinned:true}) };
+    const reviewed = needOutcome && entries.has(stem+".reviewed") &&
+      await fs.readFile(path.join(dir,stem+".reviewed"),"utf8") === updatedAt;
+    return { sessionId, title:displayTitle, updatedAt, ...(needOutcome && {outcome,reviewed}), ...(entries.has(stem+".pin") && {pinned:true}) };
   }
   const journals = names.filter(entry => entry.endsWith(".json"));
   for (let i=0;i<journals.length;i+=4) {
@@ -143,6 +145,18 @@ export async function organizeSession(home, workspace, {sessionId,action,title})
 }
 
 export { publishJournal };
+
+export async function acknowledgeAttention(home,workspace,{sessionId,updatedAt}) {
+  const stem = await preferenceStem(home,workspace,sessionId);
+  const current = await readSessionHeader(stem+".json",true);
+  if (!["complete","failed","cancelled"].includes(current.outcome) || current.updatedAt !== updatedAt)
+    throw Error("This conversation changed. Review the latest result.");
+  const tmp = stem + "." + randomUUID() + ".tmp";
+  try {
+    await fs.writeFile(tmp,updatedAt,{flag:"wx",mode:0o600});
+    await publishJournal(tmp,stem+".reviewed");
+  } finally { await fs.rm(tmp,{force:true}); }
+}
 
 export async function readManifest(home, workspace, id) {
   if (typeof id !== "string" || !validId.test(id)) throw new Error("Choose a valid session ID.");

@@ -20,6 +20,7 @@ const help = `CodeFactory CLI ${version}
   codefactory profiles [--json]
   codefactory route [--profile <lane> | --model <id>] [--stdin] [--json]
   codefactory run --prompt <text> [--workspace <dir>] [--session <id>] [--json]
+  codefactory run --session <id> --side-question --prompt <text>
   codefactory chat [--workspace <dir>] [--session <id>]
   codefactory run|chat [--mode ask|plan|act] [--worktree <id>]
   codefactory run|chat [--select <relative-file>:<first>-<last>] [--image <file>]
@@ -56,7 +57,7 @@ const argumentSpec = {
     config: { type: "string" }, profile: { type: "string" }, model: { type: "string" },
     tier: { type: "string" }, favorites: { type: "boolean" }, star: { type: "string" }, unstar: { type: "string" },
     prompt: { type: "string" }, workspace: { type: "string" }, session: { type: "string" },
-    json: { type: "boolean" }, stdin: { type: "boolean" }, "approve-edits": { type: "boolean" },
+    json: { type: "boolean" }, stdin: { type: "boolean" }, "approve-edits": { type: "boolean" }, "side-question":{type:"boolean"},
     "no-tools": { type: "boolean" }, "command-approvals": { type: "string" },
     "auto-approve": {type:"string", multiple:true},
     description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"},
@@ -117,6 +118,7 @@ async function main() {
     throw new Error("Use model filters and star options with models.");
   }
   if (command !== "permissions" && "auto-approve" in values) throw new Error("Use --auto-approve with permissions.");
+  if (values["side-question"] && (command !== "run" || !values.session)) throw Error("Use --side-question with run and a saved --session.");
   if ("command-approvals" in values && (!values["command-approvals"] || !["run","chat","execute-plan","job"].includes(command))) {
     throw new Error("Use --command-approvals <file> with run, chat, execute-plan or job.");
   }
@@ -308,7 +310,7 @@ async function main() {
         continue;
       }
       const executePlan=command==="execute-plan" || (command==="chat" && prompt==="/execute");
-      const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, mode:executePlan?"act":mode,executePlan,approveMemory,profile: values.profile, model: values.model,
+      const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, sideQuestion:values["side-question"],mode:executePlan?"act":mode,executePlan,approveMemory,profile: values.profile, model: values.model,
         workspace: values.workspace, paths: values.path, attachments, signal: controller.signal, approveEdit, approveCommand, ...access,
         allowAutoCommand: approvalFile ? approveCommand : undefined, toolsEnabled: !values["no-tools"],
         onText: values.json ? undefined : text => process.stdout.write(text) });

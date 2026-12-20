@@ -54,6 +54,13 @@ body.side-collapsed #workspaceSidebar { display:none }
 #projectContents .side-heading { margin-top:12px }
 #projectContents h3 { margin:0; color:var(--secondary); font-size:.78rem; font-weight:600 }
 #projectChatStatus { margin:4px 8px }
+#attentionList { padding:0; list-style:none }
+#attentionList li { display:grid; gap:4px; padding:8px 0; border-bottom:1px solid var(--border) }
+#attentionList li strong { color:var(--secondary); font-size:.78rem }
+#attentionList li button { text-align:left; overflow-wrap:anywhere; white-space:normal }
+#projectReadFolders label { display:block; margin:.4rem 0; overflow-wrap:anywhere }
+#multiFolderDialog { max-width:min(36rem,90vw) }
+#multiFolderDialog fieldset { margin-bottom:1rem }
 #projectChats li button { display:block }
 #projectChats li button > span, #projectChats small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #projectChats small { color:var(--secondary); font-weight:400; margin-top:2px }

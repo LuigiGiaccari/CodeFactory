@@ -6,7 +6,7 @@ const { homedir } = require("node:os");
 const {randomUUID} = require("node:crypto");
 const {createBrowserPane} = require("./browser.cjs");
 const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-  workspaceIdentity, projectSessions, sameFolder} = require("./projects.cjs");
+  workspaceIdentity, projectSessions, sameFolder, attentionItems} = require("./projects.cjs");
 const {listDirectory, previewFile, findFiles, findText, resolveLocations} = require("./workspace-files.cjs");
 
 app.setName("CodeFactory");
@@ -142,6 +142,16 @@ async function initialize() {
     const root=chat?.host.activeWorkspace();
     return chat && root===chat.publishedRoot && chat.projectId()===chat.publishedProject ? root : undefined;
   }
+  const { deliveryEvidence } = await import(pathToFileURL(path.join(__dirname,"engine/delivery.js")).href);
+  ipcMain.handle("codefactory:delivery-evidence", async event => {
+    const chat = fromChat(event), workspace = publishedWorkspace(chat);
+    if (!workspace) throw Error("Open a workspace to inspect its pull request.");
+    const sessionId = chat.host.activeSession();
+    const result = await deliveryEvidence(workspace);
+    if (publishedWorkspace(chat) !== workspace || chat.host.activeSession() !== sessionId)
+      throw Error("The conversation changed. Refresh the current conversation.");
+    return result;
+  });
   ipcMain.handle("codefactory:search-conversations", async (event, request) => {
     const chat = fromChat(event);
     const workspace = publishedWorkspace(chat);
@@ -282,7 +292,8 @@ async function initialize() {
   const {selectionFromPreview,reviewImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readText} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
-  const {dataHome,listSessions,searchSessions,organizeSession,readManifest} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const {dataHome,listSessions,searchSessions,organizeSession,readManifest,acknowledgeAttention} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const {createProjectConversation} = await import(pathToFileURL(path.join(__dirname,"engine/project-context.js")).href);
   const {changedFilesInChat,recordedFileAtTurn} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   const {draftAttachmentStore} = await import(pathToFileURL(path.join(__dirname,"engine/draft-attachments.js")).href);
@@ -295,13 +306,57 @@ async function initialize() {
   function announceProjectHistory(id) {
     if (id) for (const other of conversations.values()) other.send({type:"projectHistoryChanged",id});
   }
+  function attentionChanged() {
+    for (const other of conversations.values()) other.send({type:"attentionChanged"});
+  }
+  ipcMain.handle("codefactory:attention",async (event,request) => {
+    const origin = fromChat(event), workspace = publishedWorkspace(origin);
+    if (!origin || !workspace) return [];
+    const projectId = origin.projectId(), home = origin.sessionHome();
+    const sameScope = chat => chat.projectId() === projectId && (projectId || chat.host.activeWorkspace() === workspace);
+    const peers = [...conversations.values()].filter(sameScope);
+    const list = (h,w) => listSessions(h,w,undefined,true);
+    const saved = projectId ? await projectSessions(projectById(settings,projectId),home,list,worktreeActions({home}).worktrees) :
+      (await list(home,workspace)).map(row => ({...row,folder:workspace}));
+    if (origin.projectId() !== projectId || publishedWorkspace(origin) !== workspace) return [];
+    const live = peers.filter(chat => chat.attention && sameScope(chat)).map(chat => {
+      const sessionId = chat.host.activeSession();
+      const title = saved.find(row => row.sessionId === sessionId)?.title || chat.attention.title || "New conversation";
+      return {windowId:chat.win.id,sessionId,title,folder:chat.workspace(),...chat.attention};
+    });
+    const rows = attentionItems(saved,live);
+    if (request?.action === "list") return rows;
+    const row = rows.find(item => request?.windowId ? item.windowId === request.windowId :
+      !item.windowId && item.folder === request?.folder && item.sessionId === request?.sessionId && item.treeId === request?.treeId);
+    if (!row) throw Error("The inbox changed. Select the conversation again.");
+    if (request.action === "reviewed" && !row.windowId) {
+      let root = row.folder;
+      if (row.treeId) {
+        const tree = (await worktreeActions({home}).worktrees({workspace:root})).find(t => t.id === row.treeId);
+        if (!tree) throw Error("The worktree is unavailable.");
+        root = tree.workspace;
+      }
+      await acknowledgeAttention(home,root,{sessionId:row.sessionId,updatedAt:request.updatedAt});
+      attentionChanged();
+      return;
+    }
+    if (request.action !== "open") throw Error("Choose an inbox action.");
+    const peer = peers.find(chat => row.windowId ? chat.win.id === row.windowId :
+      chat.host.activeSession() === row.sessionId && sameScope(chat));
+    if (peer && !peer.win.isDestroyed()) {
+      peer.send({type:"showAttentionConversation"});
+      if (peer.win.isMinimized()) peer.win.restore();
+      peer.win.show();
+      (peer.win.getChildWindows().find(child => child.isVisible()) || peer.win).focus();
+    } else await openConversation(row.folder,true,projectId,row);
+  });
   const initialProject = settings.projects?.find(item => item.id === settings.projectId);
   const initialWorkspace = initialProject ?
     await availableFolder({...initialProject,lastFolder:settings.workspace}).catch(() => initialProject.folders[0]) : settings.workspace;
   await openConversation(initialWorkspace,false,initialProject?.id);
   if (packagedWindows) void updater.start();
 
-  async function openConversation(initialWorkspace,parallel,currentProjectId) {
+  async function openConversation(initialWorkspace,parallel,currentProjectId,initialSession) {
     let currentWorkspace=initialWorkspace;
     const currentProject = () => currentProjectId ? projectById(settings,currentProjectId) : undefined;
     const sessionHome = () => projectHome(dataHome(),currentProject());
@@ -309,6 +364,16 @@ async function initialize() {
     let activeProfile;
     const trees=new Map(Object.entries(settings.taskTrees || {}));
     const selectedSessions=new Map(Object.entries(parallel ? {} : settings.selectedSessions || {}));
+    if (initialSession) {
+      trees.set(locationIdentity(initialWorkspace),initialSession.treeId || null);
+      let sessionRoot = initialWorkspace;
+      if (initialSession.treeId) {
+        const tree = (await worktreeActions({home:sessionHome()}).worktrees({workspace:initialWorkspace})).find(t => t.id === initialSession.treeId);
+        if (!tree) throw Error("The worktree is unavailable.");
+        sessionRoot = tree.workspace;
+      }
+      selectedSessions.set(locationIdentity(sessionRoot),initialSession.sessionId);
+    }
     const win = new BrowserWindow({
       title: "CodeFactory",
       icon: windowIcon,
@@ -369,6 +434,14 @@ async function initialize() {
         project = projectById(settings,request.id);
       }
       const folder = await availableFolder(project,request.folder);
+      let createdSession;
+      if (request.readFolders !== undefined) {
+        if (!request.newChat || request.sessionId || request.treeId || !Array.isArray(request.readFolders) ||
+            !request.readFolders.length || request.readFolders.some(dir => !project.folders.includes(dir)))
+          throw Error("Choose additional folders from this project for a new conversation.");
+        createdSession = await createProjectConversation({home:projectHome(dataHome(),project),
+          preferencesHome:dataHome(),workspace:folder,folders:request.readFolders});
+      }
       const key = workspaceIdentity(project,folder);
       const choosingChat = request.sessionId !== undefined || request.newChat === true;
       const home = projectHome(dataHome(),project);
@@ -383,7 +456,7 @@ async function initialize() {
           !(await listSessions(home,sessionRoot)).some(item=>item.sessionId===request.sessionId))
         throw Error("This conversation is unavailable in the selected project folder.");
       const sessionKey = workspaceIdentity(project,sessionRoot);
-      const selected = request.sessionId || null;
+      const selected = createdSession || request.sessionId || null;
       const treeId = request.treeId || null;
       await save(s => ({
         projects:creating ? [...(s.projects || []),project] :
@@ -446,6 +519,18 @@ async function initialize() {
         return instance;
       },
       post: (msg) => {
+        if (msg.type === "running") {
+          chat.attention = {status:"Running",updatedAt:new Date().toISOString()};
+          attentionChanged();
+        }
+        if (msg.type === "turnActivity" && chat.attention) {
+          const status = msg.phase === "approval" ? "Approval needed" : msg.phase === "question" ? "Answer needed" : "Running";
+          if (status !== chat.attention.status) {
+            chat.attention.status = status;
+            attentionChanged();
+          }
+        }
+        if (msg.type === "finished") { chat.attention = undefined; attentionChanged(); }
         if (msg.type === "clear") chat.changeRequest?.abort();
         if (msg.type === "location") {
           locationRevision = revision;
@@ -543,6 +628,7 @@ async function initialize() {
       chat.searchController?.abort();
       chat.fileSearch?.abort();
       conversations.delete(contents);
+      attentionChanged();
       browser.dispose();
       if (mainWindow===win) mainWindow=Array.from(conversations.values()).at(-1)?.win;
       host.cancel();

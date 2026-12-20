@@ -12,6 +12,7 @@
   const views = {
     projects: [by("sideProjects"), by("sideProjectsPane")],
     conversations: [by("sideConversations"), by("sideConversationPane")],
+    attention: [by("sideAttention"), by("sideAttentionPane")],
     files: [by("sideFiles"), by("sideFilesPane")],
     browser: [by("sideBrowser"), by("sideBrowserPane")],
   };
@@ -47,6 +48,46 @@
   const setProjectsVisible = createProjectsPane(by,api,showProjects,() => {
     if (narrow.matches) collapse();
     by("prompt").focus();
+  });
+  let attentionTicket = 0;
+  async function refreshAttention() {
+    const ticket = ++attentionTicket;
+    if (!expanded || view !== "attention") return;
+    const list = by("attentionList"), status = by("attentionStatus");
+    try {
+      const rows = await api.attention({action:"list"});
+      if (ticket !== attentionTicket || view !== "attention" || !expanded) return;
+      const fragment = document.createDocumentFragment();
+      for (const row of rows) {
+        const item = document.createElement("li"), heading = document.createElement("strong");
+        heading.textContent = row.status;
+        const act = async action => {
+          try { await api.attention({action,sessionId:row.sessionId,windowId:row.windowId,
+            folder:row.folder,treeId:row.treeId,updatedAt:row.updatedAt}); await refreshAttention(); }
+          catch (error) { status.textContent = error.message; }
+        };
+        const open = button(row.title || "Untitled conversation",() => void act("open"));
+        open.title = row.folder;
+        item.append(heading,open);
+        if (!row.windowId) item.append(button("Mark reviewed",() => void act("reviewed")));
+        fragment.append(item);
+      }
+      list.replaceChildren(fragment);
+      status.textContent = rows.length ? "" : "No conversations need attention.";
+    } catch (error) { if (ticket === attentionTicket) status.textContent = error.message; }
+  }
+  by("attentionRefresh").onclick = refreshAttention;
+  api.onMessage(message => {
+    if (message.type === "attentionChanged" || message.type === "location" || message.type === "ready") void refreshAttention();
+    if (message.type === "desktopSetup") {
+      const project = message.projects?.find(item => item.id === message.projectId);
+      by("attentionScope").textContent = project?.name || message.activePath || message.workspace || "";
+    }
+    if (message.type === "showAttentionConversation") {
+      views.conversations[0].click();
+      if (narrow.matches) collapse();
+      by("prompt").focus();
+    }
   });
   function openWorkspaceFile(path,line,column) {
     expanded = true;
@@ -96,6 +137,7 @@
     if (!expanded || view !== "files") clearHighlight();
     selectResizablePane(expanded && !narrow.matches ? view : null);
     setProjectsVisible(expanded && view === "projects");
+    if (view === "attention") void refreshAttention();
     updateBrowserBounds();
   }
   function collapse() {

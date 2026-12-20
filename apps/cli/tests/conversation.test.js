@@ -35,7 +35,7 @@ test("packaged CLI manages private conversation workflows across processes",asyn
   config.compaction={strategy:"basic",inputTokens:2048,threshold:0.9};
   await fs.writeFile(profile,JSON.stringify(config));
   const options = {env:{PATH:process.env.PATH}};
-  const cli = (args, root=a) => json([...args,"--workspace",root],options);
+  const cli = (args, root=a, timeout) => json([...args,"--workspace",root],{...options,timeout});
 
   const first = await cli(["run","--mode","ask","--prompt",fixture.prompts.ask,"--approve-edits"]);
   await assert.rejects(fs.access(path.join(a,"workflow.txt")),{code:"ENOENT"});
@@ -92,11 +92,12 @@ test("packaged CLI manages private conversation workflows across processes",asyn
   assert.equal(await fs.readFile(path.join(a,"workflow.txt"),"utf8"),"from base\n");
   assert.equal(await fs.readFile(path.join(tree.workspace,"workflow.txt"),"utf8"),fixture.contents);
   assert.equal((await cli(["worktree","inspect",...target])).changed,true);
-  await cli(["worktree","apply",...target,"--confirm",tree.id]);
+  // Applying and removing validate the checkout with multiple Git processes.
+  await cli(["worktree","apply",...target,"--confirm",tree.id],a,60000);
   assert.equal(await fs.readFile(path.join(a,"workflow.txt"),"utf8"),fixture.contents);
   assert.equal((await git(a,"diff","--cached","--name-only")).stdout.trim(),"workflow.txt");
   await git(tree.workspace,"commit","-am","Save work");
-  await cli(["worktree","remove",...target,"--confirm",tree.id]);
+  await cli(["worktree","remove",...target,"--confirm",tree.id],a,60000);
   assert.deepEqual(await cli(["worktree","list"]),[]);
   assert.ok((await cli(["sessions"])).some(row=>row.sessionId===isolated.sessionId));
 });

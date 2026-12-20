@@ -2,6 +2,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
   const projectList = by("projectList"), folders = by("projectFolders"), chats = by("projectChats");
   const dialog = by("newProjectDialog"), name = by("newProjectName");
   const status = by("projectChatStatus");
+  const multiDialog = by("multiFolderDialog");
   let project, workspace, sessionId, historyRequest = 0, visible = false, running = false;
 
   function row(list, title, action, selected) {
@@ -69,6 +70,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
     }
     by("projectEmpty").hidden = items.length > 0;
     by("projectContents").hidden = !project;
+    by("projectMultiChat").hidden = !(project?.folders.length > 1);
     folders.replaceChildren();
     if (project) for (const path of project.folders) {
       const button = row(folders,folderLabel(path),() => openProject({folder:path}),path === workspace);
@@ -110,7 +112,35 @@ function createProjectsPane(by, api, showProjects, openChat) {
     openChat();
   };
 
+  by("projectMultiChat").onclick = () => {
+    if (running || !project) return;
+    const choices = by("projectReadFolders");
+    for (const label of choices.querySelectorAll("label")) label.remove();
+    by("projectPrimary").textContent = "Edits and commands use " + workspace;
+    for (const path of project.folders.filter(path => path !== workspace)) {
+      const label = document.createElement("label"), input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = path;
+      label.append(input,document.createTextNode(path));
+      choices.append(label);
+    }
+    by("startMultiChat").disabled = true;
+    choices.onchange = () => { by("startMultiChat").disabled = !choices.querySelector(":checked"); };
+    multiDialog.returnValue = "";
+    multiDialog.showModal();
+  };
+  multiDialog.addEventListener("close",() => {
+    if (multiDialog.returnValue !== "start" || running) return;
+    const readFolders = Array.from(by("projectReadFolders").querySelectorAll(":checked"),input => input.value);
+    openProject({folder:workspace,newChat:true,readFolders});
+    openChat();
+  });
   api.onMessage(message => {
+    if (message.type === "clear" || message.type === "workflowState") {
+      const roots = message.state?.projectRoots;
+      by("projectChatScope").hidden = !roots?.length;
+      by("projectChatScope").textContent = roots?.length ? "This chat can also read " + roots.join(", ") : "";
+    }
     if (message.type === "desktopSetup") setSetup(message);
     if (message.type === "projectHistoryChanged" && message.id === project?.id) void refreshHistory();
     if (message.type === "ready" || message.type === "clear" || message.type === "resumed") {
