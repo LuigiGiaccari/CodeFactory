@@ -107,6 +107,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-snippet { line-height:1.35; color:var(--text); overflow-wrap:anywhere }
 #sideSessionList mark { background:color-mix(in srgb,var(--accent) 18%,transparent); color:inherit; border-radius:2px }
 #chat article.search-hit { position:relative; outline:0 }
+#chat ::highlight(conversation-match) { color:HighlightText; background-color:Highlight }
 #chat article.search-hit::before { content:""; position:absolute; inset-block:2px; inset-inline-start:-11px; border-inline-start:3px solid color-mix(in srgb,var(--accent) 70%,var(--canvas)); border-radius:3px }
 @media (forced-colors:active) { #chat article.search-hit::before { border-color:Highlight } }
 #chat .history-gap { display:block; margin:10px auto; font-size:.79rem; color:var(--accent); background:var(--field) }

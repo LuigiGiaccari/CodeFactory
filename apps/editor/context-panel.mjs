@@ -33,20 +33,18 @@ export function contextPanel(api,getEngine,post) {
     }));
     post("attached",{name:items.map(item=>item.label).join(", "),items});
   }
-  function add(item) {
-    if (!item) return;
-    if (attachments.size>=8) throw Error("Remove an attachment before adding another (maximum eight).");
-    if (item.kind==="image") {
-      let total=item.bytes.length;
-      for (const other of attachments.values()) total+=other.kind==="image"?other.bytes.length:0;
-      if (total>8*1024*1024) throw Error("The attached images exceed 8 MiB.");
-    }
-    attachments.set(randomUUID(),item);
+  function addAll(items) {
+    if (attachments.size+items.length>8) throw Error("Remove an attachment before adding another (maximum eight).");
+    let total=0;
+    for (const item of [...attachments.values(),...items]) total+=item.kind==="image"?item.bytes.length:0;
+    if (total>8*1024*1024) throw Error("The attached images exceed 8 MiB.");
+    for (const item of items) attachments.set(randomUUID(),item);
     report();
   }
+  function add(item) { if (item) addAll([item]); }
   function reset() {attachments.clear();source=result=undefined;}
   return {
-    add,
+    add,addAll,
     reset,
     invalidateSelection() {source=result=undefined;},
     selectDraft(key,adoptFrom,firstWorkspace) {

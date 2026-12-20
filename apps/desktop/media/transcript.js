@@ -22,27 +22,33 @@ function createDesktopTranscript(chat) {
     parent.append(text.slice(start));
   }
 
-  function codeBlock(body, language) {
-    const block = element("div", "code-block");
-    const bar = element("div", "code-toolbar");
-    const copy = element("button", "copy-code", "Copy");
+  function copyControl(label, description, readText) {
+    const copy = element("button", "transcript-copy", label);
     copy.type = "button";
-    copy.setAttribute("aria-label", "Copy code");
+    copy.title = description;
+    copy.setAttribute("aria-label", description);
     const feedback = element("span", "copy-feedback");
     feedback.setAttribute("role", "status");
-    const pre = element("pre");
-    const code = element("code");
     let feedbackTimer;
     copy.addEventListener("click", async () => {
       clearTimeout(feedbackTimer);
       try {
-        await window.codefactory.copyText(code.textContent);
+        await window.codefactory.copyText(readText());
         feedback.textContent = "Copied";
       } catch {
         feedback.textContent = "Copy failed";
       }
       feedbackTimer = setTimeout(() => { feedback.textContent = ""; }, 2200);
     });
+    return [copy, feedback];
+  }
+
+  function codeBlock(body, language) {
+    const block = element("div", "code-block");
+    const bar = element("div", "code-toolbar");
+    const pre = element("pre");
+    const code = element("code");
+    const [copy, feedback] = copyControl("Copy", "Copy code", () => code.textContent);
     bar.append(element("span", "code-language", language || "Code"), feedback, copy);
     pre.append(code);
     block.append(bar, pre);
@@ -198,11 +204,25 @@ function createDesktopTranscript(chat) {
     if (user) body.textContent = text;
     else {
       const markdown = assistantWriter(body);
-      writer = {append:markdown.append,finish(summary,replyIndex) {
-        markdown.finish();
-        if (Number.isSafeInteger(replyIndex)) article.dataset.messageIndex=String(replyIndex);
-        if (summary) workSummary(article,summary);
-      }};
+      // The rendered DOM drops Markdown delimiters and contains UI labels.
+      // Preserve the original stream, including its line endings, for copying.
+      let source = "";
+      writer = {
+        append(chunk) {
+          source += chunk;
+          markdown.append(chunk);
+        },
+        finish(summary, replyIndex) {
+          markdown.finish();
+          if (Number.isSafeInteger(replyIndex)) article.dataset.messageIndex = String(replyIndex);
+          if (summary) workSummary(article, summary);
+          if (source) {
+            const actions = element("div", "reply-actions");
+            actions.append(...copyControl("Copy reply", "Copy reply as Markdown", () => source));
+            article.append(actions);
+          }
+        }
+      };
       if (text) {
         writer.append(text);
         writer.finish(work,index);

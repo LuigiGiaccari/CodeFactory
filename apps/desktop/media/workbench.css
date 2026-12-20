@@ -272,6 +272,7 @@ body > main {
 }
 #toolsMenu { position-anchor: --tools-trigger; right: anchor(right); top: calc(anchor(bottom) + 6px) }
 #attachMenu { position-anchor: --attach-trigger; left: anchor(left); bottom: calc(anchor(top) + 6px) }
+#attachMenu small { display: block; max-width: 24ch; margin: 4px 9px; color: var(--secondary) }
 .workbench-menu button { display: block; width: 100%; text-align: left; background: transparent; padding: 6px 9px; border: 0; font: inherit }
 .workbench-menu button:focus-visible { outline-offset: -2px }
 .menu-section + .menu-section { border-top: 1px solid var(--side-edge); padding-top: 4px; margin-top: 4px }

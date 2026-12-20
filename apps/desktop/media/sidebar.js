@@ -99,6 +99,8 @@
   }
 
   let searchTicket = 0, searchTimer, pendingSearch, searchResult, searchNotice = "";
+  let openFirstTicket, selectedMatch;
+  const searchResults = by("sideSessionList");
   const rowMenu = by("sideRowMenu");
   const renameDialog = by("sideNameDialog");
   const nameInput = by("sideNameInput");
@@ -186,13 +188,56 @@
     renaming = undefined;
   });
   function clearSearchHit() {
+    selectedMatch = undefined;
+    CSS.highlights.delete("conversation-match");
     by("chat").querySelector(".search-hit")?.classList.remove("search-hit");
   }
-  function resumeSession(sessionId,focusIndex) {
+  function resumeSession(sessionId,hit) {
     if (select.disabled || locked) return;
-    api.postMessage({type:"resume",sessionId,focusIndex,workspaceKey});
+    clearSearchHit();
+    if (hit) selectedMatch = {sessionId,index:hit.index,text:hit.snippet.match};
+    api.postMessage({type:"resume",sessionId,focusIndex:hit?.index,workspaceKey});
     if (narrow.matches) collapse();
   }
+  // Search indexes the original Markdown. Look for its first visible match in
+  // the message body, keeping formatting, Copy controls and text selection intact.
+  function renderedMatch(article, text) {
+    const body = article.querySelector(".turn-body");
+    const blocks = article.dataset.role === "user" ? [body] : body.querySelectorAll("p,li,h3,h4,h5,h6,pre code");
+    for (const block of blocks) {
+      const start = block.textContent.indexOf(text);
+      if (start < 0) continue;
+      const walker = document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      const end = start + text.length;
+      let offset = 0;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const next = offset + node.length;
+        if (offset <= start && start < next) range.setStart(node,start-offset);
+        if (offset < end && end <= next) {
+          range.setEnd(node,end-offset);
+          return range;
+        }
+        offset = next;
+      }
+    }
+  }
+  by("chat").addEventListener("focus-search-result",event => {
+    const {sessionId,index} = event.detail;
+    if (!selectedMatch || selectedMatch.sessionId !== sessionId || selectedMatch.index !== index) return;
+    const article = event.target;
+    article.classList.add("search-hit");
+    article.tabIndex = -1;
+    article.focus({preventScroll:true});
+    article.scrollIntoView({block:"center"});
+    const range = renderedMatch(article,selectedMatch.text);
+    if (!range) return;
+    CSS.highlights.set("conversation-match",new Highlight(range));
+    const chat = by("chat"), box = range.getBoundingClientRect(), viewport = chat.getBoundingClientRect();
+    chat.scrollTop += box.top - viewport.top - (chat.clientHeight-box.height)/2;
+    const pre = range.startContainer.parentElement.closest("pre");
+    if (pre) pre.scrollLeft += box.left - pre.getBoundingClientRect().left - (pre.clientWidth-box.width)/2;
+  });
   function matchText(container,snippet) {
     const mark = document.createElement("mark");
     mark.textContent = snippet.match;
@@ -221,7 +266,7 @@
       if (session) groupHeader.append(actionsButton(session));
       item.append(groupHeader);
       for (const hit of group.matches) {
-        const row = button("",() => resumeSession(group.sessionId,hit.index));
+        const row = button("",() => resumeSession(group.sessionId,hit));
         row.className = "side-match";
         row.disabled = locked;
         row.dataset.searchKey = group.sessionId+"."+hit.index;
@@ -258,8 +303,9 @@
         const results = await api.searchConversations(request);
         if (ticket !== searchTicket) return;
         searchResult = results;
+        const count = results.groups.reduce((sum,group) => sum + Number(!!group.titleMatch) + group.matches.length,0);
         searchNotice = results.truncated ? "Showing the first 60 matches. Refine your search to see others."
-          : results.groups.length ? "" : "No matching conversations.";
+          : count ? count + (count === 1 ? " match" : " matches") + " · ↑↓ to choose · Enter to open" : "No matching conversations.";
       } catch {
         if (ticket !== searchTicket) return;
         searchNotice = "Could not search saved conversations.";
@@ -267,6 +313,8 @@
         if (pendingSearch === request) pendingSearch = undefined;
       }
       renderSessions();
+      if (openFirstTicket === ticket && document.activeElement === filter)
+        searchResults.querySelector("button[data-search-key]:enabled")?.click();
     },140);
   }
   function refreshSessions(items) {
@@ -335,14 +383,43 @@
     filter.value = "";
     updateSearch();
   }
-  filterToggle.onclick = () => {
-    if (!search.hidden) return closeFilter();
+  function openFilter() {
+    view = "conversations";
+    expanded = true;
+    updateLayout();
     search.hidden = false;
     filterToggle.setAttribute("aria-expanded", "true");
     filter.focus();
-  };
+    filter.select();
+  }
+  filterToggle.onclick = () => search.hidden ? openFilter() : closeFilter();
+  document.addEventListener("keydown",event => {
+    if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey || event.key.toLowerCase() !== "f" ||
+        event.isComposing || document.querySelector("dialog[open], :popover-open")) return;
+    event.preventDefault();
+    openFilter();
+  });
+  filter.addEventListener("blur",() => { openFirstTicket = undefined; });
   by("sideConversationPane").addEventListener("keydown",event => {
-    if (event.key !== "Escape" || search.hidden) return;
+    if (search.hidden || event.isComposing) return;
+    if (!event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
+        (event.target === filter || event.target.matches("button[data-search-key]"))) {
+      const items = [...searchResults.querySelectorAll("button[data-search-key]:enabled")];
+      if (event.key === "Enter" && event.target === filter) {
+        event.preventDefault();
+        if (items.length) items[0].click();
+        else if (!locked && filter.value.trim() && !searchResult) openFirstTicket = searchTicket;
+        return;
+      }
+      if (items.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        event.preventDefault();
+        const cycle = [filter,...items];
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        cycle[(cycle.indexOf(event.target) + step + cycle.length) % cycle.length].focus();
+        return;
+      }
+    }
+    if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
     closeFilter();
@@ -726,6 +803,7 @@
       treeRequested = false;
       if (expanded && view === "files" && workspaceKey) reloadTree();
     } else if (m.type === "resumed" || m.type === "clear") {
+      CSS.highlights.delete("conversation-match");
       if (recordedFile) closePreview();
       conversationKey = undefined;
       clearHighlight();

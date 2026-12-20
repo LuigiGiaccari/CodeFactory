@@ -59,15 +59,9 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await assert.rejects(fs.stat(path.join(project,"workflow.txt")),{code:"ENOENT"});
   await page.locator("#mode").selectOption("plan");
   await approve(() => send(page,fixture.prompts.plan),fixture.plan);
-  await clickTool(page,"#showPlan");
-  await page.locator("#planDialog[open]").waitFor();
-  assert.equal(await page.locator("#planText").textContent(),fixture.plan);
   const reviewed = fixture.plan + "\nCheck the outcome with a second run.\n";
-  await page.locator("#editPlan").click();
-  await page.locator("#planEdit").fill(reviewed);
-  await page.locator("#savePlan").click();
-  await page.waitForFunction(text=>document.querySelector("#planText").textContent===text,reviewed);
-  await page.locator("#closePlan").click();
+  await require("./plan-drafts.cjs")(page,home,fixture.plan,reviewed);
+  pass("Plan edits survived Escape and reload, discarded and saved on request, and recovered from a concurrent edit");
   const requests = calls.length;
   await page.locator("#mode").selectOption("act");
   await openTools(page);

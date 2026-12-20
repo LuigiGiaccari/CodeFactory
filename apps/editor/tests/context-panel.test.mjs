@@ -75,13 +75,18 @@ test("native selection actions are bound to a single draft, including queued swi
   const old=host.selectionTarget();
   const excerpt={kind:"text",name:"Web selection",text:"one passage"};
   const change=host.handle({type:"new"});
-  await assert.rejects(host.attachSelection(excerpt,root,old),/conversation changed/i);
-  await change;
+  const image={kind:"image",name:"Screenshot.png",bytes:new Uint8Array(8)};
+  await Promise.all([
+    assert.rejects(host.attachPastedImages([image],old),/conversation changed/i),
+    assert.rejects(host.attachSelection(excerpt,root,old),/conversation changed/i),
+    change,
+  ]);
   const current=host.selectionTarget();
   assert.notEqual(current,old);
   await assert.rejects(host.attachSelection(excerpt,path.resolve("other"),current),/conversation changed/i);
   const staged=host.attachSelection(excerpt,root,current);
   const turn=host.handle({type:"run",prompt:"Use the excerpt."});
+  assert.throws(()=>host.attachPastedImages([image],current),/current response/);
   await Promise.all([staged,turn]);
   assert.deepEqual(runs[0].attachments,[excerpt]);
   await assert.rejects(host.attachSelection(excerpt,root,current),/conversation changed/i);

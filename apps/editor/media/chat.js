@@ -4,6 +4,7 @@
   const by = (id) => document.getElementById(id);
   const post = (type, rest = {}) => transport.postMessage({ type, ...rest });
   const workflow = workflowUI(by,post);
+  const plans = planControls(by,post,readDraft,saveDraft);
   const context = attachmentControls(by,post);
   const actions = conversationActions(by,post);
   const models = modelPicker(by, post, estimateDraft);
@@ -14,7 +15,7 @@
     status = by("status");
   const transcript = !editor && window.createDesktopTranscript?.(chat);
   let historyGap;
-  function focusSearchHit(index,gapBefore) {
+  function focusSearchHit(index,gapBefore,sessionId) {
     const target = chat.querySelector('article[data-message-index="'+index+'"]');
     if (!target) return;
     if (gapBefore != null) {
@@ -30,16 +31,14 @@
       };
       target.after(historyGap);
     }
-    if (by("sideSearch")?.hidden || document.body.dataset.sideView !== "conversations") return;
-    target.classList.add("search-hit");
-    target.tabIndex = -1;
-    target.focus({preventScroll:true});
-    target.scrollIntoView({block:"center"});
+    target.dispatchEvent(new CustomEvent("focus-search-result",{bubbles:true,detail:{sessionId,index}}));
   }
   let reply,
     draftKey,
     locked = false;
   let setupIncomplete = !editor && !!by("setupActions");
+  const imagePastePending = editor ? undefined : window.createImagePaste?.(by,updateSend);
+  function updateSend() { by("send").disabled = locked || setupIncomplete || !!imagePastePending?.(); }
   const retryButton=by("editRetry"), retryFallback=retryButton.parentElement;
   let failedMessage="", failedIndex="", outgoingRow;
   function placeRetry() {
@@ -182,10 +181,11 @@
       by(id).disabled = value;
     (by("attachmentChips") || by("reviewAttachments")).disabled = value;
     by("cancel").disabled = !value;
-    by("send").disabled = value || setupIncomplete;
+    updateSend();
   }
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
+    if (plans(m)) return;
     workflow(m);
     context(m);
     actions(m);
@@ -200,7 +200,7 @@
     if (m.type === "workflowState" && !locked && m.state?.lastTurn) showMetrics(m.state.lastTurn);
     if (m.type === "desktopSetup" && !editor) {
       setupIncomplete = !m.profileName || !m.workspace;
-      by("send").disabled = locked || setupIncomplete;
+      updateSend();
     } else if (m.type === "ready") {
       const preset = by("presets").value;
       by("presets").replaceChildren(new Option("Default routing profile", ""));
@@ -269,7 +269,7 @@
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
       status.textContent = "Conversation selected. The next message will continue it.";
-      if (Number.isSafeInteger(m.focusIndex)) focusSearchHit(m.focusIndex,m.gapBefore);
+      if (Number.isSafeInteger(m.focusIndex)) focusSearchHit(m.focusIndex,m.gapBefore,m.sessionId);
       by("sessions").value = m.sessionId;
       by("report").hidden = false;
     } else if (m.type === "historyPage") {
@@ -383,7 +383,7 @@
     estimateDraft();
   };
   function submit(text,clearComposer) {
-    if (!text || locked || setupIncomplete) return;
+    if (!text || locked || setupIncomplete || imagePastePending?.()) return;
     submittedAt = clock();
     row("You", text);
     outgoingRow=chat.lastElementChild;
@@ -456,15 +456,6 @@ function workflowUI(by,post) {
   click("lookupRules",loadRules);
   click("closeRules",()=>by("rulesDialog").close());
   click("executePlan",()=>post("executePlan",{model:by("models").value,profile:by("presets").value}));
-  click("showPlan",()=>post("readPlan"));
-  click("editPlan",()=>{
-    by("planEdit").value=by("planText").textContent;
-    by("planEdit").hidden=by("savePlan").hidden=false;
-    by("planText").hidden=by("editPlan").hidden=true;
-    by("planEdit").focus();
-  });
-  click("savePlan",()=>post("savePlan",{text:by("planEdit").value,previousText:by("planText").textContent}));
-  click("closePlan",()=>by("planDialog").close());
   click("closeTrees",()=>by("treesDialog").close());
   for (const id of ["treeCreate","treeUse","treePrimary","treeApply","treeRemove","treePublish"])
     click(id,()=>post(id,{id:by("treeList").value,title:by("treeTitle").value,baseRef:by("treeBase").value.trim()}));
@@ -484,14 +475,7 @@ function workflowUI(by,post) {
         return item;
       }));
       by("rulesDialog").querySelector("[role=status]").textContent=m.truncated?"Instruction budget reached.":m.sources.length?"":"No instructions apply to this path.";
-    } else if (m.type==="plan") {
-      by("planText").textContent=m.text;
-      by("planEdit").hidden=by("savePlan").hidden=true;
-      by("planText").hidden=by("editPlan").hidden=false;
-      by("planDialog").querySelector("[role=status]").textContent="";
-      open("planDialog");
-    }
-    else if (m.type==="worktrees") {
+    } else if (m.type==="worktrees") {
       if (!by("treesDialog").open) return;
       by("treeList").replaceChildren(...m.items.map(item=>new Option(item.branch,item.id)));
       if (m.active) by("treeList").value=m.active;

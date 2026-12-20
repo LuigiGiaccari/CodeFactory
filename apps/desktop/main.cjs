@@ -209,6 +209,22 @@ async function initialize() {
     const excerpt=selectionFromPreview(name,text,request.start,request.end,firstLine);
     await chat.host.attachSelection(excerpt,chat.host.activeWorkspace(),request.conversationKey);
   });
+  ipcMain.handle("codefactory:paste-images", async (event, request) => {
+    const chat=fromChat(event);
+    const images=request?.images;
+    if (!chat || typeof request?.conversationKey!=="string" || !Array.isArray(images) || !images.length || images.length>8)
+      throw Error("Paste up to eight images into the message.");
+    let total=0;
+    for (const image of images) {
+      if (typeof image?.name!=="string" || !image.name.length || image.name.length>255 ||
+          !(image.bytes instanceof Uint8Array) || !image.bytes.length || image.bytes.length>4*1024*1024)
+        throw Error("Paste a named image of up to 4 MiB.");
+      total+=image.bytes.length;
+    }
+    if (total>8*1024*1024) throw Error("The attached images exceed 8 MiB.");
+    const items=images.map(({name,bytes})=>reviewImage(name,bytes));
+    await chat.host.attachPastedImages(items,request.conversationKey);
+  });
   ipcMain.on("codefactory:browser", (event, request) => {
     const chat = fromChat(event);
     if (chat) chat.browser.handle(request);
@@ -230,7 +246,7 @@ async function initialize() {
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
   const {defaultProfilePath} = await import(pathToFileURL(path.join(__dirname, "engine/profile.js")).href);
   const {withWorktreeRun} = await import(pathToFileURL(path.join(__dirname, "engine/worktrees.js")).href);
-  const {selectionFromPreview} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
+  const {selectionFromPreview,reviewImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readText} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
   const {dataHome,listSessions,searchSessions,organizeSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
