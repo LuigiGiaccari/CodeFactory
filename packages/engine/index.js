@@ -3,7 +3,8 @@ import { classifyRequest, completionOptions } from "./classify.js";
 import { prepareIssue, publishIssue } from "./issues.js";
 import { defaultProfilePath, loadProfile, listModels, modelCatalog } from "./profile.js";
 import { writeReport } from "./reports.js";
-import { selectRoute } from "./router.js";
+import { selectRoute, withRouterPriorities } from "./router.js";
+import { routerPreferences } from "./router-settings.js";
 import { dataHome, followupPreference, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { complete } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
@@ -16,7 +17,7 @@ import { captureEdit, restartActions } from "./restart.js";
 import { collectRules, focusOn, instructionsChanged, privateRuleFilter, privateToolArguments, rulePaths } from "./rules.js";
 import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
-import { readSelection, readImage, turnAttachments } from "./attachments.js";
+import { attachmentLayout, readSelection, readImage, turnAttachments } from "./attachments.js";
 import { trackTurn } from "./turn-activity.js";
 import { modelFavorites } from "./model-favorites.js";
 import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, readActDefaults, sessionPermissions, writeActDefaults } from "./act-permissions.js";
@@ -104,17 +105,22 @@ async function runTurn(config, home, session, root, save, request, input, permis
     request = {...request,content:request.content+"\n\nNotes sent by other conversations (quoted for context):\n"+JSON.stringify(notes)};
     session.receivedMail = [...(session.receivedMail || []),...incoming.map(note=>note.id)];
   }
-  const storedRequest = {...request,content:clean(request.content)+(attachment.images.length?"\n[Image bytes were supplied for this turn only. Reattach to inspect them again.]":"")};
+  const imageNote = attachment.images.length ? "\n[Image bytes were supplied for this turn only. Reattach to inspect them again.]" : "";
+  const storedRequest = {...request,content:clean(request.content)+imageNote};
   const start = (session.messageOffset ?? 0) + session.messages.length;
   const messages = session.messages;
   messages.push(storedRequest);
   if (save) {
-    (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft})});
+    const layout = attachment.sections.length && !input.executePlan
+      ? attachmentLayout(input.prompt.trim() ? input.prompt : "",attachment.sections,storedRequest.content,clean,imageNote) : undefined;
+    (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft}),
+      ...(layout && {attachments:layout})});
     if (paths.length || session.rulePaths) session.rulePaths = paths.filter(name => clean(name) === name);
     session.title ||= storedRequest.content.trim().slice(0, 100);
     session.outcome = "in_progress";
     delete session.failure;
     await save();
+    if (layout) input.onAttachmentReceipt?.({index:start,text:storedRequest.content,attachments:layout});
   }
 
   const scope = {home:input.preferencesHome, workspace:root, config};
@@ -344,9 +350,15 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
   const file = await fs.realpath(profilePath);
   const config = await loadProfile(file);
   const mcpSettings = mcpProfileSettings(file,config);
+  const router = routerPreferences(preferencesHome,file,config);
+  async function routingConfig(root) {
+    const [active, orders] = await Promise.all([mcpSettings.forWorkspace(root),router.read(root)]);
+    return withRouterPriorities(active,orders);
+  }
   return {
     readSelection, readImage,
     ...mcpSettings.actions,
+    ...router.actions,
     ...restartActions(home,preferencesHome),
     ...worktreeActions({home, config}),
     ...jobActions(home),
@@ -415,7 +427,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
             return {sessionId:session.sessionId,suggestion:""};
         }
         applyDraftPermissions(session,input);
-        const config = await mcpSettings.forWorkspace(root);
+        const config = await routingConfig(root);
         session.mode = validMode(session.mode ?? input.mode ?? "act");
         const {privateLines} = await collectRules({config,root,includeProject:false});
         try {
@@ -431,7 +443,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     async compact({ workspace, sessionId, signal }) {
       if (!sessionId) throw new Error("Select a conversation.");
       return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
-        const config = await mcpSettings.forWorkspace(root);
+        const config = await routingConfig(root);
         const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config).model;
         const trackedCall = meteredProvider(config, session, save);
         const {privateLines} = await collectRules({config,root,includeProject:false});
@@ -443,14 +455,15 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     models: () => listModels(config),
     modelCatalog: () => modelCatalog(config),
     presets: () => config.profiles.map(group => group.id),
-    route: options => selectRoute(config, options || {}),
+    canRouteImages: selection => selectRoute(config,{...selection,hasImages:true,diagnostic:true}).candidates.length > 0,
+    route: options => selectRoute(withRouterPriorities(config,router.readSync()), options || {}),
     async estimateContext(input) {
       const prepared = turnAttachments(input.attachments ?? [],{estimateOnly:true});
       const request = userMessage(input.prompt,prepared);
       const root = await fs.realpath(input.workspace || process.cwd());
       const session = input.sessionId ? await readActiveSession(home,root,input.sessionId) : {messages:[]};
       session.mode = validMode(input.mode ?? session.mode ?? "act");
-      return runConversation(await mcpSettings.forWorkspace(root),home,session,root,undefined,request,{...input,prepared,preferencesHome});
+      return runConversation(await routingConfig(root),home,session,root,undefined,request,{...input,prepared,preferencesHome});
     },
     sessions: workspace => listSessions(home, workspace),
     async conversationHistory({ workspace, sessionId }) {
@@ -487,7 +500,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         } else session.mode = validMode(input.mode ?? session.mode ?? "act");
         const previousTurn = session.restartTurns?.at(-1);
         const work={files:[],commands:[]};
-        try { return await runConversation(await mcpSettings.forWorkspace(root), home, session, root, save, request, {...input,prepared,activity,work,preferencesHome}); }
+        try { return await runConversation(await routingConfig(root), home, session, root, save, request, {...input,prepared,activity,work,preferencesHome}); }
         catch (error) {
           session.outcome = input.signal?.aborted ? "cancelled" : "failed";
           const turn = session.restartTurns?.at(-1);

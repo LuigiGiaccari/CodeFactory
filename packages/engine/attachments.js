@@ -176,3 +176,15 @@ export function turnAttachments(items, {estimateOnly=false} = {}) {
   }
   return {sections,images,tokens,selectionPaths};
 }
+
+// Keep only boundaries in the turn journal. The sanitized message already
+// contains the submitted snapshots, and older messages have no boundaries.
+export function attachmentLayout(prompt,sections,storedContent,clean,imageNote) {
+  const text = clean(prompt);
+  const chunks = sections.map(clean);
+  const prefix = (text ? [text,...chunks] : chunks).join("\n\n");
+  // A redaction can span the prompt/attachment boundary. In that case retain
+  // the original sanitized display rather than infer an incorrect boundary.
+  if (!storedContent.startsWith(prefix)) return;
+  return {promptLength:text.length, sectionLengths:chunks.map(chunk=>chunk.length), imageNoteLength:imageNote.length};
+}

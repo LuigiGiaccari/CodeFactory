@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 
-const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
+const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
 
 // Drive the packaged chat script through the two real message interfaces.
 // Hosting only the DOM operations used here lets a test deliver replies in an
@@ -18,7 +18,7 @@ function view(client) {
       showModal() { this.open=true; active=id; },
       close() { this.open=false; if (active===id) active=undefined; },
       replaceChildren(...children) { this.children=children; },
-      append(...children) { this.children.push(...children); },
+      append(...children) { this.children.push(...children); }, add(option) { this.children.push(option); },
       get childElementCount() {return this.children.length;},
       querySelector:selector=>get(id+selector),
     });
@@ -27,19 +27,127 @@ function view(client) {
   get("prompt").form=get("form");
   const transport = {postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;}};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
-  const document = {getElementById:get,querySelector:get,createElement:()=>({
+  const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
     dataset:{},children:[], focus(){}, setAttribute(name,value){this[name]=value;},
     append(...children){this.children.push(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
   })};
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
-  vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,
+  const storage=new Map();
+  const localStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
+  vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage,CustomEvent,
     markdownReply:()=>({append(){}}),...(client==="editor" && {acquireVsCodeApi:()=>transport})});
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
 
+test("Desktop waits for New draft navigation before accepting typing or a send",()=>{
+  const ui=view("desktop"), prompt=ui.get("prompt");
+  const location=(id)=>ui.receive({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id});
+  const ready=id=>ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey:id});
+  const type=text=>{assert.equal(!!prompt.readOnly,false);prompt.value=text;prompt.oninput();};
+  location("saved"); ready("saved"); type("Unsent follow-up");
+  ui.click("new");
+  assert.deepEqual({...ui.sent.at(-1)},{type:"new",workspaceKey:"project"});
+  assert.equal(prompt.readOnly,true);
+  assert.equal(ui.get("send").disabled,true);
+  ui.receive({type:"clear"});
+  assert.equal(prompt.readOnly,true);
+  location("new"); ready("new");
+  ui.receive({type:"newDraftSettled"});
+  assert.equal(prompt.value,"");
+  type("New draft");
+  location("saved"); ready("saved");
+  assert.equal(prompt.value,"Unsent follow-up");
+
+  // A failed settings write leaves the previous conversation editable.
+  ui.click("new");
+  ui.receive({type:"error",message:"Cannot save settings"});
+  ui.receive({type:"newDraftSettled"});
+  type("Recovered follow-up");
+  // A missing provider at first setup still permits drafting after location.
+  ui.click("new"); location("new");
+  ui.receive({type:"desktopSetup",workspace:"example",profileName:""});
+  ui.receive({type:"error",message:"Choose a provider profile"});
+  ui.receive({type:"newDraftSettled"});
+  assert.equal(prompt.value,"New draft");
+  type("Continue drafting");
+  assert.equal(ui.get("send").disabled,true);
+});
+
 for (const client of ["editor","desktop"]) {
+  test(client+" edits one router's preferred models and preserves drafts on a concurrent change",()=>{
+    const ui=view(client), conversationKey="scope";
+    const catalog=[{id:"a",displayName:"Alpha",priceTier:"paid"},{id:"b",displayName:"Beta"}];
+    ui.receive({type:"ready",sessions:[],modelCatalog:catalog,presets:["fast","smart"],favoriteModels:[],conversationKey});
+    ui.get("presets").value="smart";
+    const profiles=[{id:"fast",pool:["a"],priority:[],defaultOrder:["a"]},
+      {id:"smart",pool:["a","b"],priority:[],defaultOrder:["a","b"]}];
+    const respond=(request=ui.sent.at(-1), data=profiles)=>ui.receive({
+      type:"routerSettings",conversationKey,ticket:request.ticket,defaultProfile:"fast",profiles:data});
+    ui.click("routerSettings");
+    const dismissed=ui.sent.at(-1);
+    ui.click("routerClose");
+    ui.click("routerSettings");
+    const open=ui.sent.at(-1);
+    respond(dismissed);
+    assert.equal(ui.get("routerSave").disabled,true);
+    respond(open);
+    assert.equal(ui.get("routerPreset").value,"smart");
+    assert.equal(ui.get("routerSave").disabled,true);
+    const rows=()=>Array.from(ui.get("routerOrder").children,row=>row.dataset.model);
+    const moves=i=>ui.get("routerOrder").children[i].children[0].children[1].children;
+    assert.deepEqual(rows(),["a","b"]);
+    assert.equal(moves(1)[1]["aria-label"],"Move Beta up");
+    moves(1)[1].onclick();
+    assert.deepEqual(rows(),["b","a"]);
+    assert.equal(ui.get("routerPreset").disabled,true);
+    moves(1)[3].onclick();
+    assert.deepEqual(rows(),["b"]);
+    ui.get("routerCandidate").value="a";
+    ui.click("routerAdd");
+    assert.deepEqual(rows(),["b","a"]);
+    ui.click("routerSave");
+    const update=ui.sent.at(-1);
+    assert.deepEqual(JSON.parse(JSON.stringify(update)),{type:"saveRouterSettings",ticket:update.ticket,
+      conversationKey,profile:"smart",priority:["b","a"],previousPriority:[]});
+    ui.receive({type:"error",ticket:update.ticket,message:"Router settings changed. Reload the current order."});
+    assert.equal(ui.get("routerReload").textContent,"Discard edits and reload");
+    assert.deepEqual(rows(),["b","a"]);
+    ui.click("routerReload");
+    respond(undefined,[profiles[0],{...profiles[1],priority:["b"]}]);
+    assert.deepEqual(rows(),["b"]);
+    ui.click("routerReset");
+    assert.deepEqual(rows(),["a","b"]);
+    ui.click("routerSave");
+    const reset=ui.sent.at(-1);
+    assert.deepEqual(Array.from(reset.previousPriority),["b"]);
+    assert.deepEqual(Array.from(reset.priority),[]);
+    respond(reset);
+    assert.match(ui.get("routerStatus").textContent,/Saved/);
+    assert.equal(ui.get("routerSave").disabled,true);
+    moves(1)[0].onclick();
+    ui.click("routerClose");
+    assert.equal(ui.sent.at(-1),reset);
+    ui.click("routerSettings");
+    const late=ui.sent.at(-1);
+    ui.receive({type:"clear"});
+    respond(late);
+    assert.equal(ui.get("routerDialog").open,false);
+    assert.equal(ui.get("routerSettings").disabled,true);
+  });
+  test(client+" opens router settings on the selected virtual model and shows its catalog label",()=>{
+    const ui=view(client), conversationKey="scope";
+    const catalog=[{id:"pliny/auto-smart",displayName:"FreeAuto Smart"},{id:"a",displayName:"Alpha"}];
+    ui.receive({type:"ready",sessions:[],modelCatalog:catalog,presets:["fast","smart"],favoriteModels:[],conversationKey});
+    ui.get("presets").value="fast";
+    ui.get("models").value="pliny/auto-smart";
+    ui.click("routerSettings");
+    const profiles=["fast","smart"].map(id=>({id,modelId:"pliny/auto-"+id,pool:["a"],defaultOrder:["a"],priority:[]}));
+    ui.receive({type:"routerSettings",conversationKey,ticket:ui.sent.at(-1).ticket,profiles,defaultProfile:"fast"});
+    assert.equal(ui.get("routerPreset").value,"smart");
+    assert.equal(ui.get("routerPreset").children[1].text,"FreeAuto Smart · smart");
+  });
   test(client+" tests a saved disabled MCP server and shows its tools",()=>{
     const ui=view(client), conversationKey="scope";
     ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey});

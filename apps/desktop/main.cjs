@@ -206,7 +206,7 @@ async function initialize() {
       chat.fileSearch = controller;
       try {
         const search = request.action === "findText" ? findText : findFiles;
-        const found = await search(workspace,request.query,searchWorkspace,controller.signal);
+        const found = await search(workspace,request.query,searchWorkspace,controller.signal,request.selectedPath);
         controller.signal.throwIfAborted();
         return found;
       } finally {
@@ -216,15 +216,16 @@ async function initialize() {
     if (!["list","preview"].includes(request.action) || typeof request.path !== "string") throw Error("Invalid file request.");
     const previewId = request.action === "preview" ? randomUUID() : undefined;
     if (previewId) {
-      chat.previewId = previewId;
-      chat.preview = undefined;
+      chat.pendingPreview = previewId;
+      if (!request.page || request.path !== chat.preview?.path) chat.previewId = chat.preview = undefined;
     }
-    const result = previewId ? await previewFile(workspace,request.path,request.atLine,readText) :
+    const result = previewId ? await previewFile(workspace,request.path,request.atLine,readTextPage,request.page) :
       await listDirectory(workspace,request.path,request.cursor);
     if (chat.host.activeWorkspace() !== workspace || chat.workspaceKey !== request.workspaceKey)
       throw Error("The workspace changed. Open the file again.");
     if (previewId) {
-      if (chat.previewId !== previewId) throw Error("Another file is open. Highlight its text again.");
+      if (chat.pendingPreview !== previewId) throw Error("Another file is open. Highlight its text again.");
+      chat.previewId = previewId;
       chat.preview = result;
       return {...result,previewId};
     }
@@ -273,6 +274,9 @@ async function initialize() {
     if (!chat) return;
     if (msg?.type === "parallel") {
       void openConversation(chat.workspace(),true,chat.projectId()).catch(error=>chat.win.webContents.send("codefactory:response",{type:"error",message:error.message}));
+    } else if (msg?.type === "new") {
+      // Restore editing even when the host declines a stale request or setup is incomplete.
+      void chat.host.handle(msg).finally(() => chat.send({type:"newDraftSettled"}));
     } else void chat.host.handle(msg);
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
@@ -280,7 +284,7 @@ async function initialize() {
   const {defaultProfilePath} = await import(pathToFileURL(path.join(__dirname, "engine/profile.js")).href);
   const {withWorktreeRun,worktreeActions} = await import(pathToFileURL(path.join(__dirname, "engine/worktrees.js")).href);
   const {selectionFromPreview,reviewImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
-  const {readText} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
+  const {readTextPage} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
   const {dataHome,listSessions,searchSessions,organizeSession,readManifest} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const {changedFilesInChat,recordedFileAtTurn} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
@@ -309,6 +313,7 @@ async function initialize() {
     let activeProfile;
     const trees=new Map(Object.entries(settings.taskTrees || {}));
     const selectedSessions=new Map(Object.entries(parallel ? {} : settings.selectedSessions || {}));
+    let newDraftModes = new Map(Object.entries(parallel ? {} : settings.newDraftModes || {}));
     const win = new BrowserWindow({
       title: "CodeFactory",
       icon: windowIcon,
@@ -456,7 +461,7 @@ async function initialize() {
           chat.searchController?.abort();
           chat.fileSearch?.abort();
           chat.workspaceKey = msg.workspaceKey;
-          chat.previewId = chat.preview = undefined;
+          chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
         if (msg.type === "ready") {
           announceProjectHistory(currentProjectId);
@@ -472,8 +477,18 @@ async function initialize() {
         if (msg.type === "location") reportSetup();
       },
       getProfile: () => settings.profile,
-      canManageMcp: () => !win.isDestroyed(),
+      canManageProfile: () => !win.isDestroyed(),
       getSelectedSession: root => selectedSessions.get(locationIdentity(root)),
+      getNewDraftMode: root => newDraftModes.get(root ? locationIdentity(root) : ""),
+      setNewDraftMode: async (root,mode) => {
+        const key = root ? locationIdentity(root) : "";
+        if (newDraftModes.get(key) === mode) return;
+        const next = new Map(newDraftModes);
+        if (mode) next.set(key,mode);
+        else next.delete(key);
+        if (!parallel) await save({newDraftModes:Object.fromEntries(next)});
+        newDraftModes = next;
+      },
       setSelectedSession: async (root,id) => {
         if (!root) return;
         const key=locationIdentity(root);
