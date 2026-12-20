@@ -2,7 +2,8 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { clickTool } = require("../../editor/tests/conversation-tools.cjs");
 
-const args=["-p","JSON.stringify(process.argv.slice(1))","two words",""];
+const jobLog=require("./job-log.cjs");
+const args=["-e",jobLog.script,"two words",""];
 const expected=JSON.stringify(args.slice(2));
 
 exports.start = async function start(page,review) {
@@ -25,6 +26,9 @@ exports.restore = async function restore(page,review,root,id) {
   await clickTool(page,"#jobs");
   await page.locator("#jobReuse").waitFor();
   assert.equal(await page.locator("#jobList").inputValue(),id);
+  await jobLog.afterRestart(page);
+  await clickTool(page,"#jobs");
+  await page.locator("#jobReuse").waitFor();
   assert.equal(await page.locator("#jobCommand").inputValue(),"");
   await page.getByRole("button",{name:"Use this command again"}).press("Enter");
   assert.equal(await page.locator("#jobCommand").inputValue(),"node");

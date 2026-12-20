@@ -22,7 +22,7 @@
   const prompt = by("prompt"),
     chat = by("chat"),
     status = by("status");
-  const transcript = !editor && window.createDesktopTranscript?.(chat);
+  const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
   let historyGap;
   function focusSearchHit(index,gapBefore,sessionId) {
     const target = chat.querySelector('article[data-message-index="'+index+'"]');
@@ -231,6 +231,7 @@
       "mode","memory","trees","importChat","compact","executePlan","showPlan","rules","restart","earlier",
     ])
       by(id).disabled = value;
+    transcript?.syncRestart();
     (by("attachmentChips") || by("reviewAttachments")).disabled = value;
     by("cancel").disabled = !value;
     updateSend();
@@ -243,7 +244,7 @@
     workflow(m);
     permissions(m);
     context(m);
-    actions(m);
+    actions.receive(m);
     suggestions.receive(m);
     if (m.type === "ready") awaitingDraftReady = false;
     models(m, !editor && draftKey && m.type === "ready" ? readDraft(draftKey+".model") : undefined);
@@ -270,6 +271,8 @@
       setupIncomplete = !m.profileName || !m.workspace;
       updateSend();
     } else if (m.type === "ready") {
+      // Resuming can render user messages before the restart scope is ready.
+      transcript?.syncRestart();
       const preset = by("presets").value;
       by("presets").replaceChildren(new Option("Default routing profile", ""));
       for (const id of m.presets) by("presets").add(new Option(id, id));
@@ -324,6 +327,8 @@
       stopProgress();
       by("reportFailure").hidden = m.outcome !== "failed" || !by("sessions").value;
       finishReply(m.work,m.replyIndex);
+      if (outgoingRow?.isConnected && Number.isSafeInteger(m.userMessageIndex))
+        transcript?.setUserIndex(outgoingRow,m.userMessageIndex);
       lock(false);
       status.textContent = "";
       if (turn) showMetrics({...turn,...m.metrics,outcome:m.outcome,elapsedMs:clock()-turn.start},turn.firstShownMs);
@@ -357,6 +362,7 @@
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
       for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry.attachments);
+      placeRetry();
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
       status.textContent = "Conversation selected. The next message will continue it.";

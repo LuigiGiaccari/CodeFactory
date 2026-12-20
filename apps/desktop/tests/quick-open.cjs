@@ -63,4 +63,39 @@ module.exports = async function verifyQuickOpen(page,workspace) {
       document.activeElement === field && field.value.slice(field.selectionStart,field.selectionEnd) === query;
   },{query,contentFile});
   console.log("Find in files returned both matching snippets and opened line 8000 of the selected file.");
+  const saved = await page.locator("#sideFilePreview").evaluate(field=>{
+    field.scrollTop += 38;
+    return {start:field.selectionStart,end:field.selectionEnd,top:field.scrollTop,left:field.scrollLeft};
+  });
+  async function visit(ref) {
+    await page.locator("#sideFindFile").click();
+    await input.fill(ref);
+    await input.press("Enter");
+    await page.locator("#sideFileTitle").filter({hasText:ref.split(":")[0]}).waitFor();
+    await page.waitForFunction(()=>document.activeElement===document.getElementById("sideFilePreview"));
+  }
+  const back = page.getByRole("button",{name:"Back in Files"});
+  const forward = page.getByRole("button",{name:"Forward in Files"});
+  await visit("src/example.js:1");
+  await back.press("Enter");
+  await page.waitForFunction(({start,end,top,left})=>{
+    const field = document.getElementById("sideFilePreview");
+    return document.activeElement===field && field.selectionStart===start && field.selectionEnd===end &&
+      field.scrollTop===top && field.scrollLeft===left;
+  },saved);
+  assert.equal(await page.locator("#sideFileTitle").innerText(),contentFile);
+  await forward.click();
+  await page.locator("#sideFileTitle").filter({hasText:"src/example.js"}).waitFor();
+  await page.waitForFunction(()=>document.activeElement===document.getElementById("sideFilePreview"));
+  const pathOnDisk = path.join(workspace,contentFile), original = await fs.readFile(pathOnDisk);
+  try {
+    await fs.writeFile(pathOnDisk,"// worktree changed\n");
+    await back.click();
+    await page.getByText("File changed since this visit.",{exact:true}).waitFor();
+    assert.equal(await page.locator("#sideFilePreview").inputValue(),"// worktree changed\n");
+    assert.equal(await page.locator("#sideAskSelection").isDisabled(),true);
+  } finally { await fs.writeFile(pathOnDisk,original); }
+  await visit((contentFile===files[0] ? files[1] : files[0])+":200");
+  assert.equal(await forward.isDisabled(),true);
+  console.log("Files history restored a partial preview and its selection, reread changed files, and discarded the forward branch on a new visit.");
 };

@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { workspaceStorageKey } from "./workspace-storage.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { outsideWorkspace } from "./private-directory.js";
@@ -7,7 +8,7 @@ import { withWorktreeRun } from "./worktrees.js";
 
 async function directory(home, workspace, sessionId) {
   const root = await fs.realpath(workspace || process.cwd());
-  const key = createHash("sha256").update(process.platform === "win32" ? root.toLowerCase() : root).digest("hex");
+  const key = workspaceStorageKey(home,root);
   const dir = path.join(home, "mail", key, sessionId);
   await outsideWorkspace(dir, root);
   return dir;

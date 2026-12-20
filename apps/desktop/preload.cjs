@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 contextBridge.exposeInMainWorld("codefactory", {
   initialTheme: process.argv.includes("--codefactory-theme=light") ? "light" : "dark",
   currentVersion: process.argv.find(arg => arg.startsWith("--codefactory-version="))?.split("=")[1],
@@ -12,9 +12,11 @@ contextBridge.exposeInMainWorld("codefactory", {
   files: request => ipcRenderer.invoke("codefactory:files", request),
   searchConversations: request => ipcRenderer.invoke("codefactory:search-conversations", request),
   projectSessions: id => ipcRenderer.invoke("codefactory:project-sessions", id),
+  searchProject: (id,query) => ipcRenderer.invoke("codefactory:search-project",id,query),
   organizeConversation: request => ipcRenderer.invoke("codefactory:organize-conversation", request),
   addFileSelection: request => ipcRenderer.invoke("codefactory:add-file-selection", request),
   pasteImages: request => ipcRenderer.invoke("codefactory:paste-images", request),
+  dropFiles: (files, key) => ipcRenderer.invoke("codefactory:drop-files", key, files.map(file=>webUtils.getPathForFile(file))),
   browser: request => ipcRenderer.send("codefactory:browser", request),
   postMessage: (value) => ipcRenderer.send("codefactory:request", value),
   onMessage: (fn) => {

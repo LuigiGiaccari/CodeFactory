@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { workspaceStorageKey } from "./workspace-storage.js";
 import { once } from "node:events";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -7,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { commandProposal } from "./command.js";
 import { publish, read, snapshot, terminal } from "./job-store.js";
+import { readJobLog } from "./job-log.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { findExecutable, toolEnvironment } from "./program.js";
 import { readManifest, withSession } from "./sessions.js";
@@ -16,8 +18,7 @@ const worker = fileURLToPath(new URL("./job-worker.js",import.meta.url));
 const validId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 async function location(home, root, sessionId) {
-  const canonical = process.platform === "win32" ? root.toLowerCase() : root;
-  const key = createHash("sha256").update(canonical).digest("hex");
+  const key = workspaceStorageKey(home,root);
   return outsideWorkspace(path.join(home,"jobs",key,sessionId),root);
 }
 function metadata(request,state) {
@@ -107,8 +108,9 @@ export function jobActions(home) {
       return metadata(request,state);
     },
     async jobOutput(input) {
-      const {request,state}=await selected(input);
-      return {...metadata(request,state),output:state.output ?? "",truncated:!!state.truncated};
+      const {dir,request,state}=await selected(input);
+      return {...metadata(request,state),output:state.output ?? "",truncated:!!state.truncated,
+        ...(input.includeRetainedLog && {log:await readJobLog(dir,state)})};
     },
     async cancelJob(input) {
       const {dir,request,state}=await selected(input);

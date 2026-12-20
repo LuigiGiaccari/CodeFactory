@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { publishFile as publishJournal, withFileLock } from "./private-json.js";
 import { outsideWorkspace } from "./private-directory.js";
+import { workspaceStorageKey } from "./workspace-storage.js";
 import { readActDefaults } from "./act-permissions.js";
 import { expandJournal, historyPage, packJournal, visibleMessages } from "./history.js";
 
@@ -15,8 +16,7 @@ export function dataHome() {
 async function location(home, workspace) {
   const root = await fs.realpath(workspace || process.cwd());
   if (!(await fs.stat(root)).isDirectory()) throw new Error("Choose a workspace directory.");
-  const canonical = process.platform === "win32" ? root.toLowerCase() : root;
-  const key = createHash("sha256").update(canonical).digest("hex");
+  const key = workspaceStorageKey(home,root);
   return { root, dir: path.join(home, "sessions", key) };
 }
 

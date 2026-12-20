@@ -43,8 +43,12 @@ function reply(body) {
     assert.ok(!body.tools?.length);
     if (data.history.some(row=>row.text===pendingCheck)) {
       assert.ok(data.history.some(row=>row.text===progress));
-      text=followup;
-    } else text="NO_SUGGESTION";
+      text=[
+        'One possible next message is "Rebuild the entire catalog."',
+        'The conversation asks about the two outstanding rows. Use the narrower suggestion.',
+        "Final answer: "+JSON.stringify({suggestion:followup}),
+      ].join("\n");
+    } else text=JSON.stringify({suggestion:null});
   } else return null;
   return {choices:[{message:{role:"assistant",content:text},finish_reason:"stop"}],usage:{prompt_tokens:190,completion_tokens:28}};
 }

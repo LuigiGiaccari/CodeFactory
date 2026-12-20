@@ -133,8 +133,9 @@ export function createChatHost(api) {
     post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey, draftKey, conversationKey, adoptFrom, firstWorkspace });
     context.report();
   }
-  async function refresh(adoptNewDraft=false, firstWorkspace=false) {
+  async function refresh(adoptNewDraft=false, firstWorkspace=false, resumed) {
     await showLocation(adoptNewDraft,firstWorkspace);
+    if (resumed) post("resumed",resumed);
     const instance = await getEngine();
     const records = workspace ? await instance.sessions(workspace,sessionId) : [];
     const sessions = records.filter(record=>!record.promptDraft);
@@ -185,7 +186,7 @@ export function createChatHost(api) {
     mode = state.mode;
     post("workflowState",{state,tree:tree?.branch});
   }
-  async function resume(instance,id,focusIndex) {
+  async function resume(instance,id,focusIndex,focusText) {
     const page=instance.conversationPage ? await instance.conversationPage({workspace,sessionId:id})
       : {entries:await instance.conversationHistory({workspace,sessionId:id}),before:null};
     let gapBefore;
@@ -204,10 +205,9 @@ export function createChatHost(api) {
     const latest=page.entries.at(-1);
     if (latest?.role==="assistant") eligibleTurn=latest.index;
     await api.setSelectedSession?.(workspace,id);
-    post("resumed",{sessionId:id,history:page.entries,before:page.before,focusIndex,gapBefore});
-    await refresh();
+    await refresh(false,false,{sessionId:id,history:page.entries,before:page.before,focusIndex,gapBefore,focusText});
   }
-  async function activateWorkspace(firstWorkspace=false) {
+  async function activateWorkspace(firstWorkspace=false, searchHit) {
     const root=await api.getWorkspace();
     workspace=tree?.workspace || root;
     const treeId=!tree && root && await api.getTree?.(root);
@@ -240,7 +240,7 @@ export function createChatHost(api) {
         return refresh(false,firstWorkspace);
       }
       if (candidate===draftId) await rememberPromptDraft(undefined);
-      if (record && candidate===selected) return resume(instance,selected);
+      if (record && candidate===selected) return resume(instance,selected,searchHit?.focusIndex,searchHit?.focusText);
     }
     if (selected) {
       await api.setSelectedSession(workspace,undefined);
@@ -266,7 +266,7 @@ export function createChatHost(api) {
         await activateWorkspace();
       } else if (message.type === "addProjectFolder") {
         await api.addProjectFolder?.(message.id);
-      } else if (["chooseWorkspace","openProject","createProject"].includes(message.type)) {
+      } else if (["chooseWorkspace","openProject","createProject","reconnectProjectFolder"].includes(message.type)) {
         const firstWorkspace = !baseWorkspace;
         const changed = message.type === "chooseWorkspace" ? await api.chooseWorkspace(message.recent) :
           await api.chooseProject?.(message);
@@ -275,7 +275,7 @@ export function createChatHost(api) {
         tree=undefined;
         changeConversation(undefined);
         draftPermissions=adoptedPermissions;
-        await activateWorkspace(firstWorkspace);
+        await activateWorkspace(firstWorkspace,message.type === "openProject" && message.sessionId ? message : undefined);
       } else if (message.type === "ready") {
         await activateWorkspace();
         if (!cleanupTimer) {
@@ -336,14 +336,18 @@ export function createChatHost(api) {
         const page=await (await getEngine()).conversationPage({workspace,sessionId,before:message.before});
         post("historyPage",{...page,prepend:message.before!=null,gapAfter:message.gapAfter});
       } else if (message.type === "restartPoints") {
+        if (message.conversationKey !== conversationKey) return;
         restartReview=undefined;
-        post("restartPoints",{points:await (await getEngine()).restartPoints({workspace,sessionId})});
+        post("restartPoints",{restartTicket:message.restartTicket,
+          points:await (await getEngine()).restartPoints({workspace,sessionId,includeIndices:true})});
       } else if (message.type === "previewRestart") {
+        if (message.conversationKey !== conversationKey) return;
         restartReview=undefined;
         const review=await (await getEngine()).previewRestart({workspace,sessionId,turn:message.turn});
         restartReview=review;
-        post("restartReview",review);
+        post("restartReview",{...review,restartTicket:message.restartTicket});
       } else if (message.type === "fork") {
+        if (message.conversationKey !== conversationKey) return;
         const instance=await getEngine();
         const review=restartReview;
         if (!review || review.turn!==message.turn) throw Error("Review the selected turn first.");
@@ -386,7 +390,8 @@ export function createChatHost(api) {
         const items=await instance.jobs(scope);
         const latestActive=monitor && items.find(item=>["running","starting"].includes(item.state));
         id=items.some(item=>item.id===id)?id:latestActive?.id || items[0]?.id;
-        const output=id && (!monitor || message.includeOutput) ? await instance.jobOutput({...scope,id}) : null;
+        const output=id && (!monitor || message.includeOutput) ? await instance.jobOutput({...scope,id,
+          includeRetainedLog:monitor && message.includeRetainedLog === true}) : null;
         post(monitor?"jobMonitor":"jobs",{ticket:monitor?message.monitorTicket:message.ticket,
           ...scope,items,id,output});
       } else if (message.type === "rules") {
@@ -553,12 +558,16 @@ export function createChatHost(api) {
         eligibleTurn = undefined;
         conversationKey = randomUUID();
         post("running",{conversationKey});
-        let lastTurn, work, replyIndex, outcome = "cancelled";
+        let lastTurn, work, replyIndex, userMessageIndex, outcome = "cancelled";
         let activity = {phase:"preparing",toolCalls:0};
-        async function approval(action) {
+        async function approval(action, allowRevision = false) {
           if (controller.signal.aborted) return false;
           post("turnActivity",{...activity,phase:"approval"});
-          try { return await action() === true && !controller.signal.aborted; }
+          try {
+            const decision = await action();
+            if (controller.signal.aborted) return false;
+            return allowRevision ? decision : decision === true;
+          }
           finally { if (!controller.signal.aborted) post("turnActivity",activity); }
         }
         const toolApproval = (title, proposal) => approval(() => api.approveTool(title,proposal,controller.signal));
@@ -586,7 +595,7 @@ export function createChatHost(api) {
               streamed = true;
               post("delta", { text: String(chunk) });
             },
-            approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare)),
+            approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare),true),
             approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),
             approveRead: proposal => toolApproval("Allow this read?",proposal),
             approveMcp: proposal => toolApproval(proposal.kind === "connect" ? "Start this MCP server?" : "Allow this MCP tool call?",proposal),
@@ -601,6 +610,7 @@ export function createChatHost(api) {
           lastTurn = result.lastTurn;
           work = result.work;
           replyIndex = result.replyIndex;
+          if (message.type==="run") userMessageIndex = result.userMessageIndex;
           if (result.cost) post("cost", { cost: result.cost });
           if (!streamed && result.text) post("delta", { text: result.text });
           if (message.type==="run") await context.sent();
@@ -612,6 +622,7 @@ export function createChatHost(api) {
           if (outcome !== "complete") {
             work = error.work;
             replyIndex = error.replyIndex;
+            if (message.type==="run") userMessageIndex = error.userMessageIndex;
             outcome = controller.signal.aborted ? "cancelled" : "failed";
             if (outcome === "failed" && engine && error.sessionId)
               void reportFailedTurn(engine,error,error.sessionId,conversationKey);
@@ -622,7 +633,8 @@ export function createChatHost(api) {
         } finally {
           busy = undefined;
           eligibleTurn = outcome==="complete" && followups ? replyIndex : undefined;
-          post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,...(work && {replyIndex,work})});
+          post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,
+            userMessageIndex,...(work && {replyIndex,work})});
         }
       }
     } catch (error) {
@@ -749,7 +761,7 @@ export function createChatHost(api) {
     }
     const foreground = !["ready","historyPage","jobList","inbox"].includes(message.type);
     const changesContext = startsRun ||
-      ["new","resume","fork","chooseWorkspace","openProject","createProject","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
+      ["new","resume","fork","chooseWorkspace","openProject","createProject","reconnectProjectFolder","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
     if (changesContext || (foreground && suggestionRequest?.automatic)) suggestionRequest?.controller.abort();
     if (changesContext || ["saveMcpServer","setMcpServerEnabled"].includes(message.type)) connectionTest?.controller.abort();
     // Keep reports, previews and workspace changes in arrival order, including
@@ -781,7 +793,14 @@ export function createChatHost(api) {
       return context.addAll(items);
     });
   }
-  return { handle, attachSelection, attachPastedImages, selectionTarget, activeWorkspace:()=>workspace, activeSession:()=>sessionId, cancel: () => {
+  function attachDroppedFiles(files,expectedKey) {
+    if (runRequested) throw Error("Wait for the current response to finish before adding files.");
+    return enqueue(()=>{
+      if (lifetime.signal.aborted || conversationKey!==expectedKey) throw Error("The conversation changed. Drop the files again.");
+      return context.addFiles(files);
+    });
+  }
+  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, activeWorkspace:()=>workspace, activeSession:()=>sessionId, cancel: () => {
     estimation?.abort();
     suggestionRequest?.controller.abort();
     connectionTest?.controller.abort();

@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { workspaceStorageKey } from "./workspace-storage.js";
 import { workspaceCall, workspaceTools } from "./workspace.js";
 import { findExecutable } from "./program.js";
 import { runCommand } from "./command.js";
@@ -33,8 +33,7 @@ export function workspaceToolTarget(call, mode) {
 }
 
 function planDirectory(home, root, session) {
-  const canonical = process.platform === "win32" ? root.toLowerCase() : root;
-  const key = createHash("sha256").update(canonical).digest("hex");
+  const key = workspaceStorageKey(home,root);
   return path.join(home, "plans", key, session.sessionId);
 }
 

@@ -173,9 +173,10 @@ test("parallel worktree conversations retain their messages and finished jobs in
   await organizeSession(home,workspace,{sessionId:sessions[0],action:"rename",title:"Nightly build"});
   await organizeSession(home,workspace,{sessionId:sessions[0],action:"pin"});
   await mail.sendMessage({...scope,to:sessions[1],text:"The build is running."});
-  const {id}=await jobs.startJob({...scope,command:"node",args:["-e","setTimeout(()=>console.log('finished'),10000)"],approveCommand:()=>true});
+  const {id}=await jobs.startJob({...scope,command:"node",args:["-e","console.log('early warning'+'x'.repeat(40000)); setTimeout(()=>console.log('finished'),30000)"],approveCommand:()=>true});
   try {
     await assert.rejects(api.removeWorktree(selection),/busy/);
+    for (let i=0;i<200 && !(await jobs.jobOutput({...scope,id})).truncated;i++) await delay(50);
     await jobs.cancelJob({...scope,id});
     for (let i=0;i<80 && (await fs.readdir(path.join(home,"task-worktrees"))).some(n=>n.startsWith(tree.id+".run-"));i++)
       await delay(50);
@@ -184,6 +185,9 @@ test("parallel worktree conversations retain their messages and finished jobs in
     assert.equal(retained.title,"Nightly build");
     assert.equal(retained.pinned,true);
     assert.equal((await jobs.jobStatus({...scope,workspace:sub,id})).state,"cancelled");
+    const output=await jobs.jobOutput({...scope,workspace:sub,id,includeRetainedLog:true});
+    assert.ok(!output.output.includes("early warning"));
+    assert.ok(output.log.parts[0].startsWith("early warning"));
     const inbox=await mail.inbox({workspace:sub,sessionId:sessions[1]});
     assert.equal(inbox.messages[0].text,"The build is running.");
   } finally { await jobs.cancelJob({...scope,id}).catch(()=>{}); }

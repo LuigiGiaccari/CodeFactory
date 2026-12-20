@@ -219,6 +219,7 @@ function memoryControls(by,post) {
 
 function suggestionControls(by,post) {
   const prompt=by("prompt"), hint=by("promptHint"), improve=by("improve"), toggle=by("toggleSuggestions");
+  const useFollowup=by("useFollowup");
   const defaultHint="Ask a question or describe a change";
   const starters={
     ask:"Explain how this project is organized and where I should start reading.",
@@ -226,9 +227,10 @@ function suggestionControls(by,post) {
     act:"Review this workspace and suggest a small improvement I can test.",
   };
   let key, ticket=0, request, ghost="", timer, eligible, sessionId, lastTurn;
-  let mode="act", enabled=true, blocked=true, dismissed=false;
+  let mode="act", enabled=true, blocked=true, dismissed=false, modelFollowup=false;
   function draw() {
     prompt.placeholder=ghost || defaultHint;
+    useFollowup.hidden=!modelFollowup || blocked || !!prompt.value;
     improve.disabled=blocked || !key || (request && !request.followup) || !(ghost || prompt.value.trim());
     toggle.setAttribute("aria-pressed",String(enabled));
     toggle.textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
@@ -240,11 +242,13 @@ function suggestionControls(by,post) {
     if (request) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
     request=undefined;
     ghost="";
+    modelFollowup=false;
     hint.textContent="";
     dismissed=true;
     draw();
   }
   function begin(followup,draft) {
+    modelFollowup=false;
     request={ticket:++ticket,followup,original:prompt.value};
     post("suggest",{ticket,conversationKey:key,followup,draft,promptAction:followup ? undefined : "improve",
       model:by("models").value,profile:by("presets").value});
@@ -270,6 +274,7 @@ function suggestionControls(by,post) {
     prompt.oninput();
     prompt.focus();
   }
+  useFollowup.onclick=()=>{if (!useFollowup.hidden && !prompt.value) accept(ghost);};
   prompt.onkeydown=event=>{
     if (!ghost || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key==="Tab" && !prompt.value) {
@@ -333,7 +338,7 @@ function suggestionControls(by,post) {
         request=undefined;
         if (prompt.value!==original) { invalidate(); return; }
         if (m.text && !followup && original) { accept(m.text); return; }
-        if (m.text) ghost=m.text;
+        if (m.text) {ghost=m.text; modelFollowup=followup;}
         draw();
         if (m.error && !followup) hint.textContent=m.error;
         else if (!ghost) hint.textContent="";
@@ -357,6 +362,7 @@ function conversationActions(by,post) {
   const draft=text=>{by("prompt").value=text; by("prompt").oninput(); by("prompt").focus();};
   const dialogs=["jobsDialog","restartDialog","mailDialog"];
   let review, jobTimer, selectedJob, reuseId, mailCursor, running=false, jobTicket=0, jobPending=false;
+  let restartScope, restartTicket=0, requestedIndex;
   let mailTicket=0, pendingMail;
   for (const [button,dialog] of [["closeJobs","jobsDialog"],["closeRestart","restartDialog"],
     ["closeMail","mailDialog"]]) click(button,()=>by(dialog).close());
@@ -365,17 +371,23 @@ function conversationActions(by,post) {
     review=undefined;
     by("forkKeep").disabled=by("forkRestore").disabled=true;
     by("restoreDiff").textContent="";
-    if (by("restartTurn").value) post("previewRestart",{turn:Number(by("restartTurn").value)});
+    if (by("restartTurn").value) post("previewRestart",{turn:Number(by("restartTurn").value),
+      conversationKey:restartScope,restartTicket:++restartTicket});
   }
-  click("restart",()=>{
+  function openRestart(index) {
+    if (by("restart").disabled || by("restart").hidden || by("restartDialog").open) return;
+    requestedIndex=index;
     by("restartTurn").replaceChildren();
-    preview(); say("restartDialog","Loading messages…"); by("restartDialog").showModal(); post("restartPoints");
-  });
+    preview(); say("restartDialog","Loading messages…"); by("restartDialog").showModal();
+    if (index!==undefined) by("restartTurn").focus();
+    post("restartPoints",{conversationKey:restartScope,restartTicket:++restartTicket});
+  }
+  click("restart",()=>openRestart());
   by("restartTurn").onchange=preview;
   for (const [id,restore] of [["forkKeep",false],["forkRestore",true]]) click(id,()=>{
     if (!review) return;
     by("forkKeep").disabled=by("forkRestore").disabled=true;
-    post("fork",{turn:review.turn,restore,revision:review.revision});
+    post("fork",{turn:review.turn,restore,revision:review.revision,conversationKey:restartScope});
   });
   function jobControls(pending) {
     jobPending=pending;
@@ -385,6 +397,8 @@ function conversationActions(by,post) {
     by("jobCancel").disabled=pending||!["running","starting"].includes(by("jobState").textContent);
     by("jobReuse").hidden=!selectedJob || !["succeeded","failed","cancelled","interrupted"].includes(selectedJob.state);
     by("jobReuse").disabled=pending;
+    by("jobFindInOutput").hidden=!by("jobMonitorPanel") || !selectedJob;
+    by("jobFindInOutput").disabled=pending;
   }
   const argRows=by("jobArgs");
   const jobArguments=()=>Array.from(argRows.querySelectorAll("input"),input=>input.value);
@@ -482,12 +496,16 @@ function conversationActions(by,post) {
   click("refreshMail",()=>requestMail("inbox"));
   click("olderMail",()=>requestMail("inbox",{before:mailCursor}));
   click("sendMail",()=>requestMail("sendMessage",{to:by("recipient").value,text:by("mailText").value}));
-  return m=>{
+  function receive(m) {
     if (m.type==="running" || m.type==="finished") {
+      restartScope=m.conversationKey;
       running=m.type==="running";jobControls(jobPending);
     } else if (m.type==="ready") {
+      restartScope=m.conversationKey;
       for (const id of ["restart","jobs","mail"]) by(id).hidden=!m.sessionId;
     } else if (m.type==="clear") {
+      restartScope=undefined;
+      restartTicket++;
       for (const dialog of dialogs) if (by(dialog).open) by(dialog).close();
       selectedJob=undefined;
       by("jobCommand").value="";
@@ -499,14 +517,22 @@ function conversationActions(by,post) {
       by("inbox").replaceChildren();
       by("recipient").replaceChildren();
       by("olderMail").hidden=true;
-    } else if (m.type==="restartPoints" && by("restartDialog").open) {
+    } else if (m.type==="restartPoints" && m.restartTicket===restartTicket && by("restartDialog").open) {
       by("restartTurn").replaceChildren(...m.points.map(p=>new Option(p.turn+". "+p.text.slice(0,120),String(p.turn))));
+      if (requestedIndex!==undefined) {
+        const point=m.points.find(p=>p.index===requestedIndex);
+        by("restartTurn").value=point ? String(point.turn) : "";
+        if (!point) { say("restartDialog","This message is no longer available."); return; }
+      }
       say("restartDialog",m.points.length?"":"No earlier user messages.");preview();
-    } else if (m.type==="restartReview" && by("restartDialog").open && Number(by("restartTurn").value)===m.turn) {
+    } else if (m.type==="restartReview" && m.restartTicket===restartTicket &&
+        by("restartDialog").open && Number(by("restartTurn").value)===m.turn) {
       review=m;
       by("restoreDiff").textContent=m.files.map(f=>[f.action+" "+f.path+(f.conflict?" (changed since edit)":""),f.diff].join("\n")).concat(m.unavailable).join("\n\n");
       say("restartDialog",m.files.length?"Review each file before restoring.":"No recorded file changes to restore.");
       by("forkKeep").disabled=false; by("forkRestore").disabled=!m.canRestore||!m.files.length;
+      if (requestedIndex!==undefined && document.activeElement===by("restartTurn")) by("forkKeep").focus();
+      requestedIndex=undefined;
     } else if (m.type==="restartDraft") {draft(m.prompt);}
     else if (m.type==="jobs" && m.ticket===jobTicket && by("jobsDialog").open) {
       clearTimeout(jobTimer);
@@ -554,5 +580,6 @@ function conversationActions(by,post) {
       if (m.ticket===jobTicket) jobControls(false);
       if (review && by("restartDialog").open) preview();
     }
-  };
+  }
+  return {receive,openRestart};
 }

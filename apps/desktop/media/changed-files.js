@@ -2,21 +2,31 @@ function createChangedFiles(by,read,closePreview,showRecorded,visible) {
   const all = by("sideAllFilter"), changed = by("sideChangedFilter");
   const list = by("sideChangedList"), status = by("sideChangedStatus");
   let active = false, ticket = 0, workspaceKey, sessionId;
+  let openTicket = 0, selectedTurn;
 
-  async function open(path,turn,button) {
-    const request = ++ticket;
+  function selectTurn(path,number) {
+    selectedTurn = number ? {path,number} : undefined;
+    for (const button of list.querySelectorAll("button"))
+      markTurn(button);
+  }
+  function markTurn(button) {
+    if (selectedTurn && button.dataset.path === selectedTurn.path && Number(button.dataset.turn) === selectedTurn.number)
+      button.setAttribute("aria-current","true");
+    else button.removeAttribute("aria-current");
+  }
+  async function open(path,turn) {
+    const request = ++openTicket;
     try {
       const file = await read({action:"turnFile",workspaceKey,sessionId,path,start:turn.start});
-      if (request !== ticket || !visible()) return;
+      if (request !== openTicket || !visible()) return;
       showRecorded(file,turn.number);
-      list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
-      button.setAttribute("aria-current","true");
     } catch {
-      if (request === ticket) status.textContent = "Could not read the recorded change. Refresh to try again.";
+      if (request === openTicket) status.textContent = "Could not read the recorded change. Refresh to try again.";
     }
   }
   async function refresh() {
     const request = ++ticket;
+    ++openTicket;
     list.replaceChildren();
     if (!active) return;
     if (!sessionId) { status.textContent = "No recorded file changes in this chat."; return; }
@@ -39,7 +49,10 @@ function createChangedFiles(by,read,closePreview,showRecorded,visible) {
           button.textContent = "Turn " + turn.number;
           button.setAttribute("aria-label","Turn " + turn.number + " · " + path);
           button.setAttribute("aria-controls","sideTurnReview");
-          button.onclick = () => open(path,turn,button);
+          button.dataset.path = path;
+          button.dataset.turn = turn.number;
+          markTurn(button);
+          button.onclick = () => open(path,turn);
           actions.append(button);
         }
         row.append(name,actions);
@@ -66,8 +79,9 @@ function createChangedFiles(by,read,closePreview,showRecorded,visible) {
     if (workspaceKey === key && sessionId === id) return;
     workspaceKey = key;
     sessionId = id;
+    selectedTurn = undefined;
     if (active) closePreview();
     void refresh();
   }
-  return {all:()=>filter(false),setScope,refresh,active:()=>active};
+  return {all:()=>filter(false),filter,selectTurn,cancelOpen:()=>++openTicket,setScope,refresh,active:()=>active};
 }

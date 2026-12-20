@@ -53,10 +53,52 @@ test("follow-ups use the visible exchange including an archived user, skip class
     assert.deepEqual(payload.history.map(entry=>entry.message),[381,514]);
     assert.equal(payload.history[0].text,user.content);
     assert.ok(!JSON.stringify(options.messages).includes("private raw tool bytes"));
-    return {text:"NO_SUGGESTION"};
+    return {text:JSON.stringify({suggestion:null})};
   }});
   assert.equal(calls,1);
   assert.equal(result.suggestion,"");
+});
+
+test("automatic follow-ups return only the final structured sentence",async()=>{
+  const session={messages:[{role:"assistant",content:"Which CSV case should we try next?"}]};
+  const sentence='Test the quoted name "Doe, Jane" in catalog.v2.csv.';
+  const final=JSON.stringify({suggestion:sentence});
+  const candidate=JSON.stringify({suggestion:"Try an empty field instead."});
+  const prefix="Two test cases remain available.";
+  const cases=[
+    {text:final,expected:sentence},
+    {text:[prefix,candidate,"Final answer:",final].join("\n"),expected:sentence},
+    {text:[prefix,candidate,"Final answer: "+final].join("\n"),expected:sentence},
+    {text:["<think>",candidate,"</think>","```json",final,"```"].join("\n"),expected:sentence},
+    {text:'{"suggestion":"请先测试空字段。"}',expected:"请先测试空字段。"},
+    {text:"NO_SUGGESTION"},
+    {text:prefix+" "+sentence},
+    {text:"<think>\n"+candidate},
+    {text:final+"\nFurther commentary."},
+    {text:'{"suggestion":"Test the missing score."'},
+    {text:JSON.stringify({suggestion:"Test the missing score. Then try the quoted name."})},
+    {text:JSON.stringify({suggestion:"Test the missing score.\nQuoted names come later."})},
+    {text:JSON.stringify({suggestion:"Try "+"each possible value ".repeat(100)+"next."})},
+    {text:JSON.stringify({suggestion:sentence,explanation:prefix})},
+    {text:final,finishReason:"length"},
+    {text:final,finishReason:"content_filter"},
+  ];
+  for (const {text,expected="",finishReason="stop"} of cases) {
+    let calls=0;
+    const result=await suggest({config,session,input:{followup:true},clean:t=>t,trackedCall:async()=>{
+      calls++;
+      return {text,finishReason};
+    }});
+    assert.equal(result.suggestion,expected);
+    assert.equal(calls,1);
+  }
+});
+
+test("manual rewrites retain the provider's complete multiline draft",async()=>{
+  const rewrite="Review catalog.csv.\n\nReport empty scores and quoted names.";
+  const result=await suggest({config,session:{messages:[]},input:{draft:"Review my CSV."},
+    clean:t=>t,trackedCall:async()=>({text:rewrite})});
+  assert.equal(result.suggestion,rewrite);
 });
 
 test("an oversized draft is kept intact or rejected before a suggestion provider call",async()=>{
@@ -103,7 +145,9 @@ test("suggestions select recent evidence from an uncompacted archive and preserv
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
   const home=path.join(tmp,"home"),workspace=path.join(tmp,"workspace"),profilePath=path.join(tmp,"profile.json");
   await fs.mkdir(workspace);
-  await fs.writeFile(profilePath,JSON.stringify({...config,version:1,connection:{baseURL:"http://localhost",stream:false}}));
+  const models=config.models.map((model,i)=>({...model,reasoning:{off:i===0
+    ? {chat_template_kwargs:{enable_thinking:false}} : {reasoning_effort:"low"}}}));
+  await fs.writeFile(profilePath,JSON.stringify({...config,models,version:1,connection:{baseURL:"http://localhost",stream:false}}));
   const messages=Array.from({length:8192},(_,i)=>({role:i%2?"assistant":"user",content:"Observation "+i}));
   messages[8190].content="Keep config.schema.json.";
   messages[8191].content="One check remains in the importer.";
@@ -129,14 +173,20 @@ test("suggestions select recent evidence from an uncompacted archive and preserv
   const calls=[];
   t.mock.method(globalThis,"fetch",async(_url,{body})=>{
     const request=JSON.parse(body);
-    calls.push({model:request.model,history:JSON.parse(request.messages[1].content).history,reads});
+    const {history,draft}=JSON.parse(request.messages[1].content);
+    calls.push({model:request.model,history,reads,thinking:request.chat_template_kwargs?.enable_thinking,effort:request.reasoning_effort});
+    const text="Check the importer.";
+    const content=draft ? text : JSON.stringify({suggestion:text});
     return request.model==="first" ? new Response("",{status:503})
-      : Response.json({choices:[{message:{content:"Check the importer."}}]});
+      : Response.json({choices:[{message:{content}}]});
   });
   async function check(followup,legacy=false) {
     calls.length=0; reads=0;
     const result=await engine.suggestPrompt({workspace,sessionId,draft:followup?undefined:"Check it.",followup});
+    assert.equal(result.suggestion,"Check the importer.");
     assert.deepEqual(calls.map(call=>call.model),["first","second"]);
+    assert.equal(calls[0].thinking,followup ? false : undefined);
+    assert.equal(calls[1].effort,followup ? "low" : undefined);
     assert.equal(calls[0].reads,calls[1].reads,"fallback reread the archive");
     if (!legacy) assert.ok(reads<=2,"suggestion read "+reads+" immutable parts");
     const history=calls[1].history;

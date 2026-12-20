@@ -4,6 +4,9 @@ contextBridge.exposeInMainWorld("fileReview", {
   decide(approved) {
     ipcRenderer.send("codefactory:review-decision", approved === true);
   },
+  requestChanges(note) {
+    ipcRenderer.send("codefactory:review-decision", {revision:note});
+  },
   receive(callback) {
     ipcRenderer.once("codefactory:proposal", (_event, proposal) => callback(proposal));
   }

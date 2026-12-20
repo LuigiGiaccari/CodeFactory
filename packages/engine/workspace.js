@@ -88,8 +88,15 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
     }
     return replacementDiff(original,content);
   });
-  if (!approveEdit || await approveEdit(proposal,compare || undefined) !== true) return "The user did not approve this edit.";
+  const decision = await approveEdit?.(proposal,compare || undefined);
   signal?.throwIfAborted();
+  if (decision !== true) {
+    const note = typeof decision?.revision === "string" && decision.revision.trim();
+    if (note && note.length <= 1000)
+      return "The user requested changes to " + JSON.stringify(args.path) + ". The file was not modified. " +
+        "Prepare a revised proposal for review. User feedback: " + JSON.stringify(note);
+    return "The user did not approve this edit.";
+  }
   const checkTarget = async () => {
     const check = await targetFile(root,args.path);
     if (check.file !== file || !unchanged(stat,check.stat)) throw new Error("The file changed during approval. Request a new edit.");

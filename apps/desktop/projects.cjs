@@ -33,16 +33,39 @@ function createProject(name, folders) {
 }
 
 function extendProject(project, additions) {
-  return {...project,folders:[...project.folders,...additions.filter(dir => !project.folders.some(item => sameFolder(item,dir)))]};
+  const folders = [...project.folders], identities = {...project.folderIdentities};
+  for (const dir of additions) {
+    if (folders.some(item => sameFolder(item,dir))) continue;
+    // A different folder can later appear at a reconnected folder's old path.
+    if (Object.values(identities).some(id => path.isAbsolute(id) && sameFolder(dir,id))) identities[dir] = randomUUID();
+    folders.push(dir);
+  }
+  return {...project,folders,...(Object.keys(identities).length && {folderIdentities:identities})};
+}
+
+function reconnectProjectFolder(project, source, destination) {
+  if (!project.folders.includes(source)) throw Error("The project folder changed. Reopen Projects.");
+  if (project.folders.some(dir => sameFolder(dir,destination))) throw Error("That folder is already in this project.");
+  const identities = {...project.folderIdentities};
+  identities[destination] = identities[source] ?? source;
+  delete identities[source];
+  return {...project,folders:project.folders.map(dir => dir === source ? destination : dir),
+    lastFolder:project.lastFolder === source ? destination : project.lastFolder,folderIdentities:identities};
+}
+
+async function unavailableFolders(project) {
+  const folders = await Promise.all(project.folders.map(async dir =>
+    (await fs.stat(dir).catch(() => undefined))?.isDirectory() ? null : dir));
+  return folders.filter(Boolean);
 }
 
 async function availableFolder(project, requested) {
   if (requested !== undefined && !project.folders.includes(requested)) throw Error("Choose a folder in this project.");
-  const candidates = requested !== undefined ? [requested] : new Set([project.lastFolder,...project.folders]);
+  const candidates = requested !== undefined ? [requested] : new Set([project.lastFolder,...project.folders].filter(dir=>project.folders.includes(dir)));
   for (const dir of candidates) {
     if (dir && (await fs.stat(dir).catch(() => undefined))?.isDirectory()) return dir;
   }
-  throw Error("Project folder unavailable.");
+  if (requested !== undefined) throw Error("Project folder unavailable. Open Projects to locate the folder.");
 }
 
 function projectHome(home,project) {
@@ -50,8 +73,10 @@ function projectHome(home,project) {
 }
 
 function workspaceIdentity(project,root) {
-  return project ? project.id + "\0" + root : root;
+  return project ? project.id + "\0" + (project.folderIdentities?.[root] ?? root ?? "") : root;
 }
+
+const disconnected = error => ["ENOENT","ENOTDIR","EACCES","EPERM"].includes(error.code);
 
 async function projectSessions(project, home, listSessions, worktrees) {
   const rows = await Promise.all(project.folders.map(async folder => {
@@ -62,19 +87,46 @@ async function projectSessions(project, home, listSessions, worktrees) {
           const sessions = await listSessions(home,tree.workspace);
           return sessions.map(item => ({...item,folder,...(tree.id && {treeId:tree.id})}));
         } catch (error) {
-          if (["ENOENT","ENOTDIR","EACCES","EPERM"].includes(error.code)) return [];
+          if (disconnected(error)) return [];
           throw error;
         }
       }));
       return groups.flat();
     } catch (error) {
       // Other roots remain browsable while a project folder is disconnected.
-      if (["ENOENT","ENOTDIR","EACCES","EPERM"].includes(error.code)) return [];
+      if (disconnected(error)) return [];
       throw error;
     }
   }));
   return rows.flat().sort((a,b) => Number(!!b.pinned)-Number(!!a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
 }
 
+async function searchProjectSessions(project,home,query,signal,searchSessions,worktrees) {
+  const rows = [], limit = 60;
+  const missing = await unavailableFolders(project);
+  for (const folder of project.folders) {
+    signal.throwIfAborted();
+    if (missing.includes(folder)) continue;
+    let trees;
+    try { trees = await worktrees({workspace:folder}); }
+    catch (error) { if (disconnected(error)) continue; throw error; }
+    for (const tree of [{workspace:folder},...trees]) {
+      let found;
+      try { found = await searchSessions(home,tree.workspace,query,signal); }
+      catch (error) { if (disconnected(error)) continue; throw error; }
+      for (const group of found.groups) {
+        const chat = {folder,sessionId:group.sessionId,title:group.title,...(tree.id && {treeId:tree.id})};
+        const hits = group.titleMatch ? [{snippet:group.titleMatch},...group.matches] : group.matches;
+        for (const hit of hits) {
+          if (rows.length === limit) return {rows,missing,truncated:true};
+          rows.push({...chat,...hit});
+        }
+      }
+      if (found.truncated) return {rows,missing,truncated:true};
+    }
+  }
+  return {rows,missing,truncated:false};
+}
+
 module.exports = {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-  workspaceIdentity, projectSessions, sameFolder};
+  workspaceIdentity, projectSessions, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder};
