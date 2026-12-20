@@ -8,6 +8,7 @@ export function createChatHost(api) {
   let busy;
   let sessionId;
   let draftPermissions;
+  let followups = false, eligibleTurn, suggestionRequest;
   let conversationKey=randomUUID();
   let baseWorkspace, tree, mode = "act", importFile;
   let reportPath, reportId, issuePreview, issueUrl;
@@ -40,6 +41,9 @@ export function createChatHost(api) {
   }
   function changeConversation(id) {
     estimation?.abort();
+    suggestionRequest?.controller.abort();
+    eligibleTurn = undefined;
+    followups = false;
     sessionId = id;
     draftPermissions = undefined;
     conversationKey = randomUUID();
@@ -92,6 +96,7 @@ export function createChatHost(api) {
         profiles:["",...presets].filter(profile => admitsImages({profile:profile || undefined}))};
       routingEngine = instance;
     }
+    if (sessionId) followups = await instance.followupPreference?.({workspace,sessionId}) === true;
     post("ready", {
       models, imageRoutes,
       modelCatalog: instance.modelCatalog(),
@@ -101,6 +106,7 @@ export function createChatHost(api) {
       sessions,
       sessionId,
       conversationKey,
+      followups,
       editorContext:!!api.editorContext,
     });
     await postState(instance);
@@ -109,6 +115,7 @@ export function createChatHost(api) {
   }
   async function refreshSession(id) {
     const adoptNewDraft=!sessionId && !!id;
+    if (adoptNewDraft && followups) await (await getEngine()).followupPreference({workspace,sessionId:id,enabled:true});
     sessionId=id;
     if (id) draftPermissions=undefined;
     await api.setSelectedSession?.(workspace,id);
@@ -250,11 +257,14 @@ export function createChatHost(api) {
         const result=await instance.restart({workspace,sessionId,turn:review.turn,restore:message.restore===true,revision:review.revision});
         await resume(instance,result.sessionId);
         post("restartDraft",{prompt:result.prompt});
-      } else if (message.type === "suggest") {
-        if (!workspace) throw Error("Choose a workspace first.");
-        const result=await (await getEngine()).suggestPrompt({workspace,sessionId,actPermissions:draftPermissions,draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal:lifetime.signal});
-        await refreshSession(result.sessionId);
-        post("suggestion",{draft:message.draft,text:result.suggestion});
+      } else if (message.type === "setFollowups") {
+        if (message.conversationKey !== conversationKey || typeof message.enabled !== "boolean") return;
+        try {
+          if (sessionId) await (await getEngine()).followupPreference({workspace,sessionId,enabled:message.enabled});
+          followups = message.enabled;
+        } finally {
+          post("followupSetting",{conversationKey,enabled:followups});
+        }
       } else if (["inbox","sendMessage"].includes(message.type)) {
         const instance=await getEngine();
         if (message.type==="sendMessage") await instance.sendMessage({workspace,sessionId,to:message.to,text:message.text});
@@ -429,6 +439,7 @@ export function createChatHost(api) {
         )
           return;
         const controller = busy;
+        eligibleTurn = undefined;
         conversationKey = randomUUID();
         post("running",{conversationKey});
         let lastTurn, work, replyIndex, outcome = "cancelled";
@@ -494,7 +505,8 @@ export function createChatHost(api) {
           throw error;
         } finally {
           busy = undefined;
-          post("finished",{outcome,metrics:lastTurn,...(work && {replyIndex,work})});
+          eligibleTurn = outcome==="complete" && followups ? replyIndex : undefined;
+          post("finished",{outcome,conversationKey,metrics:lastTurn,...(work && {replyIndex,work})});
         }
       }
     } catch (error) {
@@ -512,6 +524,54 @@ export function createChatHost(api) {
       });
     }
   }
+  function suggest(message) {
+    const key = message.conversationKey, ticket = message.ticket;
+    const automatic = message.followup === true;
+    if (!key || key !== conversationKey || !Number.isSafeInteger(ticket)) return Promise.resolve();
+    if (!workspace) {
+      post("suggestion",{conversationKey:key,ticket,error:"Choose a workspace first."});
+      return Promise.resolve();
+    }
+    const expectedReplyIndex = automatic ? eligibleTurn : undefined;
+    if (automatic && (!sessionId || !followups || !Number.isSafeInteger(expectedReplyIndex))) {
+      post("suggestion",{conversationKey:key,ticket,text:""});
+      return Promise.resolve();
+    }
+    eligibleTurn = undefined;
+    suggestionRequest?.controller.abort();
+    const controller = new AbortController();
+    suggestionRequest = {controller,key,ticket,automatic};
+    // Queue the metered request with other writers. Foreground input aborts it
+    // immediately and the next turn waits only for accounting and lock release.
+    return enqueue(async()=>{
+      const {signal} = controller;
+      try {
+        if (signal.aborted || key !== conversationKey) return;
+        const instance = await getEngine();
+        signal.throwIfAborted();
+        const result = await instance.suggestPrompt({workspace,sessionId,actPermissions:draftPermissions,mode,
+          followup:automatic,expectedReplyIndex,draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal});
+        if (automatic && result.followups === false) {
+          followups = false;
+          post("followupSetting",{conversationKey:key,enabled:false});
+          return;
+        }
+        if (!sessionId) await refreshSession(result.sessionId);
+        else if (result.cost) post("cost",{cost:result.cost});
+        if (!signal.aborted && key === conversationKey)
+          post("suggestion",{conversationKey:key,ticket,draft:message.draft,text:result.suggestion});
+      } catch (error) {
+        if (!lifetime.signal.aborted && key === conversationKey && error.sessionId)
+          await refreshSession(error.sessionId).catch(()=>{});
+        if (!signal.aborted && key === conversationKey)
+          post("suggestion",{conversationKey:key,ticket,error:String(error.message || "Could not suggest a prompt.")});
+      } finally {
+        if (signal.aborted && !lifetime.signal.aborted && key === conversationKey)
+          post("suggestion",{conversationKey:key,ticket,text:""});
+        if (suggestionRequest?.controller === controller) suggestionRequest=undefined;
+      }
+    });
+  }
   function handle(message) {
     if (!message || typeof message !== "object") return Promise.resolve();
     if (message.type === "cancel") {
@@ -520,6 +580,12 @@ export function createChatHost(api) {
     }
     if (message.type === "estimateContext") return runRequested ? Promise.resolve() : estimateDraft(message);
     if (message.type === "attachmentThumbnail") return dispatch(message);
+    if (message.type === "cancelSuggestion") {
+      if (message.conversationKey===suggestionRequest?.key && message.ticket===suggestionRequest?.ticket)
+        suggestionRequest?.controller.abort();
+      return Promise.resolve();
+    }
+    if (message.type==="suggest" && (!runRequested || (message.followup && !busy))) return suggest(message);
     if (runRequested) return concurrentActions.has(message.type) && sessionId ? dispatch(message) : Promise.resolve();
     const startsRun = message.type === "run" || message.type === "executePlan";
     if (startsRun) {
@@ -527,6 +593,10 @@ export function createChatHost(api) {
       runRequested = true;
       busy = new AbortController();
     }
+    const foreground = !["ready","historyPage","jobList","inbox"].includes(message.type);
+    if (startsRun || (foreground && suggestionRequest?.automatic) ||
+        ["new","resume","fork","chooseWorkspace","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type))
+      suggestionRequest?.controller.abort();
     // Keep reports, previews and workspace changes in arrival order, including
     // while a native dialog is open. Stop remains available outside this queue.
     const result = enqueue(() => dispatch(message));
@@ -558,6 +628,7 @@ export function createChatHost(api) {
   }
   return { handle, attachSelection, attachPastedImages, selectionTarget, activeWorkspace:()=>workspace, activeSession:()=>sessionId, cancel: () => {
     estimation?.abort();
+    suggestionRequest?.controller.abort();
     clearTimeout(cleanupTimer); cleanupTimer=undefined; lifetime.abort(); busy?.abort();
   } };
 }

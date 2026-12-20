@@ -7,6 +7,7 @@
   const plans = planControls(by,post,readDraft,saveDraft);
   const context = attachmentControls(by,post);
   const actions = conversationActions(by,post);
+  const suggestions = suggestionControls(by,post);
   const models = modelPicker(by, post, () => { updateSend(); estimateDraft(); });
   const permissions = actPermissionControls(by, post);
   let before;
@@ -211,6 +212,7 @@
     permissions(m);
     context(m);
     actions(m);
+    suggestions.receive(m);
     models(m);
     if (!editor && (m.type === "attached" || m.type === "clear")) {
       if (m.type === "clear") imageRoutes = undefined;
@@ -410,6 +412,7 @@
     if (e.target.value) post("resume", { sessionId: e.target.value });
   };
   prompt.oninput = () => {
+    suggestions.invalidate();
     saveDraft(draftKey,prompt.value);
     estimateDraft();
   };

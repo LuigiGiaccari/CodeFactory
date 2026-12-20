@@ -136,7 +136,7 @@ codefactory execute-plan --workspace . --session <id>
 codefactory compact --workspace . --session <id>
 ```
 
-In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Compact context** shortens the history sent to the model. It retains conversation evidence by message number, including goals, constraints, decisions, tool actions, results and open work. Provider summaries and the local fallback share these references. The saved conversation keeps its original messages and cost ledger. Automatic compaction uses the selected model's budget and can retry a context overflow. The external profile accepts `compaction.strategy` (`summary` or `basic`), `threshold` (a fraction), `inputTokens`, and an optional `summaryModel`. Provider-generated summaries are metered. Basic compaction runs locally.
+In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Compact context** shortens the history sent to the model. It retains conversation evidence by message number, including goals, constraints, decisions, tool actions, results and open work. When a large tool result would crowd out the conversation, the model can receive a marked excerpt with the beginning and end of the output. The saved journal keeps the full original record and cost ledger. Automatic compaction budgets for instructions, tools and images, and can retry a context overflow. The external profile accepts `compaction.strategy` (`summary` or `basic`), `threshold` (a fraction), `inputTokens`, and an optional `summaryModel`. Provider-generated summaries are metered. Basic compaction and the fallback for a summary request too large for its model run locally.
 
 ### Restart and review file changes
 
@@ -171,13 +171,15 @@ Open **Conversation messages** to send a note to another saved conversation in t
 
 ### Long histories and prompt suggestions
 
-Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
+Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Paging and transcript search can skip whole segments that contain only tool traffic. Older journals remain readable. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
 
-Type a draft and choose **Suggest prompt** to ask the configured model for a revision using the conversation's recent work, compacted context and mode. Inspect the result, then choose **Use suggestion** or **Discard**. The preview has its own cost entry and sending the revised prompt is a separate action. In the CLI, use `suggest --session <id> --prompt "Investigate the remaining failure"`.
+Type a draft and choose **Suggest prompt** to ask the configured model for a revision. The request keeps the draft intact and gives the latest user request and assistant reply priority when fitting history to the model. Choose **Use suggestion** to copy the revision into the composer. The preview has its own cost entry. In the CLI, use `suggest --session <id> --prompt "Investigate the remaining failure"`.
+
+For automatic suggestions in Desktop or VS Code, open **Suggest prompt** and enable **Suggest a follow-up after each reply in this chat**. After a successful reply, an empty composer can show a proposed next message based on the visible conversation. Choose **Use in draft** to edit it or **Dismiss** to clear it. Starting to type cancels a pending suggestion. The setting is per conversation, defaults to off, and each request is metered.
 
 ### Private memory and conversation import
 
-Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. You can switch between unfinished notes in the dialog. Closing it with unsaved edits lets you save them, discard them, or keep editing. A conversation captures its automatic notes on first use and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
+Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. You can switch between unfinished notes in the dialog. Closing it with unsaved edits lets you save them, discard them, or keep editing. A conversation captures its automatic notes on first use, including an empty selection, and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. An explicit memory lookup returns notes matching words in the query. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
 
 ```sh
 codefactory memory add --scope user --text "Use metric units."

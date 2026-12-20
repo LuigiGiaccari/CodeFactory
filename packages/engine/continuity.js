@@ -1,13 +1,14 @@
 // Small, verbatim anchors survive repeated compactions. Message numbers refer
 // to the complete local transcript, including tool calls and responses.
-const groups = ["Goal","Constraint","Decision","Action","Result","Open"];
-const weights = {Goal:1,Constraint:4,Decision:3,Action:3,Result:3,Open:2};
+const groups = ["Goal","Constraint","Decision","Check","Action","Result","Open"];
+const weights = {Goal:1,Constraint:4,Decision:3,Check:2,Action:3,Result:3,Open:2};
 
 export function excerpt(text, max) {
   if (max<=0) return "";
   if (text.length <= max) return text;
   const head = Math.ceil((max-1)*0.65);
-  return text.slice(0,head) + "…" + text.slice(text.length-(max-head-1));
+  return text.slice(0,head).replace(/[\uD800-\uDBFF]$/u,"") + "…" +
+    text.slice(text.length-(max-head-1)).replace(/^[\uDC00-\uDFFF]/u,"");
 }
 
 export function continuityNotes(previous, messages, start, end, clean=text=>text, offset=0) {
@@ -24,18 +25,33 @@ export function continuityNotes(previous, messages, start, end, clean=text=>text
   }
   for (const group of groups)
     for (const {number,text} of previous?.[group] ?? []) remember(group,number,text);
+  const commandIds = new Set();
   for (let i=start;i<end;i++) {
     const message = messages[i], number = offset+i+1, body = message.content;
+    if (message.role !== "tool") commandIds.clear();
     if (typeof body === "string" && body.trim()) {
       if (message.role === "user") remember("Goal",number,body);
       if (message.role === "assistant") remember("Result",number,body);
-      if (message.role === "tool" && /^(?:Tool failed|Exit code|Command |Wrote |Replaced )/i.test(body))
-        remember("Result",number,body);
+      if (message.role === "tool") {
+        if (/^(?:Tool failed|Exit code|Command |Wrote |Replaced )/i.test(body)) remember("Result",number,body);
+        else if (commandIds.has(message.tool_call_id) && body.startsWith('{"exitCode":')) {
+          // The command runner returns a JSON receipt. Retain the exit status
+          // and diagnostic even after the surrounding command output is archived.
+          try {
+            const receipt=JSON.parse(body);
+            if (Number.isInteger(receipt.exitCode) || receipt.timedOut || receipt.terminationSignal) {
+              const status=receipt.timedOut ? "timed out" : receipt.terminationSignal ? "signal "+receipt.terminationSignal : "exit code "+receipt.exitCode;
+              remember("Check",number,"Command "+status+": "+(receipt.stderr || receipt.stdout || ""));
+            }
+          } catch { /* Legacy tool text may begin with an incomplete receipt. */ }
+        }
+      }
       if (message.role === "user" || message.role === "assistant") {
-        for (const line of body.matchAll(/[^\n.!?]+[.!?]?/g)) {
+        for (const line of body.matchAll(/[^\r\n]+?(?:[.!?](?=\s|$)|(?=\r?$))/gm)) {
           if (message.role === "user" && /\b(must|never|required?|preserve|do not|only|without|avoid|keep)\b/i.test(line[0]))
             remember("Constraint",number,line[0]);
-          if (/\b(decided|decision|chosen|agreed|selected|use instead)\b/i.test(line[0]))
+          if (/\b(decided|decision|chosen|agreed|selected|use instead)\b/i.test(line[0]) ||
+              (message.role==="user" && /\b(instead|actually|correction)\b/i.test(line[0])))
             remember("Decision",number,line[0]);
           if (/\b(todo|pending|remaining|blocked|unresolved|next step|still need)\b/i.test(line[0]))
             remember("Open",number,line[0]);
@@ -43,6 +59,7 @@ export function continuityNotes(previous, messages, start, end, clean=text=>text
       }
     }
     for (const call of message.tool_calls ?? []) {
+      if (call.function.name==="run_command") commandIds.add(call.id);
       let args;
       try { args = JSON.parse(call.function.arguments); } catch { /* malformed requests may be journaled */ }
       const target = typeof args?.path === "string" ? " " + args.path : "";

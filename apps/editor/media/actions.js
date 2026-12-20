@@ -217,6 +217,86 @@ function memoryControls(by,post) {
   };
 }
 
+function suggestionControls(by,post) {
+  const prompt=by("prompt"), dialog=by("suggestDialog"), checkbox=by("autoFollowups");
+  const preview=by("followupPreview"), status=dialog.querySelector("[role=status]");
+  let key, ticket=0, request, suggestion;
+  function invalidate() {
+    if (request) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
+    request=suggestion=undefined;
+    preview.hidden=true;
+    by("useSuggestion").disabled=true;
+    by("followupText").textContent=by("suggestionText").textContent="";
+  }
+  function begin(followup) {
+    invalidate();
+    request={ticket:++ticket,draft:prompt.value,followup};
+    if (followup) {
+      preview.hidden=false;
+      by("useFollowup").hidden=true;
+      by("followupText").textContent="Preparing a suggestion…";
+    }
+    post("suggest",{...request,conversationKey:key,model:by("models").value,profile:by("presets").value});
+  }
+  function apply() {
+    if (!suggestion || suggestion.draft!==prompt.value) return;
+    const text=suggestion.text;
+    if (dialog.open) dialog.close();
+    invalidate();
+    prompt.value=text;
+    prompt.oninput();
+    prompt.focus();
+  }
+  by("suggest").onclick=()=>{
+    invalidate();
+    dialog.showModal();
+    status.textContent=prompt.value.trim() ? "Preparing a suggestion…" : "Enter a draft to request a rewrite.";
+    if (prompt.value.trim()) begin(false);
+  };
+  by("closeSuggestion").onclick=()=>{invalidate();dialog.close();};
+  dialog.oncancel=invalidate;
+  checkbox.onchange=()=>{
+    if (!checkbox.checked && (request?.followup || !preview.hidden)) invalidate();
+    post("setFollowups",{conversationKey:key,enabled:checkbox.checked});
+  };
+  by("useSuggestion").onclick=by("useFollowup").onclick=apply;
+  by("dismissFollowup").onclick=invalidate;
+  return {
+    invalidate,
+    receive(m) {
+      if (m.type==="clear" || m.type==="running" || (m.type==="location" && key!==m.conversationKey)) {
+        invalidate();
+        if (dialog.open) dialog.close();
+        key=m.conversationKey;
+        if (m.type==="clear") checkbox.checked=false;
+      } else if (m.type==="ready") {
+        key=m.conversationKey;
+        checkbox.checked=!!m.followups;
+      } else if (m.type==="followupSetting" && key===m.conversationKey) {
+        checkbox.checked=m.enabled;
+        if (!m.enabled && (request?.followup || !preview.hidden)) invalidate();
+      } else if (m.type==="finished" && key && m.conversationKey===key && m.outcome==="complete" && checkbox.checked && !prompt.value && !dialog.open) {
+        begin(true);
+      } else if (m.type==="suggestion" && request && m.conversationKey===key && m.ticket===request.ticket) {
+        const received=request;
+        request=undefined;
+        if (prompt.value!==received.draft) return;
+        if (received.followup) {
+          if (!checkbox.checked || (!m.text && !m.error)) {invalidate();return;}
+          by("followupText").textContent=m.text || m.error;
+          by("useFollowup").hidden=!m.text;
+        } else {
+          if (!dialog.open) return;
+          status.textContent=m.error || "";
+          by("suggestionText").textContent=m.text || "";
+          by("useSuggestion").disabled=!m.text;
+        }
+        if (m.text) suggestion={draft:received.draft,text:m.text};
+      }
+    },
+  };
+}
+
 function conversationActions(by,post) {
   const click=(id,fn)=>{by(id).onclick=fn;};
   const menu = by("conversationActions");
@@ -225,10 +305,10 @@ function conversationActions(by,post) {
   };
   const say=(dialog,text)=>{by(dialog).querySelector("[role=status]").textContent=text;};
   const draft=text=>{by("prompt").value=text; by("prompt").oninput(); by("prompt").focus();};
-  const dialogs=["jobsDialog","restartDialog","suggestDialog","mailDialog"];
-  let review, suggestion, jobTimer, selectedJob, mailCursor, running=false, jobTicket=0, jobPending=false;
+  const dialogs=["jobsDialog","restartDialog","mailDialog"];
+  let review, jobTimer, selectedJob, mailCursor, running=false, jobTicket=0, jobPending=false;
   for (const [button,dialog] of [["closeJobs","jobsDialog"],["closeRestart","restartDialog"],
-    ["closeSuggestion","suggestDialog"],["closeMail","mailDialog"]]) click(button,()=>by(dialog).close());
+    ["closeMail","mailDialog"]]) click(button,()=>by(dialog).close());
   click("parallel",()=>post("parallel"));
   function preview() {
     review=undefined;
@@ -245,19 +325,6 @@ function conversationActions(by,post) {
     if (!review) return;
     by("forkKeep").disabled=by("forkRestore").disabled=true;
     post("fork",{turn:review.turn,restore,revision:review.revision});
-  });
-  click("suggest",()=>{
-    suggestion=undefined;
-    by("suggestionText").textContent="";
-    by("useSuggestion").disabled=true;
-    by("suggestDialog").showModal();
-    say("suggestDialog","Preparing a suggestion…");
-    post("suggest",{draft:by("prompt").value,model:by("models").value,profile:by("presets").value});
-  });
-  click("useSuggestion",()=>{
-    if (!suggestion) return;
-    if (by("prompt").value!==suggestion.draft) {say("suggestDialog","Your draft changed. Request a fresh suggestion.");return;}
-    by("suggestDialog").close(); draft(suggestion.text);
   });
   function jobControls(pending) {
     jobPending=pending;
@@ -361,7 +428,7 @@ function conversationActions(by,post) {
       argRows.replaceChildren();
       numberArguments();
       for (const id of ["restart","jobs","mail"]) by(id).hidden=true;
-      by("mailText").value=""; review=suggestion=undefined;
+      by("mailText").value=""; review=undefined;
     } else if (m.type==="restartPoints" && by("restartDialog").open) {
       by("restartTurn").replaceChildren(...m.points.map(p=>new Option(p.turn+". "+p.text.slice(0,120),String(p.turn))));
       say("restartDialog",m.points.length?"":"No earlier user messages.");preview();
@@ -371,9 +438,7 @@ function conversationActions(by,post) {
       say("restartDialog",m.files.length?"Review each file before restoring.":"No recorded file changes to restore.");
       by("forkKeep").disabled=false; by("forkRestore").disabled=!m.canRestore||!m.files.length;
     } else if (m.type==="restartDraft") {draft(m.prompt);}
-    else if (m.type==="suggestion" && by("suggestDialog").open) {
-      suggestion=m; by("suggestionText").textContent=m.text; by("useSuggestion").disabled=false; say("suggestDialog","");
-    } else if (m.type==="jobs" && m.ticket===jobTicket && by("jobsDialog").open) {
+    else if (m.type==="jobs" && m.ticket===jobTicket && by("jobsDialog").open) {
       clearTimeout(jobTimer);
       by("jobDirectory").textContent=m.workspace;
       by("jobList").replaceChildren(...m.items.map(item=>new Option(item.command+" · "+item.state+" · "+item.id.slice(0,8),item.id)));
