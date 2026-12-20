@@ -192,7 +192,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   });
   pass("Restart preview, dismissal, history-only fork and reviewed file restoration");
   await require("../../editor/tests/jobs-ui.cjs").verify(page,{workspace:second,
-    inspectMonitor:data=>require("./job-monitor.cjs")(app,page,data),approveJob:async action=>{
+    inspectMonitor:data=>require("./job-monitor.cjs")(app,page,{...data,calls}),approveJob:async action=>{
     const review=await openReview(app,action);
     await review.getByRole("button",{name:"Run once"}).click();
   }});

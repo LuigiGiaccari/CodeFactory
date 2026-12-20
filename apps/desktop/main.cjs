@@ -5,6 +5,7 @@ const { pathToFileURL } = require("node:url");
 const { homedir } = require("node:os");
 const {randomUUID} = require("node:crypto");
 const {createBrowserPane} = require("./browser.cjs");
+const {hunkFeedback} = require("./media/review-anchors.js");
 const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
   workspaceIdentity, projectSessions, searchProjectSessions, sameFolder, attentionItems, unavailableFolders, reconnectProjectFolder} = require("./projects.cjs");
 const {listDirectory, previewFile, findFiles, findText, resolveLocations} = require("./workspace-files.cjs");
@@ -54,8 +55,9 @@ async function reviewProposal(parent, title, proposal, signal) {
     outcome = decision === true;
     if (title === "Review file change" && typeof decision?.revision === "string") {
       const revision = decision.revision.trim();
-      if (!revision || revision.length > 1000) return;
-      outcome = {revision};
+      const comments = hunkFeedback(proposal,decision.comments ?? []);
+      if (comments === undefined || revision.length > 1000 || (!revision && !comments)) return;
+      outcome = comments ? {revision,changeNotes:comments} : {revision};
     }
     close();
   };
@@ -276,6 +278,24 @@ async function initialize() {
     const excerpt=selectionFromPreview(name,text,request.start,request.end,firstLine);
     await trackAction(chat.host.attachSelection(excerpt,root,request.conversationKey));
   });
+  ipcMain.handle("codefactory:add-job-selection", async (event, request) => {
+    const chat=fromChat(event), workspace=publishedWorkspace(chat);
+    if (!workspace || !request?.sessionId || !request.conversationKey ||
+        request.workspaceKey!==chat.workspaceKey || request.sessionId!==chat.host.activeSession() ||
+        request.conversationKey!==chat.host.selectionTarget())
+      throw Error("The conversation is busy or has changed. Select the job output again.");
+    if (typeof request.text!=="string" || !request.text.trim() || Buffer.byteLength(request.text)>64*1024)
+      throw Error("Select up to 64 KiB of job output.");
+    // The tail can roll over while the reader is selecting. Keep their snapshot,
+    // and read only the command and its latest exit status from the owning job.
+    const job=await jobActions(chat.sessionHome()).jobStatus({workspace,sessionId:request.sessionId,id:request.id});
+    const command=formatJobCommand(job);
+    const result=job.exitCode!=null ? "exit "+job.exitCode : job.signal || job.state;
+    const label=command.length<=90 ? command : command.slice(0,89)+"…";
+    const text=command+" · "+result+"\n\n"+request.text;
+    if (Buffer.byteLength(text)>64*1024) throw Error("Select fewer lines so the command and output fit within 64 KiB.");
+    await trackAction(chat.host.attachSelection({kind:"text",name:"Job output · "+label+" · "+result,text},workspace,request.conversationKey));
+  });
   ipcMain.handle("codefactory:drop-files", async (event, key, paths) => {
     const chat=fromChat(event);
     if (!chat || typeof key!=="string" || !Array.isArray(paths) || !paths.length ||
@@ -321,6 +341,8 @@ async function initialize() {
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
+  const {jobActions} = await import(pathToFileURL(path.join(__dirname, "engine/jobs.js")).href);
+  const {formatJobCommand} = require("./media/actions.js");
   const {defaultProfilePath} = await import(pathToFileURL(path.join(__dirname, "engine/profile.js")).href);
   const {withWorktreeRun,worktreeActions} = await import(pathToFileURL(path.join(__dirname, "engine/worktrees.js")).href);
   const {selectionFromPreview,reviewImage,readImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);

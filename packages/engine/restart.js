@@ -231,7 +231,7 @@ export function restartActions(home,preferencesHome=home) {
             fork.mode=(source.restartTurns || []).find(mark=>mark.start===point.start)?.mode ?? "act";
             fork.title=("Restart: "+String(point.text).trim()).slice(0,100);
             fork.outcome="ready";
-            fork.forkedFrom={sessionId,turn};
+            fork.forkedFrom={sessionId,turn,index:point.start};
             if (source.projectRoots) fork.projectRoots = [...source.projectRoots];
             fork.restartTurns=(source.restartTurns || []).filter(mark=>mark.start<point.start);
             fork.checkpointEdits=(source.checkpointEdits || []).filter(edit=>edit.start<point.start);

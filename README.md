@@ -158,6 +158,8 @@ Choose **Restart from a message** in Desktop or VS Code, select a user turn, and
 
 In Desktop, choose **Restart from here** on the saved prompt that started a main conversation turn. To restart work that you later steered, choose that turn’s opening prompt. Side questions retain their place in the transcript. **Restart and keep files** is the default choice. You can inspect the recorded file changes before choosing whether to restore them.
 
+In the restarted chat, select the link beneath its title to open the original conversation at the chosen prompt. Use the return link to go back to the restarted chat. Each conversation keeps its own draft.
+
 ```sh
 codefactory restart list --session <id>
 codefactory restart preview --session <id> --turn 2
@@ -173,6 +175,8 @@ Open **Background jobs** in a saved Act conversation. Enter the executable and a
 To repeat a finished job, choose **Use this command again** in the Desktop job monitor or in **Background jobs**. The launcher opens the selected job and restores its program and each argument, including empty arguments. You can edit them, check the working directory and choose **Review and start** for a fresh approval.
 
 Choose **Find in output** in either Desktop view to search a snapshot of the selected job's saved output. Use **Next match** for later occurrences and **Back to live output** to follow the job again. The log survives a restart and retains the first and last 512 KiB when output exceeds 1 MiB. Search identifies any omitted bytes. Jobs created by earlier versions can search the output they retained.
+
+Select diagnostic lines in the live or searched output and choose **Ask about this output**. Desktop attaches a snapshot to your current draft with the command and its exit status when available. You can preview or remove the excerpt before sending.
 
 In Desktop, the status beside the conversation title shows a running job’s elapsed time and its final status when it finishes. Select the status to follow output alongside the chat. The monitor lets you switch between that conversation’s jobs or cancel a running job while keeping the message box available.
 
@@ -280,7 +284,9 @@ The message box stays visible while you read the conversation. In Desktop, press
 
 When an edit would replace an existing text file, the review window shows the old and new line numbers and highlights additions and removals. Choose **Previous change** or **Next change** to move between changes, or **Full proposed file** to read the replacement before deciding. If the original cannot be compared, the window explains why.
 
-Choose **Request changes…** to send feedback about the proposed edit. You can review the revised proposal before applying it. To find Desktop actions by name, press **Ctrl+Shift+P**, enter a term such as “router” or “saved plan”, and press **Enter**. Unavailable actions explain what you need to open or select.
+Choose **Comment on this change** to leave a note on a specific block in the diff. You can comment on several blocks. **Request changes…** sends your comments with the relevant file, line ranges, and excerpts, together with any feedback about the proposal as a whole. You can review the revised proposal before applying it.
+
+To find Desktop actions by name, press **Ctrl+Shift+P**, enter a term such as “router” or “saved plan”, and press **Enter**. Unavailable actions explain what you need to open or select.
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
 

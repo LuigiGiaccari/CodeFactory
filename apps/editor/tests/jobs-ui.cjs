@@ -9,10 +9,17 @@ const { clickTool } = require("./conversation-tools.cjs");
 exports.verify = async function verify(frame,{workspace,approveJob,inspectMonitor}) {
   const folder=await fs.mkdtemp(path.join(workspace,"job-fixture-"));
   const build=path.join(folder,"build task.cjs");
+  const advance=path.join(folder,"advance");
   const failureLocation='"'+path.relative(workspace,build)+'":5:3';
   await fs.writeFile(build,[
     "if (process.argv[2] === 'watch') {",
     "  console.error('Tests are watching');",
+    ...(inspectMonitor ? [
+      "  console.log('Initial scan complete.');",
+      "  const fs=require('node:fs');",
+      "  const advance=require('node:path').join(__dirname,'advance');",
+      "  const timer=setInterval(()=>{if(fs.existsSync(advance)){clearInterval(timer);console.log('progress line\\n'.repeat(3500)+'Tests are watching · next batch');}},100);",
+    ] : []),
     "  setTimeout(()=>{},60000);",
     "} else if (process.argv[2] === 'fail') {",
     `  console.error('Background check failed', ${JSON.stringify(failureLocation)}); process.exitCode = 3;`,
@@ -66,7 +73,7 @@ exports.verify = async function verify(frame,{workspace,approveJob,inspectMonito
     const watch=await selected.inputValue();
     assert.ok(watch && watch!==first);
     await dialog.locator("#closeJobs").click();
-    if (inspectMonitor) await inspectMonitor({watch,first,workspace});
+    if (inspectMonitor) await inspectMonitor({watch,first,workspace,advance:()=>fs.writeFile(advance,"next")});
     await clickTool(frame,"#jobs");
     await selected.selectOption(watch);
     if (!inspectMonitor) {
@@ -82,5 +89,5 @@ exports.verify = async function verify(frame,{workspace,approveJob,inspectMonito
     }
     await dialog.locator("#closeJobs").click();
     if (inspectMonitor) await inspectMonitor({failed:true});
-  } finally { await fs.unlink(build); await fs.rmdir(folder); }
+  } finally { await fs.rm(advance,{force:true}); await fs.unlink(build); await fs.rmdir(folder); }
 };

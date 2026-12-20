@@ -1,8 +1,9 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { clickTool } = require("../../editor/tests/conversation-tools.cjs");
+const selection=require("./job-output-selection.cjs");
 
-module.exports = async function inspectMonitor(app,page,{watch,first,failed,workspace}) {
+module.exports = async function inspectMonitor(app,page,{watch,first,failed,workspace,advance,calls}) {
   const toggle = page.locator("#jobMonitorToggle");
   const panel = page.locator("#jobMonitorPanel");
   const output = panel.locator("#jobMonitorOutput");
@@ -20,9 +21,19 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
     });
     assert.ok(await panel.isVisible());
     assert.equal(await page.locator("#prompt").inputValue(),"What failed on this line?");
-    await page.locator("#prompt").fill("");
     await page.locator("#sideConversations").click();
+    const text=await ref.textContent(), command=await panel.locator("#jobMonitorCommand").textContent();
+    await selection.selectText(output,text);
+    const count=calls.length;
+    await panel.getByRole("button",{name:"Ask about this output"}).click();
+    await selection.review(page,command,"exit 3",text);
+    assert.equal(calls.length,count);
     await page.locator("#jobMonitorClose").click();
+    await page.locator("#send").click();
+    await page.locator("#attachment .attachment-chip").waitFor({state:"detached"});
+    await page.waitForFunction(()=>!document.querySelector("#send").disabled);
+    const sent=calls.slice(count).flatMap(call=>call.messages).findLast(message=>message.role==="user").content;
+    assert.ok(sent.includes("What failed on this line?") && sent.includes(command+" · exit 3\n\n"+text));
     return;
   }
   const sessionId = await page.locator("#sessions").inputValue();
@@ -68,6 +79,19 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
   await select.selectOption(watch);
   await output.filter({hasText:"Tests are watching"}).waitFor();
   await page.locator("#prompt").fill("Follow up on the build");
+  const command=await panel.locator("#jobMonitorCommand").textContent();
+  const initial="Initial scan complete.";
+  await selection.selectText(output,initial);
+  const ask=panel.locator("#jobAskOutput:enabled");
+  await ask.waitFor();
+  await advance();
+  await output.filter({hasText:"next batch"}).waitFor();
+  assert.ok(!(await output.textContent()).includes(initial));
+  await ask.press("Enter");
+  const chip=await selection.review(page,command,"running",initial);
+  await chip.locator(".attachment-remove").click();
+  await chip.waitFor({state:"detached"});
+  assert.equal(await page.locator("#prompt").inputValue(),"Follow up on the build");
   const original = await app.evaluate(({BrowserWindow})=>{
     const win=BrowserWindow.getAllWindows()[0];
     const size=win.getContentSize();
