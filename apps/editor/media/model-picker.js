@@ -4,6 +4,7 @@ function modelPicker(by, post, onSelect) {
   const automatic = by("modelAutomatic"), search = by("modelSearch");
   const labels = {free: "Free", paid: "Paid", unknown: "Price unknown"};
   let catalog = [], favoriteModels = [], filter = "all";
+  let imageRoutes, imageChoices = false;
 
   function showSelection() {
     const selected = catalog.find(model => model.id === trigger.value);
@@ -21,6 +22,7 @@ function modelPicker(by, post, onSelect) {
     dialog.close();
     render();
     onSelect();
+    if (imageChoices) by("prompt").focus();
   }
 
   function span(className, text) {
@@ -64,7 +66,8 @@ function modelPicker(by, post, onSelect) {
     const ranks = new Map(favoriteModels.map((id, rank) => [id, rank]));
     const query = search.value.trim().toLowerCase();
     const visible = catalog.filter(model => {
-      const inFilter = filter === "all" || model.priceTier === filter || (filter === "favorites" && ranks.has(model.id));
+      const inFilter = imageChoices ? imageRoutes.models.includes(model.id) :
+        filter === "all" || model.priceTier === filter || (filter === "favorites" && ranks.has(model.id));
       return inFilter && [model.id, model.displayName].some(name => name?.toLowerCase().includes(query));
     });
     visible.sort((a, b) => (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
@@ -80,14 +83,28 @@ function modelPicker(by, post, onSelect) {
     }
   }
 
-  trigger.onclick = () => {
+  function setImageChoices(onlyImages) {
+    imageChoices = onlyImages;
+    by("modelHeading").textContent = onlyImages ? "Choose an image-capable model" : "Choose a model";
+    filters.hidden = onlyImages;
+    automatic.hidden = onlyImages && !imageRoutes.profiles.includes(by("presets").value);
+  }
+  function open(onlyImages) {
+    setImageChoices(onlyImages);
     by("modelStatus").textContent = "";
-    if (search.value) {
+    search.value = "";
+    render();
+    dialog.showModal();
+    post("getModelFavorites");
+  }
+  trigger.onclick = () => open(false);
+  if (by("chooseImageModel")) by("chooseImageModel").onclick = () => open(true);
+  dialog.onclose = () => {
+    if (!dialog.open && imageChoices) {
+      setImageChoices(false);
       search.value = "";
       render();
     }
-    dialog.showModal();
-    post("getModelFavorites");
   };
   by("closeModels").onclick = () => dialog.close();
   search.oninput = render;
@@ -102,6 +119,7 @@ function modelPicker(by, post, onSelect) {
   return message => {
     if (message.type === "ready") {
       catalog = message.modelCatalog;
+      imageRoutes = message.imageRoutes;
       favoriteModels = message.favoriteModels;
       showSelection();
       render();

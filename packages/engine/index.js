@@ -27,8 +27,8 @@ import { lastMessageIndex, saveTurnWork } from "./history.js";
 export { readSelection, readImage };
 
 function userMessage(prompt, attachments) {
-  if (typeof prompt !== "string" || !prompt.trim()) throw new Error("Provide a prompt.");
-  const content = [prompt, ...attachments.sections].join("\n\n");
+  if (typeof prompt !== "string" || (!prompt.trim() && !attachments.images.length)) throw new Error("Provide a prompt.");
+  const content = (prompt.trim() ? [prompt,...attachments.sections] : attachments.sections).join("\n\n");
   if (Buffer.byteLength(content) > 1024 * 1024) throw new Error("The prompt and attachments exceed 1 MiB.");
   return { role: "user", content };
 }

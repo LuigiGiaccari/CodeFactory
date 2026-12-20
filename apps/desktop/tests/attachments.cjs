@@ -3,7 +3,7 @@ const fs=require("node:fs/promises");
 const path=require("node:path");
 const sample=require("../../../tests/attachment-fixture.cjs");
 
-module.exports=async function verify({app,page,home,port,calls,selectPath,send,waitIdle}) {
+module.exports=async function verify({app,page,home,port,calls,selectPath,waitIdle}) {
   const project=path.join(home,"selected-source");
   await fs.mkdir(project);
   const source=path.join(project,"swatch.js"), image=path.join(project,"swatch.png");
@@ -11,7 +11,8 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,send,w
   await fs.writeFile(image,sample.png);
   const profile=path.join(home,"image-profile.json");
   await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:"+port+"/v1",stream:false},
-    models:[{id:"words"},{id:"pixels",images:true}],profiles:[{id:"sample",pool:["words","pixels"],rules:[]}],defaultProfile:"sample"}));
+    models:[{id:"words"},{id:"pixels",images:true}],profiles:[
+      {id:"sample",pool:["words","pixels"],rules:[]},{id:"text",pool:["words"],rules:[]}],defaultProfile:"sample"}));
   await selectPath(app,page,"#setup",profile);
   await page.locator("#modelList [data-model=pixels]").waitFor({state:"attached"});
   await selectPath(app,page,"#chooseWorkspace",project);
@@ -57,17 +58,47 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,send,w
   await page.locator("#models").click();
   await page.locator("[data-model=words] .model-choice").click();
   const before=calls.length;
-  await send(page,sample.prompt);
-  await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("image-capable"));
+  const prompt = page.locator("#prompt"), submit = page.locator("#send");
+  await prompt.fill(sample.prompt);
+  await page.getByText("This model cannot accept images.").waitFor();
+  assert.equal(await submit.isDisabled(),true);
+  await prompt.press("Control+Enter");
   assert.equal(calls.length,before);
-  assert.equal(await page.locator("#prompt").inputValue(),sample.prompt);
+  assert.equal(await prompt.inputValue(),sample.prompt);
+  assert.equal(await page.locator("#chat article").count(),0);
   assert.equal(await page.locator("#attachment .attachment-chip").count(),2);
-  await page.locator("#models").click();
-  await page.locator("#modelAutomatic").click();
-  await page.locator("#send").click();
+  const choose = page.getByRole("button",{name:"Choose image-capable model",exact:true});
+  await choose.press("Enter");
+  assert.equal(await page.locator("#modelList [data-model=words]").count(),0);
+  await page.locator("#modelAutomatic").press("Enter");
+  await submit.click();
   await page.getByText(sample.answer,{exact:true}).waitFor();
   await waitIdle(page);
   assert.equal(calls.at(-1).model,"pixels");
   assert.equal(calls.at(-1).tools?.some(tool=>tool.function.name==="editor_context"),false);
   assert.equal(await page.locator("#attachment").textContent(),"");
+
+  await selectPath(app,page,"#attachImage",image);
+  await page.getByRole("button",{name:"Preview swatch.png"}).waitFor();
+  await page.locator("#settingsToggle").click();
+  await page.locator("#presets").selectOption("text");
+  await page.locator("#closeSettings").click();
+  await page.getByText("This routing profile cannot accept images.").waitFor();
+  assert.equal(await submit.isDisabled(),true);
+  await choose.press("Enter");
+  assert.equal(await page.locator("#modelAutomatic").isVisible(),false);
+  await page.locator("[data-model=pixels] .model-choice").press("Enter");
+  assert.equal(await prompt.inputValue(),"");
+  assert.equal(await prompt.evaluate(node => node === document.activeElement),true);
+  assert.equal(calls.length,before+1,"Attaching and selecting a compatible model does not send");
+  await prompt.press("Control+Enter");
+  await page.getByText(sample.imageOnlyAnswer,{exact:true}).waitFor();
+  await waitIdle(page);
+  assert.equal(calls.length,before+2);
+  assert.equal(calls.at(-1).model,"pixels");
+  await page.locator("#chat").getByText("Image: swatch.png",{exact:true}).waitFor();
+  assert.equal(await page.locator("#attachment").textContent(),"");
+  await submit.click();
+  assert.equal(await page.locator("#cancel").isEnabled(),false);
+  assert.equal(calls.length,before+2,"A blank message with no image stays local");
 };

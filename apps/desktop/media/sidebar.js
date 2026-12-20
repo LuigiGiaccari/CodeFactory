@@ -37,22 +37,23 @@
   const selectionStatus = by("sideSelectionStatus");
   let previewId, conversationKey, addingSelection = false, highlighted = false;
   const address = by("sideAddress");
+  function openWorkspaceFile(path,line,column) {
+    expanded = true;
+    views.files[0].click();
+    void preview(path,{line,column,focus:true});
+  }
+  const openQuickFile = createQuickOpen(by,
+    query => api.files({action:"find",query,workspaceKey}), openWorkspaceFile);
+  by("chat").addEventListener("open-workspace-file", event => {
+    if (workspaceKey) openWorkspaceFile(event.detail.path,event.detail.line);
+  });
   const changeTextSearchWorkspace = createFileTextSearch(by,
     query => api.files({action:"findText",query,workspaceKey}),
     (match,query) => preview(match.path,{line:match.line,column:match.column,match:{...match,query},focus:true}));
-  const openQuickFile = createQuickOpen(by,
-    query => api.files({action:"find",query,workspaceKey}),
-    (path,line) => {
-      expanded = true;
-      views.files[0].click();
-      void preview(path,{line,focus:true});
-    });
   document.addEventListener("open-source-location",event => {
     const ref = event.detail;
     if (ref.workspaceKey !== workspaceKey) return;
-    expanded = true;
-    views.files[0].click();
-    void preview(ref.path,{line:ref.line,column:ref.column,focus:true});
+    openWorkspaceFile(ref.path,ref.line,ref.column);
   });
   function button(text, onClick) {
     const element = document.createElement("button");

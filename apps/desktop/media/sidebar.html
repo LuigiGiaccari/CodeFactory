@@ -28,11 +28,13 @@
   </section>
   <section id="sideFilesPane" class="side-pane" aria-labelledby="sideFilesHeading" hidden>
     <div class="side-heading"><h2 id="sideFilesHeading">Files</h2><div class="side-actions">
-      <button id="sideFindFile" type="button" class="side-small" aria-haspopup="dialog" aria-keyshortcuts="Control+P" title="Find file (Ctrl+P)" disabled>Find file</button>
-      <button id="sideFindText" type="button" class="side-small" aria-haspopup="dialog" disabled>Find in files</button>
       <button id="sideFilesRefresh" type="button" class="side-small">Refresh</button>
     </div></div>
     <div id="sideFileWorkspace" class="side-path"></div>
+    <div class="side-actions">
+      <button id="sideFindFile" type="button" class="side-small" aria-haspopup="dialog" aria-keyshortcuts="Control+P" title="Find file (Ctrl+P)" disabled>Find file</button>
+      <button id="sideFindText" type="button" class="side-small" aria-haspopup="dialog" disabled>Find in files</button>
+    </div>
     <div id="sideFileFilter" role="group" aria-label="Files to show">
       <button id="sideAllFilter" type="button" aria-pressed="true" aria-controls="sideTree">All files</button>
       <button id="sideChangedFilter" type="button" aria-pressed="false" aria-controls="sideChangedList">Changed in this chat</button>
