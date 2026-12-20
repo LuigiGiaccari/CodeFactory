@@ -1,6 +1,6 @@
 // Convert only the formatting the desktop view supports. All message content
 // enters the document as text, including HTML-looking source in code blocks.
-function createDesktopTranscript(chat) {
+function createDesktopTranscript(chat, openRestart) {
   const brandmark = document.querySelector("#workspaceSidebar .side-brandmark");
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -230,6 +230,22 @@ function createDesktopTranscript(chat) {
     article.append(panel);
   }
 
+  const restartLauncher = document.getElementById("restart");
+  function restartUnavailable() { return restartLauncher.hidden || restartLauncher.disabled; }
+  function setUserIndex(article,index) {
+    article.dataset.messageIndex = String(index);
+    const restart = element("button","restart-from-here","Restart from here");
+    restart.type = "button";
+    restart.setAttribute("aria-haspopup","dialog");
+    restart.setAttribute("aria-controls","restartDialog");
+    restart.disabled = restartUnavailable();
+    restart.onclick = () => openRestart(index);
+    article.querySelector(".turn-author").append(restart);
+  }
+  function syncRestart() {
+    for (const button of chat.querySelectorAll(".restart-from-here")) button.disabled = restartUnavailable();
+  }
+
   function showUserTurn(article,text,attachments) {
     const body = article.querySelector(".turn-body");
     const promptLength = attachments?.promptLength, lengths = attachments?.sectionLengths;
@@ -272,8 +288,10 @@ function createDesktopTranscript(chat) {
     if (!user && brandmark) author.prepend(brandmark.cloneNode(true));
     article.append(author, body);
     let writer;
-    if (user) showUserTurn(article,text,attachments);
-    else {
+    if (user) {
+      showUserTurn(article,text,attachments);
+      if (Number.isSafeInteger(index)) setUserIndex(article,index);
+    } else {
       const markdown = assistantWriter(body);
       // The rendered DOM drops Markdown delimiters and contains UI labels.
       // Preserve the original stream, including its line endings, for copying.
@@ -303,5 +321,5 @@ function createDesktopTranscript(chat) {
     else chat.append(article);
     return writer;
   }
-  return { row, showUserTurn };
+  return {row,setUserIndex,syncRestart,showUserTurn};
 }

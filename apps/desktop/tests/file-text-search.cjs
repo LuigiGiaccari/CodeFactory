@@ -61,6 +61,13 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.getByRole("button",{name:"Next lines",exact:true}).click();
   await range.filter({hasText:"Lines 1008–1135"}).waitFor();
   assert.ok((await field.inputValue()).includes(rows[1019]));
+  await page.locator("#sideFindFile").click();
+  await page.locator("#quickOpenInput").fill("examples/diagnostics.txt");
+  await page.locator("#quickOpenInput").press("Enter");
+  await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value==="invoiceMismatch");
+  await page.getByRole("button",{name:"Back in Files"}).click();
+  await range.filter({hasText:"Lines 1008–1135"}).waitFor();
+  assert.ok((await field.inputValue()).includes(rows[1019]));
   await page.getByRole("button",{name:"Previous lines",exact:true}).click();
   await range.filter({hasText:"Lines 880–1007"}).waitFor();
   assert.equal(await selected(),marker);

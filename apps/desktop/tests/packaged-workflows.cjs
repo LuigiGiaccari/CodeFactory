@@ -389,6 +389,13 @@ async function main() {
     await page.locator("#sideOpenCurrent").click();
     await page.waitForFunction(()=>!document.querySelector("#sideAskSelection").disabled);
     assert.equal(await currentFile.inputValue(),currentSource);
+    await page.locator("#sideFileBack").click();
+    await recorded.getByText("At turn 1",{exact:true}).waitFor();
+    assert.equal(await recorded.locator(".work-diff").textContent(),turnText);
+    assert.equal(await changeTurn.getAttribute("aria-current"),"true");
+    await page.locator("#sideFileForward").click();
+    await page.waitForFunction(()=>!document.querySelector("#sideAskSelection").disabled);
+    assert.equal(await currentFile.inputValue(),currentSource);
     await page.locator("#sideConversations").click();
     await work.locator("summary").click();
     await page.locator("#new").click();

@@ -36,6 +36,11 @@
   margin-bottom: .15rem;
 }
 #chat .turn-body { white-space: pre-wrap; overflow-wrap: anywhere }
+#chat .restart-from-here {
+  margin-left:auto; padding:.1rem .35rem; border:1px solid transparent;
+  font:500 .74rem/1.35 system-ui; color:var(--secondary); background:transparent;
+}
+#chat .restart-from-here:is(:hover,:focus-visible) { color:var(--text); background:var(--hover) }
 #chat .turn-body > :where(p,ol,ul,h3,h4,h5,h6) { max-width: 74ch; margin: 0 }
 #chat .turn-body > * + * { margin-top: .65rem }
 #chat .turn-body > :is(ul,ol) { padding-left: 1.6em }

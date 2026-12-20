@@ -344,7 +344,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       session.restartTurns.at(-1).metrics = activity.finish("complete");
       const review=await saveTurnWork(home,root,session,input.work);
       await save();
-      return { text: fullText, model: session.lastModel, sessionId: session.sessionId, attempted,
+      return { text: fullText, model: session.lastModel, sessionId: session.sessionId, userMessageIndex:start, attempted,
         ...(review ?? {replyIndex:lastMessageIndex(session)}), cost: conversationCost(session), ...stateOf(home, root, session) };
     }
     if (!toolsEnabled || result.toolCalls.length > 16) throw new Error("The provider requested unsupported tool use.");

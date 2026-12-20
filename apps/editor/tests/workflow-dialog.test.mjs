@@ -8,7 +8,7 @@ const script = (await Promise.all(["context.js","actions.js","model-picker.js","
 // Drive the packaged chat script through the two real message interfaces.
 // Hosting only the DOM operations used here lets a test deliver replies in an
 // exact order, including after a user has closed one modal and opened another.
-function view(client) {
+function view(client, transcriptSource) {
   const elements = new Map(), sent = [];
   let active, receive;
   const get = id => {
@@ -31,7 +31,9 @@ function view(client) {
     dataset:{},children:[], focus(){}, setAttribute(name,value){this[name]=value;},
     append(...children){this.children.push(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
+    querySelector(selector){return this.children.find(node=>"."+node.className===selector);},
   })};
+  if (transcriptSource) window.createDesktopTranscript=vm.runInNewContext(transcriptSource+"\ncreateDesktopTranscript",{document});
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
   const storage=new Map();
   const localStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
@@ -40,6 +42,23 @@ function view(client) {
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
+
+test("Desktop enables inline restart after the resumed conversation becomes ready",async()=>{
+  const transcript=await fs.readFile(new URL("../../desktop/media/transcript.js",import.meta.url),"utf8");
+  const ui=view("desktop",transcript),chat=ui.get("chat");
+  chat.querySelectorAll=selector=>chat.children.flatMap(row=>row.querySelector(".turn-author").children)
+    .filter(node=>"."+node.className===selector);
+  const sessionId="source", conversationKey="restored";
+  ui.receive({type:"clear"});
+  ui.receive({type:"resumed",sessionId,history:[{role:"user",text:"Try again",index:8}]});
+  const [restart]=chat.querySelectorAll(".restart-from-here");
+  assert.equal(restart.disabled,true);
+  ui.receive({type:"ready",sessions:[{sessionId}],sessionId,conversationKey,modelCatalog:[],favoriteModels:[],presets:[]});
+  assert.equal(restart.disabled,false);
+  restart.onclick();
+  assert.equal(ui.sent.at(-1).type,"restartPoints");
+  assert.equal(ui.sent.at(-1).conversationKey,conversationKey);
+});
 
 test("Desktop waits for New draft navigation before accepting typing or a send",()=>{
   const ui=view("desktop"), prompt=ui.get("prompt");

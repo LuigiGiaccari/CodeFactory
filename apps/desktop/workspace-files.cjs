@@ -186,6 +186,10 @@ async function resolveLocations(workspace, paths) {
 async function previewFile(workspace, ref, atLine, readTextPage, page) {
   try {
     const {file, stat} = await locate(workspace, ref, false);
+    const revision = [stat.dev,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs].join(":");
+    // History pages describe a particular file version. A replaced or shortened
+    // file can be read from its beginning even if the old page no longer exists.
+    if (page?.revision && page.revision !== revision) { page = undefined; atLine = undefined; }
     if (atLine !== undefined && (!Number.isSafeInteger(atLine) || atLine < 1))
       throw Error("Choose a valid line in this file.");
     if (page !== undefined && (!Number.isSafeInteger(page?.startLine) || !Number.isSafeInteger(page?.endLine) ||
@@ -212,7 +216,7 @@ async function previewFile(workspace, ref, atLine, readTextPage, page) {
         const current = await locate(workspace,ref,false);
         if (!sameFile(stat,current.stat)) throw Error("The file changed while reading. Open it again.");
         start = range.firstLine ?? start;
-        return {path:ref,text,firstLine:start,lastLine,hasNext,size:stat.size,revision:[stat.dev,stat.ino,stat.size,stat.ctimeMs].join("/"),
+        return {path:ref,text,firstLine:start,lastLine,hasNext,size:stat.size,revision,
           truncated:start > 1 || hasNext};
       } catch (error) {
         // The current file may be shorter, or its lines too large to preview.
@@ -245,7 +249,7 @@ async function previewFile(workspace, ref, atLine, readTextPage, page) {
         text = new TextDecoder("utf-8",{fatal:true}).decode(bytes,{stream:truncated});
       } catch { throw Error("Preview is available for UTF-8 text files only."); }
       if (/[\x00-\x08\x0e-\x1f\x7f]/u.test(text)) throw Error("Preview is available for UTF-8 text files only.");
-      return {path:ref, text, size:stat.size, truncated,...(rangeNotice ? {rangeNotice} : {})};
+      return {path:ref, text, revision, size:stat.size, truncated,...(rangeNotice ? {rangeNotice} : {})};
     } finally { await handle.close(); }
   } catch (error) { throw readableError(error, "This file no longer exists in the workspace."); }
 }
