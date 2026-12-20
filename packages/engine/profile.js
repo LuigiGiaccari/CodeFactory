@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { withRouterPresets } from "./router-presets.js";
 
 function requireValue(condition, message) {
   if (!condition) throw new Error("Invalid profile: " + message);
@@ -138,6 +139,7 @@ export function normalizeProfile(raw) {
   const connection = validateConnection(raw.connection);
   if (raw.mcpServers !== undefined) validateMcpServers(raw.mcpServers);
   const modelIds = uniqueIds(raw.models, "model");
+  raw = withRouterPresets(raw, modelIds);
   if (raw.rules !== undefined) {
     const settings = raw.rules;
     requireValue(record(settings) && Object.keys(settings).every(key => ["enabled","maxTokens","userFiles"].includes(key)),

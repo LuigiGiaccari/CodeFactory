@@ -64,6 +64,26 @@ The CLI shows the same descriptions, price tiers and stars with `codefactory mod
 
 In the private profile, a model can include a `displayName` and a brief `description`. Without a description, CodeFactory summarizes its configured capabilities. A positive token rate, including a cache rate, marks a model as paid. All-zero rates mark it as free. For a model without rates, set `"priceTier": "free"` or `"priceTier": "paid"` if you know its tier. Models with neither rates nor a tier appear under **All** with **Price unknown**.
 
+### Configure the Balanced and Frontier presets
+
+Add `routerModels` to your private profile and map each role to a distinct ID in its `models` catalog. All three clients then offer the `balance` and `frontier` routing presets. For example, a local service might expose these IDs.
+
+```json
+{
+  "routerModels": {
+    "planner": "lab/planner",
+    "coder": "lab/coder",
+    "smallWorker": "lab/fast",
+    "largeWorker": "lab/worker",
+    "longContext": "lab/long"
+  }
+}
+```
+
+Select **frontier** in the routing profile picker or pass `--profile frontier` in the CLI. Frontier prefers the planner for design and review, and the coder for implementation. Balanced prefers the coder for both. Both presets favor the small worker for delegated tasks through 100,000 estimated input tokens, the large worker above that, and the long-context model from 180,000 tokens. Configure `promptCache` on individual model entries according to their gateway's protocol.
+
+Existing named presets take precedence. To upgrade the coder in an existing `balance` preset, add `"previousBalancedCoders": ["lab/old-coder"]` inside `routerModels`. CodeFactory replaces those references in that preset when loading the profile. A fresh profile can omit `profiles` and choose `"defaultProfile": "balance"` or `"defaultProfile": "frontier"`.
+
 ## Search and run a project test
 
 Ask any client to find the code behind a failing test, reproduce the failure, fix it, and rerun the test. The shared engine searches for literal text or filenames. Text matches include the relative path and line number. Search skips hidden paths, symlinks, common build and dependency directories, and binary or oversized text files. In Git checkouts, Git must be on PATH so search can enumerate tracked and unignored files.
