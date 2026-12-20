@@ -29,8 +29,18 @@ async function chatFrame(browser,exclude) {
 
 const click = (frame,name) => frame.getByRole("button",{name,exact:true}).click();
 async function send(frame,prompt) {
-  await frame.getByRole("textbox",{name:"Message",exact:true}).fill(prompt);
+  const composer=frame.getByRole("textbox",{name:"Message",exact:true});
+  let entered;
+  for (let attempt=0;attempt<3;attempt++) {
+    await composer.fill(prompt);
+    // Release keyboard focus before verifying the fixture on the shared desktop.
+    entered=await composer.evaluate(field=>{field.blur();return field.value;});
+    if (entered===prompt) break;
+  }
+  assert.equal(entered,prompt,"The editor composer did not retain the fixture prompt.");
   await click(frame,"Send");
+  const sent=frame.locator('#chat article:has(> b:text-is("You")) > span').last();
+  assert.equal(await sent.textContent(),prompt,"The editor submitted a different fixture prompt.");
 }
 async function reply(frame,text) {
   await frame.waitForFunction(expected=>{
