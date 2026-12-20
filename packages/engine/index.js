@@ -3,7 +3,8 @@ import { classifyRequest, completionOptions } from "./classify.js";
 import { prepareIssue, publishIssue } from "./issues.js";
 import { defaultProfilePath, loadProfile, listModels, modelCatalog } from "./profile.js";
 import { writeReport } from "./reports.js";
-import { selectRoute } from "./router.js";
+import { selectRoute, withRouterPriorities } from "./router.js";
+import { routerPreferences } from "./router-settings.js";
 import { dataHome, followupPreference, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { complete } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
@@ -367,9 +368,15 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
   const file = await fs.realpath(profilePath);
   const config = await loadProfile(file);
   const mcpSettings = mcpProfileSettings(file,config);
+  const router = routerPreferences(preferencesHome,file,config);
+  async function routingConfig(root) {
+    const [active, orders] = await Promise.all([mcpSettings.forWorkspace(root),router.read(root)]);
+    return withRouterPriorities(active,orders);
+  }
   return {
     readSelection, readImage,
     ...mcpSettings.actions,
+    ...router.actions,
     ...restartActions(home,preferencesHome),
     ...worktreeActions({home, config}),
     ...jobActions(home),
@@ -438,7 +445,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
             return {sessionId:session.sessionId,suggestion:""};
         }
         applyDraftPermissions(session,input);
-        const config = await mcpSettings.forWorkspace(root);
+        const config = await routingConfig(root);
         session.mode = validMode(session.mode ?? input.mode ?? "act");
         const {privateLines} = await collectRules({config,root,includeProject:false});
         try {
@@ -454,7 +461,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     async compact({ workspace, sessionId, signal }) {
       if (!sessionId) throw new Error("Select a conversation.");
       return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
-        const config = await mcpSettings.forWorkspace(root);
+        const config = await routingConfig(root);
         const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config).model;
         const trackedCall = meteredProvider(config, session, save);
         const {privateLines} = await collectRules({config,root,includeProject:false});
@@ -466,14 +473,15 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     models: () => listModels(config),
     modelCatalog: () => modelCatalog(config),
     presets: () => config.profiles.map(group => group.id),
-    route: options => selectRoute(config, options || {}),
+    canRouteImages: selection => selectRoute(config,{...selection,hasImages:true,diagnostic:true}).candidates.length > 0,
+    route: options => selectRoute(withRouterPriorities(config,router.readSync()), options || {}),
     async estimateContext(input) {
       const prepared = turnAttachments(input.attachments ?? [],{estimateOnly:true});
       const request = userMessage(input.prompt,prepared);
       const root = await fs.realpath(input.workspace || process.cwd());
       const session = input.sessionId ? await readActiveSession(home,root,input.sessionId) : {messages:[]};
       session.mode = validMode(input.mode ?? session.mode ?? "act");
-      return runConversation(await mcpSettings.forWorkspace(root),home,session,root,undefined,request,{...input,prepared,preferencesHome});
+      return runConversation(await routingConfig(root),home,session,root,undefined,request,{...input,prepared,preferencesHome});
     },
     sessions: workspace => listSessions(home, workspace),
     async conversationHistory({ workspace, sessionId }) {
@@ -510,7 +518,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         } else session.mode = validMode(input.mode ?? session.mode ?? "act");
         const previousTurn = session.restartTurns?.at(-1);
         const work={files:[],commands:[]};
-        try { return await runConversation(await mcpSettings.forWorkspace(root), home, session, root, save, request, {...input,prepared,activity,work,preferencesHome}); }
+        try { return await runConversation(await routingConfig(root), home, session, root, save, request, {...input,prepared,activity,work,preferencesHome}); }
         catch (error) {
           session.outcome = input.signal?.aborted ? "cancelled" : "failed";
           const turn = session.restartTurns?.at(-1);

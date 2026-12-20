@@ -1,3 +1,10 @@
+const routerPriorities = Symbol("user router priorities");
+
+// Keep user preferences separate from provider-supplied profile fields.
+export function withRouterPriorities(config, orders) {
+  return {...config, [routerPriorities]:orders};
+}
+
 function canonicalId(profile, id) {
   const aliases = profile.aliases;
   if (!aliases || !id) return id;
@@ -61,7 +68,9 @@ export function selectRoute(profile, request = {}) {
   const rule = pickRule(group,request);
   const pool = new Set(group.pool);
   const sticky = group.sticky ? canonicalId(profile,request.stickyModelId) : undefined;
-  const priority = fixed ? [fixed] : [...new Set([sticky,...(rule?.prefer ?? []),...pool])].filter(id => pool.has(id));
+  const orders = profile[routerPriorities] ?? {};
+  const preferred = Object.hasOwn(orders,group.id) ? orders[group.id] : [];
+  const priority = fixed ? [fixed] : [...new Set([...preferred,sticky,...(rule?.prefer ?? []),...pool])].filter(id => pool.has(id));
   const disabled = new Set((request.disabledModels ?? []).map(id => canonicalId(profile,id)));
   const failed = new Set((request.failedModels ?? []).map(id => canonicalId(profile,id)));
   const excluded = {disabled:[],failed:[],context:[],images:[]};
