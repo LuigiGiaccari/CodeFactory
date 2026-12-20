@@ -351,6 +351,7 @@ function formatJobCommand({command,args}) {
   // Display literal arguments (including empty strings). Never parse this as a shell command.
   return [command,...args].map(value=>/^[\w.\/:=-]+$/.test(value)?value:JSON.stringify(value)).join(" ");
 }
+if (typeof module !== "undefined") module.exports = {formatJobCommand};
 
 function conversationActions(by,post) {
   const click=(id,fn)=>{by(id).onclick=fn;};

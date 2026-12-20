@@ -46,15 +46,43 @@ For a remote service, use HTTPS and set `connection.apiKeyEnv` to your credentia
 
 ### Choose and favorite models
 
+For a single turn, type `Use <model name> to <task>` or `/model <id> <task>` in any chat client. Quote names containing spaces after `/model`. For example, `/model sample-model Review this change` sends the review and its tool follow-ups to that model. A failed pinned request reports the error. The next ordinary turn resumes the previous routing selection.
+
+For a model-specific part of a larger task, ask the coordinator to consult that model, for example `Draft a plan and ask sample-model to review it`. The `consult_model` tool sends the worker a self-contained text task and returns its model ID and answer. Worker calls appear in conversation usage. When the coordinator omits the model, a router uses its worker rules and a pinned coordinator uses its own model. To choose a worker outside that selection, name it in your request.
+
 In Desktop or VS Code, open **Automatic model** in the chat controls. Choose **Free** or **Paid** to narrow the list, then select a model to use it for the next request. Choose **Automatic model** in the picker to return to the routing profile. Each row shows a description and a star. Click the star to add or remove a favorite. Starred models appear first, and **Favorites** shows just those models. Favorites are shared by clients using the same CodeFactory user data directory.
 
 To change which model a router tries first, open **Settings → Router settings** in Desktop or **Router settings** in the VS Code chat. Choose a routing preset, move your first choice to the top, arrange any preferred fallbacks, and choose **Save order**. The next automatic request on that preset tries the first eligible model in your list. Other models in the preset remain available if needed. A model you select explicitly in chat takes precedence.
 
 Each preset has its own order. Choose **Restore automatic order** and save to return to its configured routing rules.
 
+For a manual model-generated conversation summary, choose a concrete model in the picker before clicking **Compact context**, or run `codefactory compact --session <id> --model <id>`. This selection applies to that summary. A profile configured for basic compaction summarizes locally.
+
+A routing preset can limit automatic use of a model by estimated input size. For example, `"automaticInputLimits": {"sample-model": 100000}` keeps that model eligible through 100,000 estimated input tokens. The router checks again as tool results add context. Selecting the model explicitly uses its configured provider limits.
+
 The CLI shows the same descriptions, price tiers and stars with `codefactory models`. Use `models --tier free`, `models --tier paid` or `models --favorites` to narrow the list. Use `models --star <id>` or `models --unstar <id>` to change a favorite, then `run --model <id>` or `chat --model <id>` to use it.
 
 In the private profile, a model can include a `displayName` and a brief `description`. Without a description, CodeFactory summarizes its configured capabilities. A positive token rate, including a cache rate, marks a model as paid. All-zero rates mark it as free. For a model without rates, set `"priceTier": "free"` or `"priceTier": "paid"` if you know its tier. Models with neither rates nor a tier appear under **All** with **Price unknown**.
+
+### Configure the Balanced and Frontier presets
+
+Add `routerModels` to your private profile and map each role to a distinct ID in its `models` catalog. All three clients then offer the `balance` and `frontier` routing presets. For example, a local service might expose these IDs.
+
+```json
+{
+  "routerModels": {
+    "planner": "lab/planner",
+    "coder": "lab/coder",
+    "smallWorker": "lab/fast",
+    "largeWorker": "lab/worker",
+    "longContext": "lab/long"
+  }
+}
+```
+
+Select **frontier** in the routing profile picker or pass `--profile frontier` in the CLI. Frontier prefers the planner for design and review, and the coder for implementation. Balanced prefers the coder for both. Both presets favor the small worker for delegated tasks through 100,000 estimated input tokens, the large worker above that, and the long-context model from 180,000 tokens. Configure `promptCache` on individual model entries according to their gateway's protocol.
+
+Existing named presets take precedence. To upgrade the coder in an existing `balance` preset, add `"previousBalancedCoders": ["lab/old-coder"]` inside `routerModels`. CodeFactory replaces those references in that preset when loading the profile. A fresh profile can omit `profiles` and choose `"defaultProfile": "balance"` or `"defaultProfile": "frontier"`.
 
 ## Search and run a project test
 
@@ -162,6 +190,8 @@ Choose **Restart from a message** in Desktop or VS Code, select a user turn, and
 
 In Desktop, choose **Restart from here** on the saved prompt that started a main conversation turn. To restart work that you later steered, choose that turn’s opening prompt. Side questions retain their place in the transcript. **Restart and keep files** is the default choice. You can inspect the recorded file changes before choosing whether to restore them.
 
+In the restarted chat, select the link beneath its title to open the original conversation at the chosen prompt. Use the return link to go back to the restarted chat. Each conversation keeps its own draft.
+
 ```sh
 codefactory restart list --session <id>
 codefactory restart preview --session <id> --turn 2
@@ -177,6 +207,8 @@ Open **Background jobs** in a saved Act conversation. Enter the executable and a
 To repeat a finished job, choose **Use this command again** in the Desktop job monitor or in **Background jobs**. The launcher opens the selected job and restores its program and each argument, including empty arguments. You can edit them, check the working directory and choose **Review and start** for a fresh approval.
 
 Choose **Find in output** in either Desktop view to search a snapshot of the selected job's saved output. Use **Next match** for later occurrences and **Back to live output** to follow the job again. The log survives a restart and retains the first and last 512 KiB when output exceeds 1 MiB. Search identifies any omitted bytes. Jobs created by earlier versions can search the output they retained.
+
+Select diagnostic lines in the live or searched output and choose **Ask about this output**. Desktop attaches a snapshot to your current draft with the command and its exit status when available. You can preview or remove the excerpt before sending.
 
 In Desktop, the status beside the conversation title shows a running job’s elapsed time and its final status when it finishes. Select the status to follow output alongside the chat. The monitor lets you switch between that conversation’s jobs or cancel a running job while keeping the message box available.
 
@@ -290,7 +322,9 @@ The message box stays visible while you read the conversation. In Desktop, press
 
 When an edit would replace an existing text file, the review window shows the old and new line numbers and highlights additions and removals. Choose **Previous change** or **Next change** to move between changes, or **Full proposed file** to read the replacement before deciding. If the original cannot be compared, the window explains why.
 
-Choose **Request changes…** to send feedback about the proposed edit. You can review the revised proposal before applying it. To find Desktop actions by name, press **Ctrl+Shift+P**, enter a term such as “router” or “saved plan”, and press **Enter**. Unavailable actions explain what you need to open or select.
+Choose **Comment on this change** to leave a note on a specific block in the diff. You can comment on several blocks. **Request changes…** sends your comments with the relevant file, line ranges, and excerpts, together with any feedback about the proposal as a whole. You can review the revised proposal before applying it.
+
+To find Desktop actions by name, press **Ctrl+Shift+P**, enter a term such as “router” or “saved plan”, and press **Enter**. Unavailable actions explain what you need to open or select.
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
 
@@ -337,6 +371,8 @@ During a turn, the status line shows the active model and what it is doing, incl
 ### Costs and reports
 
 Choose **Usage** beside the composer to see input and output tokens, cache reads and writes, and the cache hit rate for calls that reported both input and cached tokens. The panel also shows estimated context occupancy, the configured model window, the compaction threshold, and the estimated history size before and after the last compaction.
+
+If a model's gateway accepts ephemeral cache markers on text content blocks, set `"promptCache": "content-blocks"` on its entry in your private profile. CodeFactory marks the system prompt and conversation prefixes, including tool results, so the next request can reuse them. One-off operations such as generating a summary mark only their reusable instructions. The provider determines which prefixes qualify for caching and reports actual reads and writes.
 
 Each session keeps a ledger for model requests, retries, tool turns, and model-assisted routing. All clients show reported charges, estimates, and calls whose cost is unknown. To estimate from token usage, set a model's `pricing` in the external profile, for example `{"currency":"USD","inputPerMillion":1,"outputPerMillion":2}`. Optional cache read and write rates use the same units. If a provider rejects streaming usage requests, set `connection.includeUsage` to `false`. A resumed conversation retains its original rates and charges.
 

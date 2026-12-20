@@ -9,12 +9,14 @@ export const investigationTool = {type:"function",function:{
   name:"investigate",
   description:"Delegate independent repository questions to parallel read-only investigators. Each returns a concise finding and sources. Up to three questions per turn.",
   parameters:{type:"object",properties:{questions:{type:"array",minItems:1,maxItems:maxTasks,
-    items:{type:"string",minLength:1,maxLength:2000}}},required:["questions"],additionalProperties:false},
+    items:{type:"string",minLength:1,maxLength:2000}},
+    model:{type:"string",description:"The concrete model requested for these questions. Omit for automatic worker selection."}},
+    required:["questions"],additionalProperties:false},
 }};
 
 const instruction = "You are a read-only investigator answering one question for the conversation. Inspect the selected workspace with the available read tools. Return a concise answer with file paths and line numbers. Say what you could not verify.";
 
-export function turnInvestigations({tools,read,callModel,rules,capacity,signal}) {
+export function turnInvestigations({tools,read,callModel,rules,select,signal}) {
   const allowed = tools.filter(tool => readNames.has(tool.function.name));
   const available = new Set(allowed.map(tool => tool.function.name));
   let remaining = maxTasks;
@@ -30,7 +32,7 @@ export function turnInvestigations({tools,read,callModel,rules,capacity,signal})
     return operation;
   }
 
-  async function investigate(question) {
+  async function investigate(question,requestedModel) {
     const history = [{role:"user",content:question}];
     let calls = 0, inspections = 0;
     try {
@@ -38,14 +40,13 @@ export function turnInvestigations({tools,read,callModel,rules,capacity,signal})
         signal?.throwIfAborted();
         const definitions = turn+1 < rounds ? allowed : [];
         const messages = [{role:"system",content:[instruction,await rules()].filter(Boolean).join("\n\n")},...history];
-        if (estimateTokens(messages)+estimateTokens(definitions)>capacity())
-          throw Error("The investigation reached the selected model's context limit.");
+        const selected = select(question,requestedModel,estimateTokens(messages)+estimateTokens(definitions));
         calls++;
-        const response = await callModel(messages,definitions);
+        const response = await callModel(messages,definitions,selected);
         const requested = response.toolCalls ?? [];
         if (!requested.length) {
           if (!response.text?.trim()) throw Error("The investigator returned no answer.");
-          return {question,status:"completed",answer:excerpt(response.text.trim(),4000),calls,inspections};
+          return {question,status:"completed",model:selected.id,answer:excerpt(response.text.trim(),4000),calls,inspections};
         }
         if (!definitions.length || requested.length>3 || requested.some(tool=>tool.arguments.length>5000))
           throw Error("The investigation exceeded its inspection limit.");
@@ -68,14 +69,14 @@ export function turnInvestigations({tools,read,callModel,rules,capacity,signal})
   }
 
   return async call => {
-    const {questions} = JSON.parse(call.arguments);
+    const {questions,model} = JSON.parse(call.arguments);
     if (!Array.isArray(questions) || !questions.length || questions.length>remaining ||
       questions.some(question=>typeof question!=="string" || !question.trim() || question.length>2000))
       throw Error("Supply one to three short investigation questions. At most three are allowed in a turn.");
     remaining -= questions.length;
     // Wait for every child to settle (including cancellation and its usage
     // write) before the parent can save its final transcript or release its lock.
-    const settled = await Promise.allSettled(questions.map(investigate));
+    const settled = await Promise.allSettled(questions.map(question=>investigate(question,model)));
     signal?.throwIfAborted();
     return settled.map(item => {
       if (item.status === "rejected") throw item.reason;

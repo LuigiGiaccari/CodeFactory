@@ -19,13 +19,13 @@ const help = `CodeFactory CLI ${version}
   codefactory models [--tier free|paid|unknown] [--favorites] [--json]
   codefactory models --star <id> | --unstar <id>
   codefactory profiles [--json]
-  codefactory route [--profile <lane> | --model <id>] [--stdin] [--json]
+  codefactory route [--profile <lane> | --model <id>] [--mode ask|plan|act] [--prompt <text>] [--stdin] [--json]
   codefactory run --prompt <text> [--workspace <dir>] [--session <id>] [--json]
   codefactory run --prompt <text> --output-schema <schema.json>
   codefactory run|chat|execute-plan [--review-model <concrete-model-id>]
   codefactory run --session <id> --side-question --prompt <text>
   codefactory chat [--workspace <dir>] [--session <id>]
-  codefactory run|chat [--mode ask|plan|act] [--worktree <id>]
+  codefactory run|chat [--profile <lane> | --model <id>] [--mode ask|plan|act] [--worktree <id>]
   codefactory run|chat [--select <relative-file>:<first>-<last>] [--image <file>]
   codefactory mode --session <id> --mode ask|plan|act
   codefactory permissions [--workspace <dir>] [--session <id>] [--auto-approve read,edit,commands,mcp,web|all|none] [--json]
@@ -49,6 +49,8 @@ const help = `CodeFactory CLI ${version}
   codefactory --version
 
 Select an external configuration with --config <file> or CODEFACTORY_PROFILE.
+Begin a prompt with /model <id> <task> to select a concrete model for that turn.
+Quote a model name that contains spaces.
 For route --stdin, provide a JSON object or array of routing inputs.
 For run --stdin, provide the prompt on standard input. Act permissions control
 approval prompts. In batch runs, actions requiring a prompt are declined.
@@ -235,7 +237,8 @@ async function main() {
     }
     const choose = obj => {
       if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new Error("Expected routing options.");
-      return engine.route({ ...obj, ...(values.profile && { profile: values.profile }), ...(values.model && { model: values.model }) });
+      return engine.route({ ...obj, ...(values.profile && {profile:values.profile}), ...(values.model && {model:values.model}),
+        ...(values.mode && {mode:values.mode}), ...(values.prompt !== undefined && {prompt:values.prompt}) });
     };
     const decision = Array.isArray(input) ? input.map(choose) : choose(input);
     if (values.json || Array.isArray(input)) output(decision);

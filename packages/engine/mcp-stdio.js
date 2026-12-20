@@ -1,4 +1,5 @@
 import { killGroup, startProcess } from "./command.js";
+import { productVersion } from "./reports.js";
 
 const frameLimit = 1024 * 1024;
 const versions = ["2025-11-25","2025-06-18","2025-03-26","2024-11-05"];
@@ -93,7 +94,7 @@ export class McpStdio {
 
   async initialize({requireTools=true} = {}) {
     const info = await this.request("initialize", {
-      protocolVersion:versions[0], capabilities:{}, clientInfo:{name:"CodeFactory", version:"0.1.6"}
+      protocolVersion:versions[0], capabilities:{}, clientInfo:{name:"CodeFactory", version:productVersion}
     });
     if (!versions.includes(info?.protocolVersion)) throw new Error("Unsupported MCP protocol version.");
     if (!info.capabilities || typeof info.capabilities !== "object" || Array.isArray(info.capabilities))

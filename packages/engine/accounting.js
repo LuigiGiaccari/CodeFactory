@@ -19,7 +19,7 @@ export function readProviderUsage(raw, defaultCurrency) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const details = raw.prompt_tokens_details ?? raw.input_tokens_details;
   const cachedInputTokens = count(details?.cached_tokens ?? raw.cache_read_input_tokens ?? raw.prompt_cache_hit_tokens);
-  const cacheWriteTokens = count(details?.cache_write_tokens ?? raw.cache_creation_input_tokens);
+  const cacheWriteTokens = count(details?.cache_write_tokens ?? details?.cache_creation_tokens ?? raw.cache_creation_input_tokens);
   let inputTokens = count(raw.prompt_tokens ?? raw.input_tokens);
   // OpenAI's prompt_tokens includes all cache classes. In the alternate
   // input_tokens + cache_{read,creation}_input_tokens convention they are additive.

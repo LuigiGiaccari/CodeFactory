@@ -39,6 +39,10 @@ function rawOffset(text, normalizedOffset) {
 
 // Keep offsets instead of splitting the file into a potentially huge line array.
 export function hunk(before, after, offset) {
+  return reviewHunk(before,after,offset).diff;
+}
+
+function reviewHunk(before, after, offset) {
   const start = lineStart(before,offset);
   let oldEnd = before.length, newEnd = after.length;
   while (oldEnd>offset && newEnd>offset && before[oldEnd-1]===after[newEnd-1]) { oldEnd--; newEnd--; }
@@ -57,6 +61,8 @@ export function hunk(before, after, offset) {
   const oldCount=linesIn(before,contextStart,contextEnd);
   const newCount=linesIn(after,contextStart,newEnd) + linesIn(before,oldEnd,contextEnd);
   const result=["@@ -" + first + "," + oldCount + " +" + first + "," + newCount + " @@"];
+  const anchor = {start:first + linesIn(before,contextStart,start),oldCount:linesIn(before,start,oldEnd),
+    newCount:linesIn(after,start,newEnd)};
   function block(prefix,source,left,right) {
     const count=linesIn(source,left,right);
     for (let row=0; left<right; row++) {
@@ -71,7 +77,10 @@ export function hunk(before, after, offset) {
       // On very long lines, include the column that actually changes.
       const focus=left===start ? Math.min(offset,end) : left;
       const from=Math.max(left,Math.min(focus-64,end-240));
-      result.push(prefix + (from>left?"…":"") + source.slice(from,Math.min(end,from+240)) + (end>from+240?"…":""));
+      const line = (from>left?"…":"") + source.slice(from,Math.min(end,from+240)) + (end>from+240?"…":"");
+      result.push(prefix + line);
+      if (row === 0 && prefix === "-") anchor.removed = line;
+      if (row === 0 && prefix === "+") anchor.added = line;
       left=next;
     }
   }
@@ -79,7 +88,7 @@ export function hunk(before, after, offset) {
   block("-",before,start,oldEnd);
   block("+",after,start,newEnd);
   block(" ",before,oldEnd,contextEnd);
-  return result.join("\n");
+  return {diff:result.join("\n"),anchor};
 }
 
 export function prepareReplacement(original, {oldText,newText},showText=true) {
@@ -132,5 +141,5 @@ export function prepareReplacement(original, {oldText,newText},showText=true) {
   const content=bom+changed;
   if (content===original) throw new Error("The replacement makes no change.");
   if (Buffer.byteLength(content)>replacementFileLimit) throw new Error("Targeted edits support files up to 8 MiB.");
-  return {content,diff:hunk(before,normalize(changed),pos+lead),line:lineNumber(before,pos+lead)};
+  return {content,...reviewHunk(before,normalize(changed),pos+lead),line:lineNumber(before,pos+lead)};
 }

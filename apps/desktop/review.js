@@ -1,5 +1,5 @@
 document.documentElement.dataset.theme = window.fileReview.initialTheme;
-function showReplacement(comparison,content) {
+function showReplacement(comparison,content,selectHunk) {
   const by = id => document.getElementById(id);
   const {before,after,changes = []} = comparison;
   const container = by("replacement-diff");
@@ -61,6 +61,7 @@ function showReplacement(comparison,content) {
     by("page-position").textContent = "Rows " + (page*pageSize+1) + "–" + Math.min(total,(page+1)*pageSize) + " of " + total;
     by("previous-page").disabled = page === 0;
     by("next-page").disabled = (page+1)*pageSize >= total;
+    selectHunk(selected);
   }
   by("replacement-review").hidden = false;
   by("contents").hidden = true;
@@ -74,6 +75,7 @@ function showReplacement(comparison,content) {
     by("complete-proposal").hidden = !full;
     by("comparison-heading").textContent = full ? "Proposed contents" : "Changes";
     event.currentTarget.setAttribute("aria-pressed",String(full));
+    selectHunk(full ? null : selected);
   };
   if (!changes.length) return;
   const added = changes.reduce((n,hunk)=>n+hunk.newEnd-hunk.newStart,0);
@@ -85,6 +87,75 @@ function showReplacement(comparison,content) {
   by("previous-page").onclick = () => { page--; render(); };
   by("next-page").onclick = () => { page++; render(); };
   render();
+}
+
+function reviewComments(change) {
+  const by = id => document.getElementById(id);
+  const comments = new Map();
+  const field = by("hunk-note"), action = by("comment-hunk"), editor = by("hunk-fields");
+  const general = by("revision-note"), request = by("request-revision"), send = by("send-revision");
+  const entries = () => [...comments.entries()].sort(([a],[b]) => a-b).map(([index,text]) => ({index,text:text.trim()}));
+  let selected = null;
+  function refresh() {
+    const count = comments.size;
+    by("comment-count").textContent = count ? count + (count === 1 ? " change comment" : " change comments") : "";
+    action.disabled = count >= 8 && !comments.has(selected);
+    action.textContent = action.disabled ? "8-comment limit reached" : "Comment on this change";
+    send.disabled = !count && !general.value.trim();
+    const summary = by("revision-summary");
+    summary.hidden = !count;
+    summary.replaceChildren();
+    for (const {index,text} of entries()) {
+      const item = document.createElement("li");
+      item.textContent = "Change " + (index+1) + " · " + text;
+      summary.append(item);
+    }
+  }
+  function showEditor(open) {
+    action.hidden = open;
+    editor.hidden = !open;
+  }
+  function select(index) {
+    const anchor = reviewHunk(change,index);
+    by("hunk-feedback").hidden = !anchor;
+    selected = index;
+    if (!anchor) return;
+    by("hunk-label").textContent = "Comment on this change · Old lines " + anchor.oldLines + " · New lines " + anchor.newLines;
+    field.value = comments.get(index) || "";
+    showEditor(comments.has(index));
+    refresh();
+  }
+  action.onclick = () => { showEditor(true); field.focus(); };
+  field.oninput = () => {
+    if (field.value.trim()) comments.set(selected,field.value);
+    else comments.delete(selected);
+    refresh();
+  };
+  by("remove-hunk-note").onclick = () => {
+    comments.delete(selected);
+    select(selected);
+    action.focus();
+  };
+  field.onkeydown = event => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      if (!field.value.trim()) { showEditor(false); action.focus(); }
+      else request.focus();
+    }
+  };
+  function editFeedback(open) {
+    by("revision-fields").hidden = !open;
+    request.hidden = by("decline").hidden = by("accept").hidden = by("comment-count").hidden = open;
+    (open ? general : request).focus();
+  }
+  request.hidden = false;
+  request.onclick = () => editFeedback(true);
+  by("cancel-revision").onclick = () => editFeedback(false);
+  general.oninput = refresh;
+  send.onclick = () => {
+    if (!send.disabled) window.fileReview.requestChanges(general.value.trim(),entries());
+  };
+  return select;
 }
 
 window.fileReview.receive((change) => {
@@ -107,8 +178,10 @@ window.fileReview.receive((change) => {
     document.title = "Review file change";
     by("filename").textContent = change.path;
     by("file-operation").textContent = change.diff ? "Edit file" : change.exists ? "Replace entire file" : "Create file";
+    const selectHunk = reviewComments(change);
+    selectHunk(0);
     if (change.comparison) {
-      showReplacement(change.comparison,change.content);
+      showReplacement(change.comparison,change.content,selectHunk);
     } else if (change.diff) {
       const contents = by("contents");
       for (const [index, line] of change.diff.split("\n").entries()) {
@@ -126,17 +199,6 @@ window.fileReview.receive((change) => {
     }
     by("file-review").hidden = false;
     accept.textContent = "Apply change";
-    const request = by("request-revision"), note = by("revision-note"), send = by("send-revision");
-    request.hidden = false;
-    function editFeedback(open) {
-      by("revision-fields").hidden = !open;
-      request.hidden = by("decline").hidden = accept.hidden = open;
-      (open ? note : request).focus();
-    }
-    request.onclick = () => editFeedback(true);
-    by("cancel-revision").onclick = () => editFeedback(false);
-    note.oninput = () => { send.disabled = !note.value.trim(); };
-    send.onclick = () => { if (note.value.trim()) window.fileReview.requestChanges(note.value.trim()); };
   }
   const decline = by("decline");
   decline.onclick = () => window.fileReview.decide(false);

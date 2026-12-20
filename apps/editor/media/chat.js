@@ -26,7 +26,6 @@ function conversationCitation(label,target) {
   const suggestions = suggestionControls(by,post);
   const models = modelPicker(by, post, () => {
     if (!editor && draftKey) saveDraft(draftKey+".model",by("models").value);
-    updateSend();
     estimateDraft();
   });
   const permissions = actPermissionControls(by, post);
@@ -121,7 +120,7 @@ function conversationCitation(label,target) {
     }
   }
   let historyGap;
-  function focusSearchHit(index,gapBefore,sessionId) {
+  function focusHistoryMessage(index,gapBefore,sessionId,sourceTurn) {
     const target = chat.querySelector('article[data-message-index="'+index+'"]');
     if (!target) return;
     if (gapBefore != null) {
@@ -140,39 +139,49 @@ function conversationCitation(label,target) {
     target.tabIndex = -1;
     target.focus({preventScroll:true});
     target.scrollIntoView({block:"center"});
-    target.dispatchEvent(new CustomEvent("focus-search-result",{bubbles:true,detail:{sessionId,index}}));
+    target.dispatchEvent(new CustomEvent("focus-search-result",{bubbles:true,detail:{sessionId,index,sourceTurn}}));
   }
   let reply,
     draftKey,
     locked = false;
   let setupIncomplete = !editor && !!by("setupActions");
-  let imageRoutes, imageNames = [], hasMissingAttachments = false;
+  let imageRoutes, imageEstimate, imageNames = [], hasMissingAttachments = false;
   const imagePastePending = editor ? undefined : window.createImagePaste?.(by,updateSend);
-  function incompatibleImages() {
-    if (!imageNames.length || !imageRoutes) return false;
-    const model = by("models").value;
-    return model ? !imageRoutes.models.includes(model) : !imageRoutes.profiles.includes(by("presets").value);
+  function draftText() {
+    return by("retryDialog").open ? by("retryText").value : prompt.value;
   }
-  function draftBlocked() {
+  function draftBlocked(requestedModel) {
     const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
-    return locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || waitingForModel;
+    return locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || (waitingForModel && !requestedModel);
   }
   function updateSend() {
     drawWaiting();
-    suggestions.updateButtons(draftBlocked());
-    const incompatible = incompatibleImages();
+    // Ordinary drafts can use the picker immediately. For possible directives
+    // only the engine decides whether the text names a model or is an ordinary instruction.
+    const needsEstimate = imageNames.length && /^\s*(?:\/model|(?:please\s+)?use)(?:\s|$)/i.test(draftText());
+    const requested = needsEstimate && imageEstimate?.requestedModel;
+    const blocked = draftBlocked(requested);
+    suggestions.updateButtons(blocked);
+    const checking = needsEstimate && !imageEstimate;
+    const unknown = needsEstimate && imageEstimate?.unavailable;
+    const model = requested || by("models").value;
+    const incompatible = imageNames.length && imageRoutes && !checking && !unknown &&
+      !(model ? imageRoutes.models.includes(model) : imageRoutes.profiles.includes(by("presets").value));
     const warning = by("imageCompatibility");
     if (warning) {
-      warning.hidden = !incompatible;
-      if (incompatible) {
-        by("imageCompatibilityHint").textContent = imageRoutes.models.length
-          ? (by("models").value ? "This model" : "This routing profile") + " cannot accept images."
+      warning.hidden = !(incompatible || unknown || checking);
+      if (!warning.hidden) {
+        by("imageCompatibilityHint").textContent = checking ? "Checking image compatibility…"
+          : unknown ? "Could not check the model in this draft. Check the model name or edit the request."
+          : requested ? "The model named in this draft cannot accept images. Change the model name or remove the images."
+          : imageRoutes.models.length ? (model ? "This model" : "This routing profile") + " cannot accept images."
           : "This provider profile has no image-capable model. Change the provider profile in Settings or remove the images.";
-        by("chooseImageModel").hidden = !imageRoutes.models.length;
+        by("chooseImageModel").hidden = !incompatible || !!requested || !imageRoutes?.models.length;
       }
     }
-    by("send").disabled = draftBlocked() || !!imagePastePending?.() || incompatible ||
-      hasMissingAttachments || (imageNames.length > 0 && !imageRoutes);
+    by("send").disabled = blocked || !!imagePastePending?.() || incompatible ||
+      hasMissingAttachments || !!checking || !!unknown || (imageNames.length > 0 && !imageRoutes);
+    if (by("retryDialog").open) by("sendRetry").disabled = by("send").disabled;
   }
   const retryButton=by("editRetry"), retryFallback=retryButton.parentElement;
   let failedMessage="", failedIndex="", failedSide=false, outgoingRow;
@@ -271,15 +280,17 @@ function conversationCitation(label,target) {
   const clock = () => performance.now();
   function estimateDraft() {
     const current = ++ticket;
+    imageEstimate = undefined;
+    updateSend();
     if (estimateTimer) clearTimeout(estimateTimer);
     by("contextEstimate").textContent = "";
     insights.estimate(undefined);
-    const contextOnly = !prompt.value.trim() && !imageNames.length;
+    const contextOnly = !draftText().trim() && !imageNames.length;
     if (locked || !draftKey || hasMissingAttachments || (contextOnly && !by("insightsDialog").open)) return;
-    estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:prompt.value,sideQuestion:by("sideQuestion").checked,
+    estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:draftText(),sideQuestion:by("sideQuestion").checked,
       model:by("models").value,profile:by("presets").value,contextOnly}),300);
   }
-  by("presets").onchange = () => { updateSend(); estimateDraft(); };
+  by("presets").onchange = estimateDraft;
   function showMetrics(metrics, firstShownMs) {
     const seconds = ms => (ms/1000).toFixed(2)+" s";
     const outcome = {complete:"Completed",failed:"Failed",cancelled:"Cancelled"}[metrics.outcome];
@@ -379,15 +390,16 @@ function conversationCitation(label,target) {
     suggestions.receive(m);
     if (m.type === "ready") awaitingDraftReady = false;
     models(m, !editor && draftKey && m.type === "ready" ? readDraft(draftKey+".model") : undefined);
-    if (!editor && (m.type === "attached" || m.type === "clear")) {
+    if (m.type === "attached" || m.type === "clear") {
       if (m.type === "clear") imageRoutes = undefined;
       const items = m.items || [];
       imageNames = items.filter(item => item.kind === "image").map(item => item.name);
       hasMissingAttachments = items.some(item => item.kind === "missing");
-      updateSend();
     }
     if (["workflowState","attached","memories"].includes(m.type)) estimateDraft();
     if (m.type === "contextEstimate" && m.ticket===ticket && !locked) {
+      imageEstimate = m;
+      updateSend();
       insights.estimate(m);
       const estimate = by("contextEstimate");
       estimate.textContent = !prompt.value.trim() && !imageNames.length ? "" : m.unavailable ? "Context estimate unavailable" :
@@ -411,7 +423,6 @@ function conversationCitation(label,target) {
       for (const id of m.presets) by("presets").add(new Option(id, id));
       if (m.presets.includes(preset)) by("presets").value = preset;
       imageRoutes = m.imageRoutes;
-      updateSend();
       by("sessions").replaceChildren(new Option("Conversations", ""));
       for (const s of m.sessions) by("sessions").add(new Option(s.title || s.sessionId, s.sessionId));
       if (m.sessionId) by("sessions").value = m.sessionId;
@@ -421,7 +432,7 @@ function conversationCitation(label,target) {
     } else if (m.type === "location") {
       by("location").textContent = m.workspace;
       selectDraft(m);
-      updateSend();
+      estimateDraft();
     } else if (m.type === "running") {
       reservedSchedule = undefined;
       if (m.scheduledPrompt) {
@@ -531,7 +542,8 @@ function conversationCitation(label,target) {
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
       status.textContent = "Conversation selected. The next message will continue it.";
-      if (Number.isSafeInteger(m.focusIndex)) focusSearchHit(m.focusIndex,m.gapBefore,m.sessionId);
+      if (Number.isSafeInteger(m.focusIndex)) focusHistoryMessage(m.focusIndex,m.gapBefore,m.sessionId,m.sourceTurn);
+      if (m.returnedToRestart) prompt.focus({preventScroll:true});
       by("sessions").value = m.sessionId;
       by("report").hidden = false;
     } else if (m.type === "historyPage") {
@@ -711,13 +723,12 @@ function conversationCitation(label,target) {
   };
   prompt.oninput = () => {
     suggestions.invalidate();
-    updateSend();
     saveDraft(draftKey,prompt.value);
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
     estimateDraft();
   };
   function submit(text,clearComposer,{queued=false}={}) {
-    if ((!text && !imageNames.length) || (queued ? draftBlocked() : by("send").disabled)) return false;
+    if ((!text && (editor || !imageNames.length)) || (queued ? draftBlocked() : by("send").disabled)) return false;
     const sideQuestion = !queued && savedSession && by("sideQuestion").checked;
     if (sideQuestion) by("sideQuestion").checked=false;
     submittedAt = clock();
@@ -750,6 +761,7 @@ function conversationCitation(label,target) {
     if (prompt.value && prompt.value!==failedMessage) {
       by("retryText").value=failedMessage;
       by("retryDialog").showModal();
+      estimateDraft();
       by("retryText").focus();
     } else {
       prompt.value=failedMessage;
@@ -759,12 +771,15 @@ function conversationCitation(label,target) {
     }
   };
   by("closeRetry").onclick=()=>by("retryDialog").close();
+  by("retryText").oninput=estimateDraft;
+  by("retryDialog").onclose=estimateDraft;
   by("sendRetry").onclick=()=>{
     const text=by("retryText").value.trim();
     if (!text) return by("retryText").focus();
-    by("retryDialog").close();
+    if (by("sendRetry").disabled) return;
     by("sideQuestion").checked=failedSide;
     submit(text,false);
+    by("retryDialog").close();
     prompt.focus();
   };
   post("ready");
@@ -776,7 +791,8 @@ function workflowUI(by,post) {
   const click=(id,fn)=>{by(id).onclick=fn;};
   let conversationKey;
   by("mode").onchange=()=>post("setMode",{mode:by("mode").value,conversationKey});
-  for (const id of ["compact","importChat"]) click(id,()=>post(id));
+  click("compact",()=>post("compact",{model:by("models").value}));
+  click("importChat",()=>post("importChat"));
   const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
   click("trees",()=>{
     by("treeList").replaceChildren();

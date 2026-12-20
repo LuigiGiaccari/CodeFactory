@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
-<link rel="stylesheet" href="appearance.css"><script src="review.js"></script><title>Review proposal</title></head>
+<link rel="stylesheet" href="appearance.css"><script src="review-anchors.js"></script><script src="review.js"></script><title>Review proposal</title></head>
 <body class="review"><main tabindex="0" aria-labelledby="filename"><h1 id="filename"></h1>
 <section id="file-review" hidden><p id="file-operation"></p><pre id="contents"></pre>
 <section id="replacement-review" aria-label="Replacement comparison" hidden>
@@ -25,7 +25,15 @@
   </div>
   <pre id="complete-proposal" tabindex="0" aria-label="Full proposed contents" hidden></pre>
 </section>
-<details id="full-file" hidden><summary>Full proposed file</summary><pre id="proposed"></pre></details></section>
+<details id="full-file" hidden><summary>Full proposed file</summary><pre id="proposed"></pre></details>
+<div id="hunk-feedback" hidden>
+  <button type="button" id="comment-hunk" aria-controls="hunk-fields">Comment on this change</button>
+  <div id="hunk-fields" hidden>
+    <label for="hunk-note" id="hunk-label">Comment on this change</label>
+    <textarea id="hunk-note" rows="2" maxlength="400"></textarea>
+    <button type="button" id="remove-hunk-note">Remove comment</button>
+  </div>
+</div></section>
 <section id="command-review" hidden>
   <dl><dt>Working directory</dt><dd><code id="directory"></code></dd>
     <dt>Executable</dt><dd><code id="executable"></code></dd>
@@ -33,11 +41,13 @@
 <pre id="tool-details" hidden></pre></main>
 <footer hidden>
   <div id="revision-fields" hidden>
+    <ul id="revision-summary" aria-label="Comments to send" hidden></ul>
     <label for="revision-note">What should change in this proposal?</label>
     <textarea id="revision-note" rows="2" maxlength="1000"></textarea>
     <button type="button" id="cancel-revision">Back to review</button>
     <button type="button" id="send-revision" disabled>Send feedback</button>
   </div>
+  <span id="comment-count" role="status"></span>
   <button type="button" id="decline">Decline</button>
   <button type="button" id="request-revision" hidden>Request changes…</button>
   <button type="button" id="accept"></button>

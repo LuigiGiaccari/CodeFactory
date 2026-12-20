@@ -56,6 +56,7 @@ async function safeDirectory(home, root, session, create = false) {
 export function stateOf(home, root, session) {
   const planPath = privateName(session.planFile) ? path.join(planDirectory(home, root, session), session.planFile) : null;
   return { mode: validMode(session.mode ?? "act"), planPath,
+    ...(session.forkedFrom && {forkedFrom:session.forkedFrom}),
     ...(session.projectRoots?.length && {projectRoots:projectRootPaths(home,session.projectRoots)}),
     compactionCount: session.compaction?.count ?? 0, compaction: session.compaction ?? null,
     ...(session.restartTurns?.at(-1)?.metrics && {lastTurn:session.restartTurns.at(-1).metrics}) };

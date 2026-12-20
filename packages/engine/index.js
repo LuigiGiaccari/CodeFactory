@@ -3,7 +3,7 @@ import { classifyRequest, completionOptions } from "./classify.js";
 import { fileTurnFailure, issueReporting, prepareIssue, publishIssue } from "./issues.js";
 import { defaultProfilePath, loadProfile, listModels, modelCatalog } from "./profile.js";
 import { writeReport } from "./reports.js";
-import { modelInputCapacity, selectRoute, withRouterPriorities } from "./router.js";
+import { automaticInputLimit, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
 import { formatAnswer, reviewEdits } from "./finish-turn.js";
 import { routerPreferences } from "./router-settings.js";
@@ -29,6 +29,7 @@ import { projectContext } from "./project-context.js";
 import { chatEvidence, chatEvidenceTool } from "./chat-evidence.js";
 import { cancelScheduledFollowup, claimScheduledFollowup, scheduleFollowup, scheduledFollowup, stopScheduleTool } from "./scheduled-followups.js";
 import { modelFavorites } from "./model-favorites.js";
+import { consultModel, consultModelTool, requireModel, turnModel, workerRoute } from "./model-operation.js";
 import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, readActDefaults, sessionPermissions, writeActDefaults } from "./act-permissions.js";
 import { createMcpTools } from "./mcp.js";
 import { mcpProfileSettings } from "./mcp-settings.js";
@@ -62,9 +63,9 @@ function meteredProvider(config, session, save) {
     return operation;
   }
   return async (kind, options) => {
-    const pricing = config.models.find(entry => entry.id === options.model)?.pricing;
+    const { pricing, promptCache } = config.models.find(entry => entry.id === options.model) ?? {};
     let response;
-    try { response = await complete(options); }
+    try { response = await complete({ ...options, promptCache, cacheHistory: kind === "completion" }); }
     catch (error) {
       if (error.requestStarted) {
         await record(accountCall({ model: options.model, kind, status: "failed", usage: error.usage, pricing }));
@@ -106,7 +107,9 @@ async function runConversation(config, home, session, root, save, request, input
 }
 
 async function runTurn(config, home, session, root, save, request, input, permissions, mcp) {
-  const { profile, model, onText, signal, features = {}, toolsEnabled = true } = input;
+  const { profile, onText, signal, features = {}, toolsEnabled = true } = input;
+  const directive = input.executePlan ? undefined : turnModel(config,input.prompt);
+  const model = directive?.model ?? input.model;
   const reviewer = input.reviewModel ?? config.diffReview?.model;
   if (reviewer !== undefined && !config.models.some(entry => entry.id === reviewer)) throw Error("Unknown diff review model.");
   const approveEdit = approvalFor(permissions?.edit,input.approveEdit,input.allowAutoEdit);
@@ -139,6 +142,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
   const imageNote = attachment.images.length ? "\n[Image bytes were supplied for this turn only. Reattach to inspect them again.]" : "";
   const storedRequest = {...request,content:clean(request.content)+imageNote};
+  if (directive) {
+    const savedPrefix = clean(request.content.slice(0,directive.prefix));
+    if (storedRequest.content.startsWith(savedPrefix)) storedRequest.modelDirectiveLength = savedPrefix.length;
+  }
   const start = (session.messageOffset ?? 0) + session.messages.length;
   const messages = session.messages;
   if (!input.contextOnly || save || request.content) messages.push(storedRequest);
@@ -166,10 +173,19 @@ async function runTurn(config, home, session, root, save, request, input, permis
     editor.definitions.find(tool=>tool.function?.name==="rename_symbol");
   const permittedMemory = input.sideQuestion ? memoryTools.filter(tool => tool.function.name === "recall_memory") : memoryTools;
   const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? [...permittedMemory,chatEvidenceTool] : []),
+    ...(config.models.length > 1 ? [consultModelTool] : []),
     ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(renameDefinition?[renameDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools,investigationTool] : [])] : [];
-  const live = new Map([[storedRequest,request]]);
   if (toolsEnabled && input.stopSchedule) tools.push(stopScheduleTool);
-  const liveMessage = message => live.get(message) ?? message;
+  const effectiveRequest = directive ? {...request,content:request.content.slice(directive.prefix)} : request;
+  const live = new Map([[storedRequest,effectiveRequest]]);
+  const liveMessage = message => {
+    if (live.has(message)) return live.get(message);
+    // Keep the journal's original draft for display and restart. Replay its
+    // original task even if the configured model aliases have since changed.
+    if (message.role === "user" && Number.isSafeInteger(message.modelDirectiveLength))
+      return {role:"user",content:message.content.slice(message.modelDirectiveLength)};
+    return message;
+  };
   const systemMessages = () => {
     const instructions = [modeInstruction(session.mode),detailInstruction(input.responseDetail),notes,visible.prompt,project.prompt,input.outputFormat?.instruction].filter(Boolean).join("\n\n");
     return instructions ? [{role:"system",content:instructions}] : [];
@@ -177,7 +193,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const providerMessages = (includeImages=false) => {
     const history = projected(session,session.compaction,message => {
       if (includeImages && attachment.images.length && message===storedRequest)
-        return {...request,content:[{type:"text",text:request.content},...attachment.images.map(image=>({type:"image_url",image_url:{url:image.url}}))]};
+        return {...effectiveRequest,content:[{type:"text",text:effectiveRequest.content},...attachment.images.map(image=>({type:"image_url",image_url:{url:image.url}}))]};
       return liveMessage(message);
     });
     const result = systemMessages();
@@ -192,7 +208,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   };
   const toolTokens = tools.length ? estimateTokens(tools) : 0;
   const estimateInput = () => estimateTokens(providerMessages()) + attachment.tokens + toolTokens;
-  const routing = { stickyModelId:session.lastModel, ...features, prompt:request.content, profile, model, mode:session.mode,
+  const routing = { stickyModelId:session.lastModel, ...features, prompt:effectiveRequest.content, profile, model, mode:session.mode,
     hasImages:attachment.images.length>0 || features.hasImages, estimatedTokens:estimateInput() };
   // Resolve aliases and the candidate pool against the actual draft before spending its memory budget.
   // If only context size excludes a model, compacting the request can still make that model eligible.
@@ -209,6 +225,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     const entry = config.models.find(item => item.id === model);
     const limit = modelInputCapacity(entry ?? {});
     return {estimatedTokens:routing.estimatedTokens, toolTokens, imageTokens:attachment.tokens,
+      ...(directive && {requestedModel:directive.model}),
       model,inputLimit:Number.isFinite(limit) ? limit : null,contextWindow:entry?.contextWindow ?? null,
       compactAt:model ? Math.ceil(budget(config,model) * (config.compaction?.threshold ?? .9)) : null,
       overBudget:preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};
@@ -231,18 +248,24 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
   const runJob = turnJobTools({home,root,session,signal,approveCommand,onCommand:recordCommand});
   const investigate = turnInvestigations({tools,signal,read:call=>dispatchTool(call,true),
-    capacity:()=>budget(config,session.lastModel),
+    select:(question,requested,tokens)=>{
+      const route = workerRoute(config,routing,{draft:input.prompt ?? "",requested,task:question,tokens});
+      const id = route.candidates.find(candidate=>tokens <= budget(config,candidate));
+      if (!id) throw Error("The investigation reached the selected model's context limit.");
+      return {id,route};
+    },
     rules:async()=>{
       const current = await loadRules();
       for (const line of current.privateLines) privateLines.add(line);
       return current.prompt;
     },
-    callModel:(messages,definitions)=>trackedCall("investigation",{
-      connection:config.connection,model:session.lastModel,messages,tools:definitions,signal,
-      options:completionOptions(config,choice,session.lastModel),
+    callModel:(messages,definitions,{id,route})=>trackedCall("investigation",{
+      connection:config.connection,model:id,messages,tools:definitions,signal,
+      options:completionOptions(config,route,id),
     }),
   });
   const changedFiles=new Map();
+  let reviewerEdited = false;
   function recordCommand(proposal,result,cancelled) {
     const redact=secondaryText(config,privateLines);
     const reviewText=text=>redact(clean(text));
@@ -279,6 +302,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     const redact=secondaryText(config,privateLines);
     const reviewText=text=>redact(clean(text));
     const recordChange=(name,preview)=>{
+      if (choice.candidates[current] === reviewer) reviewerEdited = true;
       const key=process.platform==="win32" ? name.toLowerCase() : name;
       let file=changedFiles.get(key);
       if (!file) {
@@ -325,6 +349,11 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     if (input.sideQuestion && (!known || call.name === "save_memory"))
       throw new Error("Side questions allow read-only inspection.");
+    if (known && call.name === "consult_model") {
+      const redact = secondaryText(config,privateLines);
+      return {content:await consultModel(config,routing,JSON.parse(call.arguments),{
+        draft:input.prompt ?? "",trackedCall,signal,clean:text=>redact(clean(text))})};
+    }
     if (known && call.name === "web_search") {
       const proposal = webSearchProposal(JSON.parse(call.arguments),root);
       const approve = approvalFor(permissions.web,input.approveWeb,input.allowAutoWeb);
@@ -353,7 +382,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     if (isMemory(call)) {
       if (!memoryAllowed) throw new Error("Private memory is disabled.");
-      return memoryCall({...scope,call,model:session.lastModel,approveMemory:input.approveMemory,signal});
+      return memoryCall({...scope,call,model:choice.candidates[current],approveMemory:input.approveMemory,signal});
     }
     return workspaceTool(call);
   }
@@ -373,6 +402,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     routing.estimatedTokens = estimateInput();
   }
   const choice = selectRoute(config, routing);
+  const selection = resolveSelection(config,routing);
   const attempted = [];
   let current = 0;
   let fullText = "";
@@ -387,10 +417,16 @@ async function runTurn(config, home, session, root, save, request, input, permis
       visible = await loadRules();
       for (const line of visible.privateLines) privateLines.add(line);
       clean = makeFilter();
+      const inputTokens = estimateInput();
+      if (inputTokens > automaticInputLimit(selection,selected)) {
+        // A tool response or newly applicable instructions can cross a pricing threshold mid-turn.
+        current++;
+        continue;
+      }
       const switchingModel = attempted.length > 0 && attempted.at(-1) !== selected;
       if (attempted.at(-1) !== selected) attempted.push(selected);
       let emitted = false;
-      if (!retryingSmallerRequest && estimateInput() >= budget(config, selected) * threshold)
+      if (!retryingSmallerRequest && inputTokens >= budget(config, selected) * threshold)
         await compact("threshold", selected);
       activity.phase("generation",{model:selected,retry:retryingSmallerRequest || switchingModel});
       retryingSmallerRequest = false;
@@ -418,18 +454,21 @@ async function runTurn(config, home, session, root, save, request, input, permis
       }
     }
     if (!result) throw new Error("The selected route has no available provider.");
-    session.lastModel = choice.candidates[current];
+    const respondingModel = choice.candidates[current];
+    if (!directive) session.lastModel = respondingModel;
     if (!result.toolCalls?.length) {
       let answer = result.text || "";
       const redact = secondaryText(config,privateLines);
       let diffReview;
       if (!input.steering?.pending().length && reviewer && !input.sideQuestion &&
         (input.reviewModel || input.work.files.length || input.work.commands.length)) {
-        diffReview = await reviewEdits({config, model:reviewer, primary:session.lastModel, work:input.work, trackedCall,
+        if (reviewerEdited && reviewer !== respondingModel)
+          diffReview = {model:reviewer,status:"skipped",text:"Diff review skipped. The selected reviewer authored edits in this turn."};
+        else diffReview = await reviewEdits({config, model:reviewer, primary:respondingModel, work:input.work, trackedCall,
           clean:text => redact(clean(text)), signal});
       }
       if (input.outputFormat && !input.steering?.pending().length) {
-        answer = await formatAnswer({config, model:session.lastModel, answer, format:input.outputFormat,
+        answer = await formatAnswer({config, model:respondingModel, answer, format:input.outputFormat,
           clean:text => redact(clean(text)), trackedCall, signal});
         fullText = answer;
       } else if (diffReview) {
@@ -444,7 +483,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       session.restartTurns.at(-1).metrics = activity.finish("complete");
       const review=await saveTurnWork(home,root,session,input.work);
       await save();
-      return { text: fullText, model: session.lastModel, sessionId: session.sessionId, userMessageIndex:start, attempted,
+      return { text: fullText, model: respondingModel, sessionId: session.sessionId, userMessageIndex:start, attempted,
         ...(diffReview && {diffReview}),
         ...(review ?? {replyIndex:lastMessageIndex(session)}), cost: conversationCost(session), ...stateOf(home, root, session) };
     }
@@ -582,14 +621,15 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         }
       },preferencesHome));
     },
-    async compact({ workspace, sessionId, signal }) {
+    async compact({ workspace, sessionId, model: requestedModel, signal }) {
       if (!sessionId) throw new Error("Select a conversation.");
       return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
         const config = await routingConfig(root);
         const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config).model;
         const trackedCall = meteredProvider(config, session, save);
         const {privateLines} = await collectRules({config,root,includeProject:false});
-        const compacted = await compactContext({config, model, session, reason:"manual", trackedCall, save, signal,
+        const summaryModel = requestedModel === undefined ? undefined : requireModel(config,requestedModel);
+        const compacted = await compactContext({config, model, requestedSummaryModel:summaryModel, session, reason:"manual", trackedCall, save, signal,
           clean:secondaryText(config,privateLines)});
         return {compacted, ...stateOf(home, root, session), cost:conversationCost(session)};
       }));
@@ -598,7 +638,11 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     modelCatalog: () => modelCatalog(config),
     presets: () => config.profiles.map(group => group.id),
     canRouteImages: selection => selectRoute(config,{...selection,hasImages:true,diagnostic:true}).candidates.length > 0,
-    route: options => selectRoute(withRouterPriorities(config,router.readSync()), options || {}),
+    route(options) {
+      const directive = turnModel(config,options?.prompt);
+      return selectRoute(withRouterPriorities(config,router.readSync()),directive
+        ? {...options,model:directive.model,prompt:options.prompt.slice(directive.prefix)} : options ?? {});
+    },
     async estimateContext(input) {
       const prepared = turnAttachments(input.attachments ?? [],{estimateOnly:true});
       const request = input.contextOnly && input.prompt === ""

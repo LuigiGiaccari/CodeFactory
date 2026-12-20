@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { withRouterPresets } from "./router-presets.js";
 
 function requireValue(condition, message) {
   if (!condition) throw new Error("Invalid profile: " + message);
@@ -140,6 +141,7 @@ export function normalizeProfile(raw) {
   const modelIds = uniqueIds(raw.models, "model");
   if (raw.diffReview !== undefined)
     requireValue(record(raw.diffReview) && modelIds.has(raw.diffReview.model), "unknown diff review model");
+  raw = withRouterPresets(raw, modelIds);
   if (raw.rules !== undefined) {
     const settings = raw.rules;
     requireValue(record(settings) && Object.keys(settings).every(key => ["enabled","maxTokens","userFiles"].includes(key)),
@@ -179,6 +181,7 @@ export function normalizeProfile(raw) {
     requireValue(["contextWindow","maxInputTokens","maxOutputTokens"].every(key =>
       model[key] === undefined || positiveNumber(model[key])), "invalid model token limit");
     requireValue(model.images === undefined || typeof model.images === "boolean", "invalid image capability");
+    requireValue(model.promptCache === undefined || model.promptCache === "content-blocks", "invalid prompt cache format");
     requireValue(model.priceTier === undefined || ["free", "paid"].includes(model.priceTier), "invalid model price tier");
     if (model.pricing !== undefined) validatePricing(model.pricing);
     if (model.reasoning !== undefined) validateOptions(model.reasoning);
@@ -190,6 +193,11 @@ export function normalizeProfile(raw) {
       selectable.add(group.modelId);
     }
     requireValue(Array.isArray(group.pool) && group.pool.length > 0 && group.pool.every(id => modelIds.has(id)), "invalid candidate pool");
+    if (group.automaticInputLimits !== undefined) {
+      requireValue(record(group.automaticInputLimits) && Object.entries(group.automaticInputLimits).every(
+        ([id,limit]) => group.pool.includes(id) && Number.isSafeInteger(limit) && limit > 0
+      ), "invalid automatic input limits");
+    }
     requireValue(group.contextMultiplier === undefined || positiveNumber(group.contextMultiplier), "invalid context multiplier");
     requireValue(Array.isArray(group.rules), "routing rules must be an array");
     group.rules.forEach(rule => checkRule(rule, modelIds));
