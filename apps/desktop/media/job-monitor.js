@@ -3,6 +3,7 @@
   const by = id => document.getElementById(id);
   const toggle = by("jobMonitorToggle"), panel = by("jobMonitorPanel");
   const select = by("jobMonitorSelect"), output = by("jobMonitorOutput"), cancel = by("jobMonitorCancel");
+  const reuse = by("jobMonitorReuse");
   const active = item => item && (item.state === "running" || item.state === "starting");
   const labels = {starting:"Starting",running:"Running",succeeded:"Passed",failed:"Failed",
     cancelled:"Cancelled",interrupted:"Interrupted"};
@@ -12,9 +13,6 @@
     const end = active(item) ? Date.now() : Date.parse(item.updatedAt);
     const seconds = Math.max(0, Math.floor((end - Date.parse(item.startedAt)) / 1000));
     return seconds >= 60 ? Math.floor(seconds/60) + "m " + seconds%60 + "s" : seconds + "s";
-  }
-  function command(item) {
-    return [item.command,...item.args].map(arg=>/^[\w.\/:=-]+$/.test(arg) ? arg : JSON.stringify(arg)).join(" ");
   }
   function status(item) {
     let text = labels[item.state] || item.state;
@@ -35,13 +33,14 @@
       active(item) ? "Job " + item.state : status(item);
     toggle.textContent = label + (active(item) ? " · " + duration(item) : "");
     toggle.dataset.state = item.state;
-    toggle.title = "Background jobs · " + command(item);
+    toggle.title = "Background jobs · " + formatJobCommand(item);
     toggle.setAttribute("aria-label","Background jobs · " + label);
   }
   function closePanel() {
     panel.hidden = true;
     toggle.setAttribute("aria-expanded","false");
     selectedId = undefined;
+    reuse.hidden = true;
     by("jobMonitorCommand").textContent = "";
     select.hidden = true;
     output.textContent = "";
@@ -51,6 +50,7 @@
     clearTimeout(timer);
     ++ticket;
     items = [];
+    delete by("jobs").dataset.inspectedJob;
     sessionId = cancelling = undefined;
     closePanel();
     toggle.hidden = true;
@@ -70,16 +70,17 @@
     // Keep an open native selection menu stable while the output updates.
     for (const [index,item] of items.entries()) {
       const option = select.options[index] || select.appendChild(document.createElement("option"));
-      const label = command(item) + " · " + (labels[item.state] || item.state);
+      const label = formatJobCommand(item) + " · " + (labels[item.state] || item.state);
       if (option.value !== item.id) option.value = item.id;
       if (option.text !== label) option.text = label;
     }
     select.options.length = items.length;
     select.value = job.id;
-    by("jobMonitorCommand").textContent = command(job);
+    by("jobMonitorCommand").textContent = formatJobCommand(job);
     const state = status(job);
     if (by("jobMonitorState").textContent !== state) by("jobMonitorState").textContent = state;
     cancel.hidden = !active(job);
+    reuse.hidden = active(job);
     cancel.disabled = cancelling === job.id;
     const text = [job.truncated && "[Earlier output omitted]",job.output,job.error].filter(Boolean).join("\n")
       || (active(job) ? "Waiting for output…" : "No output.");
@@ -98,6 +99,7 @@
   toggle.onclick = () => {
     if (!panel.hidden) return close();
     selectedId = latestJob()?.id;
+    if (selectedId) by("jobs").dataset.inspectedJob = selectedId;
     panel.hidden = false;
     toggle.setAttribute("aria-expanded","true");
     by("jobMonitorState").textContent = "Loading…";
@@ -111,6 +113,8 @@
   });
   select.onchange = () => {
     selectedId = select.value;
+    by("jobs").dataset.inspectedJob = selectedId;
+    reuse.hidden = true;
     cancel.disabled = true;
     request();
   };

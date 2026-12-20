@@ -146,17 +146,19 @@ async function findFiles(workspace, input, searchWorkspace, signal) {
   return {paths,line,truncated};
 }
 
-async function findText(workspace, query, searchWorkspace, signal) {
+async function findText(workspace, query, searchWorkspace, signal, selectedPath) {
   if (query === "") return {matches:[],truncated:false};
   const root = (await locate(workspace,"",true)).file;
-  const result = JSON.parse(await searchWorkspace({query,mode:"text"},root,signal,{previewLocations:true}));
+  if (selectedPath !== undefined) await locate(root,selectedPath,false);
+  const result = JSON.parse(await searchWorkspace({query,mode:"text"},root,signal,{previewLocations:true,selectedPath}));
   // Enforce the preview's path restrictions before displaying snippets.
   const allowed = new Set();
-  for (const ref of new Set(result.matches.map(match => match.path))) {
+  for (const ref of new Set([...result.matches.map(match => match.path),...(result.skippedPaths || [])])) {
     signal?.throwIfAborted();
     if (await locate(root,ref,false).then(() => true,() => false)) allowed.add(ref);
   }
-  return {matches:result.matches.filter(match => allowed.has(match.path)),truncated:result.truncated};
+  if (result.skippedPaths) result.skippedPaths = result.skippedPaths.filter(ref => allowed.has(ref));
+  return {...result,matches:result.matches.filter(match => allowed.has(match.path))};
 }
 
 async function resolveLocations(workspace, paths) {
@@ -181,27 +183,45 @@ async function resolveLocations(workspace, paths) {
   return resolved;
 }
 
-async function previewFile(workspace, ref, atLine, readText) {
+async function previewFile(workspace, ref, atLine, readTextPage, page) {
   try {
     const {file, stat} = await locate(workspace, ref, false);
     if (atLine !== undefined && (!Number.isSafeInteger(atLine) || atLine < 1))
       throw Error("Choose a valid line in this file.");
-    if (atLine && stat.size > previewLimit) {
+    if (page !== undefined && (!Number.isSafeInteger(page?.startLine) || !Number.isSafeInteger(page?.endLine) ||
+        page.startLine < 1 || page.endLine < page.startLine || page.endLine - page.startLine >= 128))
+      throw Error("Choose a preview page of up to 128 lines.");
+    let rangeNotice;
+    if (readTextPage && stat.size > previewLimit) {
       // Reuse the engine's bounded range reader so a change beyond the first
       // 64 KiB is visible without loading the complete file into the renderer.
-      const contextStart = Math.max(1,atLine-20);
-      for (const [firstLine,endLine] of [[contextStart,contextStart+127],[atLine,atLine]]) {
+      const firstLine = page?.startLine ?? Math.max(1,(atLine ?? 1)-20);
+      try {
+        let start = firstLine;
+        let range;
         try {
-          const text = await readText(file,stat,{startLine:firstLine,endLine});
-          const current = await locate(workspace,ref,false);
-          if (!sameFile(stat,current.stat)) throw Error("The file changed while reading. Open it again.");
-          return {path:ref,text,firstLine,size:stat.size,truncated:firstLine > 1 || Buffer.byteLength(text) < stat.size};
+          range = await readTextPage(file,stat,{startLine:start,endLine:page?.endLine ?? start+127,alignEnd:page?.alignEnd === true});
         } catch (error) {
-          // A large neighboring line can exhaust the budget even when the target fits.
-          if (/selected text exceeds/.test(error.message)) continue;
-          if (/Range starts beyond|range is beyond/.test(error.message)) break;
-          throw error;
+          if (page || !atLine || start === atLine || !/selected text exceeds/.test(error.message)) throw error;
         }
+        if (!range || !page && atLine && range.hasNext && range.lastLine < atLine) {
+          start = atLine;
+          range = await readTextPage(file,stat,{startLine:start,endLine:start+127});
+        }
+        const {text,lastLine,hasNext} = range;
+        const current = await locate(workspace,ref,false);
+        if (!sameFile(stat,current.stat)) throw Error("The file changed while reading. Open it again.");
+        start = range.firstLine ?? start;
+        return {path:ref,text,firstLine:start,lastLine,hasNext,size:stat.size,revision:[stat.dev,stat.ino,stat.size,stat.ctimeMs].join("/"),
+          truncated:start > 1 || hasNext};
+      } catch (error) {
+        // The current file may be shorter, or its lines too large to preview.
+        // The ordinary file preview remains available in either case.
+        if (page && /selected text exceeds/.test(error.message))
+          throw Error("Line " + (page.alignEnd ? page.endLine : firstLine) + " exceeds the 512 KiB preview limit. Use Find file to open another line.");
+        if (page || !/Range starts beyond|range is beyond|selected text exceeds/.test(error.message)) throw error;
+        rangeNotice = error.message;
+        if (atLine) return {...await previewFile(workspace,ref,undefined,readTextPage),rangeNotice};
       }
     }
     const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -225,7 +245,7 @@ async function previewFile(workspace, ref, atLine, readText) {
         text = new TextDecoder("utf-8",{fatal:true}).decode(bytes,{stream:truncated});
       } catch { throw Error("Preview is available for UTF-8 text files only."); }
       if (/[\x00-\x08\x0e-\x1f\x7f]/u.test(text)) throw Error("Preview is available for UTF-8 text files only.");
-      return {path:ref, text, size:stat.size, truncated};
+      return {path:ref, text, size:stat.size, truncated,...(rangeNotice ? {rangeNotice} : {})};
     } finally { await handle.close(); }
   } catch (error) { throw readableError(error, "This file no longer exists in the workspace."); }
 }
