@@ -22,6 +22,7 @@ function installApplicationMenu(isConversationWindow) {
       { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" },
     ] },
     { label: "&View", submenu: [
+      command("openCommandPalette", "Find an Action…", "CmdOrCtrl+Shift+P"),
       command("sideToggle", "Toggle Sidebar", "CmdOrCtrl+B"),
       { type: "separator" },
       { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" },

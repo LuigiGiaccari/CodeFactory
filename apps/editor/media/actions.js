@@ -390,6 +390,8 @@ function conversationActions(by,post) {
     by("jobCancel").disabled=pending||!["running","starting"].includes(by("jobState").textContent);
     by("jobReuse").hidden=!selectedJob || !["succeeded","failed","cancelled","interrupted"].includes(selectedJob.state);
     by("jobReuse").disabled=pending;
+    by("jobFindInOutput").hidden=!by("jobMonitorPanel") || !selectedJob;
+    by("jobFindInOutput").disabled=pending;
   }
   const argRows=by("jobArgs");
   const jobArguments=()=>Array.from(argRows.querySelectorAll("input"),input=>input.value);

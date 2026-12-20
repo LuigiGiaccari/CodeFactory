@@ -3,6 +3,8 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   const results = by("fileTextResults"), status = by("fileTextStatus");
   let generation = 0, timer, pending, acceptFirst = false;
   const skipped = by("fileTextSkipped"), files = by("fileTextFile"), back = by("fileTextWorkspace");
+  const navigation = by("matchNavigation");
+  let matches = [], selected = -1, scrollTop = 0;
   let selectedPath;
 
   function invalidate() {
@@ -13,6 +15,9 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       void search("").catch(() => {});
     }
     results.replaceChildren();
+    matches = [];
+    selected = -1;
+    navigation.hidden = true;
     status.textContent = "";
     skipped.hidden = true;
     back.hidden = !selectedPath;
@@ -25,12 +30,12 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       if (!groups.has(match.path)) groups.set(match.path,[]);
       groups.get(match.path).push(match);
     }
-    for (const [path,matches] of groups) {
+    for (const [path,fileMatches] of groups) {
       const group = document.createElement("section"), heading = document.createElement("h3");
       group.className = "file-text-group";
       heading.textContent = path;
       group.append(heading);
-      for (const match of matches.sort((a,b) => a.line-b.line)) {
+      for (const match of fileMatches.sort((a,b) => a.line-b.line)) {
         const row = document.createElement("button"), number = document.createElement("small");
         const snippet = document.createElement("code"), highlight = document.createElement("mark");
         row.type = "button";
@@ -41,10 +46,9 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
         highlight.textContent = query;
         snippet.append(match.text.slice(0,match.snippetOffset),highlight,match.text.slice(match.snippetOffset+query.length));
         row.append(number,snippet);
-        row.onclick = () => {
-          dialog.close();
-          openMatch(match,query);
-        };
+        const index = matches.length;
+        matches.push({row, match, query});
+        row.onclick = () => choose(index);
         group.append(row);
       }
       results.append(group);
@@ -89,6 +93,40 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     },160);
   }
   input.oninput = refresh;
+  function choose(index) {
+    const item = matches[index];
+    if (!item) return;
+    matches[selected]?.row.removeAttribute("aria-current");
+    selected = index;
+    item.row.setAttribute("aria-current","true");
+    if (dialog.open) {
+      scrollTop = results.scrollTop;
+      dialog.close();
+    }
+    openMatch(item.match,item.query);
+    navigation.hidden = false;
+    by("matchPosition").textContent = (index+1) + " of " + matches.length;
+    by("previousMatch").disabled = by("nextMatch").disabled = matches.length < 2;
+  }
+  function step(offset) {
+    if (matches.length > 1) choose((selected + matches.length + offset) % matches.length);
+  }
+  by("previousMatch").onclick = () => step(-1);
+  by("nextMatch").onclick = () => step(1);
+  by("backToMatches").onclick = () => {
+    if (!matches[selected]) return;
+    dialog.showModal();
+    results.scrollTop = scrollTop;
+    const row = matches[selected].row;
+    row.focus({preventScroll:true});
+    row.scrollIntoView({block:"nearest"});
+  };
+  document.addEventListener("keydown",event => {
+    if (event.key !== "F3" || event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
+        navigation.hidden || !navigation.getClientRects().length || document.querySelector("dialog[open], :popover-open")) return;
+    event.preventDefault();
+    step(event.shiftKey ? -1 : 1);
+  });
   by("fileTextSearchFile").onclick = () => { selectedPath = files.value; refresh(); input.focus(); };
   back.onclick = () => { selectedPath = undefined; refresh(); input.focus(); };
   dialog.addEventListener("keydown",event => {
@@ -119,11 +157,12 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   }
   by("sideFindText").onclick = () => showDialog();
   by("sideSearchCurrentFile").onclick = () => showDialog(currentFile());
-  dialog.addEventListener("close",invalidate);
-  return function changeWorkspace(available) {
+  dialog.addEventListener("close",() => { if (!dialog.open && selected < 0) invalidate(); });
+  function changeWorkspace(available) {
     if (dialog.open) dialog.close();
     invalidate();
     input.value = "";
     by("sideFindText").disabled = !available;
-  };
+  }
+  return {changeWorkspace, leavePreview() { navigation.hidden = true; }};
 }

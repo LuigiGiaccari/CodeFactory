@@ -81,4 +81,28 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#sideConversations").click();
   await page.locator("#sideSessionList").getByRole("button",{name:"Review the measurements",exact:true}).waitFor();
   console.log("Projects isolate conversations and New draft modes in shared folders, restore a draft from the Drafts filter and reopen chats across folders.");
+  const moved = path.join(home,"calibration-renamed");
+  await fs.rename(first,moved);
+  await page.locator("#sideProjects").click();
+  const locate = folders.getByRole("button",{name:"Locate folder: "+first,exact:true});
+  await locate.waitFor();
+  assert.ok((await locate.innerText()).includes(first));
+  await app.evaluate(({dialog},moved) => {
+    const original = dialog.showOpenDialog;
+    dialog.showOpenDialog = async (_window,options) => {
+      dialog.showOpenDialog = original;
+      if (options.buttonLabel !== "Reconnect folder") throw Error("Expected the reconnect picker");
+      return {canceled:false,filePaths:[moved]};
+    };
+  },moved);
+  await locate.click();
+  await folders.getByTitle(moved,{exact:true}).waitFor();
+  await page.waitForFunction(text=>document.querySelector("#prompt").value === text && document.querySelector("#mode").value === "ask",draft);
+  await chats.getByText("Review the calibration",{exact:true}).click();
+  await page.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
+  await page.locator("#sideProjects").click();
+  await projects.getByRole("button",{name:other,exact:true}).click();
+  await locate.waitFor();
+  assert.equal(await chats.locator("button").count(),0);
+  console.log("Locate folder restored the draft, mode and saved chat at the moved path, and kept the other project's missing folder separate.");
 };

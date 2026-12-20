@@ -1,0 +1,80 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const {png} = require("../../../tests/attachment-fixture.cjs");
+
+const prompt = "Review the public method in revision.js";
+const note = "Keep the public method name.";
+const filename = "revision.js";
+const current = "export function existing() { return 1; }\n";
+const first = "export function renamed() { return 2; }\n";
+const revised = "export function existing() { return 2; }\n";
+
+function reply(body) {
+  if (body.messages.findLast(message=>message.role==="user")?.content !== prompt) return;
+  const last = body.messages.at(-1);
+  const second = last.role === "tool";
+  if (second && !(last.content.includes(note) && last.content.includes(filename))) return;
+  const message = {role:"assistant",content:null,tool_calls:[{id:second?"revised-edit":"initial-edit",type:"function",
+    function:{name:"write_file",arguments:JSON.stringify({path:filename,content:second?revised:first})}}]};
+  return {choices:[{message,finish_reason:"tool_calls"}],usage:{prompt_tokens:4,completion_tokens:2}};
+}
+
+async function verify({app,page,root,calls,openReview,send,waitIdle,pass}) {
+  const text = path.join(root,"facts.txt"), image = path.join(root,"reference.png"), binary = path.join(root,"invalid.bin");
+  await fs.writeFile(text,"Facts for review");
+  await fs.writeFile(image,png);
+  await fs.writeFile(binary,Buffer.from([0,2,4]));
+  const before = calls.length;
+  await app.evaluate(({dialog},files)=>{
+    const original = dialog.showOpenDialog;
+    dialog.showOpenDialog = async (_window,options)=>{
+      dialog.showOpenDialog = original;
+      if (!options.properties.includes("multiSelections")) throw Error("The picker only accepts one file.");
+      return {canceled:false,filePaths:files};
+    };
+  },[text,image,binary]);
+  await page.locator("#attachToggle").click();
+  await page.locator("#attach").click();
+  await page.locator("#status").filter({hasText:"invalid.bin"}).waitFor();
+  assert.match(await page.locator("#status").innerText(),/2 files attached.*invalid.bin.*UTF-8/s);
+  await page.getByRole("button",{name:"Preview facts.txt",exact:true}).click();
+  await page.locator("#attachmentText").getByText("Facts for review",{exact:true}).waitFor();
+  await page.locator("#closeAttachments").click();
+  await page.getByRole("button",{name:"Remove facts.txt",exact:true}).click();
+  await page.getByRole("button",{name:"Remove reference.png",exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector("#attachment").childElementCount);
+  // Chromium's native drag data carries filesystem-backed Files, as Explorer does.
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const box = await page.locator("#prompt").boundingBox();
+    const payload = {x:Math.round(box.x+10),y:Math.round(box.y+10),data:{items:[],files:[image,text,binary],dragOperationsMask:1}};
+    for (const type of ["dragEnter","dragOver","drop"]) await cdp.send("Input.dispatchDragEvent",{type,...payload});
+  } finally { await cdp.detach(); }
+  await page.getByRole("button",{name:"Preview reference.png",exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector("#attachmentImage").naturalWidth===2);
+  await page.locator("#closeAttachments").click();
+  assert.equal(await page.locator("#attachment .attachment-chip").count(),2);
+  assert.equal(calls.length,before);
+  await page.getByRole("button",{name:"Remove facts.txt",exact:true}).click();
+  await page.getByRole("button",{name:"Remove reference.png",exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector("#attachment").childElementCount);
+  pass("Mixed picker and Explorer drop stage individual text and image snapshots, explain skipped files and send nothing");
+
+  const target = path.join(root,filename);
+  await fs.writeFile(target,current);
+  const original = await openReview(app,()=>send(page,prompt));
+  await original.getByRole("button",{name:"Request changes…"}).click();
+  assert.equal(await original.locator("#send-revision").isDisabled(),true);
+  await original.getByLabel("What should change in this proposal?").fill(note);
+  const next = await openReview(app,()=>original.getByRole("button",{name:"Send feedback"}).click());
+  await next.getByRole("button",{name:"Full proposed file"}).click();
+  assert.equal(await next.locator("#complete-proposal").textContent(),revised);
+  assert.equal(await fs.readFile(target,"utf8"),current);
+  await next.getByRole("button",{name:"Apply change"}).click();
+  await waitIdle(page);
+  assert.equal(await fs.readFile(target,"utf8"),revised);
+  pass("Request changes sends file-specific feedback and leaves the original intact until the revised diff is approved");
+}
+
+module.exports = {verify,reply};

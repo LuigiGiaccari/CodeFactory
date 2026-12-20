@@ -1,0 +1,54 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+
+module.exports = async function searchNavigationPalette(page,workspace) {
+  const prompt = page.locator("#prompt"), commands = page.locator("#commandInput");
+  await prompt.press("Control+Shift+p");
+  await commands.fill("saved plan");
+  const plan = page.locator("#command-showPlan");
+  assert.equal(await plan.getAttribute("aria-disabled"),"true");
+  assert.match(await plan.textContent(),/Save a plan/);
+  await commands.press("ArrowDown");
+  assert.equal(await commands.getAttribute("aria-activedescendant"),"command-executePlan");
+  await commands.press("Enter");
+  assert.ok(await commands.isVisible());
+  await commands.fill("model priority");
+  await commands.press("Enter");
+  await page.locator("#routerDialog[open]").waitFor();
+  await page.locator("#routerClose").click();
+  await page.locator("#toolsToggle").click();
+  await page.locator("#openCommandPalette").click();
+  await commands.fill("search workspace contents");
+  await commands.press("Enter");
+  const query = "searchNavigationFixture";
+  await fs.writeFile(path.join(workspace,"navigation-a.txt"),Array.from({length:42},(_,i) => query+" "+i).join("\n"));
+  await fs.writeFile(path.join(workspace,"navigation-b.txt"),query);
+  const input = page.locator("#fileTextInput"), rows = page.locator("#fileTextResults button");
+  await input.fill(query);
+  await rows.nth(42).waitFor();
+  // Follow the last match and wrap across files in both directions.
+  const last = rows.last(), lastPath = await last.getAttribute("data-path");
+  await last.click();
+  const title = page.locator("#sideFileTitle");
+  const atMatch = position => page.waitForFunction(value=>document.getElementById("matchPosition").textContent === value,position+" of 43");
+  await atMatch(43);
+  await page.locator("#nextMatch").click();
+  await atMatch(1);
+  assert.notEqual(await title.textContent(),lastPath);
+  await page.keyboard.press("Shift+F3");
+  await atMatch(43);
+  assert.equal(await title.textContent(),lastPath);
+  // A new hit on disk must not alter the original result set on Back.
+  await fs.writeFile(path.join(workspace,"navigation-c.txt"),query);
+  await page.locator("#backToMatches").click();
+  assert.equal(await rows.count(),43);
+  assert.equal(await last.evaluate(row=>row===document.activeElement && row.getAttribute("aria-current")==="true"),true);
+  assert.ok(await page.locator("#fileTextResults").evaluate(node=>node.scrollTop>0));
+  await last.press("Enter");
+  await page.locator("#sideFilePreview").press("F3");
+  await atMatch(1);
+  await page.locator("#previousMatch").click();
+  await atMatch(43);
+  console.log("File search navigated 43 cached matches across files, wrapped by keyboard and restored result focus and scroll. Action search found router settings and explained a missing saved plan.");
+};

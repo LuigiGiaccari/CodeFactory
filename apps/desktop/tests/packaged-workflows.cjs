@@ -33,7 +33,7 @@ function provider() {
       const body = JSON.parse(text);
       // Attachment tests count the requests that can carry the draft's attachments.
       if (!quality.isFollowup(body)) calls.push(body);
-      const completion = attachments.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
+      const completion = require("./attachment-batch-and-revision.cjs").reply(body) || attachments.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
         catalog.reply(body) || conversation.reply(body) || repair.reply(body);
       if (completion) {
         res.writeHead(200, {"content-type": "application/json"});
@@ -208,6 +208,7 @@ async function main() {
     await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("64 KB"));
     assert.equal(await page.locator("#attachment").textContent(),"");
     pass("Text attachment delivery, cleanup and size limit");
+    await require("./attachment-batch-and-revision.cjs").verify({app,page,root:one,calls,openReview,send,waitIdle,pass});
 
     const denied=path.join(one,"existing.txt"); await fs.writeFile(denied,priorText);
     for (const dismiss of ["Decline", "Escape", "Close", "Stop"]) {
