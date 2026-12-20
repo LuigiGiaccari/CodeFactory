@@ -188,8 +188,10 @@ async function exercise(phase,frame,workspace) {
     await native(phase,phase==="Repair"?"Repair":"DeclineCommand");
     await reply(frame,phase==="Repair"?repair.success:repair.denied);
   } else if (phase==="ResumeRepair") {
-    await select(frame,"Saved conversations",repair.prompt);
+    const sessions=frame.getByRole("combobox",{name:"Saved conversations",exact:true});
+    await sessions.selectOption({label:repair.prompt});
     await reply(frame,repair.success);
+    assert.equal(await sessions.locator("option:checked").textContent(),repair.prompt);
     await report(frame);
   } else if (phase==="PlanAndCompact") {
     await planAndCompact(frame,workspace);
