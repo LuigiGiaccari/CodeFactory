@@ -8,6 +8,9 @@ const constraint = "Preserve the comet manifest format.";
 const draft = "Finish the pending catalog check.";
 const summary = "Keep the comet manifest format [m1]. Validate catalog.csv against the sample rows before declaring completion.";
 const suggestion = "Validate catalog.csv against the sample rows while preserving the comet manifest format. Report any incompatible rows and the exact check used.";
+const progress = "Summarize the remaining catalog check.";
+const pendingCheck = "Two sample rows still need validation.";
+const followup = "Validate the two remaining sample rows in catalog.csv.";
 const count = 1400;
 const messages = () => Array.from({length:count},(_,index) => ({
   role:index%2 ? "assistant" : "user",
@@ -32,6 +35,15 @@ function reply(body) {
     assert.ok(data.history.some(entry=>entry.text.includes("validate catalog.csv")));
     assert.ok(!body.tools?.length);
     text = suggestion;
+  } else if (last.role==="user" && last.content===progress) {
+    text=pendingCheck;
+  } else if (first.role==="system" && first.content.startsWith("Suggest a single short next message")) {
+    const data=JSON.parse(last.content);
+    if (!data.history.some(row=>row.text===pendingCheck)) return null;
+    assert.ok(data.history.some(row=>row.text===progress));
+    assert.equal(data.draft,"");
+    assert.ok(!body.tools?.length);
+    text=followup;
   } else return null;
   return {choices:[{message:{role:"assistant",content:text},finish_reason:"stop"}],usage:{prompt_tokens:190,completion_tokens:28}};
 }
@@ -45,4 +57,4 @@ async function seed(home,workspace) {
     updatedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
   return {id,file};
 }
-module.exports = {title,constraint,draft,summary,suggestion,count,messages,reply,seed};
+module.exports = {title,constraint,draft,summary,suggestion,progress,followup,count,messages,reply,seed};

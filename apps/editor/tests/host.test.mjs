@@ -5,7 +5,64 @@ import os from "node:os";
 import path from "node:path";
 import { createEngine } from "../../../packages/engine/index.js";
 import { createChatHost } from "../host.mjs";
+import { readSession } from "../../../packages/engine/sessions.js";
 import hostFlow from "./host-flow.cjs";
+
+test("a foreground turn preempts an automatic suggestion and accounts for its dispatched call",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-followup-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data"),profilePath=path.join(tmp,"config.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  const entered=Promise.withResolvers(),events=[];
+  let autoCalls=0;
+  t.mock.method(globalThis,"fetch",async(_url,{body,signal})=>{
+    const request=JSON.parse(body);
+    if (request.messages[0].content.startsWith("Suggest a single short next message")) {
+      autoCalls++;
+      entered.resolve();
+      if (autoCalls===1) await new Promise((_,reject)=>signal.addEventListener("abort",()=>reject(signal.reason),{once:true}));
+    }
+    return Response.json({choices:[{message:{content:"Continue checking the remaining rows."}}]});
+  });
+  const engine=await createEngine({profilePath,home});
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>profilePath,
+    post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  const key=()=>events.findLast(m=>m.type==="ready").conversationKey;
+  await host.handle({type:"ready"});
+  await host.handle({type:"setFollowups",enabled:true,conversationKey:key()});
+  await host.handle({type:"run",prompt:"Inspect the catalog."});
+  const sessionId=events.findLast(m=>m.type==="ready").sessionId;
+  assert.equal(await engine.followupPreference({workspace,sessionId}),true);
+  const followup=host.handle({type:"suggest",followup:true,conversationKey:key(),ticket:1});
+  await entered.promise;
+  await host.handle({type:"run",prompt:"Keep both columns."});
+  await followup;
+  const session=await readSession(home,workspace,sessionId);
+  assert.deepEqual(session.ledger.map(row=>[row.kind,row.status]),
+    [["completion","success"],["suggestion","failed"],["completion","success"]]);
+  assert.deepEqual(events.filter(m=>m.type==="suggestion").map(m=>m.text),[""]);
+  assert.ok(!events.some(m=>m.type==="error"));
+  // A second window has already appended another turn to this same chat.
+  const otherWindow=await createEngine({profilePath,home});
+  const later=await otherWindow.run({workspace,sessionId,prompt:"Update the third column."});
+  assert.equal(later.replyIndex,5);
+  assert.equal(later.work,undefined);
+  await host.handle({type:"suggest",followup:true,conversationKey:key(),ticket:2});
+  assert.deepEqual(events.at(-1),{type:"suggestion",conversationKey:key(),ticket:2,draft:undefined,text:""});
+  const advanced=await readSession(home,workspace,sessionId);
+  assert.equal(advanced.ledger.length,session.ledger.length+1);
+  assert.equal(autoCalls,1);
+  // Revoking consent from that other window also prevents a call after the next local turn.
+  await host.handle({type:"run",prompt:"Keep the fourth column."});
+  await engine.followupPreference({workspace,sessionId,enabled:false});
+  await host.handle({type:"suggest",followup:true,conversationKey:key(),ticket:3});
+  assert.equal(events.at(-1).type,"followupSetting");
+  assert.equal(events.at(-1).enabled,false);
+  assert.equal(autoCalls,1);
+});
 
 test("chat host handles setup, write consent, failed runs, reporting and workspace-bound resume",async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),"codefactory-editor-"));

@@ -110,3 +110,5 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
 #actPermissionsDialog .tools { justify-content:flex-end; margin-bottom:0 }
 #permissionStatus { font-size:.9em }
 #permissionStatus:empty { display:none }
+#followupPreview { padding:.5rem 0; border-top:1px solid GrayText }
+#followupText { white-space:pre-wrap; overflow-wrap:anywhere; max-height:12vh; overflow:auto; margin:.3rem 0 }
