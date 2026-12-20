@@ -235,6 +235,32 @@ for (const client of ["editor","desktop"]) {
     assert.notEqual(input.placeholder,"Verify the result.");
     assert.ok(ui.sent.every(m=>m.type!=="run"));
   });
+  test(client+" keeps a local follow-up when the model is unavailable or has no proposal",t=>{
+    t.mock.timers.enable({apis:["setTimeout"]});
+    const ui=view(client), input=ui.get("prompt");
+    const ready={type:"ready",sessions:[],presets:[],modelCatalog:[],favoriteModels:[],
+      sessionId:"saved",conversationKey:"chat",followups:true};
+    ui.receive(ready);
+    const fallback=input.placeholder;
+    assert.match(fallback,/verify/);
+    assert.equal(ui.get("improve").disabled,false);
+    for (const [index,response] of [[2,{text:""}],[4,{error:"Provider offline."}]]) {
+      ui.receive({type:"finished",conversationKey:"chat",outcome:"complete",suggestionReplyIndex:index});
+      t.mock.timers.tick(1000);
+      const request=ui.sent.at(-1);
+      assert.equal(request.followup,true);
+      ui.receive({type:"suggestion",conversationKey:"chat",ticket:request.ticket,...response});
+      assert.equal(input.placeholder,fallback);
+      const count=ui.sent.length;
+      ui.receive({...ready,suggestionReplyIndex:index});
+      t.mock.timers.tick(5000);
+      assert.equal(ui.sent.length,count);
+    }
+    ui.receive({type:"followupSetting",conversationKey:"chat",enabled:false});
+    assert.notEqual(input.placeholder,fallback);
+    assert.equal(ui.get("promptHint").textContent,"");
+    assert.equal(input.value,"");
+  });
   test(client+" applies Act permissions to the selected scope and discards cancelled edits",()=>{
     const ui=view(client), conversationKey="task-one";
     const none={read:false,edit:false,commands:false,mcp:false,web:false};

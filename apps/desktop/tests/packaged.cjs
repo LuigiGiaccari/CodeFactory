@@ -133,6 +133,12 @@ async function main() {
     assert.ok(await page.locator("#issueTitle").inputValue());
     assert.ok(await page.locator("#issueBody").inputValue());
     await page.locator("#cancelIssue").click();
+    await page.locator("#prompt").fill("Keep this draft.");
+    await clickTool(page,"#report");
+    await page.locator("#description").fill("The reply stopped midway.");
+    await page.locator("#draftFix").click();
+    assert.match(await page.locator("#prompt").inputValue(),/^Keep this draft\.\n\nInvestigate this conversation problem: The reply stopped midway\./);
+    await page.locator("#prompt").fill("");
     const id = await page.locator("#sessions").inputValue();
     assert.ok(id);
     await require("./sidebar-flow.cjs")(app,page,workspace);

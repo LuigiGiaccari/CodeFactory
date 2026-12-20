@@ -22,8 +22,8 @@ async function location(home, workspace) {
 
 // Keep the sidebar fields together on the first line of the same atomic JSON
 // manifest, so even a cold sidebar can list chats without loading transcripts.
-function serializeManifest({sessionId,title,updatedAt,...body}) {
-  const header = JSON.stringify({sessionId,title,updatedAt});
+function serializeManifest({sessionId,title,updatedAt,promptDraft,...body}) {
+  const header = JSON.stringify({sessionId,title,updatedAt,...(promptDraft && {promptDraft:true})});
   return header.slice(0,-1) + ",\n" + JSON.stringify(body).slice(1);
 }
 
@@ -46,7 +46,7 @@ async function readSessionHeader(file) {
   } finally { await handle.close(); }
 }
 
-export async function listSessions(home, workspace, signal) {
+export async function listSessions(home, workspace, signal, includeDraftId) {
   const { dir } = await location(home, workspace);
   let names;
   try { names = await fs.readdir(dir); }
@@ -54,17 +54,18 @@ export async function listSessions(home, workspace, signal) {
   const items = [];
   const entries = new Set(names);
   async function readItem(name) {
-    const { sessionId, title, updatedAt } = await readSessionHeader(path.join(dir,name));
+    const { sessionId, title, updatedAt, promptDraft } = await readSessionHeader(path.join(dir,name));
+    if (promptDraft && sessionId!==includeDraftId) return null;
     const stem = name.slice(0,-5);
     const displayTitle = entries.has(stem+".title") ? await fs.readFile(path.join(dir,stem+".title"),"utf8") : title;
-    return { sessionId, title:displayTitle, updatedAt, ...(entries.has(stem+".pin") && {pinned:true}) };
+    return { sessionId, title:displayTitle, updatedAt, ...(promptDraft && {promptDraft:true}), ...(entries.has(stem+".pin") && {pinned:true}) };
   }
   const journals = names.filter(entry => entry.endsWith(".json"));
   for (let i=0;i<journals.length;i+=4) {
     signal?.throwIfAborted();
     items.push(...await Promise.all(journals.slice(i,i+4).map(readItem)));
   }
-  return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export async function searchSessions(home,workspace,query,signal) {

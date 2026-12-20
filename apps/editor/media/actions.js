@@ -229,7 +229,7 @@ function suggestionControls(by,post) {
   let mode="act", enabled=true, blocked=true, dismissed=false;
   function draw() {
     prompt.placeholder=ghost || defaultHint;
-    improve.disabled=blocked || !key || !!request || !(ghost || prompt.value.trim());
+    improve.disabled=blocked || !key || (request && !request.followup) || !(ghost || prompt.value.trim());
     toggle.setAttribute("aria-pressed",String(enabled));
     toggle.textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
     if (ghost) hint.textContent="Tab to accept";
@@ -252,7 +252,12 @@ function suggestionControls(by,post) {
   }
   function offer() {
     if (blocked || !enabled || !key || dismissed || prompt.value || request) return;
-    if (!sessionId) { ghost=starters[mode] || starters.act; draw(); return; }
+    if (!sessionId) {
+      if (!ghost) ghost=starters[mode] || starters.act;
+      draw(); return;
+    }
+    ghost ||= "Review the latest result and suggest how I can verify it.";
+    draw();
     if (!Number.isSafeInteger(eligible) || lastTurn===eligible || timer) return;
     timer=setTimeout(()=>{
       timer=undefined;
@@ -277,6 +282,10 @@ function suggestionControls(by,post) {
   };
   improve.onclick=()=>{
     if (improve.disabled) return;
+    clearTimeout(timer);
+    timer=undefined;
+    lastTurn=eligible;
+    if (request?.followup) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
     const draft=prompt.value || ghost;
     begin(false,draft);
     hint.textContent="Improving prompt…";
@@ -300,6 +309,7 @@ function suggestionControls(by,post) {
         enabled=m.followups!==false;
         draw(); offer();
       } else if (m.type==="workflowState") {
+        if (!sessionId && ghost===starters[mode]) ghost="";
         mode=m.state.mode; offer();
       } else if (m.type==="followupSetting" && key===m.conversationKey) {
         enabled=m.enabled;

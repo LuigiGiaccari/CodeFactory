@@ -110,6 +110,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const messages = session.messages;
   if (!input.contextOnly || save || request.content) messages.push(storedRequest);
   if (save) {
+    delete session.promptDraft;
     (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft})});
     if (paths.length || session.rulePaths) session.rulePaths = paths.filter(name => clean(name) === name);
     session.title ||= storedRequest.content.trim().slice(0, 100);
@@ -422,6 +423,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
             return {sessionId:session.sessionId,suggestion:""};
         }
         applyDraftPermissions(session,input);
+        if (!input.sessionId && input.hideUntilFirstTurn) session.promptDraft=true;
         const config = await mcpSettings.forWorkspace(root);
         session.mode = validMode(session.mode ?? input.mode ?? "act");
         const {privateLines} = await collectRules({config,root,includeProject:false});
@@ -460,7 +462,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       session.mode = validMode(input.mode ?? session.mode ?? "act");
       return runConversation(await mcpSettings.forWorkspace(root),home,session,root,undefined,request,{...input,prepared,preferencesHome});
     },
-    sessions: workspace => listSessions(home, workspace),
+    sessions: (workspace,includeDraftId) => listSessions(home,workspace,undefined,includeDraftId),
     async conversationHistory({ workspace, sessionId }) {
       const session = await readSession(home, workspace, sessionId);
       return session.messages

@@ -115,7 +115,8 @@ export function createChatHost(api) {
   async function refresh(adoptNewDraft=false, firstWorkspace=false) {
     await showLocation(adoptNewDraft,firstWorkspace);
     const instance = await getEngine();
-    const sessions = workspace ? await instance.sessions(workspace) : [];
+    const records = workspace ? await instance.sessions(workspace,sessionId) : [];
+    const sessions = records.filter(record=>!record.promptDraft);
     const models = instance.models(), presets = instance.presets?.() || [];
     if (api.imageDrafts && routingEngine !== instance) {
       // Route locally so aliases, virtual models and profile pools match the actual send.
@@ -133,7 +134,7 @@ export function createChatHost(api) {
       actPermissions: await permissionsFor(instance),
       presets,
       sessions,
-      sessionId,
+      sessionId:records.some(record=>record.promptDraft) ? undefined : sessionId,
       conversationKey,
       followups,
       suggestionReplyIndex:eligibleTurn,
@@ -199,8 +200,12 @@ export function createChatHost(api) {
     workspace=tree?.workspace || root;
     const selected=workspace && api.getSelectedSession?.(workspace);
     if (selected) {
-      if ((await instance.sessions(workspace)).some(item=>item.sessionId===selected))
-        return resume(instance,selected);
+      const record=(await instance.sessions(workspace,selected)).find(item=>item.sessionId===selected);
+      if (record?.promptDraft) {
+        changeConversation(selected);
+        return refresh(false,firstWorkspace);
+      }
+      if (record) return resume(instance,selected);
       await api.setSelectedSession(workspace,undefined);
       if (sessionId) changeConversation(undefined);
     }
@@ -611,7 +616,7 @@ export function createChatHost(api) {
         if (signal.aborted || key !== conversationKey) return;
         const instance = await getEngine();
         signal.throwIfAborted();
-        const result = await instance.suggestPrompt({workspace,sessionId,actPermissions:draftPermissions,mode,
+        const result = await instance.suggestPrompt({workspace,sessionId,actPermissions:draftPermissions,mode,hideUntilFirstTurn:true,
           followup:automatic,promptAction:message.promptAction,expectedReplyIndex,draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal});
         if (automatic && result.followups === false) {
           followups = false;
