@@ -105,6 +105,7 @@ async function main() {
     app = await _electron.launch({ executablePath, env, timeout: 30000 });
     const page = await app.firstWindow();
     await page.locator("#modelList [data-model=sample]").waitFor({ state: "attached", timeout: 12000 });
+    await require("./application-menu.cjs")(app, page);
     await modelPicker.verify(page, "sample answer");
     await actPermissions.verify(page, id => page.locator('[data-session-id="'+id+'"]').click());
     assert.equal(requests.at(-1).model, "quick-edit");
@@ -160,6 +161,7 @@ async function main() {
     assert.equal(requests.at(-1).messages.at(-1).content, "First line\nSecond line");
     await require("./transcript-flow.cjs")(app,page);
     await require("./workbench-flow.cjs")(app,page);
+    await require("./projects-flow.cjs")(app,page,home);
     console.log(
       "Packaged desktop shows profile models and cost, streams, saves a local report without transcript, resumes and cancels.",
     );

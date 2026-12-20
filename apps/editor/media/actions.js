@@ -220,17 +220,20 @@ function memoryControls(by,post) {
 function suggestionControls(by,post) {
   const prompt=by("prompt"), dialog=by("suggestDialog"), checkbox=by("autoFollowups");
   const preview=by("followupPreview"), status=dialog.querySelector("[role=status]");
+  const editor=by("suggestionText"), use=by("useSuggestion");
   let key, ticket=0, request, suggestion;
   function invalidate() {
     if (request) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
     request=suggestion=undefined;
     preview.hidden=true;
-    by("useSuggestion").disabled=true;
-    by("followupText").textContent=by("suggestionText").textContent="";
+    use.disabled=true;
+    by("followupText").textContent="";
+    editor.value="";
+    editor.readOnly=true;
   }
-  function begin(followup) {
+  function begin(followup,promptAction) {
     invalidate();
-    request={ticket:++ticket,draft:prompt.value,followup};
+    request={ticket:++ticket,draft:prompt.value,followup,promptAction};
     if (followup) {
       preview.hidden=false;
       by("useFollowup").hidden=true;
@@ -240,19 +243,25 @@ function suggestionControls(by,post) {
   }
   function apply() {
     if (!suggestion || suggestion.draft!==prompt.value) return;
-    const text=suggestion.text;
+    const text=dialog.open ? editor.value.trim() : suggestion.text;
+    if (!text) return;
     if (dialog.open) dialog.close();
     invalidate();
     prompt.value=text;
     prompt.oninput();
     prompt.focus();
   }
-  by("suggest").onclick=()=>{
-    invalidate();
+  function openPreview(action) {
+    if (!key || (action==="improve" && !prompt.value.trim())) return;
+    by("suggestionHeading").textContent=action==="improve" ? "Improve prompt" : "Suggest a prompt";
+    use.textContent=prompt.value.trim() ? "Replace draft" : "Use in draft";
+    status.textContent=action==="improve" ? "Improving your draft…" : "Preparing a prompt…";
     dialog.showModal();
-    status.textContent=prompt.value.trim() ? "Preparing a suggestion…" : "Enter a draft to request a rewrite.";
-    if (prompt.value.trim()) begin(false);
-  };
+    begin(false,action);
+  }
+  by("improve").onclick=()=>openPreview("improve");
+  by("suggest").onclick=()=>openPreview("suggest");
+  editor.oninput=()=>{use.disabled=!suggestion || !editor.value.trim();};
   by("closeSuggestion").onclick=()=>{invalidate();dialog.close();};
   dialog.oncancel=invalidate;
   checkbox.onchange=()=>{
@@ -263,6 +272,10 @@ function suggestionControls(by,post) {
   by("dismissFollowup").onclick=invalidate;
   return {
     invalidate,
+    updateButtons(disabled) {
+      by("suggest").disabled=disabled || !key;
+      by("improve").disabled=by("suggest").disabled || !prompt.value.trim();
+    },
     receive(m) {
       if (m.type==="clear" || m.type==="running" || (m.type==="location" && key!==m.conversationKey)) {
         invalidate();
@@ -287,9 +300,10 @@ function suggestionControls(by,post) {
           by("useFollowup").hidden=!m.text;
         } else {
           if (!dialog.open) return;
-          status.textContent=m.error || "";
-          by("suggestionText").textContent=m.text || "";
-          by("useSuggestion").disabled=!m.text;
+          status.textContent=m.error || (m.text ? "" : "No prompt was returned.");
+          editor.value=m.text || "";
+          editor.readOnly=!m.text;
+          use.disabled=!m.text;
         }
         if (m.text) suggestion={draft:received.draft,text:m.text};
       }

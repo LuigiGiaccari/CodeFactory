@@ -38,6 +38,30 @@ body.side-collapsed #workspaceSidebar { display:none }
 .icon-browser { width:15px; height:15px; border:1.5px solid currentColor; border-radius:50% }
 .icon-browser::before { content:""; position:absolute; inset:-1px 3px; border:1px solid currentColor; border-radius:50% }
 .icon-browser::after { content:""; position:absolute; left:0; right:0; top:5px; border-top:1px solid currentColor }
+.icon-projects { width:16px; height:15px; border:1.5px solid currentColor; border-radius:3px }
+.icon-projects::before { content:""; position:absolute; inset:0 7px 0 0; border-right:1.5px solid currentColor }
+.icon-projects::after { content:""; position:absolute; inset:0 0 6px 6px; border-bottom:1.5px solid currentColor }
+#sideProjectsPane { gap:8px }
+#sideProjectsPane ul { list-style:none; margin:0; padding:0 }
+#sideProjectsPane li { min-width:0 }
+#sideProjectsPane li button { display:flex; align-items:center; gap:9px; width:100%; min-width:0; padding:6px 8px; text-align:left; background:transparent; font-size:.83rem }
+#sideProjectsPane li button[aria-current="true"] { color:var(--accent); background:var(--side-selected); font-weight:600 }
+#sideProjectsPane li button > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#projectList button::before { content:""; flex:none; width:6px; height:6px; border:1.5px solid currentColor; border-radius:2px }
+#projectList button[aria-current]::before { background:var(--accent) }
+#sideProjectsPane .project-action { flex:none; padding:4px 6px; background:transparent; font-size:.77rem; color:var(--accent); font-weight:600 }
+#projectContents { border-top:1px solid var(--side-edge) }
+#projectContents .side-heading { margin-top:12px }
+#projectContents h3 { margin:0; color:var(--secondary); font-size:.78rem; font-weight:600 }
+#projectChatStatus { margin:4px 8px }
+#projectChats li button { display:block }
+#projectChats li button > span, #projectChats small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#projectChats small { color:var(--secondary); font-weight:400; margin-top:2px }
+#newProjectDialog { width:min(24rem,calc(100vw - 32px)); padding:20px }
+#newProjectDialog h2 { margin:0 0 14px; font-size:1.1rem }
+#newProjectForm { display:grid; gap:8px }
+#newProjectForm input { width:100% }
+#newProjectForm div { display:flex; justify-content:flex-end; gap:8px; margin-top:10px }
 .side-pane { display:flex; flex-direction:column; gap:10px; min-height:0; flex:1; padding:15px 12px 10px; overflow:auto }
 .side-heading { display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:22px }
 .side-heading h2 { margin:0; font-size:.93rem; font-weight:650; letter-spacing:-.015em }

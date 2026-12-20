@@ -3,7 +3,7 @@ import { basename, relative } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 
 export function createChatHost(api) {
-  let engine;
+  let engine, engineScope;
   let workspace;
   let busy;
   let sessionId;
@@ -57,9 +57,15 @@ export function createChatHost(api) {
     post("clear");
   }
   async function getEngine() {
-    if (!engine) {
+    const scope = api.getEngineScope?.();
+    if (!engine || scope !== engineScope) {
       try {
-        engine = await api.createEngine({ profilePath: (await api.getProfile()) || undefined });
+        const instance = await api.createEngine({profilePath:(await api.getProfile()) || undefined, scope});
+        if (scope === api.getEngineScope?.()) {
+          engine = instance;
+          engineScope = scope;
+        }
+        return instance;
       } catch (error) {
         if (error.code === "ENOENT")
           throw Error("Choose a provider profile (.json) to start a conversation.");
@@ -74,12 +80,13 @@ export function createChatHost(api) {
     draftPermissions ??= state.current;
     return {...state,current:draftPermissions};
   }
+  function locationKey() {
+    return createHash("sha256").update(api.getWorkspaceIdentity?.(workspace) || workspace || "").digest("hex");
+  }
   async function showLocation(adoptNewDraft,firstWorkspace) {
     baseWorkspace = await api.getWorkspace();
     workspace = tree?.workspace || baseWorkspace;
-    const workspaceKey = createHash("sha256")
-      .update(workspace || "")
-      .digest("hex");
+    const workspaceKey = locationKey();
     const draftKey=workspaceKey+"."+(sessionId || "new");
     const adoptFrom=adoptNewDraft ? workspaceKey+".new" : undefined;
     await context.selectDraft(draftKey,adoptFrom,firstWorkspace,workspace);
@@ -189,11 +196,16 @@ export function createChatHost(api) {
         const selected = await api.chooseProfile();
         if (!selected) return;
         engine = selected.engine;
+        engineScope = api.getEngineScope?.();
         changeConversation(undefined);
         await activateWorkspace();
-      } else if (message.type === "chooseWorkspace") {
+      } else if (message.type === "addProjectFolder") {
+        await api.addProjectFolder?.(message.id);
+      } else if (["chooseWorkspace","openProject","createProject"].includes(message.type)) {
         const firstWorkspace = !baseWorkspace;
-        if (!(await api.chooseWorkspace(message.recent))) return;
+        const changed = message.type === "chooseWorkspace" ? await api.chooseWorkspace(message.recent) :
+          await api.chooseProject?.(message);
+        if (!changed) return;
         const adoptedPermissions = firstWorkspace ? draftPermissions : undefined;
         tree=undefined;
         changeConversation(undefined);
@@ -436,7 +448,7 @@ export function createChatHost(api) {
         await refresh();
       } else if (message.type === "resume") {
         if (!workspace) throw Error("Choose a workspace first.");
-        if (message.workspaceKey && message.workspaceKey !== createHash("sha256").update(workspace).digest("hex")) return;
+        if (message.workspaceKey && message.workspaceKey !== locationKey()) return;
         const sessions = await (await getEngine()).sessions(workspace);
         if (!sessions.some((s) => s.sessionId === message.sessionId))
           throw Error("This conversation is unavailable in the current workspace.");
@@ -562,7 +574,7 @@ export function createChatHost(api) {
         const instance = await getEngine();
         signal.throwIfAborted();
         const result = await instance.suggestPrompt({workspace,sessionId,actPermissions:draftPermissions,mode,
-          followup:automatic,expectedReplyIndex,draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal});
+          followup:automatic,promptAction:message.promptAction,expectedReplyIndex,draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal});
         if (automatic && result.followups === false) {
           followups = false;
           post("followupSetting",{conversationKey:key,enabled:false});
@@ -645,7 +657,7 @@ export function createChatHost(api) {
     }
     const foreground = !["ready","historyPage","jobList","inbox"].includes(message.type);
     const changesContext = startsRun ||
-      ["new","resume","fork","chooseWorkspace","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
+      ["new","resume","fork","chooseWorkspace","openProject","createProject","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
     if (changesContext || (foreground && suggestionRequest?.automatic)) suggestionRequest?.controller.abort();
     if (changesContext || ["saveMcpServer","setMcpServerEnabled"].includes(message.type)) connectionTest?.controller.abort();
     // Keep reports, previews and workspace changes in arrival order, including

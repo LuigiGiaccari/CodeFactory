@@ -1,0 +1,70 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+
+module.exports = async function verifyProjects(app,page,home) {
+  const first = path.join(home,"calibration"), second = path.join(home,"measurements"), extra = path.join(home,"drawings");
+  await Promise.all([first,second,extra].map(folder => fs.mkdir(folder)));
+  await fs.writeFile(path.join(second,"results.txt"),"Test fixture measurements");
+  await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setContentSize(1180,720));
+  await page.waitForFunction(() => innerWidth === 1180 && !document.body.classList.contains("side-collapsed"));
+  const pane = page.locator("#sideProjectsPane");
+  const chats = pane.locator("#projectChats");
+  const folders = pane.locator("#projectFolders");
+  const projects = pane.locator("#projectList");
+  async function pickFolders(paths,action) {
+    await app.evaluate(({dialog},paths) => {
+      const original = dialog.showOpenDialog;
+      dialog.showOpenDialog = async (_window,options) => {
+        dialog.showOpenDialog = original;
+        if (!options.properties.includes("openDirectory") || !options.properties.includes("multiSelections"))
+          throw Error("Expected the project folder picker");
+        return {canceled:paths.length === 0,filePaths:paths};
+      };
+    },paths);
+    await action();
+  }
+  async function createProject(title,paths) {
+    await page.locator("#newProject").click();
+    assert.equal(await page.locator("#newProjectChoose").isDisabled(),true);
+    await page.getByLabel("Project name",{exact:true}).fill(title);
+    await pickFolders(paths,() => page.locator("#newProjectChoose").click());
+    await projects.locator('[aria-current="true"]').filter({hasText:title}).waitFor();
+    await page.waitForFunction(title => document.querySelector("#activeProjectName").textContent === title,title);
+  }
+  async function send(text) {
+    await page.locator("#prompt").fill(text);
+    await page.locator("#send").click();
+    await chats.getByText(text,{exact:true}).waitFor();
+    await page.waitForFunction(() => document.querySelector("#cancel").disabled);
+  }
+  const design = "Cold bench", other = "Field review";
+  await page.locator("#sideProjects").click();
+  await createProject(design,[first,second]);
+  assert.equal(await folders.locator("button").count(),2);
+  await folders.getByTitle(second,{exact:true}).click();
+  await folders.locator('[aria-current="true"]').filter({hasText:"measurements"}).waitFor();
+  await page.locator("#sideFiles").click();
+  await page.locator('#sideTree [data-path="results.txt"]').click();
+  await page.waitForFunction(() => document.querySelector("#sideFilePreview").value === "Test fixture measurements");
+  await page.locator("#sideProjects").click();
+  await pickFolders([extra],() => page.locator("#projectAddFolder").click());
+  await folders.getByTitle(extra,{exact:true}).waitFor();
+  await page.locator("#projectNewChat").click();
+  await send("Review the measurements");
+  await folders.getByTitle(first,{exact:true}).click();
+  await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
+  await page.waitForFunction(() => !document.querySelector("#chat article"));
+  await send("Review the calibration");
+  assert.equal(await chats.locator("button").count(),2);
+  await createProject(other,[first]);
+  await page.getByText("No conversations in this project yet.",{exact:true}).waitFor();
+  assert.equal(await chats.locator("button").count(),0);
+  await projects.getByRole("button",{name:design,exact:true}).click();
+  await chats.getByText("Review the measurements",{exact:true}).click();
+  await folders.locator('[aria-current="true"]').filter({hasText:"measurements"}).waitFor();
+  await page.locator('#chat article[data-role="user"]').getByText("Review the measurements",{exact:true}).waitFor();
+  await page.locator("#sideConversations").click();
+  await page.locator("#sideSessionList").getByRole("button",{name:"Review the measurements",exact:true}).waitFor();
+  console.log("Projects group multiple folders, isolate conversations in shared folders, and reopen chats across folders.");
+};

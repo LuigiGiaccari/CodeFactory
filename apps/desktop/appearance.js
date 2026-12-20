@@ -1,6 +1,10 @@
 let theme = window.codefactory.initialTheme;
 document.documentElement.dataset.theme = theme;
 document.addEventListener("DOMContentLoaded", () => {
+  window.codefactory.onMessage(message => {
+    if (message.type !== "desktopMenu" || document.querySelector("dialog[open]")) return;
+    document.getElementById(message.id)?.click();
+  });
   const control = document.getElementById("theme");
   control.value = theme;
   control.addEventListener("change", async () => {

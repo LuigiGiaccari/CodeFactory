@@ -93,7 +93,7 @@ export class McpStdio {
 
   async initialize({requireTools=true} = {}) {
     const info = await this.request("initialize", {
-      protocolVersion:versions[0], capabilities:{}, clientInfo:{name:"CodeFactory", version:"0.1.2"}
+      protocolVersion:versions[0], capabilities:{}, clientInfo:{name:"CodeFactory", version:"0.1.3"}
     });
     if (!versions.includes(info?.protocolVersion)) throw new Error("Unsupported MCP protocol version.");
     if (!info.capabilities || typeof info.capabilities !== "object" || Array.isArray(info.capabilities))
