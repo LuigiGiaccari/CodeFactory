@@ -1,7 +1,7 @@
 import { accountCall, formatCostSummary, summarizeCosts } from "./accounting.js";
 import { classifyRequest, completionOptions } from "./classify.js";
 import { prepareIssue, publishIssue } from "./issues.js";
-import { loadProfile, listModels, modelCatalog } from "./profile.js";
+import { defaultProfilePath, loadProfile, listModels, modelCatalog } from "./profile.js";
 import { writeReport } from "./reports.js";
 import { selectRoute } from "./router.js";
 import { dataHome, followupPreference, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
@@ -21,6 +21,7 @@ import { trackTurn } from "./turn-activity.js";
 import { modelFavorites } from "./model-favorites.js";
 import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, readActDefaults, sessionPermissions, writeActDefaults } from "./act-permissions.js";
 import { createMcpTools } from "./mcp.js";
+import { mcpProfileSettings } from "./mcp-settings.js";
 import { webSearchTool, webSearchProposal, searchWeb } from "./web-search.js";
 import { lastMessageIndex, saveTurnWork } from "./history.js";
 export { readSelection, readImage };
@@ -338,10 +339,13 @@ async function runTurn(config, home, session, root, save, request, input, permis
   throw new Error("Session reached the tool turn limit.");
 }
 
-export async function createEngine({ profilePath, home = dataHome() } = {}) {
-  const config = await loadProfile(profilePath);
+export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFILE || defaultProfilePath(), home = dataHome() } = {}) {
+  const file = await fs.realpath(profilePath);
+  const config = await loadProfile(file);
+  const mcpSettings = mcpProfileSettings(file,config);
   return {
     readSelection, readImage,
+    ...mcpSettings.actions,
     ...restartActions(home),
     ...worktreeActions({home, config}),
     ...jobActions(home),
@@ -410,6 +414,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
             return {sessionId:session.sessionId,suggestion:""};
         }
         applyDraftPermissions(session,input);
+        const config = await mcpSettings.forWorkspace(root);
         session.mode = validMode(session.mode ?? input.mode ?? "act");
         const {privateLines} = await collectRules({config,root,includeProject:false});
         try {
@@ -425,6 +430,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
     async compact({ workspace, sessionId, signal }) {
       if (!sessionId) throw new Error("Select a conversation.");
       return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
+        const config = await mcpSettings.forWorkspace(root);
         const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config).model;
         const trackedCall = meteredProvider(config, session, save);
         const {privateLines} = await collectRules({config,root,includeProject:false});
@@ -443,7 +449,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
       const root = await fs.realpath(input.workspace || process.cwd());
       const session = input.sessionId ? await readActiveSession(home,root,input.sessionId) : {messages:[]};
       session.mode = validMode(input.mode ?? session.mode ?? "act");
-      return runConversation(config,home,session,root,undefined,request,{...input,prepared});
+      return runConversation(await mcpSettings.forWorkspace(root),home,session,root,undefined,request,{...input,prepared});
     },
     sessions: workspace => listSessions(home, workspace),
     async conversationHistory({ workspace, sessionId }) {
@@ -456,6 +462,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
     async reportConversation({ workspace, sessionId, description, includeTranscript }) {
       const session = await readSession(home, workspace, sessionId);
       const root = await fs.realpath(workspace || process.cwd());
+      const config = await mcpSettings.forWorkspace(root);
       const {privateLines} = await collectRules({config,root,includeProject:false});
       return writeReport({ home, config, workspace, session, description, includeTranscript, privateLines,cost: conversationCost(session) });
     },
@@ -479,7 +486,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
         } else session.mode = validMode(input.mode ?? session.mode ?? "act");
         const previousTurn = session.restartTurns?.at(-1);
         const work={files:[],commands:[]};
-        try { return await runConversation(config, home, session, root, save, request, {...input,prepared,activity,work}); }
+        try { return await runConversation(await mcpSettings.forWorkspace(root), home, session, root, save, request, {...input,prepared,activity,work}); }
         catch (error) {
           session.outcome = input.signal?.aborted ? "cancelled" : "failed";
           const turn = session.restartTurns?.at(-1);

@@ -52,6 +52,9 @@ function provider() {
       } else if (prompt === "invoke fixture MCP echo") {
         message = {role:"assistant",content:null,tool_calls:[{id:"fixture-echo",type:"function",function:{
           name:"use_mcp_tool",arguments:JSON.stringify({server:"local",tool:"echo",arguments:{message:"Desktop MCP response"}})}}]};
+      } else if (prompt === "list panel configured tools") {
+        message = {role:"assistant",content:null,tool_calls:[{id:"panel-list",type:"function",function:{
+          name:"list_mcp_tools",arguments:JSON.stringify({server:"panel-verified"})}}]};
       } else if (prompt === "request a web search") {
         message = {role:"assistant",content:null,tool_calls:[{id:"fixture-web-search",type:"function",function:{
           name:"web_search",arguments:JSON.stringify({query:"desktop fixture query"})}}]};
@@ -449,6 +452,15 @@ async function main() {
     await waitIdle(page);
     assert.match(calls.at(-1).messages.at(-1).content,/did not approve.*web search/i);
     pass("The web search review shows the outgoing query and provider and honors Decline with automatic MCP enabled");
+    await require("../../../tests/mcp-settings-fixture.cjs").verify(page, profile, {desktop:true, async checkCatalog(name, enabled) {
+      const start = calls.length;
+      await send(page, enabled ? "list panel configured tools" : "inspect catalog after disabling panel server");
+      await waitIdle(page);
+      const list = calls[start].tools.find(tool => tool.function.name === "list_mcp_tools");
+      assert.equal(list.function.parameters.properties.server.enum.includes(name), enabled);
+      if (enabled) assert.equal(JSON.parse(calls.at(-1).messages.at(-1).content).tools[0].name, "echo");
+    }});
+    pass("MCP panel configures an external profile and the next Act turn uses the edited server and honors Disable");
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
   } finally {
     if(app) await app.close();

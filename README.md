@@ -104,9 +104,15 @@ codefactory permissions --workspace . --session <id> --auto-approve read,web
 codefactory permissions --workspace . --session <id> --auto-approve none
 ```
 
-### Connect a local MCP server
+### Manage MCP servers
 
-Add a top-level `mcpServers` object to your external provider profile. For example, to launch an installed Node-based server, replace the example path with its entry point.
+In Desktop, open **Settings → MCP servers**. In VS Code, choose **MCP servers** beside **Choose profile**. The panel lists the local stdio servers in the selected provider profile, including ones you previously configured by hand.
+
+Choose **Add server**, enter its name and executable, and add each argument separately. For a Node-based server, use `node` as the executable and the full path to its entry point as one argument. You can also set a timeout, add environment variables, or pass a named variable from the host environment. Choose **Save server** to make it available for the next Act turn.
+
+Choose **Edit** to change an existing server. Stored literal environment values are masked and preserved when you edit other fields. Use **Disable** to keep a configuration for later and **Enable** to make it available again. Act permissions control approval for server launches and tool calls.
+
+The CLI reads the same top-level `mcpServers` object from the provider profile. Here is the configuration for a Node-based server.
 
 ```json
 {

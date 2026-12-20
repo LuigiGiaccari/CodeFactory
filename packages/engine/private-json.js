@@ -38,19 +38,23 @@ async function acquireLock(lock,label,waitMs) {
   }
 }
 
-export async function updateFile(file, initial, change, label, waitMs=0) {
-  await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
+export async function withFileLock(file, label, action, waitMs=0) {
   const lock = file + ".lock";
   const handle = await acquireLock(lock,label,waitMs);
-  const temp = file + "." + randomUUID() + ".tmp";
-  try {
-    const data = await readJson(file, initial);
-    const result = change(data);
-    await fs.writeFile(temp,JSON.stringify(data,null,2),{flag:"wx",mode:0o600});
-    await publishFile(temp,file);
-    return result;
-  } finally {
-    try { await fs.rm(temp,{force:true}); }
-    finally { await handle.close(); await fs.unlink(lock); }
-  }
+  try { return await action(); }
+  finally { await handle.close(); await fs.unlink(lock); }
+}
+
+export async function updateFile(file, initial, change, label, waitMs=0) {
+  await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
+  return withFileLock(file,label,async () => {
+    const temp = file + "." + randomUUID() + ".tmp";
+    try {
+      const data = await readJson(file, initial);
+      const result = change(data);
+      await fs.writeFile(temp,JSON.stringify(data,null,2),{flag:"wx",mode:0o600});
+      await publishFile(temp,file);
+      return result;
+    } finally { await fs.rm(temp,{force:true}); }
+  },waitMs);
 }

@@ -211,6 +211,16 @@ export function createChatHost(api) {
           cleanupTimer=setTimeout(collect,5*60*1000);
           cleanupTimer.unref?.();
         }
+      } else if (["getMcpSettings","saveMcpServer","setMcpServerEnabled"].includes(message.type)) {
+        if (message.conversationKey !== conversationKey) throw Error("Reopen MCP servers in the current conversation.");
+        const instance = await getEngine();
+        if (lifetime.signal.aborted || api.canManageMcp?.() !== true) throw Error("Open a trusted CodeFactory window to manage MCP servers.");
+        const {revision, originalName, server, name, enabled} = message;
+        let settings;
+        if (message.type === "saveMcpServer") settings = await instance.saveMcpServer({revision, originalName, server});
+        else if (message.type === "setMcpServerEnabled") settings = await instance.setMcpServerEnabled({revision, name, enabled});
+        else settings = await instance.mcpSettings();
+        post("mcpSettings",{conversationKey,ticket:message.ticket,...settings});
       } else if (message.type === "getActPermissions" || message.type === "setActPermissions") {
         if (message.conversationKey !== conversationKey) throw Error("Reopen permissions in the current conversation.");
         const instance = await getEngine();

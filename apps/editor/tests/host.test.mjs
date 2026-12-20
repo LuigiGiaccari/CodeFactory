@@ -70,6 +70,37 @@ test("chat host handles setup, write consent, failed runs, reporting and workspa
   await hostFlow.verifyHostFlow({createEngine,createChatHost,dir});
 });
 
+test("MCP settings messages can only update the active profile in a trusted, current window", async t=>{
+  const events=[], writes=[];
+  let trusted=true;
+  const settings={revision:"initial",servers:[]};
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[],
+    actPermissions:async()=>({current:{},defaults:{}}),
+    mcpSettings:async()=>settings,
+    setMcpServerEnabled:async input=>{writes.push(input);return settings;},
+  };
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>os.tmpdir(),getProfile:()=>null,
+    post:m=>events.push(m),canManageMcp:()=>trusted});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  const conversationKey=events.findLast(event=>event.type==="ready").conversationKey;
+  await host.handle({type:"getMcpSettings",conversationKey,ticket:"load"});
+  assert.deepEqual(events.at(-1),{type:"mcpSettings",conversationKey,ticket:"load",...settings});
+  const toggle={type:"setMcpServerEnabled",conversationKey,ticket:"toggle",revision:"initial",name:"docs",enabled:false,
+    profilePath:"from-renderer.json"};
+  trusted=false;
+  await host.handle(toggle);
+  assert.match(events.at(-1).message,/trusted/);
+  trusted=true;
+  await host.handle(toggle);
+  assert.deepEqual(writes,[{revision:"initial",name:"docs",enabled:false}]);
+  await host.handle({type:"new"});
+  await host.handle(toggle);
+  assert.match(events.at(-1).message,/current conversation/);
+  assert.equal(writes.length,1);
+});
+
 test("a missing profile still exposes the remembered draft and a removed session falls back to New",async t=>{
   const events=[];
   let selected="old-chat", available=false;
