@@ -11,6 +11,7 @@
   const models = modelPicker(by, post, () => { updateSend(); estimateDraft(); });
   const permissions = actPermissionControls(by, post);
   const mcpSettings = mcpServerControls(by, post, estimateDraft);
+  const routerSettings = routerSettingsControls(by, post, estimateDraft);
   let before;
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before});};
   const prompt = by("prompt"),
@@ -209,7 +210,7 @@
   }
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
-    if (mcpSettings(m) || plans(m)) return;
+    if (routerSettings(m) || mcpSettings(m) || plans(m)) return;
     workflow(m);
     permissions(m);
     context(m);
