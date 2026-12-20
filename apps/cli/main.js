@@ -285,48 +285,60 @@ async function main() {
   let mode = values.mode;
   const access = reviewAccess(reader, questionOptions);
   const approveMemory = async ({scope,text})=>!!reader && (await reader.question("Save private "+scope+" note "+JSON.stringify(text)+"? [y/N] ",questionOptions)).toLowerCase()==="y";
+  async function runTurn(prompt,executePlan) {
+    const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, sideQuestion:values["side-question"],
+      mode:executePlan?"act":mode,executePlan,approveMemory,profile: values.profile, model: values.model,
+      workspace: values.workspace, paths: values.path, attachments, signal: controller.signal, approveEdit, approveCommand, ...access,
+      allowAutoCommand: approvalFile ? approveCommand : undefined, toolsEnabled: !values["no-tools"],
+      onText: values.json ? undefined : text => process.stdout.write(text) });
+    sessionId = result.sessionId;
+    attachments.length=0;
+    mode=result.mode;
+    if (values.json) output(result);
+    else { process.stdout.write("\n"); process.stderr.write("Session " + sessionId + "\n" + result.cost.display + "\n"); }
+  }
   try {
-    do {
-      const prompt = command === "chat" ? await reader.question("> ", questionOptions)
-        : values.stdin ? await stdinText() : values.prompt;
-      if (command === "chat" && prompt === "/exit") break;
-      if (command === "chat" && ["/ask","/plan","/act"].includes(prompt)) {
-        mode=prompt.slice(1);
-        if (sessionId) await engine.setMode({workspace:values.workspace,sessionId,mode});
-        console.log("Mode: "+mode);
-        continue;
+    if (command !== "chat") {
+      await runTurn(values.stdin ? await stdinText() : values.prompt ?? "", command === "execute-plan");
+      return;
+    }
+    while (true) {
+      const prompt = await reader.question("> ", questionOptions);
+      if (prompt === "/exit") break;
+      if (!prompt.trim() && !attachments.length) continue;
+      try {
+        if (["/ask","/plan","/act"].includes(prompt)) {
+          const nextMode=prompt.slice(1);
+          if (sessionId) await engine.setMode({workspace:values.workspace,sessionId,mode:nextMode});
+          mode=nextMode;
+          console.log("Mode: "+mode);
+        } else if (!sessionId && ["/compact","/cost","/report"].includes(prompt)) {
+          console.log("Start a conversation first.");
+        } else if (prompt === "/compact") {
+          console.log(JSON.stringify(await engine.compact({workspace:values.workspace,sessionId,model:values.model,signal:controller.signal}),null,2));
+        } else if (prompt.startsWith("/remember ")) {
+          const note=prompt.slice(10).trim(), local=note.startsWith("--workspace ");
+          await engine.addMemory({workspace:values.workspace,scope:local?"workspace":"user",text:local?note.slice(12):note});
+          console.log("Private note saved.");
+        } else if (prompt === "/cost") {
+          console.log((await engine.conversationCost({workspace:values.workspace,sessionId})).display);
+        } else if (prompt === "/report") {
+          const description = await reader.question("Describe the issue: ", questionOptions);
+          const saved = await engine.reportConversation({workspace:values.workspace,sessionId,description});
+          console.log("Private report: " + saved.path + "\nReport ID: " + saved.reportId);
+        } else {
+          await runTurn(prompt,prompt === "/execute");
+        }
+      } catch (error) {
+        if (controller.signal.aborted) throw error;
+        if (error.sessionId) {
+          sessionId = error.sessionId;
+          mode = undefined; // Resume using the saved conversation mode.
+        }
+        if (Number.isSafeInteger(error.userMessageIndex)) attachments.length=0;
+        printError(error);
       }
-      if (command === "chat" && prompt === "/compact") {
-        console.log(JSON.stringify(await manage(engine,"compact",undefined,{...values,session:sessionId}),null,2));
-        continue;
-      }
-      if (command === "chat" && prompt.startsWith("/remember ")) {
-        const note=prompt.slice(10).trim(), local=note.startsWith("--workspace ");
-        await engine.addMemory({workspace:values.workspace,scope:local?"workspace":"user",text:local?note.slice(12):note});
-        console.log("Private note saved."); continue;
-      }
-      if (command === "chat" && prompt === "/cost") {
-        console.log(sessionId ? (await engine.conversationCost({workspace:values.workspace,sessionId})).display : "Start a conversation first.");
-        continue;
-      }
-      if (command === "chat" && prompt === "/report") {
-        if (!sessionId) { console.log("Start a conversation first."); continue; }
-        const description = await reader.question("Describe the issue: ", questionOptions);
-        const saved = await engine.reportConversation({workspace:values.workspace,sessionId,description});
-        console.log("Private report: " + saved.path + "\nReport ID: " + saved.reportId);
-        continue;
-      }
-      const executePlan=command==="execute-plan" || (command==="chat" && prompt==="/execute");
-      const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, sideQuestion:values["side-question"],mode:executePlan?"act":mode,executePlan,approveMemory,profile: values.profile, model: values.model,
-        workspace: values.workspace, paths: values.path, attachments, signal: controller.signal, approveEdit, approveCommand, ...access,
-        allowAutoCommand: approvalFile ? approveCommand : undefined, toolsEnabled: !values["no-tools"],
-        onText: values.json ? undefined : text => process.stdout.write(text) });
-      sessionId = result.sessionId;
-      attachments.length=0;
-      mode=result.mode;
-      if (values.json) output(result);
-      else { process.stdout.write("\n"); process.stderr.write("Session " + sessionId + "\n" + result.cost.display + "\n"); }
-    } while (command === "chat");
+    }
   } finally { reader?.close(); }
 }
 function showIssue(issue) {
@@ -334,8 +346,11 @@ function showIssue(issue) {
   const safe = issue.body.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, c => JSON.stringify(c).slice(1,-1));
   console.log("GitHub destination: " + issue.repository + "\n" + issue.title + "\n\n" + safe + "\n\nPreview ID: " + issue.previewId);
 }
-main().catch(error => {
+function printError(error) {
   process.stderr.write("CodeFactory: " + error.message + "\n");
   if (error.sessionId) process.stderr.write("Session " + error.sessionId + "\n");
+}
+main().catch(error => {
+  printError(error);
   process.exitCode = controller.signal.aborted ? 130 : 1;
 });

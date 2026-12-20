@@ -623,6 +623,8 @@ async function initialize() {
       }
     }
     const host = createChatHost({
+      promptDrafts:parallel ? undefined : settings.promptDrafts,
+      savePromptDrafts:parallel ? undefined : promptDrafts => save({promptDrafts}),
       draftAttachments: parallel ? undefined : draftAttachmentStore(data),
       imageDrafts: true,
       getEngineScope: sessionHome,

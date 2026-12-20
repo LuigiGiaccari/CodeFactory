@@ -38,4 +38,7 @@ test("packaged CLI sends only chosen source and image, retries on a capable mode
   await fail(["run",...ctx,"--prompt","bad range","--select","swatch.js:3-5"],/beyond the end/);
   await fs.writeFile(path.join(root,"bad.png"),"unrelated file");
   await fail(["run",...ctx,"--prompt","bad image","--image","bad.png"],/PNG, JPEG or WebP/);
+  await fs.writeFile(path.join(root,"swatch.png"),sample.png);
+  const imageOnly=await json(["run",...ctx,"--image","swatch.png","--model","vision"]);
+  assert.equal(imageOnly.text,sample.imageOnlyAnswer);
 });
