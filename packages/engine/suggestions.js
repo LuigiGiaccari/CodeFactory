@@ -29,12 +29,12 @@ function followupSentence(answer) {
   // answer belongs in the composer, even if the deliberation quotes a candidate.
   const final = answer.text.split(/<\/think>/i).at(-1).trim();
   if (/<think>/i.test(final)) return "";
-  const lines = final.split(/\r?\n/);
-  if (lines.at(-1).trim() === "```") lines.pop();
-  const start = lines.findLastIndex(line=>line.trimStart().startsWith("{"));
-  if (start < 0) return "";
+  // A gateway can join the final object to a label on the same line.
+  const body = final.replace(/```$/, "").trimEnd();
+  const marker = [...body.matchAll(/\{\s*"suggestion"\s*:/g)].at(-1);
+  if (!marker) return "";
   let result;
-  try { result = JSON.parse(lines.slice(start).join("\n")); }
+  try { result = JSON.parse(body.slice(marker.index)); }
   catch { return ""; }
   if (typeof result?.suggestion !== "string" || Object.keys(result).length !== 1) return "";
   const value = result.suggestion.trim();

@@ -68,6 +68,7 @@ test("automatic follow-ups return only the final structured sentence",async()=>{
   const cases=[
     {text:final,expected:sentence},
     {text:[prefix,candidate,"Final answer:",final].join("\n"),expected:sentence},
+    {text:[prefix,candidate,"Final answer: "+final].join("\n"),expected:sentence},
     {text:["<think>",candidate,"</think>","```json",final,"```"].join("\n"),expected:sentence},
     {text:'{"suggestion":"请先测试空字段。"}',expected:"请先测试空字段。"},
     {text:"NO_SUGGESTION"},

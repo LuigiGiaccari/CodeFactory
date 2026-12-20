@@ -53,7 +53,7 @@ function reply(body) {
     text=[
       'One possible next message is "Rebuild the entire catalog."',
       'The conversation asks about the two outstanding rows. Use the narrower suggestion.',
-      JSON.stringify({suggestion:followup}),
+      "Final answer: "+JSON.stringify({suggestion:followup}),
     ].join("\n");
   } else return null;
   return {choices:[{message:{role:"assistant",content:text},finish_reason:"stop"}],usage:{prompt_tokens:190,completion_tokens:28}};
