@@ -3,7 +3,16 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
 <link rel="stylesheet" href="appearance.css"><script src="review-anchors.js"></script><script src="review.js"></script><title>Review proposal</title></head>
 <body class="review"><main tabindex="0" aria-labelledby="filename"><h1 id="filename"></h1>
-<section id="file-review" hidden><p id="file-operation"></p><pre id="contents"></pre>
+<section id="file-review" hidden>
+<div class="review-view-bar"><p id="file-operation"></p>
+  <button type="button" id="compare-previous" aria-pressed="false" hidden>Compare with previous proposal</button>
+</div>
+<section id="previous-feedback" aria-labelledby="previous-heading" hidden>
+  <h2 id="previous-heading">Previous feedback</h2>
+  <p id="previous-general" hidden></p>
+  <div id="previous-comments"></div>
+</section>
+<pre id="contents"></pre>
 <section id="replacement-review" aria-label="Replacement comparison" hidden>
   <div class="comparison-bar">
     <strong id="comparison-heading">Changes</strong>
@@ -25,6 +34,7 @@
   </div>
   <pre id="complete-proposal" tabindex="0" aria-label="Full proposed contents" hidden></pre>
 </section>
+<details id="previous-file" hidden><summary>Full previous proposal</summary><pre></pre></details>
 <details id="full-file" hidden><summary>Full proposed file</summary><pre id="proposed"></pre></details>
 <div id="hunk-feedback" hidden>
   <button type="button" id="comment-hunk" aria-controls="hunk-fields">Comment on this change</button>

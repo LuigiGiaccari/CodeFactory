@@ -19,8 +19,8 @@ export const jobTools = [
   tool("cancel_job","Request termination of one background job in this conversation.",{id},["id"]),
 ];
 
-export function turnJobTools({home,root,session,signal,approveCommand,onCommand}) {
-  const jobs = jobActions(home,{root,session});
+export function turnJobTools({home,root,session,start,signal,approveCommand,onCommand,onJobStarted}) {
+  const jobs = jobActions(home,{root,session,start});
   const scope = {workspace:root,sessionId:session.sessionId,signal};
   let started = 0;
   const observed = new Set();
@@ -38,8 +38,10 @@ export function turnJobTools({home,root,session,signal,approveCommand,onCommand}
     signal?.throwIfAborted();
     if (call.name === "start_job") {
       if (started >= 4) throw Error("A turn can start at most four background jobs.");
-      const {id,state,exitCode} = await jobs.startJob({...scope,command:args.command,args:args.args,approveCommand});
+      const job = await jobs.startJob({...scope,command:args.command,args:args.args,approveCommand});
+      const {id,state,exitCode} = job;
       started++;
+      onJobStarted?.({sessionId:scope.sessionId,job});
       if (terminal(state)) record(await jobs.jobOutput({...scope,id}));
       return {id,state,exitCode};
     }

@@ -220,7 +220,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     input.steering.received(waiting);
     return true;
   }
-  const runJob = turnJobTools({home,root,session,signal,approveCommand,onCommand:recordCommand});
+  const runJob = turnJobTools({home,root,session,start,signal,approveCommand,onCommand:recordCommand,onJobStarted:input.onJobStarted});
   const investigate = turnInvestigations({tools,signal,read:call=>dispatchTool(call,true),
     capacity:()=>budget(config,session.lastModel),
     rules:async()=>{

@@ -24,8 +24,14 @@
     status = by("status");
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
   let runningKey, activeSide = false, savedSession = false, held = true, waiting = [], replyHasText = false;
+  let queueRevision = 0;
+  const desktopQueue = editor ? undefined : window.createDesktopFollowupQueue?.(by,{
+    readDraft,saveDraft,getItems:() => waiting,setItems:items => { waiting = items; writeWaiting(); },
+    resume:() => { held = false; writeWaiting(); startNext(false); },sendNext:() => startNext(true)
+  });
   by("sideQuestion").onchange = () => estimateDraft();
   function writeWaiting() {
+    queueRevision++;
     if (draftKey) saveDraft(draftKey+".pending",waiting.length ? JSON.stringify(waiting) : "");
     drawWaiting();
   }
@@ -34,6 +40,11 @@
     by("steerTurn").hidden = !runningKey || activeSide;
     by("queueTurn").hidden = !runningKey;
     by("queueTurn").disabled = by("steerTurn").disabled = !prompt.value.trim() || waiting.length >= 20;
+    if (desktopQueue) {
+      desktopQueue.render({revision:queueRevision,busy:locked || !!runningKey,held,runningKey,
+        canSend:!awaitingDraftReady && !setupIncomplete && !prompt.readOnly});
+      return;
+    }
     const list = by("pendingTurns");
     list.hidden = !waiting.length;
     list.replaceChildren(...waiting.map((item,index) => {
@@ -65,7 +76,8 @@
   by("steerTurn").onclick = () => enqueueInput("steer");
   by("queueTurn").onclick = () => enqueueInput("queue");
   function startNext(explicit) {
-    if (locked || !waiting.length || !explicit && held) return;
+    if (locked || runningKey || !waiting.length || desktopQueue?.editing ||
+        desktopQueue && (awaitingDraftReady || prompt.readOnly) || !explicit && (held || desktopQueue?.paused)) return;
     const item = waiting[0];
     if (!explicit && item.kind==="steer") return;
     if (submit(item.text,false,{queued:true})) {
@@ -199,8 +211,12 @@
     } else {
       try { waiting=JSON.parse(readDraft(location.draftKey+".pending") || "[]"); } catch { waiting=[]; }
       if (!Array.isArray(waiting)) waiting=[];
+      if (desktopQueue) waiting = waiting.filter(item => item && typeof item.id === "string" &&
+        typeof item.text === "string" && item.text.trim()).map(item => ({...item,kind:"queue"}));
       held=true;
     }
+    desktopQueue?.selectScope(location.draftKey,location.adoptFrom);
+    queueRevision++;
     draftKey=location.draftKey;
     drawWaiting();
     placeRetry();
@@ -378,6 +394,11 @@
       if (follow) showLatest();
       status.textContent = "";
       showPhase({phase:"preparing"});
+    } else if (m.type === "agentJobStarted" && m.conversationKey === runningKey && transcript) {
+      if (outgoingRow?.isConnected && !outgoingRow.hasAttribute("data-message-index"))
+        outgoingRow.dataset.messageIndex=String(m.job.turnStart);
+      if (chat.lastElementChild?.dataset.role==="assistant")
+        chat.lastElementChild.dataset.jobTurn=String(m.job.turnStart);
     } else if (m.type === "sentAttachments" && outgoingRow?.isConnected && transcript) {
       outgoingRow.dataset.messageIndex=String(m.index);
       transcript.showUserTurn(outgoingRow,m.text,m.attachments);
@@ -428,6 +449,7 @@
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "clear") {
       runningKey=undefined; savedSession=false; by("sideQuestion").checked=false;
+      if (desktopQueue) { awaitingDraftReady = true; drawWaiting(); }
       stopProgress();
       lastProblem = lastIssueUrl = reportingKey = "";
       by("reportFailure").hidden = true;

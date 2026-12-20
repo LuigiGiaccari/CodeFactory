@@ -4,6 +4,7 @@ const path = require("node:path");
 const {png} = require("../../../tests/attachment-fixture.cjs");
 
 const prompt = "Review the public method in revision.js";
+const targetedPrompt = "Review the timeout again using a targeted edit.";
 const note = "Preserve the public interface.";
 const nameComment = "Keep the public method name.";
 const valueComment = "Use an integer for the default timeout.";
@@ -13,13 +14,18 @@ const first = current.replace("existing","renamed").replace("30","3.5");
 const revised = current.replace("30","4");
 
 function reply(body) {
-  if (body.messages.findLast(message=>message.role==="user")?.content !== prompt) return;
+  const user = body.messages.findLast(message=>message.role==="user")?.content;
+  if (user !== prompt && user !== targetedPrompt) return;
   const last = body.messages.at(-1);
   const second = last.role === "tool";
-  if (second && ![note,filename,nameComment,valueComment,"Old lines 1 · New lines 1","Old lines 4 · New lines 4",
+  const targeted = user === targetedPrompt;
+  if (targeted && second && !last.content.includes(valueComment)) return;
+  if (!targeted && second && ![note,filename,nameComment,valueComment,"Old lines 1 · New lines 1","Old lines 4 · New lines 4",
     "+ export function renamed()", "- export const timeout = 30;"].every(part=>last.content.includes(part))) return;
+  const edit = targeted ? {name:"replace_text",arguments:JSON.stringify({path:filename,oldText:"timeout = 4",newText:second?"timeout = 5":"timeout = 5.5"})} :
+    {name:"write_file",arguments:JSON.stringify({path:filename,content:second?revised:first})};
   const message = {role:"assistant",content:null,tool_calls:[{id:second?"revised-edit":"initial-edit",type:"function",
-    function:{name:"write_file",arguments:JSON.stringify({path:filename,content:second?revised:first})}}]};
+    function:edit}]};
   return {choices:[{message,finish_reason:"tool_calls"}],usage:{prompt_tokens:4,completion_tokens:2}};
 }
 
@@ -88,6 +94,15 @@ async function verify({app,page,root,calls,openReview,send,waitIdle,pass}) {
   await original.getByLabel("What should change in this proposal?").fill(note);
   const next = await openReview(app,()=>original.getByRole("button",{name:"Send feedback"}).click());
   assert.equal(await next.locator("#hunk-note").isHidden(),true);
+  await next.getByRole("button",{name:"Compare with previous proposal"}).click();
+  assert.equal(await next.locator("#previous-general").textContent(),note);
+  assert.deepEqual(await next.locator("#previous-comments article p").allTextContents(),[nameComment,valueComment]);
+  await next.getByRole("button",{name:"Show change 2"}).click();
+  assert.match(await next.locator("#replacement-diff .removed code").innerText(),/timeout = 3.5/);
+  assert.match(await next.locator("#replacement-diff .added code").innerText(),/timeout = 4/);
+  await next.locator("#previous-file summary").click();
+  await next.waitForFunction(expected=>document.querySelector("#previous-file pre").textContent === expected,first);
+  await next.getByRole("button",{name:"Back to workspace comparison"}).click();
   await next.getByRole("button",{name:"Full proposed file"}).click();
   assert.equal(await next.locator("#complete-proposal").textContent(),revised);
   assert.equal(await fs.readFile(target,"utf8"),current);
@@ -95,6 +110,22 @@ async function verify({app,page,root,calls,openReview,send,waitIdle,pass}) {
   await waitIdle(page);
   assert.equal(await fs.readFile(target,"utf8"),revised);
   pass("Edited comments from two changes and general feedback reach a fresh review without writing the first proposal");
+  const targeted = await openReview(app,()=>send(page,targetedPrompt));
+  await targeted.locator("#contents").getByText(/timeout = 5.5/).waitFor();
+  assert.equal(await targeted.locator("#compare-previous").isVisible(),false);
+  await targeted.locator("#comment-hunk").click();
+  await targeted.locator("#hunk-note").fill(valueComment);
+  await targeted.locator("#request-revision").click();
+  const nextTarget = await openReview(app,()=>targeted.locator("#send-revision").click());
+  await nextTarget.locator("#compare-previous").click();
+  assert.match(await nextTarget.locator("#replacement-diff .removed code").innerText(),/timeout = 5.5/);
+  assert.match(await nextTarget.locator("#previous-comments").innerText(),/Edited · revised line 4/);
+  await nextTarget.locator("#compare-previous").click();
+  assert.match(await nextTarget.locator("#contents .diff-removed").innerText(),/timeout = 4/);
+  await nextTarget.locator("#decline").click();
+  await waitIdle(page);
+  assert.equal(await fs.readFile(target,"utf8"),revised);
+  pass("A separate targeted-edit request compares its own prior proposal and retains the workspace file when declined");
 }
 
 module.exports = {verify,reply};

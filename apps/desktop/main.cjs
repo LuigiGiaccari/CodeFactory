@@ -6,6 +6,7 @@ const { homedir } = require("node:os");
 const {randomUUID} = require("node:crypto");
 const {createBrowserPane} = require("./browser.cjs");
 const {hunkFeedback} = require("./media/review-anchors.js");
+const {revisionReviews} = require("./review-revisions.cjs");
 const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
   workspaceIdentity, projectSessions, searchProjectSessions, sameFolder, attentionItems, unavailableFolders, reconnectProjectFolder} = require("./projects.cjs");
 const {listDirectory, previewFile, findFiles, findText, resolveLocations} = require("./workspace-files.cjs");
@@ -57,7 +58,7 @@ async function reviewProposal(parent, title, proposal, signal) {
       const revision = decision.revision.trim();
       const comments = hunkFeedback(proposal,decision.comments ?? []);
       if (comments === undefined || revision.length > 1000 || (!revision && !comments)) return;
-      outcome = comments ? {revision,changeNotes:comments} : {revision};
+      outcome = comments ? {revision,changeNotes:comments,comments:decision.comments} : {revision};
     }
     close();
   };
@@ -341,6 +342,8 @@ async function initialize() {
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
+  const {replacementDiff} = await import(pathToFileURL(path.join(__dirname,"engine/review-diff.js")).href);
+  const reviewRevision = revisionReviews(replacementDiff);
   const {jobActions} = await import(pathToFileURL(path.join(__dirname, "engine/jobs.js")).href);
   const {formatJobCommand} = require("./media/actions.js");
   const {defaultProfilePath} = await import(pathToFileURL(path.join(__dirname, "engine/profile.js")).href);
@@ -739,8 +742,11 @@ async function initialize() {
       canAutoAct: (_proposal, signal) => !win.isDestroyed() && !signal?.aborted,
       approveTool: (title,proposal,signal) => reviewProposal(win,title,{kind:"tool",title,proposal},signal),
       approveCommand: (proposal, signal) => reviewProposal(win, "Review command", {...proposal, kind:"command"}, signal),
-      approve: async (change, signal, compare) => reviewProposal(win, "Review file change",
-        compare ? {...change,comparison:await compare()} : change, signal),
+      approve: async (change, signal, compare) => {
+        const proposal = compare ? {...change,comparison:await compare()} : change;
+        return reviewRevision(proposal,signal,previous =>
+          reviewProposal(win,"Review file change",{...proposal,previous},signal));
+      },
     });
     const contents=win.webContents;
     const chat = {win,host,browser,secondary:parallel,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,

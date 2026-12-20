@@ -1,6 +1,6 @@
 // Use the proposal already on screen. The main process resolves each submitted
 // block number against that same proposal before returning feedback to the tool.
-function reviewHunk(proposal,index) {
+function hunkRange(proposal,index) {
   if (!Number.isInteger(index) || index < 0) return;
   let oldStart, newStart, oldCount, newCount, removed, added;
   if (proposal.comparison) {
@@ -19,6 +19,13 @@ function reviewHunk(proposal,index) {
     newCount = lines.length - Number(lines.at(-1) === "");
     added = lines[0];
   } else return;
+  return {oldStart,oldCount,newStart,newCount,removed,added};
+}
+
+function reviewHunk(proposal,index) {
+  const found = hunkRange(proposal,index);
+  if (!found) return;
+  const {oldStart,oldCount,newStart,newCount,removed,added} = found;
   const range = (start,count) => count === 0 ? "none (at " + start + ")" :
     count === 1 ? String(start) : start + "–" + (start+count-1);
   function excerpt(line) {
@@ -40,4 +47,4 @@ function hunkFeedback(proposal,comments) {
   return notes.join("\n\n");
 }
 
-if (typeof module !== "undefined") module.exports = {reviewHunk,hunkFeedback};
+if (typeof module !== "undefined") module.exports = {reviewHunk,hunkRange,hunkFeedback};

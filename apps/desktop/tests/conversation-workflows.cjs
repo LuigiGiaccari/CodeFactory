@@ -196,6 +196,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     const review=await openReview(app,action);
     await review.getByRole("button",{name:"Run once"}).click();
   }});
+  await require("./agent-job-links.cjs").verify({app,page,workspace:second,openReview,send,waitIdle});
   pass("Background build and watch command, persisted output, status and cancellation");
   await require("../../editor/tests/parallel-ui.cjs").verify(page,{probe,openSecond:async()=>{
     const recipient=await openReview(app,()=>page.locator("#parallel").click());

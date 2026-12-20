@@ -5,11 +5,12 @@ import vm from "node:vm";
 import { randomUUID } from "node:crypto";
 
 const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","insights.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
+const queueScript = await fs.readFile(new URL("../../desktop/media/followup-queue.js",import.meta.url),"utf8");
 
 // Drive the packaged chat script through the two real message interfaces.
 // Hosting only the DOM operations used here lets a test deliver replies in an
 // exact order, including after a user has closed one modal and opened another.
-function view(client,saved=new Map(),transcriptSource) {
+function view(client,saved=new Map(),transcriptSource,withQueue=false) {
   const elements = new Map(), sent = [];
   let active, receive;
   const get = id => {
@@ -31,12 +32,15 @@ function view(client,saved=new Map(),transcriptSource) {
     getState:()=>saved.get("state"),setState:state=>saved.set("state",state)};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
   const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
-    dataset:{},children:[], focus(){}, setAttribute(name,value){this[name]=value;},
+    dataset:{},children:[], closest(){return null;}, focus(){document.activeElement=this;}, setAttribute(name,value){this[name]=value;},
+    setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;},
     append(...children){this.children.push(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
+    get childElementCount(){return this.children.length;},
     querySelector(selector){return this.children.find(node=>"."+node.className===selector);},
   })};
   if (transcriptSource) window.createDesktopTranscript=vm.runInNewContext(transcriptSource+"\ncreateDesktopTranscript",{document});
+  if (withQueue) window.createDesktopFollowupQueue=vm.runInNewContext(queueScript+"\ncreateDesktopFollowupQueue",{document});
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
   vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage,crypto:{randomUUID},CustomEvent,
     markdownReply:()=>({append(){}}),...(client==="editor" && {acquireVsCodeApi:()=>transport})});
@@ -103,6 +107,75 @@ test("Desktop waits for New draft navigation before accepting typing or a send",
   assert.equal(prompt.value,"New draft");
   type("Continue drafting");
   assert.equal(ui.get("send").disabled,true);
+});
+
+test("Desktop preserves paused edits, queue order and the composer across conversations and restart",()=>{
+  const saved = new Map(), makeView=()=>view("desktop",saved,undefined,true);
+  let ui=makeView();
+  function select(id,adoptFrom) {
+    ui.receive({type:"location",workspace:"repo",workspaceKey:"repo",draftKey:"repo."+id,conversationKey:id,adoptFrom});
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],sessionId:id,conversationKey:id});
+  }
+  const enter=text=>{ui.get("prompt").value=text;ui.get("prompt").oninput();};
+  const add=(text,action="queueTurn")=>{enter(text);ui.click(action);};
+  const rows=()=>ui.get("pendingTurns").children;
+  const summary=i=>rows()[i].children[0];
+  const label=i=>summary(i).children[1].textContent;
+  const action=(i,name)=>rows()[i].children.at(-1).children.find(button=>button.textContent===name);
+  function settle(outcome="complete") {
+    ui.receive({type:"finished",outcome});
+    ui.receive({type:"runSettled",outcome,conversationKey:"task"});
+  }
+  select("new");
+  ui.receive({type:"running",conversationKey:"task"});
+  add("Read only.","steerTurn"); add("First."); add("Second.");
+  ui.click("pauseFollowups");
+  assert.equal(ui.get("followupQueueState").textContent,"Paused");
+  ui.click("pauseFollowups");
+  assert.equal(ui.get("followupQueueState").textContent,"Automatic");
+  assert.equal(ui.sent.filter(m=>m.type==="run").length,0);
+  select("saved","repo.new");
+  summary(0).onclick();
+  assert.equal(action(0,"Edit"),undefined);
+  summary(2).onclick();
+  action(2,"Move up").onclick();
+  assert.deepEqual(rows().map((_,i)=>label(i)),["Steering pending · Read only.","Second.","First."]);
+  action(1,"Edit").onclick();
+  const input=rows()[1].children[1];
+  const revised="Compare all the rows.\n"+"Include the complete input. ".repeat(9).trim();
+  input.value=revised;input.oninput();
+  enter("Independent draft");
+  assert.equal(ui.get("pauseFollowups").disabled,true);
+  ui.receive({type:"steeringReceived",conversationKey:"task",items:[ui.sent.find(m=>m.type==="steer")]});
+  settle();
+  assert.equal(rows().length,2);
+  assert.equal(ui.sent.filter(m=>m.type==="run").length,0);
+  select("other");
+  assert.equal(rows().length,0);
+  ui=makeView();select("saved");
+  assert.equal(rows()[0].children[1].value,revised);
+  assert.equal(ui.get("followupQueueState").textContent,"Paused");
+  assert.equal(ui.get("prompt").value,"Independent draft");
+  action(0,"Save").onclick();
+  assert.equal(label(0),revised);
+  action(0,"Send next").onclick();
+  assert.deepEqual(ui.sent.filter(m=>m.type==="run").map(m=>m.prompt),[revised]);
+  ui.receive({type:"running",conversationKey:"task"});settle();
+  assert.equal(rows().length,1);
+  assert.equal(ui.get("followupQueueState").textContent,"Paused");
+  ui.click("pauseFollowups");
+  assert.deepEqual(ui.sent.filter(m=>m.type==="run").map(m=>m.prompt),[revised,"First."]);
+  assert.equal(ui.get("prompt").value,"Independent draft");
+
+  // An unacknowledged steering correction becomes a held follow-up on interruption.
+  ui.receive({type:"running",conversationKey:"task"});
+  add("Check settings.","steerTurn");add("Verify build.");
+  settle("cancelled");
+  summary(1).onclick();
+  assert.equal(action(1,"Move up").disabled,false);
+  action(1,"Move up").onclick();
+  assert.deepEqual(rows().map((_,i)=>label(i)),["Verify build.","Check settings."]);
+  assert.equal(ui.get("followupQueueState").textContent,"Held");
 });
 
 for (const client of ["editor","desktop"]) {

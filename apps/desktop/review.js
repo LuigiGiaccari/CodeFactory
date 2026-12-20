@@ -1,12 +1,13 @@
 document.documentElement.dataset.theme = window.fileReview.initialTheme;
-function showReplacement(comparison,content,selectHunk) {
+function showReplacement(comparison,content,selectHunk,selected = 0,revision = false) {
   const by = id => document.getElementById(id);
   const {before,after,changes = []} = comparison;
   const container = by("replacement-diff");
-  let selected = 0, page = 0;
+  let page = 0;
+  const heading = revision ? "Previous proposal → Revised proposal" : "Changes";
   const pageSize = 100;
   const note = comparison.notice || (comparison.grouped ? "Large rewrite grouped as one change." :
-    !changes.length ? "The proposed file is identical to the current file." : "");
+    !changes.length ? (revision ? "The two proposals are identical." : "The proposed file is identical to the current file.") : "");
   const ending = text => text.endsWith("\r\n") ? "CRLF" : text.endsWith("\r") ? "CR" : text.endsWith("\n") ? "LF" : "";
   const endings = new Set((before || []).map(ending));
   for (const line of after || []) endings.add(ending(line));
@@ -68,12 +69,20 @@ function showReplacement(comparison,content,selectHunk) {
   by("comparison-note").hidden = !note;
   by("comparison-note").textContent = note;
   by("change-navigation").hidden = container.hidden = !changes.length;
+  by("diff-pages").hidden = true;
+  by("change-view").hidden = false;
+  by("complete-proposal").hidden = true;
+  by("comparison-heading").textContent = heading;
+  by("line-counts").textContent = "";
+  by("line-counts").removeAttribute("aria-label");
+  by("toggle-proposed").setAttribute("aria-pressed","false");
+  by("toggle-proposed").textContent = revision ? "Full revised file" : "Full proposed file";
   by("complete-proposal").textContent = content;
   by("toggle-proposed").onclick = event => {
     const full = !by("change-view").hidden;
     by("change-view").hidden = full;
     by("complete-proposal").hidden = !full;
-    by("comparison-heading").textContent = full ? "Proposed contents" : "Changes";
+    by("comparison-heading").textContent = full ? "Proposed contents" : heading;
     event.currentTarget.setAttribute("aria-pressed",String(full));
     selectHunk(full ? null : selected);
   };
@@ -87,6 +96,73 @@ function showReplacement(comparison,content,selectHunk) {
   by("previous-page").onclick = () => { page--; render(); };
   by("next-page").onclick = () => { page++; render(); };
   render();
+  return index => {
+    if (by("change-view").hidden) by("toggle-proposed").click();
+    selected = index; page = 0; render();
+    container.focus();
+  };
+}
+
+function revisionComparison(change,selectWorkspaceHunk) {
+  const by = id => document.getElementById(id);
+  const prior = change.previous, toggle = by("compare-previous");
+  let workspaceIndex = 0, revisionIndex = 0, jump;
+  function workspace(index) {
+    if (index != null) workspaceIndex = index;
+    selectWorkspaceHunk(index);
+  }
+  if (!prior) return workspace;
+  toggle.hidden = false;
+  by("previous-general").hidden = !prior.general;
+  by("previous-general").textContent = prior.general;
+  for (const comment of prior.comments) {
+    const item = document.createElement("article");
+    const header = document.createElement("div");
+    header.className = "prior-comment-header";
+    const location = document.createElement("span");
+    location.textContent = "Previous lines " + comment.newLines;
+    if (!comment.count) location.textContent = "Previous deletion · old lines " + comment.oldLines;
+    const status = document.createElement("strong");
+    status.textContent = comment.status + (comment.line && comment.last ? " · revised " +
+      (comment.line === comment.last ? "line " + comment.line : "lines " + comment.line + "–" + comment.last) : "");
+    header.append(location,status);
+    if (comment.changeIndex != null && prior.diff.changes.length > 1) {
+      const link = document.createElement("button");
+      link.type = "button";
+      link.textContent = "Show change " + (comment.changeIndex+1);
+      link.onclick = () => jump(comment.changeIndex);
+      header.append(link);
+    }
+    const text = document.createElement("p");
+    text.textContent = comment.text;
+    const code = document.createElement("code");
+    code.textContent = comment.excerpt.split("\n").find(line => line.startsWith("+ ")) || comment.excerpt;
+    item.append(header,text,code);
+    by("previous-comments").append(item);
+  }
+  by("previous-file").ontoggle = event => {
+    if (event.currentTarget.open) event.currentTarget.querySelector("pre").textContent = prior.content;
+  };
+  toggle.onclick = () => {
+    const compare = toggle.getAttribute("aria-pressed") !== "true";
+    toggle.setAttribute("aria-pressed",String(compare));
+    toggle.textContent = compare ? "Back to workspace comparison" : "Compare with previous proposal";
+    by("previous-feedback").hidden = by("previous-file").hidden = !compare;
+    by("full-file").hidden = compare || !change.diff;
+    if (compare) {
+      selectWorkspaceHunk(null);
+      jump = showReplacement(prior.diff,change.content,index => {
+        if (index != null) revisionIndex = index;
+      },revisionIndex,true);
+    } else if (change.comparison) {
+      showReplacement(change.comparison,change.content,workspace,workspaceIndex);
+    } else {
+      by("replacement-review").hidden = true;
+      by("contents").hidden = false;
+      workspace(0);
+    }
+  };
+  return workspace;
 }
 
 function reviewComments(change) {
@@ -178,7 +254,7 @@ window.fileReview.receive((change) => {
     document.title = "Review file change";
     by("filename").textContent = change.path;
     by("file-operation").textContent = change.diff ? "Edit file" : change.exists ? "Replace entire file" : "Create file";
-    const selectHunk = reviewComments(change);
+    const selectHunk = revisionComparison(change,reviewComments(change));
     selectHunk(0);
     if (change.comparison) {
       showReplacement(change.comparison,change.content,selectHunk);

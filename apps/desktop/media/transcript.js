@@ -257,8 +257,15 @@ function createDesktopTranscript(chat, openRestart) {
         const heading=element("h4","work-command");
         const status=command.terminationSignal ? "Signal " + command.terminationSignal :
           Number.isInteger(command.exitCode) ? "Exit " + command.exitCode : "Exit code unavailable";
-        const outcome=[command.jobId && "Background job "+command.jobId,command.cancelled && "Cancelled",command.timedOut && "Timed out",status].filter(Boolean).join(" · ");
+        const outcome=[command.cancelled && "Cancelled",command.timedOut && "Timed out",status].filter(Boolean).join(" · ");
         heading.append(element("code","",argv.join(" ")),element("span","work-exit",outcome));
+        if (command.jobId) {
+          const open=element("button","work-path","Open output");
+          open.type="button";
+          open.dataset.openJob=command.jobId;
+          open.setAttribute("aria-controls","jobMonitorPanel");
+          heading.append(open);
+        }
         body.append(heading);
         for (const stream of ["stdout","stderr"]) {
           if (!command[stream]) continue;

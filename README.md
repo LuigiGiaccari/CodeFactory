@@ -191,6 +191,8 @@ codefactory job cancel --session <id> --id <job-id>
 
 While a Desktop or VS Code turn is running, type a correction and choose **Steer task** to deliver it at the next agent boundary. Choose **Queue follow-up** to send it as a new turn after success. A stopped or failed turn leaves pending messages available for review. In an idle saved chat, select **Side question** to ask about the current work in read-only mode. The exchange remains visible in the transcript. Later model requests and compaction omit it. In the CLI, use `run --session <id> --side-question --prompt "Why was this test selected?"`.
 
+In Desktop, expand a queued follow-up to read the full prompt. Choose **Move up** or **Move down** to change its place. **Edit** pauses the queue while you revise the text. You can also choose **Pause queue** at any time while follow-ups are waiting. Choose **Resume queue** when the prompts are ready to send in the displayed order.
+
 In Act, ask the agent to investigate independent questions in parallel. It can delegate up to three questions per turn. Each investigator can read and search the conversation's selected repositories, follows the conversation's read permissions, and returns a short report to the parent. Cancelling the parent cancels its investigators. Their model calls count toward the conversation's usage.
 
 Choose **Open parallel conversation** for a second Desktop window or VS Code panel. In the CLI, start a separate `chat` or `run` process. Conversations can work in the same workspace at the same time. Each conversation owns its own history, costs and stop control.
@@ -286,9 +288,13 @@ When an edit would replace an existing text file, the review window shows the ol
 
 Choose **Comment on this change** to leave a note on a specific block in the diff. You can comment on several blocks. **Request changes…** sends your comments with the relevant file, line ranges, and excerpts, together with any feedback about the proposal as a whole. You can review the revised proposal before applying it.
 
+If the agent revises the same file during that turn, choose **Compare with previous proposal** to see how its proposed text changed after your feedback. The review shows your earlier comments and where their lines changed. Choose **Back to workspace comparison** to inspect what **Apply change** would write.
+
 To find Desktop actions by name, press **Ctrl+Shift+P**, enter a term such as “router” or “saved plan”, and press **Enter**. Unavailable actions explain what you need to open or select.
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
+
+When the agent starts a background job, its command and status appear in the conversation. Choose **Open output** on that entry to inspect the exact run in the job monitor. You can follow its output while the agent is still working and reopen it later from the chat.
 
 **Delivery evidence** lists observed exit statuses for recognized test commands. Choose **Check branch PR and checks** to inspect the current checkout's GitHub pull request and the checks reported for its head commit. The view shows both local and remote commits when they differ and the time of the lookup. Refresh it for current results. The lookup uses GitHub CLI and a GitHub HTTPS origin.
 

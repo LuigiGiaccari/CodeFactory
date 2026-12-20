@@ -16,6 +16,20 @@ body > header {
 .conversation-heading { min-width: 0; flex: 1 1 10rem }
 .conversation-title-row { display:flex; flex-wrap:wrap; gap:3px 9px; align-items:center }
 .conversation-title-row h1 { min-width:0 }
+#followupQueueHeader { display:flex; align-items:center; gap:7px; margin-top:.4rem; border-block-start:1px solid var(--side-edge); padding-top:5px }
+#followupQueueCount { color:var(--secondary); font-variant-numeric:tabular-nums }
+#followupQueueState { margin-inline-start:auto; color:var(--secondary); font-size:.75rem }
+#pauseFollowups,#pendingTurns .queue-row-actions button { padding:2px 6px; font-size:.76rem; background:var(--field); color:var(--text); border:1px solid var(--side-edge) }
+#pendingTurns { max-height:clamp(7rem,22vh,14rem); margin:.18rem 0; overscroll-behavior:contain }
+#pendingTurns li { display:block; padding:2px 0 }
+#pendingTurns .queue-summary { display:flex; align-items:baseline; gap:8px; width:100%; min-width:0; padding:3px 6px; text-align:start; border:0; background:transparent; color:var(--text); font-size:.82rem }
+#pendingTurns .queue-summary:hover,#pendingTurns .queue-summary[aria-expanded="true"] { background:var(--side-selected) }
+#pendingTurns .queue-summary::after { content:""; flex:none; width:5px; height:5px; margin:0 3px 2px 1px; border-right:1px solid var(--secondary); border-bottom:1px solid var(--secondary); transform:rotate(45deg) }
+#pendingTurns .queue-summary[aria-expanded="true"]::after { transform:rotate(225deg) }
+#pendingTurns .queue-position { flex:0 0 1.15rem; color:var(--secondary); font-variant-numeric:tabular-nums; text-align:center }
+#pendingTurns .queue-summary[aria-expanded="true"]:not(.queue-editing) .queue-preview { white-space:pre-wrap; overflow-wrap:anywhere }
+#pendingTurns .queue-row-actions { display:flex; flex-wrap:wrap; gap:5px; margin:4px 0 4px 2rem }
+#pendingTurns .queue-editor { min-height:3.5rem; resize:vertical; font-size:.85rem }
 #restartLinks { display:flex; flex-wrap:wrap; gap:0 12px; margin-top:1px }
 #restartLinks button { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:2px 0; border:0;
   color:var(--accent); background:transparent; font:500 .78rem/1.35 system-ui; text-align:start }

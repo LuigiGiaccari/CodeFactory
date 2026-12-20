@@ -160,6 +160,16 @@
   font: .78rem/1.5 Consolas, "SFMono-Regular", monospace;
 }
 #chat .work-command { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4rem .8rem }
+#chat .turn-job {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3rem .8rem; align-items:center;
+  margin:.45rem 0 .75rem; padding:.6rem .8rem; border:1px solid var(--side-edge);
+  border-radius:8px; background:var(--field); font-size:.8rem;
+}
+#chat .turn-job strong { font-weight:600 }
+#chat .turn-job-state { justify-self:end; color:var(--secondary) }
+#chat .turn-job:is([data-state="starting"],[data-state="running"]) .turn-job-state { color:var(--accent) }
+#chat .turn-job code { overflow-wrap:anywhere; white-space:pre-wrap; font-size:.8rem }
+#chat .turn-job button { justify-self:end }
 #chat .work-exit, #chat .work-stream { font-size: .72rem; line-height: 1.5; color: var(--secondary) }
 #chat .work-exit { font-weight: normal }
 #chat .work-stream { margin-top: .35rem }

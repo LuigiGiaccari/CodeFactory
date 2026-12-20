@@ -112,6 +112,11 @@
         </label>
         <button type="button" id="steerTurn" hidden title="Deliver a correction before the next agent action">Steer task</button>
         <button type="button" id="queueTurn" hidden title="Send a separate turn after this one completes">Queue follow-up</button>
+        <div id="followupQueueHeader" hidden>
+          <strong>Follow-up queue</strong><span id="followupQueueCount"></span>
+          <span id="followupQueueState" role="status"></span>
+          <button type="button" id="pauseFollowups" aria-controls="pendingTurns">Pause queue</button>
+        </div>
         <ul id="pendingTurns" aria-label="Pending messages" hidden></ul>
       </div>
       <div class="prompt-tools">
