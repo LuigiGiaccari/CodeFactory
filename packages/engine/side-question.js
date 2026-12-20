@@ -1,0 +1,39 @@
+import { projected } from "./context.js";
+
+// Use a disposable Ask session. Only its visible exchange and metered requests
+// join the parent's journal. Its tool results, memory capture, compaction and
+// routing state belong exclusively to the side question.
+export async function runSideQuestion(parent, save, answer) {
+  if (!parent.messages.some(message => message.role === "user" && !message.sideQuestion) && !parent.messageOffset)
+    throw Error("Start a conversation before asking a side question.");
+  const messages = projected(parent).slice();
+  const start = messages.length;
+  const parentStart = (parent.messageOffset ?? 0)+parent.messages.length;
+  const scratch = {...parent, messages, mode:"ask", compaction:undefined, restartTurns:[], ledger:parent.ledger ?? []};
+  if (parent.archivedCosts) Object.defineProperty(scratch,"archivedCosts",{value:parent.archivedCosts});
+  let stored = false, answered = false;
+  async function saveExchange() {
+    parent.ledger = scratch.ledger;
+    if (scratch.partialCostHistory) parent.partialCostHistory = true;
+    if (!stored && messages[start]) {
+      const attachments = scratch.restartTurns[0]?.attachments;
+      parent.messages.push({role:"user", content:messages[start].content, sideQuestion:true,...(attachments && {attachments})});
+      stored = true;
+    }
+    if (!answered && scratch.outcome === "complete" && messages.at(-1)?.role === "assistant") {
+      parent.messages.push({role:"assistant", content:messages.at(-1).content, sideQuestion:true});
+      answered = true;
+    }
+    await save();
+  }
+  try {
+    // A projected context can omit archived turns or earlier side exchanges.
+    // Public transcript indices always refer to the parent journal.
+    const result = await answer(scratch,saveExchange,parentStart);
+    return {...result, mode:parent.mode, userMessageIndex:parentStart, replyIndex:(parent.messageOffset ?? 0)+parent.messages.length-1};
+  } catch (error) {
+    error.sessionId = parent.sessionId;
+    if (stored) error.userMessageIndex = parentStart;
+    throw error;
+  }
+}

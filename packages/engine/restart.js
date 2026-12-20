@@ -95,7 +95,7 @@ function points(session) {
   const result=[];
   const drafts=new Map((session.restartTurns || []).filter(mark=>typeof mark.draft==="string").map(mark=>[mark.start,mark.draft]));
   session.messages.forEach((m,index)=>{
-    if (m.role==="user") result.push({start:index,turn:result.length+1,text:drafts.get(index) ?? m.content});
+    if (m.role==="user" && !m.sideQuestion && !m.steering) result.push({start:index,turn:result.length+1,text:drafts.get(index) ?? m.content});
   });
   return result;
 }
@@ -145,7 +145,12 @@ async function inspect(home,root,source,turn) {
   }
   const files=[];
   const remaining=[];
-  const revisionParts=[source.sessionId,source.updatedAt,turn,key(root)];
+  // Metered follow-up suggestions can update the journal during file review.
+  // Bind the fork's history and checkpoints independently of accounting.
+  const history=createHash("sha256");
+  for (let i=0;i<=point.start;i++) history.update(JSON.stringify(source.messages[i])).update("\n");
+  const revisionParts=[source.sessionId,key(root),turn,point.start,history.digest("hex"),source.messages.length,
+    source.projectRoots,source.restartTurns,source.checkpointEdits];
   for (const edit of changes.values()) {
     if (same(edit.before,edit.after)) continue;
     let current, desired, conflict=false, satisfied=false, detail;
@@ -220,6 +225,7 @@ export function restartActions(home,preferencesHome=home) {
             fork.title=("Restart: "+String(point.text).trim()).slice(0,100);
             fork.outcome="ready";
             fork.forkedFrom={sessionId,turn};
+            if (source.projectRoots) fork.projectRoots = [...source.projectRoots];
             fork.restartTurns=(source.restartTurns || []).filter(mark=>mark.start<point.start);
             fork.checkpointEdits=(source.checkpointEdits || []).filter(edit=>edit.start<point.start);
             // Ledger, plans, model projection and later private memory captures

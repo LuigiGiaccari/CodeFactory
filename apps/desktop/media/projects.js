@@ -3,6 +3,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
   const dialog = by("newProjectDialog"), name = by("newProjectName");
   const status = by("projectChatStatus");
   const search = by("projectChatSearch");
+  const multiDialog = by("multiFolderDialog");
   let project, workspace, sessionId, historyRequest = 0, visible = false, running = false;
   let searchTimer, pendingSearch, openFirst = false;
   let missing = new Set();
@@ -29,6 +30,11 @@ function createProjectsPane(by, api, showProjects, openChat) {
   }
   function openProject(fields) {
     if (!running && project) api.postMessage({type:"openProject",id:project.id,...fields});
+  }
+  function updateNewChatControls() {
+    const unavailable = running || !workspace || missing.has(workspace);
+    by("projectNewChat").disabled = unavailable;
+    by("projectMultiChat").disabled = unavailable || !project?.folders.some(path => path !== workspace && !missing.has(path));
   }
   function snippetText(node,snippet) {
     const mark = document.createElement("mark");
@@ -64,7 +70,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
       }
       if (path === focused) button.focus({preventScroll:true});
     }
-    by("projectNewChat").disabled = running || !workspace || missing.has(workspace);
+    updateNewChatControls();
   }
   async function refreshHistory() {
     const ticket = ++historyRequest;
@@ -158,6 +164,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
     }
     by("projectEmpty").hidden = items.length > 0;
     by("projectContents").hidden = !project;
+    by("projectMultiChat").hidden = !(project?.folders.length > 1);
     if (previousId !== project?.id) missing.clear();
     renderFolders();
     if (previousId !== project?.id) {
@@ -192,7 +199,35 @@ function createProjectsPane(by, api, showProjects, openChat) {
     openChat();
   };
 
+  by("projectMultiChat").onclick = () => {
+    if (running || !project) return;
+    const choices = by("projectReadFolders");
+    for (const label of choices.querySelectorAll("label")) label.remove();
+    by("projectPrimary").textContent = "Edits and commands use " + workspace;
+    for (const path of project.folders.filter(path => path !== workspace && !missing.has(path))) {
+      const label = document.createElement("label"), input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = path;
+      label.append(input,document.createTextNode(path));
+      choices.append(label);
+    }
+    by("startMultiChat").disabled = true;
+    choices.onchange = () => { by("startMultiChat").disabled = !choices.querySelector(":checked"); };
+    multiDialog.returnValue = "";
+    multiDialog.showModal();
+  };
+  multiDialog.addEventListener("close",() => {
+    if (multiDialog.returnValue !== "start" || running) return;
+    const readFolders = Array.from(by("projectReadFolders").querySelectorAll(":checked"),input => input.value);
+    openProject({folder:workspace,newChat:true,readFolders});
+    openChat();
+  });
   api.onMessage(message => {
+    if (message.type === "clear" || message.type === "workflowState") {
+      const roots = message.state?.projectRoots;
+      by("projectChatScope").hidden = !roots?.length;
+      by("projectChatScope").textContent = roots?.length ? "This chat can also read " + roots.join(", ") : "";
+    }
     if (message.type === "desktopSetup") setSetup(message);
     if (message.type === "projectHistoryChanged" && message.id === project?.id) void refreshHistory();
     if (message.type === "ready" || message.type === "clear" || message.type === "resumed") {
@@ -202,7 +237,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
     if (message.type === "running" || message.type === "finished" || (message.type === "error" && !message.background)) {
       running = message.type === "running";
       for (const button of by("sideProjectsPane").querySelectorAll("button")) button.disabled = running;
-      by("projectNewChat").disabled = running || !workspace || missing.has(workspace);
+      updateNewChatControls();
     }
   });
   window.addEventListener("focus",refreshHistory);

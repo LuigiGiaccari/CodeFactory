@@ -28,6 +28,10 @@ button { cursor:pointer } button:disabled { opacity:.55 } button:focus-visible,s
 #prompt { resize:none; max-height:18vh }
 .composer-actions { margin-top:.4rem }
 .prompt-tools { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.3rem; margin:.25rem 0 }
+.pending-input { font-size:.86rem }
+#pendingTurns { list-style:none; max-height:15vh; overflow:auto; margin:.3rem 0; padding:0 }
+#pendingTurns li { display:flex; align-items:center; gap:.35rem }
+#pendingTurns li span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .prompt-tools #contextEstimate { flex:1 1 4rem; overflow-wrap:anywhere; font-size:.8rem }
 .prompt-tools button { background:transparent; color:inherit; border-color:transparent; font-size:.8rem; padding:.25rem .4rem }
 .prompt-tools button:hover:enabled { text-decoration:underline }

@@ -5,6 +5,7 @@
   <nav class="side-nav" aria-label="Workspace views">
     <button id="sideProjects" type="button" aria-controls="sideProjectsPane"><span class="side-nav-icon icon-projects" aria-hidden="true"></span>Projects</button>
     <button id="sideConversations" type="button" aria-current="page" aria-controls="sideConversationPane"><span class="side-nav-icon icon-conversations" aria-hidden="true"></span>Conversations</button>
+    <button id="sideAttention" type="button" aria-controls="sideAttentionPane"><span class="side-nav-icon icon-attention" aria-hidden="true">!</span>Attention inbox</button>
     <button id="sideFiles" type="button" aria-controls="sideFilesPane"><span class="side-nav-icon icon-files" aria-hidden="true"></span>Files</button>
     <button id="sideBrowser" type="button" aria-controls="sideBrowserPane"><span class="side-nav-icon icon-browser" aria-hidden="true"></span>Browser</button>
   </nav>
@@ -18,6 +19,8 @@
       <div class="side-heading"><h3>Folders</h3><button id="projectAddFolder" class="project-action" type="button">Add folders…</button></div>
       <ul id="projectFolders" aria-label="Project folders"></ul>
       <div class="side-heading"><h3>Conversations</h3><button id="projectNewChat" class="project-action" type="button" aria-label="New project conversation">+ New chat</button></div>
+      <button id="projectMultiChat" type="button" aria-haspopup="dialog" hidden>New multi-folder chat…</button>
+      <p class="side-muted" id="projectChatScope" hidden></p>
       <input id="projectChatSearch" type="search" aria-label="Search project conversations" placeholder="Search titles and messages" maxlength="256" autocomplete="off" aria-controls="projectChats">
       <ul id="projectChats" aria-label="Project conversations"></ul>
       <p id="projectChatStatus" class="side-muted" role="status"></p>
@@ -42,6 +45,12 @@
       <button id="parallel" type="button" aria-label="Open parallel conversation" title="Open parallel conversation">Parallel chat</button>
       <button id="importChat" type="button" aria-label="Import conversation" title="Import conversation">Import</button>
     </div>
+  </section>
+  <section id="sideAttentionPane" class="side-pane" aria-labelledby="attentionHeading" hidden>
+    <div class="side-heading"><h2 id="attentionHeading">Attention inbox</h2><button id="attentionRefresh" type="button" class="side-small">Refresh</button></div>
+    <p id="attentionScope" class="side-muted"></p>
+    <ul id="attentionList" aria-label="Conversations needing attention"></ul>
+    <p id="attentionStatus" class="side-muted" role="status"></p>
   </section>
   <section id="sideFilesPane" class="side-pane" aria-labelledby="sideFilesHeading" hidden>
     <div class="side-heading"><h2 id="sideFilesHeading">Files</h2><div class="side-actions">
@@ -114,6 +123,13 @@
     </button>
   </div>
 </aside>
+<dialog id="multiFolderDialog" aria-labelledby="multiFolderTitle"><form method="dialog">
+  <h2 id="multiFolderTitle">New multi-folder chat</h2>
+  <p id="projectPrimary"></p>
+  <fieldset id="projectReadFolders"><legend>Additional folders to read and search</legend></fieldset>
+  <button type="submit" value="cancel">Cancel</button>
+  <button id="startMultiChat" type="submit" value="start" disabled>Create conversation</button>
+</form></dialog>
 <dialog id="newProjectDialog" aria-labelledby="newProjectHeading">
   <h2 id="newProjectHeading">New project</h2>
   <form id="newProjectForm">
