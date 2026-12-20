@@ -54,6 +54,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 #projectContents .side-heading { margin-top:12px }
 #projectContents h3 { margin:0; color:var(--secondary); font-size:.78rem; font-weight:600 }
 #projectChatStatus { margin:4px 8px }
+#projectChatSearch { width:100%; min-width:0; margin:4px 0; padding:6px 8px; border:1px solid var(--side-edge); border-radius:5px; font:inherit; font-size:.8rem }
+#sideProjectsPane #projectChats .project-snippet { margin-top:4px; white-space:normal; overflow-wrap:anywhere; line-height:1.35; font-weight:400 }
+#projectChats mark { color:inherit; background:color-mix(in srgb,var(--accent) 23%,transparent); border-radius:2px }
 #projectChats li button { display:block }
 #projectChats li button > span, #projectChats small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #projectChats small { color:var(--secondary); font-weight:400; margin-top:2px }
@@ -73,6 +76,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideRecentHeading { margin:10px 0 1px 8px }
 #sideConversationPane { gap:4px }
 .side-actions { display:flex; align-items:center; gap:3px }
+#workspaceSidebar .file-history-button { min-width:28px; min-height:28px; padding:2px 6px; font-size:1rem }
 #quickOpenDialog { width:min(32rem,calc(100vw - 32px)); padding:16px; max-height:80vh }
 #quickOpenDialog h2 { font-size:1.04rem }
 #quickOpenDialog .side-heading { margin-bottom:12px }

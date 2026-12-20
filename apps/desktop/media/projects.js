@@ -2,7 +2,9 @@ function createProjectsPane(by, api, showProjects, openChat) {
   const projectList = by("projectList"), folders = by("projectFolders"), chats = by("projectChats");
   const dialog = by("newProjectDialog"), name = by("newProjectName");
   const status = by("projectChatStatus");
+  const search = by("projectChatSearch");
   let project, workspace, sessionId, historyRequest = 0, visible = false, running = false;
+  let searchTimer, pendingSearch, openFirst = false;
 
   function row(list, title, action, selected) {
     const item = document.createElement("li"), button = document.createElement("button");
@@ -27,32 +29,86 @@ function createProjectsPane(by, api, showProjects, openChat) {
   function openProject(fields) {
     if (!running && project) api.postMessage({type:"openProject",id:project.id,...fields});
   }
+  function snippetText(node,snippet) {
+    const mark = document.createElement("mark");
+    mark.textContent = snippet.match;
+    node.replaceChildren(snippet.prefix,mark,snippet.suffix);
+  }
+  function cancelSearch() {
+    if (pendingSearch) void api.searchProject(pendingSearch.id,"").catch(() => {});
+    pendingSearch = undefined;
+  }
   async function refreshHistory() {
     const ticket = ++historyRequest;
-    if (!project || !visible) return;
+    clearTimeout(searchTimer);
+    searchTimer = undefined;
+    if (!project || !visible) { cancelSearch(); return; }
+    const query = search.value.trim();
+    if (!query) cancelSearch();
     try {
-      const sessions = await api.projectSessions(project.id);
+      if (query) pendingSearch = {id:project.id,ticket};
+      const {rows:sessions,truncated} = query ? await api.searchProject(project.id,query) :
+        {rows:await api.projectSessions(project.id)};
       if (ticket !== historyRequest) return;
-      const focused = chats.contains(document.activeElement) && document.activeElement.dataset.chat;
+      const focused = chats.contains(document.activeElement) && document.activeElement.dataset.key;
       chats.replaceChildren();
       for (const chat of sessions) {
         const title = chat.title || "Untitled conversation";
         const button = row(chats,title,() => {
-          openProject({folder:chat.folder,sessionId:chat.sessionId,treeId:chat.treeId});
+          openProject({folder:chat.folder,sessionId:chat.sessionId,treeId:chat.treeId,
+            focusIndex:chat.index,focusText:chat.snippet?.match});
           openChat();
         },chat.sessionId === sessionId && chat.folder === workspace);
         button.dataset.chat = chat.sessionId;
+        button.dataset.key = JSON.stringify([chat.folder,chat.treeId,chat.sessionId,chat.index]);
         const folder = document.createElement("small");
         folder.textContent = folderLabel(chat.folder);
         button.title = title + "\n" + chat.folder;
         button.append(folder);
-        if (button.dataset.chat === focused) button.focus({preventScroll:true});
+        if (chat.snippet) {
+          if (chat.index === undefined) snippetText(button.firstChild,chat.snippet);
+          else {
+            const snippet = document.createElement("span");
+            snippet.className = "project-snippet";
+            snippetText(snippet,chat.snippet);
+            button.append(snippet);
+          }
+        }
+        if (button.dataset.key === focused) button.focus({preventScroll:true});
       }
-      status.textContent = sessions.length ? "" : "No conversations in this project yet.";
+      if (!query) status.textContent = sessions.length ? "" : "No conversations in this project yet.";
+      else if (truncated) status.textContent = "Showing the first 60 matches. Refine your search to see others.";
+      else status.textContent = sessions.length ? sessions.length + (sessions.length === 1 ? " match" : " matches") :
+        "No matching conversations in this project.";
+      if (query && openFirst && document.activeElement === search) chats.querySelector("button:enabled")?.click();
     } catch (error) {
       if (ticket === historyRequest) status.textContent = error.message || "Could not load project conversations.";
+    } finally {
+      if (pendingSearch?.ticket === ticket) pendingSearch = undefined;
+      if (ticket === historyRequest) openFirst = false;
     }
   }
+  search.oninput = () => {
+    ++historyRequest;
+    openFirst = false;
+    clearTimeout(searchTimer);
+    cancelSearch();
+    chats.replaceChildren();
+    status.textContent = search.value.trim() ? "Searching…" : "";
+    searchTimer = setTimeout(refreshHistory,140);
+  };
+  by("projectContents").addEventListener("keydown",event => {
+    if (event.isComposing || !search.value.trim() || (event.target !== search && !chats.contains(event.target))) return;
+    const buttons = [...chats.querySelectorAll("button:enabled")];
+    const index = buttons.indexOf(event.target);
+    if (event.key === "Enter" && event.target === search) {
+      if (buttons.length) buttons[0].click();
+      else openFirst = Boolean(searchTimer || pendingSearch);
+    } else if (event.key === "ArrowDown" && buttons.length) buttons[Math.min(index+1,buttons.length-1)].focus();
+    else if (event.key === "ArrowUp" && index >= 0) (buttons[index-1] || search).focus();
+    else return;
+    event.preventDefault();
+  });
   function setSetup(message) {
     const items = message.projects || [];
     const previousId = project?.id;
@@ -81,6 +137,8 @@ function createProjectsPane(by, api, showProjects, openChat) {
       if (path === focus) button.focus({preventScroll:true});
     }
     if (previousId !== project?.id) {
+      search.value = "";
+      openFirst = false;
       chats.replaceChildren();
       status.textContent = project ? "Loading conversations…" : "";
     }

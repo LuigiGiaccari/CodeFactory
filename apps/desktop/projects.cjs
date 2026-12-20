@@ -53,6 +53,8 @@ function workspaceIdentity(project,root) {
   return project ? project.id + "\0" + root : root;
 }
 
+const disconnected = error => ["ENOENT","ENOTDIR","EACCES","EPERM"].includes(error.code);
+
 async function projectSessions(project, home, listSessions, worktrees) {
   const rows = await Promise.all(project.folders.map(async folder => {
     try {
@@ -62,19 +64,44 @@ async function projectSessions(project, home, listSessions, worktrees) {
           const sessions = await listSessions(home,tree.workspace);
           return sessions.map(item => ({...item,folder,...(tree.id && {treeId:tree.id})}));
         } catch (error) {
-          if (["ENOENT","ENOTDIR","EACCES","EPERM"].includes(error.code)) return [];
+          if (disconnected(error)) return [];
           throw error;
         }
       }));
       return groups.flat();
     } catch (error) {
       // Other roots remain browsable while a project folder is disconnected.
-      if (["ENOENT","ENOTDIR","EACCES","EPERM"].includes(error.code)) return [];
+      if (disconnected(error)) return [];
       throw error;
     }
   }));
   return rows.flat().sort((a,b) => Number(!!b.pinned)-Number(!!a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
 }
 
+async function searchProjectSessions(project,home,query,signal,searchSessions,worktrees) {
+  const rows = [], limit = 60;
+  for (const folder of project.folders) {
+    signal.throwIfAborted();
+    let trees;
+    try { trees = await worktrees({workspace:folder}); }
+    catch (error) { if (disconnected(error)) continue; throw error; }
+    for (const tree of [{workspace:folder},...trees]) {
+      let found;
+      try { found = await searchSessions(home,tree.workspace,query,signal); }
+      catch (error) { if (disconnected(error)) continue; throw error; }
+      for (const group of found.groups) {
+        const chat = {folder,sessionId:group.sessionId,title:group.title,...(tree.id && {treeId:tree.id})};
+        const hits = group.titleMatch ? [{snippet:group.titleMatch},...group.matches] : group.matches;
+        for (const hit of hits) {
+          if (rows.length === limit) return {rows,truncated:true};
+          rows.push({...chat,...hit});
+        }
+      }
+      if (found.truncated) return {rows,truncated:true};
+    }
+  }
+  return {rows,truncated:false};
+}
+
 module.exports = {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-  workspaceIdentity, projectSessions, sameFolder};
+  workspaceIdentity, projectSessions, searchProjectSessions, sameFolder};

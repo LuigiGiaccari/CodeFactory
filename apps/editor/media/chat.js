@@ -16,7 +16,7 @@
   const prompt = by("prompt"),
     chat = by("chat"),
     status = by("status");
-  const transcript = !editor && window.createDesktopTranscript?.(chat);
+  const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
   let historyGap;
   function focusSearchHit(index,gapBefore,sessionId) {
     const target = chat.querySelector('article[data-message-index="'+index+'"]');
@@ -188,6 +188,7 @@
   }
   function lock(value) {
     locked = value;
+    transcript?.lockRestart(value);
     if (historyGap) historyGap.disabled = value;
     for (const id of [
       "setup",
@@ -213,7 +214,7 @@
     workflow(m);
     permissions(m);
     context(m);
-    actions(m);
+    actions.receive(m);
     suggestions.receive(m);
     models(m);
     if (!editor && (m.type === "attached" || m.type === "clear")) {
@@ -272,6 +273,8 @@
       if (turn && m.text) turn.firstShownMs ??= clock()-turn.start;
     } else if (m.type === "finished") {
       finishReply(m.work,m.replyIndex);
+      if (outgoingRow?.isConnected && Number.isSafeInteger(m.userMessageIndex))
+        transcript?.setUserIndex(outgoingRow,m.userMessageIndex);
       lock(false);
       status.textContent = "";
       if (turn) showMetrics({...turn,...m.metrics,outcome:m.outcome,elapsedMs:clock()-turn.start},turn.firstShownMs);
@@ -302,6 +305,7 @@
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
       for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work);
+      placeRetry();
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
       status.textContent = "Conversation selected. The next message will continue it.";

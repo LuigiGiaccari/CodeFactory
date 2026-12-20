@@ -71,7 +71,9 @@ test("preview bounds bytes, handles UTF-8 boundaries and rejects binary or inval
   const ref = "example.txt", file = path.join(workspace,ref);
   const text = "const example = '🙂';\r\n";
   await fs.writeFile(file,text);
-  assert.deepEqual(await previewFile(workspace,ref),{path:ref,text,size:Buffer.byteLength(text),truncated:false});
+  const {revision,...contents} = await previewFile(workspace,ref);
+  assert.ok(revision);
+  assert.deepEqual(contents,{path:ref,text,size:Buffer.byteLength(text),truncated:false});
   const prefix = "x".repeat(65535);
   await fs.writeFile(file,prefix+"🙂more");
   const preview = await previewFile(workspace,ref);

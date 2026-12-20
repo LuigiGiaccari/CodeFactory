@@ -177,6 +177,7 @@ async function resolveLocations(workspace, paths) {
 async function previewFile(workspace, ref, atLine, readText) {
   try {
     const {file, stat} = await locate(workspace, ref, false);
+    const revision = [stat.dev,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs].join(":");
     if (atLine !== undefined && (!Number.isSafeInteger(atLine) || atLine < 1))
       throw Error("Choose a valid line in this file.");
     if (atLine && stat.size > previewLimit) {
@@ -187,7 +188,7 @@ async function previewFile(workspace, ref, atLine, readText) {
         const text = await readText(file,stat,{startLine:firstLine,endLine:firstLine+127});
         const current = await locate(workspace,ref,false);
         if (!sameFile(stat,current.stat)) throw Error("The file changed while reading. Open it again.");
-        return {path:ref,text,firstLine,size:stat.size,truncated:firstLine > 1 || Buffer.byteLength(text) < stat.size};
+        return {path:ref,text,firstLine,revision,size:stat.size,truncated:firstLine > 1 || Buffer.byteLength(text) < stat.size};
       } catch (error) {
         // The current file may be shorter, or its lines too large to preview.
         // The ordinary file preview remains available in either case.
@@ -215,7 +216,7 @@ async function previewFile(workspace, ref, atLine, readText) {
         text = new TextDecoder("utf-8",{fatal:true}).decode(bytes,{stream:truncated});
       } catch { throw Error("Preview is available for UTF-8 text files only."); }
       if (/[\x00-\x08\x0e-\x1f\x7f]/u.test(text)) throw Error("Preview is available for UTF-8 text files only.");
-      return {path:ref, text, size:stat.size, truncated};
+      return {path:ref, text, revision, size:stat.size, truncated};
     } finally { await handle.close(); }
   } catch (error) { throw readableError(error, "This file no longer exists in the workspace."); }
 }

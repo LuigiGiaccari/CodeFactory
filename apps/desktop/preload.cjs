@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("codefactory", {
   files: request => ipcRenderer.invoke("codefactory:files", request),
   searchConversations: request => ipcRenderer.invoke("codefactory:search-conversations", request),
   projectSessions: id => ipcRenderer.invoke("codefactory:project-sessions", id),
+  searchProject: (id,query) => ipcRenderer.invoke("codefactory:search-project",id,query),
   organizeConversation: request => ipcRenderer.invoke("codefactory:organize-conversation", request),
   addFileSelection: request => ipcRenderer.invoke("codefactory:add-file-selection", request),
   pasteImages: request => ipcRenderer.invoke("codefactory:paste-images", request),

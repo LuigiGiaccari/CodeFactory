@@ -321,6 +321,7 @@ function conversationActions(by,post) {
   const draft=text=>{by("prompt").value=text; by("prompt").oninput(); by("prompt").focus();};
   const dialogs=["jobsDialog","restartDialog","mailDialog"];
   let review, jobTimer, selectedJob, mailCursor, running=false, jobTicket=0, jobPending=false;
+  let restartScope, restartTicket=0, requestedIndex;
   for (const [button,dialog] of [["closeJobs","jobsDialog"],["closeRestart","restartDialog"],
     ["closeMail","mailDialog"]]) click(button,()=>by(dialog).close());
   click("parallel",()=>post("parallel"));
@@ -328,17 +329,23 @@ function conversationActions(by,post) {
     review=undefined;
     by("forkKeep").disabled=by("forkRestore").disabled=true;
     by("restoreDiff").textContent="";
-    if (by("restartTurn").value) post("previewRestart",{turn:Number(by("restartTurn").value)});
+    if (by("restartTurn").value) post("previewRestart",{turn:Number(by("restartTurn").value),
+      conversationKey:restartScope,restartTicket:++restartTicket});
   }
-  click("restart",()=>{
+  function openRestart(index) {
+    if (by("restart").disabled || by("restart").hidden || by("restartDialog").open) return;
+    requestedIndex=index;
     by("restartTurn").replaceChildren();
-    preview(); say("restartDialog","Loading messages…"); by("restartDialog").showModal(); post("restartPoints");
-  });
+    preview(); say("restartDialog","Loading messages…"); by("restartDialog").showModal();
+    if (index!==undefined) by("restartTurn").focus();
+    post("restartPoints",{conversationKey:restartScope,restartTicket:++restartTicket});
+  }
+  click("restart",()=>openRestart());
   by("restartTurn").onchange=preview;
   for (const [id,restore] of [["forkKeep",false],["forkRestore",true]]) click(id,()=>{
     if (!review) return;
     by("forkKeep").disabled=by("forkRestore").disabled=true;
-    post("fork",{turn:review.turn,restore,revision:review.revision});
+    post("fork",{turn:review.turn,restore,revision:review.revision,conversationKey:restartScope});
   });
   function jobControls(pending) {
     jobPending=pending;
@@ -430,12 +437,16 @@ function conversationActions(by,post) {
   click("refreshMail",()=>post("inbox"));
   click("olderMail",()=>post("inbox",{before:mailCursor}));
   click("sendMail",()=>post("sendMessage",{to:by("recipient").value,text:by("mailText").value}));
-  return m=>{
+  function receive(m) {
     if (m.type==="running" || m.type==="finished") {
+      restartScope=m.conversationKey;
       running=m.type==="running";jobControls(jobPending);
     } else if (m.type==="ready") {
+      restartScope=m.conversationKey;
       for (const id of ["restart","jobs","mail"]) by(id).hidden=!m.sessionId;
     } else if (m.type==="clear") {
+      restartScope=undefined;
+      restartTicket++;
       for (const dialog of dialogs) if (by(dialog).open) by(dialog).close();
       selectedJob=undefined;
       by("jobCommand").value="";
@@ -443,14 +454,22 @@ function conversationActions(by,post) {
       numberArguments();
       for (const id of ["restart","jobs","mail"]) by(id).hidden=true;
       by("mailText").value=""; review=undefined;
-    } else if (m.type==="restartPoints" && by("restartDialog").open) {
+    } else if (m.type==="restartPoints" && m.restartTicket===restartTicket && by("restartDialog").open) {
       by("restartTurn").replaceChildren(...m.points.map(p=>new Option(p.turn+". "+p.text.slice(0,120),String(p.turn))));
+      if (requestedIndex!==undefined) {
+        const point=m.points.find(p=>p.index===requestedIndex);
+        by("restartTurn").value=point ? String(point.turn) : "";
+        if (!point) { say("restartDialog","This message is no longer available."); return; }
+      }
       say("restartDialog",m.points.length?"":"No earlier user messages.");preview();
-    } else if (m.type==="restartReview" && by("restartDialog").open && Number(by("restartTurn").value)===m.turn) {
+    } else if (m.type==="restartReview" && m.restartTicket===restartTicket &&
+        by("restartDialog").open && Number(by("restartTurn").value)===m.turn) {
       review=m;
       by("restoreDiff").textContent=m.files.map(f=>[f.action+" "+f.path+(f.conflict?" (changed since edit)":""),f.diff].join("\n")).concat(m.unavailable).join("\n\n");
       say("restartDialog",m.files.length?"Review each file before restoring.":"No recorded file changes to restore.");
       by("forkKeep").disabled=false; by("forkRestore").disabled=!m.canRestore||!m.files.length;
+      if (requestedIndex!==undefined && document.activeElement===by("restartTurn")) by("forkKeep").focus();
+      requestedIndex=undefined;
     } else if (m.type==="restartDraft") {draft(m.prompt);}
     else if (m.type==="jobs" && m.ticket===jobTicket && by("jobsDialog").open) {
       clearTimeout(jobTimer);
@@ -482,5 +501,6 @@ function conversationActions(by,post) {
       if (m.ticket===jobTicket) jobControls(false);
       if (review && by("restartDialog").open) preview();
     }
-  };
+  }
+  return {receive,openRestart};
 }

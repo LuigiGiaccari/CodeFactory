@@ -4,11 +4,11 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const {createProject, projectById, extendProject, selectedFolders, availableFolder,
-  workspaceIdentity, projectHome, projectSessions} = require("../projects.cjs");
+  workspaceIdentity, projectHome, projectSessions, searchProjectSessions} = require("../projects.cjs");
 
 test("projects own their chat history across folders, including folders shared with other projects", async t => {
   const {createEngine} = await import("../../../packages/engine/index.js");
-  const {listSessions} = await import("../../../packages/engine/sessions.js");
+  const {listSessions,searchSessions} = await import("../../../packages/engine/sessions.js");
   const {worktreeActions} = await import("../../../packages/engine/worktrees.js");
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-projects-"));
   t.after(() => fs.rm(tmp,{recursive:true,force:true}));
@@ -47,6 +47,14 @@ test("projects own their chat history across folders, including folders shared w
   const rows = await projectSessions(research,home,listSessions,worktreeActions({home}).worktrees);
   assert.deepEqual(new Map(rows.map(row=>[row.title,row.folder])),new Map([
     ["Research in shared",roots[0]],["Research in other",roots[1]]]));
+  const signal = new AbortController().signal;
+  const search = query => searchProjectSessions(research,home,query,signal,searchSessions,worktreeActions({home}).worktrees);
+  const found = await search("in");
+  assert.equal(found.truncated,false);
+  assert.deepEqual(found.rows.map(row=>[row.folder,row.snippet.match,row.index]),[
+    [roots[0],"in",undefined],[roots[0],"in",0],[roots[1],"in",undefined],[roots[1],"in",0]
+  ]);
+  assert.deepEqual((await search("Review")).rows,[]);
   assert.deepEqual((await second.sessions(shared)).map(row=>row.title),["Review in shared"]);
   assert.deepEqual((await outside.sessions(shared)).map(row=>row.sessionId),[standalone.sessionId]);
   assert.equal((await (await engineFor(research)).sessions(shared))[0].sessionId,imported.sessionId);

@@ -6,7 +6,7 @@ const { homedir } = require("node:os");
 const {randomUUID} = require("node:crypto");
 const {createBrowserPane} = require("./browser.cjs");
 const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-  workspaceIdentity, projectSessions, sameFolder} = require("./projects.cjs");
+  workspaceIdentity, projectSessions, searchProjectSessions, sameFolder} = require("./projects.cjs");
 const {listDirectory, previewFile, findFiles, findText, resolveLocations} = require("./workspace-files.cjs");
 
 app.setName("CodeFactory");
@@ -292,6 +292,20 @@ async function initialize() {
     const home = projectHome(dataHome(),project);
     return projectSessions(project,home,listSessions,worktreeActions({home}).worktrees);
   });
+  ipcMain.handle("codefactory:search-project", async (event, id, query) => {
+    const chat = fromChat(event);
+    if (!chat || chat.projectId() !== id) throw Error("Choose a project to search its conversations.");
+    chat.projectSearch?.abort();
+    if (!query) return {rows:[],truncated:false};
+    const project = projectById(settings,id), home = projectHome(dataHome(),project);
+    const controller = new AbortController();
+    chat.projectSearch = controller;
+    try {
+      const results = await searchProjectSessions(project,home,query,controller.signal,searchSessions,worktreeActions({home}).worktrees);
+      controller.signal.throwIfAborted();
+      return results;
+    } finally { if (chat.projectSearch === controller) chat.projectSearch = undefined; }
+  });
   function announceProjectHistory(id) {
     if (id) for (const other of conversations.values()) other.send({type:"projectHistoryChanged",id});
   }
@@ -448,6 +462,7 @@ async function initialize() {
       post: (msg) => {
         if (msg.type === "clear") chat.changeRequest?.abort();
         if (msg.type === "location") {
+          if (currentProjectId !== chat.publishedProject) chat.projectSearch?.abort();
           locationRevision = revision;
           chat.publishedRoot=host.activeWorkspace();
           chat.publishedProject=currentProjectId;
@@ -539,6 +554,7 @@ async function initialize() {
     conversations.set(contents,chat);
     win.on("focus",refreshHistory);
     win.once("closed", () => {
+      chat.projectSearch?.abort();
       chat.changeRequest?.abort();
       chat.searchController?.abort();
       chat.fileSearch?.abort();

@@ -1,6 +1,6 @@
 // Convert only the formatting the desktop view supports. All message content
 // enters the document as text, including HTML-looking source in code blocks.
-function createDesktopTranscript(chat) {
+function createDesktopTranscript(chat, openRestart) {
   const brandmark = document.querySelector("#workspaceSidebar .side-brandmark");
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -230,6 +230,19 @@ function createDesktopTranscript(chat) {
     article.append(panel);
   }
 
+  function setUserIndex(article,index) {
+    article.dataset.messageIndex = String(index);
+    const restart = element("button","restart-from-here","Restart from here");
+    restart.type = "button";
+    restart.setAttribute("aria-haspopup","dialog");
+    restart.setAttribute("aria-controls","restartDialog");
+    restart.disabled = document.getElementById("restart").disabled;
+    restart.onclick = () => openRestart(index);
+    article.querySelector(".turn-author").append(restart);
+  }
+  function lockRestart(locked) {
+    for (const button of chat.querySelectorAll(".restart-from-here")) button.disabled = locked;
+  }
   function row(label, text, prepend, index, work) {
     const user = label === "You";
     const article = element("article", "chat-turn");
@@ -240,7 +253,10 @@ function createDesktopTranscript(chat) {
     if (!user && brandmark) author.prepend(brandmark.cloneNode(true));
     article.append(author, body);
     let writer;
-    if (user) body.textContent = text;
+    if (user) {
+      body.textContent = text;
+      if (Number.isSafeInteger(index)) setUserIndex(article,index);
+    }
     else {
       const markdown = assistantWriter(body);
       // The rendered DOM drops Markdown delimiters and contains UI labels.
@@ -271,5 +287,5 @@ function createDesktopTranscript(chat) {
     else chat.append(article);
     return writer;
   }
-  return { row };
+  return {row,setUserIndex,lockRestart};
 }
