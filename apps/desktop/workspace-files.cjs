@@ -128,7 +128,14 @@ async function findFiles(workspace, input, searchWorkspace, signal) {
   const exact = await locate(root,name,false).then(
     async ({file}) => path.relative(root,await fs.realpath(file)).split(path.sep).join("/"),() => undefined);
   if (exact && name.includes("/")) return {paths:[exact],line,truncated:false};
-  const {matches,truncated} = JSON.parse(await searchWorkspace({query:name,mode:"path"},root,signal));
+  let listing;
+  try { listing = await searchWorkspace({query:name,mode:"path"},root,signal); }
+  catch (error) {
+    signal?.throwIfAborted();
+    if (exact) return {paths:[exact],line,truncated:true};
+    throw error;
+  }
+  const {matches,truncated} = JSON.parse(listing);
   const paths = exact ? [exact] : [];
   for (const match of matches) {
     signal?.throwIfAborted();

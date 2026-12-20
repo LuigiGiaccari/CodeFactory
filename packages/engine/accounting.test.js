@@ -58,6 +58,7 @@ test("summarizes classifier, tool turns, fallback and currencies with visible pa
   assert.equal(summary.unknownCalls, 1);
   assert.equal(summary.missingUsageCalls, 1);
   assert.equal(summary.incompleteTokenCalls, 2);
+  assert.deepEqual(summary.cacheSample,{calls:1,input:100,hits:0});
   assert.equal(summary.measuredCalls, 2);
   assert.equal(summary.estimatedCalls, 1);
   assert.deepEqual(summary.tokens,{inputTokens:200,outputTokens:11,cachedInputTokens:0,cacheWriteTokens:null,totalTokens:217});

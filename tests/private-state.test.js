@@ -165,6 +165,17 @@ test("multi-conversation import is explicit, idempotent and preserves source, vi
   assert.equal(await fs.readFile(file,"utf8"),original);
 });
 
+test("JSONL imports the same message format for one record and for several",async t=>{
+  const {workspace,home,tmp,api}=await setup(t);
+  const file=path.join(tmp,"history.jsonl");
+  const rows=[{role:"user",content:"First request."},{role:"assistant",content:"Reply."}];
+  for (const messages of [rows.slice(0,1),rows]) {
+    await fs.writeFile(file,messages.map(row=>JSON.stringify(row)).join("\n")+"\n");
+    const {sessionId}=await api.importConversation({workspace,file});
+    assert.deepEqual((await readSession(home,workspace,sessionId)).messages,messages);
+  }
+});
+
 test("Markdown preserves fenced speaker headings and imports reported totals from the export header",async t=>{
   const {workspace,home,tmp,api}=await setup(t);
   const file=path.join(tmp,"history.md");

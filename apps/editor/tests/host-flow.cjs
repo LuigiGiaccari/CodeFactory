@@ -97,9 +97,13 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
     assert.equal(last("sendFailed").prompt,"provider failure");
     assert.match(last("error").message,/503/);assert.equal(last("ready").sessionId,sessionId);
     const failedIndex=last("sendFailed").index;
+    const failedKey=last("ready").conversationKey;
+    await send("issueReporting",{conversationKey:failedKey});
+    assert.equal(last("issueReporting").enabled,false);
     await send("historyPage");
     assert.equal(last("historyPage").entries.find(entry=>entry.index===failedIndex)?.text,"provider failure");
-    await send("report",{description:"Fixture failure."});
+    await send("report",{description:"Fixture failure.",conversationKey:failedKey,reviewIssue:true});
+    assert.equal(last("issuePreview").title,"Fixture failure.");
     const report=JSON.parse(await fs.readFile(last("reported").path,"utf8"));
     assert.equal(report.lastOutcome,"failed");assert.equal(report.failure.httpStatus,503);
     assert.equal(report.sessionId,sessionId);assert.ok(report.cost.display.includes("USD"));assert.ok(!("transcript" in report));
@@ -119,6 +123,8 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
     assert.ok(last("resumed").history.some(msg=>msg.role==="assistant" && msg.text==="Fixture reply."));
     assert.ok(last("resumed").history.every(msg=>["user","assistant"].includes(msg.role) && msg.text.trim()));
     assert.ok(last("cost").cost.display.includes("USD"));
+    await send("inbox",{ticket:"mail-1"});
+    assert.equal(last("inbox").ticket,"mail-1");
     await send("run",{prompt:"continue"});
     assert.ok(transcript.at(-1).messages.some(msg=>msg.role==="user" && msg.content==="request a change"));
     await send("report",{description:"Check retained conversation.",includeTranscript:true});

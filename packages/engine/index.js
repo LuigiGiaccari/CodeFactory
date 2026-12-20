@@ -1,9 +1,10 @@
 import { accountCall, formatCostSummary, summarizeCosts } from "./accounting.js";
 import { classifyRequest, completionOptions } from "./classify.js";
-import { prepareIssue, publishIssue } from "./issues.js";
+import { fileTurnFailure, issueReporting, prepareIssue, publishIssue } from "./issues.js";
 import { defaultProfilePath, loadProfile, listModels, modelCatalog } from "./profile.js";
 import { writeReport } from "./reports.js";
-import { selectRoute, withRouterPriorities } from "./router.js";
+import { modelInputCapacity, selectRoute, withRouterPriorities } from "./router.js";
+import { detailInstruction, responseDetail } from "./response-detail.js";
 import { routerPreferences } from "./router-settings.js";
 import { dataHome, followupPreference, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { complete } from "./transport.js";
@@ -61,6 +62,20 @@ function meteredProvider(config, session, save) {
 }
 
 const readTools = new Set(["read_file","search_workspace","editor_context","recall_memory"]);
+// Tool IDs belong to one assistant message. Some providers reuse them in later turns.
+function interruptedToolResults(messages, end = messages.length) {
+  const answered = new Set();
+  let i = end - 1;
+  while (messages[i]?.role === "tool") {
+    answered.add(messages[i].tool_call_id);
+    i--;
+  }
+  const calls = messages[i]?.tool_calls ?? [];
+  return calls.filter(call => !answered.has(call.id)).map(call => ({
+    role:"tool",tool_call_id:call.id,content:"Interrupted. Inspect the workspace before proposing another edit."
+  }));
+}
+
 function approvalFor(automatic, manual, guard) {
   if (!automatic) return manual;
   return guard === undefined ? () => true : guard;
@@ -109,8 +124,9 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const storedRequest = {...request,content:clean(request.content)+imageNote};
   const start = (session.messageOffset ?? 0) + session.messages.length;
   const messages = session.messages;
-  messages.push(storedRequest);
+  if (!input.contextOnly || save || request.content) messages.push(storedRequest);
   if (save) {
+    delete session.promptDraft;
     const layout = attachment.sections.length && !input.executePlan
       ? attachmentLayout(input.prompt.trim() ? input.prompt : "",attachment.sections,storedRequest.content,clean,imageNote) : undefined;
     (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft}),
@@ -133,15 +149,24 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const live = new Map([[storedRequest,request]]);
   const liveMessage = message => live.get(message) ?? message;
   const systemMessages = () => {
-    const instructions = [modeInstruction(session.mode), notes, visible.prompt].filter(Boolean).join("\n\n");
+    const instructions = [modeInstruction(session.mode),detailInstruction(input.responseDetail),notes,visible.prompt].filter(Boolean).join("\n\n");
     return instructions ? [{role:"system",content:instructions}] : [];
   };
   const providerMessages = (includeImages=false) => {
-    return systemMessages().concat(projected(session,session.compaction,message => {
+    const history = projected(session,session.compaction,message => {
       if (includeImages && attachment.images.length && message===storedRequest)
         return {...request,content:[{type:"text",text:request.content},...attachment.images.map(image=>({type:"image_url",image_url:{url:image.url}}))]};
       return liveMessage(message);
-    }));
+    });
+    const result = systemMessages();
+    for (const [index,message] of history.entries()) {
+      result.push(message);
+      // Old journals may have an unanswered call before a later user turn.
+      // Keep the repair in the provider view to preserve saved message indices.
+      if ((message.tool_calls || message.role === "tool") && history[index+1]?.role !== "tool")
+        result.push(...interruptedToolResults(history,index+1));
+    }
+    return result;
   };
   const toolTokens = tools.length ? estimateTokens(tools) : 0;
   const estimateInput = () => estimateTokens(providerMessages()) + attachment.tokens + toolTokens;
@@ -158,7 +183,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
   // Drafts use a private in-memory snapshot. Stop before classification, compaction, or a provider call.
   if (!save) {
     const preview = notes ? selectRoute(config,{...routing,diagnostic:true}) : initialRoute;
+    const model = preview.model ?? preview.excluded.context[0];
+    const entry = config.models.find(item => item.id === model);
+    const limit = modelInputCapacity(entry ?? {});
     return {estimatedTokens:routing.estimatedTokens, toolTokens, imageTokens:attachment.tokens,
+      model,inputLimit:Number.isFinite(limit) ? limit : null,contextWindow:entry?.contextWindow ?? null,
+      compactAt:model ? Math.ceil(budget(config,model) * (config.compaction?.threshold ?? .9)) : null,
       overBudget:preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};
   }
   const { activity } = input;
@@ -284,7 +314,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       retryingSmallerRequest = false;
       try {
         result = await trackedCall("completion", {
-          connection: config.connection, model: selected, messages:providerMessages(true), options: completionOptions(config, choice, selected),
+          connection: config.connection, model: selected, messages:providerMessages(true), options: completionOptions(config, choice, selected,input.responseDetail),
           tools, signal,
           onText(text) { if (text) { activity.text(); emitted = true; fullText += text; onText?.(text); } },
         });
@@ -357,6 +387,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
   }
   return {
     readSelection, readImage,
+    responseDetail: ({workspace,value}={}) => responseDetail(preferencesHome,workspace,value),
     ...mcpSettings.actions,
     ...router.actions,
     ...restartActions(home,preferencesHome),
@@ -427,6 +458,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
             return {sessionId:session.sessionId,suggestion:""};
         }
         applyDraftPermissions(session,input);
+        if (!input.sessionId && input.hideUntilFirstTurn) session.promptDraft=true;
         const config = await routingConfig(root);
         session.mode = validMode(session.mode ?? input.mode ?? "act");
         const {privateLines} = await collectRules({config,root,includeProject:false});
@@ -459,13 +491,14 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     route: options => selectRoute(withRouterPriorities(config,router.readSync()), options || {}),
     async estimateContext(input) {
       const prepared = turnAttachments(input.attachments ?? [],{estimateOnly:true});
-      const request = userMessage(input.prompt,prepared);
+      const request = input.contextOnly && input.prompt === ""
+        ? {role:"user",content:prepared.sections.join("\n\n")} : userMessage(input.prompt,prepared);
       const root = await fs.realpath(input.workspace || process.cwd());
       const session = input.sessionId ? await readActiveSession(home,root,input.sessionId) : {messages:[]};
       session.mode = validMode(input.mode ?? session.mode ?? "act");
       return runConversation(await routingConfig(root),home,session,root,undefined,request,{...input,prepared,preferencesHome});
     },
-    sessions: workspace => listSessions(home, workspace),
+    sessions: (workspace,includeDraftId) => listSessions(home,workspace,undefined,includeDraftId),
     async conversationHistory({ workspace, sessionId }) {
       const session = await readSession(home, workspace, sessionId);
       return session.messages
@@ -481,6 +514,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       return writeReport({ home, config, workspace, session, description, includeTranscript, privateLines,cost: conversationCost(session) });
     },
     prepareIssue: ({ reportId }) => prepareIssue(home, config, reportId),
+    issueReporting: input => issueReporting(home,config,input),
+    fileTurnFailure: input => fileTurnFailure(home,config,input),
     publishIssue: ({ reportId, previewId }) => publishIssue(home, config, reportId, previewId),
     async run(input) {
       if (input.mode !== undefined) validMode(input.mode);
@@ -510,10 +545,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           }
           session.failure = { type: error.name === "ProviderError" ? "provider" : session.outcome,
             ...(Number.isInteger(error.status) && { httpStatus: error.status }), retryable: Boolean(error.retryable) };
-          const answered = new Set(session.messages.filter(m => m.role === "tool").map(m => m.tool_call_id));
-          for (const msg of [...session.messages]) for (const call of msg.tool_calls || []) {
-            if (!answered.has(call.id)) session.messages.push({role:"tool",tool_call_id:call.id,content:"Interrupted. Inspect the workspace before proposing another edit."});
-          }
+          session.messages.push(...interruptedToolResults(session.messages));
           if (turn && turn !== previousTurn) Object.assign(error,await saveTurnWork(home,root,session,work));
           await save();
           error.sessionId = session.sessionId;

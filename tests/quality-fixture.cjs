@@ -8,7 +8,6 @@ const constraint = "Preserve the comet manifest format.";
 const draft = "Finish the pending catalog check.";
 const summary = "Keep the comet manifest format [m1]. Validate catalog.csv against the sample rows before declaring completion.";
 const suggestion = "Validate catalog.csv against the sample rows while preserving the comet manifest format. Report any incompatible rows and the exact check used.";
-const idea = "Which sample rows should we check against catalog.csv next?";
 const progress = "Summarize the remaining catalog check.";
 const pendingCheck = "Two sample rows still need validation.";
 const followup = "Validate the two remaining sample rows in catalog.csv.";
@@ -36,25 +35,20 @@ function reply(body) {
     assert.ok(data.history.some(entry=>entry.text.includes("validate catalog.csv")));
     assert.ok(!body.tools?.length);
     text = suggestion;
-  } else if (first.role==="system" && first.content.startsWith("Propose one concise prompt")) {
-    const data = JSON.parse(last.content);
-    assert.equal(data.draft,"");
-    assert.ok(data.history.some(entry=>entry.text.includes("validate catalog.csv")));
-    assert.ok(!body.tools?.length);
-    text = idea;
   } else if (last.role==="user" && last.content===progress) {
     text=pendingCheck;
-  } else if (first.role==="system" && first.content.startsWith("Suggest a single short next message")) {
+  } else if (isFollowup(body)) {
     const data=JSON.parse(last.content);
-    if (!data.history.some(row=>row.text===pendingCheck)) return null;
-    assert.ok(data.history.some(row=>row.text===progress));
     assert.equal(data.draft,"");
     assert.ok(!body.tools?.length);
-    text=[
-      'One possible next message is "Rebuild the entire catalog."',
-      'The conversation asks about the two outstanding rows. Use the narrower suggestion.',
-      "Final answer: "+JSON.stringify({suggestion:followup}),
-    ].join("\n");
+    if (data.history.some(row=>row.text===pendingCheck)) {
+      assert.ok(data.history.some(row=>row.text===progress));
+      text=[
+        'One possible next message is "Rebuild the entire catalog."',
+        'The conversation asks about the two outstanding rows. Use the narrower suggestion.',
+        "Final answer: "+JSON.stringify({suggestion:followup}),
+      ].join("\n");
+    } else text=JSON.stringify({suggestion:null});
   } else return null;
   return {choices:[{message:{role:"assistant",content:text},finish_reason:"stop"}],usage:{prompt_tokens:190,completion_tokens:28}};
 }
@@ -68,4 +62,8 @@ async function seed(home,workspace) {
     updatedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
   return {id,file};
 }
-module.exports = {title,constraint,draft,summary,suggestion,idea,progress,followup,count,messages,reply,seed};
+function isFollowup(body) {
+  const first=body.messages[0];
+  return first.role==="system" && first.content.startsWith("Suggest a single short next message");
+}
+module.exports = {title,constraint,draft,summary,suggestion,progress,followup,count,messages,reply,seed,isFollowup};

@@ -59,7 +59,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     assert.match(await estimate.innerText(),/\d/);
     await sender.locator("#send").click();
     await probe.waitForBuild();
-    await sender.locator("#turnActivity").filter({hasText:/generating an answer/i}).waitFor();
+    await sender.locator("#turnActivity").filter({hasText:"Thinking…"}).waitFor();
     await send(recipient,second);
     await Promise.all([reply(sender,"Build conversation finished."),reply(recipient,"Test conversation finished.")]);
     for (const [frame,count] of [[sender,0],[recipient,1]]) {

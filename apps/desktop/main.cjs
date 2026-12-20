@@ -108,9 +108,26 @@ async function initialize() {
     path.resolve(__dirname) === path.join(path.dirname(process.execPath), "resources", "app");
   const { checkUpdate, downloadUpdate } = await import(pathToFileURL(path.join(__dirname, "engine/updates.js")).href);
   const currentVersion = require("./package.json").version;
+  const pendingActions = new Set();
+  async function trackAction(action) {
+    pendingActions.add(action);
+    try { return await action; }
+    finally { pendingActions.delete(action); }
+  }
+  async function restartBlocker() {
+    await writing;
+    const [chat] = conversations.values();
+    if (conversations.size !== 1 || chat.secondary)
+      return "Finish your secondary conversations and close their windows before restarting.";
+    const idle = () => !chat.win.isDestroyed() && chat.win.isEnabled() && !chat.win.getChildWindows().length &&
+      conversations.size === 1 && !pendingActions.size;
+    if (!idle() || await chat.win.webContents.executeJavaScript('Boolean(document.querySelector("dialog[open]"))') || !idle())
+      return "Finish the current action or dialog, then select Restart to update.";
+    chat.win.webContents.session.flushStorageData();
+  }
   const updater = require("./updates.cjs").createDesktopUpdater({
     currentVersion, destination: packagedWindows ? path.dirname(process.execPath) : null,
-    data, checkUpdate, downloadUpdate,
+    data, checkUpdate, downloadUpdate, restartBlocker, quit:() => app.quit(),
     publish: state => {
       for (const { win } of conversations.values())
         if (!win.isDestroyed()) win.webContents.send("codefactory:update-state", state);
@@ -128,11 +145,7 @@ async function initialize() {
     if (!chat) return;
     if (action === "check") return updater.check();
     if (action !== "install" || !packagedWindows) return;
-    return updater.act(async version => (await dialog.showMessageBox(chat.win, {
-      type: "question", buttons: ["Cancel", "Install after exit"], defaultId: 0, cancelId: 0,
-      message: `Update to CodeFactory ${version}?`,
-      detail: "Download the Windows release from GitHub and install it after you close all Desktop windows.",
-    })).response === 1);
+    return updater.act();
   });
   ipcMain.handle("codefactory:copy-text", (event, text) => {
     if (!fromChat(event) || typeof text !== "string") throw Error("Invalid clipboard request.");
@@ -241,7 +254,7 @@ async function initialize() {
     if (!root) throw Error("The workspace changed. Open the file again.");
     const {path:name,text,firstLine}=chat.preview;
     const excerpt=selectionFromPreview(name,text,request.start,request.end,firstLine);
-    await chat.host.attachSelection(excerpt,root,request.conversationKey);
+    await trackAction(chat.host.attachSelection(excerpt,root,request.conversationKey));
   });
   ipcMain.handle("codefactory:paste-images", async (event, request) => {
     const chat=fromChat(event);
@@ -257,7 +270,7 @@ async function initialize() {
     }
     if (total>8*1024*1024) throw Error("The attached images exceed 8 MiB.");
     const items=images.map(({name,bytes})=>reviewImage(name,bytes));
-    await chat.host.attachPastedImages(items,request.conversationKey);
+    await trackAction(chat.host.attachPastedImages(items,request.conversationKey));
   });
   ipcMain.on("codefactory:browser", (event, request) => {
     const chat = fromChat(event);
@@ -273,11 +286,11 @@ async function initialize() {
     const chat = fromChat(event);
     if (!chat) return;
     if (msg?.type === "parallel") {
-      void openConversation(chat.workspace(),true,chat.projectId()).catch(error=>chat.win.webContents.send("codefactory:response",{type:"error",message:error.message}));
+      void trackAction(openConversation(chat.workspace(),true,chat.projectId())).catch(error=>chat.win.webContents.send("codefactory:response",{type:"error",message:error.message}));
     } else if (msg?.type === "new") {
       // Restore editing even when the host declines a stale request or setup is incomplete.
-      void chat.host.handle(msg).finally(() => chat.send({type:"newDraftSettled"}));
-    } else void chat.host.handle(msg);
+      void trackAction(chat.host.handle(msg)).finally(() => chat.send({type:"newDraftSettled"}));
+    } else void trackAction(chat.host.handle(msg));
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
@@ -303,7 +316,12 @@ async function initialize() {
   const initialWorkspace = initialProject ?
     await availableFolder({...initialProject,lastFolder:settings.workspace}).catch(() => initialProject.folders[0]) : settings.workspace;
   await openConversation(initialWorkspace,false,initialProject?.id);
-  if (packagedWindows) void updater.start();
+  if (packagedWindows) {
+    void updater.start();
+    const checks = setInterval(() => { void updater.check(true); }, 4*60*60*1000);
+    checks.unref();
+    app.once("will-quit", () => clearInterval(checks));
+  }
 
   async function openConversation(initialWorkspace,parallel,currentProjectId) {
     let currentWorkspace=initialWorkspace;
@@ -549,7 +567,7 @@ async function initialize() {
         compare ? {...change,comparison:await compare()} : change, signal),
     });
     const contents=win.webContents;
-    const chat = {win,host,browser,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
+    const chat = {win,host,browser,secondary:parallel,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
       hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined};
     conversations.set(contents,chat);
     win.on("focus",refreshHistory);

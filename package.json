@@ -1,12 +1,12 @@
 {
   "name": "codefactory",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
     "cli": "node apps/cli/main.js",
-    "test": "node --test",
+    "test": "node scripts/run-tests.js",
     "package:cli": "python scripts/package-cli.py"
   }
 }

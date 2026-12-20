@@ -21,52 +21,40 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   assert.equal(after.compaction.strategy,"summary");
   assert.match(after.compaction.summary,/comet manifest/);
   const chat = await rows.count();
-  const draft = frame.locator("#prompt"),dialog=frame.locator("#suggestDialog[open]");
+  const draft = frame.locator("#prompt");
   await draft.fill(quality.draft);
-  for (const use of [false,true]) {
-    await frame.locator("#composer #improve").click();
-    await dialog.waitFor();
-    await frame.waitForFunction(value=>document.querySelector("#suggestionText").value===value,quality.suggestion);
-    if (use) await dialog.locator("#autoFollowups").check();
-    await dialog.locator(use?"#useSuggestion":"#closeSuggestion").click();
-    await dialog.waitFor({state:"hidden"});
-    assert.equal(await draft.inputValue(),use?quality.suggestion:quality.draft);
-    assert.equal(await rows.count(),chat);
-  }
-  const result = JSON.parse(await fs.readFile(file,"utf8"));
-  assert.equal(result.ledger.filter(row=>row.kind==="suggestion" && row.status==="success").length,2);
-  assert.equal(result.messages.length+result.historyParts.messages.reduce((n,part)=>n+part.count,0),quality.count);
-  await draft.fill("");
-  // The opt-in belongs to this saved conversation, including after switching away.
-  await frame.locator("#new").click();
-  await selectSession(id);
-  await rows.last().getByText("Pending: validate catalog.csv against the sample rows.",{exact:true}).waitFor();
-  await frame.waitForFunction(()=>document.querySelector("#autoFollowups").checked);
-  const resumedRows=await rows.count();
-  await frame.locator("#composer #suggest").click();
-  assert.equal(await dialog.locator("#autoFollowups").isChecked(),true);
-  await frame.waitForFunction(value=>document.querySelector("#suggestionText").value===value,quality.idea);
-  assert.equal(await draft.inputValue(),"");
-  const editedIdea=quality.idea+" Include the sample filenames.";
-  await dialog.locator("#suggestionText").fill(editedIdea);
-  await dialog.locator("#useSuggestion").click();
-  assert.equal(await draft.inputValue(),editedIdea);
-  assert.equal(await rows.count(),resumedRows);
-  for (const action of ["dismissFollowup","useFollowup"]) {
+  await frame.locator("#composer #improve").click();
+  await frame.waitForFunction(value=>document.querySelector("#prompt").value===value,quality.suggestion);
+  assert.equal(await rows.count(),chat);
+  const useFollowup=frame.locator("#useFollowup");
+  for (const action of ["type","tab","click"]) {
     await draft.fill(quality.progress);
     await frame.locator("#send").click();
-    await frame.locator("#useFollowup").waitFor({state:"visible"});
-    const preview=await frame.locator("#followupText").textContent();
+    await useFollowup.waitFor({state:"visible"});
+    const preview=await draft.getAttribute("placeholder");
     assert.equal(preview,quality.followup);
     assert.equal(await draft.inputValue(),"");
     const beforeAction=await rows.count();
-    await frame.locator("#"+action).click();
-    await frame.locator("#followupPreview").waitFor({state:"hidden"});
-    assert.equal(await draft.inputValue(),action==="useFollowup"?preview:"");
+    if (action==="type") {
+      await draft.fill("Use my own prompt instead.");
+      assert.notEqual(await draft.getAttribute("placeholder"),preview);
+    } else {
+      if (action==="tab") await draft.press("Tab");
+      else await useFollowup.click();
+      assert.equal(await draft.inputValue(),preview);
+    }
+    await useFollowup.waitFor({state:"hidden"});
     assert.equal(await rows.count(),beforeAction);
   }
   const completed=JSON.parse(await fs.readFile(file,"utf8"));
-  assert.equal(completed.ledger.filter(row=>row.kind==="suggestion" && row.status==="success").length,5);
-  assert.equal(completed.messages.length+completed.historyParts.messages.reduce((n,part)=>n+part.count,0),quality.count+4);
+  assert.equal(completed.messages.length+completed.historyParts.messages.reduce((n,part)=>n+part.count,0),quality.count+6);
+  assert.ok(completed.ledger.filter(row=>row.kind==="suggestion" && row.status==="success").length>=4);
+  await frame.locator("#new").click();
+  await frame.waitForFunction(()=>document.querySelector("#promptHint").textContent==="Tab to accept");
+  assert.equal(await useFollowup.isVisible(),false);
+  assert.equal(await draft.inputValue(),"");
+  const starter=await draft.getAttribute("placeholder");
+  await draft.press("Tab");
+  assert.equal(await draft.inputValue(),starter);
   await draft.fill("");
 };

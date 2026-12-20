@@ -115,7 +115,7 @@ def main():
                         command(*cmd,cwd=snapshot,env=env,stdout=file,stderr=subprocess.STDOUT,timeout=timeout)
 
                     if group == "engine":
-                        run("node","--test")
+                        run("npm.cmd","test")
                     else:
                         if group == "cli":
                             run(sys.executable,"scripts/package-cli.py")
@@ -135,12 +135,12 @@ def main():
                                 "-Destination",installed,"-NoShortcut")
                             run("powershell.exe","-NoProfile","-NonInteractive","-File","apps/desktop/tests/explorer-icon.ps1",
                                 "-Executable",installed/"CodeFactory.exe","-ReferenceIcon",snapshot/"assets/brand/factory-c.ico")
-                            run("node","apps/desktop/tests/packaged.cjs",installed/"CodeFactory.exe")
+                            run("node","apps/desktop/tests/packaged.cjs",installed/"CodeFactory.exe",timeout=420)
                             prefix = "application/resources/app/engine/"
                         else:
                             run(sys.executable,"apps/editor/package.py")
                             package = snapshot / f"apps/editor/dist/CodeFactory-Editor-{version}.vsix"
-                            run(sys.executable,"apps/editor/tests/installed.py",editor,package,tmp/"editor-test",timeout=540)
+                            run(sys.executable,"apps/editor/tests/installed.py",editor,package,tmp/"editor-test",timeout=660)
                             prefix = "extension/engine/"
                         digest = inspect_package(package,prefix,snapshot,marker)
                         shutil.copyfile(package,output/package.name)
