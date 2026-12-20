@@ -70,6 +70,23 @@ test("streams split UTF-8, mixed newlines and interleaved function calls by inde
   assert.equal(received[0].headers.authorization, undefined);
 });
 
+test("cache markers preserve multimodal input and leave one-off payloads reusable by other models", async t => {
+  const { baseURL, received } = await fixture(t, res => res.end(JSON.stringify({choices:[{message:{content:"ok"}}]})));
+  const image = {type:"image_url",image_url:{url:"data:image/png;base64,AAAA"}};
+  const messages = [{role:"system",content:"instructions"},
+    {role:"user",content:[{type:"text",text:"describe"},image]}];
+  const request = { ...prompt, connection:{baseURL,stream:false}, messages };
+  await complete({...request,promptCache:"content-blocks"});
+  await complete({...request,promptCache:"content-blocks",cacheHistory:false});
+  await complete(request);
+  const marker = {type:"ephemeral"};
+  assert.deepEqual(received[0].payload.messages[1].content,[{type:"text",text:"describe",cache_control:marker},image]);
+  assert.deepEqual(received[1].payload.messages[0].content,[{type:"text",text:"instructions",cache_control:marker}]);
+  assert.deepEqual(received[1].payload.messages[1].content,messages[1].content);
+  assert.deepEqual(received[2].payload.messages,messages);
+  assert.equal(JSON.stringify(messages).includes("cache_control"),false);
+});
+
 test("uses a runtime credential and supports JSON, custom request paths and full endpoint URLs", async t => {
   const keyName = "CODEFACTORY_TRANSPORT_TEST_KEY";
   const prior = process.env[keyName];

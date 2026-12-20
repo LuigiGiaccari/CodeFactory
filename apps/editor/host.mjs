@@ -52,7 +52,7 @@ export function createChatHost(api) {
     const key = conversationKey;
     try {
       if (!workspace || typeof message.prompt !== "string" || message.prompt.length > 200000 ||
-          (!message.contextOnly && !message.prompt.trim() && !(api.imageDrafts && context.hasImage()))) return;
+          (!message.contextOnly && !message.prompt.trim() && !context.hasImage())) return;
       const instance = await getEngine();
       const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
         responseDetail,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
@@ -147,9 +147,9 @@ export function createChatHost(api) {
     else if (sessionId && promptDrafts[locationKey()] === sessionId) await rememberPromptDraft(undefined);
     const newDraftSessionId = promptDrafts[locationKey()];
     const models = instance.models(), presets = instance.presets?.() || [];
-    if (api.imageDrafts && routingEngine !== instance) {
+    if (routingEngine !== instance) {
       // Route locally so aliases, virtual models and profile pools match the actual send.
-      const admitsImages = selection => instance.canRouteImages(selection);
+      const admitsImages = selection => instance.canRouteImages?.(selection);
       imageRoutes = {models:models.filter(model => admitsImages({model})),
         profiles:["",...presets].filter(profile => admitsImages({profile:profile || undefined}))};
       routingEngine = instance;
@@ -451,7 +451,7 @@ export function createChatHost(api) {
         finally { post("responseDetail",{value:responseDetail}); }
       } else if (message.type === "compact") {
         const instance=await getEngine();
-        const result=await instance.compact({workspace,sessionId});
+        const result=await instance.compact({workspace,sessionId,model:message.model || undefined});
         await refresh();
         post("notice",{text:result.compacted?"Context compacted.":"No earlier turns to compact."});
       } else if (["memory","memorySave","memoryRemove","memorySetting"].includes(message.type)) {
