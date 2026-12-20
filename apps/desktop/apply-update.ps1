@@ -35,6 +35,10 @@ try {
     $metadata = 'resources/app/package.json'
     $current = Get-Content -LiteralPath (Join-Path $Destination $metadata) -Raw | ConvertFrom-Json
     if ($current.name -ne 'codefactory-desktop' -or $current.version -ne $CurrentVersion) { throw 'The installed application changed. Recheck for updates.' }
+    if ((& (Join-Path $directory 'update-worker.ps1') -Destination $Destination) -eq 'active') {
+        $result = @{ ok = $false; deferred = $true; version = $Version; message = 'Update deferred while a background job is running.' }
+        return
+    }
     $expanded = Join-Path $directory 'unpacked'
     [IO.Compression.ZipFile]::ExtractToDirectory($Archive, $expanded)
     $source = Join-Path $expanded 'application'

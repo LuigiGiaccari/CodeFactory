@@ -7,7 +7,7 @@ const { spawn, execFileSync } = require("node:child_process");
 const { once } = require("node:events");
 const { createHash } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
-const { createDesktopUpdater } = require("../updates.cjs");
+const { createDesktopUpdater, hasUpdateWorker } = require("../updates.cjs");
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "cf-desktop-update-"));
@@ -98,15 +98,25 @@ test("Windows PowerShell installs from the extracted ZIP layout without an expli
   assert.equal(await fs.readFile(path.join(destination, "CodeFactory.exe"), "utf8"), "packaged application");
 });
 
-for (const restart of [false,true]) test("Windows helper installs after normal exit and " +
-  (restart ? "launches the updated executable on request" : "leaves Desktop closed on ordinary exit"), {
+for (const mode of ["exit","restart","background job"]) test("Windows update handoff on " + mode, {
   skip: process.platform !== "win32", timeout: 60_000,
 }, async t => {
   const { root, data, destination } = await fixture(t);
+  const restart = mode === "restart";
   const app = path.join(destination, "resources/app");
   await fs.mkdir(app, { recursive: true });
   await fs.writeFile(path.join(app, "package.json"), JSON.stringify({ name: "codefactory-desktop", version: "1.0.0" }));
-  await fs.writeFile(path.join(destination, "CodeFactory.exe"), "old application");
+  const executable = path.join(destination,"CodeFactory.exe");
+  let worker, workerExit;
+  if (mode === "background job") {
+    await fs.copyFile(process.execPath,executable);
+    await fs.mkdir(path.join(app,"engine"));
+    const script = path.join(app,"engine/job-worker.js");
+    await fs.writeFile(script,'process.stdout.write("running"); process.stdin.resume();');
+    worker = spawn(executable,[script],{windowsHide:true});
+    workerExit = once(worker,"close");
+    await once(worker.stdout,"data");
+  } else await fs.writeFile(executable, "old application");
   await fs.writeFile(path.join(data, "settings.json"), "private settings");
   const archive = path.join(root, "release.zip");
   const contents = path.join(root, "contents");
@@ -144,11 +154,12 @@ for (const restart of [false,true]) test("Windows helper installs after normal e
   owner.stderr.on("data", chunk => failures.push(chunk));
   const closed = once(owner, "close");
   try {
+    assert.equal(await hasUpdateWorker(destination),!!worker);
     await Promise.race([once(owner.stdout, "data"), closed.then(async () => {
       const result = await fs.readFile(resultFile, "utf8").catch(() => "");
       throw Error(failures.join("") + result);
     })]);
-    assert.equal(await fs.readFile(path.join(destination, "CodeFactory.exe"), "utf8"), "old application");
+    if (!worker) assert.equal(await fs.readFile(executable, "utf8"), "old application");
     owner.stdin.end(restart ? "restart" : "exit");
     assert.equal((await closed)[0], 0);
     let result;
@@ -156,6 +167,20 @@ for (const restart of [false,true]) test("Windows helper installs after normal e
       try { result = JSON.parse(await fs.readFile(resultFile, "utf8")); break; }
       catch (error) { if (error.code !== "ENOENT") throw error; }
       await delay(50);
+    }
+    if (worker) {
+      assert.equal(result?.deferred,true,result?.message);
+      assert.equal(worker.exitCode,null);
+      assert.equal(JSON.parse(await fs.readFile(path.join(app,"package.json"),"utf8")).version,"1.0.0");
+      worker.stdin.end();
+      await workerExit;
+      assert.equal(await hasUpdateWorker(destination),false);
+      let checks=0;
+      const updater=createDesktopUpdater({data,destination,currentVersion:"1.0.0",publish(){},
+        checkUpdate:async () => {checks++;return {available:false};}});
+      await updater.start();
+      assert.equal(checks,1);
+      return;
     }
     assert.ok(result?.ok, result?.message || "Windows helper did not finish");
     assert.deepEqual(await fs.readFile(path.join(destination, "CodeFactory.exe")),await fs.readFile(updatedExe));
@@ -170,5 +195,8 @@ for (const restart of [false,true]) test("Windows helper installs after normal e
     assert.equal(await fs.readFile(path.join(data, "settings.json"), "utf8"), "private settings");
     const backup = (await fs.readdir(root)).find(name => name.startsWith("install.previous-"));
     assert.equal(await fs.readFile(path.join(root, backup, "CodeFactory.exe"), "utf8"), "old application");
-  } finally { owner.stdin.destroy(); }
+  } finally {
+    owner.stdin.destroy();
+    if (worker) { worker.stdin.end(); await workerExit; }
+  }
 });
