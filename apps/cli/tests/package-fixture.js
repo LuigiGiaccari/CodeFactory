@@ -147,15 +147,22 @@ export async function setup(t) {
   for (const key of ["SystemRoot","SystemDrive","ComSpec","PATHEXT","WINDIR","LANG","LC_ALL"]) {
     if (process.env[key]) env[key] = process.env[key];
   }
-  function run(args,{input = "",onStdout,cancelAtPrompt,env:overrides,timeout=15000} = {}) {
+  function run(args,{input = "",onStdout,cancelAtPrompt,chatLines,env:overrides,timeout=15000} = {}) {
     return new Promise((resolve,reject) => {
       const exe = windows ? process.env.ComSpec : path.join(extracted,"codefactory");
       const childArgs = windows ? ["/d","/c","codefactory.cmd",...args] : args;
       const child = spawn(exe,childArgs,{cwd:extracted,env:{...env,...overrides},stdio:["pipe","pipe","pipe"],windowsHide:true,timeout});
-      let out = "", err = "";
+      let out = "", err = "", promptOffset = 0, line = 0;
       child.stdout.setEncoding("utf8").on("data",chunk => { out += chunk; onStdout?.(out); });
       child.stderr.setEncoding("utf8").on("data",chunk => {
         err += chunk;
+        if (chatLines && line < chatLines.length) {
+          const prompt = err.indexOf("> ",promptOffset);
+          if (prompt >= 0) {
+            promptOffset = prompt + 2;
+            child.stdin.write(chatLines[line++] + "\n");
+          }
+        }
         if (cancelAtPrompt && err.includes(cancelAtPrompt)) {
           cancelAtPrompt = undefined;
           child.stdin.end("\x03");
@@ -164,7 +171,7 @@ export async function setup(t) {
       child.once("error",reject);
       child.once("close",(code,signal) => resolve({code,signal,out,err}));
       child.stdin.on("error",error => { if (error.code !== "EPIPE") reject(error); });
-      if (!cancelAtPrompt) child.stdin.end(input);
+      if (!cancelAtPrompt && !chatLines) child.stdin.end(input);
     });
   }
   async function json(args,options) {

@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { findExecutable, toolEnvironment } from "./program.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { listSessions } from "./sessions.js";
+import { withFileLock } from "./private-json.js";
 import { physicalStorageKey, workspaceStorageKey } from "./workspace-storage.js";
 
 const exec = promisify(execFile);
@@ -63,9 +64,9 @@ async function preserveHistory(home, tree) {
   const to = workspaceStorageKey(home,await fs.realpath(tree.sourceWorkspace));
   // Session writers replace files by rename. Linking the completed records
   // preserves their metadata and makes the handoff atomic, even on a retry.
-  async function linkFile(source, target) {
+  async function linkFile(source, target, added) {
     if (!(await fs.lstat(source)).isFile()) throw new Error("Cannot transfer a non-file conversation record.");
-    try { await fs.link(source, target); }
+    try { await fs.link(source, target); added.push(target); }
     catch (error) {
       if (error.code !== "EEXIST") throw error;
       if (!(await fs.readFile(source)).equals(await fs.readFile(target))) throw new Error("A different conversation already exists in the source workspace.");
@@ -78,31 +79,53 @@ async function preserveHistory(home, tree) {
   const sourceSessions = path.join(home,"sessions",to);
   const sessions = await names(sessionDir);
   if (sessions.some(n => n.endsWith(".lock"))) throw new Error("A conversation in this worktree is busy.");
-  for (const name of sessions.filter(n => n.endsWith(".json") && idPattern.test(n.slice(0,-5)))) {
-    const id = name.slice(0,-5);
+  async function transferRecords(id, added) {
     const jobs=path.join(home,"jobs",from,id);
     for (const job of (await names(jobs)).filter(n=>idPattern.test(n))) {
       const target=path.join(home,"jobs",to,id,job);
       for (const part of (await names(path.join(jobs,job))).filter(n=>["request.json","state.json","retained.log"].includes(n))) {
         await fs.mkdir(target,{recursive:true,mode:0o700});
-        await linkFile(path.join(jobs,job,part),path.join(target,part));
+        await linkFile(path.join(jobs,job,part),path.join(target,part),added);
       }
     }
     const inbox = path.join(home,"mail",from,id), movedInbox = path.join(home,"mail",to,id);
     for (const note of (await names(inbox)).filter(n => /^\d{13}-[a-f\d-]{36}\.json$/.test(n))) {
       await fs.mkdir(movedInbox,{recursive:true,mode:0o700});
-      await linkFile(path.join(inbox,note),path.join(movedInbox,note));
+      await linkFile(path.join(inbox,note),path.join(movedInbox,note),added);
     }
     const planDir = path.join(home,"plans",from,id), sourcePlans = path.join(home,"plans",to,id);
     for (const plan of await names(planDir)) {
       await fs.mkdir(sourcePlans,{recursive:true,mode:0o700});
-      await linkFile(path.join(planDir,plan),path.join(sourcePlans,plan));
+      await linkFile(path.join(planDir,plan),path.join(sourcePlans,plan),added);
     }
+    for (const suffix of [".title",".pin",".followup",".issue-reporting"]) {
+      const preference = id+suffix;
+      if (sessions.includes(preference)) await linkFile(path.join(sessionDir,preference),path.join(sourceSessions,preference),added);
+    }
+  }
+  for (const name of sessions.filter(n => n.endsWith(".json") && idPattern.test(n.slice(0,-5)))) {
+    const source=path.join(sessionDir,name), target=path.join(sourceSessions,name);
     await fs.mkdir(sourceSessions,{recursive:true,mode:0o700});
-    for (const preference of [id+".title",id+".pin"]) {
-      if (sessions.includes(preference)) await linkFile(path.join(sessionDir,preference),path.join(sourceSessions,preference));
-    }
-    await linkFile(path.join(sessionDir,name),path.join(sourceSessions,name));
+    await withFileLock(target,"Conversation",async()=>{
+      // The same import can independently acquire the same ID in two workspaces.
+      // Only a hard link from an earlier handoff identifies a completed transfer.
+      const existing = await fs.lstat(target,{bigint:true}).catch(error=>{ if (error.code!=="ENOENT") throw error; });
+      if (existing) {
+        const owner=await fs.lstat(source,{bigint:true});
+        if (existing.dev!==owner.dev || existing.ino!==owner.ino)
+          throw Error("A different conversation already exists in the source workspace.");
+      }
+      const added=[];
+      try {
+        await transferRecords(name.slice(0,-5),added);
+        if (!existing) await linkFile(source,target,added);
+      } catch (error) {
+        // A failed handoff must not leave project notes or reporting consent
+        // behind for a future, independently imported chat with the same ID.
+        for (const file of added.reverse()) await fs.unlink(file);
+        throw error;
+      }
+    });
   }
 }
 

@@ -9,7 +9,7 @@ const script = (await Promise.all(["context.js","actions.js","model-picker.js","
 // Drive the packaged chat script through the two real message interfaces.
 // Hosting only the DOM operations used here lets a test deliver replies in an
 // exact order, including after a user has closed one modal and opened another.
-function view(client,saved=new Map(),transcriptSource) {
+function view(client,{saved=new Map(),transcriptSource}={}) {
   const elements = new Map(), sent = [];
   let active, receive;
   const get = id => {
@@ -39,7 +39,7 @@ function view(client,saved=new Map(),transcriptSource) {
   })};
   if (transcriptSource) window.createDesktopTranscript=vm.runInNewContext(transcriptSource+"\ncreateDesktopTranscript",{document});
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
-  vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage,crypto:{randomUUID},CustomEvent,
+  vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage,CustomEvent,crypto:{randomUUID},
     markdownReply:()=>({append(){}}),...(client==="editor" && {acquireVsCodeApi:()=>transport})});
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
@@ -72,20 +72,40 @@ for (const client of ["desktop","editor"]) test(client+" schedules follow-ups, s
   assert.equal(ui.get("cancelSchedule").hidden,true);
 });
 
+for (const client of ["desktop","editor"]) test(client+" reserves one composer for a scheduled or foreground turn in either arrival order",()=>{
+  const ui = view(client), conversationKey = "selected";
+  ui.receive({type:"ready",sessions:[{sessionId:"saved"}],sessionId:"saved",conversationKey,modelCatalog:[],favoriteModels:[],presets:[]});
+  const offer = {type:"scheduleDue",conversationKey,id:"schedule"};
+  const prompt = ui.get("prompt");
+  prompt.value = "Keep this foreground draft";
+  ui.receive(offer);
+  assert.deepEqual({...ui.sent.at(-1)},{type:"takeScheduled",conversationKey,id:offer.id});
+  ui.get("form").onsubmit({preventDefault(){}});
+  assert.equal(prompt.value,"Keep this foreground draft");
+  assert.equal(ui.sent.filter(m=>m.type==="run").length,0);
+  ui.receive({...offer,type:"scheduleReleased"});
+  ui.get("form").onsubmit({preventDefault(){}});
+  assert.equal(ui.sent.at(-1).prompt,"Keep this foreground draft");
+  // The host hasn't acknowledged the foreground run yet.
+  ui.receive(offer);
+  assert.equal(ui.sent.filter(m=>m.type==="takeScheduled").length,1);
+});
+
 test("Desktop enables inline restart after the resumed conversation becomes ready",async()=>{
   const transcript=await fs.readFile(new URL("../../desktop/media/transcript.js",import.meta.url),"utf8");
-  const ui=view("desktop",new Map(),transcript),chat=ui.get("chat");
+  const ui=view("desktop",{transcriptSource:transcript}),chat=ui.get("chat");
   chat.querySelectorAll=selector=>chat.children.flatMap(row=>row.querySelector(".turn-author").children)
     .filter(node=>"."+node.className===selector);
   const sessionId="source", conversationKey="restored";
   ui.receive({type:"clear"});
   ui.receive({type:"resumed",sessionId,history:[
-    {role:"user",text:"First correction",index:4,steering:true},
-    {role:"user",text:"Explain this detail",index:6,sideQuestion:true},
     {role:"user",text:"Try again",index:8},
+    {role:"user",text:"What does that mean?",index:9,sideQuestion:true},
+    {role:"user",text:"Keep the fixture.",index:11,steering:true},
   ]});
   const buttons=chat.querySelectorAll(".restart-from-here");
   assert.equal(buttons.length,1);
+  assert.deepEqual(chat.children.map(row=>row.dataset.messageIndex),["8","9","11"]);
   const [restart]=buttons;
   assert.equal(restart.disabled,true);
   ui.receive({type:"ready",sessions:[{sessionId}],sessionId,conversationKey,modelCatalog:[],favoriteModels:[],presets:[]});
@@ -134,25 +154,6 @@ test("Desktop waits for New draft navigation before accepting typing or a send",
 });
 
 for (const client of ["editor","desktop"]) {
-  test(client+" holds queued messages after cancellation and reopening until Send next",()=>{
-    const saved=new Map(), ready={type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],sessionId:"session",conversationKey:"key"};
-    const location={type:"location",workspace:"repo",workspaceKey:"repo",draftKey:"repo.session"};
-    let ui=view(client,saved);
-    ui.receive(location); ui.receive(ready);
-    ui.receive({type:"running",conversationKey:"turn"});
-    ui.get("prompt").value="Wait for my next build."; ui.click("queueTurn");
-    ui.receive({type:"finished",outcome:"cancelled"});
-    ui.receive({type:"runSettled",outcome:"cancelled",conversationKey:"turn"});
-    assert.equal(ui.sent.some(message=>message.type==="run"),false);
-    ui=view(client,saved);
-    ui.receive(location); ui.receive(ready);
-    const item=ui.get("pendingTurns").children[0];
-    assert.match(item.children[0].textContent,/^Held.*next build/);
-    assert.equal(item.children[1].textContent,"Send next");
-    assert.equal(ui.sent.some(message=>message.type==="run"),false);
-    item.children[1].onclick();
-    assert.ok(ui.sent.some(message=>message.type==="run" && message.queued && message.prompt==="Wait for my next build."));
-  });
   test(client+" shows conversation token coverage, compaction and response detail",() => {
     const ui=view(client);
     ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],responseDetail:"compact"});
@@ -178,6 +179,25 @@ for (const client of ["editor","desktop"]) {
     assert.match(ui.get("turnActivity").textContent,/Writing response/);
     ui.receive({type:"finished",outcome:"complete"});
     assert.equal(ui.get("turnActivity")["data-elapsed"],"");
+  });
+  test(client+" holds queued messages after cancellation and reopening until Send next",()=>{
+    const saved=new Map(), ready={type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],sessionId:"session",conversationKey:"key"};
+    const location={type:"location",workspace:"repo",workspaceKey:"repo",draftKey:"repo.session"};
+    let ui=view(client,{saved});
+    ui.receive(location); ui.receive(ready);
+    ui.receive({type:"running",conversationKey:"turn"});
+    ui.get("prompt").value="Wait for my next build."; ui.click("queueTurn");
+    ui.receive({type:"finished",outcome:"cancelled"});
+    ui.receive({type:"runSettled",outcome:"cancelled",conversationKey:"turn"});
+    assert.equal(ui.sent.some(message=>message.type==="run"),false);
+    ui=view(client,{saved});
+    ui.receive(location); ui.receive(ready);
+    const item=ui.get("pendingTurns").children[0];
+    assert.match(item.children[0].textContent,/^Held.*next build/);
+    assert.equal(item.children[1].textContent,"Send next");
+    assert.equal(ui.sent.some(message=>message.type==="run"),false);
+    item.children[1].onclick();
+    assert.ok(ui.sent.some(message=>message.type==="run" && message.queued && message.prompt==="Wait for my next build."));
   });
   test(client+" edits one router's preferred models and preserves drafts on a concurrent change",()=>{
     const ui=view(client), conversationKey="scope";

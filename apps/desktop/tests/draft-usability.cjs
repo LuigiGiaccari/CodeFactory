@@ -57,8 +57,10 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   await waitDraft("");
   assert.equal(await page.locator("#attachment").textContent(),"");
 
-  const unsent="New conversation draft";
-  await prompt.fill(unsent);
+  await prompt.fill("New conversation draft");
+  await page.locator("#improve").click();
+  const unsent="Reply delivered";
+  await waitDraft(unsent);
   const drafts=page.locator("#sideDrafts"),rows=page.locator("#sideSessionList [data-session-id]");
   await drafts.click();
   assert.equal(await drafts.getAttribute("aria-pressed"),"true");

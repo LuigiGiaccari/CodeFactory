@@ -62,13 +62,20 @@ test("rename provider rejects dirty buffers, revisions, document changes, mixed 
   provide(()=>edit());
   const plan=await invoke();
   assert.deepEqual(plan.files.map(f=>f.spans),Array(2).fill([{start:0,end:5,line:1,column:1,newText:"hi"}]));
-  doc("app.ts").version++;
+  doc("lib.ts").version++;
   assert.throws(()=>plan.verifyEditor(),/changed/);
+  const updated=await invoke();
+  doc("app.ts").version++;
+  assert.throws(()=>updated.verifyEditor(),/changed/);
   doc("app.ts").isDirty=true;
   await assert.rejects(invoke(),/changed/);
   doc("app.ts").isDirty=false;
   provide(()=>{changed("app.ts");return edit();});
   await assert.rejects(invoke(),/changed/);
+  // Older providers expose only the text projection, so they cannot prove
+  // that their edit contains no hidden file operations. Decline the preview.
+  provide(()=>({entries:()=>edit().entries()}));
+  await assert.rejects(invoke(),/unsupported/);
   provide(()=>edit(["lib.ts"],1));
   await assert.rejects(invoke(),/unsupported/);
   provide(()=>edit(["lib.ts","../elsewhere.ts"]));

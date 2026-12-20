@@ -386,7 +386,7 @@ The publishing mode verifies that the commit is the open PR head and contains it
 
 `codefactory run --prompt "Count the failing tests" --output-schema result.schema.json` writes one validated JSON value to stdout. Supply a local JSON Schema up to 64 KiB. Draft-07 is the default. A schema can select 2020-12 with `$schema` and reuse definitions with local `$ref` pointers. Validation runs locally, including in the portable CLI.
 
-For example, this schema requires a nonnegative integer count.
+Numbers in the schema and the answer must round-trip through the JavaScript number representation without changing their decimal value. Supply arbitrary-precision identifiers as strings. For example, this schema requires a nonnegative integer count.
 
 ```json
 {"type":"object","properties":{"count":{"type":"integer","minimum":0}},"required":["count"],"additionalProperties":false}

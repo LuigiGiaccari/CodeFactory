@@ -551,10 +551,11 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       }));
     },
     conversationPage: input => readHistoryPage(home,input),
-    followupPreference: input => followupPreference(home,input),
+    followupPreference: input => input.enabled === undefined ? followupPreference(home,input)
+      : withWorktreeRun(home,input.workspace,() => followupPreference(home,input)),
     scheduledFollowup: input => scheduledFollowup(home,input),
-    scheduleFollowup: input => scheduleFollowup(home,input),
-    cancelScheduledFollowup: input => cancelScheduledFollowup(home,input,input.id),
+    scheduleFollowup: input => withWorktreeRun(home,input.workspace,() => scheduleFollowup(home,input)),
+    cancelScheduledFollowup: input => withWorktreeRun(home,input.workspace,() => cancelScheduledFollowup(home,input,input.id)),
     async suggestPrompt(input) {
       if (input.followup && !input.sessionId) throw Error("Select a saved conversation for a follow-up suggestion.");
       return withWorktreeRun(home,input.workspace,() => withSuggestionSession(home,input.workspace,input.sessionId,async (session,root,save) => {
@@ -623,8 +624,9 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       return writeReport({ home, config, workspace, session, description, includeTranscript, privateLines,cost: conversationCost(session) });
     },
     prepareIssue: ({ reportId }) => prepareIssue(home, config, reportId),
-    issueReporting: input => issueReporting(home,config,input),
-    fileTurnFailure: input => fileTurnFailure(home,config,input),
+    issueReporting: input => input.enabled === undefined ? issueReporting(home,config,input)
+      : withWorktreeRun(home,input.workspace,() => issueReporting(home,config,input)),
+    fileTurnFailure: input => withWorktreeRun(home,input.workspace,() => fileTurnFailure(home,config,input)),
     publishIssue: ({ reportId, previewId }) => publishIssue(home, config, reportId, previewId),
     async run(input) {
       if (input.mode !== undefined) validMode(input.mode);

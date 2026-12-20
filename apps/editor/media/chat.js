@@ -38,7 +38,7 @@ function conversationCitation(label,target) {
     chat = by("chat"),
     status = by("status");
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
-  let schedule;
+  let schedule, reservedSchedule;
   function drawSchedule(item) {
     schedule = item;
     by("scheduleForm").hidden = !!item;
@@ -153,11 +153,13 @@ function conversationCitation(label,target) {
     const model = by("models").value;
     return model ? !imageRoutes.models.includes(model) : !imageRoutes.profiles.includes(by("presets").value);
   }
+  function draftBlocked() {
+    const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
+    return locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || waitingForModel;
+  }
   function updateSend() {
     drawWaiting();
-    const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
-    const draftBlocked = locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || waitingForModel;
-    suggestions.updateButtons(draftBlocked);
+    suggestions.updateButtons(draftBlocked());
     const incompatible = incompatibleImages();
     const warning = by("imageCompatibility");
     if (warning) {
@@ -169,7 +171,7 @@ function conversationCitation(label,target) {
         by("chooseImageModel").hidden = !imageRoutes.models.length;
       }
     }
-    by("send").disabled = draftBlocked || !!imagePastePending?.() || incompatible ||
+    by("send").disabled = draftBlocked() || !!imagePastePending?.() || incompatible ||
       hasMissingAttachments || (imageNames.length > 0 && !imageRoutes);
   }
   const retryButton=by("editRetry"), retryFallback=retryButton.parentElement;
@@ -299,7 +301,7 @@ function conversationCitation(label,target) {
     window.clearInterval?.(progressTimer);
     by("turnActivity").setAttribute("data-elapsed","");
   }
-  function row(label, text, prepend=false,index,work,sideQuestion=false,attachments,steering=false) {
+  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments}={}) {
     if (transcript) {
       const result = transcript.row(label, text, prepend, index, work, attachments,!sideQuestion && !steering);
       if (sideQuestion) (prepend ? chat.firstElementChild : chat.lastElementChild)?.querySelector(".turn-author")?.append(" · Side question");
@@ -357,6 +359,14 @@ function conversationCitation(label,target) {
     if (!m || typeof m !== "object") return;
     insights.receive(m);
     if (m.conversationKey && ["location","ready","running"].includes(m.type)) reportingKey = m.conversationKey;
+    if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !draftBlocked()) {
+      reservedSchedule = {key:m.conversationKey,id:m.id};
+      lock(true);
+      post("takeScheduled",{conversationKey:m.conversationKey,id:m.id});
+    } else if (m.type === "scheduleReleased" && reservedSchedule?.key === m.conversationKey && reservedSchedule?.id === m.id) {
+      reservedSchedule = undefined;
+      lock(false);
+    }
     if (m.type === "scheduleState" && m.conversationKey === reportingKey) drawSchedule(m.item);
     if (m.type === "scheduleError" && m.conversationKey === reportingKey) {
       (by("scheduleDialog").open ? by("scheduleStatus") : status).textContent = m.message;
@@ -413,6 +423,7 @@ function conversationCitation(label,target) {
       selectDraft(m);
       updateSend();
     } else if (m.type === "running") {
+      reservedSchedule = undefined;
       if (m.scheduledPrompt) {
         row("You",m.scheduledPrompt);
         outgoingRow = chat.lastElementChild;
@@ -432,7 +443,7 @@ function conversationCitation(label,target) {
       progressTimer = window.setInterval?.(elapsed,1000);
       submittedAt = undefined;
       const follow = !awayFromLatest();
-      reply = row("CodeFactory", "",false,undefined,undefined,activeSide);
+      reply = row("CodeFactory", "",false,undefined,undefined,{sideQuestion:activeSide});
       if (follow) showLatest();
       status.textContent = "";
       showPhase({phase:"preparing"});
@@ -449,7 +460,7 @@ function conversationCitation(label,target) {
       else chat.lastElementChild?.remove();
       for (const item of m.items) {
         waiting = waiting.filter(other => other.id!==item.id);
-        row("You",item.text);
+        row("You",item.text,false,undefined,undefined,{steering:true});
       }
       reply = row("CodeFactory","");
       replyHasText = false;
@@ -485,6 +496,7 @@ function conversationCitation(label,target) {
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "clear") {
+      if (reservedSchedule) { reservedSchedule = undefined; lock(false); }
       drawSchedule(null);
       by("manageSchedule").hidden = true;
       if (by("scheduleDialog").open) by("scheduleDialog").close();
@@ -514,7 +526,7 @@ function conversationCitation(label,target) {
       by("openIssue").hidden = true;
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
-      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry.sideQuestion,entry.attachments,entry.steering);
+      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry);
       placeRetry();
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
@@ -528,7 +540,7 @@ function conversationCitation(label,target) {
         const next = historyGap.nextSibling;
         for (const entry of m.entries) {
           if (entry.index <= m.gapAfter) continue;
-          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work,entry.sideQuestion,entry.attachments,entry.steering);
+          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work,entry);
           chat.insertBefore(chat.lastElementChild,next);
         }
         if (m.before == null || m.before <= m.gapAfter+1) {
@@ -550,7 +562,7 @@ function conversationCitation(label,target) {
       const retryFocused=document.activeElement===retryButton;
       if (!m.prepend) chat.replaceChildren();
       for (const entry of m.prepend?[...m.entries].reverse():m.entries)
-        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work,entry.sideQuestion,entry.attachments,entry.steering);
+        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work,entry);
       placeRetry();
       if (retryFocused) retryButton.focus({preventScroll:true});
       if (m.prepend) chat.scrollTop = previousTop + chat.scrollHeight - height;
@@ -596,8 +608,8 @@ function conversationCitation(label,target) {
       by("openIssue").hidden = false;
       by("previewIssue").hidden = true;
     } else if (m.type === "sendFailed") {
-      failedSide=m.sideQuestion===true;
       lastProblem = m.problem || "";
+      failedSide=m.sideQuestion===true;
       failedMessage=m.prompt;
       failedIndex=Number.isSafeInteger(m.index) ? String(m.index) : "";
       if (draftKey) {
@@ -705,11 +717,11 @@ function conversationCitation(label,target) {
     estimateDraft();
   };
   function submit(text,clearComposer,{queued=false}={}) {
-    if ((!text && !imageNames.length) || (queued ? locked || setupIncomplete : by("send").disabled)) return false;
+    if ((!text && !imageNames.length) || (queued ? draftBlocked() : by("send").disabled)) return false;
     const sideQuestion = !queued && savedSession && by("sideQuestion").checked;
     if (sideQuestion) by("sideQuestion").checked=false;
     submittedAt = clock();
-    row("You", text || imageNames.map(name => "Image: "+name).join("\n"),false,undefined,undefined,sideQuestion);
+    row("You", text || imageNames.map(name => "Image: "+name).join("\n"),false,undefined,undefined,{sideQuestion});
     outgoingRow=chat.lastElementChild;
     showLatest();
     failedMessage="";

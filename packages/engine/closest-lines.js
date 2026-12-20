@@ -1,6 +1,6 @@
 // Rank line-aligned passages by a handful of evenly spaced nonblank lines.
 // Each cursor moves forward once through the file. A file with millions of
-// short lines needs no per-line allocation or table of candidate positions.
+// short lines needs no file-sized line index or table of candidate positions.
 function nextLine(text,start) {
   const end = text.indexOf("\n",start);
   return end < 0 ? text.length+1 : end+1;
@@ -62,7 +62,8 @@ export function closestLines(text,needle,showText) {
     if (position<text.length) last=bestLine+i;
     const needsBreak = i<wanted.length-1 || needle.endsWith("\n");
     if (!difference && (actual!==wanted[i] || position>=text.length || (needsBreak && next>text.length))) {
-      difference = {line:bestLine+i,expected:wanted[i],actual:position>=text.length ? "(end of file)" : actual};
+      difference = {line:bestLine+i,expected:wanted[i],actual,
+        missing:position>=text.length,missingBreak:actual===wanted[i] && next>text.length};
     }
     position = next;
     if (position>text.length && difference) break;
@@ -70,9 +71,14 @@ export function closestLines(text,needle,showText) {
   let hint = " Closest passage: lines "+bestLine+"–"+last+".";
   if (difference) {
     hint += " First differing line: "+difference.line+".";
-    if (showText) {
-      const quote = value => JSON.stringify(value.length>160 ? value.slice(0,159)+"…" : value);
-      hint += " Expected "+quote(difference.expected)+"; found "+quote(difference.actual)+".";
+    if (difference.missing) hint += " The file ends before this line.";
+    else if (difference.missingBreak) hint += " The final newline is missing.";
+    else if (showText) {
+      let column=0;
+      while (column<difference.expected.length && difference.expected[column]===difference.actual[column]) column++;
+      const start=Math.max(0,column-65);
+      const quote = value => JSON.stringify((start ? "…" : "")+value.slice(start,start+150)+(value.length>start+150 ? "…" : ""));
+      hint += " Expected "+quote(difference.expected)+". Found "+quote(difference.actual)+".";
     }
   }
   return hint;

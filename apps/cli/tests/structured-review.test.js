@@ -2,9 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { setup } from "./package-fixture.js";
 
 const text = content => ({choices:[{message:{role:"assistant",content},finish_reason:"stop"}],usage:{prompt_tokens:100,completion_tokens:10}});
+
+test("schema validation accepts JSON primitives and refuses changed decimal values", async t => {
+  const {workspace,extracted} = await setup(t);
+  const {readOutputSchema} = await import(pathToFileURL(path.join(extracted,"apps/cli/output-schema.js")));
+  const root = await workspace("primitive"), file = path.join(root,"any.json");
+  await fs.writeFile(file,"true");
+  const format = await readOutputSchema(file);
+  for (const json of ['""', "null", "false", "0", "-0.00e200", "-1.0", "1.230e5", "1.2e-6", "0.00123000"])
+    assert.equal(format.validationError(json),undefined,json);
+  for (const json of ["1e999", "1e-9999", "9007199254740993", '{"result":1.00000000000000001}'])
+    assert.match(format.validationError(json),/precision/,json);
+  await fs.writeFile(file,'{"const":9007199254740993}');
+  await assert.rejects(readOutputSchema(file),/precision/);
+});
 
 test("installed CLI emits only validated JSON, repairs without replaying edits, and distinguishes validation failure", async t => {
   const {workspace, run, json, requests, stream} = await setup(t);
@@ -52,11 +67,12 @@ test("installed CLI emits only validated JSON, repairs without replaying edits, 
 });
 
 test("installed CLI checks only recorded diff excerpts with a metered second model and bounded verification", async t => {
-  const {workspace, json, fail, requests, stream, profile} = await setup(t);
+  const {workspace, run, json, fail, requests, stream, profile} = await setup(t);
   const root = await workspace("review"), target = path.join(root,"note.txt");
   const ctx = ["--workspace",root], args = ["run",...ctx,"--prompt","request edit","--approve-edits"];
   let malformed = false;
   stream.reply = body => {
+    if (body.messages[0].content.startsWith("Reformat the supplied draft")) return text("null");
     if (body.model !== "reviewer") return;
     if (body.messages[0].content.startsWith("Review the recorded diff")) {
       return text(malformed ? "?" : JSON.stringify({findings:["note.txt drops the existing greeting.","A speculative issue."]}));
@@ -97,4 +113,12 @@ test("installed CLI checks only recorded diff excerpts with a metered second mod
   const incomplete = await json(args);
   assert.equal(incomplete.diffReview.status,"incomplete");
   assert.equal(requests.filter(r=>r.model==="reviewer").length,count+1);
+  await fs.writeFile(target,"Hello\n");
+  malformed = false;
+  const file = path.join(root,"nullable.json");
+  await fs.writeFile(file,'{"type":"null"}');
+  const combined = await run([...args,"--output-schema",file]);
+  assert.equal(combined.code,0,combined.err);
+  assert.equal(combined.out.trim(),"null");
+  assert.match(combined.err,/note.txt drops the existing greeting/);
 });

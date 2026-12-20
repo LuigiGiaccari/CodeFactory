@@ -74,10 +74,17 @@ test("a reopened chat dispatches its saved prompt and can stop when the schedule
   let now = Date.now();
   t.mock.method(Date,"now",()=>now);
   const events = [], settled = Promise.withResolvers();
-  const createHost = () => createChatHost({
-    getWorkspace:()=>scope.workspace, getProfile:()=>null, getSelectedSession:()=>scope.sessionId,createEngine:async()=>engine,
-    post(message) { events.push(message); if (message.type==="runSettled") settled.resolve(); }
-  });
+  const createHost = () => {
+    const host = createChatHost({
+      getWorkspace:()=>scope.workspace, getProfile:()=>null, getSelectedSession:()=>scope.sessionId,createEngine:async()=>engine,
+      post(message) {
+        events.push(message);
+        if (message.type==="scheduleDue") void host.handle({...message,type:"takeScheduled"});
+        if (message.type==="runSettled") settled.resolve();
+      }
+    });
+    return host;
+  };
   const first = createHost();
   await first.handle({type:"ready"});
   const conversationKey = events.findLast(m=>m.type==="ready").conversationKey;
