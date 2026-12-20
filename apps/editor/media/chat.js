@@ -74,7 +74,7 @@
     }
   }
   let historyGap;
-  function focusSearchHit(index,gapBefore,sessionId) {
+  function focusHistoryMessage(index,gapBefore,sessionId,sourceTurn) {
     const target = chat.querySelector('article[data-message-index="'+index+'"]');
     if (!target) return;
     if (gapBefore != null) {
@@ -90,7 +90,7 @@
       };
       target.after(historyGap);
     }
-    target.dispatchEvent(new CustomEvent("focus-search-result",{bubbles:true,detail:{sessionId,index}}));
+    target.dispatchEvent(new CustomEvent("focus-search-result",{bubbles:true,detail:{sessionId,index,sourceTurn}}));
   }
   let reply,
     draftKey,
@@ -469,7 +469,8 @@
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
       status.textContent = "Conversation selected. The next message will continue it.";
-      if (Number.isSafeInteger(m.focusIndex)) focusSearchHit(m.focusIndex,m.gapBefore,m.sessionId);
+      if (Number.isSafeInteger(m.focusIndex)) focusHistoryMessage(m.focusIndex,m.gapBefore,m.sessionId,m.sourceTurn);
+      if (m.returnedToRestart) prompt.focus({preventScroll:true});
       by("sessions").value = m.sessionId;
       by("report").hidden = false;
     } else if (m.type === "historyPage") {

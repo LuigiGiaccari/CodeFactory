@@ -21,7 +21,7 @@ export function createChatHost(api) {
   let runRequested = false;
   let steering = [], settledOutcome, acceptsSteering = false;
   let cleanupTimer;
-  let restartReview;
+  let restartReview, restartOrigin, restartTrail = [];
   const lifetime=new AbortController();
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage"]);
   const post = (type, data = {}) => api.post({ type, ...data });
@@ -75,6 +75,8 @@ export function createChatHost(api) {
     mode = "act";
     importFile = undefined;
     restartReview = undefined;
+    restartOrigin = undefined;
+    restartTrail = [];
     context.invalidateSelection();
     reportPath = reportId = issuePreview = issueUrl = undefined;
     post("clear");
@@ -185,9 +187,10 @@ export function createChatHost(api) {
   async function postState(instance) {
     const state = sessionId && instance.sessionState ? await instance.sessionState({workspace,sessionId}) : {mode,planPath:null,compactionCount:0};
     mode = state.mode;
-    post("workflowState",{state,tree:tree?.branch});
+    restartOrigin = state.forkedFrom;
+    post("workflowState",{conversationKey,state,tree:tree?.branch,returnToRestart:restartTrail.at(-1)});
   }
-  async function resume(instance,id,focusIndex,focusText) {
+  async function resume(instance,id,focusIndex,focusText,lineage) {
     const page=instance.conversationPage ? await instance.conversationPage({workspace,sessionId:id})
       : {entries:await instance.conversationHistory({workspace,sessionId:id}),before:null};
     let gapBefore;
@@ -202,11 +205,15 @@ export function createChatHost(api) {
         page.before = older.before;
       }
     }
+    if (lineage?.sourceTurn && !page.entries.some(entry => entry.index === focusIndex && entry.role === "user"))
+      throw Error("The original prompt is unavailable.");
     changeConversation(id);
+    restartTrail = lineage?.trail ?? [];
     const latest=page.entries.at(-1);
     if (latest?.role==="assistant" && !latest.sideQuestion) eligibleTurn=latest.index;
     await api.setSelectedSession?.(workspace,id);
-    await refresh(false,false,{sessionId:id,history:page.entries,before:page.before,focusIndex,gapBefore,focusText});
+    await refresh(false,false,{sessionId:id,history:page.entries,before:page.before,focusIndex,gapBefore,focusText,
+      sourceTurn:lineage?.sourceTurn,returnedToRestart:lineage?.returned});
   }
   async function activateWorkspace(firstWorkspace=false, searchHit) {
     const root=await api.getWorkspace();
@@ -336,6 +343,30 @@ export function createChatHost(api) {
       } else if (message.type === "historyPage") {
         const page=await (await getEngine()).conversationPage({workspace,sessionId,before:message.before});
         post("historyPage",{...page,prepend:message.before!=null,gapAfter:message.gapAfter});
+      } else if (message.type === "openRestartOrigin" || message.type === "returnToRestart") {
+        if (!sessionId || message.conversationKey !== conversationKey || message.workspaceKey !== locationKey()) return;
+        const instance = await getEngine();
+        const isOrigin = message.type === "openRestartOrigin";
+        const target = isOrigin ? restartOrigin?.sessionId : restartTrail.at(-1);
+        const sessions = await instance.sessions(workspace);
+        if (!target || target === sessionId || !sessions.some(item => item.sessionId === target)) {
+          post("sidebarSessions",{workspaceKey:locationKey(),sessions});
+          post("notice",{text:isOrigin ? "The original conversation is unavailable." : "The restarted conversation is unavailable."});
+          return;
+        }
+        if (isOrigin) {
+          const {turn} = restartOrigin;
+          // Earlier forks recorded the turn number before they stored its raw journal index.
+          const index = restartOrigin.index ?? (await instance.restartPoints({workspace,sessionId:target,includeIndices:true}))
+            .find(point => point.turn === turn)?.index;
+          if (!Number.isSafeInteger(index) || !Number.isSafeInteger(turn) || turn < 1) {
+            post("notice",{text:"The original prompt is unavailable."});
+            return;
+          }
+          await resume(instance,target,index,undefined,{sourceTurn:turn,trail:[...restartTrail,sessionId]});
+        } else {
+          await resume(instance,target,undefined,undefined,{returned:true,trail:restartTrail.slice(0,-1)});
+        }
       } else if (message.type === "restartPoints") {
         if (message.conversationKey !== conversationKey) return;
         restartReview=undefined;
@@ -785,7 +816,7 @@ export function createChatHost(api) {
     }
     const foreground = !["ready","historyPage","jobList","inbox"].includes(message.type);
     const changesContext = startsRun ||
-      ["new","resume","fork","chooseWorkspace","openProject","createProject","reconnectProjectFolder","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
+      ["new","resume","fork","openRestartOrigin","returnToRestart","chooseWorkspace","openProject","createProject","reconnectProjectFolder","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
     if (changesContext || (foreground && suggestionRequest?.automatic)) suggestionRequest?.controller.abort();
     if (changesContext || ["saveMcpServer","setMcpServerEnabled"].includes(message.type)) connectionTest?.controller.abort();
     // Keep reports, previews and workspace changes in arrival order, including

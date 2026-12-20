@@ -61,6 +61,11 @@ test("selected repositories survive resume with scoped guidance, read approvals 
   assert.deepEqual(projects.attentionItems([newer],[live]),[live]);
   await resumed.run({workspace,prompt:"Independent session"});
   assert(!requests.at(-1).tools.some(tool => tool.function.name.startsWith("project_")));
+  const point = (await resumed.restartPoints({...choice,includeIndices:true})).find(item=>item.turn===2);
+  const fork = await resumed.restart({...choice,turn:2});
+  const state = await resumed.sessionState({workspace,sessionId:fork.sessionId});
+  assert.deepEqual(state.projectRoots,[library]);
+  assert.deepEqual(state.forkedFrom,{sessionId,turn:2,index:point.index});
 });
 
 test("reconnecting a project folder preserves the selected repository when another folder takes its old path", async t => {
