@@ -94,6 +94,7 @@ exports.run = async function run(vscode = require("vscode")) {
       const frame=await installedUI.chatFrame(browser);
       await modelPicker.verify(frame, "editor result");
       await actPermissions.verify(frame, id => frame.locator("#sessions").selectOption(id));
+      await require("../../../tests/mcp-settings-fixture.cjs").verify(frame, process.env.CODEFACTORY_PROFILE);
       assert.equal(greetingModel, "quick-edit");
     }
     if (process.env.CODEFACTORY_QA_LANGUAGE_ONLY) {

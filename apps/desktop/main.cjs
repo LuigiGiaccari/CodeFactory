@@ -355,6 +355,7 @@ async function initialize() {
         if (msg.type === "location") reportSetup();
       },
       getProfile: () => settings.profile,
+      canManageMcp: () => !win.isDestroyed(),
       getTree: root => trees.get(root),
       setTree: (root,id) => {trees.set(root,id); return save(s=>({taskTrees:{...s.taskTrees,[root]:id}}));},
       openWorkspaces: () => Array.from(conversations.values(),chat=>chat.host.activeWorkspace()).filter(Boolean),

@@ -110,3 +110,23 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
 #actPermissionsDialog .tools { justify-content:flex-end; margin-bottom:0 }
 #permissionStatus { font-size:.9em }
 #permissionStatus:empty { display:none }
+.profile-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.3rem }
+#mcpDialog { width:35rem; max-width:92vw; color:inherit; background:var(--surface,var(--vscode-editor-background,Canvas)) }
+#mcpDialog .mcp-help { margin:.3rem 0 1rem }
+#mcpOverview .tools, #mcpForm .tools { justify-content:flex-end; margin-bottom:0 }
+#mcpList { padding:0; margin:.6rem 0; list-style:none }
+#mcpList li { display:flex; gap:.45rem; align-items:center; flex-wrap:wrap; padding:.6rem 0; border-top:1px solid var(--side-edge,GrayText) }
+#mcpList li > div { flex:1 1 10rem; min-width:0; overflow-wrap:anywhere }
+.mcp-state { display:block; font-size:.85em; margin-top:.15rem }
+#mcpFields { border:0; padding:0; margin:0; min-width:0 }
+#mcpFields legend { font-weight:600; padding:0 }
+#mcpFields > label, .mcp-group { display:block; margin-top:.9rem }
+#mcpFields input:not([type=checkbox]) { min-width:0; font:inherit; color:inherit; border:1px solid GrayText; border-radius:4px; background:var(--vscode-input-background,Field); padding:.45rem .6rem }
+#mcpFields > label > input:not([type=checkbox]) { display:block; width:100%; margin-top:.25rem }
+#mcpFields > label > #mcpTimeout { width:7rem }
+.mcp-group h3 { margin:.4rem 0; font-size:1em; font-weight:600 }
+.mcp-arg-row, .mcp-env-row { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin:.35rem 0 }
+.mcp-arg-row input { flex:1 1 8rem }
+.mcp-env-row { border-left:2px solid var(--side-edge,GrayText); padding-left:.6rem; margin-bottom:.65rem }
+.mcp-env-row input, .mcp-env-row select { flex:1 1 8rem; min-width:0 }
+#mcpStatus:empty { display:none }

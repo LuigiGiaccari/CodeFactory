@@ -21,21 +21,25 @@ export async function readJson(file, fallback) {
   catch (error) { if (error.code === "ENOENT") return fallback; throw error; }
 }
 
-export async function updateFile(file, initial, change, label) {
-  await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
+export async function withFileLock(file, label, action) {
   const lock = file + ".lock";
   let handle;
   try { handle = await fs.open(lock,"wx",0o600); }
   catch (error) { if (error.code === "EEXIST") throw new Error(label + " is being edited by another client. Retry after it finishes."); throw error; }
-  const temp = file + "." + randomUUID() + ".tmp";
-  try {
-    const data = await readJson(file, initial);
-    const result = change(data);
-    await fs.writeFile(temp,JSON.stringify(data,null,2),{flag:"wx",mode:0o600});
-    await publishFile(temp,file);
-    return result;
-  } finally {
-    try { await fs.rm(temp,{force:true}); }
-    finally { await handle.close(); await fs.unlink(lock); }
-  }
+  try { return await action(); }
+  finally { await handle.close(); await fs.unlink(lock); }
+}
+
+export async function updateFile(file, initial, change, label) {
+  await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
+  return withFileLock(file,label,async () => {
+    const temp = file + "." + randomUUID() + ".tmp";
+    try {
+      const data = await readJson(file, initial);
+      const result = change(data);
+      await fs.writeFile(temp,JSON.stringify(data,null,2),{flag:"wx",mode:0o600});
+      await publishFile(temp,file);
+      return result;
+    } finally { await fs.rm(temp,{force:true}); }
+  });
 }

@@ -9,6 +9,7 @@
   const actions = conversationActions(by,post);
   const models = modelPicker(by, post, estimateDraft);
   const permissions = actPermissionControls(by, post);
+  const mcpSettings = mcpServerControls(by, post, estimateDraft);
   let before;
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before});};
   const prompt = by("prompt"),
@@ -186,7 +187,7 @@
   }
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
-    if (plans(m)) return;
+    if (mcpSettings(m) || plans(m)) return;
     workflow(m);
     permissions(m);
     context(m);

@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 
-const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
+const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
 
 // Drive the packaged chat script through the two real message interfaces.
 // Hosting only the DOM operations used here lets a test deliver replies in an
@@ -14,7 +14,7 @@ function view(client) {
   const get = id => {
     if (!elements.has(id)) elements.set(id,{
       value:"",open:false,disabled:false,children:[],
-      focus(){}, setAttribute(name,value) { this[name]=value; },
+      focus(){}, reset(){}, setAttribute(name,value) { this[name]=value; },
       showModal() { this.open=true; active=id; },
       close() { this.open=false; if (active===id) active=undefined; },
       replaceChildren(...children) { this.children=children; },
@@ -27,14 +27,66 @@ function view(client) {
   get("prompt").form=get("form");
   const transport = {postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;}};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
-  const document = {getElementById:get,querySelector:get,createElement:()=>({append(...children){this.children=children;}})};
+  const document = {getElementById:get,querySelector:get,createElement:()=>({
+    dataset:{},children:[], focus(){}, setAttribute(name,value){this[name]=value;},
+    append(...children){this.children.push(...children);},add(option){this.children.push(option);},
+    get firstElementChild(){return this.children[0];},
+  })};
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
-  vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,...(client==="editor" && {acquireVsCodeApi:()=>transport})});
+  vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,
+    markdownReply:()=>({append(){}}),...(client==="editor" && {acquireVsCodeApi:()=>transport})});
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
 
 for (const client of ["editor","desktop"]) {
+  test(client+" edits a server without returning its saved environment value and keeps a conflicting draft",()=>{
+    const ui=view(client), conversationKey="scope";
+    const data={type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey};
+    ui.receive(data);
+    ui.click("mcpSettings");
+    const first=ui.sent.at(-1);
+    ui.click("mcpClose"); ui.click("mcpSettings");
+    const get=ui.sent.at(-1);
+    const server={name:"docs",command:"node",args:["","one argument"],enabled:true,timeoutMs:1001,env:{TOKEN:null},envFrom:{PATH_REF:"DOCS_PATH"}};
+    const reply={type:"mcpSettings",conversationKey,revision:"version1",servers:[server]};
+    ui.receive({...reply,ticket:first.ticket});
+    assert.equal(ui.get("mcpList").children.length,0);
+    ui.receive({...reply,ticket:get.ticket});
+    const row=ui.get("mcpList").children[0];
+    row.children[1].onclick();
+    assert.equal(ui.get("mcpTimeout").value,1.001);
+    assert.equal(ui.get("mcpEnv").children[0].children[2].value,"");
+    ui.get("mcpCommand").value="other program";
+    ui.receive(data);
+    ui.get("mcpForm").onsubmit({preventDefault(){}});
+    const update=ui.sent.at(-1);
+    assert.equal(update.type,"saveMcpServer");
+    assert.equal(update.originalName,"docs");
+    assert.equal(update.conversationKey,conversationKey);
+    assert.equal(update.revision,"version1");
+    assert.deepEqual(JSON.parse(JSON.stringify(update.server)),{...server,command:"other program"});
+    ui.receive({type:"error",ticket:update.ticket,message:"Settings changed."});
+    assert.equal(ui.get("mcpStatus").textContent,"Settings changed.");
+    assert.equal(ui.get("mcpFields").disabled,false);
+    assert.equal(ui.get("mcpCommand").value,"other program");
+    ui.click("mcpReload");
+    ui.receive({...reply,revision:"version2",ticket:ui.sent.at(-1).ticket});
+    assert.equal(ui.get("mcpForm").hidden,true);
+    ui.get("mcpList").children[0].children[2].onclick();
+    const toggle=ui.sent.at(-1);
+    assert.equal(toggle.type,"setMcpServerEnabled");
+    assert.equal(toggle.enabled,false);
+    assert.equal(toggle.revision,"version2");
+    ui.receive({type:"clear"});
+    ui.receive({...reply,ticket:toggle.ticket});
+    assert.equal(ui.get("mcpDialog").open,false);
+    ui.receive(data);
+    ui.receive({type:"running",conversationKey:"next-turn"});
+    assert.equal(ui.get("mcpSettings").disabled,true);
+    ui.receive({type:"finished",outcome:"failed"});
+    assert.equal(ui.get("mcpSettings").disabled,false);
+  });
   test(client+" applies Act permissions to the selected scope and discards cancelled edits",()=>{
     const ui=view(client), conversationKey="task-one";
     const none={read:false,edit:false,commands:false,mcp:false,web:false};
