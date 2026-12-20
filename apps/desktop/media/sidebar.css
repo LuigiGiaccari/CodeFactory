@@ -92,7 +92,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 #quickOpenStatus:not(:empty) { margin-top:10px }
 #fileTextDialog { width:min(38rem,calc(100vw - 32px)); padding:16px; max-height:80vh }
 #fileTextDialog .side-heading { margin-bottom:12px }
-#fileTextDialog h2 { font-size:1.04rem }
+#fileTextSkipped:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
+#fileTextFile { min-width:0; max-width:100% }
+#fileTextDialog h2 { font-size:1.04rem; overflow-wrap:anywhere }
 #fileTextDialog .side-heading button { background:transparent; color:var(--secondary); padding:3px 8px }
 #fileTextInput { display:block; width:100%; padding:8px 10px }
 #fileTextResults { max-height:48vh; overflow:auto }
@@ -106,10 +108,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 .file-text-group code { white-space:pre-wrap; overflow-wrap:anywhere; font:.8rem/1.45 Consolas, monospace }
 .file-text-group mark { background:color-mix(in srgb,var(--accent) 23%,transparent); color:inherit; border-radius:2px }
 #fileTextStatus:not(:empty) { margin:6px 0 0 }
-#workspaceSidebar #new, #workspaceSidebar #sideFilterToggle { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
+#workspaceSidebar :is(#new,#sideFilterToggle,#sideDrafts) { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
 #new::before { content:"+"; font-weight:400; margin-right:4px }
 #workspaceSidebar #sideFilterToggle { display:grid; place-items:center; width:28px; color:var(--secondary) }
-#workspaceSidebar :is(#new,#sideFilterToggle):not(:disabled):hover,
+#workspaceSidebar :is(#new,#sideFilterToggle,#sideDrafts):not(:disabled):hover,
 #workspaceSidebar #sideFilterToggle[aria-expanded="true"] { background:var(--hover) }
 .side-search { display:flex; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); padding:0 6px; margin:2px 0 }
 .side-search-icon { display:block; width:11px; height:11px; border:1.5px solid currentColor; border-radius:50%; position:relative }
@@ -158,6 +160,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideTree button[aria-current="true"] { box-shadow:inset 2px 0 var(--accent); background:var(--side-selected) }
 .side-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .side-session-list time { font-size:.68rem; color:var(--secondary); white-space:nowrap }
+.side-draft-marker { font-size:.72rem; color:var(--accent); white-space:nowrap }
+#workspaceSidebar #sideDrafts[aria-pressed="true"] { color:var(--text); background:var(--side-selected) }
 .side-footer { flex:none; display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; padding-top:8px }
 #workspaceSidebar .side-footer button,#workspaceSidebar .side-small { padding:4px 6px; color:var(--secondary); background:transparent; font-size:.75rem }
 #sideSettingsSlot { flex:none; padding:8px 12px; border-top:1px solid var(--side-edge) }

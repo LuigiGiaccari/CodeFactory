@@ -106,19 +106,79 @@ test("Find in files returns previewable literal matches with exact source and sn
 
 test("a recorded change opens a bounded range with absolute line numbers for attachments",async t => {
   const {workspace} = await fixture(t);
-  const {readText} = await import("../../../packages/engine/text-file.js");
+  const {readTextPage} = await import("../../../packages/engine/text-file.js");
   const {selectionFromPreview} = await import("../../../packages/engine/attachments.js");
   const ref = "large.txt", needle = "line 30000";
   await fs.writeFile(path.join(workspace,ref),Array.from({length:30030},(_,i)=>`line ${i+1}\r\n`).join(""));
-  const page = await previewFile(workspace,ref,30000,readText);
+  const page = await previewFile(workspace,ref,30000,readTextPage);
   assert.equal(page.firstLine,29980);
+  assert.equal(page.lastLine,30030);
+  assert.equal(page.hasNext,false);
   assert.equal(page.truncated,true);
   const start = page.text.indexOf(needle);
   const excerpt = selectionFromPreview(ref,page.text,start,start+needle.length,page.firstLine);
   assert.equal(excerpt.startLine,30000);
   assert.equal(excerpt.text,needle);
-  const beyond = await previewFile(workspace,ref,90000,readText);
+  const beyond = await previewFile(workspace,ref,90000,readTextPage);
   assert.ok(beyond.text.startsWith("line 1\r\n"));
+});
+
+test("large-file content searches explain omissions and honor scope, cancellation and read limits",async t => {
+  const {workspace,other} = await fixture(t);
+  const {searchWorkspace} = await import("../../../packages/engine/search.js");
+  const ref = "catalog.txt", marker = "reviewReleaseHandoff";
+  const search = (file,signal) => findText(workspace,marker,searchWorkspace,signal,file);
+  const rows = Array.from({length:4200},(_,i) => i === 899 ? marker : "a".repeat(155));
+  const data = rows.join("\r\n");
+  await fs.writeFile(path.join(workspace,ref),data);
+  await fs.writeFile(path.join(workspace,".private"),data);
+  await fs.writeFile(path.join(other,"external"),data);
+  await fs.link(path.join(other,"external"),path.join(workspace,"alias"));
+  const all = await search();
+  assert.deepEqual(all.matches,[]);
+  assert.equal(all.skippedCount,1);
+  assert.deepEqual(all.skippedPaths,[ref]);
+  const selected = await search(ref);
+  assert.deepEqual(selected.matches.map(m => [m.path,m.line,m.column]),[[ref,900,1]]);
+  assert.equal(selected.throughLine,4200);
+  assert.equal(selected.truncated,false);
+  for (const unsafe of [".private","alias","../other/external"]) await assert.rejects(search(unsafe));
+  await assert.rejects(search(ref,AbortSignal.abort()),/abort/i);
+  await fs.writeFile(path.join(workspace,ref),("x".repeat(1023)+"\n").repeat(8192)+marker);
+  const partial = await search(ref);
+  assert.deepEqual(partial.matches,[]);
+  assert.equal(partial.byteLimited,true);
+  assert.equal(partial.throughLine,8192);
+});
+
+test("large previews page in absolute complete lines and identify the final partial page",async t => {
+  const {workspace} = await fixture(t);
+  const {readTextPage} = await import("../../../packages/engine/text-file.js");
+  const ref = "catalog.txt", lines = Array.from({length:1090},(_,i) => "Line "+(i+1)+" "+ "a".repeat(80));
+  await fs.writeFile(path.join(workspace,ref),lines.join("\r\n")+"\r\n");
+  const read = page => previewFile(workspace,ref,900,readTextPage,page);
+  const anchor = await read();
+  assert.deepEqual([anchor.firstLine,anchor.lastLine,anchor.hasNext],[880,1007,true]);
+  const last = await read({startLine:1008,endLine:1135});
+  assert.deepEqual([last.firstLine,last.lastLine,last.hasNext],[1008,1090,false]);
+  assert.equal(last.text,lines.slice(1007).join("\r\n")+"\r\n");
+  const back = await read({startLine:880,endLine:1007});
+  assert.deepEqual(back,anchor);
+  await assert.rejects(read({startLine:1,endLine:513}),/128 lines/);
+
+  const wide = "q".repeat(280 * 1024);
+  await fs.writeFile(path.join(workspace,ref),[wide,wide,wide].join("\r\n"));
+  const bounded = await read({startLine:1,endLine:128});
+  assert.deepEqual([bounded.firstLine,bounded.lastLine,bounded.hasNext],[1,1,true]);
+  assert.equal(bounded.text,wide+"\r\n");
+  const previous = await read({startLine:1,endLine:2,alignEnd:true});
+  assert.deepEqual([previous.firstLine,previous.lastLine,previous.hasNext],[2,2,true]);
+  assert.equal(previous.text,wide+"\r\n");
+  await fs.writeFile(path.join(workspace,ref),"q".repeat(524290));
+  await assert.rejects(read({startLine:1,endLine:128}),/Line 1 exceeds the 512 KiB preview limit/);
+  await fs.appendFile(path.join(workspace,ref),"\nshort target\n");
+  const target = await previewFile(workspace,ref,2,readTextPage);
+  assert.deepEqual([target.firstLine,target.lastLine,target.text],[2,2,"short target\n"]);
 });
 
 test("tree actions reject traversal, metadata and aliased paths",async t => {
