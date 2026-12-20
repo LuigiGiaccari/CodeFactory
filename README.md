@@ -8,13 +8,13 @@ Download your package from [CodeFactory Releases](https://github.com/LuigiGiacca
 
 | Client | Install the release | Check for future releases |
 | --- | --- | --- |
-| Windows Desktop | Extract the entire Desktop ZIP, close CodeFactory, and run the included `install.ps1`. | From 0.1.4 onward Desktop checks at startup and every four hours, then downloads and verifies available releases. Choose **Restart to update** to install and reopen, or quit normally to install on exit. |
+| Windows Desktop | Extract the entire Desktop ZIP, close CodeFactory, and run the included `install.ps1`. | From 0.1.5 onward Desktop checks at startup and every four hours, then downloads and verifies available releases. Choose **Restart to update** to install and reopen, or quit normally to install on exit. |
 | Portable CLI | Extract the CLI ZIP to a new folder. Use its `codefactory.cmd` on Windows or `codefactory` on Unix with Node.js 22+ on PATH. | Run `codefactory update` to check, then `codefactory update --install` to install. Unix installations require `/usr/bin/unzip` to apply an update. |
 | VS Code | Use **Extensions: Install from VSIX…** and select the downloaded `.vsix` file. | Run **CodeFactory: Check for Updates** from the Command Palette and accept the installation prompt. |
 
 Updates use the public GitHub release and verify the downloaded package's size and SHA-256 digest. Your provider profile and conversations remain in their external data directories.
 
-To upgrade from Desktop 0.1.1–0.1.3, use **Check for updates**, approve the update, close all CodeFactory windows, and reopen Desktop after installation. Future releases use the restart action.
+To upgrade from Desktop 0.1.1–0.1.4, use **Check for updates**, approve the update, close all CodeFactory windows, and reopen Desktop after installation. Future releases use the restart action.
 
 ## Run locally
 
