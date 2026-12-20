@@ -68,6 +68,10 @@ function provider(requests, stream) {
     let message = {role:"assistant",content:"fixture answer"}, reason = "stop";
     if (last.role === "tool") {
       message.content = last.content;
+    } else if (prompt === "review web search") {
+      message = {role:"assistant",content:null,tool_calls:[{id:"fixture-web-search",type:"function",
+        function:{name:"web_search",arguments:JSON.stringify({query:"fixture search terms"})}}]};
+      reason = "tool_calls";
     } else if (prompt === "review read" || prompt === "review MCP") {
       const read = prompt === "review read";
       const args = read ? {path:"note.txt"} : {server:"local",tool:"echo",arguments:{message:"MCP fixture reply"}};

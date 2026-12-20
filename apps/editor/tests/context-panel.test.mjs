@@ -4,8 +4,8 @@ import path from "node:path";
 import {contextPanel} from "../context-panel.mjs";
 import {createChatHost} from "../host.mjs";
 
-const actPermissions=async()=>({current:{read:true,edit:false,commands:false,mcp:false},
-  defaults:{read:true,edit:false,commands:false,mcp:false}});
+const actPermissions=async()=>({current:{read:true,edit:false,commands:false,mcp:false,web:false},
+  defaults:{read:true,edit:false,commands:false,mcp:false,web:false}});
 
 test("attachment actions use only the results and file chosen in the active workspace",async()=>{
   const root=path.resolve("project"), other=path.resolve("other"), posts=[], opened=[];

@@ -5,6 +5,7 @@ async function verify(frame, resume) {
   const scope = dialog.getByLabel("Apply to");
   const full = dialog.getByLabel("Full Automatic");
   const read = dialog.getByLabel("Read files and search");
+  const web = dialog.getByLabel("Search the web");
   const trigger = state => frame.getByRole("button", {name:"Permissions · " + state, exact:true});
   const open = async state => {
     await trigger(state).click();
@@ -19,15 +20,21 @@ async function verify(frame, resume) {
   await frame.waitForFunction(() => !!document.getElementById("sessions").value);
   const saved = await frame.locator("#sessions").inputValue();
   await open("Auto-allow reads");
+  assert.equal(await web.isChecked(), false);
+  await web.check();
+  await apply();
+  await open("Auto-allow reads, web searches");
+  assert.equal(await dialog.getByLabel("Use MCP tools").isChecked(), false);
   await full.check();
   await dialog.getByRole("button", {name:"Cancel"}).click();
-  await open("Auto-allow reads");
+  await open("Auto-allow reads, web searches");
   assert.equal(await full.isChecked(), false);
   await full.check();
   await apply();
   await open("Full Automatic");
   await scope.selectOption("defaults");
   assert.equal(await full.isChecked(), false);
+  assert.equal(await web.isChecked(), false);
   await read.uncheck();
   await apply();
 
