@@ -18,7 +18,7 @@ function call(id,name,args) {
 exports.reply=function(body) {
   const last=body.messages.at(-1), promptAt=body.messages.findLastIndex(m=>m.role==="user"), prompt=body.messages[promptAt]?.content;
   if (typeof prompt!=="string") return;
-  if (prompt.includes(rename)) {
+  if (prompt===rename) {
     if (last.role==="user") {
       assert.ok(body.tools.some(tool=>tool.function.name==="rename_symbol"));
       return call("rename-fixture","rename_symbol",{path:source,line:1,column:18,newName:"estimate"});
@@ -26,7 +26,7 @@ exports.reply=function(body) {
     assert.match(last.content,/Renamed the symbol in 2 file/);
     return completion(renamed);
   }
-  if (prompt.includes(introduce)) {
+  if (prompt===introduce) {
     if (last.role==="user") return call("diagnostic-edit","write_file",{path:source,
       content:"export function measure(n: number) { return n > 0; }\n"});
     if (last.role==="tool") {
@@ -35,7 +35,7 @@ exports.reply=function(body) {
       return completion("Observed the new boolean diagnostic.");
     }
   }
-  if (!prompt.includes(question)) return;
+  if (prompt.split("\n",1)[0]!==question) return;
   if (last.role==="user") {
     assert.ok(body.tools.some(t=>t.function.name==="editor_context"));
     assert.match(prompt,/2322|assignable/);

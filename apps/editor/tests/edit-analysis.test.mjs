@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {targetFile} from "../../../packages/engine/workspace.js";
 import language from "../language.cjs";
+import languageFlow from "./language-flow.cjs";
 
 async function setup(t) {
   const temp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-editor-analysis-"));
@@ -80,4 +81,17 @@ test("rename provider rejects dirty buffers, revisions, document changes, mixed 
   await assert.rejects(invoke(),/unsupported/);
   provide(()=>edit(["lib.ts","../elsewhere.ts"]));
   await assert.rejects(invoke(),/outside/);
+});
+
+test("tool-free follow-up and summary requests quoting fixture prompts reach their own provider handlers",()=>{
+  for (const prompt of [
+    "Rename the measure function to estimate using the language provider.",
+    "Trace the measured type error to its declaration and references.",
+    "Change the inspected fixture so its next edit produces a new type diagnostic.",
+  ]) {
+    for (const content of [JSON.stringify({history:[{text:prompt}]}),"[m1] user: "+prompt]) {
+      assert.equal(languageFlow.reply({messages:[{role:"system",content:"Summarize earlier messages"},
+        {role:"user",content}]}),undefined);
+    }
+  }
 });
