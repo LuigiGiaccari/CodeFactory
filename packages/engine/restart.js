@@ -145,7 +145,12 @@ async function inspect(home,root,source,turn) {
   }
   const files=[];
   const remaining=[];
-  const revisionParts=[source.sessionId,source.updatedAt,turn,key(root)];
+  // Metered follow-up suggestions can update the journal during file review.
+  // Bind the fork's history and checkpoints independently of accounting.
+  const history=createHash("sha256");
+  for (let i=0;i<=point.start;i++) history.update(JSON.stringify(source.messages[i])).update("\n");
+  const revisionParts=[source.sessionId,key(root),turn,point.start,history.digest("hex"),source.messages.length,
+    source.projectRoots,source.restartTurns,source.checkpointEdits];
   for (const edit of changes.values()) {
     if (same(edit.before,edit.after)) continue;
     let current, desired, conflict=false, satisfied=false, detail;
