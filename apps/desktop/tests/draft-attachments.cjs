@@ -6,8 +6,11 @@ const {png} = require("../../../tests/attachment-fixture.cjs");
 const question = "Which check failed in this screenshot?";
 const original = "Reviewed before restart.";
 
-module.exports.prepare = async function({app,page,home,selectPath}) {
+module.exports.prepare = async function({app,page,home,model,selectPath}) {
   const prompt = page.locator("#prompt");
+  await page.locator("#mode").selectOption("ask");
+  await page.locator("#models").click();
+  await page.locator('[data-model="'+model+'"] .model-choice').click();
   await prompt.fill(question);
   await prompt.evaluate((element,bytes)=>{
     const data=new DataTransfer();
@@ -31,8 +34,10 @@ module.exports.prepare = async function({app,page,home,selectPath}) {
   await fs.unlink(path.join(dir,items.find(item=>item.name==="check.txt").id));
 };
 
-module.exports.verify = async function({app,page,home,selectPath,pass}) {
+module.exports.verify = async function({app,page,home,model,selectPath,pass}) {
   assert.equal(await page.locator("#prompt").inputValue(),question);
+  assert.equal(await page.locator("#mode").inputValue(),"ask");
+  assert.equal(await page.locator("#models").evaluate(button=>button.value),model);
   await page.getByRole("button",{name:"Preview Run.png"}).click();
   await page.waitForFunction(()=>document.querySelector("#attachmentImage").naturalWidth===2);
   await page.locator("#closeAttachments").click();
@@ -50,6 +55,26 @@ module.exports.verify = async function({app,page,home,selectPath,pass}) {
   for (const name of ["check.txt","notes.txt"]) await page.getByRole("button",{name:"Remove "+name}).click();
   await page.locator(".attachment-chip").waitFor({state:"detached"});
   assert.deepEqual(await fs.readdir(path.join(home,"desktop","draft-attachments")),[]);
+  const originalProfile = path.join(home,"profile.json");
+  const replacementProfile = path.join(home,"replacement-model.json");
+  const profile = JSON.parse(await fs.readFile(originalProfile,"utf8"));
+  profile.models = [{id:"replacement"}];
+  profile.profiles[0].pool = ["replacement"];
+  await fs.writeFile(replacementProfile,JSON.stringify(profile));
+  await selectPath(app,page,"#setup",replacementProfile);
+  await page.getByText("Draft model “"+model+"” is unavailable. Choose a model before sending.").waitFor();
+  assert.equal(await page.locator("#send").isDisabled(),true);
+  await page.locator("#prompt").press("Control+Enter");
+  assert.equal(await page.locator("#prompt").inputValue(),question);
+  assert.equal(await page.locator("#chat article").count(),0);
+  await page.locator("#models").click();
+  await page.locator("#modelAutomatic").click();
+  assert.equal(await page.locator("#send").isEnabled(),true);
+  await selectPath(app,page,"#setup",originalProfile);
+  await page.locator('#modelList [data-model="'+model+'"]').waitFor({state:"attached"});
+  assert.equal(await page.locator("#models").evaluate(button=>button.value),"");
+  await page.locator("#mode").selectOption("act");
   await page.locator("#prompt").fill("");
+  pass("Restart restores the New draft's Ask mode and explicit model; removing that model blocks Send until a replacement is chosen");
   pass("A full restart restores draft text, pasted image and reviewed text; unavailable snapshots block Send until reattached or removed");
 };

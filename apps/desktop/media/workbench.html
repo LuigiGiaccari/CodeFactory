@@ -63,6 +63,7 @@
       <code id="jobMonitorCommand"></code>
       <div class="monitor-controls">
         <span id="jobMonitorState" role="status"></span>
+        <button id="jobMonitorReuse" type="button" hidden>Use this command again</button>
         <button id="jobMonitorCancel" type="button" hidden>Cancel job</button>
       </div>
       <pre id="jobMonitorOutput" role="region" aria-label="Job output" tabindex="0"></pre>
@@ -79,6 +80,7 @@
       <div id="followupPreview" hidden><span>Suggested follow-up</span><p id="followupText"></p><button id="useFollowup" type="button">Use in draft</button> <button id="dismissFollowup" type="button">Dismiss</button></div>
       <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate" rows="2" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
       <span id="contextEstimate"></span>
+      <div id="draftModelNotice" role="status" hidden></div>
       <div class="attachment-summary">
         <fieldset id="attachmentChips" aria-label="Pending attachments" hidden><ul id="attachment"></ul></fieldset>
         <button id="editRetry" type="button" hidden>Edit and retry</button>

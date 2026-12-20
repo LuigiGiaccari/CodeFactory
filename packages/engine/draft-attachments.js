@@ -122,5 +122,23 @@ export function draftAttachmentStore(home) {
     const src = await directory(from,fromWorkspace), dest = await directory(to,toWorkspace);
     await fs.rename(src,dest);
   }
-  return {load,save,move};
+  async function withAttachments(prefix,ids,workspace) {
+    const root = path.join(home,"draft-attachments");
+    let names;
+    try {
+      if (!(await fs.lstat(root)).isDirectory()) return [];
+      if (workspace) await outsideWorkspace(root,workspace);
+      names = new Set((await fs.readdir(root,{withFileTypes:true})).filter(entry=>entry.isDirectory()).map(entry=>entry.name));
+    } catch (error) {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    }
+    const found = [];
+    for (const id of ids) {
+      const dir = digest(prefix+id);
+      if (names.has(dir) && await fs.lstat(path.join(root,dir,"items.json")).then(s=>s.isFile(),()=>false)) found.push(id);
+    }
+    return found;
+  }
+  return {load,save,move,withAttachments};
 }

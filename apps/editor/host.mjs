@@ -82,6 +82,15 @@ export function createChatHost(api) {
       .digest("hex");
     const draftKey=workspaceKey+"."+(sessionId || "new");
     const adoptFrom=adoptNewDraft ? workspaceKey+".new" : undefined;
+    if (!sessionId && api.getNewDraftMode) {
+      const saved = api.getNewDraftMode(workspace);
+      const setup = firstWorkspace && api.getNewDraftMode(undefined);
+      mode = ["ask","plan"].includes(saved || setup) ? saved || setup : "act";
+      if (setup) {
+        if (!saved) await api.setNewDraftMode(workspace,mode);
+        await api.setNewDraftMode(undefined,undefined);
+      }
+    }
     await context.selectDraft(draftKey,adoptFrom,firstWorkspace,workspace);
     post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey, draftKey, conversationKey, adoptFrom, firstWorkspace });
     context.report();
@@ -101,6 +110,7 @@ export function createChatHost(api) {
     if (sessionId) followups = await instance.followupPreference?.({workspace,sessionId}) === true;
     post("ready", {
       models, imageRoutes,
+      attachmentDrafts: await context.attachmentDrafts(sessions),
       modelCatalog: instance.modelCatalog(),
       favoriteModels: await instance.favoriteModels({workspace}).catch(() => []),
       actPermissions: await permissionsFor(instance),
@@ -117,6 +127,7 @@ export function createChatHost(api) {
   }
   async function refreshSession(id) {
     const adoptNewDraft=!sessionId && !!id;
+    if (adoptNewDraft) await api.setNewDraftMode?.(workspace,undefined);
     if (adoptNewDraft && followups) await (await getEngine()).followupPreference({workspace,sessionId:id,enabled:true});
     sessionId=id;
     if (id) draftPermissions=undefined;
@@ -310,9 +321,11 @@ export function createChatHost(api) {
         const paths = message.path ? [message.path] : undefined;
         post("ruleSources",await instance.effectiveRules({workspace,sessionId,paths}));
       } else if (message.type === "setMode") {
+        if (message.conversationKey && message.conversationKey !== conversationKey) return;
         if (!["act","ask","plan"].includes(message.mode)) throw Error("Choose a conversation mode.");
         const instance = await getEngine();
         if (sessionId) await instance.setMode({workspace,sessionId,mode:message.mode});
+        else await api.setNewDraftMode?.(workspace,message.mode);
         mode=message.mode;
         await postState(instance);
       } else if (message.type === "readPlan" || message.type === "savePlan") {
@@ -431,6 +444,7 @@ export function createChatHost(api) {
       } else if (message.type === "openIssue") {
         if (issueUrl) await api.openIssue(issueUrl);
       } else if (message.type === "new") {
+        if (message.workspaceKey && message.workspaceKey !== createHash("sha256").update(workspace || "").digest("hex")) return;
         changeConversation(undefined);
         await api.setSelectedSession?.(workspace,undefined);
         await refresh();
@@ -481,6 +495,7 @@ export function createChatHost(api) {
             profile: message.profile || undefined,
             signal: controller.signal,
             onActivity(event) { activity = event; post("turnActivity",event); },
+            onAttachmentReceipt: api.imageDrafts ? receipt => post("sentAttachments",receipt) : undefined,
             onText: (chunk) => {
               streamed = true;
               post("delta", { text: String(chunk) });

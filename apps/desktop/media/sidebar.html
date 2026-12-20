@@ -11,6 +11,7 @@
     <div class="side-heading side-history-heading">
       <h2 id="sideHistoryHeading">Recent</h2>
       <div class="side-actions">
+        <button id="sideDrafts" type="button" aria-pressed="false" aria-controls="sideSessionList">Drafts</button>
         <button id="sideFilterToggle" type="button" aria-label="Search conversations" title="Search conversations (Ctrl+Shift+F)" aria-keyshortcuts="Control+Shift+F" aria-controls="sideSearch" aria-expanded="false"><span class="side-search-icon" aria-hidden="true"></span></button>
         <button id="new" type="button" aria-label="New conversation" title="New conversation">New</button>
       </div>
@@ -52,6 +53,11 @@
     <section id="sidePreviewPane" aria-label="File preview" hidden>
       <div class="side-heading"><strong id="sideFileTitle"></strong><button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview">×</button></div>
       <div id="sidePreviewStatus" class="side-muted" role="status"></div>
+      <button id="sideSearchCurrentFile" type="button" class="side-small" aria-haspopup="dialog" hidden>Search this file</button>
+      <div id="sideFilePages" class="side-actions" role="group" aria-label="File preview pages" hidden>
+        <button id="sidePreviousLines" type="button" class="side-small">Previous lines</button>
+        <button id="sideNextLines" type="button" class="side-small">Next lines</button>
+      </div>
       <div class="side-code-preview">
         <pre id="sideLineNumbers" aria-hidden="true"></pre>
         <textarea id="sideFilePreview" rows="2" readonly wrap="off" spellcheck="false" aria-label="File contents"></textarea>
@@ -91,6 +97,11 @@
   <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search for exact text in this workspace" maxlength="256" autocomplete="off" spellcheck="false">
   <div id="fileTextResults"></div>
   <p id="fileTextStatus" class="side-muted" role="status"></p>
+  <div id="fileTextSkipped" hidden>
+    <select id="fileTextFile" aria-label="Skipped large file"></select>
+    <button id="fileTextSearchFile" type="button" class="side-small">Search this file</button>
+  </div>
+  <button id="fileTextWorkspace" type="button" class="side-small" hidden>Back to workspace results</button>
 </dialog>
 <dialog id="quickOpenDialog" aria-labelledby="quickOpenHeading">
   <div class="side-heading"><h2 id="quickOpenHeading">Quick Open</h2>

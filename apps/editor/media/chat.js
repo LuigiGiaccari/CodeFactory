@@ -8,7 +8,11 @@
   const context = attachmentControls(by,post);
   const actions = conversationActions(by,post);
   const suggestions = suggestionControls(by,post);
-  const models = modelPicker(by, post, () => { updateSend(); estimateDraft(); });
+  const models = modelPicker(by, post, () => {
+    if (!editor && draftKey) saveDraft(draftKey+".model",by("models").value);
+    updateSend();
+    estimateDraft();
+  });
   const permissions = actPermissionControls(by, post);
   const mcpSettings = mcpServerControls(by, post, estimateDraft);
   let before;
@@ -59,7 +63,8 @@
         by("chooseImageModel").hidden = !imageRoutes.models.length;
       }
     }
-    by("send").disabled = locked || setupIncomplete || !!imagePastePending?.() || incompatible ||
+    by("send").disabled = locked || setupIncomplete || awaitingDraftReady || !!imagePastePending?.() || incompatible ||
+      (!editor && by("draftModelNotice")?.hidden === false) ||
       hasMissingAttachments || (imageNames.length > 0 && !imageRoutes);
   }
   const retryButton=by("editRetry"), retryFallback=retryButton.parentElement;
@@ -91,7 +96,11 @@
       else storage.removeItem("codefactory.draft."+key);
     }
   }
+  let awaitingDraftReady = false, currentLocation;
   function selectDraft(location) {
+    if (!editor && currentLocation !== location.conversationKey) awaitingDraftReady = true;
+    currentLocation = location.conversationKey;
+    updateSend();
     if (draftKey===location.draftKey) return placeRetry();
     // Older versions saved a single draft per workspace. Give it to the
     // unsent conversation once, since its original session is unknown.
@@ -102,11 +111,19 @@
     if (draftKey && location.firstWorkspace && !readDraft(location.draftKey)) {
       saveDraft(location.draftKey,prompt.value);
       saveDraft(draftKey,"");
+      if (!editor && !readDraft(location.draftKey+".model")) {
+        saveDraft(location.draftKey+".model",readDraft(draftKey+".model"));
+        saveDraft(draftKey+".model","");
+      }
       post("adoptSetupAttachments",{draftKey:location.draftKey});
     }
     if (draftKey && location.adoptFrom===draftKey) {
       saveDraft(location.draftKey,prompt.value);
       saveDraft(draftKey,"");
+      if (!editor) {
+        saveDraft(location.draftKey+".model",readDraft(draftKey+".model"));
+        saveDraft(draftKey+".model","");
+      }
       saveDraft(location.draftKey+".failed",failedMessage);
       saveDraft(draftKey+".failed","");
       saveDraft(location.draftKey+".failedIndex",failedIndex);
@@ -158,8 +175,8 @@
       tool:tools[event.tool] || "Running a tool"};
     by("turnActivity").textContent = [event.model,labels[event.phase]].filter(Boolean).join(" · ");
   }
-  function row(label, text, prepend=false,index,work) {
-    if (transcript) return transcript.row(label, text, prepend, index, work);
+  function row(label, text, prepend=false,index,work,attachments) {
+    if (transcript) return transcript.row(label, text, prepend, index, work, attachments);
     const article = document.createElement("article");
     if (Number.isSafeInteger(index)) article.dataset.messageIndex=String(index);
     const title = document.createElement("b");
@@ -214,7 +231,8 @@
     context(m);
     actions(m);
     suggestions.receive(m);
-    models(m);
+    if (m.type === "ready") awaitingDraftReady = false;
+    models(m, !editor && draftKey && m.type === "ready" ? readDraft(draftKey+".model") : undefined);
     if (!editor && (m.type === "attached" || m.type === "clear")) {
       if (m.type === "clear") imageRoutes = undefined;
       const items = m.items || [];
@@ -259,6 +277,9 @@
       if (follow) showLatest();
       status.textContent = "";
       showPhase({phase:"preparing"});
+    } else if (m.type === "sentAttachments" && outgoingRow?.isConnected && transcript) {
+      outgoingRow.dataset.messageIndex=String(m.index);
+      transcript.showUserTurn(outgoingRow,m.text,m.attachments);
     } else if (m.type === "turnActivity" && turn) {
       turn.model = m.model;
       turn.toolCalls = m.toolCalls;
@@ -299,7 +320,7 @@
       by("openIssue").hidden = true;
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
-      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work);
+      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry.attachments);
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
       status.textContent = "Conversation selected. The next message will continue it.";
@@ -312,7 +333,7 @@
         const next = historyGap.nextSibling;
         for (const entry of m.entries) {
           if (entry.index <= m.gapAfter) continue;
-          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work);
+          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work,entry.attachments);
           chat.insertBefore(chat.lastElementChild,next);
         }
         if (m.before == null || m.before <= m.gapAfter+1) {
@@ -334,7 +355,7 @@
       const retryFocused=document.activeElement===retryButton;
       if (!m.prepend) chat.replaceChildren();
       for (const entry of m.prepend?[...m.entries].reverse():m.entries)
-        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work);
+        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work,entry.attachments);
       placeRetry();
       if (retryFocused) retryButton.focus({preventScroll:true});
       if (m.prepend) chat.scrollTop = previousTop + chat.scrollHeight - height;
@@ -415,6 +436,7 @@
   prompt.oninput = () => {
     suggestions.invalidate();
     saveDraft(draftKey,prompt.value);
+    if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
     estimateDraft();
   };
   function submit(text,clearComposer) {
@@ -468,7 +490,8 @@ function workflowUI(by,post) {
   const memory=memoryControls(by,post);
   const open=id=>{if(!by(id).open) by(id).showModal();};
   const click=(id,fn)=>{by(id).onclick=fn;};
-  by("mode").onchange=()=>post("setMode",{mode:by("mode").value});
+  let conversationKey;
+  by("mode").onchange=()=>post("setMode",{mode:by("mode").value,conversationKey});
   for (const id of ["compact","importChat"]) click(id,()=>post(id));
   const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
   click("trees",()=>{
@@ -497,6 +520,7 @@ function workflowUI(by,post) {
   click("importChoice",()=>{const task=by("importList").value;by("importDialog").close();post("importChoice",{task,speaker:by("importSpeaker").value});});
   click("cancelImport",()=>by("importDialog").close());
   return m=>{
+    if (["location","ready","running"].includes(m.type)) conversationKey=m.conversationKey;
     if (memory(m)) return;
     if (m.type==="workflowState") {
       by("mode").value=m.state.mode;
