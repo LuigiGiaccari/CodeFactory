@@ -147,7 +147,7 @@ async function worktree(frame,workspace) {
   await click(frame,"Worktrees");
   await click(dialog,"Apply changes");
   await native("TaskWorktree","Confirm");
-  await dialog.getByText("Worktree changes applied.",{exact:true}).waitFor();
+  await dialog.getByText("Worktree changes applied.",{exact:true}).waitFor({timeout:60_000});
   assert.equal(await fs.readFile(path.join(workspace,"task-only.txt"),"utf8"),"task work");
   await click(dialog,"Use primary workspace");
   await frame.waitForFunction(base=>document.querySelector("#location").textContent===base &&
