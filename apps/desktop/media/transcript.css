@@ -139,6 +139,9 @@
   font: .8rem/1.5 Consolas, monospace;
 }
 #chat .work-body { border-top: 1px solid var(--side-edge); padding: .65rem .75rem }
+#chat .delivery-evidence { margin-block-end: .6rem }
+#chat .delivery-tests { margin: .25rem 0 }
+#chat .delivery-remote { white-space: pre-wrap; overflow-wrap: anywhere }
 #chat .work-body h4 { margin: 0; font-size: .8rem; overflow-wrap: anywhere }
 #chat .work-body h4:not(:first-child) { margin-top: .75rem }
 #chat .work-path { display:block; max-width:100%; padding:2px 0; border:0; background:transparent; color:var(--accent); font:600 .8rem system-ui; overflow-wrap:anywhere; text-align:start; text-decoration:underline; text-underline-offset:3px }

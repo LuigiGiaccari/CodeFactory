@@ -16,6 +16,7 @@ export function createChatHost(api) {
   let reportPath, reportId, issuePreview, issueUrl;
   let pending = Promise.resolve();
   let runRequested = false;
+  let steering = [], settledOutcome, acceptsSteering = false;
   let cleanupTimer;
   let restartReview;
   const lifetime=new AbortController();
@@ -52,7 +53,7 @@ export function createChatHost(api) {
       const instance = await getEngine();
       const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
         responseDetail,contextOnly:message.contextOnly === true,
-        model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(),
+        model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(),sideQuestion:message.sideQuestion === true,
         editorTools:api.editorContext?.tools,signal:controller.signal});
       if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,...estimate});
     } catch {
@@ -185,7 +186,7 @@ export function createChatHost(api) {
     }
     changeConversation(id);
     const latest=page.entries.at(-1);
-    if (latest?.role==="assistant") eligibleTurn=latest.index;
+    if (latest?.role==="assistant" && !latest.sideQuestion) eligibleTurn=latest.index;
     await api.setSelectedSession?.(workspace,id);
     post("resumed",{sessionId:id,history:page.entries,before:page.before,focusIndex,gapBefore});
     await refresh();
@@ -526,7 +527,8 @@ export function createChatHost(api) {
         issueUrl = undefined;
         eligibleTurn = undefined;
         conversationKey = randomUUID();
-        post("running",{conversationKey});
+        acceptsSteering = !message.sideQuestion;
+        post("running",{conversationKey,sideQuestion:message.sideQuestion === true});
         let lastTurn, work, replyIndex, outcome = "cancelled";
         let activity = {phase:"preparing",toolCalls:0};
         async function approval(action) {
@@ -545,11 +547,20 @@ export function createChatHost(api) {
             workspace,
             sessionId,
             prompt: message.prompt?.trim(),
+            sideQuestion:message.sideQuestion === true,
+            steering:{
+              pending:() => steering.slice(),
+              received(items) {
+                const ids = new Set(items.map(item => item.id));
+                steering = steering.filter(item => !ids.has(item.id));
+                post("steeringReceived",{conversationKey,items});
+              },
+            },
             mode: message.type==="executePlan" ? "act" : mode,
             actPermissions:draftPermissions,
             responseDetail,
             executePlan: message.type==="executePlan",
-            attachments: message.type==="run" ? context.values() : [],
+            attachments: message.type==="run" && !message.queued ? context.values() : [],
             editorTools: api.editorContext?.tools,
             model: message.model || undefined,
             profile: message.profile || undefined,
@@ -577,7 +588,7 @@ export function createChatHost(api) {
           replyIndex = result.replyIndex;
           if (result.cost) post("cost", { cost: result.cost });
           if (!streamed && result.text) post("delta", { text: result.text });
-          if (message.type==="run") await context.sent();
+          if (message.type==="run" && !message.queued) await context.sent();
           await refreshSession(result.sessionId);
         } catch (error) {
           if (error.sessionId) {
@@ -590,12 +601,15 @@ export function createChatHost(api) {
             if (outcome === "failed" && engine && error.sessionId)
               void reportFailedTurn(engine,error,error.sessionId,conversationKey);
             if (message.type==="run") post("sendFailed",{prompt:message.prompt,index:error.userMessageIndex,
+              sideQuestion:message.sideQuestion === true,
               ...(outcome === "failed" && {problem:String(error.message || "Conversation turn failed.")})});
           }
           throw error;
         } finally {
           busy = undefined;
-          eligibleTurn = outcome==="complete" && followups ? replyIndex : undefined;
+          settledOutcome = outcome;
+          acceptsSteering = false;
+          eligibleTurn = outcome==="complete" && followups && !message.sideQuestion ? replyIndex : undefined;
           post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,...(work && {replyIndex,work})});
         }
       }
@@ -696,6 +710,14 @@ export function createChatHost(api) {
   }
   function handle(message) {
     if (!message || typeof message !== "object") return Promise.resolve();
+    if (message.type === "steer") {
+      if (runRequested && acceptsSteering && !busy?.signal.aborted && message.conversationKey === conversationKey &&
+          typeof message.id === "string" && message.id.length <= 80 && typeof message.text === "string" &&
+          message.text.trim() && message.text.length <= 200000 && steering.length < 20 &&
+          !steering.some(item => item.id === message.id))
+        steering.push({id:message.id,text:message.text.trim()});
+      return Promise.resolve();
+    }
     if (message.type === "cancel") {
       busy?.abort();
       return Promise.resolve();
@@ -718,6 +740,8 @@ export function createChatHost(api) {
     const startsRun = message.type === "run" || message.type === "executePlan";
     if (startsRun) {
       estimation?.abort();
+      settledOutcome = undefined;
+      steering = [];
       runRequested = true;
       busy = new AbortController();
     }
@@ -729,7 +753,13 @@ export function createChatHost(api) {
     // Keep reports, previews and workspace changes in arrival order, including
     // while a native dialog is open. Stop remains available outside this queue.
     const result = enqueue(() => dispatch(message));
-    if (startsRun) return result.finally(() => { runRequested = false; busy = undefined; });
+    if (startsRun) return result.finally(() => {
+      runRequested = false;
+      busy = undefined;
+      acceptsSteering = false;
+      steering = [];
+      post("runSettled",{conversationKey,outcome:settledOutcome});
+    });
     return result;
   }
   function enqueue(action) {

@@ -23,6 +23,57 @@
     chat = by("chat"),
     status = by("status");
   const transcript = !editor && window.createDesktopTranscript?.(chat);
+  let runningKey, activeSide = false, savedSession = false, held = true, waiting = [], replyHasText = false;
+  by("sideQuestion").onchange = () => estimateDraft();
+  function writeWaiting() {
+    if (draftKey) saveDraft(draftKey+".pending",waiting.length ? JSON.stringify(waiting) : "");
+    drawWaiting();
+  }
+  function drawWaiting() {
+    by("sideLabel").hidden = !savedSession || locked;
+    by("steerTurn").hidden = !runningKey || activeSide;
+    by("queueTurn").hidden = !runningKey;
+    by("queueTurn").disabled = by("steerTurn").disabled = !prompt.value.trim() || waiting.length >= 20;
+    const list = by("pendingTurns");
+    list.hidden = !waiting.length;
+    list.replaceChildren(...waiting.map((item,index) => {
+      const li = document.createElement("li"), label = document.createElement("span");
+      const liveSteer = item.kind==="steer" && !!runningKey && item.turnKey===runningKey;
+      const state = liveSteer ? "Steering pending" : held ? "Held" : "Queued";
+      label.textContent = state + " · " + item.text.slice(0,120);
+      label.title = item.text;
+      li.append(label);
+      function action(text,click) {
+        const button = document.createElement("button");
+        button.type = "button"; button.textContent = text; button.onclick = click; li.append(button);
+      }
+      if (!locked && index===0) action("Send next",() => startNext(true));
+      if (!liveSteer) action("Remove",() => { waiting = waiting.filter(other => other.id!==item.id); writeWaiting(); });
+      return li;
+    }));
+  }
+  function enqueueInput(kind) {
+    const text = prompt.value.trim();
+    if (!runningKey || !text || waiting.length>=20 || kind==="steer" && activeSide) return;
+    const item = {id:crypto.randomUUID(),kind,text,turnKey:runningKey};
+    waiting.push(item);
+    if (waiting.length===1) held = false;
+    writeWaiting();
+    if (kind==="steer") post("steer",{conversationKey:runningKey,id:item.id,text});
+    prompt.value = ""; prompt.oninput();
+  }
+  by("steerTurn").onclick = () => enqueueInput("steer");
+  by("queueTurn").onclick = () => enqueueInput("queue");
+  function startNext(explicit) {
+    if (locked || !waiting.length || !explicit && held) return;
+    const item = waiting[0];
+    if (!explicit && item.kind==="steer") return;
+    if (submit(item.text,false,{queued:true})) {
+      waiting.shift();
+      held = false;
+      writeWaiting();
+    }
+  }
   let historyGap;
   function focusSearchHit(index,gapBefore,sessionId) {
     const target = chat.querySelector('article[data-message-index="'+index+'"]');
@@ -53,10 +104,13 @@
     const model = by("models").value;
     return model ? !imageRoutes.models.includes(model) : !imageRoutes.profiles.includes(by("presets").value);
   }
-  function updateSend() {
+  function draftBlocked() {
     const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
-    const draftBlocked = locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || waitingForModel;
-    suggestions.updateButtons(draftBlocked);
+    return locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || waitingForModel;
+  }
+  function updateSend() {
+    drawWaiting();
+    suggestions.updateButtons(draftBlocked());
     const incompatible = incompatibleImages();
     const warning = by("imageCompatibility");
     if (warning) {
@@ -68,11 +122,11 @@
         by("chooseImageModel").hidden = !imageRoutes.models.length;
       }
     }
-    by("send").disabled = draftBlocked || !!imagePastePending?.() || incompatible ||
+    by("send").disabled = draftBlocked() || !!imagePastePending?.() || incompatible ||
       hasMissingAttachments || (imageNames.length > 0 && !imageRoutes);
   }
   const retryButton=by("editRetry"), retryFallback=retryButton.parentElement;
-  let failedMessage="", failedIndex="", outgoingRow;
+  let failedMessage="", failedIndex="", failedSide=false, outgoingRow;
   function placeRetry() {
     let target=failedMessage && outgoingRow?.isConnected ? outgoingRow : null;
     if (!target && failedMessage && /^\d+$/.test(failedIndex)) {
@@ -130,15 +184,27 @@
         saveDraft(draftKey+".model","");
       }
       saveDraft(location.draftKey+".failed",failedMessage);
+      saveDraft(location.draftKey+".failedSide",failedSide ? "1" : "");
+      saveDraft(draftKey+".failedSide","");
       saveDraft(draftKey+".failed","");
       saveDraft(location.draftKey+".failedIndex",failedIndex);
       saveDraft(draftKey+".failedIndex","");
     } else {
       prompt.value=readDraft(location.draftKey);
       failedMessage=readDraft(location.draftKey+".failed");
+      failedSide=readDraft(location.draftKey+".failedSide")==="1";
       failedIndex=readDraft(location.draftKey+".failedIndex");
     }
+    if (location.adoptFrom === draftKey && waiting.length) {
+      saveDraft(draftKey+".pending","");
+      saveDraft(location.draftKey+".pending",JSON.stringify(waiting));
+    } else {
+      try { waiting=JSON.parse(readDraft(location.draftKey+".pending") || "[]"); } catch { waiting=[]; }
+      if (!Array.isArray(waiting)) waiting=[];
+      held=true;
+    }
     draftKey=location.draftKey;
+    drawWaiting();
     placeRetry();
   }
   const jumpLatest = by("jumpLatest");
@@ -161,7 +227,7 @@
     insights.estimate(undefined);
     const contextOnly = !prompt.value.trim() && !imageNames.length;
     if (locked || !draftKey || hasMissingAttachments || (contextOnly && !by("insightsDialog").open)) return;
-    estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:prompt.value,
+    estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:prompt.value,sideQuestion:by("sideQuestion").checked,
       model:by("models").value,profile:by("presets").value,contextOnly}),300);
   }
   by("presets").onchange = () => { updateSend(); estimateDraft(); };
@@ -186,12 +252,16 @@
     window.clearInterval?.(progressTimer);
     by("turnActivity").setAttribute("data-elapsed","");
   }
-  function row(label, text, prepend=false,index,work,attachments) {
-    if (transcript) return transcript.row(label, text, prepend, index, work, attachments);
+  function row(label, text, prepend=false,index,work,sideQuestion=false,attachments) {
+    if (transcript) {
+      const result = transcript.row(label, text, prepend, index, work, attachments);
+      if (sideQuestion) (prepend ? chat.firstElementChild : chat.lastElementChild)?.querySelector(".turn-author")?.append(" · Side question");
+      return result;
+    }
     const article = document.createElement("article");
     if (Number.isSafeInteger(index)) article.dataset.messageIndex=String(index);
     const title = document.createElement("b");
-    title.textContent = label;
+    title.textContent = label + (sideQuestion ? " · Side question" : "");
     const body = document.createElement(label === "You" ? "span" : "div");
     let renderer;
     if (label === "You") body.textContent = text || "";
@@ -270,6 +340,7 @@
       setupIncomplete = !m.profileName || !m.workspace;
       updateSend();
     } else if (m.type === "ready") {
+      savedSession = !!m.sessionId;
       const preset = by("presets").value;
       by("presets").replaceChildren(new Option("Default routing profile", ""));
       for (const id of m.presets) by("presets").add(new Option(id, id));
@@ -290,6 +361,9 @@
       by("reportFailure").hidden = true;
       by("openIssue").hidden = true;
       lastProblem = lastIssueUrl = "";
+      runningKey = m.conversationKey;
+      activeSide = m.sideQuestion === true;
+      replyHasText = false;
       lock(true);
       estimateDraft();
       turn = {start:submittedAt ?? clock(),toolCalls:0};
@@ -299,7 +373,7 @@
       progressTimer = window.setInterval?.(elapsed,1000);
       submittedAt = undefined;
       const follow = !awayFromLatest();
-      reply = row("CodeFactory", "");
+      reply = row("CodeFactory", "",false,undefined,undefined,activeSide);
       if (follow) showLatest();
       status.textContent = "";
       showPhase({phase:"preparing"});
@@ -311,7 +385,24 @@
       turn.model = m.model;
       turn.toolCalls = m.toolCalls;
       showPhase(m);
+    } else if (m.type === "steeringReceived" && runningKey===m.conversationKey) {
+      if (replyHasText) finishReply();
+      else chat.lastElementChild?.remove();
+      for (const item of m.items) {
+        waiting = waiting.filter(other => other.id!==item.id);
+        row("You",item.text);
+      }
+      reply = row("CodeFactory","");
+      replyHasText = false;
+      writeWaiting();
+    } else if (m.type === "runSettled" && runningKey===m.conversationKey) {
+      runningKey = undefined;
+      if (m.outcome !== "complete" || waiting.some(item => item.kind==="steer")) held = true;
+      for (const item of waiting) item.kind = "queue";
+      writeWaiting();
+      startNext(false);
     } else if (m.type === "delta") {
+      if (m.text) replyHasText = true;
       const follow = !awayFromLatest();
       reply?.append(m.text);
       if (follow) showLatest();
@@ -334,6 +425,7 @@
       stopProgress();
       lastProblem = lastIssueUrl = reportingKey = "";
       by("reportFailure").hidden = true;
+      runningKey=undefined; savedSession=false; by("sideQuestion").checked=false;
       outgoingRow=undefined;
       if (retryFallback && retryButton.parentElement!==retryFallback) retryFallback.append(retryButton);
       retryButton.hidden=true;
@@ -356,7 +448,7 @@
       by("openIssue").hidden = true;
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
-      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry.attachments);
+      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry.sideQuestion,entry.attachments);
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
       status.textContent = "Conversation selected. The next message will continue it.";
@@ -369,7 +461,7 @@
         const next = historyGap.nextSibling;
         for (const entry of m.entries) {
           if (entry.index <= m.gapAfter) continue;
-          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work,entry.attachments);
+          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work,entry.sideQuestion,entry.attachments);
           chat.insertBefore(chat.lastElementChild,next);
         }
         if (m.before == null || m.before <= m.gapAfter+1) {
@@ -391,7 +483,7 @@
       const retryFocused=document.activeElement===retryButton;
       if (!m.prepend) chat.replaceChildren();
       for (const entry of m.prepend?[...m.entries].reverse():m.entries)
-        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work,entry.attachments);
+        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work,entry.sideQuestion,entry.attachments);
       placeRetry();
       if (retryFocused) retryButton.focus({preventScroll:true});
       if (m.prepend) chat.scrollTop = previousTop + chat.scrollHeight - height;
@@ -438,14 +530,16 @@
       by("previewIssue").hidden = true;
     } else if (m.type === "sendFailed") {
       lastProblem = m.problem || "";
+      failedSide=m.sideQuestion===true;
       failedMessage=m.prompt;
       failedIndex=Number.isSafeInteger(m.index) ? String(m.index) : "";
       if (draftKey) {
         saveDraft(draftKey+".failed",failedMessage);
+        saveDraft(draftKey+".failedSide",failedSide ? "1" : "");
         saveDraft(draftKey+".failedIndex",failedIndex);
       }
       placeRetry();
-      if (!prompt.value) {prompt.value=m.prompt;prompt.oninput();}
+      if (!prompt.value) {prompt.value=m.prompt;by("sideQuestion").checked=failedSide;prompt.oninput();}
     } else if (m.type === "error") {
       if (!m.background) {
         historyGap?.removeAttribute("aria-busy");
@@ -543,16 +637,20 @@
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
     estimateDraft();
   };
-  function submit(text,clearComposer) {
-    if ((!text && !imageNames.length) || by("send").disabled) return;
+  function submit(text,clearComposer,{queued=false}={}) {
+    if ((!text && !imageNames.length) || (queued ? draftBlocked() : by("send").disabled)) return false;
+    const sideQuestion = !queued && savedSession && by("sideQuestion").checked;
+    if (sideQuestion) by("sideQuestion").checked=false;
     submittedAt = clock();
-    row("You", text || imageNames.map(name => "Image: "+name).join("\n"));
+    row("You", text || imageNames.map(name => "Image: "+name).join("\n"),false,undefined,undefined,sideQuestion);
     outgoingRow=chat.lastElementChild;
     showLatest();
     failedMessage="";
     failedIndex="";
+    failedSide=false;
     if (draftKey) {
       saveDraft(draftKey+".failed","");
+      saveDraft(draftKey+".failedSide","");
       saveDraft(draftKey+".failedIndex","");
     }
     placeRetry();
@@ -561,7 +659,8 @@
       prompt.oninput();
     }
     lock(true);
-    post("run", { prompt: text, model: by("models").value, profile: by("presets").value });
+    post("run", { prompt: text, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}) });
+    return true;
   }
   prompt.form.onsubmit = (e) => {
     e.preventDefault();
@@ -575,6 +674,7 @@
       by("retryText").focus();
     } else {
       prompt.value=failedMessage;
+      by("sideQuestion").checked=failedSide;
       prompt.oninput();
       prompt.focus();
     }
@@ -584,6 +684,7 @@
     const text=by("retryText").value.trim();
     if (!text) return by("retryText").focus();
     by("retryDialog").close();
+    by("sideQuestion").checked=failedSide;
     submit(text,false);
     prompt.focus();
   };

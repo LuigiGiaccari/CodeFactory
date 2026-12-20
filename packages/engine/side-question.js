@@ -1,0 +1,35 @@
+import { projected } from "./context.js";
+
+// Use a disposable Ask session. Only its visible exchange and metered requests
+// join the parent's journal. Its tool results, memory capture, compaction and
+// routing state belong exclusively to the side question.
+export async function runSideQuestion(parent, save, answer) {
+  if (!parent.messages.some(message => message.role === "user" && !message.sideQuestion) && !parent.messageOffset)
+    throw Error("Start a conversation before asking a side question.");
+  const messages = projected(parent).slice();
+  const start = messages.length;
+  const scratch = {...parent, messages, mode:"ask", compaction:undefined, restartTurns:[], ledger:parent.ledger ?? []};
+  if (parent.archivedCosts) Object.defineProperty(scratch,"archivedCosts",{value:parent.archivedCosts});
+  let stored = false, answered = false;
+  async function saveExchange() {
+    parent.ledger = scratch.ledger;
+    if (scratch.partialCostHistory) parent.partialCostHistory = true;
+    if (!stored && messages[start]) {
+      parent.messages.push({role:"user", content:messages[start].content, sideQuestion:true});
+      stored = true;
+    }
+    if (!answered && scratch.outcome === "complete" && messages.at(-1)?.role === "assistant") {
+      parent.messages.push({role:"assistant", content:messages.at(-1).content, sideQuestion:true});
+      answered = true;
+    }
+    await save();
+  }
+  try {
+    const result = await answer(scratch,saveExchange);
+    return {...result, mode:parent.mode, replyIndex:(parent.messageOffset ?? 0)+parent.messages.length-1};
+  } catch (error) {
+    error.sessionId = parent.sessionId;
+    if (stored) error.userMessageIndex = (parent.messageOffset ?? 0)+parent.messages.length-1;
+    throw error;
+  }
+}

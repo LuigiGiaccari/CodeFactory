@@ -95,7 +95,7 @@ function points(session) {
   const result=[];
   const drafts=new Map((session.restartTurns || []).filter(mark=>typeof mark.draft==="string").map(mark=>[mark.start,mark.draft]));
   session.messages.forEach((m,index)=>{
-    if (m.role==="user") result.push({start:index,turn:result.length+1,text:drafts.get(index) ?? m.content});
+    if (m.role==="user" && !m.sideQuestion && !m.steering) result.push({start:index,turn:result.length+1,text:drafts.get(index) ?? m.content});
   });
   return result;
 }
@@ -218,6 +218,7 @@ export function restartActions(home,preferencesHome=home) {
             fork.title=("Restart: "+String(point.text).trim()).slice(0,100);
             fork.outcome="ready";
             fork.forkedFrom={sessionId,turn};
+            if (source.projectRoots) fork.projectRoots = [...source.projectRoots];
             fork.restartTurns=(source.restartTurns || []).filter(mark=>mark.start<point.start);
             fork.checkpointEdits=(source.checkpointEdits || []).filter(edit=>edit.start<point.start);
             // Ledger, plans, model projection and later private memory captures

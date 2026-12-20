@@ -74,7 +74,7 @@ export async function changedFilesInChat(home,manifest,signal) {
     const messages = part ? await readPart(home,part) : manifest.messages;
     for (const message of messages) {
       const index = start++;
-      if (message.role !== "user") continue;
+      if (message.role !== "user" || message.sideQuestion || message.steering) continue;
       number++;
       const work = marks.get(index);
       if (!work) continue;
@@ -125,6 +125,7 @@ export async function suggestionEntries(session,followup,signal,home) {
     const rows=part ? await readPart(home,part) : session.messages;
     for (let j=rows.length-1;j>=0;j--) {
       if (signal && rows.length>recordsPerPart && j%512===0) { await yieldToIO(); signal.throwIfAborted(); }
+      if (rows[j].sideQuestion) continue;
       const {role,content}=rows[j];
       if (typeof content!=="string" || !content) continue;
       const visible=role==="user" || role==="assistant";
@@ -164,7 +165,7 @@ export async function* visibleMessages(home,manifest,before,signal,workTurns) {
         }
         const row = rows[index-start];
         if (visibleText(row))
-          yield {index,role:row.role,text:row.content};
+          yield {index,role:row.role,text:row.content,...(row.sideQuestion && {sideQuestion:true})};
         else if (workTurns?.has(index)) {
           // A stopped generation can have confirmed work without a final
           // provider reply. Display that work at its own tool boundary.
@@ -196,8 +197,9 @@ async function loadActiveMessages(home, manifest, parts, record) {
   record.messages = tail.concat(manifest.messages);
   Object.defineProperty(record,"messageOffset",{value:offset});
   const boundary = covered - offset;
-  if (!offset || !record.messages[boundary] || record.messages[boundary].role === "user" ||
-      record.messages.slice(0,boundary).some(message => message.role === "user")) return;
+  const firstActive = record.messages.slice(boundary).find(message => !message.sideQuestion);
+  if (!offset || !firstActive || firstActive.role === "user" ||
+      record.messages.slice(0,boundary).some(message => message.role === "user" && !message.sideQuestion)) return;
   // A projection beginning between tool cycles also carries the original
   // user request. Older descriptors lack a user index and can be read here.
   let partStart = offset;
@@ -206,7 +208,7 @@ async function loadActiveMessages(home, manifest, parts, record) {
     partStart -= part.count;
     if (part.hasUser === false) continue;
     const records = await readPart(home,part);
-    const index = records.findLastIndex(message => message.role === "user");
+    const index = records.findLastIndex(message => message.role === "user" && !message.sideQuestion);
     if (index >= 0) {
       Object.defineProperties(record,{
         earlierUser:{value:records[index]},earlierUserIndex:{value:partStart+index}

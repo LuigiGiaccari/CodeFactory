@@ -352,6 +352,10 @@ async function main() {
     await work.locator("summary").click();
     await work.getByText(repair.source,{exact:true}).waitFor();
     assert.deepEqual(await work.locator(".work-command code").allTextContents(),["node --test total.test.cjs","node --test total.test.cjs"]);
+    assert.equal(await work.locator(".delivery-tests").textContent(),"Test command results in order: exit 1, exit 0");
+    await work.getByRole("button",{name:"Check branch PR and checks"}).click();
+    await work.getByRole("button",{name:"Refresh branch PR and checks"}).waitFor();
+    assert.match(await work.locator(".delivery-remote").textContent(),/checkout unavailable|no GitHub HTTPS origin|Select a branch/);
     assert.match((await work.locator(".work-exit").allTextContents()).join(", "),/^Exit [1-9]\d*, Exit 0$/);
     assert.match(await work.innerText(),/adds the two totals/);
     const sourceLocation = work.getByRole("button",{name:"src/total.cjs:1:9",exact:true});

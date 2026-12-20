@@ -39,7 +39,7 @@ def build(dist):
         for filename in ('main.cjs','menu.cjs','projects.cjs','browser.cjs','workspace-files.cjs','preload.cjs','review-preload.cjs','updates.cjs','package.json'):
             shutil.copyfile(HERE/filename,app/filename)
         if windows:
-            for filename in ('launch-update.vbs','apply-update.ps1','install.ps1'):
+            for filename in ('launch-update.vbs','apply-update.ps1','update-worker.ps1','install.ps1'):
                 shutil.copyfile(HERE/filename,app/filename)
         shutil.copyfile(EDITOR/'host.mjs',app/'host.mjs')
         shutil.copyfile(EDITOR/'context-panel.mjs',app/'context-panel.mjs')
