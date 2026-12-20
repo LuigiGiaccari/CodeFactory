@@ -168,6 +168,8 @@ Open **Background jobs** in a saved Act conversation. Enter the executable and a
 
 To repeat a finished job, choose **Use this command again** in the Desktop job monitor or in **Background jobs**. The launcher opens the selected job and restores its program and each argument, including empty arguments. You can edit them, check the working directory and choose **Review and start** for a fresh approval.
 
+Choose **Find in output** in either Desktop view to search a snapshot of the selected job's saved output. Use **Next match** for later occurrences and **Back to live output** to follow the job again. The log survives a restart and retains the first and last 512 KiB when output exceeds 1 MiB. Search identifies any omitted bytes. Jobs created by earlier versions can search the output they retained.
+
 In Desktop, the status beside the conversation title shows a running job’s elapsed time and its final status when it finishes. Select the status to follow output alongside the chat. The monitor lets you switch between that conversation’s jobs or cancel a running job while keeping the message box available.
 
 ```sh
@@ -226,6 +228,8 @@ The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees
 
 Open **Projects** in the sidebar and choose **New project**, or use **File → New Project…**. Name the project and select one or more folders. You can add folders later. Select the folder where you want to work and start a conversation. The project lists conversations from all its folders, and opening a conversation restores its working folder.
 
+If a project folder moves, select **Locate folder…** beside its missing path and choose the new location. Its conversations, drafts and saved attachments follow it within that project.
+
 To work in a standalone folder, use **File → Open Folder…** or choose a recent workspace from the header. On first use, choose a provider profile beside the message box. **File → Settings…** shows the active profile. The **Edit** menu provides clipboard and undo commands, **View** controls the sidebar and zoom, and **Help** shows the installed version and checks for updates.
 
 **Conversations** lists the current workspace’s chats. Open a conversation’s row menu to rename it or pin it above **Recent**. Unpinning returns it to **Recent**. Search finds titles and saved messages in both lists, including older pages of a conversation. Select a highlighted snippet to jump to that message, or a matching title to resume at the latest reply. **Open parallel conversation** opens another window. Completed conversations appear in other windows for the same workspace.
@@ -238,6 +242,8 @@ Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. Type a
 
 Choose **Find in files** to search for case-sensitive text. Results are grouped by workspace-relative path and show the line number and matching text. Press **Enter** on a match to highlight it in the file preview. Choose **Ask about these lines** or **Add selected lines to message** to use it in a conversation.
 
+Use **F3** and **Shift+F3** to step through the matches across files. **Back to results** returns to the selected row in the same search.
+
 The results report workspace search limits and files skipped for size. To look inside a large file, select its path and choose **Search this file**. The search reads up to 8 MiB and reports the last complete line it checked. In a partial preview, **Previous lines** and **Next lines** move through the file using the displayed line numbers.
 
 In an assistant reply, select a workspace file link or a reference such as `src/retry.js:42` to open the same read-only preview. **Copy reply** keeps the original Markdown.
@@ -248,6 +254,8 @@ Choose **Ask about these lines** to attach the highlighted code and move to the 
 
 For newly sent attachments, expand the name beneath your Desktop message to inspect the submitted text or selection. The same receipt is available when you reopen the chat, even if the source file has changed. For images, the receipt identifies the image by name and dimensions.
 
+In Desktop, select multiple files from the attachment picker or drag text files and images from Explorer onto the composer. Review or remove each attachment before sending. The composer lists any files it skipped and why.
+
 To share a screenshot, paste it into the message box with **Ctrl+V**. Select the thumbnail to preview it or remove it from the draft. You can send the image on its own or add a question. If the current model or routing profile cannot accept images, use **Choose image-capable model** beside the composer. The image reaches the model when you send the message.
 
 Drag the right edge of **Files** or **Browser** to resize it. You can also focus the divider and use the Left and Right arrow keys, Home, or End. Desktop remembers the width of each pane separately. The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
@@ -255,6 +263,8 @@ Drag the right edge of **Files** or **Browser** to resize it. You can also focus
 The message box stays visible while you read the conversation. In Desktop, press **Enter** for a new line or **Ctrl+Enter** to send. Scroll up during a response to pause automatic scrolling, then choose **Jump to latest** to follow it again. Formatted replies support headings, lists, and **Copy** on fenced code blocks. Open **Tools** in Desktop or **Conversation actions** in VS Code for background jobs, messages, instructions, memory, worktrees, restart, context compaction, and reports. When Desktop proposes a file edit, **Apply change** and **Decline** appear in the review window.
 
 When an edit would replace an existing text file, the review window shows the old and new line numbers and highlights additions and removals. Choose **Previous change** or **Next change** to move between changes, or **Full proposed file** to read the replacement before deciding. If the original cannot be compared, the window explains why.
+
+Choose **Request changes…** to send feedback about the proposed edit. You can review the revised proposal before applying it. To find Desktop actions by name, press **Ctrl+Shift+P**, enter a term such as “router” or “saved plan”, and press **Enter**. Unavailable actions explain what you need to open or select.
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
 

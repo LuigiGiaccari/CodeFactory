@@ -5,6 +5,30 @@ function createImagePaste(by, updateSend) {
   window.codefactory.onMessage(message => {
     if (message.type === "clear") conversationKey = undefined;
     if (message.type === "location" || message.type === "running") conversationKey = message.conversationKey;
+    if (message.type === "batchAttached") status.textContent = message.summary;
+  });
+  const composer = by("composer");
+  composer.addEventListener("dragover", event => {
+    if (event.dataTransfer.types.includes("Files")) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = pending || !by("cancel").disabled ? "none" : "copy";
+    }
+  });
+  composer.addEventListener("drop", async event => {
+    const files = Array.from(event.dataTransfer.files);
+    if (!files.length) return;
+    event.preventDefault();
+    if (pending || !conversationKey || !by("cancel").disabled) {
+      status.textContent = "Wait a moment, then drop the files again.";
+      return;
+    }
+    const key = conversationKey;
+    pending = true;
+    updateSend();
+    try { await window.codefactory.dropFiles(files,key); }
+    catch (error) {
+      if (conversationKey === key) status.textContent = error.message.replace(/^Error invoking remote method 'codefactory:drop-files': Error: /,"");
+    } finally { pending = false; updateSend(); }
   });
   prompt.addEventListener("paste", async event => {
     const data = event.clipboardData;

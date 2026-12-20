@@ -57,6 +57,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #projectChats li button { display:block }
 #projectChats li button > span, #projectChats small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #projectChats small { color:var(--secondary); font-weight:400; margin-top:2px }
+#projectFolders button:has(.missing-project-folder) { display:block }
+.missing-project-folder { display:block; margin-top:2px; color:var(--secondary); overflow-wrap:anywhere; font-weight:400 }
 #newProjectDialog { width:min(24rem,calc(100vw - 32px)); padding:20px }
 #newProjectDialog h2 { margin:0 0 14px; font-size:1.1rem }
 #newProjectForm { display:grid; gap:8px }
@@ -86,6 +88,16 @@ body.side-collapsed #workspaceSidebar { display:none }
 #quickOpenResults strong { font-size:.86rem }
 #quickOpenResults span { font-size:.76rem; color:var(--secondary) }
 #quickOpenStatus:not(:empty) { margin-top:10px }
+#commandPalette { width:min(32rem,calc(100vw - 32px)); padding:16px }
+#commandPalette .side-heading { margin-bottom:12px }
+#commandInput { width:100% }
+#commandList { max-height:48vh; overflow:auto; list-style:none; margin:8px 0 0; padding:0 }
+#commandList li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; padding:6px 10px; cursor:pointer }
+#commandList li[aria-selected="true"] { background:var(--side-selected); box-shadow:inset 2px 0 var(--accent) }
+#commandList small, #commandList li[aria-disabled="true"] { color:var(--secondary) }
+#commandList li[aria-disabled="true"] { cursor:default }
+#commandStatus:empty { display:none }
+#matchNavigation:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center }
 #fileTextDialog { width:min(38rem,calc(100vw - 32px)); padding:16px; max-height:80vh }
 #fileTextDialog .side-heading { margin-bottom:12px }
 #fileTextSkipped:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
