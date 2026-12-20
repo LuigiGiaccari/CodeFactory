@@ -71,7 +71,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.getByRole("button",{name:"New multi-folder chat…"}).click();
   await page.getByLabel(extra,{exact:true}).check();
   await page.getByRole("button",{name:"Create conversation",exact:true}).click();
-  await page.locator("#projectChatScope").getByText(extra,{exact:false}).waitFor();
+  await page.getByText("This chat can also read " + extra,{exact:true}).waitFor();
   assert(!(await page.locator("#projectChatScope").innerText()).includes(first));
   await page.locator("#mode").selectOption("ask");
   await send("Compare the drawing specification");
