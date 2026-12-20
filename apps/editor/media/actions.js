@@ -218,94 +218,107 @@ function memoryControls(by,post) {
 }
 
 function suggestionControls(by,post) {
-  const prompt=by("prompt"), dialog=by("suggestDialog"), checkbox=by("autoFollowups");
-  const preview=by("followupPreview"), status=dialog.querySelector("[role=status]");
-  const editor=by("suggestionText"), use=by("useSuggestion");
-  let key, ticket=0, request, suggestion;
+  const prompt=by("prompt"), hint=by("promptHint"), improve=by("improve"), toggle=by("toggleSuggestions");
+  const defaultHint="Ask a question or describe a change";
+  const starters={
+    ask:"Explain how this project is organized and where I should start reading.",
+    plan:"Help me plan my next change and identify how to verify it.",
+    act:"Review this workspace and suggest a small improvement I can test.",
+  };
+  let key, ticket=0, request, ghost="", timer, eligible, sessionId, lastTurn;
+  let mode="act", enabled=true, blocked=true, dismissed=false;
+  function draw() {
+    prompt.placeholder=ghost || defaultHint;
+    improve.disabled=blocked || !key || !!request || !(ghost || prompt.value.trim());
+    toggle.setAttribute("aria-pressed",String(enabled));
+    toggle.textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
+    if (ghost) hint.textContent="Tab to accept";
+  }
   function invalidate() {
+    clearTimeout(timer);
+    timer=undefined;
     if (request) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
-    request=suggestion=undefined;
-    preview.hidden=true;
-    use.disabled=true;
-    by("followupText").textContent="";
-    editor.value="";
-    editor.readOnly=true;
+    request=undefined;
+    ghost="";
+    hint.textContent="";
+    dismissed=true;
+    draw();
   }
-  function begin(followup,promptAction) {
-    invalidate();
-    request={ticket:++ticket,draft:prompt.value,followup,promptAction};
-    if (followup) {
-      preview.hidden=false;
-      by("useFollowup").hidden=true;
-      by("followupText").textContent="Preparing a suggestion…";
-    }
-    post("suggest",{...request,conversationKey:key,model:by("models").value,profile:by("presets").value});
+  function begin(followup,draft) {
+    request={ticket:++ticket,followup,original:prompt.value};
+    post("suggest",{ticket,conversationKey:key,followup,draft,promptAction:followup ? undefined : "improve",
+      model:by("models").value,profile:by("presets").value});
+    draw();
   }
-  function apply() {
-    if (!suggestion || suggestion.draft!==prompt.value) return;
-    const text=dialog.open ? editor.value.trim() : suggestion.text;
-    if (!text) return;
-    if (dialog.open) dialog.close();
-    invalidate();
+  function offer() {
+    if (blocked || !enabled || !key || dismissed || prompt.value || request) return;
+    if (!sessionId) { ghost=starters[mode] || starters.act; draw(); return; }
+    if (!Number.isSafeInteger(eligible) || lastTurn===eligible || timer) return;
+    timer=setTimeout(()=>{
+      timer=undefined;
+      lastTurn=eligible;
+      begin(true,"");
+    },650);
+  }
+  function accept(text) {
     prompt.value=text;
     prompt.oninput();
     prompt.focus();
   }
-  function openPreview(action) {
-    if (!key || (action==="improve" && !prompt.value.trim())) return;
-    by("suggestionHeading").textContent=action==="improve" ? "Improve prompt" : "Suggest a prompt";
-    use.textContent=prompt.value.trim() ? "Replace draft" : "Use in draft";
-    status.textContent=action==="improve" ? "Improving your draft…" : "Preparing a prompt…";
-    dialog.showModal();
-    begin(false,action);
-  }
-  by("improve").onclick=()=>openPreview("improve");
-  by("suggest").onclick=()=>openPreview("suggest");
-  editor.oninput=()=>{use.disabled=!suggestion || !editor.value.trim();};
-  by("closeSuggestion").onclick=()=>{invalidate();dialog.close();};
-  dialog.oncancel=invalidate;
-  checkbox.onchange=()=>{
-    if (!checkbox.checked && (request?.followup || !preview.hidden)) invalidate();
-    post("setFollowups",{conversationKey:key,enabled:checkbox.checked});
+  prompt.onkeydown=event=>{
+    if (!ghost || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key==="Tab" && !prompt.value) {
+      event.preventDefault();
+      accept(ghost);
+    } else if (event.key==="Escape") {
+      event.preventDefault();
+      invalidate();
+    }
   };
-  by("useSuggestion").onclick=by("useFollowup").onclick=apply;
-  by("dismissFollowup").onclick=invalidate;
+  improve.onclick=()=>{
+    if (improve.disabled) return;
+    const draft=prompt.value || ghost;
+    begin(false,draft);
+    hint.textContent="Improving prompt…";
+    prompt.focus();
+  };
+  toggle.onclick=()=>post("setFollowups",{conversationKey:key,enabled:!enabled});
   return {
     invalidate,
-    updateButtons(disabled) {
-      by("suggest").disabled=disabled || !key;
-      by("improve").disabled=by("suggest").disabled || !prompt.value.trim();
-    },
+    updateButtons(disabled) { blocked=disabled; draw(); offer(); },
     receive(m) {
       if (m.type==="clear" || m.type==="running" || (m.type==="location" && key!==m.conversationKey)) {
         invalidate();
-        if (dialog.open) dialog.close();
-        key=m.conversationKey;
-        if (m.type==="clear") checkbox.checked=false;
+        key=undefined;
+        eligible=lastTurn=sessionId=undefined;
+        mode="act";
       } else if (m.type==="ready") {
+        if (key!==m.conversationKey) dismissed=false;
         key=m.conversationKey;
-        checkbox.checked=!!m.followups;
+        sessionId=m.sessionId;
+        eligible=m.suggestionReplyIndex;
+        enabled=m.followups!==false;
+        draw(); offer();
+      } else if (m.type==="workflowState") {
+        mode=m.state.mode; offer();
       } else if (m.type==="followupSetting" && key===m.conversationKey) {
-        checkbox.checked=m.enabled;
-        if (!m.enabled && (request?.followup || !preview.hidden)) invalidate();
-      } else if (m.type==="finished" && key && m.conversationKey===key && m.outcome==="complete" && checkbox.checked && !prompt.value && !dialog.open) {
-        begin(true);
+        enabled=m.enabled;
+        invalidate();
+        dismissed=!enabled;
+        offer();
+      } else if (m.type==="finished" && key && m.conversationKey===key) {
+        eligible=m.outcome==="complete" ? m.suggestionReplyIndex : undefined;
+        dismissed=false;
+        offer();
       } else if (m.type==="suggestion" && request && m.conversationKey===key && m.ticket===request.ticket) {
-        const received=request;
+        const {original,followup}=request;
         request=undefined;
-        if (prompt.value!==received.draft) return;
-        if (received.followup) {
-          if (!checkbox.checked || (!m.text && !m.error)) {invalidate();return;}
-          by("followupText").textContent=m.text || m.error;
-          by("useFollowup").hidden=!m.text;
-        } else {
-          if (!dialog.open) return;
-          status.textContent=m.error || (m.text ? "" : "No prompt was returned.");
-          editor.value=m.text || "";
-          editor.readOnly=!m.text;
-          use.disabled=!m.text;
-        }
-        if (m.text) suggestion={draft:received.draft,text:m.text};
+        if (prompt.value!==original) { invalidate(); return; }
+        if (m.text && !followup && original) { accept(m.text); return; }
+        if (m.text) ghost=m.text;
+        draw();
+        if (m.error && !followup) hint.textContent=m.error;
+        else if (!ghost) hint.textContent="";
       }
     },
   };

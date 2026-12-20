@@ -1,9 +1,10 @@
 import { accountCall, formatCostSummary, summarizeCosts } from "./accounting.js";
 import { classifyRequest, completionOptions } from "./classify.js";
-import { prepareIssue, publishIssue } from "./issues.js";
+import { fileTurnFailure, issueReporting, prepareIssue, publishIssue } from "./issues.js";
 import { defaultProfilePath, loadProfile, listModels, modelCatalog } from "./profile.js";
 import { writeReport } from "./reports.js";
-import { selectRoute } from "./router.js";
+import { modelInputCapacity, selectRoute } from "./router.js";
+import { detailInstruction, responseDetail } from "./response-detail.js";
 import { dataHome, followupPreference, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { complete } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
@@ -107,7 +108,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const storedRequest = {...request,content:clean(request.content)+(attachment.images.length?"\n[Image bytes were supplied for this turn only. Reattach to inspect them again.]":"")};
   const start = (session.messageOffset ?? 0) + session.messages.length;
   const messages = session.messages;
-  messages.push(storedRequest);
+  if (!input.contextOnly || save || request.content) messages.push(storedRequest);
   if (save) {
     (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft})});
     if (paths.length || session.rulePaths) session.rulePaths = paths.filter(name => clean(name) === name);
@@ -127,7 +128,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const live = new Map([[storedRequest,request]]);
   const liveMessage = message => live.get(message) ?? message;
   const systemMessages = () => {
-    const instructions = [modeInstruction(session.mode), notes, visible.prompt].filter(Boolean).join("\n\n");
+    const instructions = [modeInstruction(session.mode),detailInstruction(input.responseDetail),notes,visible.prompt].filter(Boolean).join("\n\n");
     return instructions ? [{role:"system",content:instructions}] : [];
   };
   const providerMessages = (includeImages=false) => {
@@ -152,7 +153,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
   // Drafts use a private in-memory snapshot. Stop before classification, compaction, or a provider call.
   if (!save) {
     const preview = notes ? selectRoute(config,{...routing,diagnostic:true}) : initialRoute;
+    const model = preview.model ?? preview.excluded.context[0];
+    const entry = config.models.find(item => item.id === model);
+    const limit = modelInputCapacity(entry ?? {});
     return {estimatedTokens:routing.estimatedTokens, toolTokens, imageTokens:attachment.tokens,
+      model,inputLimit:Number.isFinite(limit) ? limit : null,contextWindow:entry?.contextWindow ?? null,
+      compactAt:model ? Math.ceil(budget(config,model) * (config.compaction?.threshold ?? .9)) : null,
       overBudget:preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};
   }
   const { activity } = input;
@@ -278,7 +284,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       retryingSmallerRequest = false;
       try {
         result = await trackedCall("completion", {
-          connection: config.connection, model: selected, messages:providerMessages(true), options: completionOptions(config, choice, selected),
+          connection: config.connection, model: selected, messages:providerMessages(true), options: completionOptions(config, choice, selected,input.responseDetail),
           tools, signal,
           onText(text) { if (text) { activity.text(); emitted = true; fullText += text; onText?.(text); } },
         });
@@ -346,6 +352,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
   const mcpSettings = mcpProfileSettings(file,config);
   return {
     readSelection, readImage,
+    responseDetail: ({workspace,value}={}) => responseDetail(preferencesHome,workspace,value),
     ...mcpSettings.actions,
     ...restartActions(home,preferencesHome),
     ...worktreeActions({home, config}),
@@ -446,7 +453,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     route: options => selectRoute(config, options || {}),
     async estimateContext(input) {
       const prepared = turnAttachments(input.attachments ?? [],{estimateOnly:true});
-      const request = userMessage(input.prompt,prepared);
+      const request = input.contextOnly && input.prompt === ""
+        ? {role:"user",content:prepared.sections.join("\n\n")} : userMessage(input.prompt,prepared);
       const root = await fs.realpath(input.workspace || process.cwd());
       const session = input.sessionId ? await readActiveSession(home,root,input.sessionId) : {messages:[]};
       session.mode = validMode(input.mode ?? session.mode ?? "act");
@@ -468,6 +476,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       return writeReport({ home, config, workspace, session, description, includeTranscript, privateLines,cost: conversationCost(session) });
     },
     prepareIssue: ({ reportId }) => prepareIssue(home, config, reportId),
+    issueReporting: input => issueReporting(home,config,input),
+    fileTurnFailure: input => fileTurnFailure(home,config,input),
     publishIssue: ({ reportId, previewId }) => publishIssue(home, config, reportId, previewId),
     async run(input) {
       if (input.mode !== undefined) validMode(input.mode);

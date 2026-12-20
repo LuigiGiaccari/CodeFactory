@@ -106,7 +106,7 @@ export async function searchSessions(home,workspace,query,signal) {
 
 const validId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
-async function preferenceStem(home,workspace,sessionId) {
+export async function preferenceStem(home,workspace,sessionId) {
   if (typeof sessionId !== "string" || !validId.test(sessionId)) throw Error("Choose a valid session ID.");
   const {root,dir} = await location(home,workspace);
   await outsideWorkspace(dir,root);
@@ -119,11 +119,17 @@ async function preferenceStem(home,workspace,sessionId) {
 export async function followupPreference(home,{workspace,sessionId,enabled}) {
   if (enabled !== undefined && typeof enabled !== "boolean") throw Error("Choose whether to suggest follow-ups.");
   const file = (await preferenceStem(home,workspace,sessionId))+".followup";
-  if (enabled === true) await fs.writeFile(file,"",{mode:0o600,flag:"a"});
-  if (enabled === false) await fs.rm(file,{force:true});
-  if (enabled !== undefined) return enabled;
-  try { await fs.access(file); return true; }
-  catch (error) { if (error.code === "ENOENT") return false; throw error; }
+  if (enabled !== undefined) {
+    const tmp=file+"."+randomUUID()+".tmp";
+    try {
+      await fs.writeFile(tmp,enabled ? "on" : "off",{mode:0o600,flag:"wx"});
+      await publishJournal(tmp,file);
+    } finally { await fs.rm(tmp,{force:true}); }
+    return enabled;
+  }
+  // An empty marker from an earlier release also means enabled.
+  try { return (await fs.readFile(file,"utf8"))!=="off"; }
+  catch (error) { if (error.code === "ENOENT") return true; throw error; }
 }
 
 // Keep each sidebar preference independent of the conversation writer. An

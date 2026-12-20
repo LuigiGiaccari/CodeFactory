@@ -7,6 +7,7 @@ const { once } = require("node:events");
 const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright");
 const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
 const transcript = require("./transcript-usability.cjs");
+const quality = require("../../../tests/quality-fixture.cjs");
 const modelPicker = require("../../../tests/model-picker-fixture.cjs");
 const actPermissions = require("../../../tests/act-permissions-fixture.cjs");
 
@@ -71,6 +72,11 @@ async function main() {
     let input = "";
     for await (const chunk of req) input += chunk;
     const message = JSON.parse(input);
+    if (quality.isFollowup(message)) {
+      res.writeHead(200,{"content-type":"application/json"});
+      res.end(JSON.stringify(quality.reply(message)));
+      return;
+    }
     requests.push(message);
     res.writeHead(200, { "content-type": "text/event-stream" });
     const send = (text) =>

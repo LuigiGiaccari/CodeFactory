@@ -8,7 +8,8 @@ export function createChatHost(api) {
   let busy;
   let sessionId;
   let draftPermissions;
-  let followups = false, eligibleTurn, suggestionRequest;
+  let responseDetail = "default";
+  let followups = true, eligibleTurn, suggestionRequest;
   let connectionTest;
   let conversationKey=randomUUID();
   let baseWorkspace, tree, mode = "act", importFile;
@@ -20,6 +21,23 @@ export function createChatHost(api) {
   const lifetime=new AbortController();
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage"]);
   const post = (type, data = {}) => api.post({ type, ...data });
+  async function showIssuePreview(instance) {
+    issuePreview = await instance.prepareIssue({reportId});
+    const {repository,title,body} = issuePreview;
+    post("issuePreview",{repository,title,body});
+  }
+  async function reportFailedTurn(instance, error, id, key) {
+    try {
+      const failure = {type:error.name === "ProviderError" ? "provider" : "failed", httpStatus:error.status};
+      const result = await instance.fileTurnFailure?.({workspace,sessionId:id,failure});
+      if (result && !lifetime.signal.aborted && conversationKey === key) {
+        issueUrl = result.url;
+        post("automaticIssue",{url:issueUrl});
+      }
+    } catch (problem) {
+      if (!lifetime.signal.aborted && conversationKey === key) post("automaticIssue",{error:problem.message});
+    }
+  }
   const context=contextPanel(api,getEngine,post);
   let routingEngine, imageRoutes;
   let estimation;
@@ -30,9 +48,10 @@ export function createChatHost(api) {
     const key = conversationKey;
     try {
       if (!workspace || typeof message.prompt !== "string" || message.prompt.length > 200000 ||
-          (!message.prompt.trim() && !(api.imageDrafts && context.hasImage()))) return;
+          (!message.contextOnly && !message.prompt.trim() && !(api.imageDrafts && context.hasImage()))) return;
       const instance = await getEngine();
       const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
+        responseDetail,contextOnly:message.contextOnly === true,
         model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(),
         editorTools:api.editorContext?.tools,signal:controller.signal});
       if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,...estimate});
@@ -45,7 +64,7 @@ export function createChatHost(api) {
     suggestionRequest?.controller.abort();
     connectionTest?.controller.abort();
     eligibleTurn = undefined;
-    followups = false;
+    followups = true;
     sessionId = id;
     draftPermissions = undefined;
     conversationKey = randomUUID();
@@ -105,9 +124,10 @@ export function createChatHost(api) {
         profiles:["",...presets].filter(profile => admitsImages({profile:profile || undefined}))};
       routingEngine = instance;
     }
-    if (sessionId) followups = await instance.followupPreference?.({workspace,sessionId}) === true;
+    if (sessionId) followups = await instance.followupPreference?.({workspace,sessionId}) !== false;
+    responseDetail = await instance.responseDetail?.({workspace}) ?? "default";
     post("ready", {
-      models, imageRoutes,
+      models, imageRoutes, responseDetail,
       modelCatalog: instance.modelCatalog(),
       favoriteModels: await instance.favoriteModels({workspace}).catch(() => []),
       actPermissions: await permissionsFor(instance),
@@ -116,6 +136,7 @@ export function createChatHost(api) {
       sessionId,
       conversationKey,
       followups,
+      suggestionReplyIndex:eligibleTurn,
       editorContext:!!api.editorContext,
     });
     await postState(instance);
@@ -124,7 +145,7 @@ export function createChatHost(api) {
   }
   async function refreshSession(id) {
     const adoptNewDraft=!sessionId && !!id;
-    if (adoptNewDraft && followups) await (await getEngine()).followupPreference({workspace,sessionId:id,enabled:true});
+    if (adoptNewDraft && !followups) await (await getEngine()).followupPreference({workspace,sessionId:id,enabled:false});
     sessionId=id;
     if (id) draftPermissions=undefined;
     await api.setSelectedSession?.(workspace,id);
@@ -151,6 +172,8 @@ export function createChatHost(api) {
       }
     }
     changeConversation(id);
+    const latest=page.entries.at(-1);
+    if (latest?.role==="assistant") eligibleTurn=latest.index;
     await api.setSelectedSession?.(workspace,id);
     post("resumed",{sessionId:id,history:page.entries,before:page.before,focusIndex,gapBefore});
     await refresh();
@@ -333,6 +356,10 @@ export function createChatHost(api) {
         const text = message.type === "readPlan" ? await instance.readPlan({workspace,sessionId})
           : await instance.savePlan({workspace,sessionId,text:message.text,previousText:message.previousText});
         post("plan",{ticket:message.ticket,text});
+      } else if (message.type === "setResponseDetail") {
+        const instance = await getEngine();
+        try { responseDetail = await instance.responseDetail({workspace,value:message.value}); }
+        finally { post("responseDetail",{value:responseDetail}); }
       } else if (message.type === "compact") {
         const instance=await getEngine();
         const result=await instance.compact({workspace,sessionId});
@@ -391,7 +418,17 @@ export function createChatHost(api) {
           notice=(await instance.publishWorktree({...fields,title:message.title,body:message.body,previewRevision:preview.revision,confirmed:true})).url;
         }
         post("worktrees",{items:await instance.worktrees({workspace:baseWorkspace}),active:tree?.id,notice});
+      } else if (message.type === "issueReporting") {
+        if (!sessionId || message.conversationKey !== conversationKey) return;
+        try {
+          const state = await (await getEngine()).issueReporting({workspace,sessionId,repository:message.repository,enabled:message.enabled});
+          if (message.openLast === true && state.lastUrl) await api.openIssue(state.lastUrl);
+          post("issueReporting",{...state,conversationKey});
+        } catch (error) {
+          post("issueReporting",{error:error.message,conversationKey});
+        }
       } else if (message.type === "report") {
+        if (message.conversationKey !== undefined && message.conversationKey !== conversationKey) return;
         if (!workspace || !sessionId) throw Error("Select a conversation to report.");
         if (typeof message.description !== "string" || !message.description.trim())
           throw Error("Describe the problem before creating a report.");
@@ -407,16 +444,12 @@ export function createChatHost(api) {
         issuePreview = undefined;
         issueUrl = undefined;
         post("reported", { path: report.path });
+        if (message.reviewIssue === true) await showIssuePreview(instance);
       } else if (message.type === "showReport") {
         if (reportPath) await api.showReport(reportPath);
       } else if (message.type === "previewIssue") {
         if (!reportId) throw Error("Save a local report first.");
-        issuePreview = await (await getEngine()).prepareIssue({ reportId });
-        post("issuePreview", {
-          repository: issuePreview.repository,
-          title: issuePreview.title,
-          body: issuePreview.body,
-        });
+        await showIssuePreview(await getEngine());
       } else if (message.type === "cancelIssue") {
         issuePreview = undefined;
       } else if (message.type === "publishIssue") {
@@ -463,6 +496,7 @@ export function createChatHost(api) {
         )
           return;
         const controller = busy;
+        issueUrl = undefined;
         eligibleTurn = undefined;
         conversationKey = randomUUID();
         post("running",{conversationKey});
@@ -486,6 +520,7 @@ export function createChatHost(api) {
             prompt: message.prompt?.trim(),
             mode: message.type==="executePlan" ? "act" : mode,
             actPermissions:draftPermissions,
+            responseDetail,
             executePlan: message.type==="executePlan",
             attachments: message.type==="run" ? context.values() : [],
             editorTools: api.editorContext?.tools,
@@ -524,13 +559,16 @@ export function createChatHost(api) {
             work = error.work;
             replyIndex = error.replyIndex;
             outcome = controller.signal.aborted ? "cancelled" : "failed";
-            if (message.type==="run") post("sendFailed",{prompt:message.prompt,index:error.userMessageIndex});
+            if (outcome === "failed" && engine && error.sessionId)
+              void reportFailedTurn(engine,error,error.sessionId,conversationKey);
+            if (message.type==="run") post("sendFailed",{prompt:message.prompt,index:error.userMessageIndex,
+              ...(outcome === "failed" && {problem:String(error.message || "Conversation turn failed.")})});
           }
           throw error;
         } finally {
           busy = undefined;
           eligibleTurn = outcome==="complete" && followups ? replyIndex : undefined;
-          post("finished",{outcome,conversationKey,metrics:lastTurn,...(work && {replyIndex,work})});
+          post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,...(work && {replyIndex,work})});
         }
       }
     } catch (error) {

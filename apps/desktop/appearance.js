@@ -28,8 +28,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const updateStatus = document.getElementById("desktop-update-status");
   function renderUpdate(state) {
     if (!state) return;
-    updateButton.disabled = ["checking", "downloading", "scheduled"].includes(state.phase);
-    installButton.hidden = !state.canInstall || state.phase !== "available";
+    updateButton.disabled = ["checking", "downloading", "staged", "restarting"].includes(state.phase);
+    installButton.hidden = !state.canInstall || state.phase !== "staged";
     updateStatus.textContent = state.message;
   }
   function showUpdateError() {

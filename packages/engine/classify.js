@@ -44,9 +44,16 @@ export async function classifyRequest(profile, request, {complete,signal}) {
 }
 
 /** Resolve the reasoning options independently for each retry's actual model. */
-export function completionOptions(profile, decision, id) {
+export function completionOptions(profile, decision, id, detail = "default") {
   const options=profile.models.find(model => model.id === id)?.reasoning;
   if (!options) return {};
+  if (detail === "compact" || detail === "detailed") {
+    const preferences = detail === "compact" ? ["minimal","low"] : ["high","medium"];
+    const effort = preferences.find(level => options.levels?.includes(level));
+    if (effort) return {...options.on,reasoning_effort:effort};
+    const configured = detail === "compact" ? options.off : options.on;
+    if (configured) return {...configured};
+  }
   const enabled=decision.classification?.think ?? decision.thinking;
   if (typeof enabled !== "boolean") return {};
   if (!enabled) return {...options.off};

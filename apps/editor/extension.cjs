@@ -189,8 +189,8 @@ exports.activate = (context) => {
       if (msg?.type==="parallel") return open(true,workspace);
       return panelHost.handle(msg);
     });
-    const [template, css, script, actions, editorActions, transcript, transcriptCss, modelPicker, actPermissions, mcpSettings] = await Promise.all(
-      ["chat.html", "chat.css", "chat.js","actions.js","context.js","transcript.js","transcript.css","model-picker.js","act-permissions.js","mcp-settings.js"].map((name) =>
+    const [template, css, script, actions, editorActions, transcript, transcriptCss, modelPicker, actPermissions, mcpSettings, insights] = await Promise.all(
+      ["chat.html", "chat.css", "chat.js","actions.js","context.js","transcript.js","transcript.css","model-picker.js","act-permissions.js","mcp-settings.js","insights.js"].map((name) =>
         fs.readFile(path.join(context.extensionPath, "media", name), "utf8"),
       ),
     );
@@ -204,6 +204,7 @@ exports.activate = (context) => {
       .replace('<script src="{{modelPicker}}"></script>',()=>'<script nonce="'+nonce+'">'+modelPicker+'</script>')
       .replace('<script src="{{actPermissions}}"></script>',()=>'<script nonce="'+nonce+'">'+actPermissions+'</script>')
       .replace('<script src="{{mcpSettings}}"></script>',()=>'<script nonce="'+nonce+'">'+mcpSettings+'</script>')
+      .replace('<script src="{{insights}}"></script>',()=>'<script nonce="'+nonce+'">'+insights+'</script>')
       .replace('<link rel="stylesheet" href="{{transcriptCss}}">',()=>'<style nonce="'+nonce+'">'+transcriptCss+'</style>')
       .replace(
         '<link rel="stylesheet" href="{{css}}">',

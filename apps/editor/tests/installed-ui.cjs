@@ -61,7 +61,13 @@ async function report(frame) {
   await click(frame,"Conversation actions");
   await click(frame,"Report conversation");
   const form=frame.locator("#reportDialog[open]");
-  assert.equal(await form.getByRole("checkbox").isChecked(),false);
+  assert.equal(await form.locator("#includeTranscript").isChecked(),false);
+  await form.locator("#automaticIssues").check();
+  await click(form,"Cancel");
+  await click(frame,"Conversation actions");
+  await click(frame,"Report conversation");
+  await frame.waitForFunction(()=>!document.querySelector("#automaticIssues").disabled);
+  assert.equal(await form.locator("#automaticIssues").isChecked(),false);
   await form.getByRole("textbox",{name:"Describe the problem",exact:true}).fill("Review this answer.");
   await click(form,"Save local report");
   await frame.getByRole("button",{name:"Show report file",exact:true}).waitFor();
@@ -164,6 +170,10 @@ async function exercise(phase,frame,workspace) {
     await native(phase,phase==="Deny"?"DeclineEdit":"ApproveEdit");
     await reply(frame,"editor result");
   } else if (phase==="DenyCommand" || phase==="Repair") {
+    if (phase==="DenyCommand") {
+      await require("./conversation-tools.cjs").clickTool(frame,"#toggleSuggestions");
+      await frame.waitForFunction(()=>document.querySelector("#toggleSuggestions").getAttribute("aria-pressed")==="false");
+    }
     await send(frame,repair.prompt);
     await native(phase,phase==="Repair"?"Repair":"DeclineCommand");
     await reply(frame,phase==="Repair"?repair.success:repair.denied);
