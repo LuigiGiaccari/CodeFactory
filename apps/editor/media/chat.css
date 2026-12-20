@@ -98,3 +98,15 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
 #modelList button:focus-visible { outline-offset:-2px }
 #modelEmpty, #modelStatus { font-size:.9em; margin:0; color:var(--model-muted) }
 #modelStatus:empty { display:none }
+
+#actPermissions { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#actPermissionsDialog { color:inherit; background:var(--surface, var(--vscode-editor-background, Canvas)) }
+#permissionScope { display:block; width:100%; margin:.35rem 0 1rem }
+#permissionFields { border:0; margin:0; padding:0; min-width:0 }
+#permissionFields legend { font-weight:600; padding:0; margin-bottom:.3rem }
+#permissionFields label { display:flex; align-items:center; gap:.55rem; padding:.35rem 0; cursor:pointer }
+#permissionFields input { margin:0; accent-color:var(--accent, var(--vscode-focusBorder, Highlight)) }
+#permissionFields .permission-master { border-bottom:1px solid var(--side-edge, GrayText); padding-bottom:.6rem; margin-bottom:.25rem }
+#actPermissionsDialog .tools { justify-content:flex-end; margin-bottom:0 }
+#permissionStatus { font-size:.9em }
+#permissionStatus:empty { display:none }

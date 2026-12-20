@@ -7,6 +7,7 @@ export function createChatHost(api) {
   let workspace;
   let busy;
   let sessionId;
+  let draftPermissions;
   let conversationKey=randomUUID();
   let baseWorkspace, tree, mode = "act", importFile;
   let reportPath, reportId, issuePreview, issueUrl;
@@ -38,6 +39,7 @@ export function createChatHost(api) {
   function changeConversation(id) {
     estimation?.abort();
     sessionId = id;
+    draftPermissions = undefined;
     conversationKey = randomUUID();
     mode = "act";
     importFile = undefined;
@@ -57,6 +59,12 @@ export function createChatHost(api) {
       }
     }
     return engine;
+  }
+  async function permissionsFor(instance) {
+    const state = await instance.actPermissions({workspace,sessionId});
+    if (sessionId) return state;
+    draftPermissions ??= state.current;
+    return {...state,current:draftPermissions};
   }
   async function refresh(adoptNewDraft=false, firstWorkspace=false) {
     baseWorkspace = await api.getWorkspace();
@@ -83,6 +91,7 @@ export function createChatHost(api) {
       models: instance.models(),
       modelCatalog: instance.modelCatalog(),
       favoriteModels: await instance.favoriteModels({workspace}).catch(() => []),
+      actPermissions: await permissionsFor(instance),
       presets: instance.presets?.() || [],
       sessions,
       sessionId,
@@ -96,6 +105,7 @@ export function createChatHost(api) {
   async function refreshSession(id) {
     const adoptNewDraft=!sessionId && !!id;
     sessionId=id;
+    if (id) draftPermissions=undefined;
     await refresh(adoptNewDraft);
   }
   async function postState(instance) {
@@ -140,8 +150,10 @@ export function createChatHost(api) {
       } else if (message.type === "chooseWorkspace") {
         const firstWorkspace = !baseWorkspace;
         if (!(await api.chooseWorkspace(message.recent))) return;
+        const adoptedPermissions = firstWorkspace ? draftPermissions : undefined;
         tree=undefined;
         changeConversation(undefined);
+        draftPermissions=adoptedPermissions;
         await refresh(false,firstWorkspace);
       } else if (message.type === "ready") {
         await refresh();
@@ -157,6 +169,20 @@ export function createChatHost(api) {
           cleanupTimer=setTimeout(collect,5*60*1000);
           cleanupTimer.unref?.();
         }
+      } else if (message.type === "getActPermissions" || message.type === "setActPermissions") {
+        if (message.conversationKey !== conversationKey) throw Error("Reopen permissions in the current conversation.");
+        const instance = await getEngine();
+        if (message.type === "setActPermissions") {
+          const {scope, permissions, previousPermissions} = message;
+          const unsaved = !sessionId && scope === "conversation";
+          if (unsaved && previousPermissions && draftPermissions &&
+              Object.keys(draftPermissions).some(key => draftPermissions[key] !== previousPermissions[key]))
+            throw Error("Conversation permissions changed. Reopen permissions to see the current settings.");
+          const result = await instance.setActPermissions({workspace,sessionId,scope,permissions,
+            previousPermissions:unsaved ? undefined : previousPermissions});
+          if (unsaved) draftPermissions = result.current;
+        }
+        post("actPermissions",{conversationKey,ticket:message.ticket,...await permissionsFor(instance)});
       } else if (message.type === "getModelFavorites" || message.type === "setModelFavorite") {
         const instance = await getEngine();
         const favoriteModels = message.type === "getModelFavorites" ? await instance.favoriteModels({workspace}) :
@@ -186,7 +212,7 @@ export function createChatHost(api) {
         post("restartDraft",{prompt:result.prompt});
       } else if (message.type === "suggest") {
         if (!workspace) throw Error("Choose a workspace first.");
-        const result=await (await getEngine()).suggestPrompt({workspace,sessionId,draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal:lifetime.signal});
+        const result=await (await getEngine()).suggestPrompt({workspace,sessionId,actPermissions:draftPermissions,draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal:lifetime.signal});
         await refreshSession(result.sessionId);
         post("suggestion",{draft:message.draft,text:result.suggestion});
       } else if (["inbox","sendMessage"].includes(message.type)) {
@@ -372,6 +398,7 @@ export function createChatHost(api) {
           try { return await action() === true && !controller.signal.aborted; }
           finally { if (!controller.signal.aborted) post("turnActivity",activity); }
         }
+        const toolApproval = (title, proposal) => approval(() => api.approveTool(title,proposal,controller.signal));
         try {
           const instance = await getEngine();
           controller.signal.throwIfAborted();
@@ -382,6 +409,7 @@ export function createChatHost(api) {
             sessionId,
             prompt: message.prompt?.trim(),
             mode: message.type==="executePlan" ? "act" : mode,
+            actPermissions:draftPermissions,
             executePlan: message.type==="executePlan",
             attachments: message.type==="run" ? context.values() : [],
             editorTools: api.editorContext?.tools,
@@ -395,6 +423,11 @@ export function createChatHost(api) {
             },
             approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare)),
             approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),
+            approveRead: proposal => toolApproval("Allow this read?",proposal),
+            approveMcp: proposal => toolApproval(proposal.kind === "connect" ? "Start this MCP server?" : "Allow this MCP tool call?",proposal),
+            allowAutoEdit: change => (api.canAutoEdit || api.canAutoAct)?.({...change,workspace},controller.signal) === true,
+            allowAutoCommand: command => api.canAutoAct?.(command,controller.signal) === true,
+            allowAutoMcp: proposal => api.canAutoAct?.(proposal,controller.signal) === true,
             approveMemory: ({scope,text}) => approval(() => api.confirmAction("Save this private "+scope+" note?",text)),
           });
           outcome = "complete";

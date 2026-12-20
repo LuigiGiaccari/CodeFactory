@@ -90,7 +90,12 @@ function showReplacement(comparison,content) {
 window.fileReview.receive((change) => {
   const by = id => document.getElementById(id);
   const accept = by("accept");
-  if (change.kind === "command") {
+  if (change.kind === "tool") {
+    document.title = by("filename").textContent = change.title;
+    by("tool-details").textContent = JSON.stringify(change.proposal,null,2);
+    by("tool-details").hidden = false;
+    accept.textContent = "Allow once";
+  } else if (change.kind === "command") {
     document.title = "Review command";
     by("filename").textContent = "Run this command?";
     by("directory").textContent = change.workspace;

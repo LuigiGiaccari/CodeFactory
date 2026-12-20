@@ -3,6 +3,18 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { privateRuleFilter } from "./rules.js";
 
+// Environment values can reach free text through tools, user messages, or a
+// provider response. Keep profile-supplied credentials out of secondary uses.
+export function mcpPrivacyFilter(config, includeNames = false) {
+  const values = [];
+  for (const [name,server] of Object.entries(config.mcpServers ?? {})) {
+    const references = Object.values(server.envFrom ?? {});
+    values.push(...Object.values(server.env ?? {}),...references.map(key => process.env[key]));
+    if (includeNames) values.push(name,...references);
+  }
+  return privateRuleFilter(values.filter(Boolean),"[redacted]");
+}
+
 export function scrub(text, sensitive) {
   let value = String(text);
   for (const token of sensitive) if (token) value = value.split(token).join("[redacted]");
@@ -22,7 +34,8 @@ function reportSanitizer(config, workspace, home, privateLines) {
     ...Object.entries(conn.headers ?? {}).filter(([key])=>!["accept","content-type"].includes(key.toLowerCase())).map(([,val])=>val)];
   const tokens=sensitive.filter(value=>typeof value==="string" && value).sort((a,b)=>b.length-a.length);
   const filterRules = privateRuleFilter(privateLines);
-  return text => scrub(filterRules(text),tokens);
+  const filterMcp = mcpPrivacyFilter(config,true);
+  return text => scrub(filterMcp(filterRules(text)),tokens);
 }
 
 export async function writeReport({ home, config, workspace, session, cost, description, includeTranscript = false, privateLines = [] }) {

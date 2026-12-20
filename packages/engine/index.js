@@ -19,6 +19,8 @@ import { mailActions, pendingMail } from "./mail.js";
 import { readSelection, readImage, turnAttachments } from "./attachments.js";
 import { trackTurn } from "./turn-activity.js";
 import { modelFavorites } from "./model-favorites.js";
+import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, readActDefaults, sessionPermissions, writeActDefaults } from "./act-permissions.js";
+import { createMcpTools } from "./mcp.js";
 import { saveTurnWork } from "./history.js";
 export { readSelection, readImage };
 
@@ -55,8 +57,25 @@ function meteredProvider(config, session, save) {
   };
 }
 
+const readTools = new Set(["read_file","search_workspace","editor_context","recall_memory"]);
+function approvalFor(automatic, manual, guard) {
+  if (!automatic) return manual;
+  return guard === undefined ? () => true : guard;
+}
+
 async function runConversation(config, home, session, root, save, request, input) {
-  const { profile, model, onText, signal, approveEdit, features = {}, toolsEnabled = true } = input;
+  const permissions = session.mode === "act" ? sessionPermissions(session) : undefined;
+  const mcp = permissions && input.toolsEnabled !== false ? createMcpTools(config.mcpServers,{
+    workspace:root, signal:input.signal, approve:approvalFor(permissions.mcp,input.approveMcp,input.allowAutoMcp),
+  }) : undefined;
+  try { return await runTurn(config,home,session,root,save,request,input,permissions,mcp); }
+  finally { await mcp?.close(); }
+}
+
+async function runTurn(config, home, session, root, save, request, input, permissions, mcp) {
+  const { profile, model, onText, signal, features = {}, toolsEnabled = true } = input;
+  const approveEdit = approvalFor(permissions?.edit,input.approveEdit,input.allowAutoEdit);
+  const approveCommand = approvalFor(permissions?.commands,input.approveCommand,input.allowAutoCommand);
   const attachment=input.prepared;
   const selectionPaths = toolsEnabled ? attachment.selectionPaths : [];
   let paths = input.paths == null
@@ -101,7 +120,8 @@ async function runConversation(config, home, session, root, save, request, input
   const memoryAllowed = toolsEnabled && await memoryEnabled(scope);
   const editor = toolsEnabled && input.editorTools;
   const editorDefinition=editor?.definitions?.find(tool=>tool.type==="function" && tool.function?.name==="editor_context");
-  const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? memoryTools : []), ...(editorDefinition?[editorDefinition]:[])] : [];
+  const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? memoryTools : []),
+    ...(editorDefinition?[editorDefinition]:[]), ...(mcp?.definitions ?? [])] : [];
   const live = new Map([[storedRequest,request]]);
   const providerMessages = (includeImages=false) => {
     const instructions = [modeInstruction(session.mode), notes, visible.prompt].filter(Boolean).join("\n\n");
@@ -166,7 +186,7 @@ async function runConversation(config, home, session, root, save, request, input
       input.work.commands.push({...result,command:reviewText(proposal.command),args:proposal.args.map(reviewText),
         ...(cancelled && {cancelled:true}),stdout:reviewText(result.stdout),stderr:reviewText(result.stderr)});
     };
-    let content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand:input.approveCommand,signal,onCommand,
+    let content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand,signal,onCommand,
       checkpoint: edit => captureEdit({home,root,session,start,save,recordChange,clean:reviewText},edit)});
     if (baseline!==undefined && target?.edit) {
       try {
@@ -183,6 +203,22 @@ async function runConversation(config, home, session, root, save, request, input
       clean:secondaryText(config,privateLines)});
   };
   const threshold = config.compaction?.threshold ?? 0.9;
+  const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
+  async function dispatchTool(call, known) {
+    if (permissions && !permissions.read && known && readTools.has(call.name)) {
+      const args = JSON.parse(call.arguments);
+      if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Provide an object of read arguments.");
+      const approved = await input.approveRead?.({tool:call.name,arguments:args,workspace:root});
+      signal?.throwIfAborted();
+      if (approved !== true) return {content:"The user did not approve this read."};
+    }
+    if (mcp?.definitions.some(tool => tool.function.name === call.name)) return {content:await mcp.invoke(call)};
+    if (isMemory(call)) {
+      if (!memoryAllowed) throw new Error("Private memory is disabled.");
+      return memoryCall({...scope,call,approveMemory:input.approveMemory,signal});
+    }
+    return workspaceTool(call);
+  }
 
   if (attachment.images.length) {
     const probe=selectRoute(config,{...routing,estimatedTokens:0,diagnostic:true});
@@ -253,7 +289,6 @@ async function runConversation(config, home, session, root, save, request, input
       return { text: fullText, model: session.lastModel, sessionId: session.sessionId, attempted, ...review, cost: conversationCost(session), ...stateOf(home, root, session) };
     }
     if (!toolsEnabled || result.toolCalls.length > 16) throw new Error("The provider requested unsupported tool use.");
-    const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
     const assistant = {role:"assistant", content:result.text || null,
       tool_calls:result.toolCalls.map(c => ({id:c.id,type:"function",function:{name:c.name,arguments:c.arguments}}))};
     const stored = {...assistant,content:clean(assistant.content),tool_calls:assistant.tool_calls.map((c,i) => {
@@ -268,12 +303,8 @@ async function runConversation(config, home, session, root, save, request, input
       const known = tools.some(tool => tool.function.name === call.name);
       activity.phase("tool",{tool:known ? call.name : "unknown"});
       let content, persisted;
-      try {
-        if (isMemory(call)) {
-          if (!memoryAllowed) throw new Error("Private memory is disabled.");
-          ({content, persisted} = await memoryCall({...scope, call, approveMemory:input.approveMemory, signal}));
-        } else ({content,persisted} = await workspaceTool(call));
-      } catch (error) {
+      try { ({content,persisted} = await dispatchTool(call,known)); }
+      catch (error) {
         signal?.throwIfAborted();
         content = isMemory(call) ? "Private memory request failed." : "Tool failed: " + (error.code || error.message);
       }
@@ -296,6 +327,27 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
     ...privateActions({home, config}),
     ...modelFavorites(home, config.models),
     ...mailActions(home),
+    async actPermissions({workspace,sessionId} = {}) {
+      const defaults = await readActDefaults(home,workspace);
+      return {defaults,current:sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : {...defaults}};
+    },
+    async setActPermissions({workspace,sessionId,scope,permissions,previousPermissions}) {
+      const next = checkedPermissions(permissions);
+      if (scope === "defaults") {
+        const current = sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : {...next};
+        const defaults = await writeActDefaults(home,workspace,next,previousPermissions);
+        return {defaults,current};
+      }
+      if (scope !== "conversation") throw new Error("Choose default or conversation Act permissions.");
+      const defaults = await readActDefaults(home,workspace);
+      if (!sessionId) return {defaults,current:next};
+      return withWorktreeRun(home,workspace,() => withActiveSession(home,workspace,sessionId,async (session,root,save) => {
+        checkPreviousPermissions(sessionPermissions(session),previousPermissions);
+        session.actPermissions = next;
+        await save();
+        return {defaults,current:next};
+      }));
+    },
     async effectiveRules({ workspace, paths, sessionId }) {
       const active = paths ?? (sessionId ? (await readManifest(home,workspace,sessionId)).rulePaths : []) ?? [];
       const root = await fs.realpath(workspace || process.cwd());
@@ -325,6 +377,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
     conversationPage: input => readHistoryPage(home,input),
     async suggestPrompt(input) {
       return withWorktreeRun(home,input.workspace,() => withSession(home,input.workspace,input.sessionId,async (session,root,save) => {
+        applyDraftPermissions(session,input);
         const {privateLines} = await collectRules({config,root,includeProject:false});
         try {
           const result = await suggest({config,session,input,trackedCall:meteredProvider(config,session,save),
@@ -384,6 +437,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
       input.signal?.throwIfAborted();
       const activity = trackTurn(input.onActivity);
       return withWorktreeRun(home, input.workspace, () => withActiveSession(home, input.workspace, input.sessionId, async (session, root, save) => {
+        applyDraftPermissions(session,input);
         if (input.executePlan === true) {
           const plan = await planContents(home, root, session);
           if (!plan.trim()) throw new Error("The saved plan is empty.");

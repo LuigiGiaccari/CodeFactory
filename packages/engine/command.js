@@ -10,7 +10,7 @@ export const commandTool = {
   type: "function",
   function: {
     name: "run_command",
-    description: "Ask the user to run one foreground program in the workspace root. Give its executable and literal arguments separately. Returns the exit code and bounded stdout and stderr. Each invocation requires its own approval.",
+    description: "Run one foreground program in the workspace root, subject to command permissions. Give its executable and literal arguments separately. Returns the exit code and bounded stdout and stderr.",
     parameters: {
       type: "object",
       properties: { command: { type: "string" }, args: { type: "array", items: { type: "string" } } },
@@ -30,6 +30,20 @@ using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 public static class ForegroundJob {
+    public static System.Threading.Tasks.Task Forward(System.IO.Stream source, System.IO.Stream destination) {
+        return System.Threading.Tasks.Task.Factory.StartNew(delegate() {
+            try {
+                byte[] buffer = new byte[4096];
+                int count;
+                while ((count = source.Read(buffer, 0, buffer.Length)) > 0) {
+                    destination.Write(buffer, 0, count);
+                    destination.Flush();
+                }
+            } catch (System.IO.IOException) {
+                // A pipe was closed during shutdown.
+            } finally { destination.Close(); }
+        }, System.Threading.Tasks.TaskCreationOptions.LongRunning);
+    }
     [StructLayout(LayoutKind.Sequential)] struct BasicLimits {
         public long ProcessTime, JobTime;
         public uint Flags;
@@ -77,10 +91,17 @@ if ($env:CODEFACTORY_CHILD_OWNER) {
     $ownerProcess = [System.Diagnostics.Process]::GetProcessById([int]$env:CODEFACTORY_CHILD_OWNER)
     [void]$ownerProcess.Handle
 }
+$start.EnvironmentVariables.Remove('CODEFACTORY_CHILD_STDIN')
 $childProcess = [System.Diagnostics.Process]::Start($start)
-$childProcess.StandardInput.Close()
-$outStream = $childProcess.StandardOutput.BaseStream.CopyToAsync([Console]::OpenStandardOutput())
-$errStream = $childProcess.StandardError.BaseStream.CopyToAsync([Console]::OpenStandardError())
+if ($env:CODEFACTORY_CHILD_STDIN) {
+    [void][ForegroundJob]::Forward([Console]::OpenStandardInput(), $childProcess.StandardInput.BaseStream)
+    $outStream = [ForegroundJob]::Forward($childProcess.StandardOutput.BaseStream, [Console]::OpenStandardOutput())
+    $errStream = [ForegroundJob]::Forward($childProcess.StandardError.BaseStream, [Console]::OpenStandardError())
+} else {
+    $childProcess.StandardInput.Close()
+    $outStream = $childProcess.StandardOutput.BaseStream.CopyToAsync([Console]::OpenStandardOutput())
+    $errStream = $childProcess.StandardError.BaseStream.CopyToAsync([Console]::OpenStandardError())
+}
 if ($ownerProcess) {
     while (!$childProcess.WaitForExit(250)) { if ($ownerProcess.HasExited) { exit 1 } }
 } else { $childProcess.WaitForExit() }
@@ -95,13 +116,14 @@ function windowsArgument(value) {
   return '"' + value.replace(/(\\*)"/g, '$1$1\\"').replace(/\\+$/, '$&$&') + '"';
 }
 
-export function startProcess(executable, args, root, { monitorOwner = false } = {}) {
-  const env = toolEnvironment();
-  const options = { cwd: root, env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] };
+export function startProcess(executable, args, root, { monitorOwner = false, pipeInput = false, extraEnv } = {}) {
+  const env = {...toolEnvironment(), ...extraEnv};
+  const options = { cwd: root, env, shell: false, windowsHide: true, stdio: [pipeInput ? "pipe" : "ignore", "pipe", "pipe"] };
   if (!windows) return spawn(executable, args, { ...options, detached: true });
   env.CODEFACTORY_CHILD_FILE = executable;
   env.CODEFACTORY_CHILD_ARGS = args.map(windowsArgument).join(" ");
   env.CODEFACTORY_CHILD_WORKSPACE = root;
+  if (pipeInput) env.CODEFACTORY_CHILD_STDIN = "1";
   if (monitorOwner) env.CODEFACTORY_CHILD_OWNER = String(process.pid);
   const powershell = path.join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe");
   return spawn(powershell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", supervisor],

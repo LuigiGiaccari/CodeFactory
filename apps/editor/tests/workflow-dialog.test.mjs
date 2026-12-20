@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 
-const script = (await Promise.all(["context.js","actions.js","model-picker.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
+const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
 
 // Drive the packaged chat script through the two real message interfaces.
 // Hosting only the DOM operations used here lets a test deliver replies in an
@@ -14,6 +14,7 @@ function view(client) {
   const get = id => {
     if (!elements.has(id)) elements.set(id,{
       value:"",open:false,disabled:false,children:[],
+      focus(){}, setAttribute(name,value) { this[name]=value; },
       showModal() { this.open=true; active=id; },
       close() { this.open=false; if (active===id) active=undefined; },
       replaceChildren(...children) { this.children=children; },
@@ -34,6 +35,56 @@ function view(client) {
 }
 
 for (const client of ["editor","desktop"]) {
+  test(client+" applies Act permissions to the selected scope and discards cancelled edits",()=>{
+    const ui=view(client), conversationKey="task-one";
+    const none={read:false,edit:false,commands:false,mcp:false};
+    const defaults={...none,read:true}, current={...none,edit:true}, full={read:true,edit:true,commands:true,mcp:true};
+    const state={current,defaults,conversationKey};
+    const reply=(values=state,ticket=ui.sent.at(-1).ticket)=>ui.receive({type:"actPermissions",ticket,...values});
+    const toggle=(id,on)=>{ui.get(id).checked=on;ui.get(id).onchange();};
+    ui.receive({type:"ready",modelCatalog:[],favoriteModels:[],sessions:[],presets:[],conversationKey,actPermissions:state});
+    ui.receive({type:"workflowState",state:{mode:"act"}});
+    const trigger=ui.get("actPermissions");
+    assert.equal(trigger.textContent,"Permissions · Auto-allow edits");
+    assert.equal(trigger.hidden,false);
+    ui.click("actPermissions");
+    const first=ui.sent.at(-1);
+    assert.equal(first.type,"getActPermissions");
+    assert.equal(first.conversationKey,conversationKey);
+    assert.equal(ui.get("permissionFields").disabled,true);
+    ui.click("cancelPermissions");
+    ui.click("actPermissions");
+    reply(state,first.ticket);
+    assert.equal(ui.get("permissionFields").disabled,true);
+    reply();
+    assert.equal(ui.get("permissionEdit").checked,true);
+    assert.equal(ui.get("permissionRead").checked,false);
+    assert.equal(ui.get("permissionFull").indeterminate,true);
+    toggle("permissionEdit",false);
+    assert.equal(ui.get("permissionStatus").textContent,"Ask every time");
+    ui.click("cancelPermissions");
+    ui.click("actPermissions");
+    reply();
+    assert.equal(ui.get("permissionEdit").checked,true);
+    ui.get("permissionScope").value="defaults";
+    ui.get("permissionScope").onchange();
+    assert.equal(ui.get("permissionRead").checked,true);
+    assert.equal(ui.get("permissionEdit").checked,false);
+    toggle("permissionFull",true);
+    ui.click("savePermissions");
+    const sent=ui.sent.at(-1);
+    assert.equal(sent.type,"setActPermissions");
+    assert.equal(sent.scope,"defaults");
+    assert.equal(sent.conversationKey,conversationKey);
+    assert.deepEqual({...sent.permissions},full);
+    assert.deepEqual({...sent.previousPermissions},defaults);
+    assert.equal(ui.get("cancelPermissions").disabled,true);
+    reply({...state,defaults:full});
+    assert.equal(ui.active(),undefined);
+    assert.equal(trigger.textContent,"Permissions · Auto-allow edits");
+    ui.receive({type:"workflowState",state:{mode:"ask"}});
+    assert.equal(trigger.hidden,true);
+  });
   test(client+" trims long active history without dropping a newly submitted turn",()=>{
     const ui=view(client),chat=ui.get("chat");
     const rows=Array.from({length:121},(_,i)=>({role:"user",text:"Prior turn "+i}));

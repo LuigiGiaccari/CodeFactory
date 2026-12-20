@@ -162,7 +162,7 @@ export function instructionsChanged(before, after, target) {
 // Keep literal echoes of private instruction lines out of transcripts and
 // reports. Very short lines match complete lines only, so ordinary prose stays
 // readable. The live provider turn can still use the original tool arguments.
-export function privateRuleFilter(lines) {
+export function privateRuleFilter(lines, replacement = "[private instruction]") {
   const unique = [...new Set(lines)].sort((a,b) => b.length-a.length);
   if (!unique.length) return text => text;
   const escape = line => line.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
@@ -183,8 +183,8 @@ export function privateRuleFilter(lines) {
   flush();
   return text => {
     if (typeof text !== "string") return text;
-    for (const literal of giant) text = text.replaceAll(literal,"[private instruction]");
-    for (const expression of slices) text = text.replace(expression,"[private instruction]");
+    for (const literal of giant) text = text.replaceAll(literal,replacement);
+    for (const expression of slices) text = text.replace(expression,replacement);
     return text;
   };
 }

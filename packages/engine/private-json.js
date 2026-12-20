@@ -1,0 +1,41 @@
+import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+export async function publishFile(tmp, file) {
+  // Windows can deny the atomic replacement while another program reads the
+  // destination without sharing delete access. Keep the same snapshot and
+  // writer lock during the bounded retry; readers always see complete JSON.
+  for (let pause = 10; ; pause *= 2) {
+    try { await fs.rename(tmp,file); return; }
+    catch (error) {
+      if (process.platform !== "win32" || error.code !== "EPERM" || error.syscall !== "rename" || pause > 320) throw error;
+      await delay(pause);
+    }
+  }
+}
+
+export async function readJson(file, fallback) {
+  try { return JSON.parse(await fs.readFile(file,"utf8")); }
+  catch (error) { if (error.code === "ENOENT") return fallback; throw error; }
+}
+
+export async function updateFile(file, initial, change, label) {
+  await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
+  const lock = file + ".lock";
+  let handle;
+  try { handle = await fs.open(lock,"wx",0o600); }
+  catch (error) { if (error.code === "EEXIST") throw new Error(label + " is being edited by another client. Retry after it finishes."); throw error; }
+  const temp = file + "." + randomUUID() + ".tmp";
+  try {
+    const data = await readJson(file, initial);
+    const result = change(data);
+    await fs.writeFile(temp,JSON.stringify(data,null,2),{flag:"wx",mode:0o600});
+    await publishFile(temp,file);
+    return result;
+  } finally {
+    try { await fs.rm(temp,{force:true}); }
+    finally { await handle.close(); await fs.unlink(lock); }
+  }
+}

@@ -4,12 +4,13 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { once } from "node:events";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
-import { readSession } from "../packages/engine/sessions.js";
+import { readSession, withSession } from "../packages/engine/sessions.js";
 import { compactContext, projected } from "../packages/engine/context.js";
 
-async function setup(t, respond, compaction) {
+async function setup(t, respond, compaction, profileOptions = {}) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-mode-context-"));
   t.after(() => fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
   const workspace = path.join(tmp,"project"), home = path.join(tmp,"data"), file = path.join(tmp,"profile.json");
@@ -29,9 +30,124 @@ async function setup(t, respond, compaction) {
   t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
   await fs.writeFile(file,JSON.stringify({version:1,defaultProfile:"main",connection:{
     baseURL:"http://127.0.0.1:"+server.address().port,stream:false},
-    models:[{id:"sample"}],profiles:[{id:"main",pool:["sample"],rules:[]}],compaction}));
+    models:[{id:"sample"}],profiles:[{id:"main",pool:["sample"],rules:[]}],compaction,...profileOptions}));
   return {workspace, home, calls, engine:await createEngine({profilePath:file,home})};
 }
+
+test("Act permissions snapshot defaults for new tasks and keep previous tasks' own settings",async t => {
+  const {workspace,home,engine} = await setup(t,() => ({content:"ok"}));
+  const initial = {read:true,edit:false,commands:false,mcp:false};
+  const full = {read:true,edit:true,commands:true,mcp:true};
+  const manual = {read:false,edit:false,commands:false,mcp:false};
+  const set = (scope,permissions,options={}) => engine.setActPermissions({workspace,scope,permissions,...options});
+  assert.deepEqual(await engine.actPermissions({workspace}),{defaults:initial,current:initial});
+  const old = await engine.run({workspace,mode:"ask",prompt:"First turn"});
+  await withSession(home,workspace,old.sessionId,async (session,root,save) => {
+    delete session.actPermissions; // A session written by an earlier release.
+    await save();
+  });
+  assert.deepEqual(await set("defaults",full,{sessionId:old.sessionId,previousPermissions:initial}),{defaults:full,current:initial});
+  const inherited = await engine.run({workspace,prompt:"Start in Plan",mode:"plan"});
+  const draft = await set("conversation",manual);
+  assert.deepEqual(draft,{current:manual,defaults:full});
+  const suggested = await engine.suggestPrompt({workspace,draft:"Start with a suggestion",actPermissions:draft.current});
+  assert.deepEqual(await engine.actPermissions({workspace,sessionId:suggested.sessionId}),{current:manual,defaults:full});
+  await assert.rejects(set("defaults",manual,{previousPermissions:initial}),/changed/);
+  await set("defaults",initial,{previousPermissions:full});
+  assert.deepEqual(await engine.actPermissions({workspace,sessionId:inherited.sessionId}),{current:full,defaults:initial});
+  await assert.rejects(engine.run({workspace,sessionId:inherited.sessionId,prompt:"Resume",actPermissions:initial}),/existing conversation/);
+  await assert.rejects(set("conversation",manual,{sessionId:inherited.sessionId,previousPermissions:initial}),/changed/);
+  assert.deepEqual(await set("conversation",manual,{sessionId:inherited.sessionId,previousPermissions:full}),{current:manual,defaults:initial});
+  assert.deepEqual((await readSession(home,workspace,inherited.sessionId)).actPermissions,manual);
+  for (const invalid of [{read:true},{...initial,mcp:1},{...initial,shell:true},null]) {
+    await assert.rejects(set("conversation",invalid),/require a boolean/);
+  }
+});
+
+test("Act read, edit and command permissions are enforced independently at dispatch",async t => {
+  const fixture = await setup(t,body => {
+    if (body.messages.at(-1).role === "tool") {
+      const lastAssistant = body.messages.findLastIndex(message => message.role === "assistant");
+      return {content:body.messages.slice(lastAssistant+1).map(message => message.content).join("\n")};
+    }
+    const calls = [
+      ["read_file",{path:"source.txt"}],["search_workspace",{query:"needle"}],["editor_context",{}],
+      ["write_file",{path:"result.txt",content:"saved"}],["run_command",{command:process.execPath,args:["--version"]}],
+    ];
+    return {tool_calls:calls.map(([name,args],i) =>
+      ({id:"call-"+body.messages.length+"-"+i,type:"function",function:{name,arguments:JSON.stringify(args)}}))};
+  });
+  const {engine,workspace} = fixture;
+  await fs.writeFile(path.join(workspace,"source.txt"),"needle");
+  let editorReads = 0;
+  const editorTools = { definitions:[{type:"function",function:{name:"editor_context",parameters:{type:"object"}}}],
+    invoke:() => { editorReads++; return "Editor result"; }};
+  const manual = {read:false,edit:false,commands:false,mcp:false};
+  const reads = [];
+  const denied = await engine.run({workspace,prompt:"Inspect",editorTools,actPermissions:manual,approveRead:proposal => {
+    reads.push(proposal);
+    return proposal.tool === "read_file";
+  }});
+  assert.deepEqual(reads.map(read => read.tool),["read_file","search_workspace","editor_context"]);
+  assert.deepEqual(reads[0],{tool:"read_file",arguments:{path:"source.txt"},workspace:await fs.realpath(workspace)});
+  assert.match(denied.text,/needle/);
+  assert.equal(denied.text.match(/did not approve this read/g).length,2);
+  assert.match(denied.text,/did not approve this edit/);
+  assert.match(denied.text,/did not approve this command/);
+  assert.equal(editorReads,0);
+  const sessionId = denied.sessionId;
+  await engine.setActPermissions({workspace,sessionId,scope:"conversation",permissions:{...manual,read:true,edit:true,commands:true}});
+  const guards = [];
+  const blocked = await engine.run({workspace,sessionId,prompt:"Inspect again",editorTools,
+    allowAutoEdit(proposal) { guards.push(proposal.path); return false; },
+    allowAutoCommand(proposal) { guards.push(proposal.command); return false; }});
+  assert.deepEqual(guards,["result.txt",process.execPath]);
+  assert.match(blocked.text,/did not approve this edit/);
+  assert.match(blocked.text,/did not approve this command/);
+  assert.equal(editorReads,1);
+  await assert.rejects(fs.access(path.join(workspace,"result.txt")),{code:"ENOENT"});
+  const allowed = await engine.run({workspace,sessionId,prompt:"Run them",editorTools});
+  assert.equal(await fs.readFile(path.join(workspace,"result.txt"),"utf8"),"saved");
+  assert.match(allowed.text,/Wrote result.txt/);
+  assert.match(allowed.text,/"exitCode":0/);
+  assert.match(allowed.text,/Editor result/);
+  assert.equal(editorReads,2);
+});
+
+test("Act gates MCP independently and a context estimate never starts a server",async t => {
+  const script = fileURLToPath(new URL("./mcp-fixture.cjs",import.meta.url));
+  const mcpServers = {fixture:{command:process.execPath,args:[script],env:{MCP_FIXTURE_LOG:"server.log"}}};
+  const {workspace,engine,calls} = await setup(t,body => {
+    const last = body.messages.at(-1);
+    if (last.role === "tool") return {content:last.content};
+    if (last.content === "No tools") return {content:"ok"};
+    return {tool_calls:[{id:"mcp-"+body.messages.length,type:"function",function:{name:"use_mcp_tool",
+      arguments:JSON.stringify({server:"fixture",tool:"echo",arguments:{message:"echoed"}})}}]};
+  },undefined,{mcpServers});
+  const log = path.join(workspace,"server.log");
+  await engine.estimateContext({workspace,prompt:"Draft"});
+  const initial = await engine.run({workspace,prompt:"Denied"});
+  assert.match(initial.text,/did not approve the MCP connect/);
+  const sessionId = initial.sessionId;
+  const full = {read:true,edit:true,commands:true,mcp:true};
+  await engine.setActPermissions({workspace,sessionId,scope:"conversation",permissions:full});
+  const guards = [];
+  const guard = proposal => { guards.push(proposal.kind); return false; };
+  assert.match((await engine.run({workspace,sessionId,prompt:"Blocked",allowAutoMcp:guard})).text,/did not approve/);
+  assert.deepEqual(guards,["connect"]);
+  for (const mode of ["ask","plan"]) {
+    const start = calls.length;
+    const result = await engine.run({workspace,sessionId,mode,prompt:"Try MCP"});
+    assert.match(result.text,/Unknown workspace tool/);
+    assert.ok(!calls[start].tools.some(tool => tool.function.name === "use_mcp_tool"));
+  }
+  await engine.run({workspace,sessionId,mode:"act",prompt:"No tools",toolsEnabled:false});
+  assert.equal(calls.at(-1).tools,undefined);
+  await assert.rejects(fs.access(log),{code:"ENOENT"});
+  const allowed = await engine.run({workspace,sessionId,prompt:"Call MCP"});
+  assert.match(allowed.text,/echoed/);
+  assert.match(await fs.readFile(log,"utf8"),/tools\/call/);
+});
 
 test("modes guard tool dispatch, persist the private plan, and execute only an explicitly reviewed plan",async t => {
   const {workspace,engine,calls} = await setup(t,body => {

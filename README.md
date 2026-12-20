@@ -26,7 +26,7 @@ node apps/cli/main.js run --prompt "Describe this workspace" --json
 node apps/cli/main.js chat
 ```
 
-`route` displays the ordered candidates without sending a model request. Pass `--profile <lane>` to choose a routing profile or `--model <id>` to pin one model. In a terminal, chat streams the response and asks before writing a file. Pipeline callers can use `run --stdin --json` and explicitly allow edits with `--approve-edits`. Use `--no-tools` for conversation without workspace file access. Saved sessions are under the user data directory, keyed by workspace. Use `sessions` to list them and `--session <id>` to continue one.
+`route` displays the ordered candidates without sending a model request. Pass `--profile <lane>` to choose a routing profile or `--model <id>` to pin one model. In a terminal, chat streams the response and asks before writing a file by default. Pipeline callers can use `run --stdin --json` and explicitly allow edits with `--approve-edits`. Use `--no-tools` for conversation without workspace tools. Saved sessions are under the user data directory, keyed by workspace. Use `sessions` to list them and `--session <id>` to continue one.
 
 A minimal external profile for a local service can use this shape. Replace the sample model ID with one the service accepts.
 
@@ -54,7 +54,7 @@ In the private profile, a model can include a `displayName` and a brief `descrip
 
 Ask any client to find the code behind a failing test, reproduce the failure, fix it, and rerun the test. The shared engine searches for literal text or filenames. Text matches include the relative path and line number. Search skips hidden paths, symlinks, common build and dependency directories, and binary or oversized text files. In Git checkouts, Git must be on PATH so search can enumerate tracked and unignored files.
 
-Before each command, the client shows the workspace, executable, and literal arguments. Review them and choose whether to run it once. File changes proposed through the editor have their own approval. An approved program runs from the workspace with your OS permissions and can change files itself. Its exit status and up to 32 KiB of output go back to the model and into the conversation. Foreground commands have a two-minute limit. Windows uses Windows PowerShell to manage child processes and requires an explicit interpreter for scripts.
+When a command needs approval, the client shows the workspace, executable, and literal arguments. Review them and choose whether to run it once. File changes proposed through the editor have their own permission. An approved program runs from the workspace with your OS permissions and can change files itself. Its exit status and up to 32 KiB of output go back to the model and into the conversation. Foreground commands have a two-minute limit. Windows uses Windows PowerShell to manage child processes and requires an explicit interpreter for scripts.
 
 For a noninteractive CLI run, supply `--command-approvals <file>` with a JSON array in a file outside the workspace. Each matching entry authorizes one execution in that invocation. The following file permits the same test to run twice.
 
@@ -65,7 +65,7 @@ For a noninteractive CLI run, supply `--command-approvals <file>` with a JSON ar
 ]
 ```
 
-Batch file edits also require `--approve-edits`. Use `--no-tools` for conversation without workspace access or command execution.
+A command approval file limits the run to its listed commands even when automatic command approval is enabled. To allow batch file edits, enable the Act edit permission or pass `--approve-edits` for that invocation.
 
 Workspace search accepts a workspace-relative `folder` and a filename pattern such as `*.cpp` in `fileGlob`. Patterns apply recursively under the selected folder. Filename searches rank exact names and stems first. Text searches prioritize whole identifiers and qualified names within the scan limit.
 
@@ -78,6 +78,44 @@ Open **Instructions** in Desktop or VS Code, or run `codefactory rules --workspa
 The model can read up to 256 lines at a time using 1-based inclusive line numbers. A range can return up to 512 KiB and scan up to 64 MiB from the start of the file. Targeted edits support UTF-8 files up to 8 MiB. For a targeted edit, it supplies the exact old and new text. A unique match produces a review showing the affected line, surrounding context, and removed and added text. You can inspect the complete proposed file before deciding. Ambiguous matches, a declined proposal, or a stale file leave the file untouched. Ask and Plan retain their existing restrictions.
 
 ## Conversation workflows
+
+### Act permissions
+
+In Desktop or VS Code, choose **Act → Permissions**. Select **Current conversation** to change this chat or **Defaults for new conversations** to set the starting permissions for future chats. Each conversation keeps its own settings when you reopen it.
+
+| Allow without asking | What the model can do in Act |
+| --- | --- |
+| Read files and search | Read workspace files, search, query editor context, and recall enabled memory. |
+| Edit files | Create, replace, and edit workspace files. |
+| Run commands | Launch a foreground process with its supplied arguments. |
+| Use MCP tools | Start a configured MCP server and invoke its tools. |
+
+New installations enable **Read** only. **Full Automatic** selects all four. Clear all four to ask every time. Choose **Apply** to save. With MCP set to ask, you review the server launch and each tool invocation separately. Commands and MCP servers run with your operating-system permissions.
+
+The CLI uses the same settings. Use `--auto-approve all` for Full Automatic. These examples inspect the defaults, auto-approve reads and edits for future conversations, and require approval for every category in one saved conversation.
+
+```sh
+codefactory permissions
+codefactory permissions --auto-approve read,edit
+codefactory permissions --workspace . --session <id> --auto-approve none
+```
+
+### Connect a local MCP server
+
+Add a top-level `mcpServers` object to your external provider profile. For example, to launch an installed Node-based server, replace the example path with its entry point.
+
+```json
+{
+  "mcpServers": {
+    "project-docs": {
+      "command": "node",
+      "args": ["/absolute/path/to/docs-server.mjs"]
+    }
+  }
+}
+```
+
+In Act, ask the model to list the tools on `project-docs` or to use a named tool. CodeFactory communicates over standard input and output and closes the server at the end of the turn. Use `envFrom` to pass an existing environment variable to a server, for example `"envFrom": {"DOCS_TOKEN": "MY_DOCS_TOKEN"}`. Set `"disabled": true` to omit a server.
 
 ### Modes, plans and context
 

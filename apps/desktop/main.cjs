@@ -392,6 +392,8 @@ async function initialize() {
       chooseSelectionFile: () => pick("Select source file",["openFile"]),
       showReport: async (filename) => shell.showItemInFolder(filename),
       openIssue: (url) => shell.openExternal(url),
+      canAutoAct: (_proposal, signal) => !win.isDestroyed() && !signal?.aborted,
+      approveTool: (title,proposal,signal) => reviewProposal(win,title,{kind:"tool",title,proposal},signal),
       approveCommand: (proposal, signal) => reviewProposal(win, "Review command", {...proposal, kind:"command"}, signal),
       approve: async (change, signal, compare) => reviewProposal(win, "Review file change",
         compare ? {...change,comparison:await compare()} : change, signal),

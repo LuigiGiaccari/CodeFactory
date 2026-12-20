@@ -8,6 +8,7 @@
   const context = attachmentControls(by,post);
   const actions = conversationActions(by,post);
   const models = modelPicker(by, post, estimateDraft);
+  const permissions = actPermissionControls(by, post);
   let before;
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before});};
   const prompt = by("prompt"),
@@ -171,7 +172,7 @@
       "attach",
       "attachImage","attachSelection","editorContext",
       "presets",
-      "models",
+      "models","actPermissions",
       "sessions",
       "chooseWorkspace",
       "send","editRetry",
@@ -187,6 +188,7 @@
     if (!m || typeof m !== "object") return;
     if (plans(m)) return;
     workflow(m);
+    permissions(m);
     context(m);
     actions(m);
     models(m);

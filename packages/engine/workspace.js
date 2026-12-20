@@ -13,11 +13,11 @@ export const workspaceTools = [
   { type: "function", function: { name: "read_file", description: "Read UTF-8 text up to 512 KiB. For larger files, select an inclusive 1-based range of up to 256 lines within the first 64 MiB. With only startLine, returns up to 256 lines from there.", parameters: {
     type: "object", properties: { path: { type: "string" }, startLine: { type: "integer", minimum: 1 }, endLine: { type: "integer", minimum: 1 } }, required: ["path"], additionalProperties: false,
   } } },
-  { type: "function", function: { name: "replace_text", description: "Propose replacing one exact, unique text span in an existing UTF-8 file up to 8 MiB. Include surrounding text if ambiguous. Line breaks match across LF and CRLF, and the file keeps its newline style. Requires edit approval.", parameters: {
+  { type: "function", function: { name: "replace_text", description: "Propose replacing one exact, unique text span in an existing UTF-8 file up to 8 MiB. Include surrounding text if ambiguous. Line breaks match across LF and CRLF, and the file keeps its newline style.", parameters: {
     type: "object", properties: { path: { type: "string" }, oldText: { type: "string", minLength: 1 }, newText: { type: "string" } },
     required: ["path","oldText","newText"], additionalProperties: false,
   } } },
-  { type: "function", function: { name: "write_file", description: "Propose creating or replacing a UTF-8 file in the workspace. Requires user approval.", parameters: {
+  { type: "function", function: { name: "write_file", description: "Propose creating or replacing a UTF-8 file in the workspace.", parameters: {
     type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"], additionalProperties: false,
   } } },
 ];

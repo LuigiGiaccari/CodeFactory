@@ -70,6 +70,16 @@ exports.activate = (context) => {
     ]);
     if (!panels.has(currentPanel)) return;
     let workspace = initialWorkspace || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const canAct = (_proposal, signal) => vscode.workspace.isTrusted && panels.has(currentPanel) && !signal?.aborted &&
+      vscode.workspace.workspaceFolders?.some(folder => folder.uri.fsPath === workspace) === true;
+    const canEdit = (change, signal) => {
+      if (!canAct(change, signal)) return false;
+      const file = path.resolve(change.workspace, change.path);
+      if (vscode.workspace.textDocuments.some(doc =>
+        doc.isDirty && doc.uri.scheme === "file" && path.relative(file,doc.uri.fsPath) === ""))
+        throw Error("Save or discard the open editor changes before approving this edit.");
+      return true;
+    };
     const trees=new Map();
     panelHost = createChatHost({
       createEngine,
@@ -122,10 +132,18 @@ exports.activate = (context) => {
       showReport: async (filename) =>
         vscode.window.showTextDocument(await vscode.workspace.openTextDocument(filename)),
       openIssue: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
-      approveCommand: async ({ command, args, workspace: directory }, signal) => {
-        const canRun = () => vscode.workspace.isTrusted && panels.has(currentPanel) && !signal?.aborted
-          && vscode.workspace.workspaceFolders?.some(folder => folder.uri.fsPath === workspace);
-        if (!canRun()) return false;
+      canAutoAct: canAct,
+      canAutoEdit: canEdit,
+      approveTool: async (title, proposal, signal) => {
+        if (!canAct(proposal, signal)) return false;
+        const answer = await vscode.window.showWarningMessage(title,
+          {modal:true,detail:JSON.stringify(proposal, null, 2)},
+          {title:"Decline",isCloseAffordance:true}, {title:"Allow once"});
+        return canAct(proposal, signal) && answer?.title === "Allow once";
+      },
+      approveCommand: async (proposal, signal) => {
+        const { command, args, workspace: directory } = proposal;
+        if (!canAct(proposal,signal)) return false;
         const selection = await vscode.window.showWarningMessage(
           "Run this command?",
           { modal: true, detail: "Workspace: " + JSON.stringify(directory) +
@@ -133,19 +151,14 @@ exports.activate = (context) => {
           { title: "Cancel", isCloseAffordance: true },
           { title: "Run command" },
         );
-        return canRun() && selection?.title === "Run command";
+        return canAct(proposal,signal) && selection?.title === "Run command";
       },
-      approve: async ({ path: filename, content, exists, diff, workspace: root }) => {
+      approve: async (change,signal) => {
+        if (!canEdit(change,signal)) return false;
+        const {path:filename, content, exists, diff} = change;
         const proposal = "/"+randomBytes(12).toString("hex")+"/"+path.basename(filename);
         const uri = vscode.Uri.from({scheme:"codefactory-proposal",path:proposal});
         const patch = uri.with({path:proposal+".diff"});
-        const file = path.resolve(root, filename);
-        const hasUnsavedChanges = () => vscode.workspace.textDocuments.some(doc =>
-          doc.isDirty && doc.uri.scheme==="file" && path.relative(file,doc.uri.fsPath)==="");
-        const checkBuffer = () => {
-          if (hasUnsavedChanges()) throw Error("Save or discard the open editor changes before approving this edit.");
-        };
-        checkBuffer();
         previews.set(uri.toString(), content);
         if (diff) previews.set(patch.toString(),diff);
         try {
@@ -161,9 +174,7 @@ exports.activate = (context) => {
               {modal:true,detail:showDiff ? diff : "The proposed contents are open in the preview editor."},
               "Apply", ...(diff ? [toggle] : []));
             if (diff && answer === toggle) { showDiff = !showDiff; continue; }
-            if (answer !== "Apply" || !panels.has(currentPanel)) return false;
-            checkBuffer();
-            return true;
+            return answer === "Apply" && canEdit(change,signal);
           }
           return false;
         } finally {
@@ -177,8 +188,8 @@ exports.activate = (context) => {
       if (msg?.type==="parallel") return open(true,workspace);
       return panelHost.handle(msg);
     });
-    const [template, css, script, actions, editorActions, transcript, transcriptCss, modelPicker] = await Promise.all(
-      ["chat.html", "chat.css", "chat.js","actions.js","context.js","transcript.js","transcript.css","model-picker.js"].map((name) =>
+    const [template, css, script, actions, editorActions, transcript, transcriptCss, modelPicker, actPermissions] = await Promise.all(
+      ["chat.html", "chat.css", "chat.js","actions.js","context.js","transcript.js","transcript.css","model-picker.js","act-permissions.js"].map((name) =>
         fs.readFile(path.join(context.extensionPath, "media", name), "utf8"),
       ),
     );
@@ -190,6 +201,7 @@ exports.activate = (context) => {
       .replace('<script src="{{actions}}"></script>',()=>'<script nonce="'+nonce+'">'+actions+'</script>')
       .replace('<script src="{{transcript}}"></script>',()=>'<script nonce="'+nonce+'">'+transcript+'</script>')
       .replace('<script src="{{modelPicker}}"></script>',()=>'<script nonce="'+nonce+'">'+modelPicker+'</script>')
+      .replace('<script src="{{actPermissions}}"></script>',()=>'<script nonce="'+nonce+'">'+actPermissions+'</script>')
       .replace('<link rel="stylesheet" href="{{transcriptCss}}">',()=>'<style nonce="'+nonce+'">'+transcriptCss+'</style>')
       .replace(
         '<link rel="stylesheet" href="{{css}}">',
