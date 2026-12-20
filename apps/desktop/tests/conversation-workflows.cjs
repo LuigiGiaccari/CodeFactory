@@ -34,7 +34,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   async function approve(action,content) {
     const preview = await openReview(app,action);
     await preview.waitForFunction(expected => ["#contents","#complete-proposal"].some(
-      id => document.querySelector(id).textContent === expected),content);
+      id => document.querySelector(id)?.textContent === expected),content);
     await preview.getByRole("button", {name:"Apply change"}).click();
     await waitIdle(page);
   }
