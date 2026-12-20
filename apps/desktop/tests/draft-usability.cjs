@@ -57,9 +57,14 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   await waitDraft("");
   assert.equal(await page.locator("#attachment").textContent(),"");
 
-  await prompt.fill("New conversation draft");
+  const original="New conversation draft", unsent="Reply delivered";
+  await prompt.fill(original);
   await page.locator("#improve").click();
-  const unsent="Reply delivered";
+  const rewrite=page.locator("#rewriteDialog[open]");
+  assert.equal(await rewrite.locator("#originalPrompt").innerText(),original);
+  assert.equal(await rewrite.locator("#rewrittenPrompt").innerText(),unsent);
+  assert.equal(await prompt.inputValue(),original);
+  await rewrite.getByRole("button",{name:"Use rewrite",exact:true}).click();
   await waitDraft(unsent);
   const drafts=page.locator("#sideDrafts"),rows=page.locator("#sideSessionList [data-session-id]");
   await drafts.click();
