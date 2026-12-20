@@ -115,13 +115,16 @@ exports.run = async function run(vscode = require("vscode")) {
       await interact("Report");
       const sessionRoot=path.join(process.env.CODEFACTORY_HOME,"sessions");
       const [scope]=await fs.readdir(sessionRoot);
-      const [record]=await fs.readdir(path.join(sessionRoot,scope));
-      const session=JSON.parse(await fs.readFile(path.join(sessionRoot,scope,record),"utf8"));
-      assert.equal(session.messages.at(-1).content,"editor result");
+      const sessionDir=path.join(sessionRoot,scope);
+      async function readRecords(directory) {
+        const files = (await fs.readdir(directory)).filter(name=>name.endsWith(".json"));
+        return Promise.all(files.map(async name=>JSON.parse(await fs.readFile(path.join(directory,name),"utf8"))));
+      }
       const reports=path.join(process.env.CODEFACTORY_HOME,"reports");
-      const [reportFile]=await fs.readdir(reports);
-      const report=JSON.parse(await fs.readFile(path.join(reports,reportFile),"utf8"));
-      assert.ok(report.cost && !Object.hasOwn(report,"transcript"));
+      const report=(await readRecords(reports)).find(r=>r.description==="Review this answer.");
+      assert.ok(report?.cost && !Object.hasOwn(report,"transcript"));
+      const session=JSON.parse(await fs.readFile(path.join(sessionDir,report.sessionId+".json"),"utf8"));
+      assert.equal(session.messages.at(-1).content,"editor result");
       await reopenPanel();
       const target=path.join(vscode.workspace.workspaceFolders[0].uri.fsPath,"native.txt");
       await fs.writeFile(target,"original fixture");
@@ -132,11 +135,6 @@ exports.run = async function run(vscode = require("vscode")) {
       const workspace = vscode.workspace.workspaceFolders[0].uri.fsPath;
       await repair.seed(workspace);
       await reopenPanel();
-      const sessionDir = path.join(sessionRoot,scope);
-      async function readRecords(directory) {
-        const files = (await fs.readdir(directory)).filter(name=>name.endsWith(".json"));
-        return Promise.all(files.map(async name=>JSON.parse(await fs.readFile(path.join(directory,name),"utf8"))));
-      }
       await interact("DenyCommand");
       const declined = (await readRecords(sessionDir)).find(s=>s.messages.at(-1)?.content === repair.denied);
       assert.ok(declined, "Declining the native command dialog should return a denial to the provider.");

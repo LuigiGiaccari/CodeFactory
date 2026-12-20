@@ -297,6 +297,12 @@ body > main {
 #workflowState, #cost { display: block; margin: 5px 9px; color: var(--secondary); font-size: .79rem; overflow-wrap: anywhere }
 #workflowState:empty, #cost:empty { display: none }
 #settingsDialog h2 { margin-bottom: 12px }
+#aboutDialog dl { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; margin:14px 0 }
+#aboutDialog dt { color:var(--secondary) }
+#aboutDialog dd { margin:0; overflow-wrap:anywhere }
+#aboutCommit { font-family:monospace }
+#aboutDialog form { display:flex; justify-content:space-between; gap:12px }
+#buildCopyStatus:empty { display:none }
 #settingsDialog .settings-row {
   display: flex; justify-content: space-between; align-items: center; gap: 12px;
   padding: 9px 0; color: var(--text); font-size: .92rem;

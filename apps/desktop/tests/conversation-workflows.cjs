@@ -7,7 +7,7 @@ const fixture = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
 const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
 
-module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview,selectPath,selectSetting,send,waitIdle,pass}) => {
+module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview,selectPath,selectSetting,send,waitIdle,pass,followupCount,restartDesktop}) => {
   const project = path.join(home,"workflow-project"), second = path.join(home,"workflow-other");
   await Promise.all([project,second].map(dir => fs.mkdir(dir)));
   const git = (...args) => exec("git",args,{cwd:project,windowsHide:true,timeout:10000});
@@ -203,6 +203,14 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     return {recipient,close:()=>recipient.close()};
   }});
   pass("Two concurrent Desktop windows completed overlapping requests and exchanged a message");
-  await require("../../editor/tests/quality-ui.cjs").verify(page,{workspace:second,home,selectSession,inlineRestart:true});
-  pass("Long conversation paging, evidence-based compaction and reviewed prompt suggestions");
+  await require("../../editor/tests/quality-ui.cjs").verify(page,{workspace:second,home,selectSession,inlineRestart:true,followupCount,restartDesktop,
+    async attachForReview() {
+      const file=path.join(second,"rewrite-evidence.txt");
+      await fs.writeFile(file,"Evidence for the next turn.");
+      await selectPath(app,page,"#attach",file);
+      await page.getByRole("button",{name:"Remove rewrite-evidence.txt"}).waitFor();
+    }});
+  pass("Long conversation paging and evidence-based compaction");
+  pass("Reviewed prompt rewrites retain the draft selection and staged attachment");
+  pass("Reopening or restarting restores follow-up suggestions and dismissals with zero provider calls until Regenerate");
 };

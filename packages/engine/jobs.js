@@ -7,7 +7,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { commandProposal } from "./command.js";
-import { publish, read, snapshot, terminal } from "./job-store.js";
+import { jobDirectory, publish, read, snapshot, terminal } from "./job-store.js";
 import { readJobLog } from "./job-log.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { findExecutable, toolEnvironment } from "./program.js";
@@ -24,6 +24,7 @@ async function location(home, root, sessionId) {
 function metadata(request,state) {
   return {
     id:request.id,command:request.command,args:request.args,startedAt:request.startedAt,
+    ...(request.folder && {folder:request.folder}),
     state:state.state,updatedAt:state.updatedAt,
     ...(state.exitCode != null && {exitCode:state.exitCode}),
     ...(state.signal && {signal:state.signal}),...(state.error && {error:state.error}),
@@ -51,15 +52,18 @@ export function jobActions(home, activeTurn) {
     async startJob(input) {
       const {root,session,parent} = await scope(input);
       checkMode(session);
-      const proposal = commandProposal({command:input.command,args:input.args},root);
+      const {cwd,folder} = await jobDirectory(root,input.folder);
+      const proposal = commandProposal({command:input.command,args:input.args},cwd);
       if (await input.approveCommand?.(proposal) !== true) throw Error("The user did not approve this background command.");
-      const executable = await findExecutable(proposal.command,root);
       const start = async current => {
         // The user can change modes or close the client during approval.
         checkMode(current);
         input.signal?.throwIfAborted();
+        await jobDirectory(root,folder);
+        const executable = await findExecutable(proposal.command,cwd);
+        input.signal?.throwIfAborted();
         const id=randomUUID(), dir=path.join(parent,id);
-        const request={...proposal,id,executable,startedAt:new Date().toISOString()};
+        const request={...proposal,workspace:root,...(folder && {folder}),id,executable,startedAt:new Date().toISOString()};
         await fs.mkdir(parent,{recursive:true,mode:0o700});
         await fs.mkdir(dir,{mode:0o700});
         const draft=path.join(dir,"request.tmp");

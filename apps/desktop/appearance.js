@@ -1,8 +1,26 @@
 let theme = window.codefactory.initialTheme;
 document.documentElement.dataset.theme = theme;
 document.addEventListener("DOMContentLoaded", () => {
+  const about = document.getElementById("aboutDialog");
+  const {currentVersion, platform} = window.codefactory;
+  const commit = about.dataset.commit, suffix = about.dataset.modified === "true" ? " (local changes)" : "";
+  const copyStatus = document.getElementById("buildCopyStatus");
+  document.getElementById("aboutVersion").textContent = currentVersion;
+  document.getElementById("aboutCommit").textContent = commit ? commit.slice(0,12) + suffix : "Unavailable";
+  document.getElementById("aboutPlatform").textContent = platform;
+  document.getElementById("copyBuildInfo").onclick = async () => {
+    try {
+      await window.codefactory.copyText(["CodeFactory " + currentVersion, "Source commit: " + (commit || "Unavailable") + suffix, "Platform: " + platform].join("\n"));
+      copyStatus.textContent = "Build info copied.";
+    } catch { copyStatus.textContent = "Could not copy build info."; }
+  };
   window.codefactory.onMessage(message => {
-    if (message.type !== "desktopMenu" || document.querySelector("dialog[open]")) return;
+    if (message.type !== "desktopMenu") return;
+    if (message.id === "about") {
+      if (!about.open) { copyStatus.textContent = ""; about.showModal(); }
+      return;
+    }
+    if (document.querySelector("dialog[open]")) return;
     document.getElementById(message.id)?.click();
   });
   const control = document.getElementById("theme");
