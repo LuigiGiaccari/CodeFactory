@@ -17,6 +17,7 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed}) {
   await page.locator("#new").click();
   await toggle.waitFor({state:"hidden"});
   await page.locator('[data-session-id="'+sessionId+'"]').click();
+  await toggle.filter({hasText:/Job running · \d/}).waitFor();
   await toggle.press("Enter");
   await output.filter({hasText:"Tests are watching"}).waitFor();
   const select = page.locator("#jobMonitorSelect");
