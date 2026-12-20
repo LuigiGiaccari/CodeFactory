@@ -34,7 +34,8 @@ module.exports = async function setupRecents({app,page,home,one,profile,settings
   await previewNote.waitFor();
   await selectPath(app,page,"#welcomeWorkspace",one);
   await welcome.waitFor({state:"hidden"});
-  assert.equal(await send.isEnabled(),true);
+  // Selecting the folder dismisses setup before the host restores the draft's model.
+  await page.locator("#send:enabled").waitFor();
   assert.equal(await prompt.inputValue(),"Review the test workspace");
   await previewNote.click();
   await page.getByText("Review this example.",{exact:true}).waitFor();

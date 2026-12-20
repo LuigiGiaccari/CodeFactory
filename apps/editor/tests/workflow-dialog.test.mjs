@@ -27,17 +27,53 @@ function view(client) {
   get("prompt").form=get("form");
   const transport = {postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;}};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
-  const document = {getElementById:get,querySelector:get,createElement:()=>({
+  const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
     dataset:{},children:[], focus(){}, setAttribute(name,value){this[name]=value;},
     append(...children){this.children.push(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
   })};
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
-  vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,
+  const storage=new Map();
+  const localStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
+  vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage,CustomEvent,
     markdownReply:()=>({append(){}}),...(client==="editor" && {acquireVsCodeApi:()=>transport})});
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
+
+test("Desktop waits for New draft navigation before accepting typing or a send",()=>{
+  const ui=view("desktop"), prompt=ui.get("prompt");
+  const location=(id)=>ui.receive({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id});
+  const ready=id=>ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey:id});
+  const type=text=>{assert.equal(!!prompt.readOnly,false);prompt.value=text;prompt.oninput();};
+  location("saved"); ready("saved"); type("Unsent follow-up");
+  ui.click("new");
+  assert.deepEqual({...ui.sent.at(-1)},{type:"new",workspaceKey:"project"});
+  assert.equal(prompt.readOnly,true);
+  assert.equal(ui.get("send").disabled,true);
+  ui.receive({type:"clear"});
+  assert.equal(prompt.readOnly,true);
+  location("new"); ready("new");
+  ui.receive({type:"newDraftSettled"});
+  assert.equal(prompt.value,"");
+  type("New draft");
+  location("saved"); ready("saved");
+  assert.equal(prompt.value,"Unsent follow-up");
+
+  // A failed settings write leaves the previous conversation editable.
+  ui.click("new");
+  ui.receive({type:"error",message:"Cannot save settings"});
+  ui.receive({type:"newDraftSettled"});
+  type("Recovered follow-up");
+  // A missing provider at first setup still permits drafting after location.
+  ui.click("new"); location("new");
+  ui.receive({type:"desktopSetup",workspace:"example",profileName:""});
+  ui.receive({type:"error",message:"Choose a provider profile"});
+  ui.receive({type:"newDraftSettled"});
+  assert.equal(prompt.value,"New draft");
+  type("Continue drafting");
+  assert.equal(ui.get("send").disabled,true);
+});
 
 for (const client of ["editor","desktop"]) {
   test(client+" edits one router's preferred models and preserves drafts on a concurrent change",()=>{

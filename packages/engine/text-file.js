@@ -25,6 +25,14 @@ function readBounds({startLine,endLine}) {
 }
 
 export async function readText(file, stat, options = {}, signal, fullLimit = textLimit) {
+  return readContents(file,stat,options,signal,fullLimit,false);
+}
+
+export async function readTextPage(file, stat, options) {
+  return readContents(file,stat,options,undefined,textLimit,options.alignEnd ? "end" : "start");
+}
+
+async function readContents(file, stat, options, signal, fullLimit, reportRange) {
   const range = readBounds(options);
   if (!stat) throw new Error("The requested text file does not exist.");
   if (!range && stat.size > fullLimit) throw new Error(fullLimit === textLimit
@@ -39,10 +47,43 @@ export async function readText(file, stat, options = {}, signal, fullLimit = tex
     await check();
     const decoder = new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
     const buffer = Buffer.allocUnsafe(64 * 1024);
-    let output = "", bytes = 0, scanned = 0, line = 1, deferredCR = "", lastLine = 0;
+    let output = "", bytes = 0, scanned = 0, line = 1, deferredCR = "", lastLine = 0, hasNext = false;
+    let completedLength = 0, pageFull = false;
+    // When paging backwards the result must end at the preceding line. Keep
+    // a bounded suffix as we scan, dropping older complete lines as needed.
+    const tail = [];
+    function appendTail(text) {
+      let row = tail.at(-1);
+      if (row?.line !== line) {
+        if (row?.oversized) tail.pop();
+        row = {line,parts:[],bytes:0};
+        tail.push(row);
+      }
+      if (row.oversized) return;
+      const size = Buffer.byteLength(text);
+      row.bytes += size;
+      bytes += size;
+      while (bytes > textLimit && tail.length > 1) bytes -= tail.shift().bytes;
+      if (row.bytes > textLimit) {
+        row.parts = [];
+        row.oversized = true;
+        bytes = 0;
+      } else row.parts.push(text);
+    }
     function append(text) {
+      if (reportRange === "end") { appendTail(text); return; }
       bytes += Buffer.byteLength(text);
-      if (bytes > (range ? textLimit : fullLimit)) throw new Error("The selected text exceeds 512 KiB. Choose a smaller line range.");
+      if (bytes > (range ? textLimit : fullLimit)) {
+        if (reportRange && line > range.first) {
+          // A page may end early to keep whole lines and stay within the byte
+          // limit. Remove any part of the unfinished line from earlier chunks.
+          output = output.slice(0,completedLength);
+          lastLine = line-1;
+          hasNext = pageFull = true;
+          return;
+        }
+        throw new Error("The selected text exceeds 512 KiB. Choose a smaller line range.");
+      }
       output += text;
     }
     function consume(chunk, eof) {
@@ -57,9 +98,16 @@ export async function readText(file, stat, options = {}, signal, fullLimit = tex
       let start = 0;
       for (const match of text.matchAll(/\r\n|[\r\n]/g)) {
         const end = match.index + match[0].length;
-        if (line >= range.first && line <= range.last) append(text.slice(start,end));
+        if (line >= range.first && line <= range.last) {
+          append(text.slice(start,end));
+          if (pageFull) return;
+          completedLength = output.length;
+        }
         lastLine = line++;
-        if (line > range.last) return;
+        if (line > range.last) {
+          hasNext = end < text.length || Boolean(deferredCR) || scanned < stat.size;
+          return;
+        }
         start = end;
       }
       if (start < text.length) {
@@ -78,11 +126,15 @@ export async function readText(file, stat, options = {}, signal, fullLimit = tex
       try { chunk = decoder.decode(buffer.subarray(0,bytesRead),{stream:Boolean(bytesRead)}); }
       catch { throw new Error("Select a valid UTF-8 text file."); }
       consume(chunk,!bytesRead);
-      if (!bytesRead || (range && line > range.last)) break;
+      if (!bytesRead || pageFull || (range && line > range.last)) break;
     }
     await check();
     signal?.throwIfAborted();
     if (range && range.first > Math.max(1,lastLine)) throw new Error("Range starts beyond the end of the file (" + lastLine + " lines).");
-    return output;
+    if (reportRange === "end") {
+      if (tail.at(-1)?.oversized) throw new Error("The selected text exceeds 512 KiB. Choose a smaller line range.");
+      return {text:tail.map(row => row.parts.join("")).join(""),firstLine:tail[0]?.line ?? range.first,lastLine:Math.max(1,lastLine),hasNext};
+    }
+    return reportRange ? {text:output,lastLine:Math.max(1,lastLine),hasNext} : output;
   } finally { await handle.close(); }
 }
