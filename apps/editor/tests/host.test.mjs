@@ -64,6 +64,47 @@ test("a foreground turn preempts an automatic suggestion and accounts for its di
   assert.equal(autoCalls,1);
 });
 
+test("saved follow-ups survive a host restart and another window can dismiss a pending regeneration",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-followup-cache-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data"),profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  const entered=Promise.withResolvers(),release=Promise.withResolvers();
+  let requests=0;
+  t.mock.method(globalThis,"fetch",async(_url,{body})=>{
+    let text="The catalog needs validation.";
+    if (JSON.parse(body).messages[0].content.startsWith("Suggest a single short next message")) {
+      if (++requests===2) { entered.resolve();await release.promise; }
+      text=JSON.stringify({suggestion:"Validate the catalog."});
+    }
+    return Response.json({choices:[{message:{content:text},finish_reason:"stop"}]});
+  });
+  const settings={profilePath,home},engine=await createEngine(settings);
+  const {sessionId,replyIndex}=await engine.run({workspace,prompt:"Inspect the catalog."});
+  const input={workspace,sessionId,expectedReplyIndex:replyIndex,followup:true};
+  assert.equal((await engine.suggestPrompt(input)).suggestion,"Validate the catalog.");
+  const other=await createEngine(settings),events=[];
+  const reopened=createChatHost({createEngine:async()=>other,getProfile:()=>profilePath,getWorkspace:()=>workspace,
+    getSelectedSession:()=>sessionId,post:m=>events.push(m)});
+  t.after(()=>reopened.cancel());
+  await reopened.handle({type:"ready"});
+  const ready=events.findLast(m=>m.type==="ready");
+  assert.equal(ready.savedFollowup.text,"Validate the catalog.");
+  assert.equal((await other.suggestPrompt(input)).suggestion,ready.savedFollowup.text);
+  assert.equal(requests,1);
+  const pending=engine.suggestPrompt({...input,regenerate:true});
+  await entered.promise;
+  try { await reopened.handle({type:"dismissFollowup",conversationKey:ready.conversationKey,replyIndex}); }
+  finally { release.resolve(); }
+  assert.equal((await pending).dismissed,true);
+  assert.equal((await engine.suggestPrompt(input)).dismissed,true);
+  assert.equal(requests,2);
+  assert.equal((await other.suggestPrompt({...input,regenerate:true})).suggestion,"Validate the catalog.");
+  assert.equal(requests,3);
+});
+
 test("improving an unsent draft preserves its ledger through reopen and lists the chat only on send",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-prompt-draft-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));

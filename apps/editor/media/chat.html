@@ -30,10 +30,17 @@
   <span id="contextEstimate"></span>
   <span id="promptHint" role="status"></span>
   <button id="useFollowup" type="button" hidden>Use in draft</button>
+  <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden>Regenerate</button>
   <button id="improve" type="button" title="Improve the draft or inline suggestion with the selected model" disabled>Improve prompt</button>
 </div>
 <div class="pending-attachments"><span id="attachment"></span><button type="button" id="reviewAttachments" hidden>Review attachments</button><button type="button" id="editRetry" hidden>Edit and retry</button><button id="reportFailure" type="button" hidden>Report a problem</button></div>
 <div class="tools composer-actions"><button id="attach" type="button">Attach text</button><button type="button" id="attachSelection">Attach selected code</button><button type="button" id="attachImage">Attach image</button><button type="button" id="editorContext" hidden>Diagnostics and symbols</button><button id="cancel" type="button" disabled>Stop</button><button id="send" type="submit">Send</button></div></form></main>
+<dialog id="rewriteDialog" aria-labelledby="rewriteHeading">
+  <h2 id="rewriteHeading">Review prompt rewrite</h2>
+  <h3>Original draft</h3><pre id="originalPrompt"></pre>
+  <h3>Suggested rewrite</h3><pre id="rewrittenPrompt"></pre>
+  <div class="tools"><button id="keepOriginal" type="button" autofocus>Keep original</button><button id="useRewrite" type="button">Use rewrite</button></div>
+</dialog>
 <dialog id="insightsDialog" aria-labelledby="insightsHeading">
   <h2 id="insightsHeading">Conversation usage</h2>
   <dl>
@@ -129,6 +136,8 @@
 <dialog id="restartDialog"><h2>Restart from a message</h2><p>The selected message becomes the draft in a new conversation. The original conversation stays available.</p><label>Earlier message <select id="restartTurn"></select></label><p role="status"></p><pre id="restoreDiff"></pre><div class="tools"><button id="forkKeep">Restart and keep files</button><button id="forkRestore">Restart and restore reviewed files</button><button id="closeRestart">Cancel</button></div></dialog>
 <dialog id="jobsDialog" aria-labelledby="jobHeading"><h2 id="jobHeading">Background jobs</h2>
 <fieldset id="jobFields"><label>Program <input id="jobCommand" placeholder="Executable"></label>
+<label>Working folder in workspace <input id="jobFolder" placeholder=". (workspace root)"></label>
+<button id="jobBrowseFolder" type="button" hidden>Browse folders…</button>
 <div id="jobArgs"></div><button id="addJobArg" type="button">Add argument</button></fieldset>
 <dl id="jobPreview"><dt>Working directory</dt><dd id="jobDirectory"></dd><dt>Command preview</dt><dd><code id="jobCommandPreview"></code></dd></dl>
 <button id="jobStart">Review and start</button><hr><label>Jobs <select id="jobList"></select></label><p id="jobState"></p><button id="jobReuse" type="button" hidden>Use this command again</button><button id="jobFindInOutput" type="button" hidden>Find in output</button><pre id="jobOutput"></pre><p role="status"></p><div class="tools"><button id="jobRefresh">Refresh jobs</button><button id="jobCancel">Cancel job</button><button id="closeJobs">Close jobs</button></div></dialog>

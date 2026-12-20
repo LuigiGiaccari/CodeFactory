@@ -24,6 +24,7 @@ const model = "example-test-model";
 
 function provider() {
   const calls = [];
+  let followupCalls=0;
   const probe = parallel.provider();
   let failed = false;
   const server = http.createServer(async (req, res) => {
@@ -32,8 +33,9 @@ function provider() {
       for await (const chunk of req) text += chunk;
       const body = JSON.parse(text);
       // Attachment tests count the requests that can carry the draft's attachments.
-      if (!quality.isFollowup(body)) calls.push(body);
-      const completion = require("./attachment-batch-and-revision.cjs").reply(body) || attachments.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
+      if (quality.isFollowup(body)) followupCalls++;
+      else calls.push(body);
+      const completion = require("./attachment-origins.cjs").reply(body) || require("./attachment-batch-and-revision.cjs").reply(body) || attachments.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
         catalog.reply(body) || conversation.reply(body) || repair.reply(body);
       if (completion) {
         res.writeHead(200, {"content-type": "application/json"});
@@ -72,7 +74,7 @@ function provider() {
       res.destroy(error);
     }
   });
-  return {server,calls,probe};
+  return {server,calls,probe,followupCount:()=>followupCalls};
 }
 
 async function queueApproval(app, choices) {
@@ -134,7 +136,7 @@ async function main() {
   const exe=path.resolve(process.argv[2]);
   const home=await fs.mkdtemp(path.join(os.tmpdir(),"codefactory-ui-"));
   const one=path.join(home,"alpha"), two=path.join(home,"beta");
-  const {server,calls,probe}=provider();
+  const {server,calls,probe,followupCount}=provider();
   let app;
   const passed=[];
   const pass=name=>{passed.push(name);console.log("PASS "+name);};
@@ -339,14 +341,14 @@ async function main() {
     await page.locator('#sidePinnedList [data-session-id="'+repairId+'"]').waitFor();
 
     const jobs=require("./job-reuse.cjs");
-    const job=await jobs.start(page,action=>openReview(app,action));
+    const job=await jobs.start(page,action=>openReview(app,action),root,cwd=>selectPath(app,page,"#jobBrowseFolder",cwd));
     await app.close();
     app = await _electron.launch({executablePath: exe, env, timeout: 30000});
     page = await app.firstWindow();
     await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,repairId);
     await page.getByText(repair.success, {exact: true}).waitFor();
     await jobs.restore(page,action=>openReview(app,action),root,job);
-    pass("The selected conversation and job survived restart; command reuse preserved spaced and empty arguments and required a fresh review");
+    pass("The job ran in its selected working folder and restored that folder, spaced and empty arguments, and fresh review after restart");
     const {readSession} = await import("../../../packages/engine/sessions.js");
     const work=page.locator("#chat article").last().locator(".turn-work");
     await work.locator("summary").getByText("1 file changed · 2 commands",{exact:true}).waitFor();
@@ -429,7 +431,13 @@ async function main() {
     assert.equal(Object.hasOwn(report, "transcript"), false);
     pass("Repair search, failed command, approved edit and passing command; history, costs and private report survive restart");
     await require("./conversation-workflows.cjs")({app,page,home,port:server.address().port,calls,probe,
-      queueApproval,openReview,selectPath,selectSetting,send,waitIdle,pass});
+      queueApproval,openReview,selectPath,selectSetting,send,waitIdle,pass,followupCount,
+      restartDesktop:async()=>{
+        await app.close();
+        app=await _electron.launch({executablePath:exe,env,timeout:30000});
+        page=await app.firstWindow();
+        return page;
+      }});
     await require("./attachments.cjs")({app,page,home,port:server.address().port,calls,selectPath,send,waitIdle});
     pass("Vision routing retained incompatible drafts and delivered captioned and image-only turns by explicit Send");
     await selectPath(app,page,"#setup",profile);

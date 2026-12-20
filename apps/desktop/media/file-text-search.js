@@ -1,6 +1,7 @@
 function createFileTextSearch(by, search, openMatch, currentFile) {
   const dialog = by("fileTextDialog"), input = by("fileTextInput");
   const results = by("fileTextResults"), status = by("fileTextStatus");
+  const folder = by("fileTextFolder"), pattern = by("fileTextPattern");
   let generation = 0, timer, pending, acceptFirst = false;
   const skipped = by("fileTextSkipped"), files = by("fileTextFile"), back = by("fileTextWorkspace");
   const navigation = by("matchNavigation");
@@ -21,6 +22,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     status.textContent = "";
     skipped.hidden = true;
     back.hidden = !selectedPath;
+    by("fileTextScope").hidden = Boolean(selectedPath);
     by("fileTextHeading").textContent = selectedPath ? "Find in " + selectedPath : "Find in files";
     acceptFirst = false;
   }
@@ -62,16 +64,16 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     if (selectedPath) {
       status.textContent += " Searched " + selectedPath + (found.throughLine ? " through line " + found.throughLine : " through 0 complete lines") + ".";
       if (found.byteLimited) status.textContent += " Search is limited to the first 8 MiB.";
-    } else if (found.skippedCount || found.truncated && currentFile()) {
+    } else if (found.skippedCount || found.truncated) {
       if (found.skippedCount)
         status.textContent += " Skipped " + found.skippedCount + (found.skippedCount === 1 ? " file" : " files") + " over 512 KiB.";
       const paths = found.skippedPaths?.slice() || [];
-      const current = currentFile();
+      const current = !folder.value.trim() && !pattern.value.trim() && currentFile();
       if (current && !paths.includes(current)) paths.push(current);
       files.replaceChildren(...paths.map(path => new Option(path,path)));
       if (current && paths.includes(current)) files.value = current;
       skipped.hidden = !paths.length;
-      if (found.skippedCount > found.skippedPaths?.length)
+      if (!folder.value.trim() && !pattern.value.trim() && found.skippedCount > found.skippedPaths?.length)
         status.textContent += " Open another large file in Files to select it here.";
     }
     if (acceptFirst) results.querySelector("button")?.click();
@@ -84,7 +86,8 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     timer = setTimeout(async () => {
       pending = ticket;
       try {
-        const found = await search(query,selectedPath);
+        const scope = selectedPath ? {} : {folder:folder.value.trim() || undefined,fileGlob:pattern.value.trim() || undefined};
+        const found = await search(query,selectedPath,scope);
         if (dialog.open && ticket === generation) render(found,query);
       } catch (error) {
         if (dialog.open && ticket === generation)
@@ -93,6 +96,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     },160);
   }
   input.oninput = refresh;
+  folder.oninput = pattern.oninput = refresh;
   function choose(index) {
     const item = matches[index];
     if (!item) return;
@@ -139,8 +143,9 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     }
     const rows = Array.from(results.querySelectorAll("button"));
     const index = rows.indexOf(event.target);
-    if (event.target !== input && index < 0) return;
-    if (event.key === "Enter" && event.target === input) {
+    const inField = [input,folder,pattern].includes(event.target);
+    if (!inField && index < 0) return;
+    if (event.key === "Enter" && inField) {
       if (rows.length) rows[0].click();
       else acceptFirst = true;
     } else if (event.key === "ArrowDown" && rows.length) rows[Math.min(index+1,rows.length-1)].focus();
@@ -160,6 +165,8 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   dialog.addEventListener("close",() => { if (!dialog.open && selected < 0) invalidate(); });
   function changeWorkspace(available) {
     if (dialog.open) dialog.close();
+    selectedPath = undefined;
+    folder.value = pattern.value = "";
     invalidate();
     input.value = "";
     by("sideFindText").disabled = !available;

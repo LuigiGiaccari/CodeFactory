@@ -219,18 +219,20 @@ function memoryControls(by,post) {
 
 function suggestionControls(by,post) {
   const prompt=by("prompt"), hint=by("promptHint"), improve=by("improve"), toggle=by("toggleSuggestions");
-  const useFollowup=by("useFollowup");
+  const useFollowup=by("useFollowup"), regenerate=by("regenerateFollowup"), review=by("rewriteDialog");
   const defaultHint="Ask a question or describe a change";
   const starters={
     ask:"Explain how this project is organized and where I should start reading.",
     plan:"Help me plan my next change and identify how to verify it.",
     act:"Review this workspace and suggest a small improvement I can test.",
   };
-  let key, ticket=0, request, ghost="", timer, eligible, sessionId, lastTurn;
+  let key, ticket=0, request, ghost="", timer, eligible, sessionId, lastTurn, cached, rewrite;
   let mode="act", enabled=true, blocked=true, dismissed=false, modelFollowup=false;
   function draw() {
     prompt.placeholder=ghost || defaultHint;
     useFollowup.hidden=!modelFollowup || blocked || !!prompt.value;
+    regenerate.hidden=blocked || !enabled || !sessionId || !Number.isSafeInteger(eligible) || !!prompt.value;
+    regenerate.disabled=!!request;
     improve.disabled=blocked || !key || (request && !request.followup) || !(ghost || prompt.value.trim());
     toggle.setAttribute("aria-pressed",String(enabled));
     toggle.textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
@@ -241,17 +243,19 @@ function suggestionControls(by,post) {
     timer=undefined;
     if (request) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
     request=undefined;
+    rewrite=undefined;
+    if (review.open) review.close();
     ghost="";
     modelFollowup=false;
     hint.textContent="";
     dismissed=true;
     draw();
   }
-  function begin(followup,draft) {
+  function begin(followup,draft,regenerate=false) {
     modelFollowup=false;
     request={ticket:++ticket,followup,original:prompt.value};
     post("suggest",{ticket,conversationKey:key,followup,draft,promptAction:followup ? undefined : "improve",
-      model:by("models").value,profile:by("presets").value});
+      ...(followup && {replyIndex:eligible,regenerate}),model:by("models").value,profile:by("presets").value});
     draw();
   }
   function offer() {
@@ -260,6 +264,8 @@ function suggestionControls(by,post) {
       if (!ghost) ghost=starters[mode] || starters.act;
       draw(); return;
     }
+    if (cached?.dismissed) return;
+    if (!ghost && cached?.text) { ghost=cached.text; modelFollowup=true; }
     ghost ||= "Review the latest result and suggest how I can verify it.";
     draw();
     if (!Number.isSafeInteger(eligible) || lastTurn===eligible || timer) return;
@@ -275,6 +281,28 @@ function suggestionControls(by,post) {
     prompt.focus();
   }
   useFollowup.onclick=()=>{if (!useFollowup.hidden && !prompt.value) accept(ghost);};
+  regenerate.onclick=()=>{
+    if (regenerate.hidden || regenerate.disabled) return;
+    clearTimeout(timer);
+    timer=undefined;
+    lastTurn=eligible;
+    begin(true,"",true);
+    hint.textContent="Generating follow-up…";
+  };
+  function finishReview(use) {
+    const preview=rewrite;
+    rewrite=undefined;
+    review.close();
+    if (!preview || preview.key!==key || prompt.value!==preview.original) return;
+    if (use) accept(preview.text);
+    else {
+      prompt.focus();
+      prompt.setSelectionRange?.(preview.start,preview.end,preview.direction);
+    }
+  }
+  by("useRewrite").onclick=()=>finishReview(true);
+  by("keepOriginal").onclick=()=>finishReview(false);
+  review.oncancel=event=>{event.preventDefault();finishReview(false);};
   prompt.onkeydown=event=>{
     if (!ghost || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key==="Tab" && !prompt.value) {
@@ -282,6 +310,10 @@ function suggestionControls(by,post) {
       accept(ghost);
     } else if (event.key==="Escape") {
       event.preventDefault();
+      if (sessionId && Number.isSafeInteger(eligible)) {
+        cached={dismissed:true};
+        post("dismissFollowup",{conversationKey:key,replyIndex:eligible});
+      }
       invalidate();
     }
   };
@@ -312,13 +344,25 @@ function suggestionControls(by,post) {
       if (m.type==="clear" || m.type==="running" || (m.type==="location" && key!==m.conversationKey)) {
         invalidate();
         key=undefined;
-        eligible=lastTurn=sessionId=undefined;
+        eligible=lastTurn=sessionId=cached=undefined;
         mode="act";
       } else if (m.type==="ready") {
-        if (key!==m.conversationKey) dismissed=false;
+        const revisiting=key!==m.conversationKey || eligible!==m.suggestionReplyIndex;
+        if (revisiting) dismissed=false;
         key=m.conversationKey;
         sessionId=m.sessionId;
         eligible=m.suggestionReplyIndex;
+        if (Number.isSafeInteger(eligible)) {
+          // Only a freshly completed turn schedules a provider request.
+          lastTurn=eligible;
+          if (revisiting || m.savedFollowup) {
+            cached=m.savedFollowup;
+            ghost="";
+            modelFollowup=false;
+            dismissed=!!cached?.dismissed;
+            hint.textContent="";
+          }
+        }
         enabled=m.followups!==false;
         draw(); offer();
       } else if (m.type==="workflowState") {
@@ -331,16 +375,31 @@ function suggestionControls(by,post) {
         offer();
       } else if (m.type==="finished" && key && m.conversationKey===key) {
         eligible=m.outcome==="complete" ? m.suggestionReplyIndex : undefined;
+        cached=undefined;
         dismissed=false;
         offer();
       } else if (m.type==="suggestion" && request && m.conversationKey===key && m.ticket===request.ticket) {
         const {original,followup}=request;
         request=undefined;
         if (prompt.value!==original) { invalidate(); return; }
-        if (m.text && !followup && original) { accept(m.text); return; }
+        if (m.text && !followup && original) {
+          rewrite={original,text:m.text,key,start:prompt.selectionStart,end:prompt.selectionEnd,direction:prompt.selectionDirection};
+          by("originalPrompt").textContent=original;
+          by("rewrittenPrompt").textContent=m.text;
+          hint.textContent="";
+          draw();
+          review.showModal();
+          return;
+        }
+        if (followup && !m.error) {
+          cached={text:m.text,dismissed:m.dismissed===true};
+          dismissed=cached.dismissed;
+          if (dismissed) {invalidate();return;}
+          if (!m.text) {ghost="";offer();}
+        }
         if (m.text) {ghost=m.text; modelFollowup=followup;}
         draw();
-        if (m.error && !followup) hint.textContent=m.error;
+        if (m.error && (!followup || !ghost)) hint.textContent=m.error;
         else if (!ghost) hint.textContent="";
       }
     },
@@ -362,6 +421,7 @@ function conversationActions(by,post) {
   const draft=text=>{by("prompt").value=text; by("prompt").oninput(); by("prompt").focus();};
   const dialogs=["jobsDialog","restartDialog","mailDialog"];
   let review, jobTimer, selectedJob, reuseId, mailCursor, running=false, jobTicket=0, jobPending=false;
+  let jobWorkspace, jobDialogVisit=0;
   let restartScope, restartTicket=0, requestedIndex;
   let mailTicket=0, pendingMail;
   for (const [button,dialog] of [["closeJobs","jobsDialog"],["closeRestart","restartDialog"],
@@ -393,7 +453,7 @@ function conversationActions(by,post) {
     jobPending=pending;
     by("jobFields").disabled=pending;
     by("jobRefresh").disabled=by("jobList").disabled=pending;
-    by("jobStart").disabled=running||pending||!by("jobDirectory").textContent||!by("jobCommand").value.trim();
+    by("jobStart").disabled=running||pending||!jobWorkspace||!by("jobFolder").validity.valid||!by("jobCommand").value.trim();
     by("jobCancel").disabled=pending||!["running","starting"].includes(by("jobState").textContent);
     by("jobReuse").hidden=!selectedJob || !["succeeded","failed","cancelled","interrupted"].includes(selectedJob.state);
     by("jobReuse").disabled=pending;
@@ -403,6 +463,13 @@ function conversationActions(by,post) {
   const argRows=by("jobArgs");
   const jobArguments=()=>Array.from(argRows.querySelectorAll("input"),input=>input.value);
   function updateJobPreview() {
+    const field=by("jobFolder"), folder=field.value, components=folder.split(/[\\/]/);
+    const invalid=/^[\\/]/.test(folder) || /[:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(folder) || components.includes("..");
+    field.setCustomValidity(invalid ? "Enter a workspace-relative folder without '..'." : "");
+    const separator=jobWorkspace?.includes("\\") ? "\\" : "/";
+    const relative=components.filter(part=>part && part!==".").join(separator);
+    by("jobDirectory").textContent=invalid ? field.validationMessage : !jobWorkspace ? "" :
+      relative ? jobWorkspace.replace(/[\\/]$/,"")+separator+relative : jobWorkspace;
     const program=by("jobCommand").value;
     by("jobCommandPreview").textContent=program ? formatJobCommand({command:program,args:jobArguments()}) : "Enter a program.";
     jobControls(jobPending);
@@ -444,6 +511,7 @@ function conversationActions(by,post) {
   function reuseCommand() {
     if (jobPending || !selectedJob || selectedJob.id!==by("jobList").value) return;
     by("jobCommand").value=selectedJob.command;
+    by("jobFolder").value=selectedJob.folder || "";
     argRows.replaceChildren();
     for (const value of selectedJob.args) appendArgument(value);
     numberArguments();
@@ -452,7 +520,22 @@ function conversationActions(by,post) {
     by("jobCommand").focus();
   }
   click("jobReuse",reuseCommand);
-  by("jobCommand").oninput=argRows.oninput=updateJobPreview;
+  by("jobFolder").oninput=by("jobCommand").oninput=argRows.oninput=updateJobPreview;
+  if (window.codefactory?.pickJobFolder) {
+    by("jobBrowseFolder").hidden=false;
+    click("jobBrowseFolder",async ()=>{
+      const visit=jobDialogVisit;
+      try {
+        const folder=await window.codefactory.pickJobFolder();
+        if (typeof folder==="string" && visit===jobDialogVisit && by("jobsDialog").open && !jobPending) {
+          by("jobFolder").value=folder;
+          updateJobPreview();
+        }
+      } catch (error) {
+        if (visit===jobDialogVisit && by("jobsDialog").open) say("jobsDialog",error.message);
+      }
+    });
+  }
   function requestJobs() {
     if (!jobPending && by("jobsDialog").open) post("jobList",{ticket:++jobTicket,id:by("jobList").value});
   }
@@ -460,7 +543,8 @@ function conversationActions(by,post) {
     delete by("jobs").dataset.inspectedJob;
     selectedJob=undefined;
     reuseId=reuse ? id : undefined;
-    by("jobDirectory").textContent="";
+    jobDialogVisit++;
+    jobWorkspace=undefined;
     jobPending=false;updateJobPreview();
     by("jobsDialog").showModal(); say("jobsDialog","Loading jobs…");
     jobControls(true);
@@ -478,7 +562,7 @@ function conversationActions(by,post) {
   click("jobStart",()=>{
     clearTimeout(jobTimer);
     jobControls(true); say("jobsDialog","Waiting for command review…");
-    post("jobStart",{ticket:++jobTicket,command:by("jobCommand").value,args:jobArguments()});
+    post("jobStart",{ticket:++jobTicket,command:by("jobCommand").value,args:jobArguments(),folder:by("jobFolder").value});
   });
   click("jobCancel",()=>{clearTimeout(jobTimer);jobControls(true);post("jobCancel",{ticket:++jobTicket,id:by("jobList").value});});
   function mailControls() {
@@ -509,6 +593,8 @@ function conversationActions(by,post) {
       for (const dialog of dialogs) if (by(dialog).open) by(dialog).close();
       selectedJob=undefined;
       by("jobCommand").value="";
+      by("jobFolder").value="";
+      jobWorkspace=undefined;
       argRows.replaceChildren();
       numberArguments();
       for (const id of ["restart","jobs","mail"]) by(id).hidden=true;
@@ -536,7 +622,8 @@ function conversationActions(by,post) {
     } else if (m.type==="restartDraft") {draft(m.prompt);}
     else if (m.type==="jobs" && m.ticket===jobTicket && by("jobsDialog").open) {
       clearTimeout(jobTimer);
-      by("jobDirectory").textContent=m.workspace;
+      jobWorkspace=m.workspace;
+      updateJobPreview();
       by("jobList").replaceChildren(...m.items.map(item=>{
         const command=formatJobCommand(item);
         const preview=command.length>120?command.slice(0,119)+"…":command;
@@ -577,7 +664,10 @@ function conversationActions(by,post) {
         pendingMail=undefined;
         mailControls();
       }
-      if (m.ticket===jobTicket) jobControls(false);
+      if (m.ticket===jobTicket && by("jobsDialog").open) {
+        jobControls(false);
+        say("jobsDialog",m.message);
+      }
       if (review && by("restartDialog").open) preview();
     }
   }

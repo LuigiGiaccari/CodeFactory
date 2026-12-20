@@ -7,6 +7,28 @@ export const terminal = state => ["succeeded","failed","cancelled","interrupted"
 export const tailBytes = 32 * 1024;
 export const read = async file => JSON.parse(await fs.readFile(file,"utf8"));
 
+export async function jobDirectory(workspace, folder = "") {
+  if (typeof folder !== "string" || /^[\\/]/.test(folder) || /[:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(folder) ||
+      folder.split(/[\\/]/).includes("..")) {
+    throw Error("Enter a folder relative to the workspace, without '..'.");
+  }
+  const parts=folder.split(/[\\/]/).filter(part=>part && part!==".");
+  if (parts.some(part => part.toLowerCase()===".git"))
+    throw Error("Choose a working folder outside Git metadata.");
+  if (process.platform==="win32" && parts.some(part=>/[. ]$/.test(part) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part)))
+    throw Error("Choose a working folder without Windows path aliases.");
+  const cwd = path.join(workspace,...parts);
+  let actual;
+  try {
+    actual = await fs.realpath(cwd);
+    if (!(await fs.stat(actual)).isDirectory()) throw Error();
+  } catch {
+    throw Error("The working folder must be an existing directory in this workspace.");
+  }
+  if (path.relative(cwd,actual)) throw Error("Choose a working folder without redirected path components.");
+  return {cwd:actual,folder:path.relative(workspace,actual).split(path.sep).join("/")};
+}
+
 export async function publish(dir, state) {
   const file = path.join(dir,"state.json");
   const tmp = file + "." + randomUUID() + ".tmp";

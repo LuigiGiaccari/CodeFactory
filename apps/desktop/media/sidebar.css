@@ -116,6 +116,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileTextDialog h2 { font-size:1.04rem; overflow-wrap:anywhere }
 #fileTextDialog .side-heading button { background:transparent; color:var(--secondary); padding:3px 8px }
 #fileTextInput { display:block; width:100%; padding:8px 10px }
+#fileTextScope:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr)); gap:8px; margin:8px 0 }
+#fileTextScope label { display:grid; gap:3px; font-size:.82rem; color:var(--secondary) }
+#fileTextScope input { width:100%; min-width:0; padding:5px 8px }
 #fileTextResults { max-height:48vh; overflow:auto }
 .file-text-group { padding:8px 0 }
 .file-text-group + .file-text-group { border-top:1px solid var(--side-edge) }

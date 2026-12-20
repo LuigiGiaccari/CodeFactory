@@ -127,7 +127,7 @@
     if (workspaceKey) openWorkspaceFile(event.detail.path,event.detail.line);
   });
   const textSearch = createFileTextSearch(by,
-    (query,selectedPath) => api.files({action:"findText",query,workspaceKey,selectedPath}),
+    (query,selectedPath,scope) => api.files({action:"findText",query,workspaceKey,selectedPath,...scope}),
     (match,query) => preview(match.path,{line:match.line,column:match.column,match:{...match,query},focus:true}),
     () => largeFile && selectedFile);
   document.addEventListener("open-source-location",event => {

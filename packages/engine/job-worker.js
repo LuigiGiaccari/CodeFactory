@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { killGroup, startProcess } from "./command.js";
-import { publish, read, tailBytes } from "./job-store.js";
+import { jobDirectory, publish, read, tailBytes } from "./job-store.js";
 import { retainedJobLog } from "./job-log.js";
 import { withWorktreeRun } from "./worktrees.js";
 
@@ -44,7 +44,8 @@ async function cancellationRequested() {
 
 async function run() {
   if (await cancellationRequested()) return save("cancelled");
-  const child = startProcess(request.executable,request.args,request.workspace,{monitorOwner:true});
+  const {cwd} = await jobDirectory(request.workspace,request.folder);
+  const child = startProcess(request.executable,request.args,cwd,{monitorOwner:true});
   child.stdout.on("data",chunk=>collect("stdout",chunk));
   child.stderr.on("data",chunk=>collect("stderr",chunk));
   if (process.platform !== "win32") child.once("exit",()=>killGroup(child));

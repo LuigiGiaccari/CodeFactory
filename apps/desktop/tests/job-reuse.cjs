@@ -1,21 +1,33 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const fs = require("node:fs/promises");
 const { clickTool } = require("../../editor/tests/conversation-tools.cjs");
 
 const jobLog=require("./job-log.cjs");
-const args=["-e",jobLog.script,"two words",""];
+const args=["-e",jobLog.script+" console.log('Working from ' + process.cwd());","two words",""];
 const expected=JSON.stringify(args.slice(2));
+const relative="packages/example app";
 
-exports.start = async function start(page,review) {
+exports.start = async function start(page,review,root,browse) {
+  const cwd=path.join(root,relative);
+  await fs.mkdir(cwd,{recursive:true});
   await clickTool(page,"#jobs");
   await page.locator("#jobCommand").fill("node");
+  await page.getByLabel("Working folder in workspace").fill("../outside");
+  assert.ok(await page.locator("#jobStart").isDisabled());
+  await browse(cwd);
+  await page.waitForFunction(folder=>document.querySelector("#jobFolder").value===folder,relative);
+  assert.equal(path.relative(cwd,await page.locator("#jobDirectory").textContent()),"");
   for (const [i,value] of args.entries()) {
     await page.locator("#addJobArg").click();
     await page.locator("#jobArgs input").nth(i).fill(value);
   }
   const approval=await review(()=>page.locator("#jobStart").click());
+  await approval.getByRole("button",{name:"Run once"}).waitFor();
+  assert.equal(await approval.locator("#directory").textContent(),await fs.realpath(cwd));
   await approval.getByRole("button",{name:"Run once"}).click();
   await page.locator("#jobOutput").filter({hasText:expected}).waitFor();
+  await page.locator("#jobOutput").filter({hasText:"Working from "+await fs.realpath(cwd)}).waitFor();
   await page.locator("#jobReuse").waitFor();
   const id=await page.locator("#jobList").inputValue();
   await page.locator("#closeJobs").click();
@@ -33,10 +45,13 @@ exports.restore = async function restore(page,review,root,id) {
   await page.getByRole("button",{name:"Use this command again"}).press("Enter");
   assert.equal(await page.locator("#jobCommand").inputValue(),"node");
   assert.deepEqual(await page.locator("#jobArgs input").evaluateAll(inputs=>inputs.map(input=>input.value)),args);
-  assert.equal(path.relative(root,await page.locator("#jobDirectory").textContent()),"");
+  assert.equal(await page.getByLabel("Working folder in workspace").inputValue(),relative);
+  assert.equal(path.relative(path.join(root,relative),await page.locator("#jobDirectory").textContent()),"");
   assert.equal(await page.locator("#jobList option").count(),1);
   await page.locator("#jobArgs input").nth(2).fill("edited argument");
   const approval=await review(()=>page.locator("#jobStart").click());
+  await approval.getByRole("button",{name:"Decline"}).waitFor();
+  assert.equal(await approval.locator("#directory").textContent(),await fs.realpath(path.join(root,relative)));
   assert.deepEqual(JSON.parse(await approval.locator("#arguments").textContent()),[...args.slice(0,2),"edited argument",""]);
   await approval.getByRole("button",{name:"Decline"}).click();
   await page.locator("#jobStart:enabled").waitFor();

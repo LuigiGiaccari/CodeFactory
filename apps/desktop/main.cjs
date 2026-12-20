@@ -165,6 +165,17 @@ async function initialize() {
     const root=chat?.host.activeWorkspace();
     return chat && root===chat.publishedRoot && chat.projectId()===chat.publishedProject ? root : undefined;
   }
+  ipcMain.handle("codefactory:pick-job-folder", async event => {
+    const chat=fromChat(event), workspace=publishedWorkspace(chat), sessionId=chat?.host.activeSession();
+    if (!workspace || !sessionId) throw Error("Open a saved conversation to choose a working folder.");
+    const picked=await dialog.showOpenDialog(chat.win,{title:"Choose a working folder",defaultPath:workspace,
+      properties:["openDirectory"],buttonLabel:"Use folder"});
+    if (picked.canceled || publishedWorkspace(chat)!==workspace || chat.host.activeSession()!==sessionId) return;
+    const relative=path.relative(workspace,picked.filePaths[0]);
+    if (path.isAbsolute(relative) || relative===".." || relative.startsWith(".."+path.sep))
+      throw Error("Choose a folder inside this workspace.");
+    return relative.split(path.sep).join("/");
+  });
   const { deliveryEvidence } = await import(pathToFileURL(path.join(__dirname,"engine/delivery.js")).href);
   ipcMain.handle("codefactory:delivery-evidence", async event => {
     const chat = fromChat(event), workspace = publishedWorkspace(chat);
@@ -238,8 +249,9 @@ async function initialize() {
       const controller = new AbortController();
       chat.fileSearch = controller;
       try {
-        const search = request.action === "findText" ? findText : findFiles;
-        const found = await search(workspace,request.query,searchWorkspace,controller.signal,request.selectedPath);
+        const found = request.action === "findText"
+          ? await findText(workspace,request.query,searchWorkspace,controller.signal,request.selectedPath,request)
+          : await findFiles(workspace,request.query,searchWorkspace,controller.signal);
         controller.signal.throwIfAborted();
         return found;
       } finally {

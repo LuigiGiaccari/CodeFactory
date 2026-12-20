@@ -14,6 +14,8 @@ Download your package from [CodeFactory Releases](https://github.com/LuigiGiacca
 
 Updates use the public GitHub release and verify the downloaded package's size and SHA-256 digest. Your provider profile and conversations remain in their external data directories.
 
+Open **Help → About CodeFactory** to see the running desktop version, source commit and platform. **Copy build info** includes the full commit for issue reports.
+
 To upgrade from Desktop 0.1.1–0.1.4, use **Check for updates**, approve the update, close all CodeFactory windows, and reopen Desktop after installation. Future releases use the restart action.
 
 ## Run locally
@@ -170,7 +172,9 @@ In Act, ask the agent to start a long build in the background and follow it to c
 
 Open **Background jobs** in a saved Act conversation. Enter the executable and add one row per argument. A path containing spaces goes in a single row. Check the command preview and working directory, then choose **Review and start**. You can continue chatting, reopen the conversation, inspect the job's state and output, or cancel its process tree. Each job keeps a bounded 32 KiB view of stdout and stderr. The CLI supports the same one-use command approvals as foreground commands.
 
-To repeat a finished job, choose **Use this command again** in the Desktop job monitor or in **Background jobs**. The launcher opens the selected job and restores its program and each argument, including empty arguments. You can edit them, check the working directory and choose **Review and start** for a fresh approval.
+Leave **Working folder in workspace** empty to run at the workspace root, or enter a relative folder such as packages/client. In Desktop, **Browse folders…** also lets you select the directory. The command review shows its full path.
+
+To repeat a finished job, choose **Use this command again** in the Desktop job monitor or in **Background jobs**. The launcher restores its working folder, program and each argument, including empty arguments. You can edit them and choose **Review and start** for a fresh approval.
 
 Choose **Find in output** in either Desktop view to search a snapshot of the selected job's saved output. Use **Next match** for later occurrences and **Back to live output** to follow the job again. The log survives a restart and retains the first and last 512 KiB when output exceeds 1 MiB. Search identifies any omitted bytes. Jobs created by earlier versions can search the output they retained.
 
@@ -197,9 +201,9 @@ Open **Conversation messages** to send a note to another saved conversation in t
 
 Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Paging and transcript search can skip whole segments that contain only tool traffic. Older journals remain readable. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
 
-Desktop and VS Code show a gray suggestion in the empty message box. A new chat starts with a local suggestion for its conversation mode. After a successful reply, or when you reopen a conversation, the selected model can suggest a next step from the visible exchange. Choose **Use in draft** to copy that sentence into the composer. You can also press **Tab** to accept an inline suggestion, start typing your own message, or press **Esc** to dismiss it.
+Desktop and VS Code show a gray suggestion in the empty message box. A new chat starts with a local suggestion for its conversation mode. After a successful reply, the selected model can suggest a next step. Reopening the conversation restores the saved suggestion or dismissal without a model call. Choose **Regenerate** to request a fresh suggestion for that reply. Choose **Use in draft** or press **Tab** to copy a suggestion into the composer. Start typing to enter your own message, or press **Esc** to dismiss the suggestion.
 
-Choose **Improve prompt** to revise either the inline suggestion or your draft. Edit the accepted text and choose **Send** when ready. Model-generated follow-ups and improvements appear in conversation costs. To turn off automatic suggestions for this chat, open **Tools** in Desktop or **Conversation actions** in VS Code and select **Inline suggestions: on**. The CLI can revise a draft with `suggest --session <id> --prompt "Investigate the remaining failure"`.
+Choose **Improve prompt** to revise either the inline suggestion or your draft. For a typed draft, compare the original and suggested text, then choose **Use rewrite** or **Keep original**. Your attachments stay in the composer. Edit the text and choose **Send** when ready. Model-generated follow-ups and improvements appear in conversation costs. To turn off automatic suggestions for this chat, open **Tools** in Desktop or **Conversation actions** in VS Code and select **Inline suggestions: on**. The CLI can revise a draft with `suggest --session <id> --prompt "Investigate the remaining failure"`.
 
 ### Private memory and conversation import
 
@@ -256,7 +260,7 @@ Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. Type a
 
 Use **Back in Files** and **Forward in Files** to revisit file selections, reading positions, or recorded turn diffs. Opening a new location after going back starts a new forward history for that workspace.
 
-Choose **Find in files** to search for case-sensitive text. Results are grouped by workspace-relative path and show the line number and matching text. Press **Enter** on a match to highlight it in the file preview. Choose **Ask about these lines** or **Add selected lines to message** to use it in a conversation.
+Choose **Find in files** to search for case-sensitive text. Set **Folder** to a workspace-relative directory such as `src` and **Filename pattern** to a name or wildcard such as `*.ts`. Leave either field empty to broaden the search. Results are grouped by path and show the matching line. Press **Enter** to preview a match, **F3** to advance within those results, or **Back to results** to return to the list. Choose **Ask about these lines** or **Add selected lines to message** to use the selection in a conversation.
 
 Use **F3** and **Shift+F3** to step through the matches across files. **Back to results** returns to the selected row in the same search.
 
