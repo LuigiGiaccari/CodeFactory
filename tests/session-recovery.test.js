@@ -9,6 +9,54 @@ import test from "node:test";
 import { listSessions, organizeSession, readSession, searchSessions, withSession } from "../packages/engine/sessions.js";
 import { createEngine } from "../packages/engine/index.js";
 
+test("resuming an interrupted tool batch pairs reused call IDs with the correct assistant message",async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-interrupted-tools-"));
+  t.after(() => fs.rm(tmp,{recursive:true,force:true}));
+  const home=path.join(tmp,"data"), workspace=path.join(tmp,"project"), profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,defaultProfile:"main",connection:{baseURL:"http://localhost",stream:false},
+    models:[{id:"sample"}],profiles:[{id:"main",pool:["sample"],rules:[]}]}));
+  const engine=await createEngine({home,profilePath});
+  const call=(id,name,args)=>({id,type:"function",function:{name,arguments:JSON.stringify(args)}});
+  const repeat=call("call-1","write_file",{path:"note.txt",content:"draft"});
+  const id=await withSession(home,workspace,undefined,async(session,_root,save)=>{
+    session.messages=[{role:"user",content:"First request."},{role:"assistant",content:null,tool_calls:[repeat]},
+      {role:"tool",tool_call_id:repeat.id,content:"Declined."},{role:"assistant",content:"Finished."}];
+    await save();
+    return session.sessionId;
+  });
+  const scope={workspace,sessionId:id};
+  let resumed;
+  t.mock.method(globalThis,"fetch",async(_url,{body})=>{
+    const {messages}=JSON.parse(body);
+    const message = messages.at(-1).content==="Second request." ? {role:"assistant",content:null,tool_calls:[
+      call("read","read_file",{path:"missing.txt"}),repeat]} : {role:"assistant",content:"Resumed."};
+    if (!message.tool_calls) resumed=messages;
+    return Response.json({choices:[{message,finish_reason:message.tool_calls?"tool_calls":"stop"}]});
+  });
+  const controller=new AbortController();
+  await assert.rejects(engine.run({...scope,prompt:"Second request.",signal:controller.signal,
+    approveEdit:()=>{controller.abort();return true;}}),{name:"AbortError"});
+  const saved=await readSession(home,workspace,id);
+  assert.deepEqual(saved.messages.slice(-2).map(row=>[row.role,row.tool_call_id]),[["tool","read"],["tool","call-1"]]);
+  assert.match(saved.messages.at(-1).content,/Interrupted/);
+
+  // Old journals can already contain later turns after the missing reply.
+  await withSession(home,workspace,id,async(session,_root,save)=>{
+    session.messages.pop();
+    session.messages.push({role:"user",content:"Earlier retry."});
+    await save();
+  });
+  assert.equal((await engine.run({...scope,prompt:"Resume."})).text,"Resumed.");
+  const batch=resumed.findLastIndex(row=>row.tool_calls);
+  assert.deepEqual(resumed.slice(batch+1,batch+4).map(row=>[row.role,row.tool_call_id]),
+    [["tool","read"],["tool","call-1"],["user",undefined]]);
+  assert.match(resumed[batch+2].content,/Interrupted/);
+  // Repair the provider view without moving the indices used by existing history links.
+  const journal=await readSession(home,workspace,id);
+  assert.equal(journal.messages[saved.messages.length-1].content,"Earlier retry.");
+});
+
 test("overlapping edits to the same conversation cannot lose a turn; an error releases the lock", async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "cf-session-lock-"));
   t.after(() => fs.rm(root, {recursive:true, force:true}));

@@ -58,6 +58,20 @@ function meteredProvider(config, session, save) {
 }
 
 const readTools = new Set(["read_file","search_workspace","editor_context","recall_memory"]);
+// Tool IDs belong to one assistant message. Some providers reuse them in later turns.
+function interruptedToolResults(messages, end = messages.length) {
+  const answered = new Set();
+  let i = end - 1;
+  while (messages[i]?.role === "tool") {
+    answered.add(messages[i].tool_call_id);
+    i--;
+  }
+  const calls = messages[i]?.tool_calls ?? [];
+  return calls.filter(call => !answered.has(call.id)).map(call => ({
+    role:"tool",tool_call_id:call.id,content:"Interrupted. Inspect the workspace before proposing another edit."
+  }));
+}
+
 function approvalFor(automatic, manual, guard) {
   if (!automatic) return manual;
   return guard === undefined ? () => true : guard;
@@ -125,12 +139,18 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const live = new Map([[storedRequest,request]]);
   const providerMessages = (includeImages=false) => {
     const instructions = [modeInstruction(session.mode), notes, visible.prompt].filter(Boolean).join("\n\n");
-    const prefix = instructions ? [{role:"system",content:instructions}] : [];
-    return prefix.concat(projected(session).map(message => {
+    const result = instructions ? [{role:"system",content:instructions}] : [];
+    const history = projected(session);
+    for (const [index,message] of history.entries()) {
       if (includeImages && attachment.images.length && message===storedRequest)
-        return {...request,content:[{type:"text",text:request.content},...attachment.images.map(image=>({type:"image_url",image_url:{url:image.url}}))]};
-      return live.get(message) ?? message;
-    }));
+        result.push({...request,content:[{type:"text",text:request.content},...attachment.images.map(image=>({type:"image_url",image_url:{url:image.url}}))]});
+      else result.push(live.get(message) ?? message);
+      // Old journals may have an unanswered call before a later user turn.
+      // Keep the repair in the provider view to preserve saved message indices.
+      if ((message.tool_calls || message.role === "tool") && history[index+1]?.role !== "tool")
+        result.push(...interruptedToolResults(history,index+1));
+    }
+    return result;
   };
   const toolTokens = tools.length ? estimateTokens(tools) : 0;
   const estimateInput = () => estimateTokens(providerMessages()) + attachment.tokens + toolTokens;
@@ -456,10 +476,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
           }
           session.failure = { type: error.name === "ProviderError" ? "provider" : session.outcome,
             ...(Number.isInteger(error.status) && { httpStatus: error.status }), retryable: Boolean(error.retryable) };
-          const answered = new Set(session.messages.filter(m => m.role === "tool").map(m => m.tool_call_id));
-          for (const msg of [...session.messages]) for (const call of msg.tool_calls || []) {
-            if (!answered.has(call.id)) session.messages.push({role:"tool",tool_call_id:call.id,content:"Interrupted. Inspect the workspace before proposing another edit."});
-          }
+          session.messages.push(...interruptedToolResults(session.messages));
           if (turn && turn !== previousTurn) Object.assign(error,await saveTurnWork(home,root,session,work));
           await save();
           error.sessionId = session.sessionId;

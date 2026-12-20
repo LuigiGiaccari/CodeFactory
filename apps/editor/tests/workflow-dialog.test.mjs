@@ -35,6 +35,43 @@ function view(client) {
 }
 
 for (const client of ["editor","desktop"]) {
+  test(client+" sends a conversation message once and preserves the next draft",()=>{
+    const ui=view(client), refresh={type:"inbox",messages:[],before:null,recipients:[{sessionId:"recipient"}]};
+    const respond=extra=>ui.receive({...refresh,ticket:ui.sent.at(-1).ticket,...extra});
+    ui.click("mail");
+    respond();
+    ui.get("recipient").value="recipient";
+    ui.get("mailText").value="First update";
+    ui.click("sendMail");
+    const send=ui.sent.at(-1);
+    assert.equal(send.type,"sendMessage");
+    assert.equal(ui.get("sendMail").disabled,true);
+    ui.click("sendMail");
+    ui.click("closeMail");
+    ui.click("mail");
+    assert.equal(ui.sent.at(-1),send);
+    ui.get("mailText").value="Next update";
+    respond({sent:true});
+    assert.equal(ui.get("mailText").value,"Next update");
+    assert.equal(ui.get("sendMail").disabled,false);
+    ui.click("sendMail");
+    respond({type:"error",message:"Message failed",background:true});
+    assert.equal(ui.get("mailText").value,"Next update");
+    assert.equal(ui.get("sendMail").disabled,false);
+    ui.click("sendMail");
+    respond({sent:true});
+    assert.equal(ui.get("mailText").value,"");
+
+    ui.click("refreshMail");
+    const old=ui.sent.at(-1);
+    ui.receive({type:"clear"});
+    ui.click("mail");
+    ui.receive({...refresh,ticket:old.ticket,before:"older"});
+    assert.equal(ui.get("sendMail").disabled,true);
+    assert.equal(ui.get("olderMail").hidden,true);
+    respond();
+    assert.equal(ui.get("sendMail").disabled,false);
+  });
   test(client+" applies Act permissions to the selected scope and discards cancelled edits",()=>{
     const ui=view(client), conversationKey="task-one";
     const none={read:false,edit:false,commands:false,mcp:false};

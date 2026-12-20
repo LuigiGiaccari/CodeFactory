@@ -127,7 +127,14 @@ async function findFiles(workspace, input, searchWorkspace, signal) {
   const exact = await locate(root,name,false).then(
     async ({file}) => path.relative(root,await fs.realpath(file)).split(path.sep).join("/"),() => undefined);
   if (exact && name.includes("/")) return {paths:[exact],line,truncated:false};
-  const {matches,truncated} = JSON.parse(await searchWorkspace({query:name,mode:"path"},root,signal));
+  let listing;
+  try { listing = await searchWorkspace({query:name,mode:"path"},root,signal); }
+  catch (error) {
+    signal?.throwIfAborted();
+    if (exact) return {paths:[exact],line,truncated:true};
+    throw error;
+  }
+  const {matches,truncated} = JSON.parse(listing);
   const paths = exact ? [exact] : [];
   for (const match of matches) {
     signal?.throwIfAborted();
@@ -146,16 +153,19 @@ async function previewFile(workspace, ref, atLine, readText) {
     if (atLine && stat.size > previewLimit) {
       // Reuse the engine's bounded range reader so a change beyond the first
       // 64 KiB is visible without loading the complete file into the renderer.
-      const firstLine = Math.max(1,atLine-20);
-      try {
-        const text = await readText(file,stat,{startLine:firstLine,endLine:firstLine+127});
-        const current = await locate(workspace,ref,false);
-        if (!sameFile(stat,current.stat)) throw Error("The file changed while reading. Open it again.");
-        return {path:ref,text,firstLine,size:stat.size,truncated:firstLine > 1 || Buffer.byteLength(text) < stat.size};
-      } catch (error) {
-        // The current file may be shorter, or its lines too large to preview.
-        // The ordinary file preview remains available in either case.
-        if (!/Range starts beyond|range is beyond|selected text exceeds/.test(error.message)) throw error;
+      const contextStart = Math.max(1,atLine-20);
+      for (const [firstLine,endLine] of [[contextStart,contextStart+127],[atLine,atLine]]) {
+        try {
+          const text = await readText(file,stat,{startLine:firstLine,endLine});
+          const current = await locate(workspace,ref,false);
+          if (!sameFile(stat,current.stat)) throw Error("The file changed while reading. Open it again.");
+          return {path:ref,text,firstLine,size:stat.size,truncated:firstLine > 1 || Buffer.byteLength(text) < stat.size};
+        } catch (error) {
+          // A large neighboring line can exhaust the budget even when the target fits.
+          if (/selected text exceeds/.test(error.message)) continue;
+          if (/Range starts beyond|range is beyond/.test(error.message)) break;
+          throw error;
+        }
       }
     }
     const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);

@@ -23,7 +23,7 @@ test("CLI from the extracted portable ZIP", async t => {
     assert.deepEqual(await json(["models","--config",profile],options),["standard","unavailable"]);
     assert.deepEqual(await json(["profiles"]),["default","fallback"]);
     const inputs = [{profile:"default"},{profile:"fallback",disabledModels:["unavailable"]}];
-    const routes = await json(["route","--stdin"],{input:JSON.stringify(inputs)});
+    const routes = await json(["route","--stdin"],{input:"\uFEFF"+JSON.stringify(inputs)});
     assert.deepEqual(routes.map(r => r.candidates),[["standard"],["standard"]]);
     assert.deepEqual(routes[1].excluded.disabled,["unavailable"]);
     assert.equal((await json(["route","--stdin","--model","standard"],{input:'{"model":"unavailable"}'})).model,"standard");
@@ -184,7 +184,7 @@ test("CLI from the extracted portable ZIP", async t => {
     assert.equal((await json(authorized)).text, repair.denied);
     await assert.rejects(fs.stat(path.join(root, ".test-runs")), {code: "ENOENT"});
 
-    await fs.writeFile(ticket, JSON.stringify([repair.testCommand]));
+    await fs.writeFile(ticket, "\uFEFF"+JSON.stringify([repair.testCommand]));
     await fail([...authorized, "--no-tools", "--json"], /unsupported tool use/);
     assert.equal(requests.at(-1).tools, undefined);
     await assert.rejects(fs.stat(path.join(root, ".test-runs")), {code: "ENOENT"});
