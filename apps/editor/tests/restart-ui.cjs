@@ -35,8 +35,8 @@ exports.verify=async function verify(frame,{workspace,send,reply,approveEdit,fre
   }
   async function sourceAgain() {
     await selectSession(source);
+    await frame.waitForFunction(id=>document.querySelector("#sessions").value===id,source);
     await frame.locator("#chat").getByText(fixture.editedReply,{exact:true}).waitFor();
-    assert.equal(await sessions.inputValue(),source);
   }
   await review();
   await frame.locator("#closeRestart").click();
@@ -65,7 +65,8 @@ exports.verify=async function verify(frame,{workspace,send,reply,approveEdit,fre
     assert.equal(await frame.locator("#restartTurn").inputValue(),"3");
     await frame.locator("#forkKeep").press("Enter");
     await frame.waitForFunction(({id,draft})=>!document.querySelector("#restartDialog").open &&
-      document.querySelector("#prompt").value===draft && document.querySelector("#sessions").value!==id,
+      document.querySelector("#prompt").value===draft && document.querySelector("#sessions").value &&
+      document.querySelector("#sessions").value!==id,
       {id:source,draft:fixture.first});
     assert.equal(await duplicates.count(),1);
     assert.ok(await frame.locator("#chat").getByText(fixture.editedReply,{exact:true}).isVisible());
