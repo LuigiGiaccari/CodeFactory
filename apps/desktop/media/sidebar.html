@@ -3,10 +3,25 @@
 <aside id="workspaceSidebar" aria-label="Workspace sidebar">
   <div class="side-brand"><span class="side-brandmark" aria-hidden="true">{{brandmark}}</span>CodeFactory<button type="button" id="sideClose" aria-label="Close sidebar" title="Close sidebar">×</button></div>
   <nav class="side-nav" aria-label="Workspace views">
+    <button id="sideProjects" type="button" aria-controls="sideProjectsPane"><span class="side-nav-icon icon-projects" aria-hidden="true"></span>Projects</button>
     <button id="sideConversations" type="button" aria-current="page" aria-controls="sideConversationPane"><span class="side-nav-icon icon-conversations" aria-hidden="true"></span>Conversations</button>
     <button id="sideFiles" type="button" aria-controls="sideFilesPane"><span class="side-nav-icon icon-files" aria-hidden="true"></span>Files</button>
     <button id="sideBrowser" type="button" aria-controls="sideBrowserPane"><span class="side-nav-icon icon-browser" aria-hidden="true"></span>Browser</button>
   </nav>
+  <section id="sideProjectsPane" class="side-pane" aria-labelledby="sideProjectsHeading" hidden>
+    <div class="side-heading"><h2 id="sideProjectsHeading">Projects</h2>
+      <button id="newProject" class="project-action" type="button" aria-haspopup="dialog" aria-label="New project">+ New</button>
+    </div>
+    <ul id="projectList" aria-label="Saved projects"></ul>
+    <p id="projectEmpty" class="side-muted">Create a project to group folders and conversations.</p>
+    <div id="projectContents" hidden>
+      <div class="side-heading"><h3>Folders</h3><button id="projectAddFolder" class="project-action" type="button">Add folders…</button></div>
+      <ul id="projectFolders" aria-label="Project folders"></ul>
+      <div class="side-heading"><h3>Conversations</h3><button id="projectNewChat" class="project-action" type="button" aria-label="New project conversation">+ New chat</button></div>
+      <ul id="projectChats" aria-label="Project conversations"></ul>
+      <p id="projectChatStatus" class="side-muted" role="status"></p>
+    </div>
+  </section>
   <section id="sideConversationPane" class="side-pane" aria-label="Workspace conversations">
     <div class="side-heading side-history-heading">
       <h2 id="sideHistoryHeading">Recent</h2>
@@ -90,6 +105,15 @@
     </button>
   </div>
 </aside>
+<dialog id="newProjectDialog" aria-labelledby="newProjectHeading">
+  <h2 id="newProjectHeading">New project</h2>
+  <form id="newProjectForm">
+    <label for="newProjectName">Project name</label>
+    <input id="newProjectName" type="text" maxlength="100" required autocomplete="off" autofocus>
+    <p class="side-muted">Choose one or more folders in the next step.</p>
+    <div><button id="newProjectCancel" type="button">Cancel</button><button id="newProjectChoose" type="submit" disabled>Choose folders…</button></div>
+  </form>
+</dialog>
 <dialog id="fileTextDialog" aria-labelledby="fileTextHeading">
   <div class="side-heading"><h2 id="fileTextHeading">Find in files</h2>
     <form method="dialog"><button class="side-small" aria-label="Close Find in files" title="Close">×</button></form>

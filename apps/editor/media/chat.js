@@ -52,6 +52,9 @@
     return model ? !imageRoutes.models.includes(model) : !imageRoutes.profiles.includes(by("presets").value);
   }
   function updateSend() {
+    const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
+    const draftBlocked = locked || setupIncomplete || awaitingDraftReady || waitingForModel;
+    suggestions.updateButtons(draftBlocked);
     const incompatible = incompatibleImages();
     const warning = by("imageCompatibility");
     if (warning) {
@@ -63,8 +66,7 @@
         by("chooseImageModel").hidden = !imageRoutes.models.length;
       }
     }
-    by("send").disabled = locked || setupIncomplete || awaitingDraftReady || !!imagePastePending?.() || incompatible ||
-      (!editor && by("draftModelNotice")?.hidden === false) ||
+    by("send").disabled = draftBlocked || !!imagePastePending?.() || incompatible ||
       hasMissingAttachments || (imageNames.length > 0 && !imageRoutes);
   }
   const retryButton=by("editRetry"), retryFallback=retryButton.parentElement;
@@ -216,7 +218,7 @@
       "chooseWorkspace",
       "send","editRetry",
       "report",
-      "mode","memory","trees","importChat","compact","executePlan","showPlan","rules","restart","suggest","earlier",
+      "mode","memory","trees","importChat","compact","executePlan","showPlan","rules","restart","earlier",
     ])
       by(id).disabled = value;
     (by("attachmentChips") || by("reviewAttachments")).disabled = value;
@@ -267,6 +269,7 @@
     } else if (m.type === "location") {
       by("location").textContent = m.workspace;
       selectDraft(m);
+      updateSend();
     } else if (m.type === "running") {
       lock(true);
       estimateDraft();
@@ -435,6 +438,7 @@
   };
   prompt.oninput = () => {
     suggestions.invalidate();
+    updateSend();
     saveDraft(draftKey,prompt.value);
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
     estimateDraft();

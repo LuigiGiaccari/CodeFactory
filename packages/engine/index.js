@@ -122,7 +122,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (layout) input.onAttachmentReceipt?.({index:start,text:storedRequest.content,attachments:layout});
   }
 
-  const scope = {home, workspace:root, config};
+  const scope = {home:input.preferencesHome, workspace:root, config};
   let notes = "";
   const memoryAllowed = toolsEnabled && await memoryEnabled(scope);
   const editor = toolsEnabled && input.editorTools;
@@ -344,31 +344,32 @@ async function runTurn(config, home, session, root, save, request, input, permis
   throw new Error("Session reached the tool turn limit.");
 }
 
-export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFILE || defaultProfilePath(), home = dataHome() } = {}) {
+export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFILE || defaultProfilePath(),
+  home = dataHome(), preferencesHome = home } = {}) {
   const file = await fs.realpath(profilePath);
   const config = await loadProfile(file);
   const mcpSettings = mcpProfileSettings(file,config);
   return {
     readSelection, readImage,
     ...mcpSettings.actions,
-    ...restartActions(home),
+    ...restartActions(home,preferencesHome),
     ...worktreeActions({home, config}),
     ...jobActions(home),
-    ...privateActions({home, config}),
-    ...modelFavorites(home, config.models),
+    ...privateActions({home:preferencesHome, sessionHome:home, config}),
+    ...modelFavorites(preferencesHome, config.models),
     ...mailActions(home),
     async actPermissions({workspace,sessionId} = {}) {
-      const defaults = await readActDefaults(home,workspace);
+      const defaults = await readActDefaults(preferencesHome,workspace);
       return {defaults,current:sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : {...defaults}};
     },
     async setActPermissions({workspace,sessionId,scope,permissions,previousPermissions}) {
       if (scope === "defaults") {
         const current = sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : undefined;
-        const defaults = await writeActDefaults(home,workspace,permissions,previousPermissions);
+        const defaults = await writeActDefaults(preferencesHome,workspace,permissions,previousPermissions);
         return {defaults,current:current ?? {...defaults}};
       }
       if (scope !== "conversation") throw new Error("Choose default or conversation Act permissions.");
-      const defaults = await readActDefaults(home,workspace);
+      const defaults = await readActDefaults(preferencesHome,workspace);
       if (!sessionId) return {defaults,current:checkedPermissions(permissions,defaults.web)};
       return withWorktreeRun(home,workspace,() => withActiveSession(home,workspace,sessionId,async (session,root,save) => {
         const current = sessionPermissions(session);
@@ -430,7 +431,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           if (session.ledger?.length) error.sessionId = session.sessionId;
           throw error;
         }
-      }));
+      },preferencesHome));
     },
     async compact({ workspace, sessionId, signal }) {
       if (!sessionId) throw new Error("Select a conversation.");
@@ -454,7 +455,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       const root = await fs.realpath(input.workspace || process.cwd());
       const session = input.sessionId ? await readActiveSession(home,root,input.sessionId) : {messages:[]};
       session.mode = validMode(input.mode ?? session.mode ?? "act");
-      return runConversation(await mcpSettings.forWorkspace(root),home,session,root,undefined,request,{...input,prepared});
+      return runConversation(await mcpSettings.forWorkspace(root),home,session,root,undefined,request,{...input,prepared,preferencesHome});
     },
     sessions: workspace => listSessions(home, workspace),
     async conversationHistory({ workspace, sessionId }) {
@@ -491,7 +492,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         } else session.mode = validMode(input.mode ?? session.mode ?? "act");
         const previousTurn = session.restartTurns?.at(-1);
         const work={files:[],commands:[]};
-        try { return await runConversation(await mcpSettings.forWorkspace(root), home, session, root, save, request, {...input,prepared,activity,work}); }
+        try { return await runConversation(await mcpSettings.forWorkspace(root), home, session, root, save, request, {...input,prepared,activity,work,preferencesHome}); }
         catch (error) {
           session.outcome = input.signal?.aborted ? "cancelled" : "failed";
           const turn = session.restartTurns?.at(-1);
@@ -510,7 +511,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           error.sessionId = session.sessionId;
           throw error;
         }
-      }));
+      },preferencesHome));
     },
   };
 }

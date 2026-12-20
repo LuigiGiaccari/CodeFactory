@@ -27,6 +27,11 @@ button { cursor:pointer } button:disabled { opacity:.55 } button:focus-visible,s
 #composer { flex:none; min-width:0; margin:0 auto }
 #prompt { resize:none; max-height:18vh }
 .composer-actions { margin-top:.4rem }
+.prompt-tools { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.3rem; margin:.25rem 0 }
+.prompt-tools #contextEstimate { flex:1 1 4rem; overflow-wrap:anywhere; font-size:.8rem }
+.prompt-tools button { background:transparent; color:inherit; border-color:transparent; font-size:.8rem; padding:.25rem .4rem }
+.prompt-tools button:hover:enabled { text-decoration:underline }
+#suggestDialog input[type=checkbox] { vertical-align:middle }
 .pending-attachments { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem; max-height:8vh; overflow:auto }
 .pending-attachments:has(#reviewAttachments:not([hidden])) { margin-top:.4rem }
 article { border-top:1px solid color-mix(in srgb, currentColor 20%, transparent); padding:.8rem 0; white-space:pre-wrap; line-height:1.5 }

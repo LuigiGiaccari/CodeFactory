@@ -181,9 +181,9 @@ Open **Conversation messages** to send a note to another saved conversation in t
 
 Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Paging and transcript search can skip whole segments that contain only tool traffic. Older journals remain readable. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
 
-Type a draft and choose **Suggest prompt** to ask the configured model for a revision. The request keeps the draft intact and gives the latest user request and assistant reply priority when fitting history to the model. Choose **Use suggestion** to copy the revision into the composer. The preview has its own cost entry. In the CLI, use `suggest --session <id> --prompt "Investigate the remaining failure"`.
+In the Desktop or VS Code composer, choose **Improve prompt** to revise what you have typed. Choose **Suggest a prompt** for a starting question in a new chat or a next step based on the conversation. Both actions use the selected model and have their own cost entries. Edit the preview, then choose **Use in draft** or **Replace draft**. Press **Send** when you are ready. In the CLI, use `suggest --session <id> --prompt "Investigate the remaining failure"` to revise a draft.
 
-For automatic suggestions in Desktop or VS Code, open **Suggest prompt** and enable **Suggest a follow-up after each reply in this chat**. After a successful reply, an empty composer can show a proposed next message based on the visible conversation. Choose **Use in draft** to edit it or **Dismiss** to clear it. Starting to type cancels a pending suggestion. The setting is per conversation, defaults to off, and each request is metered.
+For automatic suggestions in Desktop or VS Code, open **Suggest a prompt** and enable **Suggest a follow-up after each reply in this chat**. After a successful reply, an empty composer can show a proposed next message based on the visible conversation. Choose **Use in draft** to edit it or **Dismiss** to clear it. Starting to type cancels a pending suggestion. The setting is per conversation, defaults to off, and each request is metered.
 
 ### Private memory and conversation import
 
@@ -218,7 +218,9 @@ The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees
 
 ### Desktop sidebar
 
-On first use, choose a workspace and a provider profile beside the message box. **Settings** shows the active profile filename. To switch projects, open the workspace picker in the header. Each recent entry shows its parent folder. Choose **Browse…** to open another folder.
+Open **Projects** in the sidebar and choose **New project**, or use **File → New Project…**. Name the project and select one or more folders. You can add folders later. Select the folder where you want to work and start a conversation. The project lists conversations from all its folders, and opening a conversation restores its working folder.
+
+To work in a standalone folder, use **File → Open Folder…** or choose a recent workspace from the header. On first use, choose a provider profile beside the message box. **File → Settings…** shows the active profile. The **Edit** menu provides clipboard and undo commands, **View** controls the sidebar and zoom, and **Help** shows the installed version and checks for updates.
 
 **Conversations** lists the current workspace’s chats. Open a conversation’s row menu to rename it or pin it above **Recent**. Unpinning returns it to **Recent**. Search finds titles and saved messages in both lists, including older pages of a conversation. Select a highlighted snippet to jump to that message, or a matching title to resume at the latest reply. **Open parallel conversation** opens another window. Completed conversations appear in other windows for the same workspace.
 

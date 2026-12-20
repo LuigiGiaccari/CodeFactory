@@ -129,6 +129,10 @@ function createAttachmentChips(by, post, review) {
   by("welcomeProfile").onclick = () => api.postMessage({type:"setup"});
   api.onMessage(message => {
     if (message.type !== "desktopSetup") return;
+    const project = message.projects?.find(item => item.id === message.projectId);
+    by("activeProjectName").textContent = project?.name || "";
+    by("activeProjectName").hidden = !project;
+    by("activeProjectName").title = project?.name || "";
     by("activeProfile").textContent = message.profileName || "None selected";
     by("welcomeProfile").hidden = !!message.profileName;
     by("welcomeWorkspace").hidden = !!message.workspace;

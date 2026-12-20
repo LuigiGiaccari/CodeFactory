@@ -10,6 +10,7 @@
   const select = by("sessions");
 
   const views = {
+    projects: [by("sideProjects"), by("sideProjectsPane")],
     conversations: [by("sideConversations"), by("sideConversationPane")],
     files: [by("sideFiles"), by("sideFilesPane")],
     browser: [by("sideBrowser"), by("sideBrowserPane")],
@@ -62,6 +63,16 @@
   const selectionStatus = by("sideSelectionStatus");
   let previewId, conversationKey, addingSelection = false, highlighted = false;
   const address = by("sideAddress");
+  function showProjects() {
+    view = "projects";
+    expanded = true;
+    clearSearchHit();
+    updateLayout();
+  }
+  const setProjectsVisible = createProjectsPane(by,api,showProjects,() => {
+    if (narrow.matches) collapse();
+    by("prompt").focus();
+  });
   function openWorkspaceFile(path,line,column) {
     expanded = true;
     views.files[0].click();
@@ -110,6 +121,7 @@
     if (expanded && view === "files" && !treeRequested && workspaceKey) reloadTree();
     if (!expanded || view !== "files") clearHighlight();
     selectResizablePane(expanded && !narrow.matches ? view : null);
+    setProjectsVisible(expanded && view === "projects");
     updateBrowserBounds();
   }
   function collapse() {
@@ -933,7 +945,9 @@
     by("sideBrowserSelectionHint").hidden = !url;
   }
   api.onMessage(m => {
-    if (m.type === "openQuickFile") {
+    if (m.type === "showProjects") {
+      showProjects();
+    } else if (m.type === "openQuickFile") {
       openQuickFile();
     } else if (m.type === "ready") {
       loadTextDrafts();

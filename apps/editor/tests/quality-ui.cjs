@@ -24,9 +24,9 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   const draft = frame.locator("#prompt"),dialog=frame.locator("#suggestDialog[open]");
   await draft.fill(quality.draft);
   for (const use of [false,true]) {
-    await clickTool(frame,"#suggest");
+    await frame.locator("#composer #improve").click();
     await dialog.waitFor();
-    await frame.waitForFunction(value=>document.querySelector("#suggestionText").textContent===value,quality.suggestion);
+    await frame.waitForFunction(value=>document.querySelector("#suggestionText").value===value,quality.suggestion);
     if (use) await dialog.locator("#autoFollowups").check();
     await dialog.locator(use?"#useSuggestion":"#closeSuggestion").click();
     await dialog.waitFor({state:"hidden"});
@@ -42,9 +42,16 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   await selectSession(id);
   await rows.last().getByText("Pending: validate catalog.csv against the sample rows.",{exact:true}).waitFor();
   await frame.waitForFunction(()=>document.querySelector("#autoFollowups").checked);
-  await clickTool(frame,"#suggest");
+  const resumedRows=await rows.count();
+  await frame.locator("#composer #suggest").click();
   assert.equal(await dialog.locator("#autoFollowups").isChecked(),true);
-  await dialog.locator("#closeSuggestion").click();
+  await frame.waitForFunction(value=>document.querySelector("#suggestionText").value===value,quality.idea);
+  assert.equal(await draft.inputValue(),"");
+  const editedIdea=quality.idea+" Include the sample filenames.";
+  await dialog.locator("#suggestionText").fill(editedIdea);
+  await dialog.locator("#useSuggestion").click();
+  assert.equal(await draft.inputValue(),editedIdea);
+  assert.equal(await rows.count(),resumedRows);
   for (const action of ["dismissFollowup","useFollowup"]) {
     await draft.fill(quality.progress);
     await frame.locator("#send").click();
@@ -55,7 +62,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     assert.equal(await draft.inputValue(),action==="useFollowup"?quality.followup:"");
   }
   const completed=JSON.parse(await fs.readFile(file,"utf8"));
-  assert.equal(completed.ledger.filter(row=>row.kind==="suggestion" && row.status==="success").length,4);
+  assert.equal(completed.ledger.filter(row=>row.kind==="suggestion" && row.status==="success").length,5);
   assert.equal(completed.messages.length+completed.historyParts.messages.reduce((n,part)=>n+part.count,0),quality.count+4);
   await draft.fill("");
 };

@@ -5,6 +5,8 @@ const { pathToFileURL } = require("node:url");
 const { homedir } = require("node:os");
 const {randomUUID} = require("node:crypto");
 const {createBrowserPane} = require("./browser.cjs");
+const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
+  workspaceIdentity, projectSessions, sameFolder} = require("./projects.cjs");
 const {listDirectory, previewFile, findFiles, findText, resolveLocations} = require("./workspace-files.cjs");
 
 app.setName("CodeFactory");
@@ -96,6 +98,7 @@ async function initialize() {
   };
   const page = path.join(__dirname, "media", "index.html");
   const conversations = new Map();
+  require("./menu.cjs").installApplicationMenu(win => conversations.has(win?.webContents));
   const fromChat = event => {
     const chat = conversations.get(event.sender);
     if (chat && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === pathToFileURL(page).href) return chat;
@@ -137,7 +140,7 @@ async function initialize() {
   });
   function publishedWorkspace(chat) {
     const root=chat?.host.activeWorkspace();
-    return root===chat?.publishedRoot ? root : undefined;
+    return chat && root===chat.publishedRoot && chat.projectId()===chat.publishedProject ? root : undefined;
   }
   ipcMain.handle("codefactory:search-conversations", async (event, request) => {
     const chat = fromChat(event);
@@ -149,7 +152,7 @@ async function initialize() {
     const controller = new AbortController();
     chat.searchController = controller;
     try {
-      const results = await searchSessions(dataHome(),workspace,request.query,controller.signal);
+      const results = await searchSessions(chat.sessionHome(),workspace,request.query,controller.signal);
       controller.signal.throwIfAborted();
       return results;
     } catch (error) {
@@ -164,8 +167,9 @@ async function initialize() {
     const workspace = publishedWorkspace(chat);
     if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
       throw Error("Choose a workspace to organize its conversations.");
-    const home = dataHome();
+    const home = chat.sessionHome();
     await withWorktreeRun(home,workspace,() => organizeSession(home,workspace,request));
+    announceProjectHistory(chat.publishedProject);
     await Promise.all([...conversations.values()].filter(other => other.workspaceKey === request.workspaceKey)
       .map(other => other.refreshHistory()));
   });
@@ -181,7 +185,7 @@ async function initialize() {
       const controller = new AbortController();
       chat.changeRequest = controller;
       try {
-        const home = dataHome(), manifest = await readManifest(home,workspace,request.sessionId);
+        const home = chat.sessionHome(), manifest = await readManifest(home,workspace,request.sessionId);
         const result = request.action === "chatChanges" ? await changedFilesInChat(home,manifest,controller.signal) :
           await recordedFileAtTurn(home,manifest,request.start,request.path);
         controller.signal.throwIfAborted();
@@ -269,13 +273,13 @@ async function initialize() {
     const chat = fromChat(event);
     if (!chat) return;
     if (msg?.type === "parallel") {
-      void openConversation(chat.workspace(),true).catch(error=>chat.win.webContents.send("codefactory:response",{type:"error",message:error.message}));
+      void openConversation(chat.workspace(),true,chat.projectId()).catch(error=>chat.win.webContents.send("codefactory:response",{type:"error",message:error.message}));
     } else void chat.host.handle(msg);
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
   const {defaultProfilePath} = await import(pathToFileURL(path.join(__dirname, "engine/profile.js")).href);
-  const {withWorktreeRun} = await import(pathToFileURL(path.join(__dirname, "engine/worktrees.js")).href);
+  const {withWorktreeRun,worktreeActions} = await import(pathToFileURL(path.join(__dirname, "engine/worktrees.js")).href);
   const {selectionFromPreview,reviewImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readTextPage} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
@@ -283,11 +287,26 @@ async function initialize() {
   const {changedFilesInChat,recordedFileAtTurn} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   const {draftAttachmentStore} = await import(pathToFileURL(path.join(__dirname,"engine/draft-attachments.js")).href);
-  await openConversation(settings.workspace,false);
+  ipcMain.handle("codefactory:project-sessions", (event, id) => {
+    if (!fromChat(event)) throw Error("Open a Desktop window to view project conversations.");
+    const project = projectById(settings,id);
+    const home = projectHome(dataHome(),project);
+    return projectSessions(project,home,listSessions,worktreeActions({home}).worktrees);
+  });
+  function announceProjectHistory(id) {
+    if (id) for (const other of conversations.values()) other.send({type:"projectHistoryChanged",id});
+  }
+  const initialProject = settings.projects?.find(item => item.id === settings.projectId);
+  const initialWorkspace = initialProject ?
+    await availableFolder({...initialProject,lastFolder:settings.workspace}).catch(() => initialProject.folders[0]) : settings.workspace;
+  await openConversation(initialWorkspace,false,initialProject?.id);
   if (packagedWindows) void updater.start();
 
-  async function openConversation(initialWorkspace,parallel) {
+  async function openConversation(initialWorkspace,parallel,currentProjectId) {
     let currentWorkspace=initialWorkspace;
+    const currentProject = () => currentProjectId ? projectById(settings,currentProjectId) : undefined;
+    const sessionHome = () => projectHome(dataHome(),currentProject());
+    const locationIdentity = root => workspaceIdentity(currentProject(),root);
     let activeProfile;
     const trees=new Map(Object.entries(settings.taskTrees || {}));
     const selectedSessions=new Map(Object.entries(parallel ? {} : settings.selectedSessions || {}));
@@ -300,7 +319,7 @@ async function initialize() {
       width: 1180,
       height: 720,
       backgroundColor: colors[nativeTheme.themeSource],
-      autoHideMenuBar: true,
+      autoHideMenuBar: false,
       webPreferences: {
         preload: path.join(__dirname, "preload.cjs"),
         contextIsolation: true,
@@ -329,7 +348,62 @@ async function initialize() {
     const send = msg => {
       if (!win.isDestroyed()) win.webContents.send("codefactory:response",msg);
     };
-    const sameFolder = (a,b) => path.relative(a,b) === "";
+    async function pickFolders() {
+      const result = await dialog.showOpenDialog(win,{buttonLabel:"Add folders",properties:["openDirectory","multiSelections"]});
+      return result.canceled || !result.filePaths.length ? undefined : selectedFolders(result.filePaths);
+    }
+    async function addProjectFolder(id) {
+      projectById(settings,id);
+      const folders = await pickFolders();
+      if (!folders) return;
+      await save(s => ({projects:s.projects.map(project => project.id===id ? extendProject(project,folders) : project)}));
+      for (const other of conversations.values()) other.reportSetup();
+    }
+    async function chooseProject(request) {
+      let project;
+      const creating = request.type === "createProject";
+      if (creating) {
+        const name = displayName(request.name);
+        const folders = await pickFolders();
+        if (!folders) return false;
+        project = createProject(name,folders);
+      } else {
+        project = projectById(settings,request.id);
+      }
+      const folder = await availableFolder(project,request.folder);
+      const key = workspaceIdentity(project,folder);
+      const choosingChat = request.sessionId !== undefined || request.newChat === true;
+      const home = projectHome(dataHome(),project);
+      let sessionRoot = folder;
+      if (choosingChat && request.treeId) {
+        const managed = await worktreeActions({home}).worktrees({workspace:folder});
+        const tree = managed.find(item=>item.id===request.treeId);
+        if (!tree) throw Error("This project worktree is unavailable.");
+        sessionRoot = tree.workspace;
+      }
+      if (request.sessionId !== undefined &&
+          !(await listSessions(home,sessionRoot)).some(item=>item.sessionId===request.sessionId))
+        throw Error("This conversation is unavailable in the selected project folder.");
+      const sessionKey = workspaceIdentity(project,sessionRoot);
+      const selected = request.sessionId || null;
+      const treeId = request.treeId || null;
+      await save(s => ({
+        projects:creating ? [...(s.projects || []),project] :
+          s.projects.map(item=>item.id===project.id ? {...item,lastFolder:folder} : item),
+        ...(!parallel && {projectId:project.id,workspace:folder}),
+        ...(!parallel && choosingChat && {
+          taskTrees:{...s.taskTrees,[key]:treeId},selectedSessions:{...s.selectedSessions,[sessionKey]:selected}
+        })
+      }));
+      currentProjectId = project.id;
+      currentWorkspace = folder;
+      if (choosingChat) {
+        trees.set(key,treeId);
+        selectedSessions.set(sessionKey,selected);
+      }
+      for (const other of conversations.values()) if (other !== chat) other.reportSetup();
+      return true;
+    }
     function recentFolders(saved, current) {
       const recent = [];
       for (const dir of [current, saved.workspace, ...(Array.isArray(saved.recentWorkspaces) ? saved.recentWorkspaces : [])]) {
@@ -340,6 +414,7 @@ async function initialize() {
     function reportSetup() {
       send({type:"desktopSetup", profileName:activeProfile ? path.basename(activeProfile) : "",
         workspace:currentWorkspace, activePath:host.activeWorkspace(),
+        projects:settings.projects || [], projectId:currentProjectId || null,
         recentWorkspaces:recentFolders(settings,currentWorkspace).map(dir => ({
           path:dir, name:path.basename(dir) || dir, parent:path.dirname(dir)
         }))});
@@ -353,7 +428,7 @@ async function initialize() {
       const workspace = publishedWorkspace(chat), key = chat.workspaceKey, ticket = ++revision;
       if (!workspace || !key || win.isDestroyed()) return;
       try {
-        const sessions = await listSessions(dataHome(),workspace);
+        const sessions = await listSessions(sessionHome(),workspace);
         if (ticket === revision && key === chat.workspaceKey && workspace===publishedWorkspace(chat))
           send({type:"sidebarSessions",workspaceKey:key,sessions});
       } catch {
@@ -363,9 +438,11 @@ async function initialize() {
     const host = createChatHost({
       draftAttachments: parallel ? undefined : draftAttachmentStore(data),
       imageDrafts: true,
-      createEngine: async ({profilePath}) => {
+      getEngineScope: sessionHome,
+      getWorkspaceIdentity: locationIdentity,
+      createEngine: async ({profilePath,scope}) => {
         const file = profilePath || process.env.CODEFACTORY_PROFILE || defaultProfilePath();
-        const instance = await engineMod.createEngine({profilePath:file});
+        const instance = await engineMod.createEngine({profilePath:file,home:scope,preferencesHome:dataHome()});
         activeProfile = file;
         reportSetup();
         return instance;
@@ -375,6 +452,7 @@ async function initialize() {
         if (msg.type === "location") {
           locationRevision = revision;
           chat.publishedRoot=host.activeWorkspace();
+          chat.publishedProject=currentProjectId;
         }
         if (msg.type === "location" && msg.workspaceKey!==chat.workspaceKey) {
           chat.searchController?.abort();
@@ -383,6 +461,7 @@ async function initialize() {
           chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
         if (msg.type === "ready") {
+          announceProjectHistory(currentProjectId);
           // A peer may have renamed or pinned a conversation while this host
           // was preparing its ready snapshot. Read back the newer metadata.
           if (revision !== locationRevision) void refreshHistory();
@@ -396,10 +475,10 @@ async function initialize() {
       },
       getProfile: () => settings.profile,
       canManageMcp: () => !win.isDestroyed(),
-      getSelectedSession: root => selectedSessions.get(root),
-      getNewDraftMode: root => newDraftModes.get(root || ""),
+      getSelectedSession: root => selectedSessions.get(locationIdentity(root)),
+      getNewDraftMode: root => newDraftModes.get(root ? locationIdentity(root) : ""),
       setNewDraftMode: async (root,mode) => {
-        const key = root || "";
+        const key = root ? locationIdentity(root) : "";
         if (newDraftModes.get(key) === mode) return;
         const next = new Map(newDraftModes);
         if (mode) next.set(key,mode);
@@ -408,15 +487,18 @@ async function initialize() {
         newDraftModes = next;
       },
       setSelectedSession: async (root,id) => {
+        if (!root) return;
+        const key=locationIdentity(root);
         const selected=id || null;
-        if (!root || selectedSessions.get(root)===selected) return;
-        if (!parallel) await save(s=>({selectedSessions:{...s.selectedSessions,[root]:selected}}));
-        selectedSessions.set(root,selected);
+        if (selectedSessions.get(key)===selected) return;
+        if (!parallel) await save(s=>({selectedSessions:{...s.selectedSessions,[key]:selected}}));
+        selectedSessions.set(key,selected);
       },
-      getTree: root => trees.get(root),
+      getTree: root => trees.get(locationIdentity(root)),
       setTree: (root,id) => {
-        trees.set(root,id);
-        if (!parallel) return save(s=>({taskTrees:{...s.taskTrees,[root]:id}}));
+        const key=locationIdentity(root);
+        trees.set(key,id);
+        if (!parallel) return save(s=>({taskTrees:{...s.taskTrees,[key]:id}}));
       },
       openWorkspaces: () => Array.from(conversations.values(),chat=>chat.host.activeWorkspace()).filter(Boolean),
       chooseTranscript: () => pick("Import conversation",["openFile"],[{name:"Conversation",extensions:["json","jsonl","md","markdown"]}]),
@@ -428,7 +510,7 @@ async function initialize() {
           [{ name: "Configuration", extensions: ["json"] }],
         );
         if (!file) return false;
-        const engine = await engineMod.createEngine({profilePath:file});
+        const engine = await engineMod.createEngine({profilePath:file,home:sessionHome(),preferencesHome:dataHome()});
         await save({profile:file});
         activeProfile = file;
         for (const other of conversations.values()) {
@@ -437,14 +519,17 @@ async function initialize() {
         return {engine};
       },
       getWorkspace: () => currentWorkspace,
+      chooseProject,
+      addProjectFolder,
       chooseWorkspace: async recent => {
         const choices = recentFolders(settings,currentWorkspace);
         if (recent !== undefined && !choices.includes(recent)) throw Error("Choose a listed workspace or browse for a folder.");
         const picked = recent ?? await pick("Use workspace", ["openDirectory"]);
-        if (!picked || (currentWorkspace && sameFolder(currentWorkspace,picked))) return false;
-        const folder = [...choices,...selectedSessions.keys()].find(dir=>sameFolder(dir,picked)) || picked;
+        if (!picked || (!currentProjectId && currentWorkspace && sameFolder(currentWorkspace,picked))) return false;
+        const folder = [...choices,...[...selectedSessions.keys()].filter(dir=>path.isAbsolute(dir))].find(dir=>sameFolder(dir,picked)) || picked;
         if (!(await fs.stat(folder).catch(() => undefined))?.isDirectory()) throw Error("Workspace unavailable. Browse for its folder.");
-        await save(s => ({...(!parallel && {workspace:folder}), recentWorkspaces:recentFolders(s,folder)}));
+        await save(s => ({...(!parallel && {workspace:folder,projectId:null}), recentWorkspaces:recentFolders(s,folder)}));
+        currentProjectId=undefined;
         currentWorkspace=folder;
         for (const other of conversations.values()) if (other !== chat) other.reportSetup();
         return true;
@@ -461,7 +546,8 @@ async function initialize() {
         compare ? {...change,comparison:await compare()} : change, signal),
     });
     const contents=win.webContents;
-    const chat = {win,host,browser,refreshHistory,reportSetup,hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined};
+    const chat = {win,host,browser,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
+      hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined};
     conversations.set(contents,chat);
     win.on("focus",refreshHistory);
     win.once("closed", () => {
