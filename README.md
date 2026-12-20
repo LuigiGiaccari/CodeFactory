@@ -112,6 +112,8 @@ Choose **Add server**, enter its name and executable, and add each argument sepa
 
 Choose **Edit** to change an existing server. Stored literal environment values are masked and preserved when you edit other fields. Use **Disable** to keep a configuration for later and **Enable** to make it available again. Act permissions control approval for server launches and tool calls.
 
+With a workspace open, choose **Test connection** beside a saved server. CodeFactory starts it in the current workspace, lists the names and descriptions of its tools, then disconnects. You can also test a disabled server. Testing leaves its enabled setting in place and does not invoke any tools.
+
 The CLI reads the same top-level `mcpServers` object from the provider profile. Here is the configuration for a Node-based server.
 
 ```json

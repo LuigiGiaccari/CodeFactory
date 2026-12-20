@@ -9,6 +9,7 @@ export function createChatHost(api) {
   let sessionId;
   let draftPermissions;
   let followups = false, eligibleTurn, suggestionRequest;
+  let connectionTest;
   let conversationKey=randomUUID();
   let baseWorkspace, tree, mode = "act", importFile;
   let reportPath, reportId, issuePreview, issueUrl;
@@ -42,6 +43,7 @@ export function createChatHost(api) {
   function changeConversation(id) {
     estimation?.abort();
     suggestionRequest?.controller.abort();
+    connectionTest?.controller.abort();
     eligibleTurn = undefined;
     followups = false;
     sessionId = id;
@@ -582,6 +584,38 @@ export function createChatHost(api) {
       }
     });
   }
+  function testMcpConnection({conversationKey:key, ticket, revision, name}) {
+    if (lifetime.signal.aborted || key !== conversationKey) return Promise.resolve();
+    if (runRequested) {
+      post("error",{ticket,message:"Wait for the current response to finish before testing an MCP server."});
+      return Promise.resolve();
+    }
+    connectionTest?.controller.abort();
+    if (suggestionRequest?.automatic) suggestionRequest.controller.abort();
+    const controller = new AbortController();
+    const {signal} = controller;
+    connectionTest = {controller,key,ticket};
+    return enqueue(async()=>{
+      try {
+        signal.throwIfAborted();
+        const instance = await getEngine();
+        signal.throwIfAborted();
+        if (!workspace) throw Error("Choose a workspace before testing an MCP server.");
+        const canTest = () => api.canManageMcp?.() === true && api.canAutoAct?.({workspace},signal) === true;
+        if (!canTest()) throw Error("Open a trusted workspace to test an MCP server.");
+        const result = await instance.testMcpConnection({workspace,revision,name,signal});
+        if (!signal.aborted && key === conversationKey) {
+          if (!canTest()) throw Error("Open a trusted workspace to test an MCP server.");
+          post("mcpConnectionResult",{conversationKey:key,ticket,...result});
+        }
+      } catch (error) {
+        if (!signal.aborted && key === conversationKey)
+          post("error",{ticket,message:String(error.message || "Could not test the MCP connection.")});
+      } finally {
+        if (connectionTest?.controller === controller) connectionTest = undefined;
+      }
+    });
+  }
   function handle(message) {
     if (!message || typeof message !== "object") return Promise.resolve();
     if (message.type === "cancel") {
@@ -590,6 +624,12 @@ export function createChatHost(api) {
     }
     if (message.type === "estimateContext") return runRequested ? Promise.resolve() : estimateDraft(message);
     if (message.type === "attachmentThumbnail") return dispatch(message);
+    if (message.type === "testMcpConnection") return testMcpConnection(message);
+    if (message.type === "cancelMcpConnectionTest") {
+      if (message.conversationKey === connectionTest?.key && message.ticket === connectionTest?.ticket)
+        connectionTest?.controller.abort();
+      return Promise.resolve();
+    }
     if (message.type === "cancelSuggestion") {
       if (message.conversationKey===suggestionRequest?.key && message.ticket===suggestionRequest?.ticket)
         suggestionRequest?.controller.abort();
@@ -604,9 +644,10 @@ export function createChatHost(api) {
       busy = new AbortController();
     }
     const foreground = !["ready","historyPage","jobList","inbox"].includes(message.type);
-    if (startsRun || (foreground && suggestionRequest?.automatic) ||
-        ["new","resume","fork","chooseWorkspace","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type))
-      suggestionRequest?.controller.abort();
+    const changesContext = startsRun ||
+      ["new","resume","fork","chooseWorkspace","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
+    if (changesContext || (foreground && suggestionRequest?.automatic)) suggestionRequest?.controller.abort();
+    if (changesContext || ["saveMcpServer","setMcpServerEnabled"].includes(message.type)) connectionTest?.controller.abort();
     // Keep reports, previews and workspace changes in arrival order, including
     // while a native dialog is open. Stop remains available outside this queue.
     const result = enqueue(() => dispatch(message));
@@ -639,6 +680,7 @@ export function createChatHost(api) {
   return { handle, attachSelection, attachPastedImages, selectionTarget, activeWorkspace:()=>workspace, activeSession:()=>sessionId, cancel: () => {
     estimation?.abort();
     suggestionRequest?.controller.abort();
+    connectionTest?.controller.abort();
     clearTimeout(cleanupTimer); cleanupTimer=undefined; lifetime.abort(); busy?.abort();
   } };
 }

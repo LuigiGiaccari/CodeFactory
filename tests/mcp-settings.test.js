@@ -7,9 +7,15 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {promisify} from "node:util";
+import {fileURLToPath} from "node:url";
 import {createEngine} from "../packages/engine/index.js";
 
 const blank = {name:"docs",command:"node",args:["path with spaces.js"],enabled:true,timeoutMs:30000,env:{},envFrom:{}};
+const fixture = fileURLToPath(new URL("./mcp-fixture.cjs",import.meta.url));
+
+function probeServer(mode) {
+  return {command:process.execPath,args:mode ? [fixture,mode] : [fixture],env:{MCP_FIXTURE_LOG:"fixture.log"}};
+}
 
 async function setup(t, profileOptions={}, local=false) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-settings-"));
@@ -135,4 +141,72 @@ test("workspace-local profile snapshots update only on explicit panel saves",asy
   assert.equal((await engine.estimateContext(input)).toolTokens,initial);
   await other.saveMcpServer({revision:(await other.mcpSettings()).revision,originalName:"modified",server:blank});
   assert.ok((await engine.estimateContext(input)).toolTokens>initial);
+});
+
+test("testing a disabled server lists all pages without calling tools or changing the profile",async t=>{
+  const {engine,profilePath,workspace}=await setup(t,{mcpServers:{docs:{...probeServer(),disabled:true}}});
+  const before=await fs.readFile(profilePath,"utf8");
+  const {revision}=await engine.mcpSettings();
+  const result=await engine.testMcpConnection({name:"docs",workspace,revision});
+  assert.deepEqual(result,{truncated:false,tools:[
+    {name:"echo",description:"Synthetic tool"},{name:"second",description:"Second <em>result</em>"},
+  ]});
+  assert.deepEqual((await fs.readFile(path.join(workspace,"fixture.log"),"utf8")).trim().split("\n"),
+    ["start","initialize","notifications/initialized","tools/list","tools/list"]);
+  assert.equal(await fs.readFile(profilePath,"utf8"),before);
+});
+
+test("testing requires a current revision and a trusted workspace-local configuration",async t=>{
+  const {engine,profilePath,raw,workspace}=await setup(t,{mcpServers:{docs:probeServer()}},true);
+  const previous=await engine.mcpSettings();
+  await fs.writeFile(profilePath,JSON.stringify({...raw,mcpServers:{docs:probeServer("empty")}}));
+  const input={name:"docs",workspace,revision:previous.revision};
+  await assert.rejects(engine.testMcpConnection(input),/changed/);
+  const current=await engine.mcpSettings();
+  await assert.rejects(engine.testMcpConnection({...input,revision:current.revision}),/outside the panel/);
+  await assert.rejects(engine.testMcpConnection({...input,revision:current.revision,name:"constructor"}),/saved MCP/);
+  await assert.rejects(fs.access(path.join(workspace,"fixture.log")),{code:"ENOENT"});
+  const saved=await engine.saveMcpServer({revision:current.revision,originalName:"docs",server:current.servers[0]});
+  assert.deepEqual(await engine.testMcpConnection({...input,revision:saved.revision}),{tools:[],truncated:false});
+});
+
+test("connection tests redact environment values while preserving opaque discovery cursors",async t=>{
+  const reference="CODEFACTORY_MCP_PROBE_TEST_REFERENCE";
+  const old=process.env[reference];
+  process.env[reference]="private-test-ref";
+  t.after(()=>{if (old === undefined) delete process.env[reference]; else process.env[reference]=old;});
+  const server=probeServer("private");
+  server.env.MCP_LITERAL="x7";
+  server.envFrom={MCP_REFERENCED:reference};
+  const {engine,workspace}=await setup(t,{mcpServers:{docs:server}});
+  const result=await engine.testMcpConnection({name:"docs",workspace,revision:(await engine.mcpSettings()).revision});
+  assert.deepEqual(result,{tools:Array(2).fill({name:"[redacted]",description:"[redacted]"}),truncated:false});
+});
+
+test("discovery handles absent tools, catalogue limits and repeated cursors",async t=>{
+  const modes=["no-tools","many","repeat"];
+  const {engine,workspace}=await setup(t,{mcpServers:Object.fromEntries(modes.map(mode=>[mode,probeServer(mode)]))});
+  const {revision}=await engine.mcpSettings();
+  const probe=name=>engine.testMcpConnection({name,workspace,revision});
+  assert.deepEqual(await probe("no-tools"),{tools:[],truncated:false});
+  assert.ok(!(await fs.readFile(path.join(workspace,"fixture.log"),"utf8")).includes("tools/list"));
+  const many=await probe("many");
+  assert.equal(many.truncated,true);
+  assert.deepEqual(many.tools.map(tool=>tool.name),Array.from({length:256},(_,i)=>"tool_"+i));
+  await assert.rejects(probe("repeat"),/repeated/);
+});
+
+test("connection tests respect cancellation and the configured deadline",async t=>{
+  const {engine,workspace}=await setup(t,{mcpServers:{cancel:probeServer("hang"),timeout:{...probeServer("hang"),timeoutMs:100}}});
+  const {revision}=await engine.mcpSettings(), controller=new AbortController();
+  const done=assert.rejects(engine.testMcpConnection({name:"cancel",workspace,revision,signal:controller.signal}),/cancelled/);
+  try {
+    const log=path.join(workspace,"fixture.log"), stop=Date.now()+15000;
+    while (!(await fs.readFile(log,"utf8").catch(()=>"")).includes("tools/list")) {
+      assert.ok(Date.now()<stop,"fixture should reach tools/list");
+      await new Promise(resolve=>setTimeout(resolve,30));
+    }
+  } finally { controller.abort(); }
+  await done;
+  await assert.rejects(engine.testMcpConnection({name:"timeout",workspace,revision}),/timed out/);
 });

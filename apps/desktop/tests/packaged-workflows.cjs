@@ -460,7 +460,7 @@ async function main() {
       assert.equal(list.function.parameters.properties.server.enum.includes(name), enabled);
       if (enabled) assert.equal(JSON.parse(calls.at(-1).messages.at(-1).content).tools[0].name, "echo");
     }});
-    pass("MCP panel configures an external profile and the next Act turn uses the edited server and honors Disable");
+    pass("MCP panel tests a disabled server, shows both tool pages, and Act honors the saved enabled state");
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
   } finally {
     if(app) await app.close();

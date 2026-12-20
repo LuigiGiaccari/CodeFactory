@@ -101,6 +101,58 @@ test("MCP settings messages can only update the active profile in a trusted, cur
   assert.equal(writes.length,1);
 });
 
+test("MCP connection tests use the host workspace and respect trust, cancellation and window lifetime",async t=>{
+  const events=[], requests=[], workspace=os.tmpdir();
+  let trusted=true, activeFolder=true, entered;
+  const result={tools:[{name:"lookup",description:"Find a document."}],truncated:false};
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[],
+    actPermissions:async()=>({current:{},defaults:{}}),
+    async testMcpConnection(input) {
+      requests.push(input);
+      if (entered) {
+        entered.resolve();
+        await new Promise(resolve=>input.signal.addEventListener("abort",resolve,{once:true}));
+      }
+      return result;
+    },
+  };
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>null,
+    post:m=>events.push(m),canManageMcp:()=>trusted,canAutoAct:()=>activeFolder});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  const conversationKey=events.findLast(event=>event.type==="ready").conversationKey;
+  const probe={type:"testMcpConnection",conversationKey,ticket:"probe",revision:"revision",name:"docs",
+    workspace:"elsewhere",server:{command:"unconfigured"},profilePath:"other.json"};
+  trusted=false;
+  await host.handle(probe);
+  assert.match(events.at(-1).message,/trusted workspace/);
+  trusted=true;
+  activeFolder=false;
+  await host.handle(probe);
+  assert.equal(requests.length,0);
+  activeFolder=true;
+  await host.handle(probe);
+  assert.deepEqual(events.at(-1),{type:"mcpConnectionResult",conversationKey,ticket:"probe",...result});
+  assert.deepEqual(requests[0],{workspace,revision:"revision",name:"docs",signal:requests[0].signal});
+  assert.ok(requests[0].signal instanceof AbortSignal);
+  entered=Promise.withResolvers();
+  const pending=host.handle(probe);
+  await entered.promise;
+  await host.handle({type:"cancelMcpConnectionTest",conversationKey,ticket:"older"});
+  assert.equal(requests.at(-1).signal.aborted,false);
+  await host.handle({type:"cancelMcpConnectionTest",conversationKey,ticket:"probe"});
+  await pending;
+  assert.equal(requests.at(-1).signal.aborted,true);
+  entered=Promise.withResolvers();
+  const next=host.handle(probe);
+  await entered.promise;
+  host.cancel();
+  await next;
+  assert.equal(requests.at(-1).signal.aborted,true);
+  assert.equal(events.filter(m=>m.type==="mcpConnectionResult").length,1);
+});
+
 test("a missing profile still exposes the remembered draft and a removed session falls back to New",async t=>{
   const events=[];
   let selected="old-chat", available=false;

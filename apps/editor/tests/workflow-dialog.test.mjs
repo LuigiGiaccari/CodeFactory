@@ -40,6 +40,83 @@ function view(client) {
 }
 
 for (const client of ["editor","desktop"]) {
+  test(client+" tests a saved disabled MCP server and shows its tools",()=>{
+    const ui=view(client), conversationKey="scope";
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey});
+    ui.click("mcpSettings");
+    const server={name:"docs",command:"node",enabled:false};
+    ui.receive({type:"mcpSettings",conversationKey,revision:"v1",servers:[server],ticket:ui.sent.at(-1).ticket});
+    const row=ui.get("mcpList").children[0], testButton=row.children[3];
+    assert.equal(testButton["aria-label"],"Test connection to docs");
+    testButton.onclick();
+    const request=ui.sent.at(-1), status=ui.get("mcpTestStatus"), list=ui.get("mcpTestTools");
+    assert.deepEqual({...request},{type:"testMcpConnection",name:"docs",conversationKey,revision:"v1",ticket:request.ticket});
+    assert.equal(testButton.disabled,true);
+    assert.equal(ui.get("mcpTestCancel").hidden,false);
+    assert.match(status.textContent,/Testing connection to docs/);
+    const reply={type:"mcpConnectionResult",conversationKey,ticket:request.ticket,tools:[{name:"echo",description:"<b>Echo</b>"},{name:"ping"}]};
+    ui.receive({...reply,conversationKey:"other"});
+    assert.equal(list.hidden,true);
+    ui.receive(reply);
+    assert.equal(testButton.disabled,false);
+    assert.equal(ui.get("mcpTestCancel").hidden,true);
+    assert.equal(status.textContent,"Connected to docs. 2 tools available.");
+    assert.equal(list.hidden,false);
+    assert.equal(list.children[0].children[0].textContent,"echo");
+    assert.equal(list.children[0].children[1].textContent,"<b>Echo</b>");
+    assert.equal(list.children[1].children[0].textContent,"ping");
+    testButton.onclick();
+    const empty=ui.sent.at(-1);
+    ui.receive(reply);
+    assert.equal(list.children.length,0);
+    ui.receive({...reply,tools:[],ticket:empty.ticket});
+    assert.equal(status.textContent,"Connected to docs. No tools available.");
+    assert.equal(list.hidden,true);
+    testButton.onclick();
+    ui.receive({...reply,truncated:true,ticket:ui.sent.at(-1).ticket});
+    assert.equal(status.textContent,"Connected to docs. Showing the first 2 tools.");
+    testButton.onclick();
+    ui.receive({type:"error",ticket:ui.sent.at(-1).ticket,message:"Server did not respond."});
+    assert.equal(status.textContent,"Connection test failed for docs. Server did not respond.");
+    assert.equal(testButton.disabled,false);
+    assert.equal(row.children[2].textContent,"Enable");
+    assert.ok(ui.sent.every(m=>!["setMcpServerEnabled","saveMcpServer","run"].includes(m.type)));
+  });
+  test(client+" cancels superseded MCP tests and ignores their late results",()=>{
+    const ui=view(client), conversationKey="scope";
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey});
+    const servers=["docs","files"].map(name=>({name,command:"node",enabled:true}));
+    const open=()=>{
+      ui.click("mcpSettings");
+      ui.receive({type:"mcpSettings",conversationKey,revision:"v1",servers,ticket:ui.sent.at(-1).ticket});
+    };
+    const rows=()=>ui.get("mcpList").children;
+    const start=index=>{rows()[index].children[3].onclick();return ui.sent.at(-1).ticket;};
+    const checkCancel=(ticket,index=-1)=>assert.deepEqual({...ui.sent.at(index)},{type:"cancelMcpConnectionTest",conversationKey,ticket});
+    open();
+    const first=start(0), second=start(1);
+    checkCancel(first,-2);
+    assert.equal(rows()[0].children[3].disabled,false);
+    ui.click("mcpTestCancel");
+    checkCancel(second);
+    ui.receive({type:"mcpConnectionResult",conversationKey,ticket:second,tools:[]});
+    assert.equal(ui.get("mcpTestStatus").textContent,"Connection test cancelled for files.");
+    const editing=start(0);
+    rows()[0].children[1].onclick();
+    checkCancel(editing);
+    assert.equal(ui.get("mcpTestResult").hidden,true);
+    ui.click("mcpCancel");
+    const closing=start(1);
+    ui.click("mcpClose");
+    checkCancel(closing);
+    open();
+    const switching=start(1);
+    ui.receive({type:"clear"});
+    checkCancel(switching);
+    assert.equal(ui.get("mcpDialog").open,false);
+    ui.receive({type:"error",ticket:switching,message:"Old error"});
+    assert.equal(ui.get("mcpTestStatus").textContent,"");
+  });
   test(client+" edits a server without returning its saved environment value and keeps a conflicting draft",()=>{
     const ui=view(client), conversationKey="scope";
     const data={type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey};

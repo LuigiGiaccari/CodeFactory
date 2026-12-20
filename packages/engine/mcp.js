@@ -26,6 +26,15 @@ function serverEnvironment(config) {
   return env;
 }
 
+async function connectionOptions(config, workspace, signal, approveLaunch) {
+  signal?.throwIfAborted();
+  const command = await findExecutable(config.command, workspace);
+  const args = config.args ?? [];
+  if (approveLaunch) await approveLaunch({command, args:[...args]});
+  signal?.throwIfAborted();
+  return {executable:command, args, workspace, extraEnv:serverEnvironment(config), timeoutMs:config.timeoutMs ?? 30000, signal};
+}
+
 function toolPage(result) {
   if (!Array.isArray(result?.tools) || (result.nextCursor !== undefined && typeof result.nextCursor !== "string"))
     throw new Error("Invalid MCP tool list.");
@@ -47,6 +56,50 @@ function toolResult(result) {
   return {isError:result.isError === true, text, structuredContent:result.structuredContent};
 }
 
+// A settings probe discovers metadata in a fresh session. Bound the total
+// time, number of pages, and amount of server-controlled text sent to the UI.
+export async function inspectMcpServer(config, workspace, signal) {
+  const deadline = AbortSignal.timeout(config.timeoutMs ?? 30000);
+  const active = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  let client;
+  try {
+    const options = await connectionOptions(config, workspace, active);
+    active.throwIfAborted();
+    client = new McpStdio(options);
+    const tools = [];
+    if (!await client.initialize({requireTools:false})) return {tools, truncated:false};
+
+    const secrets = Object.values(options.extraEnv).filter(Boolean);
+    function display(value) {
+      if (secrets.some(secret => value.includes(secret))) return "[redacted]";
+      value = value.replace(/[\p{Cc}\p{Cf}]/gu, " ");
+      return value.length <= 1024 ? value : value.slice(0, 1023) + "…";
+    }
+    const names = new Set(), cursors = new Set();
+    let cursor;
+    for (let pageNumber = 0; pageNumber < 64; pageNumber++) {
+      const page = toolPage(await client.request("tools/list", {cursor}));
+      for (const tool of page.tools) {
+        if (names.has(tool.name)) continue;
+        if (tools.length === 256) return {tools, truncated:true};
+        names.add(tool.name);
+        tools.push({name:display(tool.name), description:display(tool.description)});
+      }
+      cursor = page.nextCursor;
+      if (cursor === undefined) return {tools, truncated:false};
+      if (cursors.has(cursor)) throw new Error("The MCP server repeated a tool list cursor.");
+      cursors.add(cursor);
+    }
+    return {tools, truncated:true};
+  } catch (error) {
+    if (signal?.aborted) throw new Error("MCP connection test cancelled.");
+    if (deadline.aborted) throw new Error("MCP connection test timed out.");
+    throw error;
+  } finally {
+    await client?.close();
+  }
+}
+
 export function createMcpTools(servers = {}, {workspace, signal, approve}) {
   const configured = new Map(Object.entries(servers).filter(([, server]) => !server.disabled));
   const connections = new Map();
@@ -62,11 +115,9 @@ export function createMcpTools(servers = {}, {workspace, signal, approve}) {
     checkActive();
   }
   async function connect(server, config) {
-    const command = await findExecutable(config.command, workspace);
-    const args = config.args ?? [];
-    await allow({kind:"connect", server, command, args:[...args]});
-    const extraEnv = serverEnvironment(config);
-    const client = new McpStdio({executable:command, args, workspace, extraEnv, timeoutMs:config.timeoutMs ?? 30000, signal});
+    const options = await connectionOptions(config, workspace, signal, launch => allow({kind:"connect", server, ...launch}));
+    checkActive();
+    const client = new McpStdio(options);
     live.add(client);
     try { await client.initialize(); }
     catch (error) {
@@ -74,7 +125,7 @@ export function createMcpTools(servers = {}, {workspace, signal, approve}) {
       live.delete(client);
       throw error;
     }
-    const privateValues = Object.values(extraEnv).filter(Boolean);
+    const privateValues = Object.values(options.extraEnv).filter(Boolean);
     const mask = privateRuleFilter(privateValues, "[redacted]");
     const serialize = value => JSON.stringify(value, (key, part) => {
       if (typeof part === "string") return mask(part);
