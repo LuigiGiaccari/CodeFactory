@@ -174,3 +174,5 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
   text-decoration: underline;
   cursor: pointer;
 }
+#rewriteDialog { max-width:min(42rem,90vw) }
+#rewriteDialog pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:24vh; overflow:auto }

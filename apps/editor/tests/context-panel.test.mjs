@@ -10,6 +10,48 @@ import {createChatHost} from "../host.mjs";
 const actPermissions=async()=>({current:{read:true,edit:false,commands:false,mcp:false,web:false},
   defaults:{read:true,edit:false,commands:false,mcp:false,web:false}});
 
+test("duplicate attachment labels retain only the distinguishing workspace suffix across draft restores",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-attachment-origins-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+  const root=path.join(tmp,"workspace"), data=path.join(tmp,"data"), posts=[];
+  const paths=["workspace/src/config.json","workspace/app/src/config.json","workspace/docs/config.json",
+    "workspace/config.json","outside-private/config.json","outside-private/only.txt"].map(file=>path.join(tmp,file));
+  for (const [i,file] of paths.entries()) {
+    await fs.mkdir(path.dirname(file),{recursive:true});
+    await fs.writeFile(file,String(i));
+  }
+  const make=()=>contextPanel({draftAttachments:draftAttachmentStore(data)},async()=>{},(type,message)=>posts.push({type,...message}));
+  let panel=make();
+  await panel.selectDraft("ws.new",undefined,false,root);
+  await panel.addFiles(paths);
+  const expected=["./src/config.json","app/src/config.json","docs/config.json","./config.json","config.json (attachment 5)","only.txt"];
+  const items=()=>posts.findLast(post=>post.type==="attached").items;
+  assert.deepEqual(items().map(item=>item.label),expected);
+  const draftDir=path.join(data,"draft-attachments",(await fs.readdir(path.join(data,"draft-attachments")))[0]);
+  const manifest=await fs.readFile(path.join(draftDir,"items.json"),"utf8");
+  assert.ok(!manifest.includes("outside-private") && !manifest.includes(tmp));
+  panel=make();
+  await panel.selectDraft("ws.new",undefined,false,root);
+  panel.report();
+  assert.deepEqual(items().map(item=>item.name),expected);
+  assert.deepEqual(panel.receiptHeadings(),expected.map((label,i)=>i===5?null:"Attachment: "+label));
+  await panel.handle({type:"attachmentPreview",id:items()[1].id},root);
+  assert.equal(posts.at(-1).name,expected[1]);
+  assert.equal(posts.at(-1).text,"1");
+  assert.deepEqual(panel.values().map(item=>item.name),paths.map(file=>path.basename(file)));
+  const entries=JSON.parse(manifest);
+  delete entries[0].sourcePath; // Drafts created before source labels.
+  entries[1].sourcePath="../outside-private/config.json";
+  await fs.writeFile(path.join(draftDir,"items.json"),JSON.stringify(entries));
+  const legacy=make();
+  await legacy.selectDraft("ws.new",undefined,false,root);
+  legacy.report();
+  assert.deepEqual(items().slice(0,2).map(item=>item.name),["config.json (attachment 1)","config.json (attachment 2)"]);
+  panel.report();
+  for (const item of items().slice(1)) await panel.handle({type:"removeAttachment",id:item.id},root);
+  assert.equal(items()[0].label,"config.json");
+});
+
 test("durable drafts adopt New once, preserve selected code across chats and erase sent snapshots",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-context-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true}));

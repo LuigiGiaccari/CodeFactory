@@ -312,7 +312,8 @@ function createDesktopTranscript(chat, openRestart) {
       const section = text.slice(start,end);
       const lineBreak = section.indexOf("\n");
       const panel = element("details","sent-attachment");
-      const heading = lineBreak < 0 ? section : section.slice(0,lineBreak);
+      const localHeading = attachments.headings?.[panels.length];
+      const heading = typeof localHeading==="string" ? localHeading : (lineBreak < 0 ? section : section.slice(0,lineBreak));
       const contents = lineBreak < 0 ? "Image bytes were supplied for this turn only." : section.slice(lineBreak+1);
       panel.append(element("summary","",heading),element("pre","",contents));
       panels.push(panel);

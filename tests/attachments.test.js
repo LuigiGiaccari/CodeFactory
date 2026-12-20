@@ -92,6 +92,7 @@ test("images survive tool calls and context compaction; editor diagnostics follo
   let receipt;
   const result=await engine.run({workspace:root,editorTools,approveEdit:async()=>{events.push("approved");return true;},prompt:"Inspect",
     onAttachmentReceipt:entry=>{receipt=entry;},
+    attachmentHeadings:[null,"Image: review-folder/swatch.png (2×1)"],
     attachments:[{kind:"selection",name:"code.js",text:"password=private-value",startLine:1,endLine:1},{kind:"image",name:"swatch.png",bytes:fixture.png}]});
   assert.deepEqual(events,["approved","note.txt","note.txt"]);
   assert.ok(result.compactionCount>0);
@@ -106,6 +107,7 @@ test("images survive tool calls and context compaction; editor diagnostics follo
   assert.deepEqual(page.entries,[{role:"user",...receipt}]);
   assert.equal(receipt.text,history[0].text);
   assert.equal(receipt.attachments.promptLength,"Inspect".length);
+  assert.deepEqual(receipt.attachments.headings,[null,"Image: review-folder/swatch.png (2×1)"]);
   const [selectionLength,imageLength]=receipt.attachments.sectionLengths;
   const selectionStart="Inspect\n\n".length;
   assert.equal(receipt.text.slice(selectionStart,selectionStart+selectionLength),"Selected code: code.js:1-1\npassword=[redacted]");
@@ -116,4 +118,5 @@ test("images survive tool calls and context compaction; editor diagnostics follo
   await engine.run({workspace:root,prompt:"Next turn",toolsEnabled:false,editorTools,sessionId:result.sessionId});
   assert.ok(!requests.at(-1).tools?.length);
   assert.ok(requests.at(-1).messages.every(m=>!Array.isArray(m.content)));
+  assert.doesNotMatch(JSON.stringify(requests),/review-folder/);
 });

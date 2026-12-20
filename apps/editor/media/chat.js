@@ -370,7 +370,7 @@ function conversationCitation(label,target) {
     if (!m || typeof m !== "object") return;
     insights.receive(m);
     if (m.conversationKey && ["location","ready","running"].includes(m.type)) reportingKey = m.conversationKey;
-    if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !draftBlocked()) {
+    if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !draftBlocked() && !by("rewriteDialog").open) {
       reservedSchedule = {key:m.conversationKey,id:m.id};
       lock(true);
       post("takeScheduled",{conversationKey:m.conversationKey,id:m.id});

@@ -3,7 +3,7 @@ const fs = require("node:fs/promises");
 const quality = require("../../../tests/quality-fixture.cjs");
 const { clickTool } = require("./conversation-tools.cjs");
 
-exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HOME,inlineRestart=false,selectSession=id=>frame.locator("#sessions").selectOption(id)}) {
+exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HOME,inlineRestart=false,attachForReview,followupCount,restartDesktop,selectSession=id=>frame.locator("#sessions").selectOption(id)}) {
   const {id,file} = await quality.seed(home,workspace);
   await frame.locator("#new").click();
   await frame.locator("#sessions option[value='"+id+"']").waitFor({state:"attached"});
@@ -55,11 +55,34 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   assert.match(after.compaction.summary,/comet manifest/);
   const chat = await rows.count();
   const draft = frame.locator("#prompt");
+  if (attachForReview) await attachForReview();
   await draft.fill(quality.draft);
+  await draft.evaluate(el=>el.setSelectionRange(2,7,"backward"));
   await frame.locator("#composer #improve").click();
-  await frame.waitForFunction(value=>document.querySelector("#prompt").value===value,quality.suggestion);
+  const review=frame.locator("#rewriteDialog[open]");
+  assert.equal(await review.locator("#originalPrompt").innerText(),quality.draft);
+  assert.equal(await review.locator("#rewrittenPrompt").innerText(),quality.suggestion);
+  assert.equal(await draft.inputValue(),quality.draft);
+  await review.locator("#keepOriginal").click();
+  assert.deepEqual(await draft.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection,el===document.activeElement]),
+    [quality.draft,2,7,"backward",true]);
+  await frame.locator("#composer #improve").click();
+  await review.locator("#useRewrite").click();
+  assert.equal(await draft.inputValue(),quality.suggestion);
+  if (attachForReview) {
+    await frame.getByRole("button",{name:"Remove rewrite-evidence.txt"}).click();
+    await frame.waitForFunction(()=>!document.querySelector("#attachment").textContent.includes("rewrite-evidence.txt"));
+  }
   assert.equal(await rows.count(),chat);
   const useFollowup=frame.locator("#useFollowup");
+  const regenerate=frame.locator("#regenerateFollowup");
+  const meteredCalls=async()=>JSON.parse(await fs.readFile(file,"utf8")).ledger.length;
+  async function reopen() {
+    await frame.locator("#new").click();
+    await frame.waitForFunction(()=>document.querySelector("#sessions").value==="");
+    await selectSession(id);
+    await regenerate.waitFor();
+  }
   for (const action of ["type","tab","click"]) {
     await draft.fill(quality.progress);
     await frame.locator("#send").click();
@@ -67,6 +90,26 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     const preview=await draft.getAttribute("placeholder");
     assert.equal(preview,quality.followup);
     assert.equal(await draft.inputValue(),"");
+    if (action==="type") {
+      const before=await meteredCalls(),providerBefore=followupCount?.();
+      await reopen();
+      await useFollowup.waitFor();
+      assert.equal(await draft.getAttribute("placeholder"),preview);
+      await draft.press("Escape");
+      await useFollowup.waitFor({state:"hidden"});
+      await reopen();
+      assert.equal(await useFollowup.isVisible(),false);
+      assert.notEqual(await draft.getAttribute("placeholder"),preview);
+      // Wait past the automatic follow-up debounce to catch accidental calls on reopen.
+      await new Promise(resolve=>setTimeout(resolve,900));
+      assert.equal(await meteredCalls(),before);
+      if (followupCount) assert.equal(followupCount(),providerBefore);
+      await regenerate.click();
+      await useFollowup.waitFor();
+      assert.equal(await draft.getAttribute("placeholder"),preview);
+      assert.equal(await meteredCalls(),before+1);
+      if (followupCount) assert.equal(followupCount(),providerBefore+1);
+    }
     const beforeAction=await rows.count();
     if (action==="type") {
       await draft.fill("Use my own prompt instead.");
@@ -82,6 +125,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   const completed=JSON.parse(await fs.readFile(file,"utf8"));
   assert.equal(completed.messages.length+completed.historyParts.messages.reduce((n,part)=>n+part.count,0),quality.count+6);
   assert.ok(completed.ledger.filter(row=>row.kind==="suggestion" && row.status==="success").length>=4);
+  await draft.fill("");
   await frame.locator("#new").click();
   await frame.waitForFunction(()=>document.querySelector("#promptHint").textContent==="Tab to accept");
   assert.equal(await useFollowup.isVisible(),false);
@@ -90,4 +134,26 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   await draft.press("Tab");
   assert.equal(await draft.inputValue(),starter);
   await draft.fill("");
+  if (restartDesktop) {
+    await selectSession(id);
+    await useFollowup.waitFor();
+    const before=followupCount();
+    const restored=await restartDesktop();
+    await restored.locator("#useFollowup").waitFor();
+    assert.equal(await restored.locator("#prompt").getAttribute("placeholder"),quality.followup);
+    await new Promise(resolve=>setTimeout(resolve,900));
+    assert.equal(followupCount(),before);
+    await restored.locator("#prompt").press("Escape");
+    // Navigating away and back confirms that dismissal has reached the host before shutdown.
+    await restored.locator("#new").click();
+    await restored.waitForFunction(()=>document.querySelector("#sessions").value==="");
+    await restored.locator('[data-session-id="'+id+'"]').click();
+    await restored.locator("#regenerateFollowup").waitFor();
+    assert.equal(await restored.locator("#useFollowup").isVisible(),false);
+    const dismissed=await restartDesktop();
+    await dismissed.locator("#regenerateFollowup").waitFor();
+    assert.equal(await dismissed.locator("#useFollowup").isVisible(),false);
+    await new Promise(resolve=>setTimeout(resolve,900));
+    assert.equal(followupCount(),before);
+  }
 };

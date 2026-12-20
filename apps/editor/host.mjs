@@ -197,6 +197,8 @@ export function createChatHost(api) {
       conversationKey,
       followups,
       suggestionReplyIndex:eligibleTurn,
+      savedFollowup:sessionId && Number.isSafeInteger(eligibleTurn)
+        ? await instance.savedFollowup?.({workspace,sessionId,replyIndex:eligibleTurn}) : undefined,
       editorContext:!!api.editorContext,
     });
     await postState(instance);
@@ -435,6 +437,10 @@ export function createChatHost(api) {
           if (key === conversationKey) post("scheduleError",{conversationKey:key,message:error.message});
         }
         if (key === conversationKey) await showSchedule(instance);
+      } else if (message.type === "dismissFollowup") {
+        if (message.conversationKey!==conversationKey || !sessionId || !Number.isSafeInteger(eligibleTurn) ||
+            message.replyIndex!==eligibleTurn) return;
+        await (await getEngine()).dismissFollowup({workspace,sessionId,replyIndex:eligibleTurn});
       } else if (message.type === "setFollowups") {
         if (message.conversationKey !== conversationKey || typeof message.enabled !== "boolean") return;
         try {
@@ -459,7 +465,7 @@ export function createChatHost(api) {
         const instance=await getEngine();
         let id=message.id;
         if (message.type==="jobStart") {
-          const job=await instance.startJob({...scope,command:message.command,args:message.args,signal:lifetime.signal,
+          const job=await instance.startJob({...scope,command:message.command,args:message.args,folder:message.folder,signal:lifetime.signal,
             approveCommand:proposal=>api.approveCommand?.(proposal,lifetime.signal)});
           id=job.id;
         }
@@ -634,10 +640,10 @@ export function createChatHost(api) {
           return;
         const controller = busy;
         issueUrl = undefined;
-        eligibleTurn = undefined;
         let started = false;
         function start(scheduledPrompt) {
           started = true;
+          eligibleTurn = undefined;
           conversationKey = randomUUID();
           acceptsSteering = !message.sideQuestion;
           post("running",{conversationKey,sideQuestion:message.sideQuestion === true,...(scheduledPrompt && {scheduledPrompt})});
@@ -680,6 +686,7 @@ export function createChatHost(api) {
             responseDetail,
             executePlan: message.type==="executePlan",
             attachments: message.type==="run" && !message.queued ? context.values() : [],
+            attachmentHeadings: message.type==="run" && !message.queued ? context.receiptHeadings() : undefined,
             editorTools: api.editorContext?.tools,
             model: message.model || undefined,
             profile: message.profile || undefined,
@@ -733,11 +740,13 @@ export function createChatHost(api) {
           throw error;
         } finally {
           busy = undefined;
-          settledOutcome = outcome;
           acceptsSteering = false;
-          eligibleTurn = outcome==="complete" && followups && !message.sideQuestion ? replyIndex : undefined;
-          if (started) post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,
-            userMessageIndex,...(work && {replyIndex,work})});
+          if (started) {
+            settledOutcome = outcome;
+            eligibleTurn = outcome==="complete" && !message.sideQuestion ? replyIndex : undefined;
+            post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,
+              userMessageIndex,...(work && {replyIndex,work})});
+          }
           if (scheduledId && !lifetime.signal.aborted) await showSchedule(await getEngine(),5000);
         }
       }
@@ -765,11 +774,11 @@ export function createChatHost(api) {
       return Promise.resolve();
     }
     const expectedReplyIndex = automatic ? eligibleTurn : undefined;
-    if (automatic && (!sessionId || !followups || !Number.isSafeInteger(expectedReplyIndex))) {
+    if (automatic && (!sessionId || !followups || !Number.isSafeInteger(expectedReplyIndex) ||
+        (message.replyIndex!==undefined && message.replyIndex!==expectedReplyIndex))) {
       post("suggestion",{conversationKey:key,ticket,text:""});
       return Promise.resolve();
     }
-    eligibleTurn = undefined;
     suggestionRequest?.controller.abort();
     const controller = new AbortController();
     suggestionRequest = {controller,key,ticket,automatic};
@@ -782,7 +791,8 @@ export function createChatHost(api) {
         const instance = await getEngine();
         signal.throwIfAborted();
         const result = await instance.suggestPrompt({workspace,sessionId,actPermissions:draftPermissions,mode,hideUntilFirstTurn:true,
-          followup:automatic,promptAction:message.promptAction,expectedReplyIndex,draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal});
+          followup:automatic,regenerate:automatic && message.regenerate===true,promptAction:message.promptAction,expectedReplyIndex,
+          draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal});
         if (automatic && result.followups === false) {
           followups = false;
           post("followupSetting",{conversationKey:key,enabled:false});
@@ -791,7 +801,7 @@ export function createChatHost(api) {
         if (!sessionId) await refreshSession(result.sessionId);
         else if (result.cost) post("cost",{cost:result.cost});
         if (!signal.aborted && key === conversationKey)
-          post("suggestion",{conversationKey:key,ticket,draft:message.draft,text:result.suggestion});
+          post("suggestion",{conversationKey:key,ticket,draft:message.draft,text:result.suggestion,...(result.dismissed && {dismissed:true})});
       } catch (error) {
         if (!lifetime.signal.aborted && key === conversationKey && error.sessionId)
           await refreshSession(error.sessionId).catch(()=>{});
@@ -898,7 +908,8 @@ export function createChatHost(api) {
       busy = undefined;
       acceptsSteering = false;
       steering = [];
-      post("runSettled",{conversationKey,outcome:settledOutcome});
+      if (!message[scheduledTrigger] || message.conversationKey!==conversationKey)
+        post("runSettled",{conversationKey,outcome:settledOutcome});
     });
     return result;
   }
