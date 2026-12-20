@@ -240,9 +240,11 @@ async function errorResponseInfo(response, currency) {
 function contentText(content) {
   if (content == null) return "";
   if (typeof content === "string") return content;
-  if (Array.isArray(content)) return content
-    .filter(part => ["text", "output_text"].includes(part?.type) && typeof part.text === "string")
-    .map(part => part.text).join("");
+  if (Array.isArray(content)) return content.map(part => {
+    if (part?.type === "refusal" && typeof part.refusal === "string") return part.refusal;
+    if (["text", "output_text"].includes(part?.type) && typeof part.text === "string") return part.text;
+    return "";
+  }).join("");
   throw new ProviderError("The model provider returned invalid message content.");
 }
 
@@ -287,7 +289,7 @@ export async function complete({ connection, model, messages, tools, options, si
       if (streamingPacket && finishReason) return;
       throw new ProviderError("The provider returned an invalid completion choice.");
     }
-    const text = contentText(part.content);
+    const text = contentText(part.content) || (typeof part.refusal === "string" ? part.refusal : "");
     if (text) {
       pieces.push(text);
       if (onText) {

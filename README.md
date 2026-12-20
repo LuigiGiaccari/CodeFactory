@@ -310,7 +310,7 @@ To file a GitHub issue, sign in with GitHub CLI. Review the exact title, body, a
 
 ## Build and test
 
-Run `node --test` from the repository root. The tests use synthetic profiles and a local provider. Package the clients with Python 3. On Windows, `py -3` can replace `python`.
+Run `npm test` from the repository root. It runs the source suites using synthetic profiles and a local provider, even when `dist` contains older worktrees. Package the clients with Python 3. On Windows, `py -3` can replace `python`.
 
 Before building the Windows desktop ZIP, run `npm ci --prefix apps/desktop/packaging --ignore-scripts` from the repository root. The packager embeds the Factory C artwork in the staged `CodeFactory.exe` for File Explorer.
 

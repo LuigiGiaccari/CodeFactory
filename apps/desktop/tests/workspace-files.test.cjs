@@ -55,6 +55,16 @@ test("Quick Open ranks filenames, accepts scoped paths and line numbers, and ski
   for (const query of ["../","/absolute",".git/config","total.js:0","total.js:-2","total.js:2:3"]) await assert.rejects(find(query));
 });
 
+test("Quick Open can open a root filename when the checkout cannot be searched", async t => {
+  const {workspace} = await fixture(t);
+  const {searchWorkspace} = await import("../../../packages/engine/search.js");
+  await fs.writeFile(path.join(workspace,".git"),"gitdir: missing-worktree-metadata\n");
+  await fs.writeFile(path.join(workspace,"notes.txt"),"local notes\n");
+  const found = await findFiles(workspace,"notes.txt:1",searchWorkspace);
+  assert.deepEqual(found,{paths:["notes.txt"],line:1,truncated:true});
+  await assert.rejects(findFiles(workspace,"absent",searchWorkspace));
+});
+
 test("content results return previewable lines in the active workspace and skip aliases", async t => {
   const {workspace,other} = await fixture(t);
   const {searchWorkspace} = await import("../../../packages/engine/search.js");
@@ -121,6 +131,20 @@ test("a recorded change opens a bounded range with absolute line numbers for att
   assert.equal(excerpt.text,needle);
   const beyond = await previewFile(workspace,ref,90000,readTextPage);
   assert.ok(beyond.text.startsWith("line 1\r\n"));
+});
+
+test("Quick Open reaches a short line next to a line exceeding the range budget", async t => {
+  const {workspace} = await fixture(t);
+  const {readTextPage} = await import("../../../packages/engine/text-file.js");
+  const ref = "generated.txt";
+  const large = "x".repeat(512 * 1024);
+  for (const lines of [[large,"target","end"], ["heading","target",large]]) {
+    await fs.writeFile(path.join(workspace,ref),lines.join("\r\n"));
+    const preview = await previewFile(workspace,ref,2,readTextPage);
+    assert.ok(preview.firstLine <= 2 && preview.lastLine >= 2);
+    assert.equal(preview.text.split("\r\n")[2-preview.firstLine],"target");
+    assert.equal(preview.truncated,true);
+  }
 });
 
 test("large-file content searches explain omissions and honor scope, cancellation and read limits",async t => {
