@@ -5,7 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { writeReport } from "../packages/engine/reports.js";
 import { secondaryText } from "../packages/engine/suggestions.js";
-import { prepareIssue, publishIssue } from "../packages/engine/issues.js";
+import { fileTurnFailure, issueReporting, prepareIssue, publishIssue } from "../packages/engine/issues.js";
+import { withSession } from "../packages/engine/sessions.js";
 
 test("private reports omit messages and tool output by default, redact explicit transcripts, and require reviewed contents for GitHub", async t => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(),"cf-report-"));
@@ -39,6 +40,39 @@ test("private reports omit messages and tool output by default, redact explicit 
   assert.equal(submissions,1);
   const other = { ...config, reporting:{githubRepository:"example/elsewhere"} };
   await assert.rejects(publishIssue(home,other,saved.reportId,preview.previewId,submit),/Review/);
+});
+
+test("automatic reporting binds consent to a chat and repository, shares only failure metadata, and reuses the issue on retry", async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-auto-issue-"));
+  t.after(() => fs.rm(tmp,{recursive:true,force:true}));
+  const home = path.join(tmp,"private"), workspace = path.join(tmp,"workspace");
+  await fs.mkdir(workspace);
+  const sessionId = await withSession(home,workspace,undefined,async (session,_root,save) => {
+    session.messages.push({role:"user",content:"fixture-private-transcript"});
+    await save();
+    return session.sessionId;
+  });
+  const config = {reporting:{githubRepository:"example/project"}};
+  const fields = {workspace,sessionId,failure:{type:"provider",httpStatus:503,message:"fixture-private-error"}};
+  let submissions = 0;
+  const fakeGitHub = async args => {
+    submissions++;
+    const body = await fs.readFile(args.at(-1),"utf8");
+    assert.ok(body.includes("HTTP 503") && body.includes("CodeFactory"));
+    for (const secret of [sessionId,workspace,fields.failure.message,"fixture-private-transcript"]) assert.ok(!body.includes(secret));
+    return "https://github.com/example/project/issues/42";
+  };
+  assert.equal(await fileTurnFailure(home,config,fields,fakeGitHub),undefined);
+  await assert.rejects(issueReporting(home,config,{...fields,repository:"example/other",enabled:true}),/Review/);
+  await issueReporting(home,config,{...fields,repository:"example/project",enabled:true});
+  const first = await fileTurnFailure(home,config,fields,fakeGitHub);
+  assert.equal(first.url,"https://github.com/example/project/issues/42");
+  assert.equal((await issueReporting(home,config,fields)).lastUrl,first.url);
+  assert.deepEqual(await fileTurnFailure(home,config,fields,fakeGitHub),first);
+  assert.equal(await fileTurnFailure(home,{reporting:{githubRepository:"example/other"}},fields,fakeGitHub),undefined);
+  await issueReporting(home,config,{...fields,repository:"example/project",enabled:false});
+  assert.equal(await fileTurnFailure(home,config,fields,fakeGitHub),undefined);
+  assert.equal(submissions,1);
 });
 
 test("reports and secondary prompts redact private MCP environment values", async t => {

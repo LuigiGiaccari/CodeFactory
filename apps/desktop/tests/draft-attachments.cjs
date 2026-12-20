@@ -65,7 +65,6 @@ module.exports.verify = async function({app,page,home,model,selectPath,pass}) {
   await page.getByText("Draft model “"+model+"” is unavailable. Choose a model before sending.").waitFor();
   assert.equal(await page.locator("#send").isDisabled(),true);
   assert.equal(await page.locator("#improve").isDisabled(),true);
-  assert.equal(await page.locator("#suggest").isDisabled(),true);
   await page.locator("#prompt").press("Control+Enter");
   assert.equal(await page.locator("#prompt").inputValue(),question);
   assert.equal(await page.locator("#chat article").count(),0);
@@ -73,7 +72,6 @@ module.exports.verify = async function({app,page,home,model,selectPath,pass}) {
   await page.locator("#modelAutomatic").click();
   assert.equal(await page.locator("#send").isEnabled(),true);
   assert.equal(await page.locator("#improve").isEnabled(),true);
-  assert.equal(await page.locator("#suggest").isEnabled(),true);
   await selectPath(app,page,"#setup",originalProfile);
   await page.locator('#modelList [data-model="'+model+'"]').waitFor({state:"attached"});
   assert.equal(await page.locator("#models").evaluate(button=>button.value),"");

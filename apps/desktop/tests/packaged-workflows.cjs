@@ -31,7 +31,8 @@ function provider() {
       let text = "";
       for await (const chunk of req) text += chunk;
       const body = JSON.parse(text);
-      calls.push(body);
+      // Attachment tests count the requests that can carry the draft's attachments.
+      if (!quality.isFollowup(body)) calls.push(body);
       const completion = attachments.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
         catalog.reply(body) || conversation.reply(body) || repair.reply(body);
       if (completion) {
@@ -315,6 +316,10 @@ async function main() {
     pass("The real command dialog defaults to Decline and reports a refusal");
 
     await page.locator("#new").click();
+    // Keep repair accounting deterministic across a restart and exercise the per-chat opt-out.
+    await page.waitForFunction(()=>document.querySelector("#sessions").value==="" && document.querySelector("#promptHint").textContent==="Tab to accept");
+    await clickTool(page,"#toggleSuggestions");
+    await page.waitForFunction(()=>document.querySelector("#toggleSuggestions").getAttribute("aria-pressed")==="false");
     const before = await openReview(app, () => send(page, repair.prompt));
     await checkCommandReview(before, root);
     const edit = await openReview(app, () => before.getByRole("button", {name: "Run once"}).click());

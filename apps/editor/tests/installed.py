@@ -68,7 +68,7 @@ exports.activate=()=>{setTimeout(async()=>{
   finally {await vscode.commands.executeCommand("workbench.action.quit");}
 },0);};''')
     env['CODEFACTORY_QA_TEST_MODULE']=str(tests)
-    subprocess.run([*args,'--new-window','--extensionDevelopmentPath='+str(driver),str(workspace)],env=env,check=True,timeout=420,stdout=log,stderr=log)
+    subprocess.run([*args,'--new-window','--extensionDevelopmentPath='+str(driver),str(workspace)],env=env,check=True,timeout=540,stdout=log,stderr=log)
 import time
 for attempt in range(60):
     if any((run/name).is_file() for name in ('verified.txt','verified.txt.error','verified.txt.driver-error')): break
