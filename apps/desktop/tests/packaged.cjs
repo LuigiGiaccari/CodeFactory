@@ -13,7 +13,12 @@ async function checkComposerLayout(app, page) {
   const original = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
   const resize = async size => {
     await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setContentSize(width, height), size);
-    await page.waitForFunction(([width, height]) => innerWidth === width && innerHeight === height, size);
+    // At the drawer breakpoint the sidebar's media-query listener updates
+    // focus and hit testing after the native window reports its new size.
+    await page.waitForFunction(([width, height]) =>
+      innerWidth === width && innerHeight === height &&
+      document.querySelector("#sideToggle").getAttribute("aria-expanded") === String(!matchMedia("(max-width:760px)").matches),
+    size);
   };
   try {
     for (const size of [[1180,720], [900,650], [460,440]]) {
@@ -21,12 +26,14 @@ async function checkComposerLayout(app, page) {
       const versionLabel = page.locator("header #desktop-version");
       assert.equal(await versionLabel.innerText(), "v" + require("../package.json").version);
       for (const control of [versionLabel, page.getByRole("button", { name: "Check for updates", exact: true })]) {
-        assert.ok(await control.evaluate(element => {
+        const hit = await control.evaluate(element => {
           const box = element.getBoundingClientRect();
-          return box.width > 0 && box.height > 0 && box.x >= 0 && box.right <= innerWidth &&
-            box.y >= 0 && box.bottom <= innerHeight &&
-            element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-        }), "The version and update check must be visible in the conversation header.");
+          const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return {id:element.id, bounds:box.toJSON(), target:target?.id || target?.tagName,
+            visible:box.width > 0 && box.height > 0 && box.x >= 0 && box.right <= innerWidth &&
+              box.y >= 0 && box.bottom <= innerHeight && element.contains(target)};
+        });
+        assert.ok(hit.visible, "Header control unavailable at " + size.join("×") + ": " + JSON.stringify(hit));
       }
       const bounds = await page.evaluate(() => {
         const chat = document.querySelector("#chat");
