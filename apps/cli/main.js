@@ -10,6 +10,7 @@ import { jobCommand } from "./jobs.js";
 import { suggest, history } from "./suggestions.js";
 import { updateCLI } from "./update.js";
 import { listOrStarModels } from "./models.js";
+import { permissionCommand, reviewAccess, terminalValue } from "./permissions.js";
 
 const {version} = JSON.parse(await fs.readFile(new URL("../../package.json", import.meta.url), "utf8"));
 const help = `CodeFactory CLI ${version}
@@ -23,6 +24,7 @@ const help = `CodeFactory CLI ${version}
   codefactory run|chat [--mode ask|plan|act] [--worktree <id>]
   codefactory run|chat [--select <relative-file>:<first>-<last>] [--image <file>]
   codefactory mode --session <id> --mode ask|plan|act
+  codefactory permissions [--workspace <dir>] [--session <id>] [--auto-approve read,edit,commands,mcp|all|none] [--json]
   codefactory state|plan|compact|execute-plan --session <id>
   codefactory rules [--workspace <dir>] [--path <relative-file-or-directory>] [--json]
   codefactory memory list|add|edit|remove|on|off|settings [--scope user|workspace] [--text <note>] [--id <id>]
@@ -43,9 +45,10 @@ const help = `CodeFactory CLI ${version}
 
 Select an external configuration with --config <file> or CODEFACTORY_PROFILE.
 For route --stdin, provide a JSON object or array of routing inputs.
-For run --stdin, provide the prompt on standard input. Interactive edits require
-approval. Commands prompt for each invocation. For batch runs, use --command-approvals
-<file> for exact one-use command approvals and --approve-edits to permit file edits.
+For run --stdin, provide the prompt on standard input. Act permissions control
+approval prompts. In batch runs, actions requiring a prompt are declined.
+Use --command-approvals <file> to allow only exact one-use commands, or
+--approve-edits to permit file edits for one invocation.
 --no-tools disables all workspace tools. Sessions use CODEFACTORY_HOME or your user data directory.`;
 const argumentSpec = {
   allowPositionals: true, options: {
@@ -55,6 +58,7 @@ const argumentSpec = {
     prompt: { type: "string" }, workspace: { type: "string" }, session: { type: "string" },
     json: { type: "boolean" }, stdin: { type: "boolean" }, "approve-edits": { type: "boolean" },
     "no-tools": { type: "boolean" }, "command-approvals": { type: "string" },
+    "auto-approve": {type:"string", multiple:true},
     description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"},
     report:{type:"string"}, confirm:{type:"string"},
     mode:{type:"string"},scope:{type:"string"},text:{type:"string"},id:{type:"string"},title:{type:"string"},
@@ -112,6 +116,10 @@ async function main() {
   if (command !== "models" && ["tier", "favorites", "star", "unstar"].some(key => key in values)) {
     throw new Error("Use model filters and star options with models.");
   }
+  if (command !== "permissions" && "auto-approve" in values) throw new Error("Use --auto-approve with permissions.");
+  if ("command-approvals" in values && (!values["command-approvals"] || !["run","chat","execute-plan","job"].includes(command))) {
+    throw new Error("Use --command-approvals <file> with run, chat, execute-plan or job.");
+  }
   if (command === "update" && positionals.length === 1) {
     const result = await updateCLI({ currentVersion: version, install: values.install, signal: controller.signal });
     if (values.json) output(result);
@@ -123,8 +131,12 @@ async function main() {
   if (values.install) throw new Error("Use --install with the update command.");
   if ((values.select || values.image) && !["run","chat"].includes(command)) throw Error("Use selection or image attachments with run or chat.");
   if (positionals.length !== (["worktree","memory","restart","job","message"].includes(command)?2:1) ||
-      (!management.has(command) && !["models","profiles","route","run","chat","execute-plan","sessions","cost","report","issue-preview","issue-create","restart","job","message","history","suggest"].includes(command))) throw new Error("Unknown command. Use --help.");
+      (!management.has(command) && !["permissions","models","profiles","route","run","chat","execute-plan","sessions","cost","report","issue-preview","issue-create","restart","job","message","history","suggest"].includes(command))) throw new Error("Unknown command. Use --help.");
   const engine = await createEngine({ profilePath: values.config });
+  if (command === "permissions") {
+    console.log(await permissionCommand(engine, values));
+    return;
+  }
   if (values.worktree) {
     const tree=(await engine.worktrees({workspace:values.workspace})).find(t=>t.id===values.worktree);
     if (!tree) throw new Error("Choose a managed worktree.");
@@ -215,7 +227,6 @@ async function main() {
   const interactive = Boolean(process.stdin.isTTY && process.stderr.isTTY);
   if (command === "chat" && !interactive) throw new Error("Chat requires a terminal. Use run for pipeline input.");
   const approvalFile = values["command-approvals"];
-  if (approvalFile && !["run","execute-plan","job"].includes(command)) throw new Error("Use a command approval file with a run or job.");
   const approvals = approvalFile ? await batchCommandApprovals(approvalFile, values.workspace) : [];
   const attachments=[];
   if ((values.select?.length ?? 0)+(values.image?.length ?? 0)>8) throw Error("Choose up to eight attachments per turn.");
@@ -235,7 +246,7 @@ async function main() {
       return true;
     }
     if (!reader || approvalFile) return false;
-    const preview = "Workspace: " + JSON.stringify(workspace) + "\nCommand and arguments: " + JSON.stringify([command, ...args]);
+    const preview = "Workspace: " + terminalValue(workspace) + "\nCommand and arguments: " + terminalValue([command, ...args]);
     const answer = await reader.question(preview + "\nRun once [y/N] ", questionOptions);
     return answer.toLowerCase() === "y";
   };
@@ -263,6 +274,7 @@ async function main() {
   }
   let sessionId = values.session;
   let mode = values.mode;
+  const access = reviewAccess(reader, questionOptions);
   const approveMemory = async ({scope,text})=>!!reader && (await reader.question("Save private "+scope+" note "+JSON.stringify(text)+"? [y/N] ",questionOptions)).toLowerCase()==="y";
   try {
     do {
@@ -297,7 +309,8 @@ async function main() {
       }
       const executePlan=command==="execute-plan" || (command==="chat" && prompt==="/execute");
       const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, mode:executePlan?"act":mode,executePlan,approveMemory,profile: values.profile, model: values.model,
-        workspace: values.workspace, paths: values.path, attachments, signal: controller.signal, approveEdit, approveCommand, toolsEnabled: !values["no-tools"],
+        workspace: values.workspace, paths: values.path, attachments, signal: controller.signal, approveEdit, approveCommand, ...access,
+        allowAutoCommand: approvalFile ? approveCommand : undefined, toolsEnabled: !values["no-tools"],
         onText: values.json ? undefined : text => process.stdout.write(text) });
       sessionId = result.sessionId;
       attachments.length=0;

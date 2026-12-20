@@ -1,0 +1,86 @@
+function actPermissionControls(by, post) {
+  const categories = [
+    ["read", by("permissionRead"), "reads"], ["edit", by("permissionEdit"), "edits"],
+    ["commands", by("permissionCommands"), "commands"], ["mcp", by("permissionMcp"), "MCP tools"],
+  ];
+  const trigger = by("actPermissions"), dialog = by("actPermissionsDialog");
+  const scope = by("permissionScope"), fields = by("permissionFields"), full = by("permissionFull");
+  const apply = by("savePermissions"), cancel = by("cancelPermissions"), status = by("permissionStatus");
+  let conversationKey, settings, previous, pending, sequence = 0;
+
+  function summary(values) {
+    const enabled = categories.filter(([key]) => values[key]).map(([, , label]) => label);
+    if (!enabled.length) return "Ask every time";
+    if (enabled.length === categories.length) return "Full Automatic";
+    return "Auto-allow " + enabled.join(", ");
+  }
+  function updateTrigger() {
+    trigger.hidden = !settings || by("mode").value !== "act";
+    if (settings) trigger.title = trigger.textContent = "Permissions · " + summary(settings.current);
+  }
+  function updateChecks() {
+    const count = categories.filter(([, input]) => input.checked).length;
+    full.checked = count === categories.length;
+    full.indeterminate = count > 0 && !full.checked;
+    apply.disabled = !previous || !categories.some(([key, input]) => input.checked !== previous[key]);
+    status.textContent = count ? "" : "Ask every time";
+  }
+  function showScope() {
+    pending = undefined;
+    previous = scope.value === "conversation" ? settings.current : settings.defaults;
+    for (const [key, input] of categories) input.checked = previous[key];
+    scope.disabled = fields.disabled = cancel.disabled = false;
+    updateChecks();
+  }
+  function waitFor(state) {
+    pending = {state, ticket:"permissions-" + ++sequence};
+    scope.disabled = fields.disabled = apply.disabled = true;
+    cancel.disabled = state === "saving";
+    status.textContent = state === "saving" ? "Saving permissions…" : "Loading permissions…";
+    return pending.ticket;
+  }
+
+  trigger.onclick = () => {
+    scope.value = "conversation";
+    previous = undefined;
+    const ticket = waitFor("loading");
+    dialog.showModal();
+    post("getActPermissions", {conversationKey, ticket});
+  };
+  scope.onchange = showScope;
+  for (const [, input] of categories) input.onchange = updateChecks;
+  full.onchange = () => {
+    for (const [, input] of categories) input.checked = full.checked;
+    updateChecks();
+  };
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (pending?.state === "saving") event.preventDefault(); };
+  apply.onclick = () => {
+    if (apply.disabled) return;
+    const permissions = Object.fromEntries(categories.map(([key, input]) => [key, input.checked]));
+    const ticket = waitFor("saving");
+    post("setActPermissions", {scope:scope.value, permissions, previousPermissions:previous, conversationKey, ticket});
+  };
+  return message => {
+    if (message.type === "clear" || (["location", "ready", "running"].includes(message.type) && conversationKey !== message.conversationKey)) {
+      conversationKey = message.conversationKey;
+      if (dialog.open) dialog.close();
+      if (message.type !== "running") settings = undefined;
+    }
+    if (message.type === "running" && dialog.open) dialog.close();
+    if (message.type === "ready") settings = message.actPermissions;
+    if (message.type === "actPermissions" && message.conversationKey === conversationKey) {
+      settings = message;
+      if (dialog.open && pending && message.ticket === pending.ticket) {
+        if (pending.state === "saving") dialog.close();
+        else { showScope(); scope.focus(); }
+      }
+    }
+    if (message.type === "error" && dialog.open && pending && message.ticket === pending.ticket) {
+      cancel.disabled = false;
+      status.textContent = message.message;
+      pending = undefined;
+    }
+    if (["clear", "location", "ready", "workflowState", "actPermissions"].includes(message.type)) updateTrigger();
+  };
+}

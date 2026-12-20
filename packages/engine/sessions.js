@@ -2,8 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
+import { publishFile as publishJournal } from "./private-json.js";
 import { outsideWorkspace } from "./private-directory.js";
+import { readActDefaults } from "./act-permissions.js";
 import { expandJournal, historyPage, packJournal, visibleMessages } from "./history.js";
 
 export function dataHome() {
@@ -96,18 +97,7 @@ export async function organizeSession(home, workspace, {sessionId,action,title})
   } finally { await fs.rm(tmp,{force:true}); }
 }
 
-export async function publishJournal(tmp, file) {
-  // Windows can deny the atomic replacement while another program reads the
-  // destination without sharing delete access. Keep the same snapshot and
-  // writer lock during the bounded retry; readers always see complete JSON.
-  for (let pause = 10; ; pause *= 2) {
-    try { await fs.rename(tmp,file); return; }
-    catch (error) {
-      if (process.platform !== "win32" || error.code !== "EPERM" || error.syscall !== "rename" || pause > 320) throw error;
-      await delay(pause);
-    }
-  }
-}
+export { publishJournal };
 
 export async function readManifest(home, workspace, id) {
   if (typeof id !== "string" || !validId.test(id)) throw new Error("Choose a valid session ID.");
@@ -142,7 +132,8 @@ export async function insertImportedSession(home, workspace, key, record) {
   await fs.mkdir(dir,{recursive:true,mode:0o700});
   const tmp = file+"."+randomUUID()+".tmp";
   try {
-    const manifest = await packJournal(home,workspace,{...record,sessionId:id,updatedAt:new Date().toISOString()});
+    const actPermissions = await readActDefaults(home,workspace);
+    const manifest = await packJournal(home,workspace,{...record,sessionId:id,actPermissions,updatedAt:new Date().toISOString()});
     await fs.writeFile(tmp,JSON.stringify(manifest),{mode:0o600,flag:"wx"});
     try { await fs.link(tmp,file); }
     catch (error) { if (error.code === "EEXIST") return {sessionId:id,imported:false}; throw error; }
@@ -176,7 +167,7 @@ export async function withSession(home, workspace, requested, callback, active=f
         session = await expandJournal(home,manifest,["messages","ledger"],active);
       }
       catch (error) { if (error.code === "ENOENT") throw new Error("Session not found in this workspace."); throw error; }
-    }
+    } else session.actPermissions = await readActDefaults(home,root);
     const save = async () => {
       session.updatedAt = new Date().toISOString();
       const tmp = file + "." + randomUUID() + ".tmp";

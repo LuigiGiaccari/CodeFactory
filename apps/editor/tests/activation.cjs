@@ -6,6 +6,7 @@ const repair = require("../../../tests/repair-fixture.cjs");
 const workflow = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
 const modelPicker = require("../../../tests/model-picker-fixture.cjs");
+const actPermissions = require("../../../tests/act-permissions-fixture.cjs");
 const installedUI = require("./installed-ui.cjs");
 const quality = require("../../../tests/quality-fixture.cjs");
 const restart = require("../../../tests/restart-fixture.cjs");
@@ -90,7 +91,9 @@ exports.run = async function run(vscode = require("vscode")) {
     await vscode.commands.executeCommand("codefactory.open");
     await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT + ".commands", "activated");
     if (browser && !process.env.CODEFACTORY_QA_LANGUAGE_ONLY) {
-      await modelPicker.verify(await installedUI.chatFrame(browser), "editor result");
+      const frame=await installedUI.chatFrame(browser);
+      await modelPicker.verify(frame, "editor result");
+      await actPermissions.verify(frame, id => frame.locator("#sessions").selectOption(id));
       assert.equal(greetingModel, "quick-edit");
     }
     if (process.env.CODEFACTORY_QA_LANGUAGE_ONLY) {

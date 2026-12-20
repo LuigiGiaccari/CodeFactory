@@ -230,12 +230,12 @@ body > main {
   padding-left: 7px;
   border-left: 1px solid var(--side-edge);
 }
-.composer-options select, .composer-options #models, #attachToggle {
+.composer-options select, .composer-options #models, .composer-options #actPermissions, #attachToggle {
   color: var(--secondary);
   background: transparent;
   border: 1px solid transparent;
 }
-.composer-options select, .composer-options #models {
+.composer-options select, .composer-options #models, .composer-options #actPermissions {
   max-width: 100%; min-width: 0; font-size: .82rem;
   text-overflow: ellipsis; padding: 4px 2px;
 }
@@ -289,8 +289,9 @@ body > main {
 @media (max-width: 520px) {
   body > header { gap: 7px; padding-left: 7px }
   #conversationTitle { font-size: 1.12rem }
-  .composer-actions { gap: 4px }
-  .composer-options { gap: 1px; padding-left: 3px }
+  .composer-actions { gap: 4px; flex-wrap: wrap }
+  .composer-options { flex: 1 1 11rem; flex-wrap: wrap; gap: 1px; padding-left: 3px }
+  .composer-actions #send, .composer-actions #cancel { margin-left:auto }
   #composer { padding-inline: 9px }
 }
 @media (forced-colors: active) {

@@ -68,6 +68,12 @@ function provider(requests, stream) {
     let message = {role:"assistant",content:"fixture answer"}, reason = "stop";
     if (last.role === "tool") {
       message.content = last.content;
+    } else if (prompt === "review read" || prompt === "review MCP") {
+      const read = prompt === "review read";
+      const args = read ? {path:"note.txt"} : {server:"local",tool:"echo",arguments:{message:"MCP fixture reply"}};
+      message = {role:"assistant",content:null,tool_calls:[{id:"fixture-access",type:"function",
+        function:{name:read ? "read_file" : "use_mcp_tool",arguments:JSON.stringify(args)}}]};
+      reason = "tool_calls";
     } else if (prompt === "request edit" || prompt === "ignore disabled tools") {
       message = {role:"assistant",content:null,tool_calls:[{id:"fixture-edit",type:"function",
         function:{name:"write_file",arguments:JSON.stringify({path:"note.txt",content:"approved fixture content\n"})}}]};

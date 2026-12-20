@@ -4,6 +4,9 @@ import path from "node:path";
 import {contextPanel} from "../context-panel.mjs";
 import {createChatHost} from "../host.mjs";
 
+const actPermissions=async()=>({current:{read:true,edit:false,commands:false,mcp:false},
+  defaults:{read:true,edit:false,commands:false,mcp:false}});
+
 test("attachment actions use only the results and file chosen in the active workspace",async()=>{
   const root=path.resolve("project"), other=path.resolve("other"), posts=[], opened=[];
   const item={path:"src/main.js",line:2,column:3,label:"calculate"};
@@ -41,7 +44,7 @@ test("attachment actions use only the results and file chosen in the active work
 
 test("a cold editor panel recovers its native selection and sends it only on an explicit message",async t=>{
   const root=path.resolve("project"), posts=[], runs=[];
-  const engine={models:()=>[], modelCatalog:()=>[], favoriteModels:async()=>[], sessions:async()=>[], run:async input=>{
+  const engine={actPermissions, models:()=>[], modelCatalog:()=>[], favoriteModels:async()=>[], sessions:async()=>[], run:async input=>{
     runs.push(input);
     return {sessionId:"conversation",text:"done"};
   }};
@@ -65,7 +68,7 @@ test("a cold editor panel recovers its native selection and sends it only on an 
 
 test("native selection actions are bound to a single draft, including queued switches and the next turn",async t=>{
   const root=path.resolve("project"), runs=[];
-  const engine={models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[],run:async input=>{
+  const engine={actPermissions,models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[],run:async input=>{
     runs.push(input);
     return {sessionId:"same-conversation",text:"done"};
   }};

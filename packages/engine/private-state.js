@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { findExecutable, toolEnvironment } from "./program.js";
 import { outsideWorkspace } from "./private-directory.js";
+import { readJson, updateFile as updatePrivateFile } from "./private-json.js";
 import { importConversation } from "./transcript.js";
 import { withWorktreeRun } from "./worktrees.js";
 
@@ -36,26 +37,7 @@ async function workspaceKey(workspace,config) {
   return digest("repository:" + normalize(owner));
 }
 
-async function readJson(file, fallback) {
-  try { return JSON.parse(await fs.readFile(file,"utf8")); }
-  catch (error) { if (error.code === "ENOENT") return fallback; throw error; }
-}
-
-async function updateFile(file, initial, change) {
-  await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
-  const lock = file + ".lock";
-  let handle;
-  try { handle = await fs.open(lock,"wx",0o600); }
-  catch (error) { if (error.code === "EEXIST") throw new Error("Memory is being edited by another client. Retry after it finishes."); throw error; }
-  const temp = file + "." + randomUUID() + ".tmp";
-  try {
-    const data = await readJson(file, initial);
-    const result = change(data);
-    await fs.writeFile(temp,JSON.stringify(data,null,2),{flag:"wx",mode:0o600});
-    await fs.rename(temp,file);
-    return result;
-  } finally { await fs.rm(temp,{force:true}); await handle.close(); await fs.unlink(lock); }
-}
+const updateFile = (file, initial, change) => updatePrivateFile(file, initial, change, "Memory");
 
 async function memoryFile(home,workspace,scope,config) {
   if (scope !== "user" && scope !== "workspace") throw new Error("Choose user or workspace memory.");

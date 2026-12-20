@@ -5,7 +5,7 @@
 <body><header><strong>CodeFactory</strong><button id="setup">Choose profile</button></header>
 <main><div class="chat-toolbar"><div class="tools"><button id="chooseWorkspace">Workspace</button><span id="location"></span><select id="presets" aria-label="Routing profile"><option value="">Default routing profile</option></select><button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog">Automatic model</button></div>
 <div class="tools"><select id="sessions" aria-label="Saved conversations"><option value="">Conversations</option></select><button id="new">New conversation</button><button id="parallel">Open parallel conversation</button><button id="importChat">Import conversation</button></div>
-<div class="tools"><label>Mode <select id="mode" aria-label="Conversation mode"><option value="ask">Ask</option><option value="plan">Plan</option><option value="act" selected>Act</option></select></label><button id="showPlan" hidden>View plan</button><button id="executePlan" hidden>Execute plan</button><span id="workflowState"></span></div>
+<div class="tools"><label>Mode <select id="mode" aria-label="Conversation mode"><option value="ask">Ask</option><option value="plan">Plan</option><option value="act" selected>Act</option></select></label><button id="actPermissions" type="button" aria-haspopup="dialog" aria-controls="actPermissionsDialog" hidden>Permissions</button><button id="showPlan" hidden>View plan</button><button id="executePlan" hidden>Execute plan</button><span id="workflowState"></span></div>
 <button id="moreActions" popovertarget="conversationActions">Conversation actions</button>
 <div id="conversationActions" popover="auto" role="group" aria-label="Conversation actions">
   <button id="jobs" hidden>Background jobs</button><button id="mail" hidden>Conversation messages</button><button id="restart" hidden>Restart from a message</button>
@@ -18,6 +18,21 @@
 <span id="contextEstimate"></span>
 <div class="pending-attachments"><span id="attachment"></span><button type="button" id="reviewAttachments" hidden>Review attachments</button><button type="button" id="editRetry" hidden>Edit and retry</button></div>
 <div class="tools composer-actions"><button id="attach" type="button">Attach text</button><button type="button" id="attachSelection">Attach selected code</button><button type="button" id="attachImage">Attach image</button><button type="button" id="editorContext" hidden>Diagnostics and symbols</button><button type="button" id="suggest">Suggest prompt</button><button id="cancel" type="button" disabled>Stop</button><button id="send" type="submit">Send</button></div></form></main>
+<dialog id="actPermissionsDialog" aria-labelledby="permissionHeading">
+  <h2 id="permissionHeading">Act permissions</h2>
+  <label for="permissionScope">Apply to</label>
+  <select id="permissionScope"><option value="conversation">Current conversation</option><option value="defaults">Defaults for new conversations</option></select>
+  <fieldset id="permissionFields">
+    <legend>Allow without asking</legend>
+    <label class="permission-master"><input id="permissionFull" type="checkbox"> Full Automatic</label>
+    <label><input id="permissionRead" type="checkbox"> Read files and search</label>
+    <label><input id="permissionEdit" type="checkbox"> Edit files</label>
+    <label><input id="permissionCommands" type="checkbox"> Run commands</label>
+    <label><input id="permissionMcp" type="checkbox"> Use MCP tools</label>
+  </fieldset>
+  <p id="permissionStatus" role="status"></p>
+  <div class="tools"><button id="cancelPermissions" type="button">Cancel</button><button id="savePermissions" type="button" disabled>Apply</button></div>
+</dialog>
 <dialog id="modelDialog" aria-labelledby="modelHeading">
   <div class="model-top"><h2 id="modelHeading">Choose a model</h2><button id="closeModels" type="button" aria-label="Close model picker">Close</button></div>
   <button id="modelAutomatic" type="button" aria-pressed="true"><span class="model-name">Automatic model</span><span class="model-description">Let the routing profile choose a model for each request.</span></button>
@@ -63,4 +78,4 @@
 <p id="memoryLeaveSummary"></p><div class="tools"><button id="memoryKeep" autofocus>Keep editing</button><button id="memoryDiscard">Discard</button><button id="memorySaveAll">Save</button></div></dialog>
 <dialog id="treesDialog"><h2>Task worktrees</h2><label>Worktree <select id="treeList"></select></label><div class="tools"><button id="treeUse">Use worktree</button><button id="treePrimary">Use primary workspace</button><button id="treeApply">Apply changes</button><button id="treeRemove">Remove worktree</button></div><label>Title <input id="treeTitle" aria-label="Worktree title" maxlength="160"></label><div class="tools"><label>Base branch <input id="treeBase" placeholder="Current commit"></label><button id="treeCreate">Create worktree</button><button id="treePublish">Publish pull request</button><button id="closeTrees" aria-label="Close worktrees">Close</button></div><p role="status"></p></dialog>
 <dialog id="importDialog"><h2>Choose a conversation</h2><select id="importList" aria-label="Conversation to import"></select><label id="speakerLabel" hidden>Assistant heading <select id="importSpeaker"></select></label><button id="importChoice">Import selected</button> <button id="cancelImport">Cancel</button></dialog>
-<script src="{{context}}"></script><script src="{{actions}}"></script><script src="{{transcript}}"></script><script src="{{modelPicker}}"></script><script src="{{js}}"></script></body></html>
+<script src="{{context}}"></script><script src="{{actions}}"></script><script src="{{transcript}}"></script><script src="{{modelPicker}}"></script><script src="{{actPermissions}}"></script><script src="{{js}}"></script></body></html>

@@ -49,6 +49,9 @@ function provider() {
       let message;
       if (last.role === "tool") {
         message = {role:"assistant",content:last.content};
+      } else if (prompt === "invoke fixture MCP echo") {
+        message = {role:"assistant",content:null,tool_calls:[{id:"fixture-echo",type:"function",function:{
+          name:"use_mcp_tool",arguments:JSON.stringify({server:"local",tool:"echo",arguments:{message:"Desktop MCP response"}})}}]};
       } else if (prompt.startsWith("propose ")) {
         const name = prompt.slice(8);
         const arg = {path:name,content:name === "existing.txt" ? updatedText : sampleText};
@@ -134,7 +137,9 @@ async function main() {
     await fs.writeFile(settings,"{}");
     server.listen(0,"127.0.0.1"); await once(server,"listening");
     const profile=path.join(home,"profile.json");
-    await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:"+server.address().port+"/v1",stream:false},models:[{id:model}],profiles:[{id:"default",pool:[model],rules:[]}],defaultProfile:"default"}));
+    const mcpLog=path.join(home,"mcp-events");
+    const mcpServers={local:{command:process.execPath,args:[require.resolve("../../../tests/mcp-fixture.cjs")],env:{MCP_FIXTURE_LOG:mcpLog}}};
+    await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:"+server.address().port+"/v1",stream:false},models:[{id:model}],profiles:[{id:"default",pool:[model],rules:[]}],defaultProfile:"default",mcpServers}));
     const env={...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:path.join(home,"missing.json")};
     delete env.ELECTRON_RUN_AS_NODE;
     app=await _electron.launch({executablePath:exe,env,timeout:30000});
@@ -366,6 +371,33 @@ async function main() {
       queueApproval,openReview,selectPath,selectSetting,send,waitIdle,pass});
     await require("./attachments.cjs")({app,page,home,port:server.address().port,calls,selectPath,send,waitIdle});
     pass("Selected lines and a reviewed image reached the vision model; rejection kept the draft and attachments");
+    await selectPath(app,page,"#setup",profile);
+    await page.locator("#modelList [data-model="+model+"]").waitFor({state:"attached"});
+    await page.locator("#new").click();
+    const requestMcp = () => send(page,"invoke fixture MCP echo");
+    const launch = await openReview(app,requestMcp);
+    const accept = window => window.getByRole("button",{name:"Allow once"});
+    await accept(launch).waitFor();
+    const proposed = JSON.parse(await launch.locator("#tool-details").textContent());
+    assert.equal(proposed.kind,"connect");
+    assert.equal(proposed.server,"local");
+    assert.equal(await launch.evaluate(()=>document.activeElement.id),"decline");
+    const invoke = await openReview(app,()=>accept(launch).click());
+    await accept(invoke).waitFor();
+    assert.deepEqual(JSON.parse(await invoke.locator("#tool-details").textContent()).arguments,{message:"Desktop MCP response"});
+    await invoke.getByRole("button",{name:"Decline"}).click();
+    await waitIdle(page);
+    assert.doesNotMatch(await fs.readFile(mcpLog,"utf8"),/tools\/call/);
+    await page.locator("#actPermissions").click();
+    await page.locator("#permissionScope:enabled").waitFor();
+    await page.getByLabel("Use MCP tools").check();
+    await page.locator("#savePermissions").click();
+    await page.locator("#actPermissionsDialog").waitFor({state:"hidden"});
+    await requestMcp();
+    await waitIdle(page);
+    assert.match(await fs.readFile(mcpLog,"utf8"),/tools\/call/);
+    assert.equal(JSON.parse(calls.at(-1).messages.at(-1).content).text,"Desktop MCP response");
+    pass("MCP launch and tool reviews show the proposal; enabling MCP sends the real tool result to the model");
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
   } finally {
     if(app) await app.close();

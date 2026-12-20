@@ -26,6 +26,10 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
       message = {role:"assistant",content:null,tool_calls:[{id:"request-"+transcript.length,type:"function",
         function:{name:"write_file",arguments:JSON.stringify({path:"note.txt",content:"changed"})}}]};
     }
+    if (prompt === "read the note" && body.messages.at(-1).role === "user") {
+      message = {role:"assistant",content:null,tool_calls:[{id:"read-"+transcript.length,type:"function",
+        function:{name:"read_file",arguments:JSON.stringify({path:"note.txt"})}}]};
+    }
     res.writeHead(200,{"content-type":"application/json"});
     res.end(JSON.stringify({choices:[{message}],usage:{prompt_tokens:120,completion_tokens:10}}));
   });
@@ -41,10 +45,12 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
       const instance=await createEngine({...options,home:path.join(dir,"data")});
       return {...instance,publishIssue:async () => { publications++; throw Error("Unexpected issue publication"); }};
     };
+    const readApprovals=[];
     const adapter={
       createEngine:engine,getWorkspace:()=>workspace,getProfile:()=>profile,post:event=>events.push(event),
       chooseWorkspace:async()=>true,chooseProfile:async()=>{if (!selected) return false;profile=selected;return true;},
       approve:async change=>{assert.equal(change.exists,true);assert.equal(change.content,"changed");approvals++;return allow;},
+      approveTool:async (title,proposal)=>{readApprovals.push({title,proposal});return false;},
       showReport:async file=>{assert.equal(path.extname(file),".json");},openIssue:async()=>{throw Error("Unexpected opening of an issue");},
     };
     let host=createChatHost(adapter);
@@ -60,12 +66,27 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
     selected=invalid;await send("setup");assert.match(last("error").message,/malformed JSON/);
     selected=config;await send("setup");assert.deepEqual(last("ready").models,["sample"]);
     assert.equal(last("ready").modelCatalog[0].priceTier,"paid");
+    const initial=last("ready").actPermissions;
+    const conversationKey=last("ready").conversationKey;
+    const manual={read:false,edit:false,commands:false,mcp:false};
+    assert.deepEqual(initial.current,{...manual,read:true});
+    await send("setActPermissions",{conversationKey,scope:"conversation",previousPermissions:initial.current,permissions:manual,ticket:"save"});
+    assert.deepEqual(last("actPermissions").current,manual);
+    assert.equal(last("actPermissions").ticket,"save");
+    await send("setActPermissions",{conversationKey,scope:"conversation",previousPermissions:initial.current,permissions:initial.current});
+    assert.match(last("error").message,/permissions changed/i);
     await send("setModelFavorite",{id:"sample",favorite:true});
     assert.deepEqual(last("modelFavorites").favoriteModels,["sample"]);
     await send("run",{prompt:"request a change"});
     assert.equal(approvals,1);assert.equal(await fs.readFile(original,"utf8"),"original");
     const sessionId=last("ready").sessionId;
     assert.ok(sessionId && last("cost").cost.display.includes("USD"));
+    assert.deepEqual(last("ready").actPermissions.current,manual);
+    await send("setActPermissions",{conversationKey,scope:"conversation",permissions:initial.current});
+    assert.match(last("error").message,/current conversation/);
+    await send("run",{prompt:"read the note",actPermissions:initial.current});
+    assert.deepEqual(readApprovals.map(entry=>[entry.proposal.tool,entry.proposal.arguments]),[["read_file",{path:"note.txt"}]]);
+    assert.match(transcript.at(-1).messages.at(-1).content,/did not approve/i);
     allow=true; await send("run",{prompt:"request a change"});
     assert.equal(approvals,2);assert.equal(await fs.readFile(original,"utf8"),"changed");
     await send("run",{prompt:"provider failure"});

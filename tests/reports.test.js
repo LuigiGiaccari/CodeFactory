@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { writeReport } from "../packages/engine/reports.js";
+import { secondaryText } from "../packages/engine/suggestions.js";
 import { prepareIssue, publishIssue } from "../packages/engine/issues.js";
 
 test("private reports omit messages and tool output by default, redact explicit transcripts, and require reviewed contents for GitHub", async t => {
@@ -38,6 +39,25 @@ test("private reports omit messages and tool output by default, redact explicit 
   assert.equal(submissions,1);
   const other = { ...config, reporting:{githubRepository:"example/elsewhere"} };
   await assert.rejects(publishIssue(home,other,saved.reportId,preview.previewId,submit),/Review/);
+});
+
+test("reports and secondary prompts redact private MCP environment values", async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(),"cf-report-mcp-"));
+  t.after(() => fs.rm(home,{recursive:true,force:true}));
+  const reference = "CODEFACTORY_TEST_REPORT_CREDENTIAL";
+  const previous = process.env[reference];
+  process.env[reference] = "fixture-inherited-value";
+  t.after(() => { if (previous === undefined) delete process.env[reference]; else process.env[reference] = previous; });
+  const config = {connection:{baseURL:"https://service.example.invalid"},models:[],
+    mcpServers:{"private-fixture":{env:{USER_TOKEN:"fixture-direct-value",VERBOSE:"1"},envFrom:{API_TOKEN:reference}}}};
+  const echo = "fixture-direct-value / fixture-inherited-value";
+  assert.equal(secondaryText(config,[])(echo),"[redacted] / [redacted]");
+  assert.equal(secondaryText(config,[])("Version 1.12"),"Version 1.12");
+  const session = {sessionId:"example",messages:[{role:"assistant",content:echo}]};
+  const report = await writeReport({home,config,session,cost:{calls:1},description:"private-fixture "+reference,includeTranscript:true});
+  const data = JSON.parse(await fs.readFile(report.path,"utf8"));
+  assert.equal(data.description,"[redacted] [redacted]");
+  assert.equal(data.transcript[0].text,"[redacted] / [redacted]");
 });
 
 test("a report redacts the default workspace, and sharing recovers only from a definitively refused submission", async t => {

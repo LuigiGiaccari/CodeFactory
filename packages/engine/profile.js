@@ -18,6 +18,34 @@ function positiveNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
+function validateMcpServers(servers) {
+  requireValue(record(servers) && Object.keys(servers).length <= 32, "invalid MCP server map");
+  const allowed = ["command","args","type","disabled","env","envFrom","timeoutMs"];
+  const envName = /^[A-Za-z_][A-Za-z0-9_]*$/;
+  for (const [name, server] of Object.entries(servers)) {
+    requireValue(/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/.test(name) && record(server) &&
+      Object.keys(server).every(key => allowed.includes(key)), "invalid MCP server");
+    requireValue(server.type === undefined || server.type === "stdio", "unsupported MCP transport");
+    requireValue(server.disabled === undefined || typeof server.disabled === "boolean", "invalid MCP disabled flag");
+    requireValue(identifier(server.command) && (server.args === undefined || Array.isArray(server.args)) &&
+      (server.args?.length ?? 0) <= 128 && [server.command, ...(server.args ?? [])].every(value =>
+        typeof value === "string" && value.length <= 8192 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)), "invalid MCP program or arguments");
+    requireValue(server.timeoutMs === undefined || Number.isSafeInteger(server.timeoutMs) &&
+      server.timeoutMs > 0 && server.timeoutMs <= 300000, "invalid MCP request timeout");
+    const names = new Set();
+    for (const field of ["env","envFrom"]) {
+      if (server[field] === undefined) continue;
+      requireValue(record(server[field]), "invalid MCP environment map");
+      for (const [key, value] of Object.entries(server[field])) {
+        const canonical = process.platform === "win32" ? key.toUpperCase() : key;
+        requireValue(envName.test(key) && !/^CODEFACTORY_CHILD_/i.test(key) && !names.has(canonical) &&
+          typeof value === "string" && !value.includes("\0") && (field !== "envFrom" || envName.test(value)), "invalid MCP environment setting");
+        names.add(canonical);
+      }
+    }
+  }
+}
+
 const priceFields = ["inputPerMillion", "outputPerMillion", "cacheReadPerMillion", "cacheWritePerMillion"];
 
 function validatePricing(pricing) {
@@ -108,6 +136,7 @@ function checkRule(rule, known) {
 export function normalizeProfile(raw) {
   requireValue(record(raw) && raw.version === 1, "unsupported format");
   const connection = validateConnection(raw.connection);
+  if (raw.mcpServers !== undefined) validateMcpServers(raw.mcpServers);
   const modelIds = uniqueIds(raw.models, "model");
   if (raw.rules !== undefined) {
     const settings = raw.rules;

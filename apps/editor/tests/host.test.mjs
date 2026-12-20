@@ -18,6 +18,7 @@ test("the job monitor reads and cancels in its own conversation while a reply is
   let outputReads=0, cancellations=0;
   const jobs=[{id:"old",state:"succeeded"},{id:"active",state:"running"}];
   const engine={
+    actPermissions:async()=>({current:{read:true,edit:false,commands:false,mcp:false},defaults:{read:true,edit:false,commands:false,mcp:false}}),
     models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[{sessionId:"chat"}],
     conversationHistory:async()=>[],run:()=>{entered.resolve();return reply.promise;},
     jobs:async()=>jobs,

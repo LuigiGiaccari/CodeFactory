@@ -8,6 +8,7 @@ const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright"
 const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
 const transcript = require("./transcript-usability.cjs");
 const modelPicker = require("../../../tests/model-picker-fixture.cjs");
+const actPermissions = require("../../../tests/act-permissions-fixture.cjs");
 
 async function checkComposerLayout(app, page) {
   const original = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
@@ -105,6 +106,7 @@ async function main() {
     const page = await app.firstWindow();
     await page.locator("#modelList [data-model=sample]").waitFor({ state: "attached", timeout: 12000 });
     await modelPicker.verify(page, "sample answer");
+    await actPermissions.verify(page, id => page.locator('[data-session-id="'+id+'"]').click());
     assert.equal(requests.at(-1).model, "quick-edit");
     await page.waitForFunction(() => document.querySelector("#sessions").options.length === 2);
     await page.waitForFunction(() =>

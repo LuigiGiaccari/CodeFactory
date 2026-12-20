@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
+import {fileURLToPath} from "node:url";
 import test from "node:test";
 import {setup} from "./package-fixture.js";
 import repair from "../../../tests/repair-fixture.cjs";
@@ -123,9 +124,49 @@ test("CLI from the extracted portable ZIP", async t => {
     assert.equal(await fs.readFile(target,"utf8"),"untouched");
   });
 
+  await t.test("saved Act permissions control reads, edits and private MCP servers", async () => {
+    const root = await workspace("Act permissions");
+    const isolated = await workspace("permission settings home");
+    const config = JSON.parse(await fs.readFile(profile, "utf8"));
+    const log = path.join(root, "mcp-log"), privateProfile = path.join(isolated, "profile.json");
+    config.mcpServers = {local:{command:"node",args:[fileURLToPath(new URL("../../../tests/mcp-fixture.cjs", import.meta.url))],
+      env:{MCP_FIXTURE_LOG:log}}};
+    await fs.writeFile(privateProfile, JSON.stringify(config));
+    const opts = {env:{CODEFACTORY_HOME:isolated, CODEFACTORY_PROFILE:privateProfile}};
+    const perms = ["permissions", "--workspace", root];
+    const command = ["run", "--workspace", root, "--prompt"];
+    const initial = {read:true, edit:false, commands:false, mcp:false};
+    const none = {read:false, edit:false, commands:false, mcp:false};
+    assert.deepEqual(await json(perms, opts), initial);
+    await fail([...perms, "--auto-approve", "edit,all"], /Choose all, none/, opts);
+    await fail([...perms, "--auto-approve", "web"], /Choose all, none/, opts);
+    await fail([...perms, "--auto-approve", "read,read"], /Choose all, none/, opts);
+    await fail([...perms, "--prompt", "unused"], /Use permissions with/, opts);
+    await fail(["models", "--auto-approve", "all"], /with permissions/, opts);
+    const denied = await json([...command, "review MCP"], opts);
+    assert.match(denied.text, /did not approve the MCP connect/);
+    await assert.rejects(fs.stat(log), {code:"ENOENT"});
+    assert.deepEqual(await json([...perms, "--auto-approve", "none"], opts), none);
+    await fs.writeFile(path.join(root, "note.txt"), "read fixture note");
+    const manual = await json([...command, "review read"], opts);
+    assert.match(manual.text, /did not approve this read/);
+    const session = ["--session", manual.sessionId];
+    const selection = {...none, edit:true, mcp:true};
+    assert.deepEqual(await json([...perms, ...session, "--auto-approve", "edit,mcp"], opts), selection);
+    assert.deepEqual(await json(perms, opts), none);
+    assert.deepEqual(await json([...perms, ...session], opts), selection);
+    assert.equal(JSON.parse((await json([...command, "review MCP", ...session], opts)).text).text, "MCP fixture reply");
+    assert.match(await fs.readFile(log, "utf8"), /tools\/call/);
+    assert.match((await json([...command, "request edit", ...session], opts)).text, /Wrote note.txt/);
+    const help = await run(perms, opts);
+    assert.match(help.out, /Default Act permissions for new conversations/);
+    assert.match(help.out, /Read\s+Ask/);
+  });
+
   await t.test("test commands require exact, per-invocation permission separate from edit approval", async () => {
     const root = await workspace("command approval");
     await repair.seed(root);
+    const original = await fs.readFile(path.join(root, repair.source), "utf8");
     const runTest = ["run", "--workspace", root, "--prompt", repair.prompt];
     const projectTicket = path.join(root, "commands.json");
     await fs.writeFile(projectTicket, JSON.stringify([repair.testCommand]));
@@ -149,6 +190,11 @@ test("CLI from the extracted portable ZIP", async t => {
     await assert.rejects(fs.stat(path.join(root, ".test-runs")), {code: "ENOENT"});
     const partial = await json(authorized);
     assert.equal(partial.text, repair.denied);
+    assert.equal(await fs.readFile(path.join(root, ".test-runs"), "utf8"), "run\n");
+    await json(["permissions", "--workspace", root, "--session", partial.sessionId, "--auto-approve", "all"]);
+    await fs.writeFile(path.join(root, repair.source), original);
+    await fs.writeFile(ticket, "[]");
+    assert.equal((await json([...authorized, "--session", partial.sessionId])).text, repair.denied);
     assert.equal(await fs.readFile(path.join(root, ".test-runs"), "utf8"), "run\n");
   });
 
