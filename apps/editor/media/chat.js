@@ -22,7 +22,7 @@
   const prompt = by("prompt"),
     chat = by("chat"),
     status = by("status");
-  const transcript = !editor && window.createDesktopTranscript?.(chat);
+  const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
   let runningKey, activeSide = false, savedSession = false, held = true, waiting = [], replyHasText = false;
   by("sideQuestion").onchange = () => estimateDraft();
   function writeWaiting() {
@@ -250,9 +250,9 @@
     window.clearInterval?.(progressTimer);
     by("turnActivity").setAttribute("data-elapsed","");
   }
-  function row(label, text, prepend=false,index,work,sideQuestion=false,attachments) {
+  function row(label, text, prepend=false,index,work,sideQuestion=false,attachments,steering=false) {
     if (transcript) {
-      const result = transcript.row(label, text, prepend, index, work, attachments);
+      const result = transcript.row(label, text, prepend, index, work, attachments,!sideQuestion && !steering);
       if (sideQuestion) (prepend ? chat.firstElementChild : chat.lastElementChild)?.querySelector(".turn-author")?.append(" · Side question");
       return result;
     }
@@ -299,6 +299,7 @@
       "mode","memory","trees","importChat","compact","executePlan","showPlan","rules","restart","earlier",
     ])
       by(id).disabled = value;
+    transcript?.syncRestart();
     (by("attachmentChips") || by("reviewAttachments")).disabled = value;
     by("cancel").disabled = !value;
     updateSend();
@@ -311,7 +312,7 @@
     workflow(m);
     permissions(m);
     context(m);
-    actions(m);
+    actions.receive(m);
     suggestions.receive(m);
     if (m.type === "ready") awaitingDraftReady = false;
     models(m, !editor && draftKey && m.type === "ready" ? readDraft(draftKey+".model") : undefined);
@@ -339,6 +340,8 @@
       updateSend();
     } else if (m.type === "ready") {
       savedSession = !!m.sessionId;
+      // Resuming can render user messages before the restart scope is ready.
+      transcript?.syncRestart();
       const preset = by("presets").value;
       by("presets").replaceChildren(new Option("Default routing profile", ""));
       for (const id of m.presets) by("presets").add(new Option(id, id));
@@ -413,6 +416,10 @@
       stopProgress();
       by("reportFailure").hidden = m.outcome !== "failed" || !by("sessions").value;
       finishReply(m.work,m.replyIndex);
+      if (outgoingRow?.isConnected && Number.isSafeInteger(m.userMessageIndex)) {
+        if (activeSide) outgoingRow.dataset.messageIndex=String(m.userMessageIndex);
+        else transcript?.setUserIndex(outgoingRow,m.userMessageIndex);
+      }
       lock(false);
       status.textContent = "";
       if (turn) showMetrics({...turn,...m.metrics,outcome:m.outcome,elapsedMs:clock()-turn.start},turn.firstShownMs);
@@ -446,7 +453,8 @@
       by("openIssue").hidden = true;
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
-      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry.sideQuestion,entry.attachments);
+      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry.sideQuestion,entry.attachments,entry.steering);
+      placeRetry();
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
       status.textContent = "Conversation selected. The next message will continue it.";
@@ -459,7 +467,7 @@
         const next = historyGap.nextSibling;
         for (const entry of m.entries) {
           if (entry.index <= m.gapAfter) continue;
-          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work,entry.sideQuestion,entry.attachments);
+          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work,entry.sideQuestion,entry.attachments,entry.steering);
           chat.insertBefore(chat.lastElementChild,next);
         }
         if (m.before == null || m.before <= m.gapAfter+1) {
@@ -481,7 +489,7 @@
       const retryFocused=document.activeElement===retryButton;
       if (!m.prepend) chat.replaceChildren();
       for (const entry of m.prepend?[...m.entries].reverse():m.entries)
-        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work,entry.sideQuestion,entry.attachments);
+        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work,entry.sideQuestion,entry.attachments,entry.steering);
       placeRetry();
       if (retryFocused) retryButton.focus({preventScroll:true});
       if (m.prepend) chat.scrollTop = previousTop + chat.scrollHeight - height;

@@ -8,13 +8,13 @@ Download your package from [CodeFactory Releases](https://github.com/LuigiGiacca
 
 | Client | Install the release | Check for future releases |
 | --- | --- | --- |
-| Windows Desktop | Extract the entire Desktop ZIP, close CodeFactory, and run the included `install.ps1`. | From 0.1.4 onward Desktop checks at startup and every four hours, then downloads and verifies available releases. Choose **Restart to update** to install and reopen, or quit normally to install on exit. |
+| Windows Desktop | Extract the entire Desktop ZIP, close CodeFactory, and run the included `install.ps1`. | From 0.1.5 onward Desktop checks at startup and every four hours, then downloads and verifies available releases. Choose **Restart to update** to install and reopen, or quit normally to install on exit. |
 | Portable CLI | Extract the CLI ZIP to a new folder. Use its `codefactory.cmd` on Windows or `codefactory` on Unix with Node.js 22+ on PATH. | Run `codefactory update` to check, then `codefactory update --install` to install. Unix installations require `/usr/bin/unzip` to apply an update. |
 | VS Code | Use **Extensions: Install from VSIX…** and select the downloaded `.vsix` file. | Run **CodeFactory: Check for Updates** from the Command Palette and accept the installation prompt. |
 
 Updates use the public GitHub release and verify the downloaded package's size and SHA-256 digest. Your provider profile and conversations remain in their external data directories.
 
-To upgrade from Desktop 0.1.1–0.1.3, use **Check for updates**, approve the update, close all CodeFactory windows, and reopen Desktop after installation. Future releases use the restart action.
+To upgrade from Desktop 0.1.1–0.1.4, use **Check for updates**, approve the update, close all CodeFactory windows, and reopen Desktop after installation. Future releases use the restart action.
 
 ## Run locally
 
@@ -156,6 +156,8 @@ In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Co
 
 Choose **Restart from a message** in Desktop or VS Code, select a user turn, and review the proposed file changes. **Restart and keep files** opens a new conversation with the earlier history and an editable draft. **Restart and restore reviewed files** also restores the recorded file contents and removes files that the conversation created during those turns. Changes made by shell commands are outside these checkpoints. A conflicting file or a turn without checkpoints still allows a conversation-only restart. Costs already incurred stay with the original session.
 
+In Desktop, choose **Restart from here** on the saved prompt that started a main conversation turn. To restart work that you later steered, choose that turn’s opening prompt. Side questions retain their place in the transcript. **Restart and keep files** is the default choice. You can inspect the recorded file changes before choosing whether to restore them.
+
 ```sh
 codefactory restart list --session <id>
 codefactory restart preview --session <id> --turn 2
@@ -238,6 +240,8 @@ Open **Attention inbox** to find conversations waiting for input, failed or stop
 
 Open **Projects** in the sidebar and choose **New project**, or use **File → New Project…**. Name the project and select one or more folders. You can add folders later. Select the folder where you want to work and start a conversation. The project lists conversations from all its folders, and opening a conversation restores its working folder.
 
+Search the selected project's conversations by title or message text. Each result names its folder. A message match includes the passage and opens the conversation at that message.
+
 If a project folder moves, select **Locate folder…** beside its missing path and choose the new location. Its conversations, drafts and saved attachments follow it within that project.
 
 To work in a standalone folder, use **File → Open Folder…** or choose a recent workspace from the header. On first use, choose a provider profile beside the message box. **File → Settings…** shows the active profile. The **Edit** menu provides clipboard and undo commands, **View** controls the sidebar and zoom, and **Help** shows the installed version and checks for updates.
@@ -249,6 +253,8 @@ Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choo
 **Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview of its first 64 KiB. **Refresh** updates the open preview and keeps the expanded folders and reading position. **Browser** opens HTTP and HTTPS pages beside the conversation and supports back, forward and reload. Switching views keeps the page open. Each window has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
 
 Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. Type a filename or workspace-relative path. Each result shows its parent folder. Add a line number, such as `invoice-total.cjs:15`, to open that line in the preview. Use the arrow keys to select a result and Enter to open it.
+
+Use **Back in Files** and **Forward in Files** to revisit file selections, reading positions, or recorded turn diffs. Opening a new location after going back starts a new forward history for that workspace.
 
 Choose **Find in files** to search for case-sensitive text. Results are grouped by workspace-relative path and show the line number and matching text. Press **Enter** on a match to highlight it in the file preview. Choose **Ask about these lines** or **Add selected lines to message** to use it in a conversation.
 

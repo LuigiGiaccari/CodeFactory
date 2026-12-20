@@ -53,11 +53,13 @@
   const lineNumbers = by("sideLineNumbers");
   const turnReview = by("sideTurnReview");
   const turnDiff = by("sideTurnDiff");
+  const fileHistory = createFileHistory(by("sideFileBack"),by("sideFileForward"),restoreFileLocation);
   const changedFiles = createChangedFiles(by,request=>api.files(request),closePreview,showRecordedFile,
     ()=>expanded && view === "files");
   let recordedFile, previewAtLine;
-  let filePage, largeFile = false;
-  const pagePositions = new Map(), pageControls = by("sideFilePages");
+  let shownLocation, selectionCleared = false;
+  let filePage, largeFile = false, pagePositions = new Map();
+  const pageControls = by("sideFilePages");
   filePreview.addEventListener("scroll", () => { lineNumbers.scrollTop = filePreview.scrollTop; });
   const addSelection = by("sideAddSelection");
   const askSelection = by("sideAskSelection");
@@ -570,14 +572,22 @@
     askSelection.disabled = addSelection.disabled;
   }
   function clearHighlight() {
+    rememberFileLocation();
+    selectionCleared = true;
     highlighted = false;
-    if (filePreview.selectionStart !== filePreview.selectionEnd) filePreview.setSelectionRange(0,0);
+    if (filePreview.selectionStart !== filePreview.selectionEnd) {
+      const top = filePreview.scrollTop, left = filePreview.scrollLeft;
+      filePreview.setSelectionRange(0,0);
+      filePreview.scrollTop = top;
+      filePreview.scrollLeft = left;
+    }
     selectionStatus.textContent = "";
     updateSelection();
   }
   for (const event of ["pointerdown","focusin"]) {
     document.addEventListener(event, e => {
-      if (e.target !== filePreview && e.target !== addSelection && e.target !== askSelection && !pageControls.contains(e.target)) clearHighlight();
+      if (e.target === filePreview) selectionCleared = false;
+      else if (e.target !== addSelection && e.target !== askSelection && !pageControls.contains(e.target)) clearHighlight();
     });
   }
   function selectionChanged() {
@@ -637,9 +647,28 @@
     by("sideOpenCurrent").disabled = false;
     by("sideTurnStatus").textContent = "";
   }
-  function showRecordedFile(file,turn) {
+  function rememberFileLocation() {
+    if (!shownLocation) return;
+    const pane = shownLocation.file ? turnDiff : filePreview;
+    if (!pane.getClientRects().length) return;
+    shownLocation.top = pane.scrollTop;
+    shownLocation.left = pane.scrollLeft;
+    if (!shownLocation.file && !selectionCleared) {
+      shownLocation.start = pane.selectionStart;
+      shownLocation.end = pane.selectionEnd;
+      shownLocation.direction = pane.selectionDirection;
+    }
+  }
+  function restoreFileLocation(saved) {
+    changedFiles.cancelOpen();
+    changedFiles.filter(saved.changed);
+    if (saved.file) showRecordedFile(saved.file,saved.turn,saved);
+    else void preview(saved.path,{saved});
+  }
+  function showRecordedFile(file,turn,saved) {
     closePreview();
     recordedFile = file;
+    changedFiles.selectTurn(file.path,turn);
     by("sideTurnLabel").textContent = turn ? "At turn " + turn : "At this turn";
     by("sideTurnPath").textContent = recordedFile.path;
     turnDiff.replaceChildren(...recordedFile.diffs.map(recordedDiffBlock));
@@ -652,6 +681,13 @@
     const changed = turnDiff.querySelector(".work-remove,.work-add");
     if (changed && changed.getBoundingClientRect().bottom > turnDiff.getBoundingClientRect().bottom)
       changed.scrollIntoView({block:"nearest"});
+    if (saved) {
+      turnDiff.scrollTop = saved.top;
+      turnDiff.scrollLeft = saved.left;
+    }
+    shownLocation = saved || {file,path:file.path,turn,session:activeId,changed:changedFiles.active()};
+    rememberFileLocation();
+    fileHistory.visit(shownLocation);
   }
   by("chat").addEventListener("open-turn-file", event => {
     expanded = true;
@@ -665,6 +701,9 @@
   };
   by("sideOpenCurrent").onclick = () => preview(recordedFile.path,{diff:recordedFile.diffs[0]});
   function closePreview() {
+    rememberFileLocation();
+    shownLocation = undefined;
+    fileHistory.hide();
     ++previewRequest;
     closeTurnReview();
     previewId = undefined;
@@ -672,7 +711,7 @@
     selectedFile = undefined;
     previewAtLine = undefined;
     filePage = undefined;
-    pagePositions.clear();
+    pagePositions = new Map();
     largeFile = false;
     by("sidePreviewPane").hidden = true;
     filePreview.textContent = "";
@@ -695,15 +734,22 @@
     const first = filePage.endLine+1, prior = pagePositions.get(first);
     changePage(first,prior?.revision === filePage.revision ? prior.lastLine : first+127);
   };
-  async function preview(path, {diff, line, column, match, focus = false, refresh = false, page} = {}) {
+  async function preview(path, {diff, line, column, match, focus = false, refresh = false, page, saved} = {}) {
+    rememberFileLocation();
+    const previous = shownLocation;
+    shownLocation = undefined;
+    const paging = !!page && !refresh && !saved;
     if (!match && !refresh && !page) textSearch.leavePreview();
     if (focus) changedFiles.all();
+    if (saved) fileHistory.visit(saved);
+    else if (!refresh && !paging && diff === undefined) fileHistory.hide();
     const request = ++previewRequest;
     const historical = diff !== undefined;
     const anchor = historical && recordedChangeAnchor(diff);
-    const atLine = refresh ? previewAtLine : line ?? anchor?.line;
+    const atLine = saved ? saved.atLine : refresh ? previewAtLine : line ?? anchor?.line;
+    if (saved) page = saved.page;
     if (refresh && filePage) page = {startLine:filePage.startLine,endLine:filePage.endLine};
-    if (!page || refresh) pagePositions.clear();
+    if (!paging) pagePositions = saved?.pagePositions ?? new Map();
     const previousPage = filePage;
     const previousId = previewId, wasLarge = largeFile;
     filePage = undefined;
@@ -723,7 +769,7 @@
       by("sidePreviewPane").hidden = false;
     }
     by("sideFileTitle").textContent = path;
-    if (!refresh && !page) {
+    if (!refresh && !paging) {
       filePreview.textContent = "";
       lineNumbers.textContent = "";
     }
@@ -734,7 +780,7 @@
       if (request !== previewRequest) return;
       closeTurnReview();
       selectedFile = path;
-      previewAtLine = result.firstLine ? atLine : undefined;
+      previewAtLine = result.firstLine ? (atLine ?? result.firstLine) : undefined;
       markSelected();
       by("sidePreviewPane").hidden = false;
       largeFile = result.size > 512 * 1024;
@@ -802,25 +848,46 @@
       }
       if (filePage) status.textContent += " · Lines " + filePage.startLine + "–" + filePage.endLine;
       if (result.rangeNotice) status.textContent += " " + result.rangeNotice;
-      if (page && !refresh && expanded && view === "files") {
-        const saved = pagePositions.get(result.firstLine);
+      if (paging && expanded && view === "files") {
+        const position = pagePositions.get(result.firstLine);
         filePreview.focus();
-        if (saved && saved.revision === result.revision) {
-          filePreview.setSelectionRange(saved.start,saved.end);
-          highlighted = saved.end > saved.start;
-          filePreview.scrollTop = lineNumbers.scrollTop = saved.top;
-          filePreview.scrollLeft = saved.left;
+        if (position && position.revision === result.revision) {
+          filePreview.setSelectionRange(position.start,position.end);
+          highlighted = position.end > position.start;
+          filePreview.scrollTop = lineNumbers.scrollTop = position.top;
+          filePreview.scrollLeft = position.left;
         }
       }
+      if (saved) {
+        if (expanded && view === "files") filePreview.focus();
+        if (saved.revision === result.revision) {
+          filePreview.setSelectionRange(saved.start,saved.end,saved.direction);
+          highlighted = saved.end > saved.start;
+          status.textContent = saved.status;
+        } else {
+          filePreview.setSelectionRange(0,0);
+          status.textContent = "File changed since this visit." + (filePage ? " · Lines " + filePage.startLine + "–" + filePage.endLine : "");
+          pagePositions.clear();
+        }
+        filePreview.scrollTop = lineNumbers.scrollTop = saved.top;
+        filePreview.scrollLeft = saved.left;
+      }
+      selectionCleared = false;
+      shownLocation = saved || ((refresh || paging) && previous) || {path};
+      Object.assign(shownLocation,{atLine:previewAtLine,page:filePage,pagePositions,revision:result.revision,status:status.textContent,changed:changedFiles.active()});
+      rememberFileLocation();
+      fileHistory.visit(shownLocation);
       updateSelection();
     } catch (error) {
       if (request !== previewRequest) return;
       const message = errorText(error).replace(/^Error invoking remote method 'codefactory:files': Error: /, "");
       if (historical) {
+        shownLocation = previous;
         by("sideOpenCurrent").disabled = false;
         by("sideTurnStatus").textContent = message;
         if (expanded && view === "files") by("sideOpenCurrent").focus();
-      } else if (page && previousPage && !refresh) {
+      } else if (paging && previousPage) {
+        shownLocation = previous;
         filePage = previousPage;
         previewId = previousId;
         largeFile = wasLarge;
@@ -828,6 +895,7 @@
         pageControls.hidden = false;
         status.textContent = "Lines " + filePage.startLine + "–" + filePage.endLine + " · " + message;
       } else {
+        if (!saved) fileHistory.hide();
         filePreview.textContent = "";
         lineNumbers.textContent = "";
         status.textContent = message;
@@ -998,6 +1066,7 @@
       conversationKey = m.conversationKey;
       updateSelection();
       activeId = m.sessionId;
+      fileHistory.scope(workspaceKey,activeId);
       changedFiles.setScope(workspaceKey,activeId);
       refreshSessions(m.sessions);
     } else if (m.type === "sidebarSessions" && m.workspaceKey === workspaceKey) {
@@ -1023,16 +1092,20 @@
       closeFilter();
       ++treeGeneration;
       closePreview();
+      fileHistory.scope(workspaceKey,undefined);
       fileTree.replaceChildren();
       delete fileTree.dataset.pages;
       treeRequested = false;
       if (expanded && view === "files" && workspaceKey) reloadTree();
     } else if (m.type === "resumed" || m.type === "clear") {
       CSS.highlights.delete("conversation-match");
+      if (m.type === "resumed" && Number.isSafeInteger(m.focusIndex) && m.focusText)
+        selectedMatch = {sessionId:m.sessionId,index:m.focusIndex,text:m.focusText};
       if (recordedFile) closePreview();
       conversationKey = undefined;
       clearHighlight();
       activeId = m.sessionId;
+      fileHistory.scope(workspaceKey,activeId);
       changedFiles.setScope(workspaceKey,undefined);
       renderSessions();
     } else if (m.type === "running" || m.type === "finished" || (m.type === "error" && !m.background)) {

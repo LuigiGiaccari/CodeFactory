@@ -59,11 +59,13 @@ test("side-question attachment receipts retain their parent index across repeate
   await fs.writeFile(path.join(workspace,"sample.txt"),"Attached text.");
   const selection=await engine.readSelection(workspace,"sample.txt",1,1);
   let receipt;
-  await engine.run({...session,prompt:"Second aside.",sideQuestion:true,attachments:[selection],
+  const result=await engine.run({...session,prompt:"Second aside.",sideQuestion:true,attachments:[selection],
     onAttachmentReceipt:event=>{receipt=event;}});
   const {entries}=await engine.conversationPage(session);
   const attached=entries.find(entry=>entry.text.startsWith("Second aside."));
   assert.equal(attached.index,4);
+  assert.equal(result.userMessageIndex,attached.index);
+  assert.deepEqual((await engine.restartPoints({...session,includeIndices:true})).map(point=>point.index),[0]);
   assert.deepEqual(receipt,{index:attached.index,text:attached.text,attachments:attached.attachments});
   assert.equal(attached.attachments.promptLength,"Second aside.".length);
 });
@@ -90,6 +92,7 @@ test("steering suppresses tools proposed before a correction, persists the corre
   assert.equal(acknowledgements.length,2);
   await assert.rejects(fs.access(path.join(workspace,"old")),{code:"ENOENT"});
   const {entries} = await engine.conversationPage({workspace,sessionId:result.sessionId});
-  assert.ok(entries.some(row=>row.text==="Keep the file unchanged"));
-  assert.equal((await engine.restartPoints({workspace,sessionId:result.sessionId})).length,1);
+  assert.deepEqual(entries.filter(row=>row.steering).map(row=>row.text),["Keep the file unchanged","Also mention the test"]);
+  const points=await engine.restartPoints({workspace,sessionId:result.sessionId,includeIndices:true});
+  assert.deepEqual(points.map(point=>point.index),[result.userMessageIndex]);
 });

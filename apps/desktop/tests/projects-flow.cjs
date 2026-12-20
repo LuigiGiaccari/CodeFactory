@@ -57,6 +57,34 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.waitForFunction(() => !document.querySelector("#chat article"));
   await send("Review the calibration");
   assert.equal(await chats.locator("button").count(),2);
+  const {withSession} = await import("../../../packages/engine/sessions.js");
+  const {projectHome} = require("../projects.cjs");
+  const id = await projects.locator('[aria-current="true"]').getAttribute("data-key");
+  await withSession(projectHome(home,{id}),second,undefined,async(session,_root,save) => {
+    session.title = "Instrument log";
+    session.messages = Array.from({length:160},(_,i) => ({
+      role:i%2 ? "assistant" : "user",content:i === 17 ? "The reference pressure is 12 kPa." : "Reading "+i
+    }));
+    await save();
+  });
+  const search = page.locator("#projectChatSearch");
+  await search.fill("Review the");
+  await page.waitForFunction(()=>document.querySelector("#projectChatStatus").textContent === "4 matches");
+  assert.deepEqual(new Set(await chats.locator("small").allTextContents()),new Set(["calibration","measurements"]));
+  await search.fill("reference pressure");
+  await chats.locator("mark").filter({hasText:"reference pressure"}).waitFor();
+  await search.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await folders.locator('[aria-current="true"]').filter({hasText:"measurements"}).waitFor();
+  const hit = page.locator("#chat article.search-hit:focus");
+  await hit.waitFor();
+  assert.equal(await hit.getAttribute("data-message-index"),"17");
+  assert.equal(await page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"reference pressure");
+  await page.getByRole("button",{name:"Load messages between these turns"}).waitFor();
+  await search.fill("");
+  await folders.getByTitle(first,{exact:true}).click();
+  await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
+  await page.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
   const draft = "Which calibration table needs review?";
   await page.locator("#projectNewChat").click();
   await page.waitForFunction(() => !document.querySelector("#sessions").value && !document.querySelector("#send").disabled);

@@ -166,6 +166,7 @@ export async function* visibleMessages(home,manifest,before,signal,workTurns) {
         const row = rows[index-start];
         if (visibleText(row))
           yield {index,role:row.role,text:row.content,...(row.sideQuestion && {sideQuestion:true}),
+            ...(row.steering && {steering:true}),
             ...(row.sideQuestion && row.attachments && {attachments:row.attachments})};
         else if (workTurns?.has(index)) {
           // A stopped generation can have confirmed work without a final

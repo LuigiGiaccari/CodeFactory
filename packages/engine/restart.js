@@ -190,8 +190,10 @@ async function apply(home,root,edit,reverse=false) {
 
 export function restartActions(home,preferencesHome=home) {
   return {
-    async restartPoints({workspace,sessionId}) {
-      return points(await readSession(home,workspace,sessionId)).map(({turn,text})=>({turn,text:text.length>160?text.slice(0,159)+"…":text}));
+    async restartPoints({workspace,sessionId,includeIndices=false}) {
+      return points(await readSession(home,workspace,sessionId)).map(({turn,start,text})=>({
+        turn,text:text.length>160?text.slice(0,159)+"…":text,...(includeIndices && {index:start})
+      }));
     },
     async previewRestart({workspace,sessionId,turn}) {
       const root=await fs.realpath(workspace || process.cwd());

@@ -396,7 +396,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       session.restartTurns.at(-1).metrics = activity.finish("complete");
       const review=await saveTurnWork(home,root,session,input.work);
       await save();
-      return { text: fullText, model: session.lastModel, sessionId: session.sessionId, attempted,
+      return { text: fullText, model: session.lastModel, sessionId: session.sessionId, userMessageIndex:start, attempted,
         ...(review ?? {replyIndex:lastMessageIndex(session)}), cost: conversationCost(session), ...stateOf(home, root, session) };
     }
     if (!toolsEnabled || result.toolCalls.length > 16) throw new Error("The provider requested unsupported tool use.");
@@ -586,8 +586,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         if (input.sideQuestion) {
           if (!input.sessionId || input.executePlan) throw Error("Ask a side question in a saved conversation.");
           const routeConfig = await routingConfig(root);
-          const userIndex = (session.messageOffset ?? 0)+session.messages.length;
-          return runSideQuestion(session,save,(scratch,saveExchange) =>
+          return runSideQuestion(session,save,(scratch,saveExchange,userIndex) =>
             runConversation(routeConfig,home,scratch,root,saveExchange,request,
               {...input,prepared,activity,work:{files:[],commands:[]},preferencesHome,steering:undefined,
                 onAttachmentReceipt:receipt => input.onAttachmentReceipt?.({...receipt,index:userIndex})}));

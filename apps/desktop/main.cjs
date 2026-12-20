@@ -6,7 +6,7 @@ const { homedir } = require("node:os");
 const {randomUUID} = require("node:crypto");
 const {createBrowserPane} = require("./browser.cjs");
 const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-  workspaceIdentity, projectSessions, sameFolder, unavailableFolders, reconnectProjectFolder, attentionItems} = require("./projects.cjs");
+  workspaceIdentity, projectSessions, searchProjectSessions, sameFolder, attentionItems, unavailableFolders, reconnectProjectFolder} = require("./projects.cjs");
 const {listDirectory, previewFile, findFiles, findText, resolveLocations} = require("./workspace-files.cjs");
 
 app.setName("CodeFactory");
@@ -113,6 +113,7 @@ async function initialize() {
     path.resolve(__dirname) === path.join(path.dirname(process.execPath), "resources", "app");
   const { checkUpdate, downloadUpdate } = await import(pathToFileURL(path.join(__dirname, "engine/updates.js")).href);
   const currentVersion = require("./package.json").version;
+  const {createDesktopUpdater,hasUpdateWorker} = require("./updates.cjs");
   const pendingActions = new Set();
   async function trackAction(action) {
     pendingActions.add(action);
@@ -126,11 +127,15 @@ async function initialize() {
       return "Finish your secondary conversations and close their windows before restarting.";
     const idle = () => !chat.win.isDestroyed() && chat.win.isEnabled() && !chat.win.getChildWindows().length &&
       conversations.size === 1 && !pendingActions.size;
+    if (!idle())
+      return "Finish the current action or dialog, then select Restart to update.";
+    if (await hasUpdateWorker(path.dirname(process.execPath)))
+      return "A background job is running. Finish or cancel it before restarting to update.";
     if (!idle() || await chat.win.webContents.executeJavaScript('Boolean(document.querySelector("dialog[open]"))') || !idle())
       return "Finish the current action or dialog, then select Restart to update.";
     chat.win.webContents.session.flushStorageData();
   }
-  const updater = require("./updates.cjs").createDesktopUpdater({
+  const updater = createDesktopUpdater({
     currentVersion, destination: packagedWindows ? path.dirname(process.execPath) : null,
     data, checkUpdate, downloadUpdate, restartBlocker, quit:() => app.quit(),
     publish: state => {
@@ -337,6 +342,20 @@ async function initialize() {
     const home = projectHome(dataHome(),project);
     const [sessions,missing] = await Promise.all([projectSessions(project,home,listSessions,worktreeActions({home}).worktrees),unavailableFolders(project)]);
     return {sessions,missing};
+  });
+  ipcMain.handle("codefactory:search-project", async (event, id, query) => {
+    const chat = fromChat(event);
+    if (!chat || chat.projectId() !== id) throw Error("Choose a project to search its conversations.");
+    chat.projectSearch?.abort();
+    if (!query) return {rows:[],missing:[],truncated:false};
+    const project = projectById(settings,id), home = projectHome(dataHome(),project);
+    const controller = new AbortController();
+    chat.projectSearch = controller;
+    try {
+      const results = await searchProjectSessions(project,home,query,controller.signal,searchSessions,worktreeActions({home}).worktrees);
+      controller.signal.throwIfAborted();
+      return results;
+    } finally { if (chat.projectSearch === controller) chat.projectSearch = undefined; }
   });
   function announceProjectHistory(id) {
     if (id) for (const other of conversations.values()) other.send({type:"projectHistoryChanged",id});
@@ -596,6 +615,7 @@ async function initialize() {
         if (msg.type === "finished") { chat.attention = undefined; attentionChanged(); }
         if (msg.type === "clear") chat.changeRequest?.abort();
         if (msg.type === "location") {
+          if (currentProjectId !== chat.publishedProject) chat.projectSearch?.abort();
           locationRevision = revision;
           if (chat.publishedRoot !== host.activeWorkspace()) msg.workspaceChanged = true;
           chat.publishedRoot=host.activeWorkspace();
@@ -706,6 +726,7 @@ async function initialize() {
     conversations.set(contents,chat);
     win.on("focus",refreshHistory);
     win.once("closed", () => {
+      chat.projectSearch?.abort();
       chat.changeRequest?.abort();
       chat.searchController?.abort();
       chat.fileSearch?.abort();

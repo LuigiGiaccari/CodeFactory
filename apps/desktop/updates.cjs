@@ -1,12 +1,13 @@
 const fs = require("node:fs/promises");
 const { writeFileSync } = require("node:fs");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, execFile } = require("node:child_process");
+const { promisify } = require("node:util");
 const { setTimeout: delay } = require("node:timers/promises");
 
 // The helper and installer come from the running app. The release archive supplies only application files.
 async function prepareInstaller({ archive, update, directory, destination, resultFile, currentVersion }) {
-  for (const name of ["launch-update.vbs", "apply-update.ps1", "install.ps1"])
+  for (const name of ["launch-update.vbs", "apply-update.ps1", "update-worker.ps1", "install.ps1"])
     await fs.copyFile(path.join(__dirname, name), path.join(directory, name));
   await fs.writeFile(path.join(directory, "request.json"), JSON.stringify({ archive, digest: update.asset.sha256,
     version: update.version, currentVersion, destination, resultFile, parentProcessId: process.pid }), { flag: "wx" });
@@ -28,6 +29,13 @@ async function prepareInstaller({ archive, update, directory, destination, resul
     await delay(100);
   }
   return restart => writeFileSync(path.join(directory, "install-on-exit"), restart ? "restart" : "", { flag: "wx" });
+}
+
+async function hasUpdateWorker(destination) {
+  const shell = path.join(process.env.SystemRoot,"System32/WindowsPowerShell/v1.0/powershell.exe");
+  const {stdout} = await promisify(execFile)(shell,["-NoProfile","-NonInteractive","-File",
+    path.join(__dirname,"update-worker.ps1"),"-Destination",destination],{windowsHide:true,timeout:10000});
+  return stdout.trim() === "active";
 }
 
 function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, downloadUpdate, publish,
@@ -68,6 +76,7 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
     try {
       const result = JSON.parse((await fs.readFile(resultFile, "utf8")).replace(/^\uFEFF/, ""));
       await fs.unlink(resultFile);
+      if (result.deferred) return check(true);
       if (!result.ok || result.version !== currentVersion) throw Error(result.message || "The last installation did not finish.");
       set("current", `Updated to CodeFactory ${currentVersion}.`);
       return;
@@ -94,4 +103,4 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
   }
   return { start, check, act, getState: () => state, exiting: () => onExit?.(restarting) };
 }
-module.exports = { createDesktopUpdater, prepareInstaller };
+module.exports = { createDesktopUpdater, prepareInstaller, hasUpdateWorker };

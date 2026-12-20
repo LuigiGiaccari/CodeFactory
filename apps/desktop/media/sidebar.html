@@ -21,6 +21,7 @@
       <div class="side-heading"><h3>Conversations</h3><button id="projectNewChat" class="project-action" type="button" aria-label="New project conversation">+ New chat</button></div>
       <button id="projectMultiChat" type="button" aria-haspopup="dialog" hidden>New multi-folder chat…</button>
       <p class="side-muted" id="projectChatScope" hidden></p>
+      <input id="projectChatSearch" type="search" aria-label="Search project conversations" placeholder="Search titles and messages" maxlength="256" autocomplete="off" aria-controls="projectChats">
       <ul id="projectChats" aria-label="Project conversations"></ul>
       <p id="projectChatStatus" class="side-muted" role="status"></p>
     </div>
@@ -53,6 +54,8 @@
   </section>
   <section id="sideFilesPane" class="side-pane" aria-labelledby="sideFilesHeading" hidden>
     <div class="side-heading"><h2 id="sideFilesHeading">Files</h2><div class="side-actions">
+      <button id="sideFileBack" type="button" class="side-small file-history-button" aria-label="Back in Files" title="Back in Files" disabled>←</button>
+      <button id="sideFileForward" type="button" class="side-small file-history-button" aria-label="Forward in Files" title="Forward in Files" disabled>→</button>
       <button id="sideFilesRefresh" type="button" class="side-small">Refresh</button>
     </div></div>
     <div id="sideFileWorkspace" class="side-path"></div>

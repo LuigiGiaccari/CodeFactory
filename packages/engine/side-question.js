@@ -8,6 +8,7 @@ export async function runSideQuestion(parent, save, answer) {
     throw Error("Start a conversation before asking a side question.");
   const messages = projected(parent).slice();
   const start = messages.length;
+  const userMessageIndex = (parent.messageOffset ?? 0)+parent.messages.length;
   const scratch = {...parent, messages, mode:"ask", compaction:undefined, restartTurns:[], ledger:parent.ledger ?? []};
   if (parent.archivedCosts) Object.defineProperty(scratch,"archivedCosts",{value:parent.archivedCosts});
   let stored = false, answered = false;
@@ -27,11 +28,11 @@ export async function runSideQuestion(parent, save, answer) {
     await save();
   }
   try {
-    const result = await answer(scratch,saveExchange);
-    return {...result, mode:parent.mode, replyIndex:(parent.messageOffset ?? 0)+parent.messages.length-1};
+    const result = await answer(scratch,saveExchange,userMessageIndex);
+    return {...result, mode:parent.mode, userMessageIndex, replyIndex:(parent.messageOffset ?? 0)+parent.messages.length-1};
   } catch (error) {
     error.sessionId = parent.sessionId;
-    if (stored) error.userMessageIndex = (parent.messageOffset ?? 0)+parent.messages.length-1;
+    if (stored) error.userMessageIndex = userMessageIndex;
     throw error;
   }
 }

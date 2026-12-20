@@ -3,7 +3,7 @@ const fs = require("node:fs/promises");
 const quality = require("../../../tests/quality-fixture.cjs");
 const { clickTool } = require("./conversation-tools.cjs");
 
-exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HOME,selectSession=id=>frame.locator("#sessions").selectOption(id)}) {
+exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HOME,inlineRestart=false,selectSession=id=>frame.locator("#sessions").selectOption(id)}) {
   const {id,file} = await quality.seed(home,workspace);
   await frame.locator("#new").click();
   await frame.locator("#sessions option[value='"+id+"']").waitFor({state:"attached"});
@@ -14,6 +14,15 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   assert.ok(current>0 && current<quality.count);
   await frame.locator("#earlier").click();
   await frame.waitForFunction(count=>document.querySelectorAll("#chat article").length>count,current);
+  if (inlineRestart) {
+    const earlier=frame.locator('#chat article[data-role="user"]').first();
+    const index=Number(await earlier.getAttribute("data-message-index"));
+    const ordinal=quality.messages().slice(0,index+1).filter(m=>m.role==="user").length;
+    await earlier.getByRole("button",{name:"Restart from here"}).click();
+    await frame.locator("#forkKeep:enabled").waitFor();
+    assert.equal(await frame.locator("#restartTurn").inputValue(),String(ordinal));
+    await frame.locator("#closeRestart").click();
+  }
   await clickTool(frame,"#compact");
   await frame.waitForFunction(()=>document.querySelector("#status").textContent==="Context compacted.");
   const after = JSON.parse(await fs.readFile(file,"utf8"));
