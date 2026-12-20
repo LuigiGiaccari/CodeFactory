@@ -6,13 +6,15 @@ const { clickTool } = require("./conversation-tools.cjs");
 
 // Drive the same installed chat in both clients. Only OS-native approval
 // differs between the hosts; controls and process results are shared.
-exports.verify = async function verify(frame,{workspace,approveJob}) {
+exports.verify = async function verify(frame,{workspace,approveJob,inspectMonitor}) {
   const folder=await fs.mkdtemp(path.join(workspace,"job-fixture-"));
   const build=path.join(folder,"build task.cjs");
   await fs.writeFile(build,[
     "if (process.argv[2] === 'watch') {",
     "  console.error('Tests are watching');",
     "  setTimeout(()=>{},60000);",
+    "} else if (process.argv[2] === 'fail') {",
+    "  console.error('Background check failed'); process.exitCode = 3;",
     "} else {",
     "  console.log('Build succeeded', JSON.stringify(process.argv.slice(2)));",
     "}",
@@ -63,13 +65,21 @@ exports.verify = async function verify(frame,{workspace,approveJob}) {
     const watch=await selected.inputValue();
     assert.ok(watch && watch!==first);
     await dialog.locator("#closeJobs").click();
+    if (inspectMonitor) await inspectMonitor({watch,first});
     await clickTool(frame,"#jobs");
     await selected.selectOption(watch);
-    await refresh("running","Tests are watching");
-    await dialog.locator("#jobCancel").click();
+    if (!inspectMonitor) {
+      await refresh("running","Tests are watching");
+      await dialog.locator("#jobCancel").click();
+    }
     await refresh("cancelled","Tests are watching");
     await selected.selectOption(first);
     await refresh("succeeded","Build succeeded");
+    if (inspectMonitor) {
+      await start("fail");
+      await refresh("failed","Background check failed");
+    }
     await dialog.locator("#closeJobs").click();
+    if (inspectMonitor) await inspectMonitor({failed:true});
   } finally { await fs.unlink(build); await fs.rmdir(folder); }
 };

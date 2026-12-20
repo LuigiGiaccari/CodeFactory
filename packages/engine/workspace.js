@@ -5,6 +5,7 @@ import { commandTool, runCommand } from "./command.js";
 import { searchTool, searchWorkspace } from "./search.js";
 import { readText, replacementFileLimit, textLimit, unchanged, validText } from "./text-file.js";
 import { prepareReplacement } from "./replacement.js";
+import { replacementDiff } from "./review-diff.js";
 
 export const workspaceTools = [
   searchTool,
@@ -74,7 +75,20 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
   if (!replacement && (!validText(content) || Buffer.byteLength(content) > textLimit)) throw new Error("Supply valid UTF-8 text within the 512 KiB edit limit.");
   const proposal = {path:args.path,content,exists:Boolean(stat)};
   if (replacement) Object.assign(proposal,{kind:"replace",diff:replacement.diff});
-  if (!approveEdit || await approveEdit(proposal) !== true) return "The user did not approve this edit.";
+  // Only hosts that display the comparison request it. Read from the same
+  // file version checked at commit time, never from a second UI path lookup.
+  const compare = !replacement && stat && (async () => {
+    if (stat.size > replacementFileLimit) return {notice:"Line comparison is unavailable for originals over 8 MiB."};
+    if (stat.nlink !== 1) return {notice:"Line comparison is unavailable for a file with multiple links."};
+    try { original = await readText(file,stat,{},signal,replacementFileLimit); }
+    catch (error) {
+      if (/UTF-8/.test(error.message)) return {notice:"The original is not a UTF-8 text file."};
+      if (["EACCES","EPERM"].includes(error.code)) return {notice:"The original file could not be read."};
+      throw error;
+    }
+    return replacementDiff(original,content);
+  });
+  if (!approveEdit || await approveEdit(proposal,compare || undefined) !== true) return "The user did not approve this edit.";
   signal?.throwIfAborted();
   const checkTarget = async () => {
     const check = await targetFile(root,args.path);
@@ -88,8 +102,10 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
   try {
     await fs.writeFile(tmp, content, { flag: "wx", mode: stat?.mode ?? 0o600 });
     await checkTarget();
-    if (replacement && await readText(file,stat,{},signal,replacementFileLimit) !== original) throw new Error("The file changed during approval. Request a new edit.");
-    if (replacement) await checkTarget();
+    if (original !== undefined) {
+      if (await readText(file,stat,{},signal,replacementFileLimit) !== original) throw new Error("The file changed during approval. Request a new edit.");
+      await checkTarget();
+    }
     const finish = await checkpoint?.({file,stat,content,mode:(await fs.stat(tmp)).mode});
     await checkTarget();
     signal?.throwIfAborted();

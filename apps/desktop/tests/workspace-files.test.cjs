@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const {listDirectory, previewFile} = require("../workspace-files.cjs");
+const {listDirectory, previewFile, findFiles} = require("../workspace-files.cjs");
 
 async function fixture(t) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-tree-"));
@@ -34,6 +34,25 @@ test("directories list one level, sorted folders first, with scope-relative path
   await assert.rejects(previewFile(workspace,"src"),/regular workspace file/);
   await fs.unlink(path.join(workspace,"readme.md"));
   await assert.rejects(previewFile(workspace,"readme.md"),/no longer exists/);
+});
+
+test("Quick Open ranks filenames, accepts scoped paths and line numbers, and skips aliases", async t => {
+  const {workspace,other} = await fixture(t);
+  const {searchWorkspace} = await import("../../../packages/engine/search.js");
+  const find = query => findFiles(workspace,query,searchWorkspace);
+  await Promise.all(["src","tests"].map(dir => fs.mkdir(path.join(workspace,dir))));
+  for (const file of ["src/total.js","tests/total.js","tests/total.js.old"])
+    await fs.writeFile(path.join(workspace,file),"sample");
+  const external = path.join(other,"external-total.js");
+  await fs.writeFile(external,"external");
+  await fs.link(external,path.join(workspace,"alias-total.js"));
+  const result = await find("TOTAL.js:42");
+  assert.equal(result.line,42);
+  assert.deepEqual(result.paths.slice(0,2).sort(),["src/total.js","tests/total.js"]);
+  assert.deepEqual(result.paths.slice(2),["tests/total.js.old"]);
+  assert.deepEqual((await find("src\\total.js:8")).paths,["src/total.js"]);
+  assert.deepEqual((await find("src/")).paths,["src/total.js"]);
+  for (const query of ["../","/absolute",".git/config","total.js:0","total.js:-2","total.js:2:3"]) await assert.rejects(find(query));
 });
 
 test("preview bounds bytes, handles UTF-8 boundaries and rejects binary or invalid text", async t => {
