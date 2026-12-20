@@ -116,6 +116,21 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
 #permissionStatus { font-size:.9em }
 #permissionStatus:empty { display:none }
 .profile-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.3rem }
+#routerDialog { width:36rem; max-width:94vw; color:inherit; background:var(--surface,var(--vscode-editor-background,Canvas)) }
+#routerPreset { display:block; width:100%; margin-top:.3rem }
+#routerOrderHeading { margin:1rem 0 .25rem; font-size:1em }
+#routerHelp, #routerStatus { font-size:.9em; margin:.4rem 0 }
+#routerOrder { padding:.1rem .2rem .1rem 2rem; margin:.6rem 0; max-height:min(42vh,21rem); overflow:auto; scrollbar-gutter:stable }
+#routerOrder li { padding:.45rem 0; border-top:1px solid var(--side-edge,GrayText) }
+#routerOrder li::marker { font-variant-numeric:tabular-nums }
+.router-row { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem .7rem }
+.router-model { flex:1 1 11rem; min-width:0; overflow-wrap:anywhere }
+.router-model small { display:block; margin-top:.1rem }
+.router-moves { display:flex; gap:.2rem }
+.router-moves button { padding:.25rem .4rem; min-width:1.75rem }
+#routerCandidate { flex:1 1 10rem; min-width:0 }
+#routerDialog .router-footer { margin-bottom:0; justify-content:flex-end }
+#routerStatus:empty { display:none }
 #mcpDialog { width:35rem; max-width:92vw; color:inherit; background:var(--surface,var(--vscode-editor-background,Canvas)) }
 #mcpDialog .mcp-help { margin:.3rem 0 1rem }
 #mcpOverview .tools, #mcpForm .tools { justify-content:flex-end; margin-bottom:0 }
