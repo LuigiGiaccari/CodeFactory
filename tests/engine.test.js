@@ -34,7 +34,7 @@ test("retries a failed model, applies an approved tool, and resumes only in its 
   const profilePath = path.join(tmp, "profile.json");
   await fs.writeFile(profilePath, JSON.stringify({
     version: 1, connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: false },
-    models: [{ id: "first" }, { id: "second",pricing:{currency:"USD",inputPerMillion:2,outputPerMillion:10} }],
+    models: [{ id: "first" }, { id: "second",promptCache:"content-blocks",pricing:{currency:"USD",inputPerMillion:2,outputPerMillion:10} }],
     defaultProfile: "standard", profiles: [{ id: "standard", pool: ["first", "second"], rules: [] }],
   }));
   const engine = await createEngine({ profilePath, home: path.join(tmp, "data") });
@@ -46,6 +46,14 @@ test("retries a failed model, applies an approved tool, and resumes only in its 
   assert.equal(result.cost.calls, 3);
   assert.equal(result.cost.unknownCalls, 1);
   assert.equal(result.cost.currencies[0].estimated, 0.0006);
+  assert.ok(seen[0].messages.every(message => typeof message.content === "string"));
+  const cachedText = text => [{type:"text",text,cache_control:{type:"ephemeral"}}];
+  assert.deepEqual(seen[1].messages.at(-1).content,cachedText("Write a note"));
+  const step = seen[2].messages;
+  assert.deepEqual(step.find(message => message.role === "user").content,cachedText("Write a note"));
+  assert.equal(step.at(-2).content,null);
+  assert.equal(step.at(-1).role,"tool");
+  assert.deepEqual(step.at(-1).content[0].cache_control,{type:"ephemeral"});
   assert.equal(chunks.join(""), "done");
   assert.equal(await fs.readFile(path.join(one, "note.txt"), "utf8"), "approved text");
   const resumed = await engine.run({ workspace: one, prompt: "Continue", sessionId: result.sessionId });

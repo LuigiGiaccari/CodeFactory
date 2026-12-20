@@ -35,6 +35,19 @@ async function setup(t, respond, compaction, profileOptions = {}) {
   return {workspace, home, calls, engine:await createEngine({profilePath:file,home})};
 }
 
+test("automatic routing moves to the next model when tool output crosses an input cost threshold", async t => {
+  const {workspace,calls,engine} = await setup(t,body => body.messages.at(-1).role === "tool"
+    ? {content:"finished"}
+    : {tool_calls:[{id:"read",type:"function",function:{name:"read_file",arguments:'{"path":"data.txt"}'}}]},
+    undefined, {models:[{id:"small"},{id:"large"}],profiles:[{
+      id:"main",pool:["small","large"],rules:[],automaticInputLimits:{small:3000}
+    }]});
+  await fs.writeFile(path.join(workspace,"data.txt"),"x".repeat(16000));
+  const result = await engine.run({workspace,prompt:"Read data.txt"});
+  assert.deepEqual(calls.map(call=>call.model),["small","large"]);
+  assert.deepEqual(result.attempted,["small","large"]);
+});
+
 test("Act permissions snapshot defaults for new tasks and keep previous tasks' own settings",async t => {
   const {workspace,home,engine} = await setup(t,() => ({content:"ok"}));
   const initial = {read:true,edit:false,commands:false,mcp:false,web:false};
@@ -291,6 +304,27 @@ test("automatic summaries are counted, survive restart, and leave the full histo
   assert.equal((await readSession(home,workspace,sessionId)).ledger[1].kind,"compaction");
   assert.equal((await engine.conversationHistory({workspace,sessionId}))[0].text,long);
   assert.deepEqual((await engine.sessionState({workspace,sessionId})).compaction,next.compaction);
+});
+
+test("manual summary uses the requested model for that operation and reports a failed pin",async t => {
+  let unavailable = true;
+  const {workspace,engine,calls,home} = await setup(t,request =>
+    request.model === "review" && unavailable ? {error:{code:"unavailable"},status:503} : {content:"Finished."},
+    {strategy:"summary",summaryModel:"usual"},{
+      models:[{id:"sample"},{id:"usual"},{id:"review",displayName:"Review XL"}]
+    });
+  const {sessionId} = await engine.run({workspace,prompt:"First turn."});
+  const scope = {workspace,sessionId};
+  await engine.run({...scope,prompt:"Second turn."});
+  await assert.rejects(engine.compact({...scope,model:"Review XL"}),/503/);
+  assert.equal((await engine.sessionState(scope)).compactionCount,0);
+  unavailable = false;
+  const result = await engine.compact({...scope,model:"Review XL"});
+  assert.equal(result.compaction.strategy,"summary");
+  await engine.run({...scope,prompt:"Continue."});
+  assert.deepEqual(calls.map(request=>request.model),["sample","sample","review","review","sample"]);
+  const ledger = (await readSession(home,workspace,sessionId)).ledger;
+  assert.deepEqual(ledger.filter(entry=>entry.kind==="compaction").map(entry=>entry.status),["failed","success"]);
 });
 
 test("context overflow retries once with a smaller projection; failed summaries use basic compaction",async t => {

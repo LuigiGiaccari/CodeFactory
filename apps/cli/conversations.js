@@ -8,7 +8,7 @@ export async function manage(engine,command,action,v) {
   if (command==="mode") return engine.setMode({...context,mode:v.mode});
   if (command==="state") return engine.sessionState(context);
   if (command==="plan") return engine.readPlan(context);
-  if (command==="compact") return engine.compact(context);
+  if (command==="compact") return engine.compact({...context,model:v.model});
   if (command==="import") return engine.importConversation({...context,file:v.file,task:v.task,speaker:v.speaker,preview:v.list});
   if (command==="memory") {
     const args={...context,id:v.id,scope:v.scope,text:v.text};

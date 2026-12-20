@@ -52,7 +52,7 @@ test("the read-only draft estimate includes the context used to route and send e
   await fs.writeFile(path.join(workspace,"src","AGENTS.md"),"Keep the existing return type.");
   await fs.writeFile(path.join(workspace,"src","sum.js"),"export const sum = (a,b) => a+b;");
   await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
-    defaultProfile:"default",models:[{id:"small",maxInputTokens:250},{id:"large",maxInputTokens:5000}],
+    defaultProfile:"default",models:[{id:"small",maxInputTokens:250},{id:"large",maxInputTokens:5000,images:true}],
     profiles:[{id:"default",pool:["small","large"],rules:[]},
       {id:"overflow",pool:["small"],rules:[],allowContextOverflow:true}]}));
   const calls = [];
@@ -65,6 +65,13 @@ test("the read-only draft estimate includes the context used to route and send e
   const input = {workspace,prompt:"Explain this function.",mode:"ask",
     attachments:[await engine.readSelection(workspace,"src/sum.js",1,1)]};
   const preview = await engine.estimateContext(input);
+  const imageInput = {...input,features:{hasImages:true}};
+  const incompatible = await engine.estimateContext({...imageInput,model:"large",prompt:"/model small Describe the image."});
+  assert.equal(incompatible.model,undefined);
+  assert.equal(incompatible.requestedModel,"small");
+  const compatible = await engine.estimateContext({...imageInput,model:"small",prompt:"Use large to describe the image."});
+  assert.equal(compatible.model,"large");
+  assert.equal(compatible.requestedModel,"large");
   assert.equal(preview.overBudget,false);
   assert.equal((await engine.estimateContext({...input,profile:"overflow"})).overBudget,true);
   assert.ok(preview.estimatedTokens>250 && preview.toolTokens>0);
