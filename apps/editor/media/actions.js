@@ -219,6 +219,7 @@ function memoryControls(by,post) {
 
 function suggestionControls(by,post) {
   const prompt=by("prompt"), hint=by("promptHint"), improve=by("improve"), toggle=by("toggleSuggestions");
+  const useFollowup=by("useFollowup");
   const defaultHint="Ask a question or describe a change";
   const starters={
     ask:"Explain how this project is organized and where I should start reading.",
@@ -226,9 +227,10 @@ function suggestionControls(by,post) {
     act:"Review this workspace and suggest a small improvement I can test.",
   };
   let key, ticket=0, request, ghost="", timer, eligible, sessionId, lastTurn;
-  let mode="act", enabled=true, blocked=true, dismissed=false;
+  let mode="act", enabled=true, blocked=true, dismissed=false, modelFollowup=false;
   function draw() {
     prompt.placeholder=ghost || defaultHint;
+    useFollowup.hidden=!modelFollowup || blocked || !!prompt.value;
     improve.disabled=blocked || !key || (request && !request.followup) || !(ghost || prompt.value.trim());
     toggle.setAttribute("aria-pressed",String(enabled));
     toggle.textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
@@ -240,11 +242,13 @@ function suggestionControls(by,post) {
     if (request) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
     request=undefined;
     ghost="";
+    modelFollowup=false;
     hint.textContent="";
     dismissed=true;
     draw();
   }
   function begin(followup,draft) {
+    modelFollowup=false;
     request={ticket:++ticket,followup,original:prompt.value};
     post("suggest",{ticket,conversationKey:key,followup,draft,promptAction:followup ? undefined : "improve",
       model:by("models").value,profile:by("presets").value});
@@ -270,6 +274,7 @@ function suggestionControls(by,post) {
     prompt.oninput();
     prompt.focus();
   }
+  useFollowup.onclick=()=>{if (!useFollowup.hidden && !prompt.value) accept(ghost);};
   prompt.onkeydown=event=>{
     if (!ghost || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key==="Tab" && !prompt.value) {
@@ -333,7 +338,7 @@ function suggestionControls(by,post) {
         request=undefined;
         if (prompt.value!==original) { invalidate(); return; }
         if (m.text && !followup && original) { accept(m.text); return; }
-        if (m.text) ghost=m.text;
+        if (m.text) {ghost=m.text; modelFollowup=followup;}
         draw();
         if (m.error && !followup) hint.textContent=m.error;
         else if (!ghost) hint.textContent="";

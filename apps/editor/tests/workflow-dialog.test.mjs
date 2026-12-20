@@ -339,7 +339,11 @@ for (const client of ["editor","desktop"]) {
     deliver(auto,"Verify the result.");
     assert.equal(input.value,"");
     assert.equal(input.placeholder,"Verify the result.");
+    assert.equal(ui.get("useFollowup").hidden,false);
     input.value="My own next step.";input.oninput();
+    assert.equal(ui.get("useFollowup").hidden,true);
+    ui.click("useFollowup");
+    assert.equal(input.value,"My own next step.");
     assert.notEqual(input.placeholder,"Verify the result.");
     assert.ok(ui.sent.every(m=>m.type!=="run"));
   });
