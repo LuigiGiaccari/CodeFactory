@@ -92,7 +92,7 @@ test("packaged CLI manages private conversation workflows across processes",asyn
   assert.equal(await fs.readFile(path.join(a,"workflow.txt"),"utf8"),"from base\n");
   assert.equal(await fs.readFile(path.join(tree.workspace,"workflow.txt"),"utf8"),fixture.contents);
   assert.equal((await cli(["worktree","inspect",...target])).changed,true);
-  await cli(["worktree","apply",...target,"--confirm",tree.id]);
+  await json(["worktree","apply",...target,"--confirm",tree.id,"--workspace",a],{...options,timeout:60_000});
   assert.equal(await fs.readFile(path.join(a,"workflow.txt"),"utf8"),fixture.contents);
   assert.equal((await git(a,"diff","--cached","--name-only")).stdout.trim(),"workflow.txt");
   await git(tree.workspace,"commit","-am","Save work");

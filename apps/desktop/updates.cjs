@@ -27,13 +27,14 @@ async function prepareInstaller({ archive, update, directory, destination, resul
     if (Date.now() >= deadline) throw Error("The Windows update helper did not become ready.");
     await delay(100);
   }
-  return () => writeFileSync(path.join(directory, "install-on-exit"), "", { flag: "wx" });
+  return restart => writeFileSync(path.join(directory, "install-on-exit"), restart ? "restart" : "", { flag: "wx" });
 }
 
-function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, downloadUpdate, publish, schedule = prepareInstaller }) {
+function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, downloadUpdate, publish,
+  restartBlocker, quit, schedule = prepareInstaller }) {
   const resultFile = path.join(data, "update-result.json");
   let state = { phase: "idle", message: "", canInstall: Boolean(destination) };
-  let release, onExit, pending;
+  let onExit, pending, restarting = false;
   const set = (phase, message) => { state = { ...state, phase, message }; publish(state); };
   const problem = error => set("error", error.message.includes("contact your administrator") ? error.message :
     `Update failed. ${error.message} Retry the update or contact your administrator.`);
@@ -44,14 +45,23 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
   function check(automatic = false) {
     if (onExit) return;
     return run(async () => {
-      release = undefined;
       set("checking", automatic ? "" : "Checking GitHub Releases…");
       const update = await checkUpdate("desktop-windows", currentVersion);
-      if (update.available) {
-        release = update;
-        const installNote = destination ? "" : " Automatic installation requires the packaged Windows x64 Desktop.";
-        set("available", `CodeFactory ${update.version} is available.${installNote}`);
-      } else set("current", automatic ? "" : `CodeFactory ${currentVersion} is up to date.`);
+      if (!update.available) return set("current", automatic ? "" : `CodeFactory ${currentVersion} is up to date.`);
+      if (!destination) return set("available", `CodeFactory ${update.version} is available. Automatic installation requires the packaged Windows x64 Desktop.`);
+      const relative = path.relative(destination, data);
+      if (!relative || (!path.isAbsolute(relative) && !relative.startsWith(".." + path.sep) && relative !== ".."))
+        throw Error("Move the Desktop data directory outside the application installation before updating.");
+      set("downloading", `Downloading and verifying CodeFactory ${update.version}…`);
+      const directory = await fs.mkdtemp(path.join(data, "update-"));
+      try {
+        const archive = await downloadUpdate(update, directory);
+        onExit = await schedule({ archive, update, directory, destination, resultFile, currentVersion });
+      } catch (error) {
+        await fs.rm(directory, { recursive: true, force: true });
+        throw error;
+      }
+      set("staged", `CodeFactory ${update.version} is ready. Restart now or install on your next exit.`);
     });
   }
   async function start() {
@@ -66,27 +76,22 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
     }
     await check(true);
   }
-  function act(confirm) {
-    if (onExit || pending) return pending;
-    if (!destination || !release || state.phase !== "available") return check();
+  function act() {
+    if (pending || restarting) return pending;
+    if (!onExit) return check();
     return run(async () => {
-      const update = release;
-      if (!await confirm(update.version)) return;
-      const relative = path.relative(destination, data);
-      if (!relative || (!path.isAbsolute(relative) && !relative.startsWith(".." + path.sep) && relative !== ".."))
-        throw Error("Move the Desktop data directory outside the application installation before updating.");
-      set("downloading", `Downloading and verifying CodeFactory ${update.version}…`);
-      const directory = await fs.mkdtemp(path.join(data, "update-"));
       try {
-        const archive = await downloadUpdate(update, directory);
-        onExit = await schedule({ archive, update, directory, destination, resultFile, currentVersion });
+        const blocker = await restartBlocker();
+        if (blocker) return set("staged", blocker);
+        restarting = true;
+        set("restarting", "Restarting CodeFactory to install the update…");
+        quit();
       } catch (error) {
-        await fs.rm(directory, { recursive: true, force: true });
-        throw error;
+        restarting = false;
+        set("staged", `Restart could not begin. ${error.message}`);
       }
-      set("scheduled", `CodeFactory ${update.version} will install when you close all Desktop windows. Reopen Desktop after installation.`);
     });
   }
-  return { start, check, act, getState: () => state, exiting: () => onExit?.() };
+  return { start, check, act, getState: () => state, exiting: () => onExit?.(restarting) };
 }
 module.exports = { createDesktopUpdater, prepareInstaller };

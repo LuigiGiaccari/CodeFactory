@@ -8,11 +8,13 @@ Download your package from [CodeFactory Releases](https://github.com/LuigiGiacca
 
 | Client | Install the release | Check for future releases |
 | --- | --- | --- |
-| Windows Desktop | Extract the entire Desktop ZIP, close CodeFactory, and run the included `install.ps1`. | Choose **Check for updates**. Approve an available update and close the app to finish installation. |
+| Windows Desktop | Extract the entire Desktop ZIP, close CodeFactory, and run the included `install.ps1`. | From 0.1.4 onward Desktop checks at startup and every four hours, then downloads and verifies available releases. Choose **Restart to update** to install and reopen, or quit normally to install on exit. |
 | Portable CLI | Extract the CLI ZIP to a new folder. Use its `codefactory.cmd` on Windows or `codefactory` on Unix with Node.js 22+ on PATH. | Run `codefactory update` to check, then `codefactory update --install` to install. Unix installations require `/usr/bin/unzip` to apply an update. |
 | VS Code | Use **Extensions: Install from VSIX…** and select the downloaded `.vsix` file. | Run **CodeFactory: Check for Updates** from the Command Palette and accept the installation prompt. |
 
 Updates use the public GitHub release and verify the downloaded package's size and SHA-256 digest. Your provider profile and conversations remain in their external data directories.
+
+To upgrade from Desktop 0.1.1–0.1.3, use **Check for updates**, approve the update, close all CodeFactory windows, and reopen Desktop after installation. Future releases use the restart action.
 
 ## Run locally
 
@@ -187,9 +189,9 @@ Open **Conversation messages** to send a note to another saved conversation in t
 
 Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Paging and transcript search can skip whole segments that contain only tool traffic. Older journals remain readable. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
 
-In the Desktop or VS Code composer, choose **Improve prompt** to revise what you have typed. Choose **Suggest a prompt** for a starting question in a new chat or a next step based on the conversation. Both actions use the selected model and have their own cost entries. Edit the preview, then choose **Use in draft** or **Replace draft**. Press **Send** when you are ready. In the CLI, use `suggest --session <id> --prompt "Investigate the remaining failure"` to revise a draft.
+Desktop and VS Code show a gray suggestion in the empty message box. A new chat starts with a local suggestion for its conversation mode. After a successful reply, or when you reopen a conversation, the selected model can suggest a next step from the visible exchange. Press **Tab** to accept the suggestion into your draft, start typing your own message, or press **Esc** to dismiss it.
 
-For automatic suggestions in Desktop or VS Code, open **Suggest a prompt** and enable **Suggest a follow-up after each reply in this chat**. After a successful reply, an empty composer can show a proposed next message based on the visible conversation. Choose **Use in draft** to edit it or **Dismiss** to clear it. Starting to type cancels a pending suggestion. The setting is per conversation, defaults to off, and each request is metered.
+Choose **Improve prompt** to revise either the inline suggestion or your draft. Edit the accepted text and choose **Send** when ready. Model-generated follow-ups and improvements appear in conversation costs. To turn off automatic suggestions for this chat, open **Tools** in Desktop or **Conversation actions** in VS Code and select **Inline suggestions: on**. The CLI can revise a draft with `suggest --session <id> --prompt "Investigate the remaining failure"`.
 
 ### Private memory and conversation import
 
@@ -290,11 +292,15 @@ In a trusted VS Code workspace, **Diagnostics and symbols** lets you inspect fil
 
 ### Draft context and turn activity
 
+The **Response detail** dropdown controls subsequent replies. **Compact** requests a concise answer and reduces reasoning effort on models configured to support it. Choose **Default detail** to use the profile's usual behavior or **Detailed** for a fuller explanation. During a request, **Thinking…** and the elapsed timer show that the model is working. The status changes as the response arrives or a tool runs.
+
 Desktop and VS Code estimate input tokens as you type. The estimate includes active conversation history, applicable instructions and memory, the draft and attachments, and the tools available in the selected mode. Routing and automatic compaction use the same estimate. Editing a draft computes the estimate locally. Provider token counts can differ.
 
 During a turn, the status line shows the active model and what it is doing, including searching, waiting for approval, compacting context and retrying. When the turn ends, it shows the total elapsed time, time until reply text first appeared, and tool-call count. Reopening the conversation shows the saved engine timings for its latest turn. Compacted conversations read the summary, the recent messages it needs, and previously accumulated costs. Earlier messages remain available through **Load earlier messages**.
 
 ### Costs and reports
+
+Choose **Usage** beside the composer to see input and output tokens, cache reads and writes, and the cache hit rate for calls that reported both input and cached tokens. The panel also shows estimated context occupancy, the configured model window, the compaction threshold, and the estimated history size before and after the last compaction.
 
 Each session keeps a ledger for model requests, retries, tool turns, and model-assisted routing. All clients show reported charges, estimates, and calls whose cost is unknown. To estimate from token usage, set a model's `pricing` in the external profile, for example `{"currency":"USD","inputPerMillion":1,"outputPerMillion":2}`. Optional cache read and write rates use the same units. If a provider rejects streaming usage requests, set `connection.includeUsage` to `false`. A resumed conversation retains its original rates and charges.
 
@@ -306,7 +312,11 @@ node apps/cli/main.js report --session <id> --description "The reply stopped mid
 
 In chat, use `/cost` or `/report`. The desktop and editor also provide conversation totals and a report dialog. Reports are saved in the external user data directory. They include the description, outcome, aggregate usage and diagnostic counts. Including user and assistant messages requires opting in. Review free text for sensitive information before sharing.
 
-To file a GitHub issue, sign in with GitHub CLI. Review the exact title, body, and destination before choosing **Create GitHub issue**. The default destination is the public project repository. Override it with `reporting.githubRepository` in the private profile to use a private repository. Noninteractive callers can run `issue-preview --report <id> --json`, review the result, then run `issue-create --report <id> --confirm <preview-id>`.
+After a failed turn, choose **Report a problem**. For an incorrect answer in a saved conversation, open **Report conversation** in the actions menu, or use **Help → Report a Conversation Problem…** in Desktop. Describe what happened. **Add fix request to draft** appends an editable request to investigate and test a fix in the current workspace.
+
+To file a GitHub issue, sign in with GitHub CLI under an account that can create issues in the destination repository. Choose **Review GitHub issue…** to see the title, body, and repository, then **Create GitHub issue**. The default destination is the public CodeFactory repository. Set `reporting.githubRepository` in the private profile to use another repository. Noninteractive callers can run `issue-preview --report <id> --json`, review the result, then run `issue-create --report <id> --confirm <preview-id>`.
+
+To file future turn failures automatically, select **Automatically file future failures in this chat** and **Save reporting preference**. The destination is shown beside the setting. Automatic issues include the failure category, HTTP status when available, CodeFactory version, platform and diagnostic ID. Matching failures in the same chat and release reuse the issue. Reopen the report dialog to view the last automatic issue or turn filing off.
 
 ## Build and test
 

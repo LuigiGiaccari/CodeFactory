@@ -28,6 +28,7 @@ function installApplicationMenu(isConversationWindow) {
       { type: "separator" }, { role: "togglefullscreen" },
     ] },
     { label: "&Help", submenu: [
+      command("report", "Report a Conversation Problem…"),
       command("desktop-update", "Check for Updates"),
       { id: "about", label: "About CodeFactory", click(_item, win) {
         if (isConversationWindow(win)) void dialog.showMessageBox(win, {

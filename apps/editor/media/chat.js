@@ -6,6 +6,7 @@
   const workflow = workflowUI(by,post);
   const plans = planControls(by,post,readDraft,saveDraft);
   const context = attachmentControls(by,post);
+  const insights = conversationInsights(by,post,estimateDraft);
   const actions = conversationActions(by,post);
   const suggestions = suggestionControls(by,post);
   const models = modelPicker(by, post, () => {
@@ -151,15 +152,17 @@
     showLatest();
     chat.focus({preventScroll:true});
   };
-  let estimateTimer, ticket = 0, submittedAt, turn;
+  let estimateTimer, ticket = 0, submittedAt, turn, progressTimer;
   const clock = () => performance.now();
   function estimateDraft() {
     const current = ++ticket;
     if (estimateTimer) clearTimeout(estimateTimer);
     by("contextEstimate").textContent = "";
-    if (locked || !draftKey || hasMissingAttachments || (!prompt.value.trim() && !imageNames.length)) return;
+    insights.estimate(undefined);
+    const contextOnly = !prompt.value.trim() && !imageNames.length;
+    if (locked || !draftKey || hasMissingAttachments || (contextOnly && !by("insightsDialog").open)) return;
     estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:prompt.value,
-      model:by("models").value,profile:by("presets").value}),300);
+      model:by("models").value,profile:by("presets").value,contextOnly}),300);
   }
   by("presets").onchange = () => { updateSend(); estimateDraft(); };
   function showMetrics(metrics, firstShownMs) {
@@ -175,9 +178,13 @@
       write_file:"Writing a file",replace_text:"Editing a file",run_command:"Running a command",
       editor_context:"Checking editor context",recall_memory:"Reading memory",save_memory:"Saving memory"};
     const labels = {preparing:"Preparing context",classification:"Choosing a model",compaction:"Compacting context",
-      approval:"Waiting for approval",generation:event.retry?"Retrying with the model":"Generating an answer",
+      approval:"Waiting for approval",generation:event.retry?"Retrying with the model":"Thinking…",writing:"Writing response",
       tool:tools[event.tool] || "Running a tool"};
     by("turnActivity").textContent = [event.model,labels[event.phase]].filter(Boolean).join(" · ");
+  }
+  function stopProgress() {
+    window.clearInterval?.(progressTimer);
+    by("turnActivity").setAttribute("data-elapsed","");
   }
   function row(label, text, prepend=false,index,work,attachments) {
     if (transcript) return transcript.row(label, text, prepend, index, work, attachments);
@@ -215,11 +222,12 @@
       "attach",
       "attachImage","attachSelection","editorContext",
       "presets",
-      "models","actPermissions",
+      "models","actPermissions","responseDetail",
       "sessions",
       "chooseWorkspace",
       "send","editRetry",
       "report",
+      "reportFailure",
       "mode","memory","trees","importChat","compact","executePlan","showPlan","rules","restart","earlier",
     ])
       by(id).disabled = value;
@@ -230,6 +238,8 @@
   }
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
+    insights.receive(m);
+    if (m.conversationKey && ["location","ready","running"].includes(m.type)) reportingKey = m.conversationKey;
     if (routerSettings(m) || mcpSettings(m) || plans(m)) return;
     workflow(m);
     permissions(m);
@@ -247,8 +257,9 @@
     }
     if (["workflowState","attached","memories"].includes(m.type)) estimateDraft();
     if (m.type === "contextEstimate" && m.ticket===ticket && !locked) {
+      insights.estimate(m);
       const estimate = by("contextEstimate");
-      estimate.textContent = m.unavailable ? "Context estimate unavailable" :
+      estimate.textContent = !prompt.value.trim() && !imageNames.length ? "" : m.unavailable ? "Context estimate unavailable" :
         m.estimatedTokens.toLocaleString()+" estimated input tokens"+(m.overBudget?" · exceeds available model context":"");
       estimate.title = m.unavailable ? "" : "Includes "+m.toolTokens+" tool-definition tokens and "+m.imageTokens+" image tokens.";
     }
@@ -279,9 +290,16 @@
       selectDraft(m);
       updateSend();
     } else if (m.type === "running") {
+      by("reportFailure").hidden = true;
+      by("openIssue").hidden = true;
+      lastProblem = lastIssueUrl = "";
       lock(true);
       estimateDraft();
       turn = {start:submittedAt ?? clock(),toolCalls:0};
+      stopProgress();
+      const elapsed = () => by("turnActivity").setAttribute("data-elapsed",Math.floor((clock()-turn.start)/1000)+" s");
+      elapsed();
+      progressTimer = window.setInterval?.(elapsed,1000);
       submittedAt = undefined;
       const follow = !awayFromLatest();
       reply = row("CodeFactory", "");
@@ -292,6 +310,7 @@
       outgoingRow.dataset.messageIndex=String(m.index);
       transcript.showUserTurn(outgoingRow,m.text,m.attachments);
     } else if (m.type === "turnActivity" && turn) {
+      turn.writing = false;
       turn.model = m.model;
       turn.toolCalls = m.toolCalls;
       showPhase(m);
@@ -299,8 +318,14 @@
       const follow = !awayFromLatest();
       reply?.append(m.text);
       if (follow) showLatest();
-      if (turn && m.text) turn.firstShownMs ??= clock()-turn.start;
+      if (turn && m.text && !turn.writing) {
+        turn.firstShownMs ??= clock()-turn.start;
+        turn.writing = true;
+        showPhase({phase:"writing",model:turn.model});
+      }
     } else if (m.type === "finished") {
+      stopProgress();
+      by("reportFailure").hidden = m.outcome !== "failed" || !by("sessions").value;
       finishReply(m.work,m.replyIndex);
       if (outgoingRow?.isConnected && Number.isSafeInteger(m.userMessageIndex))
         transcript?.setUserIndex(outgoingRow,m.userMessageIndex);
@@ -311,6 +336,9 @@
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "clear") {
+      stopProgress();
+      lastProblem = lastIssueUrl = reportingKey = "";
+      by("reportFailure").hidden = true;
       outgoingRow=undefined;
       if (retryFallback && retryButton.parentElement!==retryFallback) retryFallback.append(retryButton);
       retryButton.hidden=true;
@@ -378,20 +406,44 @@
     } else if (m.type === "cost") {
       by("cost").textContent = "Conversation cost: " + m.cost.display;
     } else if (m.type === "reported") {
+      lastIssueUrl = "";
       status.textContent = "Saved local report: " + m.path;
       by("showReport").hidden = false;
       by("previewIssue").hidden = false;
       by("openIssue").hidden = true;
+    } else if (m.type === "issueReporting" && m.conversationKey === reportingKey) {
+      const checkbox = by("automaticIssues");
+      if (m.error) {
+        checkbox.checked = reportingEnabled;
+        checkbox.disabled = !checkbox.dataset.repository;
+        by("issueReportingScope").textContent = m.error;
+        by("saveIssueReporting").disabled = true;
+        return;
+      }
+      checkbox.dataset.repository = m.repository;
+      by("lastAutomaticIssue").hidden = !m.lastUrl;
+      checkbox.disabled = false;
+      checkbox.checked = reportingEnabled = m.enabled;
+      by("saveIssueReporting").disabled = true;
+      by("issueReportingScope").textContent = "Automatic issues go to " + m.repository + " and include the failure category, HTTP status when available, CodeFactory version, and platform. Matching failures share one issue.";
+    } else if (m.type === "automaticIssue") {
+      if (m.url) {
+        lastIssueUrl = m.url;
+        by("openIssue").hidden = false;
+        status.textContent = "Filed automatically on GitHub: " + m.url;
+      } else status.textContent = m.error;
     } else if (m.type === "issuePreview") {
       by("issueTitle").value = m.title;
       by("issueBody").value = m.body;
       by("issueDestination").textContent = "Repository: " + m.repository;
       by("issueDialog").showModal();
     } else if (m.type === "issuePublished") {
+      lastIssueUrl = m.url;
       status.textContent = m.url;
       by("openIssue").hidden = false;
       by("previewIssue").hidden = true;
     } else if (m.type === "sendFailed") {
+      lastProblem = m.problem || "";
       failedMessage=m.prompt;
       failedIndex=Number.isSafeInteger(m.index) ? String(m.index) : "";
       if (draftKey) {
@@ -439,17 +491,52 @@
     by("issueDialog").close();
     post("publishIssue", { confirmed: true });
   };
+  let reportingKey = "", lastProblem = "", lastIssueUrl = "", reportingEnabled = false;
+  by("reportFailure").onclick = () => by("report").click();
   by("report").onclick = () => {
+    if (!by("sessions").value) {status.textContent = "Select a conversation to report."; return;}
     by("reportForm").reset();
+    by("description").value = lastProblem;
+    by("automaticIssues").disabled = true;
+    delete by("automaticIssues").dataset.repository;
+    by("lastAutomaticIssue").hidden = true;
+    by("saveIssueReporting").disabled = true;
+    by("issueReportingScope").textContent = "Loading GitHub reporting settings…";
+    post("issueReporting",{conversationKey:reportingKey});
     by("reportDialog").showModal();
     by("description").focus();
   };
   by("dismissReport").onclick = () => by("reportDialog").close();
+  by("automaticIssues").onchange = e => {
+    by("saveIssueReporting").disabled = e.target.checked === reportingEnabled;
+  };
+  by("lastAutomaticIssue").onclick = () => post("issueReporting",{conversationKey:reportingKey,openLast:true});
+  by("saveIssueReporting").onclick = () => {
+    const checkbox = by("automaticIssues");
+    by("saveIssueReporting").disabled = checkbox.disabled = true;
+    post("issueReporting",{conversationKey:reportingKey,repository:checkbox.dataset.repository,enabled:checkbox.checked});
+  };
+  by("draftFix").onclick = () => {
+    if (!by("description").reportValidity()) return;
+    const problem = by("description").value.trim();
+    if (!problem) return;
+    const request = "Investigate this conversation problem: " + problem + (lastIssueUrl ? "\nGitHub issue: " + lastIssueUrl : "") +
+      "\nIdentify the cause. If the affected source is in this workspace, implement the fix and run a test that verifies it.";
+    const draft = [prompt.value,request].filter(Boolean).join("\n\n");
+    if (draft.length > prompt.maxLength) {
+      by("issueReportingScope").textContent = "Shorten the current draft before adding a fix request."; return;
+    }
+    by("reportDialog").close();
+    prompt.value = draft;
+    prompt.oninput();
+    prompt.focus();
+  };
   by("reportForm").onsubmit = (e) => {
     e.preventDefault();
     const description = by("description").value.trim();
     if (!description) return;
-    post("report", { description, includeTranscript: by("includeTranscript").checked });
+    post("report", { description, includeTranscript: by("includeTranscript").checked,
+      conversationKey:reportingKey, reviewIssue:e.submitter?.id === "reviewReportIssue" });
     by("reportDialog").close();
   };
   by("sessions").onchange = (e) => {

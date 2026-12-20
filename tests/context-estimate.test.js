@@ -28,6 +28,8 @@ test("cold automatic, aliased and pinned routes use their model's input capacity
     const calls=packets.length;
     const preview=await engine.estimateContext({...draft,...selection});
     assert.equal(preview.overBudget,false);
+    assert.equal(preview.inputLimit,model === "small" ? 1024 : 512);
+    assert.equal(preview.contextWindow,model === "small" ? 2048 : null);
     assert.equal(packets.length,calls);
     await engine.run({...draft,...selection});
     assert.equal(packets.length,calls+1);

@@ -17,6 +17,7 @@
     <div class="menu-section">
       <button id="rules" type="button">Instructions</button>
       <button id="memory" type="button">Memory</button>
+      <button id="toggleSuggestions" type="button" aria-pressed="true" title="Use the selected model for follow-up suggestions in this conversation">Inline suggestions: on</button>
       <button id="trees" type="button">Worktrees</button>
     </div>
     <div class="menu-section">
@@ -42,7 +43,7 @@
   </div>
   <div class="desktop-release-feedback">
     <span id="desktop-update-status" role="status"></span>
-    <button id="desktop-install" type="button" hidden>Install update…</button>
+    <button id="desktop-install" type="button" hidden>Restart to update</button>
   </div>
 </header>
 <main>
@@ -76,17 +77,19 @@
     </div>
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
     <form id="composer" aria-label="Compose a message">
-      <div id="followupPreview" hidden><span>Suggested follow-up</span><p id="followupText"></p><button id="useFollowup" type="button">Use in draft</button> <button id="dismissFollowup" type="button">Dismiss</button></div>
-      <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate" rows="2" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
+      <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate promptHint" rows="2" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
       <div class="prompt-tools">
+        <select id="responseDetail" aria-label="Response detail" title="Response detail"><option value="compact">Compact</option><option value="default" selected>Default detail</option><option value="detailed">Detailed</option></select>
+        <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog">Usage</button>
         <span id="contextEstimate"></span>
-        <button id="improve" type="button" aria-haspopup="dialog" aria-controls="suggestDialog" title="Improve the current draft with the selected model" disabled>Improve prompt</button>
-        <button id="suggest" type="button" aria-haspopup="dialog" aria-controls="suggestDialog" title="Suggest a message with the selected model" disabled>Suggest a prompt</button>
+        <span id="promptHint" role="status"></span>
+        <button id="improve" type="button" title="Improve the draft or inline suggestion with the selected model" disabled>Improve prompt</button>
       </div>
       <div id="draftModelNotice" role="status" hidden></div>
       <div class="attachment-summary">
         <fieldset id="attachmentChips" aria-label="Pending attachments" hidden><ul id="attachment"></ul></fieldset>
         <button id="editRetry" type="button" hidden>Edit and retry</button>
+        <button id="reportFailure" type="button" hidden>Report a problem</button>
       </div>
       <div id="imageCompatibility" hidden>
         <span id="imageCompatibilityHint" role="status"></span>

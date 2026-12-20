@@ -17,9 +17,10 @@ async function fixture(t) {
   return { root, data, destination: path.join(root, "install") };
 }
 
-test("startup checks, consent, retries and installation on user exit", async t => {
+test("packaged checks stage a verified release and restart only on request when the window is ready", async t => {
   const paths = await fixture(t);
-  let downloads = 0, installs = 0, checks = 0;
+  let downloads = 0, checks = 0, quits = 0, blocker = "A conversation is running.";
+  const exits = [];
   const update = { available: true, version: "1.0.1" };
   const updater = createDesktopUpdater({
     ...paths, currentVersion: "1.0.0", publish() {},
@@ -33,25 +34,40 @@ test("startup checks, consent, retries and installation on user exit", async t =
       if (!downloads++) throw Error("Missing download.");
       return "verified.zip";
     },
-    async schedule() { return () => { ++installs; }; },
+    async schedule() { return restart => exits.push(restart); },
+    async restartBlocker() { return blocker; }, quit() { quits++; },
   });
   await updater.start();
   assert.match(updater.getState().message, /Missing release.*contact your administrator/);
-  await updater.act();
-  assert.equal(updater.getState().phase, "available");
-  await updater.act(async () => false);
-  assert.equal(downloads, 0);
-  await updater.act(async () => true);
+  await updater.check();
   assert.match(updater.getState().message, /Missing download.*contact your administrator/);
   assert.deepEqual(await fs.readdir(paths.data), []);
-  await updater.act();
-  await updater.act(async () => true);
+  await updater.check(true);
+  assert.equal(updater.getState().phase, "staged");
+  await updater.check(true);
   await updater.act();
   assert.equal(downloads, 2);
-  assert.equal(updater.getState().phase, "scheduled");
-  assert.equal(installs, 0);
+  assert.equal(updater.getState().message, blocker);
+  assert.equal(quits, 0);
+  blocker = "";
+  await updater.act();
+  await updater.act();
+  assert.equal(updater.getState().phase, "restarting");
+  assert.equal(quits, 1);
+  assert.deepEqual(exits, []);
   updater.exiting();
-  assert.equal(installs, 1);
+  assert.deepEqual(exits, [true]);
+});
+
+test("consuming a failed or successful update receipt does not stage or restart again at launch", async t => {
+  const paths = await fixture(t);
+  const updater = createDesktopUpdater({...paths,currentVersion:"1.0.1",publish(){},
+    checkUpdate:()=>assert.fail("Unexpected check"),quit:()=>assert.fail("Unexpected restart")});
+  for (const ok of [false,true]) {
+    await fs.writeFile(path.join(paths.data,"update-result.json"),JSON.stringify({ok,version:"1.0.1",message:"Prior update failed"}));
+    await updater.start();
+    assert.equal(updater.getState().phase,ok ? "current" : "error");
+  }
 });
 
 test("development builds can recheck releases without offering installation", async t => {
@@ -64,7 +80,7 @@ test("development builds can recheck releases without offering installation", as
   await updater.check();
   assert.equal(updater.getState().canInstall, false);
   assert.match(updater.getState().message, /1\.0\.1.*packaged Windows x64 Desktop/);
-  await updater.act(() => assert.fail("This build must not confirm or download an installer."));
+  await updater.act();
   assert.equal(checks, 2);
 });
 
@@ -82,7 +98,8 @@ test("Windows PowerShell installs from the extracted ZIP layout without an expli
   assert.equal(await fs.readFile(path.join(destination, "CodeFactory.exe"), "utf8"), "packaged application");
 });
 
-test("Windows helper leaves the running install alone until normal exit and preserves private data", {
+for (const restart of [false,true]) test("Windows helper installs after normal exit and " +
+  (restart ? "launches the updated executable on request" : "leaves Desktop closed on ordinary exit"), {
   skip: process.platform !== "win32", timeout: 60_000,
 }, async t => {
   const { root, data, destination } = await fixture(t);
@@ -95,7 +112,11 @@ test("Windows helper leaves the running install alone until normal exit and pres
   const contents = path.join(root, "contents");
   await fs.mkdir(path.join(contents, "application/resources/app"), { recursive: true });
   await fs.writeFile(path.join(contents, "application/resources/app/package.json"), JSON.stringify({ name: "codefactory-desktop", version: "1.0.1" }));
-  await fs.writeFile(path.join(contents, "application/CodeFactory.exe"), "new application");
+  const updatedExe = path.join(contents,"application/CodeFactory.exe");
+  // A tiny GUI executable records its launch from the updated installation without opening a window.
+  execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    "Add-Type -OutputType WindowsApplication -OutputAssembly $env:CF_TEST_EXE -TypeDefinition 'using System; using System.IO; public class UpdatedDesktop { public static void Main() { File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,\"reopened.txt\"), Environment.CurrentDirectory); } }'"],
+    { windowsHide:true, env:{...process.env, CF_TEST_EXE:updatedExe} });
   await fs.writeFile(path.join(contents, "install.ps1"), "throw 'The updater must use the installed helper.'");
   execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
     "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::CreateFromDirectory($env:CF_TEST_CONTENTS,$env:CF_TEST_ARCHIVE)"],
@@ -113,7 +134,7 @@ test("Windows helper leaves the running install alone until normal exit and pres
         destination, currentVersion: "1.0.0", resultFile,
       });
       process.stdout.write("ready");
-      process.stdin.once("data", () => { onExit(); process.stdin.destroy(); });
+      process.stdin.once("data", value => { onExit(value.toString() === "restart"); process.stdin.destroy(); });
     })().catch(error => { console.error(error.message); process.exitCode = 1; });`;
   const resultFile = path.join(data, "update-result.json");
   const directory = await fs.mkdtemp(path.join(data, "update-"));
@@ -128,7 +149,7 @@ test("Windows helper leaves the running install alone until normal exit and pres
       throw Error(failures.join("") + result);
     })]);
     assert.equal(await fs.readFile(path.join(destination, "CodeFactory.exe"), "utf8"), "old application");
-    owner.stdin.end("exit");
+    owner.stdin.end(restart ? "restart" : "exit");
     assert.equal((await closed)[0], 0);
     let result;
     for (let i = 0; i < 200; ++i) {
@@ -137,7 +158,15 @@ test("Windows helper leaves the running install alone until normal exit and pres
       await delay(50);
     }
     assert.ok(result?.ok, result?.message || "Windows helper did not finish");
-    assert.equal(await fs.readFile(path.join(destination, "CodeFactory.exe"), "utf8"), "new application");
+    assert.deepEqual(await fs.readFile(path.join(destination, "CodeFactory.exe")),await fs.readFile(updatedExe));
+    const reopened = path.join(destination,"reopened.txt");
+    for (let i = 0; restart && i < 100; ++i) {
+      try { await fs.access(reopened); break; }
+      catch (error) { if (error.code !== "ENOENT") throw error; }
+      await delay(50);
+    }
+    if (restart) assert.equal(await fs.readFile(reopened,"utf8"),destination);
+    else await assert.rejects(fs.access(reopened), {code:"ENOENT"});
     assert.equal(await fs.readFile(path.join(data, "settings.json"), "utf8"), "private settings");
     const backup = (await fs.readdir(root)).find(name => name.startsWith("install.previous-"));
     assert.equal(await fs.readFile(path.join(root, backup, "CodeFactory.exe"), "utf8"), "old application");
