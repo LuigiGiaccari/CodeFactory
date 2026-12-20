@@ -29,11 +29,18 @@
   <section id="sideFilesPane" class="side-pane" aria-labelledby="sideFilesHeading" hidden>
     <div class="side-heading"><h2 id="sideFilesHeading">Files</h2><div class="side-actions">
       <button id="sideFindFile" type="button" class="side-small" aria-haspopup="dialog" aria-keyshortcuts="Control+P" title="Find file (Ctrl+P)" disabled>Find file</button>
+      <button id="sideFindText" type="button" class="side-small" aria-haspopup="dialog" disabled>Find in files</button>
       <button id="sideFilesRefresh" type="button" class="side-small">Refresh</button>
     </div></div>
     <div id="sideFileWorkspace" class="side-path"></div>
+    <div id="sideFileFilter" role="group" aria-label="Files to show">
+      <button id="sideAllFilter" type="button" aria-pressed="true" aria-controls="sideTree">All files</button>
+      <button id="sideChangedFilter" type="button" aria-pressed="false" aria-controls="sideChangedList">Changed in this chat</button>
+    </div>
+    <p id="sideChangedStatus" class="side-muted" role="status" hidden></p>
+    <ul id="sideChangedList" aria-label="Files changed in this conversation" hidden></ul>
     <section id="sideTurnReview" aria-labelledby="sideTurnPath" hidden>
-      <div class="side-heading"><span class="side-path">At this turn</span><button type="button" class="side-small" id="sideCloseTurn" aria-label="Close recorded diff" title="Close recorded diff">×</button></div>
+      <div class="side-heading"><span class="side-path" id="sideTurnLabel">At this turn</span><button type="button" class="side-small" id="sideCloseTurn" aria-label="Close recorded diff" title="Close recorded diff">×</button></div>
       <h3 id="sideTurnPath"></h3>
       <div id="sideTurnDiff" tabindex="0" role="region" aria-label="Recorded file changes"></div>
       <button type="button" id="sideOpenCurrent">Open current file</button>
@@ -75,6 +82,14 @@
     </button>
   </div>
 </aside>
+<dialog id="fileTextDialog" aria-labelledby="fileTextHeading">
+  <div class="side-heading"><h2 id="fileTextHeading">Find in files</h2>
+    <form method="dialog"><button class="side-small" aria-label="Close Find in files" title="Close">×</button></form>
+  </div>
+  <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search for exact text in this workspace" maxlength="256" autocomplete="off" spellcheck="false">
+  <div id="fileTextResults"></div>
+  <p id="fileTextStatus" class="side-muted" role="status"></p>
+</dialog>
 <dialog id="quickOpenDialog" aria-labelledby="quickOpenHeading">
   <div class="side-heading"><h2 id="quickOpenHeading">Quick Open</h2>
     <form method="dialog"><button class="side-small" aria-label="Close Quick Open" title="Close">×</button></form>

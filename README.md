@@ -216,6 +216,8 @@ Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choo
 
 Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. Type a filename or workspace-relative path. Each result shows its parent folder. Add a line number, such as `invoice-total.cjs:15`, to open that line in the preview. Use the arrow keys to select a result and Enter to open it.
 
+Choose **Find in files** to search the contents of workspace files for literal text. Results are grouped by file and show the line number and matching text. Select a match to highlight it in the current file, then choose **Ask about these lines** or **Add selected lines to message**.
+
 To quote code, highlight the characters in the numbered file preview and choose **Add selected lines to message**. The excerpt keeps its original spacing and line endings. To quote a web page, highlight the passage, right-click the highlighted text and choose **Add selection to conversation**. This creates a **Web selection** attachment containing only the selected page text. The command is available for regular page text, including text in frames. The desktop composer shows each attachment in the current draft, including the line range for selected code and a thumbnail for images. Select an attachment to preview it, or use its remove button to take it out of the draft.
 
 Choose **Ask about these lines** to attach the highlighted code and move to the message box. An empty draft opens with a question you can edit. If you already wrote a question, you can continue editing it. When you send selected code with workspace tools enabled, CodeFactory includes applicable instructions from the selected file’s directory and its ancestors in the first completion request.
@@ -229,6 +231,10 @@ The message box stays visible while you read the conversation. In Desktop, press
 When an edit would replace an existing text file, the review window shows the old and new line numbers and highlights additions and removals. Choose **Previous change** or **Next change** to move between changes, or **Full proposed file** to read the replacement before deciding. If the original cannot be compared, the window explains why.
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
+
+Select a source reference such as `src/invoice.cjs:4:10` in command output or the background job monitor to open that workspace file at the reported line and column. The log stays available and your message draft is preserved.
+
+In **Files**, select **Changed in this chat** to see which files have recorded edits across the conversation. Each path lists the turns that edited it. Select a turn to inspect its recorded change, or choose **Open current file** to read the workspace version.
 
 Choose **Copy reply** beneath an answer to copy its original Markdown, including headings, lists, and code fences. The button also works on replies in saved conversations.
 

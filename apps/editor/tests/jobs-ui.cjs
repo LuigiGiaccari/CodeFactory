@@ -9,12 +9,13 @@ const { clickTool } = require("./conversation-tools.cjs");
 exports.verify = async function verify(frame,{workspace,approveJob,inspectMonitor}) {
   const folder=await fs.mkdtemp(path.join(workspace,"job-fixture-"));
   const build=path.join(folder,"build task.cjs");
+  const failureLocation='"'+path.relative(workspace,build)+'":5:3';
   await fs.writeFile(build,[
     "if (process.argv[2] === 'watch') {",
     "  console.error('Tests are watching');",
     "  setTimeout(()=>{},60000);",
     "} else if (process.argv[2] === 'fail') {",
-    "  console.error('Background check failed'); process.exitCode = 3;",
+    `  console.error('Background check failed', ${JSON.stringify(failureLocation)}); process.exitCode = 3;`,
     "} else {",
     "  console.log('Build succeeded', JSON.stringify(process.argv.slice(2)));",
     "}",

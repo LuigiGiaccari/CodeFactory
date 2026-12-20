@@ -1,0 +1,76 @@
+// Match compiler locations and stack frames. Keep punctuation and all other
+// output intact. A candidate only becomes interactive after the host finds it.
+function outputLocations(text) {
+  const locations = [];
+  const quoted = String.raw`"([^"\r\n]+)"|'([^'\r\n]+)'`;
+  // Stack frames and quoted diagnostics may enclose a location containing spaces.
+  const frame = String.raw`[("'\x60]((?:[a-z]:[\\/])?[^():"'\x60\r\n]+)(?=:\d+(?::\d+)?[)"'\x60])`;
+  const token = String.raw`((?:file:\/\/\/?)?(?:[a-z]:[\\/])?[^\s:;=<>()\[\]{}"',]+)`;
+  const pattern = new RegExp(String.raw`(?:^|[\s(\[{=])(?:${quoted}|${frame}|${token}):(\d+)(?::(\d+))?(?=$|[\s:;)\]},"'\x60]|\.(?:\s|$))`,"gi");
+  for (const match of text.matchAll(pattern)) {
+    const path = match[1] ?? match[2] ?? match[3] ?? match[4];
+    const line = Number(match[5]), column = match[6] === undefined ? undefined : Number(match[6]);
+    if (path.length > 4096 || !Number.isSafeInteger(line) || line < 1 ||
+        (column !== undefined && (!Number.isSafeInteger(column) || column < 1))) continue;
+    const end = match.index + match[0].length;
+    const length = path.length + (match[1] || match[2] ? 2 : 0) + 1 + match[5].length + (match[6] ? match[6].length+1 : 0);
+    locations.push({start:end-length,end,path,line,column});
+  }
+  return locations;
+}
+
+function createOutputLinks(api) {
+  let workspaceKey;
+  const versions = new WeakMap();
+  api.onMessage(message => {
+    if (message.type === "location") workspaceKey = message.workspaceKey;
+  });
+  return async function render(container,text) {
+    const key = workspaceKey, version = (versions.get(container) || 0)+1;
+    versions.set(container,version);
+    const previous = container.textContent;
+    if (previous && text.startsWith(previous)) container.append(text.slice(previous.length));
+    else container.textContent = text;
+    if (!key) return;
+    const refs = outputLocations(text);
+    const paths = [...new Set(refs.map(ref => ref.path))];
+    if (!paths.length) return;
+    const resolved = new Map();
+    const current = () => workspaceKey === key && versions.get(container) === version && container.isConnected && container.textContent === text;
+    try {
+      for (let start=0; start<paths.length; start+=128) {
+        const pairs = await api.files({action:"resolveLocations",paths:paths.slice(start,start+128),workspaceKey:key});
+        if (!current()) return;
+        for (const [raw,path] of pairs) resolved.set(raw,path);
+      }
+    }
+    catch { return; }
+    if (!resolved.size) { container.textContent = text; return; }
+    const fragment = document.createDocumentFragment();
+    const previousFocus = container.contains(document.activeElement) ? document.activeElement.dataset.offset : undefined;
+    let offset = 0, restoreFocus;
+    for (const ref of refs) {
+      const path = resolved.get(ref.path);
+      if (!path) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "source-location";
+      button.textContent = text.slice(ref.start,ref.end);
+      button.title = "Open " + path + " at line " + ref.line + (ref.column ? ", column " + ref.column : "");
+      button.setAttribute("aria-controls","sideFilePreview");
+      button.dataset.offset = String(ref.start);
+      button.onclick = () => document.dispatchEvent(new CustomEvent("open-source-location",{
+        detail:{workspaceKey:key,path,line:ref.line,column:ref.column}
+      }));
+      if (button.dataset.offset === previousFocus) restoreFocus = button;
+      fragment.append(text.slice(offset,ref.start),button);
+      offset = ref.end;
+    }
+    fragment.append(text.slice(offset));
+    container.replaceChildren(fragment);
+    if (restoreFocus && document.activeElement === document.body) restoreFocus.focus({preventScroll:true});
+  };
+}
+
+const renderOutputLinks = typeof window !== "undefined" && createOutputLinks(window.codefactory);
+if (typeof module !== "undefined") module.exports = {outputLocations};
