@@ -35,6 +35,35 @@ function view(client) {
 }
 
 for (const client of ["editor","desktop"]) {
+  test(client+" ignores dismissed, out-of-order and edited suggestion previews",()=>{
+    const ui=view(client),key="current-turn", input=ui.get("prompt");
+    ui.receive({type:"ready",sessions:[],presets:[],modelCatalog:[],favoriteModels:[],conversationKey:key,followups:true});
+    const deliver=(request,text,conversationKey=key)=>ui.receive({type:"suggestion",ticket:request.ticket,conversationKey,text});
+    input.value="Rewrite my draft.";
+    ui.click("suggest");
+    const first=ui.sent.at(-1);
+    ui.click("closeSuggestion");
+    assert.equal(ui.sent.at(-1).type,"cancelSuggestion");
+    ui.click("suggest");
+    const second=ui.sent.at(-1);
+    deliver(first,"Old rewrite.");
+    assert.equal(ui.get("useSuggestion").disabled,true);
+    deliver(second,"Other session.","different");
+    assert.equal(ui.get("useSuggestion").disabled,true);
+    deliver(second,"Fresh rewrite.");
+    ui.click("useSuggestion");
+    assert.equal(input.value,"Fresh rewrite.");
+    input.value="";
+    ui.receive({type:"finished",conversationKey:key,outcome:"complete"});
+    const auto=ui.sent.at(-1);
+    assert.equal(auto.followup,true);
+    input.value="My own next step.";input.oninput();
+    assert.equal(ui.sent.at(-1).ticket,auto.ticket);
+    deliver(auto,"Delayed follow-up.");
+    assert.equal(ui.get("followupPreview").hidden,true);
+    assert.equal(input.value,"My own next step.");
+    assert.ok(ui.sent.every(m=>m.type!=="run"));
+  });
   test(client+" applies Act permissions to the selected scope and discards cancelled edits",()=>{
     const ui=view(client), conversationKey="task-one";
     const none={read:false,edit:false,commands:false,mcp:false};

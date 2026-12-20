@@ -7,6 +7,7 @@
   const plans = planControls(by,post,readDraft,saveDraft);
   const context = attachmentControls(by,post);
   const actions = conversationActions(by,post);
+  const suggestions = suggestionControls(by,post);
   const models = modelPicker(by, post, estimateDraft);
   const permissions = actPermissionControls(by, post);
   let before;
@@ -191,6 +192,7 @@
     permissions(m);
     context(m);
     actions(m);
+    suggestions.receive(m);
     models(m);
     if (["workflowState","attached","memories"].includes(m.type)) estimateDraft();
     if (m.type === "contextEstimate" && m.ticket===ticket && !locked) {
@@ -381,6 +383,7 @@
     if (e.target.value) post("resume", { sessionId: e.target.value });
   };
   prompt.oninput = () => {
+    suggestions.invalidate();
     saveDraft(draftKey,prompt.value);
     estimateDraft();
   };

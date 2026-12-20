@@ -20,6 +20,32 @@ async function location(home, workspace) {
   return { root, dir: path.join(home, "sessions", key) };
 }
 
+// Keep the sidebar fields together on the first line of the same atomic JSON
+// manifest, so even a cold sidebar can list chats without loading transcripts.
+function serializeManifest({sessionId,title,updatedAt,...body}) {
+  const header = JSON.stringify({sessionId,title,updatedAt});
+  return header.slice(0,-1) + ",\n" + JSON.stringify(body).slice(1);
+}
+
+async function readSessionHeader(file) {
+  const handle = await fs.open(file,"r");
+  try {
+    const buffer = Buffer.alloc(1024);
+    const {bytesRead} = await handle.read(buffer,0,buffer.length,0);
+    const prefix = buffer.toString("utf8",0,bytesRead);
+    const end = prefix.indexOf(",\n");
+    if (end !== -1 && prefix.startsWith('{"sessionId":')) {
+      try {
+        const header = JSON.parse(prefix.slice(0,end)+"}");
+        if (typeof header.updatedAt === "string" && typeof header.title === "string") return header;
+      } catch { /* A legacy JSON document can wrap inside a nested value. */ }
+    }
+    // The positional read leaves the handle at byte zero. The fallback reads
+    // the same snapshot even if a writer has since replaced the manifest.
+    return JSON.parse(await handle.readFile("utf8"));
+  } finally { await handle.close(); }
+}
+
 export async function listSessions(home, workspace, signal) {
   const { dir } = await location(home, workspace);
   let names;
@@ -27,12 +53,16 @@ export async function listSessions(home, workspace, signal) {
   catch (error) { if (error.code === "ENOENT") return []; throw error; }
   const items = [];
   const entries = new Set(names);
-  for (const name of names.filter(entry => entry.endsWith(".json"))) {
-    signal?.throwIfAborted();
-    const { sessionId, title, updatedAt } = JSON.parse(await fs.readFile(path.join(dir, name), "utf8"));
+  async function readItem(name) {
+    const { sessionId, title, updatedAt } = await readSessionHeader(path.join(dir,name));
     const stem = name.slice(0,-5);
     const displayTitle = entries.has(stem+".title") ? await fs.readFile(path.join(dir,stem+".title"),"utf8") : title;
-    items.push({ sessionId, title:displayTitle, updatedAt, ...(entries.has(stem+".pin") && {pinned:true}) });
+    return { sessionId, title:displayTitle, updatedAt, ...(entries.has(stem+".pin") && {pinned:true}) };
+  }
+  const journals = names.filter(entry => entry.endsWith(".json"));
+  for (let i=0;i<journals.length;i+=4) {
+    signal?.throwIfAborted();
+    items.push(...await Promise.all(journals.slice(i,i+4).map(readItem)));
   }
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -76,18 +106,33 @@ export async function searchSessions(home,workspace,query,signal) {
 
 const validId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
-// Keep each sidebar preference independent of the conversation writer. An
-// active turn can save its journal without overwriting a rename or a pin.
-export async function organizeSession(home, workspace, {sessionId,action,title}) {
+async function preferenceStem(home,workspace,sessionId) {
   if (typeof sessionId !== "string" || !validId.test(sessionId)) throw Error("Choose a valid session ID.");
-  if (!["rename","pin","unpin"].includes(action)) throw Error("Unknown conversation action.");
-  if (action === "rename" && (typeof title !== "string" || !title.trim() ||
-      title.trim().length > 100 || /[\p{Cc}]/u.test(title))) throw Error("Enter a title of 1 to 100 characters on one line.");
   const {root,dir} = await location(home,workspace);
   await outsideWorkspace(dir,root);
   const stem = path.join(dir,sessionId);
   try { await fs.access(stem+".json"); }
   catch (error) { if (error.code === "ENOENT") throw Error("Session not found in this workspace."); throw error; }
+  return stem;
+}
+
+export async function followupPreference(home,{workspace,sessionId,enabled}) {
+  if (enabled !== undefined && typeof enabled !== "boolean") throw Error("Choose whether to suggest follow-ups.");
+  const file = (await preferenceStem(home,workspace,sessionId))+".followup";
+  if (enabled === true) await fs.writeFile(file,"",{mode:0o600,flag:"a"});
+  if (enabled === false) await fs.rm(file,{force:true});
+  if (enabled !== undefined) return enabled;
+  try { await fs.access(file); return true; }
+  catch (error) { if (error.code === "ENOENT") return false; throw error; }
+}
+
+// Keep each sidebar preference independent of the conversation writer. An
+// active turn can save its journal without overwriting a rename or a pin.
+export async function organizeSession(home, workspace, {sessionId,action,title}) {
+  if (!["rename","pin","unpin"].includes(action)) throw Error("Unknown conversation action.");
+  if (action === "rename" && (typeof title !== "string" || !title.trim() ||
+      title.trim().length > 100 || /[\p{Cc}]/u.test(title))) throw Error("Enter a title of 1 to 100 characters on one line.");
+  const stem=await preferenceStem(home,workspace,sessionId);
   const file = stem+(action === "rename" ? ".title" : ".pin");
   if (action === "unpin") return fs.rm(file,{force:true});
   const tmp = file+"."+randomUUID()+".tmp";
@@ -134,7 +179,7 @@ export async function insertImportedSession(home, workspace, key, record) {
   try {
     const actPermissions = await readActDefaults(home,workspace);
     const manifest = await packJournal(home,workspace,{...record,sessionId:id,actPermissions,updatedAt:new Date().toISOString()});
-    await fs.writeFile(tmp,JSON.stringify(manifest),{mode:0o600,flag:"wx"});
+    await fs.writeFile(tmp,serializeManifest(manifest),{mode:0o600,flag:"wx"});
     try { await fs.link(tmp,file); }
     catch (error) { if (error.code === "EEXIST") return {sessionId:id,imported:false}; throw error; }
     return {sessionId:id,imported:true};
@@ -143,6 +188,10 @@ export async function insertImportedSession(home, workspace, key, record) {
 
 export function withActiveSession(home, workspace, requested, callback) {
   return withSession(home,workspace,requested,callback,true);
+}
+
+export function withSuggestionSession(home, workspace, requested, callback) {
+  return withSession(home,workspace,requested,callback,"suggestion");
 }
 
 export async function withSession(home, workspace, requested, callback, active=false) {
@@ -173,7 +222,7 @@ export async function withSession(home, workspace, requested, callback, active=f
       const tmp = file + "." + randomUUID() + ".tmp";
       try {
         const next = await packJournal(home,root,session,manifest);
-        await fs.writeFile(tmp, JSON.stringify(next), { mode: 0o600, flag: "wx" });
+        await fs.writeFile(tmp, serializeManifest(next), { mode: 0o600, flag: "wx" });
         await publishJournal(tmp,file);
         manifest = next;
       } finally { await fs.rm(tmp, { force: true }); }

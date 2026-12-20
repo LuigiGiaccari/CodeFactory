@@ -4,7 +4,7 @@ import { prepareIssue, publishIssue } from "./issues.js";
 import { loadProfile, listModels, modelCatalog } from "./profile.js";
 import { writeReport } from "./reports.js";
 import { selectRoute } from "./router.js";
-import { dataHome, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, withActiveSession, withSession } from "./sessions.js";
+import { dataHome, followupPreference, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { complete } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, estimateTokens, projected } from "./context.js";
@@ -21,7 +21,7 @@ import { trackTurn } from "./turn-activity.js";
 import { modelFavorites } from "./model-favorites.js";
 import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, readActDefaults, sessionPermissions, writeActDefaults } from "./act-permissions.js";
 import { createMcpTools } from "./mcp.js";
-import { saveTurnWork } from "./history.js";
+import { lastMessageIndex, saveTurnWork } from "./history.js";
 export { readSelection, readImage };
 
 function userMessage(prompt, attachments) {
@@ -116,29 +116,40 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
 
   const scope = {home, workspace:root, config};
-  const notes = await memoryPrompt({...scope, prompt:request.content, session, save, model:input.model || session.lastModel});
+  let notes = "";
   const memoryAllowed = toolsEnabled && await memoryEnabled(scope);
   const editor = toolsEnabled && input.editorTools;
   const editorDefinition=editor?.definitions?.find(tool=>tool.type==="function" && tool.function?.name==="editor_context");
   const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? memoryTools : []),
     ...(editorDefinition?[editorDefinition]:[]), ...(mcp?.definitions ?? [])] : [];
   const live = new Map([[storedRequest,request]]);
-  const providerMessages = (includeImages=false) => {
+  const liveMessage = message => live.get(message) ?? message;
+  const systemMessages = () => {
     const instructions = [modeInstruction(session.mode), notes, visible.prompt].filter(Boolean).join("\n\n");
-    const prefix = instructions ? [{role:"system",content:instructions}] : [];
-    return prefix.concat(projected(session).map(message => {
+    return instructions ? [{role:"system",content:instructions}] : [];
+  };
+  const providerMessages = (includeImages=false) => {
+    return systemMessages().concat(projected(session,session.compaction,message => {
       if (includeImages && attachment.images.length && message===storedRequest)
         return {...request,content:[{type:"text",text:request.content},...attachment.images.map(image=>({type:"image_url",image_url:{url:image.url}}))]};
-      return live.get(message) ?? message;
+      return liveMessage(message);
     }));
   };
   const toolTokens = tools.length ? estimateTokens(tools) : 0;
   const estimateInput = () => estimateTokens(providerMessages()) + attachment.tokens + toolTokens;
   const routing = { stickyModelId:session.lastModel, ...features, prompt:request.content, profile, model, mode:session.mode,
     hasImages:attachment.images.length>0 || features.hasImages, estimatedTokens:estimateInput() };
+  // Resolve aliases and the candidate pool against the actual draft before spending its memory budget.
+  // If only context size excludes a model, compacting the request can still make that model eligible.
+  const initialRoute = selectRoute(config,{...routing,diagnostic:true});
+  const memoryModel = initialRoute.model ?? initialRoute.excluded.context[0];
+  if (memoryModel) {
+    notes = await memoryPrompt({...scope,prompt:request.content,session,save,model:memoryModel});
+    if (notes) routing.estimatedTokens = estimateInput();
+  }
   // Drafts use a private in-memory snapshot. Stop before classification, compaction, or a provider call.
   if (!save) {
-    const preview = selectRoute(config,{...routing,diagnostic:true});
+    const preview = notes ? selectRoute(config,{...routing,diagnostic:true}) : initialRoute;
     return {estimatedTokens:routing.estimatedTokens, toolTokens, imageTokens:attachment.tokens,
       overBudget:preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};
   }
@@ -200,7 +211,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const compact = (reason, selected) => {
     activity.phase("compaction",{model:selected});
     return compactContext({config, model:selected, session, reason, trackedCall, save, signal,
-      clean:secondaryText(config,privateLines)});
+      resolve:liveMessage,reservedTokens:toolTokens+attachment.tokens+estimateTokens(systemMessages()),clean:secondaryText(config,privateLines)});
   };
   const threshold = config.compaction?.threshold ?? 0.9;
   const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
@@ -215,7 +226,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (mcp?.definitions.some(tool => tool.function.name === call.name)) return {content:await mcp.invoke(call)};
     if (isMemory(call)) {
       if (!memoryAllowed) throw new Error("Private memory is disabled.");
-      return memoryCall({...scope,call,approveMemory:input.approveMemory,signal});
+      return memoryCall({...scope,call,model:session.lastModel,approveMemory:input.approveMemory,signal});
     }
     return workspaceTool(call);
   }
@@ -286,7 +297,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
       session.restartTurns.at(-1).metrics = activity.finish("complete");
       const review=await saveTurnWork(home,root,session,input.work);
       await save();
-      return { text: fullText, model: session.lastModel, sessionId: session.sessionId, attempted, ...review, cost: conversationCost(session), ...stateOf(home, root, session) };
+      return { text: fullText, model: session.lastModel, sessionId: session.sessionId, attempted,
+        ...(review ?? {replyIndex:lastMessageIndex(session)}), cost: conversationCost(session), ...stateOf(home, root, session) };
     }
     if (!toolsEnabled || result.toolCalls.length > 16) throw new Error("The provider requested unsupported tool use.");
     const assistant = {role:"assistant", content:result.text || null,
@@ -375,9 +387,20 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
       }));
     },
     conversationPage: input => readHistoryPage(home,input),
+    followupPreference: input => followupPreference(home,input),
     async suggestPrompt(input) {
-      return withWorktreeRun(home,input.workspace,() => withSession(home,input.workspace,input.sessionId,async (session,root,save) => {
+      if (input.followup && !input.sessionId) throw Error("Select a saved conversation for a follow-up suggestion.");
+      return withWorktreeRun(home,input.workspace,() => withSuggestionSession(home,input.workspace,input.sessionId,async (session,root,save) => {
+        // A different window can advance the conversation or revoke consent
+        // between a reply and the renderer asking for its follow-up.
+        if (input.followup && input.expectedReplyIndex !== undefined) {
+          if (!await followupPreference(home,{workspace:root,sessionId:session.sessionId}))
+            return {sessionId:session.sessionId,suggestion:"",followups:false};
+          if (input.expectedReplyIndex !== lastMessageIndex(session))
+            return {sessionId:session.sessionId,suggestion:""};
+        }
         applyDraftPermissions(session,input);
+        session.mode = validMode(session.mode ?? input.mode ?? "act");
         const {privateLines} = await collectRules({config,root,includeProject:false});
         try {
           const result = await suggest({config,session,input,trackedCall:meteredProvider(config,session,save),
@@ -391,7 +414,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
     },
     async compact({ workspace, sessionId, signal }) {
       if (!sessionId) throw new Error("Select a conversation.");
-      return withWorktreeRun(home, workspace, () => withSession(home, workspace, sessionId, async (session, root, save) => {
+      return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
         const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config).model;
         const trackedCall = meteredProvider(config, session, save);
         const {privateLines} = await collectRules({config,root,includeProject:false});

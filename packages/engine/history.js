@@ -46,17 +46,58 @@ async function readPart(home,part) {
   return records;
 }
 
+export function lastMessageIndex(session) {
+  return (session.messageOffset ?? 0) + session.messages.length - 1;
+}
+
 // Keep review evidence out of model context and the frequently rewritten
 // manifest. Forked histories share the immutable proof with their parent.
 export async function saveTurnWork(home,root,session,work) {
   if (!work.files.length && !work.commands.length) return;
-  const index=(session.messageOffset ?? 0)+session.messages.length-1;
+  const index=lastMessageIndex(session);
   const part=await storePart(home,root,[work]);
   session.restartTurns.at(-1).work={index,part,bytes:Buffer.byteLength(JSON.stringify(work))};
   return {replyIndex:index,work};
 }
 
 const partCount = parts => parts.reduce((count,part) => count + part.count,0);
+
+function visibleText(row) {
+  return (row?.role === "assistant" || row?.role === "user") && typeof row.content === "string" && row.content.length > 0;
+}
+
+// Keep the newest evidence plus both sides of the latest exchange, even when
+// their message numbers are separated by many segments of raw tool output.
+export async function suggestionEntries(session,followup,signal,home) {
+  const parts=descriptors(session,"messages");
+  const recent=[], dialogue=new Map();
+  let end=(session.messageOffset ?? 0)+partCount(parts)+session.messages.length;
+  for (let i=parts.length;i>=0;i--) {
+    signal?.throwIfAborted();
+    const part=parts[i], start=end-(part?.count ?? session.messages.length);
+    end=start;
+    const enough=recent.length===16;
+    if (enough && dialogue.size===2) break;
+    if ((enough || followup) && part?.hasVisibleText===false) continue;
+    if (enough && (dialogue.has("user") || part?.hasUser===false) &&
+        (dialogue.has("assistant") || part?.hasAssistantText===false)) continue;
+    const rows=part ? await readPart(home,part) : session.messages;
+    for (let j=rows.length-1;j>=0;j--) {
+      if (signal && rows.length>recordsPerPart && j%512===0) { await yieldToIO(); signal.throwIfAborted(); }
+      const {role,content}=rows[j];
+      if (typeof content!=="string" || !content) continue;
+      const visible=role==="user" || role==="assistant";
+      if (followup && !visible) continue;
+      const entry={message:start+j+1,role,content};
+      if (recent.length<16) recent.push(entry);
+      if (visible && !dialogue.has(role)) dialogue.set(role,entry);
+      if (recent.length===16 && dialogue.size===2) break;
+    }
+  }
+  if (!dialogue.has("user") && session.earlierUser && Number.isSafeInteger(session.earlierUserIndex))
+    dialogue.set("user",{message:session.earlierUserIndex+1,role:"user",content:session.earlierUser.content});
+  return {dialogue,recent};
+}
 
 // Yield only the records shown in chat. Both paging and search use the raw
 // journal index so links survive segmentation and skipped tool messages.
@@ -68,8 +109,11 @@ export async function* visibleMessages(home,manifest,before,signal,workTurns) {
   for (let i=parts.length;i>=0;i--) {
     signal?.throwIfAborted();
     const start = end - (i === parts.length ? manifest.messages.length : parts[i].count);
-    if (before > start) {
-      const rows = i === parts.length ? manifest.messages : await readPart(home,parts[i]);
+    // Archive segments filled with tool output can be much larger than the
+    // conversation on screen. Older descriptors have no hint and are read.
+    const hidden = i < parts.length && parts[i].hasVisibleText === false;
+    if (before > start && (!hidden || workTurns?.size)) {
+      const rows = i === parts.length ? manifest.messages : hidden ? [] : await readPart(home,parts[i]);
       for (let index=Math.min(before,end)-1;index>=start;index--) {
         // Legacy unsegmented journals may have no disk reads between thousands
         // of entries. Let the desktop process receive cancellation during a scan.
@@ -77,9 +121,9 @@ export async function* visibleMessages(home,manifest,before,signal,workTurns) {
           await yieldToIO();
           signal.throwIfAborted();
         }
-        const {role,content} = rows[index-start];
-        if ((role === "assistant" || role === "user") && typeof content === "string" && content)
-          yield {index,role,text:content};
+        const row = rows[index-start];
+        if (visibleText(row))
+          yield {index,role:row.role,text:row.content};
         else if (workTurns?.has(index)) {
           // A stopped generation can have confirmed work without a final
           // provider reply. Display that work at its own tool boundary.
@@ -115,12 +159,17 @@ async function loadActiveMessages(home, manifest, parts, record) {
       record.messages.slice(0,boundary).some(message => message.role === "user")) return;
   // A projection beginning between tool cycles also carries the original
   // user request. Older descriptors lack a user index and can be read here.
+  let partStart = offset;
   for (let i=first-1;i>=0;i--) {
     const part = parts[i];
+    partStart -= part.count;
     if (part.hasUser === false) continue;
-    const user = (await readPart(home,part)).findLast(message => message.role === "user");
-    if (user) {
-      Object.defineProperty(record,"earlierUser",{value:user});
+    const records = await readPart(home,part);
+    const index = records.findLastIndex(message => message.role === "user");
+    if (index >= 0) {
+      Object.defineProperties(record,{
+        earlierUser:{value:records[index]},earlierUserIndex:{value:partStart+index}
+      });
       break;
     }
   }
@@ -132,6 +181,15 @@ export async function expandJournal(home,manifest,fields=["messages","ledger"],a
   for (const key of fields) {
     const parts = descriptors(manifest,key);
     if (!parts.length) continue;
+    if (active === "suggestion" && key === "messages") {
+      // Suggestions append only accounting. Keep the unsealed tail intact for
+      // the writer and fetch immutable message segments on demand for the prompt.
+      Object.defineProperties(record,{
+        messageOffset:{value:partCount(parts)},
+        readSuggestionEntries:{value:(followup,signal)=>suggestionEntries(manifest,followup,signal,home)},
+      });
+      continue;
+    }
     if (active && key === "messages") {
       await loadActiveMessages(home,manifest,parts,record);
       continue;
@@ -167,7 +225,11 @@ export async function packJournal(home,workspace,record,previous = {}) {
       if (i - start + 1 < recordsPerPart && size < bytesPerPart) continue;
       const rows = entries.slice(start,i+1);
       const part = await storePart(home,workspace,rows);
-      if (key === "messages") part.hasUser = rows.some(message => message.role === "user");
+      if (key === "messages") {
+        part.hasUser = rows.some(message => message.role === "user");
+        if (!rows.some(visibleText)) part.hasVisibleText = false;
+        else if (!rows.some(row=>row.role==="assistant" && visibleText(row))) part.hasAssistantText=false;
+      }
       parts.push(part);
       start = i+1;
       size = 0;

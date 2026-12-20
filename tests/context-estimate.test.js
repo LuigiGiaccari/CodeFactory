@@ -7,6 +7,41 @@ import { createEngine } from "../packages/engine/index.js";
 import { estimateTokens } from "../packages/engine/context.js";
 import { readManifest } from "../packages/engine/sessions.js";
 
+test("cold automatic, aliased and pinned routes use their model's input capacity for memory",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-route-memory-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
+  const workspace=path.join(tmp,"repo"),home=path.join(tmp,"data"),profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"small",contextWindow:2048,maxOutputTokens:1024},{id:"input-only",maxInputTokens:512}],
+    profiles:[{id:"default",modelId:"automatic-small",pool:["small"],rules:[]},{id:"other",pool:["input-only"],rules:[]}],
+    aliases:{exact:{previous:"automatic-small"}},memory:{maxTokens:"10%"}}));
+  const engine=await createEngine({profilePath,home}),packets=[];
+  t.mock.method(globalThis,"fetch",async(_url,{body})=>{
+    packets.push(JSON.parse(body));
+    return Response.json({choices:[{message:{content:"Ready."}}]});
+  });
+  for (let i=0;i<30;i++) await engine.addMemory({workspace,text:"Remember row "+i+" "+ "x".repeat(90)});
+  const draft={workspace,prompt:"Which row?",toolsEnabled:false};
+  for (const [selection,model,limit] of [[{},"small",102],[{model:"small"},"small",102],
+    [{model:"previous"},"small",102],[{profile:"other"},"input-only",51]]) {
+    const calls=packets.length;
+    const preview=await engine.estimateContext({...draft,...selection});
+    assert.equal(preview.overBudget,false);
+    assert.equal(packets.length,calls);
+    await engine.run({...draft,...selection});
+    assert.equal(packets.length,calls+1);
+    const sent=packets.at(-1);
+    assert.equal(sent.model,model);
+    assert.match(sent.messages[0].content,/Remember row/);
+    assert.ok(estimateTokens(sent.messages[0].content)<=limit);
+    assert.equal(estimateTokens(sent.messages),preview.estimatedTokens);
+  }
+  await assert.rejects(engine.estimateContext({...draft,model:"unconfigured"}),/Unknown model/);
+  const oversized=await engine.estimateContext({...draft,prompt:"x".repeat(6000)});
+  assert.equal(oversized.overBudget,true);
+});
+
 test("the read-only draft estimate includes the context used to route and send each turn",async t => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-estimate-"));
   t.after(() => fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
