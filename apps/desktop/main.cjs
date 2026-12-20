@@ -487,7 +487,7 @@ async function initialize() {
         if (msg.type === "location") reportSetup();
       },
       getProfile: () => settings.profile,
-      canManageMcp: () => !win.isDestroyed(),
+      canManageProfile: () => !win.isDestroyed(),
       getSelectedSession: root => selectedSessions.get(locationIdentity(root)),
       setSelectedSession: async (root,id) => {
         if (!root) return;
