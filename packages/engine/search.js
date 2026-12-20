@@ -8,6 +8,7 @@ import { validText } from "./text-file.js";
 const exec = promisify(execFile);
 const excluded = new Set(["node_modules", "dist", "build", "coverage", "target", "__pycache__"]);
 const fileLimit = 512 * 1024;
+const selectedFileLimit = 8 * 1024 * 1024;
 const byteBudget = 32 * 1024 * 1024;
 const entryBudget = 20000;
 const matchLimit = 50;
@@ -72,7 +73,7 @@ function filenameFilter(pattern) {
   };
 }
 
-async function* candidates(root, folder, signal) {
+async function* candidates(root, folder, signal, selectedPath) {
   if (await inCheckout(root)) {
     // Let Git interpret nested ignore rules and negations. Launch outside the
     // project so Windows cannot pick up a git.exe from the workspace cwd.
@@ -82,15 +83,16 @@ async function* candidates(root, folder, signal) {
     let listing;
     try {
       listing = await exec(git, ["--no-optional-locks", "--literal-pathspecs", "-C", root, "-c", "core.fsmonitor=false",
-        "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", folder || "."],
+        "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", selectedPath || folder || "."],
         { cwd: path.dirname(git), env: toolEnvironment(), windowsHide: true, signal, maxBuffer: 8 * 1024 * 1024, timeout: 10000 });
     } catch { signal?.throwIfAborted(); throw new Error("Git could not enumerate this checkout within the search limit."); }
     for (const name of new Set(listing.stdout.split("\0"))) {
-      if (name && !name.split("/").some(excludedPart)) yield name;
+      if (name && (!selectedPath || name === selectedPath) && !name.split("/").some(excludedPart)) yield name;
     }
     return;
   }
 
+  if (selectedPath) { yield selectedPath; return; }
   const dirs = [folder];
   let entries = 0;
   while (dirs.length) {
@@ -113,13 +115,16 @@ async function* candidates(root, folder, signal) {
   }
 }
 
-export async function searchWorkspace({ query, mode = "text", folder = ".", fileGlob }, root, signal, {previewLocations = false} = {}) {
+export async function searchWorkspace({ query, mode = "text", folder = ".", fileGlob }, root, signal, {previewLocations = false, selectedPath} = {}) {
   signal?.throwIfAborted();
   if (typeof query !== "string" || !query.trim() || query.length > 256 || /[\0\r\n]/u.test(query))
     throw new Error("Use a single-line literal search of 1 to 256 characters.");
   if (mode !== "text" && mode !== "path") throw new Error("Choose text or path search.");
   const includeFile = filenameFilter(fileGlob);
-  const scope = await searchFolder(root, folder);
+  if (selectedPath !== undefined && (!previewLocations || mode !== "text" || typeof selectedPath !== "string" ||
+      selectedPath.split("/").some(part => !part || excludedPart(part) || /[\\:\p{Cc}]/u.test(part))))
+    throw new Error("Choose a visible file in the current workspace.");
+  const scope = await searchFolder(root, selectedPath ? path.posix.dirname(selectedPath) : folder);
   const lowerQuery = query.toLowerCase();
   // Only rank identifiers or qualified identifiers. Other queries stay literal.
   const isSymbol = /^[$_\p{ID_Start}][$\p{ID_Continue}]*(?:(?:\.|::)[$_\p{ID_Start}][$\p{ID_Continue}]*)*$/u.test(query);
@@ -134,10 +139,13 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
   }
   const full = () => groups[0].length === matchLimit && totalMatches > matchLimit;
   let bytes = 0, entries = 0, truncated = false;
-  const buffer = Buffer.allocUnsafe(fileLimit + 1);
-  for await (const name of candidates(root, scope, signal)) {
+  const limit = selectedPath ? selectedFileLimit : fileLimit;
+  const buffer = Buffer.allocUnsafe(limit + 1);
+  const skippedPaths = [];
+  let skippedCount = 0, searchedFile = false, throughLine = 0, byteLimited = false, limitReason;
+  for await (const name of candidates(root, scope, signal, selectedPath)) {
     signal?.throwIfAborted();
-    if (!name || ++entries > entryBudget) { truncated = true; break; }
+    if (!name || ++entries > entryBudget) { truncated = true; limitReason = "entry"; break; }
     if (!includeFile(name) || mode === "path" && !name.toLowerCase().includes(lowerQuery)) continue;
     const file = path.resolve(root, name);
     try {
@@ -152,43 +160,73 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
         const stem = path.posix.parse(base).name === lowerQuery;
         add(exact ? 0 : stem ? 1 : 2, { path: name });
       }
-      else if (stat.size <= fileLimit) {
-        if (bytes + stat.size > byteBudget) { truncated = true; break; }
+      else if (selectedPath || stat.size <= fileLimit) {
+        if (!selectedPath && bytes + stat.size > byteBudget) { truncated = true; limitReason = "bytes"; break; }
         const handle = await fs.open(file, "r");
         let length = 0;
         try {
           const opened = await handle.stat();
           if (!opened.isFile() || (previewLocations && opened.nlink !== 1) || opened.ino !== stat.ino || opened.dev !== stat.dev ||
               path.relative(file, await fs.realpath(file)) !== "") continue;
-          while (length < buffer.length) {
-            const read = await handle.read(buffer, length, buffer.length - length, length);
+          while (length < buffer.length && length < opened.size) {
+            signal?.throwIfAborted();
+            const read = await handle.read(buffer, length, Math.min(64 * 1024, buffer.length - length), length);
             if (!read.bytesRead) break;
             length += read.bytesRead;
           }
+          const current = await handle.stat();
+          if (current.size !== opened.size || current.ctimeMs !== opened.ctimeMs ||
+              previewLocations && (current.nlink !== 1 || path.relative(file, await fs.realpath(file)) !== "")) {
+            if (selectedPath) throw new Error("The file changed during the search. Search again.");
+            continue;
+          }
         } finally { await handle.close(); }
         bytes += length;
-        const data = buffer.subarray(0, length);
-        if (length > fileLimit || data.includes(0)) continue;
+        if (length > limit && !selectedPath) { skippedCount++; continue; }
+        byteLimited = length > limit;
+        const data = buffer.subarray(0, Math.min(length, limit));
+        if (data.includes(0)) continue;
         let text;
-        try { text = new TextDecoder("utf-8", { fatal: true }).decode(data); } catch { continue; }
+        try { text = new TextDecoder("utf-8", { fatal: true }).decode(data,{stream:byteLimited}); } catch { continue; }
         if (previewLocations && !validText(text)) continue;
-        const lines = text.split(/\r\n|[\r\n]/);
-        for (let i = 0; i < lines.length; i++) {
-          let at = lines[i].indexOf(query);
+        searchedFile = true;
+        // Stop at the last complete line of a bounded prefix. Iterate without
+        // allocating an array of millions of empty lines for newline-heavy files.
+        let start = 0, number = 0;
+        const endings = /\r\n|[\r\n]/g;
+        while (start < text.length) {
+          const ending = endings.exec(text);
+          if (!ending && byteLimited) break;
+          const line = text.slice(start,ending?.index ?? text.length);
+          start = ending ? endings.lastIndex : text.length;
+          number++;
+          if (selectedPath && number % 16384 === 0) {
+            await new Promise(resolve => setImmediate(resolve));
+            signal?.throwIfAborted();
+          }
+          if (selectedPath) throughLine = number;
+          let at = line.indexOf(query);
           if (at < 0) continue;
-          const whole = exactSymbol?.exec(lines[i]);
+          const whole = exactSymbol?.exec(line);
           if (whole) at = whole.index;
           const snippetStart = Math.max(at - 80, 0);
-          const match = { path: name, line: i + 1, text: lines[i].slice(snippetStart, at + query.length + 80) };
+          const match = { path: name, line: number, text: line.slice(snippetStart, at + query.length + 80) };
           if (previewLocations) Object.assign(match,{column:at+1, snippetOffset:at-snippetStart});
           add(exactSymbol && !whole ? 1 : 0, match);
           if (full()) break;
         }
+      } else if (previewLocations) {
+        skippedCount++;
+        if (skippedPaths.length < 50) skippedPaths.push(name);
       }
     } catch (error) {
       if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error.code)) throw error;
     }
     if (full()) break;
   }
-  return JSON.stringify({ matches: groups.flat().slice(0, matchLimit), truncated: truncated || totalMatches > matchLimit });
+  if (selectedPath && !searchedFile) throw new Error("Choose a visible, non-ignored UTF-8 workspace file without aliases.");
+  return JSON.stringify({ matches: groups.flat().slice(0, matchLimit), truncated: truncated || totalMatches > matchLimit || byteLimited,
+    ...(previewLocations && skippedCount ? {skippedCount,skippedPaths} : {}),
+    ...(previewLocations && limitReason ? {limitReason} : {}),
+    ...(selectedPath ? {throughLine,byteLimited} : {}) });
 }

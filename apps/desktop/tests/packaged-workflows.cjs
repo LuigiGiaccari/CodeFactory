@@ -31,8 +31,9 @@ function provider() {
       let text = "";
       for await (const chunk of req) text += chunk;
       const body = JSON.parse(text);
-      calls.push(body);
-      const completion = attachments.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
+      // Attachment tests count the requests that can carry the draft's attachments.
+      if (!quality.isFollowup(body)) calls.push(body);
+      const completion = require("./attachment-batch-and-revision.cjs").reply(body) || attachments.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
         catalog.reply(body) || conversation.reply(body) || repair.reply(body);
       if (completion) {
         res.writeHead(200, {"content-type": "application/json"});
@@ -170,7 +171,7 @@ async function main() {
     await page.locator("#sideBrowser").click();
     await page.getByRole("separator",{name:"Browser pane width"}).press("Home");
     await page.getByRole("separator",{name:"Browser pane width"}).press("ArrowRight");
-    await require("./draft-attachments.cjs").prepare({app,page,home,selectPath});
+    await require("./draft-attachments.cjs").prepare({app,page,home,model,selectPath});
     await app.close();
     app=await _electron.launch({executablePath:exe,env,timeout:30000});
     page=await app.firstWindow();
@@ -191,7 +192,7 @@ async function main() {
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark" && !document.querySelector("#theme").disabled);
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"dark");
     pass("Fresh native and rendered windows are dark, light choice survives restart, and dark can be restored");
-    await require("./draft-attachments.cjs").verify({app,page,home,selectPath,pass});
+    await require("./draft-attachments.cjs").verify({app,page,home,model,selectPath,pass});
 
     const attached=path.join(one,"input.txt");
     await fs.writeFile(attached,"Attachment sample");
@@ -207,6 +208,7 @@ async function main() {
     await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("64 KB"));
     assert.equal(await page.locator("#attachment").textContent(),"");
     pass("Text attachment delivery, cleanup and size limit");
+    await require("./attachment-batch-and-revision.cjs").verify({app,page,root:one,calls,openReview,send,waitIdle,pass});
 
     const denied=path.join(one,"existing.txt"); await fs.writeFile(denied,priorText);
     for (const dismiss of ["Decline", "Escape", "Close", "Stop"]) {
@@ -315,6 +317,10 @@ async function main() {
     pass("The real command dialog defaults to Decline and reports a refusal");
 
     await page.locator("#new").click();
+    // Keep repair accounting deterministic across a restart and exercise the per-chat opt-out.
+    await page.waitForFunction(()=>document.querySelector("#sessions").value==="" && document.querySelector("#promptHint").textContent==="Tab to accept");
+    await clickTool(page,"#toggleSuggestions");
+    await page.waitForFunction(()=>document.querySelector("#toggleSuggestions").getAttribute("aria-pressed")==="false");
     const before = await openReview(app, () => send(page, repair.prompt));
     await checkCommandReview(before, root);
     const edit = await openReview(app, () => before.getByRole("button", {name: "Run once"}).click());

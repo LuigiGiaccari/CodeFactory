@@ -7,6 +7,7 @@ const { once } = require("node:events");
 const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright");
 const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
 const transcript = require("./transcript-usability.cjs");
+const quality = require("../../../tests/quality-fixture.cjs");
 const modelPicker = require("../../../tests/model-picker-fixture.cjs");
 const routerSettings = require("../../../tests/router-settings-fixture.cjs");
 const actPermissions = require("../../../tests/act-permissions-fixture.cjs");
@@ -73,6 +74,11 @@ async function main() {
     let input = "";
     for await (const chunk of req) input += chunk;
     const message = JSON.parse(input);
+    if (quality.isFollowup(message)) {
+      res.writeHead(200,{"content-type":"application/json"});
+      res.end(JSON.stringify(quality.reply(message)));
+      return;
+    }
     requests.push(message);
     if (message.messages.at(-1)?.content === routerSettings.prompt) priorityRequests.push(message.model);
     res.writeHead(200, { "content-type": "text/event-stream" });
@@ -141,6 +147,12 @@ async function main() {
     assert.ok(await page.locator("#issueTitle").inputValue());
     assert.ok(await page.locator("#issueBody").inputValue());
     await page.locator("#cancelIssue").click();
+    await page.locator("#prompt").fill("Keep this draft.");
+    await clickTool(page,"#report");
+    await page.locator("#description").fill("The reply stopped midway.");
+    await page.locator("#draftFix").click();
+    assert.match(await page.locator("#prompt").inputValue(),/^Keep this draft\.\n\nInvestigate this conversation problem: The reply stopped midway\./);
+    await page.locator("#prompt").fill("");
     const id = await page.locator("#sessions").inputValue();
     assert.ok(id);
     await require("./sidebar-flow.cjs")(app,page,workspace);

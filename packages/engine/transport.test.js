@@ -91,6 +91,29 @@ test("uses a runtime credential and supports JSON, custom request paths and full
   assert.equal(received[1].headers.authorization, "Bearer transport-fixture-only");
 });
 
+test("delivers provider refusal text in JSON replies and streamed deltas", async t => {
+  const refusal = "I can’t complete this request.";
+  let format;
+  const { baseURL } = await fixture(t, res => {
+    if (format === "stream") {
+      res.setHeader("content-type", "text/event-stream");
+      res.end(event(packet({ refusal: "I can’t " })) +
+        event(packet({ refusal: "complete this request." }, "stop")) + "data: [DONE]\n\n");
+    } else {
+      res.setHeader("content-type", "application/json");
+      const message = format === "parts" ? { content: [{ type: "refusal", refusal }] } : { content: null, refusal };
+      res.end(JSON.stringify({ choices: [{ message, finish_reason: "stop" }] }));
+    }
+  });
+  for (format of ["json", "parts", "stream"]) {
+    const streaming = format === "stream";
+    const pieces = [];
+    const output = await complete({ ...prompt, connection: { baseURL, stream: streaming }, onText: text => pieces.push(text) });
+    assert.equal(output.text, refusal);
+    assert.deepEqual(pieces, streaming ? ["I can’t ", "complete this request."] : [refusal]);
+  }
+});
+
 test("rejects unresolved credential references and cross-origin override paths before sending", async () => {
   for (const connection of [
     { baseURL: "http://127.0.0.1:1", apiKeyEnv: "CODEFACTORY_TRANSPORT_NEVER_CONFIGURED_FIXTURE" },

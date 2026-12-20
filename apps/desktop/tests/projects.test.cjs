@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const {createProject, projectById, extendProject, selectedFolders, availableFolder,
-  workspaceIdentity, projectHome, projectSessions} = require("../projects.cjs");
+  workspaceIdentity, projectHome, projectSessions, reconnectProjectFolder} = require("../projects.cjs");
 
 test("projects own their chat history across folders, including folders shared with other projects", async t => {
   const {createEngine} = await import("../../../packages/engine/index.js");
@@ -55,4 +55,29 @@ test("projects own their chat history across folders, including folders shared w
   await assert.rejects(availableFolder(research,roots[0]),/unavailable/);
   assert.deepEqual((await projectSessions(research,home,listSessions,worktreeActions({home}).worktrees)).map(row=>row.title),
     ["Research in other"]);
+  const moved = path.join(tmp,"moved");
+  await fs.mkdir(moved);
+  const [replacement] = await selectedFolders([moved]);
+  const reconnected = reconnectProjectFolder(research,roots[0],replacement);
+  const {setWorkspaceStorageAliases} = await import("../../../packages/engine/workspace-storage.js");
+  setWorkspaceStorageAliases(home,reconnected.folderIdentities);
+  assert.equal(workspaceIdentity(reconnected,replacement),workspaceIdentity(research,roots[0]));
+  assert.deepEqual((await (await engineFor(reconnected)).sessions(replacement)).map(row=>row.sessionId),[imported.sessionId]);
+  assert.throws(()=>reconnectProjectFolder(research,roots[0],roots[1]),/already in this project/);
+  await fs.mkdir(shared);
+  const extended = extendProject(reconnected,[roots[0]]);
+  setWorkspaceStorageAliases(home,extended.folderIdentities);
+  assert.notEqual(workspaceIdentity(extended,replacement),workspaceIdentity(extended,roots[0]));
+  assert.deepEqual(await first.sessions(shared),[]);
+  assert.deepEqual((await second.sessions(shared)).map(row=>row.title),["Review in shared"]);
+  assert.deepEqual((await first.sessions(replacement)).map(row=>row.title),["Research in shared"]);
+  // Registrations created before folder reconnection used just the source path.
+  const task = await fs.mkdtemp(path.join(tmp,"task-"));
+  const treeId = require("node:crypto").randomUUID();
+  const taskSession = await add(first,task,"Task conversation");
+  await fs.mkdir(path.join(home,"task-worktrees"),{recursive:true});
+  await fs.writeFile(path.join(home,"task-worktrees",treeId+".json"),
+    JSON.stringify({id:treeId,path:task,workspace:task,sourceWorkspace:roots[0]}));
+  const afterMove = await projectSessions(extended,home,listSessions,worktreeActions({home}).worktrees);
+  assert.deepEqual(afterMove.filter(row=>row.sessionId===taskSession.sessionId).map(row=>[row.folder,row.treeId]),[[replacement,treeId]]);
 });

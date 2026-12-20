@@ -125,6 +125,19 @@
 #chat .turn-work summary:hover { background: var(--hover) }
 #chat .turn-work summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
 #chat .work-count { margin-inline-start: .65rem; color: var(--secondary) }
+#chat .sent-attachment { margin-top: .4rem; overflow-wrap: anywhere }
+#chat .sent-attachment summary { cursor: pointer; font-size: .85rem }
+#chat .sent-attachment summary:focus-visible { outline: 2px solid var(--focus) }
+#chat .sent-attachment pre {
+  margin: .35rem 0 0;
+  padding: .5rem;
+  max-height: 16rem;
+  overflow: auto;
+  background: var(--field);
+  color: var(--text);
+  white-space: pre-wrap;
+  font: .8rem/1.5 Consolas, monospace;
+}
 #chat .work-body { border-top: 1px solid var(--side-edge); padding: .65rem .75rem }
 #chat .delivery-evidence { margin-block-end: .6rem }
 #chat .delivery-tests { margin: .25rem 0 }

@@ -15,7 +15,9 @@ export async function runSideQuestion(parent, save, answer) {
     parent.ledger = scratch.ledger;
     if (scratch.partialCostHistory) parent.partialCostHistory = true;
     if (!stored && messages[start]) {
-      parent.messages.push({role:"user", content:messages[start].content, sideQuestion:true});
+      const attachments = scratch.restartTurns[0]?.attachments;
+      parent.messages.push({role:"user", content:messages[start].content, sideQuestion:true,
+        ...(attachments && {attachments})});
       stored = true;
     }
     if (!answered && scratch.outcome === "complete" && messages.at(-1)?.role === "assistant") {

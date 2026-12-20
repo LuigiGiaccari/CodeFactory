@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
-import { createProjectConversation } from "../packages/engine/project-context.js";
+import { createProjectConversation, projectContext } from "../packages/engine/project-context.js";
+import { setWorkspaceStorageAliases } from "../packages/engine/workspace-storage.js";
 import { acknowledgeAttention, listSessions, readManifest } from "../packages/engine/sessions.js";
 import projects from "../apps/desktop/projects.cjs";
 
@@ -60,4 +61,31 @@ test("selected repositories survive resume with scoped guidance, read approvals 
   assert.deepEqual(projects.attentionItems([newer],[live]),[live]);
   await resumed.run({workspace,prompt:"Independent session"});
   assert(!requests.at(-1).tools.some(tool => tool.function.name.startsWith("project_")));
+});
+
+test("reconnecting a project folder preserves the selected repository when another folder takes its old path", async t => {
+  const tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-project-reconnect-")));
+  t.after(() => fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
+  const home = path.join(tmp,"state"), primary = path.join(tmp,"primary"), library = path.join(tmp,"library");
+  const moved = path.join(tmp,"library-moved"), project = projects.createProject("Sources",[primary,library]);
+  await Promise.all([fs.mkdir(primary),fs.mkdir(library)]);
+  await fs.writeFile(path.join(library,"version.txt"),"original library");
+  const start = () => createProjectConversation({home,preferencesHome:home,workspace:primary,folders:[library]});
+  const first = await start();
+  await fs.rename(library,moved);
+  const reconnected = projects.reconnectProjectFolder(project,library,moved);
+  await fs.mkdir(library);
+  await fs.writeFile(path.join(library,"version.txt"),"another library");
+  const extended = projects.extendProject(reconnected,[library]);
+  setWorkspaceStorageAliases(home,extended.folderIdentities);
+  t.after(() => setWorkspaceStorageAliases(home));
+  const second = await start();
+  async function read(id) {
+    const manifest = await readManifest(home,primary,id);
+    const context = projectContext(manifest.projectRoots,home,home);
+    const repository = context.tools[0].function.parameters.properties.repository.enum[0];
+    return (await context.invoke({name:"project_read",arguments:JSON.stringify({repository,path:"version.txt"})},{})).content;
+  }
+  assert.match(await read(first),/original library/);
+  assert.match(await read(second),/another library/);
 });

@@ -1,0 +1,120 @@
+(() => {
+  const by = id => document.getElementById(id);
+  const dialog = by("commandPalette"), input = by("commandInput"), list = by("commandList");
+  const conversation = "Open a saved conversation.";
+  const workspace = "Choose a workspace.";
+  const profile = "Choose a provider profile with editable settings.";
+  // Dispatch to the original controls so their current locks and review flows apply.
+  const groups = {
+    Workspace: [
+      ["chooseWorkspace","Open folder","workspace directory browse"],
+      ["newProject","New project","group folders"],
+      ["sideFindFile","Find file","quick open filename path",workspace],
+      ["sideFindText","Find in files","search workspace contents text",workspace],
+      ["trees","Worktrees","isolated workspace branch"],
+      ["rules","Instructions","workspace rules"],
+    ],
+    Conversation: [
+      ["new","New conversation","chat draft"],
+      ["parallel","Open parallel conversation","second chat window"],
+      ["importChat","Import conversation","chat history"],
+      ["models","Choose model","model picker"],
+      ["openInsights","Usage","cost tokens diagnostics"],
+      ["memory","Memory","notes"],
+      ["showPlan","View plan","saved plan","Save a plan in this conversation."],
+      ["executePlan","Execute plan","run saved plan","Save a plan in this conversation."],
+      ["jobs","Background jobs","command monitor output",conversation],
+      ["mail","Conversation messages","inbox mail",conversation],
+      ["restart","Restart from a message","fork undo turn",conversation],
+      ["compact","Compact context","summarize",conversation],
+      ["report","Report conversation","problem diagnostics",conversation],
+      ["showReport","Show report file","open report","Create a conversation report."],
+      ["previewIssue","Preview GitHub issue","report issue","Create a conversation report."],
+      ["openIssue","Open GitHub issue","report issue","Preview the GitHub issue first."],
+      ["toggleSuggestions","","inline follow-up suggestions"],
+    ],
+    Settings: [
+      ["settingsToggle","Settings","appearance theme"],
+      ["routerSettings","Router settings","model priority routing profile",profile],
+      ["mcpSettings","MCP servers","tools connections",profile],
+      ["actPermissions","Act permissions","allow ask review","Select Act mode."],
+      ["desktop-update","Check for updates","version release"],
+    ],
+  };
+  const actions = Object.entries(groups).flatMap(([scope,items]) =>
+    items.map(([id,label,aliases,requirement]) => ({target:by(id), label, aliases, scope, requirement})));
+  let matches = [], selected = -1;
+
+  function unavailable({target,requirement}) {
+    if (target.hidden) return requirement || "Unavailable in this view.";
+    if (target.disabled && !by("cancel").disabled) return "Wait for the current turn to finish.";
+    return target.disabled ? requirement || "Currently unavailable." : "";
+  }
+  function select(index) {
+    list.children[selected]?.setAttribute("aria-selected","false");
+    selected = index;
+    const option = list.children[index];
+    if (!option) { input.removeAttribute("aria-activedescendant"); return; }
+    option.setAttribute("aria-selected","true");
+    input.setAttribute("aria-activedescendant",option.id);
+    option.scrollIntoView({block:"nearest"});
+  }
+  function choose(index) {
+    const action = matches[index];
+    if (!action || unavailable(action)) return;
+    dialog.close();
+    if (action.target.id === "sideFindText") {
+      if (by("sideToggle").getAttribute("aria-expanded") === "false") by("sideToggle").click();
+      by("sideFiles").click();
+    }
+    action.target.click();
+  }
+  function render(keepSelection = false) {
+    const previous = keepSelection && matches[selected];
+    const terms = input.value.toLowerCase().trim().split(/\s+/);
+    matches = actions.filter(({target,label,aliases,scope}) => {
+      const text = [label || target.textContent,aliases,scope].join(" ").toLowerCase();
+      return terms.every(term => text.includes(term));
+    });
+    list.replaceChildren(...matches.map((action,index) => {
+      const row = document.createElement("li"), name = document.createElement("span"), detail = document.createElement("small");
+      row.id = "command-" + action.target.id;
+      row.setAttribute("role","option");
+      row.setAttribute("aria-selected","false");
+      const reason = unavailable(action);
+      row.setAttribute("aria-disabled",String(!!reason));
+      name.textContent = action.label || action.target.textContent;
+      detail.textContent = reason || action.scope;
+      row.append(name,detail);
+      row.onclick = () => { select(index); choose(index); };
+      return row;
+    }));
+    by("commandStatus").textContent = matches.length ? "" : "No matching actions.";
+    select(matches.length ? Math.max(0,matches.indexOf(previous)) : -1);
+  }
+  const observer = new MutationObserver(() => { if (dialog.open) render(true); });
+  for (const {target} of actions) observer.observe(target,{attributes:true,attributeFilter:["hidden","disabled"]});
+  input.oninput = () => render();
+  input.onkeydown = event => {
+    if (event.isComposing || !matches.length) return;
+    if (event.key === "ArrowDown") select(Math.min(matches.length-1,selected+1));
+    else if (event.key === "ArrowUp") select(Math.max(0,selected-1));
+    else if (event.key === "Enter") choose(selected);
+    else return;
+    event.preventDefault();
+  };
+  function open() {
+    if (document.querySelector("dialog[open]")) return;
+    input.value = "";
+    dialog.showModal();
+    render();
+    input.focus();
+  }
+  by("openCommandPalette").onclick = open;
+  document.addEventListener("keydown",event => {
+    if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.isComposing ||
+        event.key.toLowerCase() !== "p") return;
+    event.preventDefault();
+    open();
+  });
+})();

@@ -17,6 +17,7 @@ if ([IO.Path]::GetDirectoryName($directory) -ne $data -or
 $ready = $false
 $stream = $null
 $parent = $null
+$restart = $false
 try {
     $parent = [Diagnostics.Process]::GetProcessById($request.parentProcessId)
     # Keep the verified bytes locked against writes and replacements until extraction is complete.
@@ -28,7 +29,9 @@ try {
     [IO.File]::WriteAllText((Join-Path $directory 'ready'), '')
     $ready = $true
     $parent.WaitForExit()
-    if (!(Test-Path -LiteralPath (Join-Path $directory 'install-on-exit') -PathType Leaf)) { throw 'Desktop exited before confirming a normal shutdown.' }
+    $handoff = Join-Path $directory 'install-on-exit'
+    if (!(Test-Path -LiteralPath $handoff -PathType Leaf)) { throw 'Desktop exited before confirming a normal shutdown.' }
+    $restart = [IO.File]::ReadAllText($handoff) -eq 'restart'
     $metadata = 'resources/app/package.json'
     $current = Get-Content -LiteralPath (Join-Path $Destination $metadata) -Raw | ConvertFrom-Json
     if ($current.name -ne 'codefactory-desktop' -or $current.version -ne $CurrentVersion) { throw 'The installed application changed. Recheck for updates.' }
@@ -54,5 +57,15 @@ try {
         Move-Item -LiteralPath $tempResult -Destination $ResultFile -Force
         Set-Location -LiteralPath $data
         Remove-Item -LiteralPath $directory -Recurse -Force
+        # Publish the receipt first so the reopened application can report success or a failed installation.
+        if ($restart -and $result.ok) {
+            $executable = Join-Path $Destination 'CodeFactory.exe'
+            try { Start-Process -FilePath $executable -WorkingDirectory $Destination -ErrorAction Stop }
+            catch {
+                $result = @{ ok = $false; version = $Version; message = "Installed CodeFactory $Version, but Windows could not reopen it: $($_.Exception.Message)" }
+                [IO.File]::WriteAllText($tempResult, ($result | ConvertTo-Json -Compress))
+                Move-Item -LiteralPath $tempResult -Destination $ResultFile -Force
+            }
+        }
     }
 }

@@ -8,7 +8,8 @@ export function createChatHost(api) {
   let busy;
   let sessionId;
   let draftPermissions;
-  let followups = false, eligibleTurn, suggestionRequest;
+  let responseDetail = "default";
+  let followups = true, eligibleTurn, suggestionRequest;
   let connectionTest;
   let conversationKey=randomUUID();
   let baseWorkspace, tree, mode = "act", importFile;
@@ -21,6 +22,23 @@ export function createChatHost(api) {
   const lifetime=new AbortController();
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage"]);
   const post = (type, data = {}) => api.post({ type, ...data });
+  async function showIssuePreview(instance) {
+    issuePreview = await instance.prepareIssue({reportId});
+    const {repository,title,body} = issuePreview;
+    post("issuePreview",{repository,title,body});
+  }
+  async function reportFailedTurn(instance, error, id, key) {
+    try {
+      const failure = {type:error.name === "ProviderError" ? "provider" : "failed", httpStatus:error.status};
+      const result = await instance.fileTurnFailure?.({workspace,sessionId:id,failure});
+      if (result && !lifetime.signal.aborted && conversationKey === key) {
+        issueUrl = result.url;
+        post("automaticIssue",{url:issueUrl});
+      }
+    } catch (problem) {
+      if (!lifetime.signal.aborted && conversationKey === key) post("automaticIssue",{error:problem.message});
+    }
+  }
   const context=contextPanel(api,getEngine,post);
   let routingEngine, imageRoutes;
   let estimation;
@@ -31,10 +49,11 @@ export function createChatHost(api) {
     const key = conversationKey;
     try {
       if (!workspace || typeof message.prompt !== "string" || message.prompt.length > 200000 ||
-          (!message.prompt.trim() && !(api.imageDrafts && context.hasImage()))) return;
+          (!message.contextOnly && !message.prompt.trim() && !(api.imageDrafts && context.hasImage()))) return;
       const instance = await getEngine();
       const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
-        model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(),sideQuestion:message.sideQuestion === true,
+        responseDetail,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
+        model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(),
         editorTools:api.editorContext?.tools,signal:controller.signal});
       if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,...estimate});
     } catch {
@@ -46,7 +65,7 @@ export function createChatHost(api) {
     suggestionRequest?.controller.abort();
     connectionTest?.controller.abort();
     eligibleTurn = undefined;
-    followups = false;
+    followups = true;
     sessionId = id;
     draftPermissions = undefined;
     conversationKey = randomUUID();
@@ -90,6 +109,15 @@ export function createChatHost(api) {
     const workspaceKey = locationKey();
     const draftKey=workspaceKey+"."+(sessionId || "new");
     const adoptFrom=adoptNewDraft ? workspaceKey+".new" : undefined;
+    if (!sessionId && api.getNewDraftMode) {
+      const saved = api.getNewDraftMode(workspace);
+      const setup = firstWorkspace && api.getNewDraftMode(undefined);
+      mode = ["ask","plan"].includes(saved || setup) ? saved || setup : "act";
+      if (setup) {
+        if (!saved) await api.setNewDraftMode(workspace,mode);
+        await api.setNewDraftMode(undefined,undefined);
+      }
+    }
     await context.selectDraft(draftKey,adoptFrom,firstWorkspace,workspace);
     post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey, draftKey, conversationKey, adoptFrom, firstWorkspace });
     context.report();
@@ -97,7 +125,8 @@ export function createChatHost(api) {
   async function refresh(adoptNewDraft=false, firstWorkspace=false) {
     await showLocation(adoptNewDraft,firstWorkspace);
     const instance = await getEngine();
-    const sessions = workspace ? await instance.sessions(workspace) : [];
+    const records = workspace ? await instance.sessions(workspace,sessionId) : [];
+    const sessions = records.filter(record=>!record.promptDraft);
     const models = instance.models(), presets = instance.presets?.() || [];
     if (api.imageDrafts && routingEngine !== instance) {
       // Route locally so aliases, virtual models and profile pools match the actual send.
@@ -106,17 +135,20 @@ export function createChatHost(api) {
         profiles:["",...presets].filter(profile => admitsImages({profile:profile || undefined}))};
       routingEngine = instance;
     }
-    if (sessionId) followups = await instance.followupPreference?.({workspace,sessionId}) === true;
+    if (sessionId) followups = await instance.followupPreference?.({workspace,sessionId}) !== false;
+    responseDetail = await instance.responseDetail?.({workspace}) ?? "default";
     post("ready", {
-      models, imageRoutes,
+      models, imageRoutes, responseDetail,
+      attachmentDrafts: await context.attachmentDrafts(sessions),
       modelCatalog: instance.modelCatalog(),
       favoriteModels: await instance.favoriteModels({workspace}).catch(() => []),
       actPermissions: await permissionsFor(instance),
       presets,
       sessions,
-      sessionId,
+      sessionId:records.some(record=>record.promptDraft) ? undefined : sessionId,
       conversationKey,
       followups,
+      suggestionReplyIndex:eligibleTurn,
       editorContext:!!api.editorContext,
     });
     await postState(instance);
@@ -125,7 +157,8 @@ export function createChatHost(api) {
   }
   async function refreshSession(id) {
     const adoptNewDraft=!sessionId && !!id;
-    if (adoptNewDraft && followups) await (await getEngine()).followupPreference({workspace,sessionId:id,enabled:true});
+    if (adoptNewDraft) await api.setNewDraftMode?.(workspace,undefined);
+    if (adoptNewDraft && !followups) await (await getEngine()).followupPreference({workspace,sessionId:id,enabled:false});
     sessionId=id;
     if (id) draftPermissions=undefined;
     await api.setSelectedSession?.(workspace,id);
@@ -152,6 +185,8 @@ export function createChatHost(api) {
       }
     }
     changeConversation(id);
+    const latest=page.entries.at(-1);
+    if (latest?.role==="assistant" && !latest.sideQuestion) eligibleTurn=latest.index;
     await api.setSelectedSession?.(workspace,id);
     post("resumed",{sessionId:id,history:page.entries,before:page.before,focusIndex,gapBefore});
     await refresh();
@@ -177,8 +212,12 @@ export function createChatHost(api) {
     workspace=tree?.workspace || root;
     const selected=workspace && api.getSelectedSession?.(workspace);
     if (selected) {
-      if ((await instance.sessions(workspace)).some(item=>item.sessionId===selected))
-        return resume(instance,selected);
+      const record=(await instance.sessions(workspace,selected)).find(item=>item.sessionId===selected);
+      if (record?.promptDraft) {
+        changeConversation(selected);
+        return refresh(false,firstWorkspace);
+      }
+      if (record) return resume(instance,selected);
       await api.setSelectedSession(workspace,undefined);
       if (sessionId) changeConversation(undefined);
     }
@@ -202,7 +241,7 @@ export function createChatHost(api) {
         await activateWorkspace();
       } else if (message.type === "addProjectFolder") {
         await api.addProjectFolder?.(message.id);
-      } else if (["chooseWorkspace","openProject","createProject"].includes(message.type)) {
+      } else if (["chooseWorkspace","openProject","createProject","reconnectProjectFolder"].includes(message.type)) {
         const firstWorkspace = !baseWorkspace;
         const changed = message.type === "chooseWorkspace" ? await api.chooseWorkspace(message.recent) :
           await api.chooseProject?.(message);
@@ -302,12 +341,12 @@ export function createChatHost(api) {
         const instance=await getEngine();
         if (message.type==="sendMessage") await instance.sendMessage({workspace,sessionId,to:message.to,text:message.text});
         const page=await instance.inbox({workspace,sessionId,before:message.before});
-        post("inbox",{...page,older:!!message.before,recipients:(await instance.sessions(workspace)).filter(s=>s.sessionId!==sessionId),sent:message.type==="sendMessage"});
+        post("inbox",{...page,ticket:message.ticket,older:!!message.before,recipients:(await instance.sessions(workspace)).filter(s=>s.sessionId!==sessionId),sent:message.type==="sendMessage"});
       } else if (["jobList","jobStart","jobCancel"].includes(message.type)) {
         const scope={workspace,sessionId};
         const monitor=message.monitorTicket!==undefined && message.type!=="jobStart";
         if (monitor && (!sessionId || message.sessionId!==sessionId ||
-            message.workspaceKey!==createHash("sha256").update(workspace || "").digest("hex"))) {
+            message.workspaceKey!==locationKey())) {
           post("jobMonitor",{ticket:message.monitorTicket,stale:true});
           return;
         }
@@ -322,7 +361,8 @@ export function createChatHost(api) {
         const items=await instance.jobs(scope);
         const latestActive=monitor && items.find(item=>["running","starting"].includes(item.state));
         id=items.some(item=>item.id===id)?id:latestActive?.id || items[0]?.id;
-        const output=id && (!monitor || message.includeOutput) ? await instance.jobOutput({...scope,id}) : null;
+        const output=id && (!monitor || message.includeOutput) ? await instance.jobOutput({...scope,id,
+          includeRetainedLog:monitor && message.includeRetainedLog === true}) : null;
         post(monitor?"jobMonitor":"jobs",{ticket:monitor?message.monitorTicket:message.ticket,
           ...scope,items,id,output});
       } else if (message.type === "rules") {
@@ -331,9 +371,11 @@ export function createChatHost(api) {
         const paths = message.path ? [message.path] : undefined;
         post("ruleSources",await instance.effectiveRules({workspace,sessionId,paths}));
       } else if (message.type === "setMode") {
+        if (message.conversationKey && message.conversationKey !== conversationKey) return;
         if (!["act","ask","plan"].includes(message.mode)) throw Error("Choose a conversation mode.");
         const instance = await getEngine();
         if (sessionId) await instance.setMode({workspace,sessionId,mode:message.mode});
+        else await api.setNewDraftMode?.(workspace,message.mode);
         mode=message.mode;
         await postState(instance);
       } else if (message.type === "readPlan" || message.type === "savePlan") {
@@ -342,6 +384,10 @@ export function createChatHost(api) {
         const text = message.type === "readPlan" ? await instance.readPlan({workspace,sessionId})
           : await instance.savePlan({workspace,sessionId,text:message.text,previousText:message.previousText});
         post("plan",{ticket:message.ticket,text});
+      } else if (message.type === "setResponseDetail") {
+        const instance = await getEngine();
+        try { responseDetail = await instance.responseDetail({workspace,value:message.value}); }
+        finally { post("responseDetail",{value:responseDetail}); }
       } else if (message.type === "compact") {
         const instance=await getEngine();
         const result=await instance.compact({workspace,sessionId});
@@ -400,7 +446,17 @@ export function createChatHost(api) {
           notice=(await instance.publishWorktree({...fields,title:message.title,body:message.body,previewRevision:preview.revision,confirmed:true})).url;
         }
         post("worktrees",{items:await instance.worktrees({workspace:baseWorkspace}),active:tree?.id,notice});
+      } else if (message.type === "issueReporting") {
+        if (!sessionId || message.conversationKey !== conversationKey) return;
+        try {
+          const state = await (await getEngine()).issueReporting({workspace,sessionId,repository:message.repository,enabled:message.enabled});
+          if (message.openLast === true && state.lastUrl) await api.openIssue(state.lastUrl);
+          post("issueReporting",{...state,conversationKey});
+        } catch (error) {
+          post("issueReporting",{error:error.message,conversationKey});
+        }
       } else if (message.type === "report") {
+        if (message.conversationKey !== undefined && message.conversationKey !== conversationKey) return;
         if (!workspace || !sessionId) throw Error("Select a conversation to report.");
         if (typeof message.description !== "string" || !message.description.trim())
           throw Error("Describe the problem before creating a report.");
@@ -416,16 +472,12 @@ export function createChatHost(api) {
         issuePreview = undefined;
         issueUrl = undefined;
         post("reported", { path: report.path });
+        if (message.reviewIssue === true) await showIssuePreview(instance);
       } else if (message.type === "showReport") {
         if (reportPath) await api.showReport(reportPath);
       } else if (message.type === "previewIssue") {
         if (!reportId) throw Error("Save a local report first.");
-        issuePreview = await (await getEngine()).prepareIssue({ reportId });
-        post("issuePreview", {
-          repository: issuePreview.repository,
-          title: issuePreview.title,
-          body: issuePreview.body,
-        });
+        await showIssuePreview(await getEngine());
       } else if (message.type === "cancelIssue") {
         issuePreview = undefined;
       } else if (message.type === "publishIssue") {
@@ -452,8 +504,9 @@ export function createChatHost(api) {
       } else if (message.type === "openIssue") {
         if (issueUrl) await api.openIssue(issueUrl);
       } else if (message.type === "new") {
-        changeConversation(undefined);
+        if (message.workspaceKey && message.workspaceKey !== locationKey()) return;
         await api.setSelectedSession?.(workspace,undefined);
+        changeConversation(undefined);
         await refresh();
       } else if (message.type === "resume") {
         if (!workspace) throw Error("Choose a workspace first.");
@@ -472,16 +525,21 @@ export function createChatHost(api) {
         )
           return;
         const controller = busy;
+        issueUrl = undefined;
         eligibleTurn = undefined;
         conversationKey = randomUUID();
         acceptsSteering = !message.sideQuestion;
         post("running",{conversationKey,sideQuestion:message.sideQuestion === true});
         let lastTurn, work, replyIndex, outcome = "cancelled";
         let activity = {phase:"preparing",toolCalls:0};
-        async function approval(action) {
+        async function approval(action, allowRevision = false) {
           if (controller.signal.aborted) return false;
           post("turnActivity",{...activity,phase:"approval"});
-          try { return await action() === true && !controller.signal.aborted; }
+          try {
+            const decision = await action();
+            if (controller.signal.aborted) return false;
+            return allowRevision ? decision : decision === true;
+          }
           finally { if (!controller.signal.aborted) post("turnActivity",activity); }
         }
         const toolApproval = (title, proposal) => approval(() => api.approveTool(title,proposal,controller.signal));
@@ -505,6 +563,7 @@ export function createChatHost(api) {
             },
             mode: message.type==="executePlan" ? "act" : mode,
             actPermissions:draftPermissions,
+            responseDetail,
             executePlan: message.type==="executePlan",
             attachments: message.type==="run" && !message.queued ? context.values() : [],
             editorTools: api.editorContext?.tools,
@@ -512,11 +571,12 @@ export function createChatHost(api) {
             profile: message.profile || undefined,
             signal: controller.signal,
             onActivity(event) { activity = event; post("turnActivity",event); },
+            onAttachmentReceipt: api.imageDrafts ? receipt => post("sentAttachments",receipt) : undefined,
             onText: (chunk) => {
               streamed = true;
               post("delta", { text: String(chunk) });
             },
-            approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare)),
+            approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare),true),
             approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),
             approveRead: proposal => toolApproval("Allow this read?",proposal),
             approveMcp: proposal => toolApproval(proposal.kind === "connect" ? "Start this MCP server?" : "Allow this MCP tool call?",proposal),
@@ -543,7 +603,10 @@ export function createChatHost(api) {
             work = error.work;
             replyIndex = error.replyIndex;
             outcome = controller.signal.aborted ? "cancelled" : "failed";
-            if (message.type==="run") post("sendFailed",{prompt:message.prompt,index:error.userMessageIndex,sideQuestion:message.sideQuestion === true});
+            if (outcome === "failed" && engine && error.sessionId)
+              void reportFailedTurn(engine,error,error.sessionId,conversationKey);
+            if (message.type==="run") post("sendFailed",{prompt:message.prompt,index:error.userMessageIndex,sideQuestion:message.sideQuestion === true,
+              ...(outcome === "failed" && {problem:String(error.message || "Conversation turn failed.")})});
           }
           throw error;
         } finally {
@@ -551,7 +614,7 @@ export function createChatHost(api) {
           settledOutcome = outcome;
           acceptsSteering = false;
           eligibleTurn = outcome==="complete" && followups && !message.sideQuestion ? replyIndex : undefined;
-          post("finished",{outcome,conversationKey,metrics:lastTurn,...(work && {replyIndex,work})});
+          post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,...(work && {replyIndex,work})});
         }
       }
     } catch (error) {
@@ -594,7 +657,7 @@ export function createChatHost(api) {
         if (signal.aborted || key !== conversationKey) return;
         const instance = await getEngine();
         signal.throwIfAborted();
-        const result = await instance.suggestPrompt({workspace,sessionId,actPermissions:draftPermissions,mode,
+        const result = await instance.suggestPrompt({workspace,sessionId,actPermissions:draftPermissions,mode,hideUntilFirstTurn:true,
           followup:automatic,promptAction:message.promptAction,expectedReplyIndex,draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal});
         if (automatic && result.followups === false) {
           followups = false;
@@ -688,7 +751,7 @@ export function createChatHost(api) {
     }
     const foreground = !["ready","historyPage","jobList","inbox"].includes(message.type);
     const changesContext = startsRun ||
-      ["new","resume","fork","chooseWorkspace","openProject","createProject","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
+      ["new","resume","fork","chooseWorkspace","openProject","createProject","reconnectProjectFolder","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
     if (changesContext || (foreground && suggestionRequest?.automatic)) suggestionRequest?.controller.abort();
     if (changesContext || ["saveMcpServer","setMcpServerEnabled"].includes(message.type)) connectionTest?.controller.abort();
     // Keep reports, previews and workspace changes in arrival order, including
@@ -726,7 +789,14 @@ export function createChatHost(api) {
       return context.addAll(items);
     });
   }
-  return { handle, attachSelection, attachPastedImages, selectionTarget, activeWorkspace:()=>workspace, activeSession:()=>sessionId, cancel: () => {
+  function attachDroppedFiles(files,expectedKey) {
+    if (runRequested) throw Error("Wait for the current response to finish before adding files.");
+    return enqueue(()=>{
+      if (lifetime.signal.aborted || conversationKey!==expectedKey) throw Error("The conversation changed. Drop the files again.");
+      return context.addFiles(files);
+    });
+  }
+  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, activeWorkspace:()=>workspace, activeSession:()=>sessionId, cancel: () => {
     estimation?.abort();
     suggestionRequest?.controller.abort();
     connectionTest?.controller.abort();

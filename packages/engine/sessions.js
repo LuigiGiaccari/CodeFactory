@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { publishFile as publishJournal } from "./private-json.js";
 import { outsideWorkspace } from "./private-directory.js";
+import { workspaceStorageKey } from "./workspace-storage.js";
 import { readActDefaults } from "./act-permissions.js";
 import { expandJournal, historyPage, packJournal, visibleMessages } from "./history.js";
 
@@ -15,15 +16,15 @@ export function dataHome() {
 async function location(home, workspace) {
   const root = await fs.realpath(workspace || process.cwd());
   if (!(await fs.stat(root)).isDirectory()) throw new Error("Choose a workspace directory.");
-  const canonical = process.platform === "win32" ? root.toLowerCase() : root;
-  const key = createHash("sha256").update(canonical).digest("hex");
+  const key = workspaceStorageKey(home,root);
   return { root, dir: path.join(home, "sessions", key) };
 }
 
 // Keep the sidebar fields together on the first line of the same atomic JSON
 // manifest, so even a cold sidebar can list chats without loading transcripts.
-function serializeManifest({sessionId,title,updatedAt,outcome,...body}) {
-  const header = JSON.stringify({sessionId,title,updatedAt,...(outcome && {outcome}),attentionHeader:true});
+function serializeManifest({sessionId,title,updatedAt,outcome,promptDraft,attentionHeader,...body}) {
+  const header = JSON.stringify({sessionId,title,updatedAt,...(outcome && {outcome}),attentionHeader:true,
+    ...(promptDraft && {promptDraft:true})});
   return header.slice(0,-1) + ",\n" + JSON.stringify(body).slice(1);
 }
 
@@ -46,7 +47,7 @@ async function readSessionHeader(file, needOutcome) {
   } finally { await handle.close(); }
 }
 
-export async function listSessions(home, workspace, signal, needOutcome=false) {
+export async function listSessions(home, workspace, signal, needOutcome=false, includeDraftId) {
   const { dir } = await location(home, workspace);
   let names;
   try { names = await fs.readdir(dir); }
@@ -54,19 +55,21 @@ export async function listSessions(home, workspace, signal, needOutcome=false) {
   const items = [];
   const entries = new Set(names);
   async function readItem(name) {
-    const { sessionId, title, updatedAt, outcome } = await readSessionHeader(path.join(dir,name),needOutcome);
+    const { sessionId, title, updatedAt, outcome, promptDraft } = await readSessionHeader(path.join(dir,name),needOutcome);
+    if (promptDraft && sessionId!==includeDraftId) return null;
     const stem = name.slice(0,-5);
     const displayTitle = entries.has(stem+".title") ? await fs.readFile(path.join(dir,stem+".title"),"utf8") : title;
     const reviewed = needOutcome && entries.has(stem+".reviewed") &&
       await fs.readFile(path.join(dir,stem+".reviewed"),"utf8") === updatedAt;
-    return { sessionId, title:displayTitle, updatedAt, ...(needOutcome && {outcome,reviewed}), ...(entries.has(stem+".pin") && {pinned:true}) };
+    return { sessionId, title:displayTitle, updatedAt, ...(promptDraft && {promptDraft:true}),
+      ...(needOutcome && {outcome,reviewed}), ...(entries.has(stem+".pin") && {pinned:true}) };
   }
   const journals = names.filter(entry => entry.endsWith(".json"));
   for (let i=0;i<journals.length;i+=4) {
     signal?.throwIfAborted();
     items.push(...await Promise.all(journals.slice(i,i+4).map(readItem)));
   }
-  return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export async function searchSessions(home,workspace,query,signal) {
@@ -108,7 +111,7 @@ export async function searchSessions(home,workspace,query,signal) {
 
 const validId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
-async function preferenceStem(home,workspace,sessionId) {
+export async function preferenceStem(home,workspace,sessionId) {
   if (typeof sessionId !== "string" || !validId.test(sessionId)) throw Error("Choose a valid session ID.");
   const {root,dir} = await location(home,workspace);
   await outsideWorkspace(dir,root);
@@ -121,11 +124,17 @@ async function preferenceStem(home,workspace,sessionId) {
 export async function followupPreference(home,{workspace,sessionId,enabled}) {
   if (enabled !== undefined && typeof enabled !== "boolean") throw Error("Choose whether to suggest follow-ups.");
   const file = (await preferenceStem(home,workspace,sessionId))+".followup";
-  if (enabled === true) await fs.writeFile(file,"",{mode:0o600,flag:"a"});
-  if (enabled === false) await fs.rm(file,{force:true});
-  if (enabled !== undefined) return enabled;
-  try { await fs.access(file); return true; }
-  catch (error) { if (error.code === "ENOENT") return false; throw error; }
+  if (enabled !== undefined) {
+    const tmp=file+"."+randomUUID()+".tmp";
+    try {
+      await fs.writeFile(tmp,enabled ? "on" : "off",{mode:0o600,flag:"wx"});
+      await publishJournal(tmp,file);
+    } finally { await fs.rm(tmp,{force:true}); }
+    return enabled;
+  }
+  // An empty marker from an earlier release also means enabled.
+  try { return (await fs.readFile(file,"utf8"))!=="off"; }
+  catch (error) { if (error.code === "ENOENT") return true; throw error; }
 }
 
 // Keep each sidebar preference independent of the conversation writer. An

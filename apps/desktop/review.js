@@ -126,12 +126,26 @@ window.fileReview.receive((change) => {
     }
     by("file-review").hidden = false;
     accept.textContent = "Apply change";
+    const request = by("request-revision"), note = by("revision-note"), send = by("send-revision");
+    request.hidden = false;
+    function editFeedback(open) {
+      by("revision-fields").hidden = !open;
+      request.hidden = by("decline").hidden = accept.hidden = open;
+      (open ? note : request).focus();
+    }
+    request.onclick = () => editFeedback(true);
+    by("cancel-revision").onclick = () => editFeedback(false);
+    note.oninput = () => { send.disabled = !note.value.trim(); };
+    send.onclick = () => { if (note.value.trim()) window.fileReview.requestChanges(note.value.trim()); };
   }
   const decline = by("decline");
   decline.onclick = () => window.fileReview.decide(false);
   accept.onclick = () => window.fileReview.decide(true);
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape") decline.click();
+    if (event.key === "Escape") {
+      if (by("revision-fields").hidden) decline.click();
+      else by("cancel-revision").click();
+    }
   });
   document.querySelector("footer").hidden = false;
   decline.focus();

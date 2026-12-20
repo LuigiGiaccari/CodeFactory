@@ -60,6 +60,9 @@ dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .review { display:grid; grid-template-rows:minmax(0,1fr) auto; height:100vh; margin:0; font:1rem system-ui,sans-serif; }
 .review main { padding:.5rem 1.2rem 1.2rem; overflow:auto; }
 .review footer:not([hidden]) { display:flex; justify-content:flex-end; gap:.6rem; padding:.75rem 1.2rem; border-top:1px solid var(--border); }
+.review #revision-fields { flex:1; text-align:right; }
+.review #revision-fields label, .review #revision-fields textarea { display:block; width:100%; text-align:left; }
+.review #revision-fields textarea { box-sizing:border-box; margin:.35rem 0; resize:vertical; }
 .review #file-operation { color:var(--secondary); }
 .review .diff-added { color:#91dfae; }
 .review .diff-removed { color:#ffaba9; }

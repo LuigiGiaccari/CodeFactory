@@ -4,7 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { randomUUID } from "node:crypto";
 
-const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
+const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","insights.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
 
 // Drive the packaged chat script through the two real message interfaces.
 // Hosting only the DOM operations used here lets a test deliver replies in an
@@ -30,17 +30,51 @@ function view(client,saved=new Map()) {
   const transport = {postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;},
     getState:()=>saved.get("state"),setState:state=>saved.set("state",state)};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
-  const document = {getElementById:get,querySelector:get,createElement:()=>({
+  const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
     dataset:{},children:[], focus(){}, setAttribute(name,value){this[name]=value;},
     append(...children){this.children.push(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
   })};
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
-  vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage,crypto:{randomUUID},
+  vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage,crypto:{randomUUID},CustomEvent,
     markdownReply:()=>({append(){}}),...(client==="editor" && {acquireVsCodeApi:()=>transport})});
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
+
+test("Desktop waits for New draft navigation before accepting typing or a send",()=>{
+  const ui=view("desktop"), prompt=ui.get("prompt");
+  const location=(id)=>ui.receive({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id});
+  const ready=id=>ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey:id});
+  const type=text=>{assert.equal(!!prompt.readOnly,false);prompt.value=text;prompt.oninput();};
+  location("saved"); ready("saved"); type("Unsent follow-up");
+  ui.click("new");
+  assert.deepEqual({...ui.sent.at(-1)},{type:"new",workspaceKey:"project"});
+  assert.equal(prompt.readOnly,true);
+  assert.equal(ui.get("send").disabled,true);
+  ui.receive({type:"clear"});
+  assert.equal(prompt.readOnly,true);
+  location("new"); ready("new");
+  ui.receive({type:"newDraftSettled"});
+  assert.equal(prompt.value,"");
+  type("New draft");
+  location("saved"); ready("saved");
+  assert.equal(prompt.value,"Unsent follow-up");
+
+  // A failed settings write leaves the previous conversation editable.
+  ui.click("new");
+  ui.receive({type:"error",message:"Cannot save settings"});
+  ui.receive({type:"newDraftSettled"});
+  type("Recovered follow-up");
+  // A missing provider at first setup still permits drafting after location.
+  ui.click("new"); location("new");
+  ui.receive({type:"desktopSetup",workspace:"example",profileName:""});
+  ui.receive({type:"error",message:"Choose a provider profile"});
+  ui.receive({type:"newDraftSettled"});
+  assert.equal(prompt.value,"New draft");
+  type("Continue drafting");
+  assert.equal(ui.get("send").disabled,true);
+});
 
 for (const client of ["editor","desktop"]) {
   test(client+" holds queued messages after cancellation and reopening until Send next",()=>{
@@ -61,6 +95,32 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.sent.some(message=>message.type==="run"),false);
     item.children[1].onclick();
     assert.ok(ui.sent.some(message=>message.type==="run" && message.queued && message.prompt==="Wait for my next build."));
+  });
+  test(client+" shows conversation token coverage, compaction and response detail",() => {
+    const ui=view(client);
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],responseDetail:"compact"});
+    assert.equal(ui.get("responseDetail").value,"compact");
+    ui.get("responseDetail").value="detailed";
+    ui.get("responseDetail").onchange();
+    assert.deepEqual({...ui.sent.at(-1)},{type:"setResponseDetail",value:"detailed"});
+    ui.click("openInsights");
+    ui.receive({type:"cost",cost:{calls:3,tokens:{inputTokens:80,cachedInputTokens:20,totalTokens:95},
+      tokenCoverage:{inputTokens:2,cachedInputTokens:1,totalTokens:2},cacheSample:{input:40,hits:20,calls:1}}});
+    assert.equal(ui.get("insightInput").textContent,"80 (2/3 calls)");
+    assert.equal(ui.get("insightOutput").textContent,"Unreported");
+    assert.equal(ui.get("insightHits").textContent,"50% · 1/3 calls");
+    ui.receive({type:"workflowState",state:{mode:"act",compaction:{count:1,beforeTokens:800,afterTokens:200}}});
+    assert.equal(ui.get("insightCompact").textContent,"800 → 200 estimated history tokens");
+    ui.click("closeInsights");
+    assert.equal(ui.active(),undefined);
+    ui.receive({type:"running",conversationKey:"active"});
+    ui.receive({type:"turnActivity",phase:"generation",model:"fixture",toolCalls:0});
+    assert.match(ui.get("turnActivity").textContent,/fixture · Thinking…/);
+    assert.equal(ui.get("turnActivity")["data-elapsed"],"0 s");
+    ui.receive({type:"delta",text:"Ready."});
+    assert.match(ui.get("turnActivity").textContent,/Writing response/);
+    ui.receive({type:"finished",outcome:"complete"});
+    assert.equal(ui.get("turnActivity")["data-elapsed"],"");
   });
   test(client+" edits one router's preferred models and preserves drafts on a concurrent change",()=>{
     const ui=view(client), conversationKey="scope";
@@ -258,43 +318,80 @@ for (const client of ["editor","desktop"]) {
     ui.receive({type:"finished",outcome:"failed"});
     assert.equal(ui.get("mcpSettings").disabled,false);
   });
-  test(client+" ignores dismissed, out-of-order and edited suggestion previews",()=>{
+  test(client+" offers editable inline prompts and ignores stale suggestions",async()=>{
     const ui=view(client),key="current-turn", input=ui.get("prompt");
-    ui.receive({type:"ready",sessions:[],presets:[],modelCatalog:[],favoriteModels:[],conversationKey:key,followups:true});
+    const ready={type:"ready",sessions:[],presets:[],modelCatalog:[],favoriteModels:[],conversationKey:key,followups:true};
     const deliver=(request,text,conversationKey=key)=>ui.receive({type:"suggestion",ticket:request.ticket,conversationKey,text});
-    assert.equal(ui.get("improve").disabled,true);
-    input.value="Rewrite my draft.";input.oninput();
-    assert.equal(ui.get("improve").disabled,false);
+    ui.receive(ready);
+    assert.equal(input.value,"");
+    assert.match(input.placeholder,/workspace/);
+    assert.ok(!ui.sent.some(message=>message.type==="suggest"));
     ui.click("improve");
     const first=ui.sent.at(-1);
-    assert.equal(first.promptAction,"improve");
-    ui.click("closeSuggestion");
-    assert.equal(ui.sent.at(-1).type,"cancelSuggestion");
-    ui.click("suggest");
+    assert.equal(first.draft,input.placeholder);
+    deliver(first,"Explain the build.");
+    assert.equal(input.placeholder,"Explain the build.");
+    let prevented=false;
+    const tab={key:"Tab",preventDefault(){prevented=true;}};
+    input.onkeydown({...tab,shiftKey:true});
+    assert.equal(prevented,false);
+    input.onkeydown(tab);
+    assert.equal(prevented,true);
+    assert.equal(input.value,"Explain the build.");
+    ui.click("improve");
     const second=ui.sent.at(-1);
-    assert.equal(second.promptAction,"suggest");
-    deliver(first,"Old rewrite.");
-    assert.equal(ui.get("useSuggestion").disabled,true);
-    deliver(second,"Other session.","different");
-    assert.equal(ui.get("useSuggestion").disabled,true);
-    deliver(second,"Fresh rewrite.");
-    const preview=ui.get("suggestionText");
-    assert.equal(preview.value,"Fresh rewrite.");
-    preview.value="  ";preview.oninput();
-    assert.equal(ui.get("useSuggestion").disabled,true);
-    preview.value="My edited idea.";preview.oninput();
-    ui.click("useSuggestion");
-    assert.equal(input.value,"My edited idea.");
-    input.value="";
-    ui.receive({type:"finished",conversationKey:key,outcome:"complete"});
+    input.value="Write tests.";input.oninput();
+    assert.equal(ui.sent.at(-1).type,"cancelSuggestion");
+    deliver(second,"Stale rewrite.");
+    assert.equal(input.value,"Write tests.");
+    ui.click("improve");
+    const third=ui.sent.at(-1);
+    deliver(third,"Another chat.","wrong-key");
+    assert.equal(input.value,"Write tests.");
+    deliver(third,"Add a test for parsing the manifest.");
+    assert.equal(input.value,"Add a test for parsing the manifest.");
+    input.value="";input.oninput();
+    ui.receive({...ready,sessionId:"saved"});
+    ui.receive({type:"finished",conversationKey:key,outcome:"complete",suggestionReplyIndex:3});
+    await new Promise(resolve=>setTimeout(resolve,750));
     const auto=ui.sent.at(-1);
     assert.equal(auto.followup,true);
+    deliver(auto,"Verify the result.");
+    assert.equal(input.value,"");
+    assert.equal(input.placeholder,"Verify the result.");
+    assert.equal(ui.get("useFollowup").hidden,false);
     input.value="My own next step.";input.oninput();
-    assert.equal(ui.sent.at(-1).ticket,auto.ticket);
-    deliver(auto,"Delayed follow-up.");
-    assert.equal(ui.get("followupPreview").hidden,true);
+    assert.equal(ui.get("useFollowup").hidden,true);
+    ui.click("useFollowup");
     assert.equal(input.value,"My own next step.");
+    assert.notEqual(input.placeholder,"Verify the result.");
     assert.ok(ui.sent.every(m=>m.type!=="run"));
+  });
+  test(client+" keeps a local follow-up when the model is unavailable or has no proposal",t=>{
+    t.mock.timers.enable({apis:["setTimeout"]});
+    const ui=view(client), input=ui.get("prompt");
+    const ready={type:"ready",sessions:[],presets:[],modelCatalog:[],favoriteModels:[],
+      sessionId:"saved",conversationKey:"chat",followups:true};
+    ui.receive(ready);
+    const fallback=input.placeholder;
+    assert.match(fallback,/verify/);
+    assert.equal(ui.get("improve").disabled,false);
+    for (const [index,response] of [[2,{text:""}],[4,{error:"Provider offline."}]]) {
+      ui.receive({type:"finished",conversationKey:"chat",outcome:"complete",suggestionReplyIndex:index});
+      t.mock.timers.tick(1000);
+      const request=ui.sent.at(-1);
+      assert.equal(request.followup,true);
+      ui.receive({type:"suggestion",conversationKey:"chat",ticket:request.ticket,...response});
+      assert.equal(input.placeholder,fallback);
+      const count=ui.sent.length;
+      ui.receive({...ready,suggestionReplyIndex:index});
+      t.mock.timers.tick(5000);
+      assert.equal(ui.sent.length,count);
+    }
+    ui.receive({type:"followupSetting",conversationKey:"chat",enabled:false});
+    assert.notEqual(input.placeholder,fallback);
+    assert.equal(ui.get("promptHint").textContent,"");
+    assert.equal(input.value,"");
   });
   test(client+" applies Act permissions to the selected scope and discards cancelled edits",()=>{
     const ui=view(client), conversationKey="task-one";
@@ -402,5 +499,42 @@ for (const client of ["editor","desktop"]) {
     ui.click("closeTrees");
     ui.receive({type:"worktrees",items:[tree]});
     assert.equal(ui.active(),undefined);
+  });
+  test(client+" sends a conversation message once and preserves the next draft",()=>{
+    const ui=view(client), refresh={type:"inbox",messages:[],before:null,recipients:[{sessionId:"recipient"}]};
+    const respond=extra=>ui.receive({...refresh,ticket:ui.sent.at(-1).ticket,...extra});
+    ui.click("mail");
+    respond();
+    ui.get("recipient").value="recipient";
+    ui.get("mailText").value="First update";
+    ui.click("sendMail");
+    const send=ui.sent.at(-1);
+    assert.equal(send.type,"sendMessage");
+    assert.equal(ui.get("sendMail").disabled,true);
+    ui.click("sendMail");
+    ui.click("closeMail");
+    ui.click("mail");
+    assert.equal(ui.sent.at(-1),send);
+    ui.get("mailText").value="Next update";
+    respond({sent:true});
+    assert.equal(ui.get("mailText").value,"Next update");
+    assert.equal(ui.get("sendMail").disabled,false);
+    ui.click("sendMail");
+    respond({type:"error",message:"Message failed",background:true});
+    assert.equal(ui.get("mailText").value,"Next update");
+    assert.equal(ui.get("sendMail").disabled,false);
+    ui.click("sendMail");
+    respond({sent:true});
+    assert.equal(ui.get("mailText").value,"");
+
+    ui.click("refreshMail");
+    const old=ui.sent.at(-1);
+    ui.receive({type:"clear"});
+    ui.click("mail");
+    ui.receive({...refresh,ticket:old.ticket,before:"older"});
+    assert.equal(ui.get("sendMail").disabled,true);
+    assert.equal(ui.get("olderMail").hidden,true);
+    respond();
+    assert.equal(ui.get("sendMail").disabled,false);
   });
 }

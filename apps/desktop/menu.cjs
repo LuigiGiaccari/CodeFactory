@@ -22,12 +22,14 @@ function installApplicationMenu(isConversationWindow) {
       { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" },
     ] },
     { label: "&View", submenu: [
+      command("openCommandPalette", "Find an Action…", "CmdOrCtrl+Shift+P"),
       command("sideToggle", "Toggle Sidebar", "CmdOrCtrl+B"),
       { type: "separator" },
       { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" },
       { type: "separator" }, { role: "togglefullscreen" },
     ] },
     { label: "&Help", submenu: [
+      command("report", "Report a Conversation Problem…"),
       command("desktop-update", "Check for Updates"),
       { id: "about", label: "About CodeFactory", click(_item, win) {
         if (isConversationWindow(win)) void dialog.showMessageBox(win, {

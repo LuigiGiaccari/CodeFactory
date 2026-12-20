@@ -66,7 +66,7 @@ exports.verify = async function verify(frame,{workspace,approveJob,inspectMonito
     const watch=await selected.inputValue();
     assert.ok(watch && watch!==first);
     await dialog.locator("#closeJobs").click();
-    if (inspectMonitor) await inspectMonitor({watch,first});
+    if (inspectMonitor) await inspectMonitor({watch,first,workspace});
     await clickTool(frame,"#jobs");
     await selected.selectOption(watch);
     if (!inspectMonitor) {

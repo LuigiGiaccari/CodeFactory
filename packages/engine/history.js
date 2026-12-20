@@ -165,7 +165,8 @@ export async function* visibleMessages(home,manifest,before,signal,workTurns) {
         }
         const row = rows[index-start];
         if (visibleText(row))
-          yield {index,role:row.role,text:row.content,...(row.sideQuestion && {sideQuestion:true})};
+          yield {index,role:row.role,text:row.content,...(row.sideQuestion && {sideQuestion:true}),
+            ...(row.sideQuestion && row.attachments && {attachments:row.attachments})};
         else if (workTurns?.has(index)) {
           // A stopped generation can have confirmed work without a final
           // provider reply. Display that work at its own tool boundary.
@@ -295,6 +296,7 @@ export async function historyPage(home,manifest,{before,limit=50}) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw Error("Choose a valid history cursor and a limit between 1 and 200.");
   const entries = [];
   const workTurns=new Map((manifest.restartTurns ?? []).filter(turn=>turn.work).map(turn=>[turn.work.index,turn]));
+  const attachments=new Map((manifest.restartTurns ?? []).filter(turn=>turn.attachments).map(turn=>[turn.start,turn.attachments]));
   let pageBytes = 0;
   for await (const entry of visibleMessages(home,manifest,before,undefined,workTurns)) {
     const work=workTurns.get(entry.index)?.work;
@@ -305,6 +307,7 @@ export async function historyPage(home,manifest,{before,limit=50}) {
       return {entries:entries.reverse(),before:cursor};
     }
     if (work) [entry.work]=await readPart(home,work.part);
+    if (attachments.has(entry.index)) entry.attachments=attachments.get(entry.index);
     entries.push(entry);
     pageBytes += bytes;
   }

@@ -8,11 +8,13 @@ Download your package from [CodeFactory Releases](https://github.com/LuigiGiacca
 
 | Client | Install the release | Check for future releases |
 | --- | --- | --- |
-| Windows Desktop | Extract the entire Desktop ZIP, close CodeFactory, and run the included `install.ps1`. | Choose **Check for updates**. Approve an available update and close the app to finish installation. |
+| Windows Desktop | Extract the entire Desktop ZIP, close CodeFactory, and run the included `install.ps1`. | From 0.1.4 onward Desktop checks at startup and every four hours, then downloads and verifies available releases. Choose **Restart to update** to install and reopen, or quit normally to install on exit. |
 | Portable CLI | Extract the CLI ZIP to a new folder. Use its `codefactory.cmd` on Windows or `codefactory` on Unix with Node.js 22+ on PATH. | Run `codefactory update` to check, then `codefactory update --install` to install. Unix installations require `/usr/bin/unzip` to apply an update. |
 | VS Code | Use **Extensions: Install from VSIX…** and select the downloaded `.vsix` file. | Run **CodeFactory: Check for Updates** from the Command Palette and accept the installation prompt. |
 
 Updates use the public GitHub release and verify the downloaded package's size and SHA-256 digest. Your provider profile and conversations remain in their external data directories.
+
+To upgrade from Desktop 0.1.1–0.1.3, use **Check for updates**, approve the update, close all CodeFactory windows, and reopen Desktop after installation. Future releases use the restart action.
 
 ## Run locally
 
@@ -166,7 +168,9 @@ In Act, ask the agent to start a long build in the background and follow it to c
 
 Open **Background jobs** in a saved Act conversation. Enter the executable and add one row per argument. A path containing spaces goes in a single row. Check the command preview and working directory, then choose **Review and start**. You can continue chatting, reopen the conversation, inspect the job's state and output, or cancel its process tree. Each job keeps a bounded 32 KiB view of stdout and stderr. The CLI supports the same one-use command approvals as foreground commands.
 
-To repeat a finished job, select it in **Background jobs** and choose **Use this command again**. The launcher restores the program and each argument, including empty arguments. You can edit them, check the working directory and choose **Review and start** for a fresh approval.
+To repeat a finished job, choose **Use this command again** in the Desktop job monitor or in **Background jobs**. The launcher opens the selected job and restores its program and each argument, including empty arguments. You can edit them, check the working directory and choose **Review and start** for a fresh approval.
+
+Choose **Find in output** in either Desktop view to search a snapshot of the selected job's saved output. Use **Next match** for later occurrences and **Back to live output** to follow the job again. The log survives a restart and retains the first and last 512 KiB when output exceeds 1 MiB. Search identifies any omitted bytes. Jobs created by earlier versions can search the output they retained.
 
 In Desktop, the status beside the conversation title shows a running job’s elapsed time and its final status when it finishes. Select the status to follow output alongside the chat. The monitor lets you switch between that conversation’s jobs or cancel a running job while keeping the message box available.
 
@@ -191,9 +195,9 @@ Open **Conversation messages** to send a note to another saved conversation in t
 
 Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Paging and transcript search can skip whole segments that contain only tool traffic. Older journals remain readable. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
 
-In the Desktop or VS Code composer, choose **Improve prompt** to revise what you have typed. Choose **Suggest a prompt** for a starting question in a new chat or a next step based on the conversation. Both actions use the selected model and have their own cost entries. Edit the preview, then choose **Use in draft** or **Replace draft**. Press **Send** when you are ready. In the CLI, use `suggest --session <id> --prompt "Investigate the remaining failure"` to revise a draft.
+Desktop and VS Code show a gray suggestion in the empty message box. A new chat starts with a local suggestion for its conversation mode. After a successful reply, or when you reopen a conversation, the selected model can suggest a next step from the visible exchange. Choose **Use in draft** to copy that sentence into the composer. You can also press **Tab** to accept an inline suggestion, start typing your own message, or press **Esc** to dismiss it.
 
-For automatic suggestions in Desktop or VS Code, open **Suggest a prompt** and enable **Suggest a follow-up after each reply in this chat**. After a successful reply, an empty composer can show a proposed next message based on the visible conversation. Choose **Use in draft** to edit it or **Dismiss** to clear it. Starting to type cancels a pending suggestion. The setting is per conversation, defaults to off, and each request is metered.
+Choose **Improve prompt** to revise either the inline suggestion or your draft. Edit the accepted text and choose **Send** when ready. Model-generated follow-ups and improvements appear in conversation costs. To turn off automatic suggestions for this chat, open **Tools** in Desktop or **Conversation actions** in VS Code and select **Inline suggestions: on**. The CLI can revise a draft with `suggest --session <id> --prompt "Investigate the remaining failure"`.
 
 ### Private memory and conversation import
 
@@ -234,6 +238,8 @@ Open **Attention inbox** to find conversations waiting for input, failed or stop
 
 Open **Projects** in the sidebar and choose **New project**, or use **File → New Project…**. Name the project and select one or more folders. You can add folders later. Select the folder where you want to work and start a conversation. The project lists conversations from all its folders, and opening a conversation restores its working folder.
 
+If a project folder moves, select **Locate folder…** beside its missing path and choose the new location. Its conversations, drafts and saved attachments follow it within that project.
+
 To work in a standalone folder, use **File → Open Folder…** or choose a recent workspace from the header. On first use, choose a provider profile beside the message box. **File → Settings…** shows the active profile. The **Edit** menu provides clipboard and undo commands, **View** controls the sidebar and zoom, and **Help** shows the installed version and checks for updates.
 
 **Conversations** lists the current workspace’s chats. Open a conversation’s row menu to rename it or pin it above **Recent**. Unpinning returns it to **Recent**. Search finds titles and saved messages in both lists, including older pages of a conversation. Select a highlighted snippet to jump to that message, or a matching title to resume at the latest reply. **Open parallel conversation** opens another window. Completed conversations appear in other windows for the same workspace.
@@ -246,11 +252,19 @@ Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. Type a
 
 Choose **Find in files** to search for case-sensitive text. Results are grouped by workspace-relative path and show the line number and matching text. Press **Enter** on a match to highlight it in the file preview. Choose **Ask about these lines** or **Add selected lines to message** to use it in a conversation.
 
+Use **F3** and **Shift+F3** to step through the matches across files. **Back to results** returns to the selected row in the same search.
+
+The results report workspace search limits and files skipped for size. To look inside a large file, select its path and choose **Search this file**. The search reads up to 8 MiB and reports the last complete line it checked. In a partial preview, **Previous lines** and **Next lines** move through the file using the displayed line numbers.
+
 In an assistant reply, select a workspace file link or a reference such as `src/retry.js:42` to open the same read-only preview. **Copy reply** keeps the original Markdown.
 
 To quote code, highlight the characters in the numbered file preview and choose **Add selected lines to message**. The excerpt keeps its original spacing and line endings. To quote a web page, highlight the passage, right-click the highlighted text and choose **Add selection to conversation**. This creates a **Web selection** attachment containing only the selected page text. The command is available for regular page text, including text in frames. The desktop composer shows each attachment in the current draft, including the line range for selected code and a thumbnail for images. Select an attachment to preview it, or use its remove button to take it out of the draft.
 
 Choose **Ask about these lines** to attach the highlighted code and move to the message box. An empty draft opens with a question you can edit. If you already wrote a question, you can continue editing it. When you send selected code with workspace tools enabled, CodeFactory includes applicable instructions from the selected file’s directory and its ancestors in the first completion request.
+
+For newly sent attachments, expand the name beneath your Desktop message to inspect the submitted text or selection. The same receipt is available when you reopen the chat, even if the source file has changed. For images, the receipt identifies the image by name and dimensions.
+
+In Desktop, select multiple files from the attachment picker or drag text files and images from Explorer onto the composer. Review or remove each attachment before sending. The composer lists any files it skipped and why.
 
 To share a screenshot, paste it into the message box with **Ctrl+V**. Select the thumbnail to preview it or remove it from the draft. You can send the image on its own or add a question. If the current model or routing profile cannot accept images, use **Choose image-capable model** beside the composer. The image reaches the model when you send the message.
 
@@ -259,6 +273,8 @@ Drag the right edge of **Files** or **Browser** to resize it. You can also focus
 The message box stays visible while you read the conversation. In Desktop, press **Enter** for a new line or **Ctrl+Enter** to send. Scroll up during a response to pause automatic scrolling, then choose **Jump to latest** to follow it again. Formatted replies support headings, lists, and **Copy** on fenced code blocks. Open **Tools** in Desktop or **Conversation actions** in VS Code for background jobs, messages, instructions, memory, worktrees, restart, context compaction, and reports. When Desktop proposes a file edit, **Apply change** and **Decline** appear in the review window.
 
 When an edit would replace an existing text file, the review window shows the old and new line numbers and highlights additions and removals. Choose **Previous change** or **Next change** to move between changes, or **Full proposed file** to read the replacement before deciding. If the original cannot be compared, the window explains why.
+
+Choose **Request changes…** to send feedback about the proposed edit. You can review the revised proposal before applying it. To find Desktop actions by name, press **Ctrl+Shift+P**, enter a term such as “router” or “saved plan”, and press **Enter**. Unavailable actions explain what you need to open or select.
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
 
@@ -273,6 +289,8 @@ Choose **Copy reply** beneath an answer to copy its original Markdown, including
 Each conversation keeps its own draft, including the unsent draft under **New conversation**. Switching conversations in the same window also restores their pending attachments. If a send fails, choose **Edit and retry** to revise it. You can resend the edited message while keeping a follow-up you already started typing.
 
 The main desktop window remembers your selected conversation in each workspace, including **New conversation**. Switching back or restarting restores that selection, its draft text and private local copies of its unsent attachments. If a saved attachment is unavailable, choose **Reattach** or remove it before sending. Parallel chat windows keep their own selection and drafts for the lifetime of the window.
+
+An unsent **New conversation** also remembers its mode and chosen model. If the model becomes unavailable, choose a replacement before sending. Select **Drafts** in the Conversations sidebar to reopen unfinished work in the current workspace, including a draft under **New conversation**.
 
 ### Selected code, images and editor diagnostics
 
@@ -290,11 +308,15 @@ In a trusted VS Code workspace, **Diagnostics and symbols** lets you inspect fil
 
 ### Draft context and turn activity
 
+The **Response detail** dropdown controls subsequent replies. **Compact** requests a concise answer and reduces reasoning effort on models configured to support it. Choose **Default detail** to use the profile's usual behavior or **Detailed** for a fuller explanation. During a request, **Thinking…** and the elapsed timer show that the model is working. The status changes as the response arrives or a tool runs.
+
 Desktop and VS Code estimate input tokens as you type. The estimate includes active conversation history, applicable instructions and memory, the draft and attachments, and the tools available in the selected mode. Routing and automatic compaction use the same estimate. Editing a draft computes the estimate locally. Provider token counts can differ.
 
 During a turn, the status line shows the active model and what it is doing, including searching, waiting for approval, compacting context and retrying. When the turn ends, it shows the total elapsed time, time until reply text first appeared, and tool-call count. Reopening the conversation shows the saved engine timings for its latest turn. Compacted conversations read the summary, the recent messages it needs, and previously accumulated costs. Earlier messages remain available through **Load earlier messages**.
 
 ### Costs and reports
+
+Choose **Usage** beside the composer to see input and output tokens, cache reads and writes, and the cache hit rate for calls that reported both input and cached tokens. The panel also shows estimated context occupancy, the configured model window, the compaction threshold, and the estimated history size before and after the last compaction.
 
 Each session keeps a ledger for model requests, retries, tool turns, and model-assisted routing. All clients show reported charges, estimates, and calls whose cost is unknown. To estimate from token usage, set a model's `pricing` in the external profile, for example `{"currency":"USD","inputPerMillion":1,"outputPerMillion":2}`. Optional cache read and write rates use the same units. If a provider rejects streaming usage requests, set `connection.includeUsage` to `false`. A resumed conversation retains its original rates and charges.
 
@@ -306,11 +328,15 @@ node apps/cli/main.js report --session <id> --description "The reply stopped mid
 
 In chat, use `/cost` or `/report`. The desktop and editor also provide conversation totals and a report dialog. Reports are saved in the external user data directory. They include the description, outcome, aggregate usage and diagnostic counts. Including user and assistant messages requires opting in. Review free text for sensitive information before sharing.
 
-To file a GitHub issue, sign in with GitHub CLI. Review the exact title, body, and destination before choosing **Create GitHub issue**. The default destination is the public project repository. Override it with `reporting.githubRepository` in the private profile to use a private repository. Noninteractive callers can run `issue-preview --report <id> --json`, review the result, then run `issue-create --report <id> --confirm <preview-id>`.
+After a failed turn, choose **Report a problem**. For an incorrect answer in a saved conversation, open **Report conversation** in the actions menu, or use **Help → Report a Conversation Problem…** in Desktop. Describe what happened. **Add fix request to draft** appends an editable request to investigate and test a fix in the current workspace.
+
+To file a GitHub issue, sign in with GitHub CLI under an account that can create issues in the destination repository. Choose **Review GitHub issue…** to see the title, body, and repository, then **Create GitHub issue**. The default destination is the public CodeFactory repository. Set `reporting.githubRepository` in the private profile to use another repository. Noninteractive callers can run `issue-preview --report <id> --json`, review the result, then run `issue-create --report <id> --confirm <preview-id>`.
+
+To file future turn failures automatically, select **Automatically file future failures in this chat** and **Save reporting preference**. The destination is shown beside the setting. Automatic issues include the failure category, HTTP status when available, CodeFactory version, platform and diagnostic ID. Matching failures in the same chat and release reuse the issue. Reopen the report dialog to view the last automatic issue or turn filing off.
 
 ## Build and test
 
-Run `node --test` from the repository root. The tests use synthetic profiles and a local provider. Package the clients with Python 3. On Windows, `py -3` can replace `python`.
+Run `npm test` from the repository root. It runs the source suites using synthetic profiles and a local provider, even when `dist` contains older worktrees. Package the clients with Python 3. On Windows, `py -3` can replace `python`.
 
 Before building the Windows desktop ZIP, run `npm ci --prefix apps/desktop/packaging --ignore-scripts` from the repository root. The packager embeds the Factory C artwork in the staged `CodeFactory.exe` for File Explorer.
 

@@ -93,12 +93,26 @@ export function accumulateCosts(entries, previous) {
     tokenCoverage: Object.fromEntries(counters.map(key => [key, 0])), currencies: []
   };
   const {tokens, tokenCoverage} = summary;
+  // For older archive checkpoints a paired sample is exact only when every
+  // call reported both counters. Other checkpoints still contribute token totals.
+  if (!summary.cacheSample) {
+    const complete = !summary.importedTotals && summary.calls === tokenCoverage.inputTokens &&
+      summary.calls === tokenCoverage.cachedInputTokens && tokens.cachedInputTokens <= tokens.inputTokens;
+    summary.cacheSample = {calls:complete ? summary.calls : 0, input:complete ? tokens.inputTokens ?? 0 : 0,
+      hits:complete ? tokens.cachedInputTokens ?? 0 : 0};
+  }
   const groups = new Map(summary.currencies.map(group => [group.currency,group]));
   for (const entry of entries) {
     const aggregate=entry.kind==="import-total";
     if (aggregate) summary.importedTotals=true;
     else summary.calls++;
     const usage = normalizedUsage(entry.usage) ?? {};
+    if (!aggregate && usage.inputTokens !== undefined && usage.cachedInputTokens !== undefined &&
+        usage.cachedInputTokens <= usage.inputTokens) {
+      summary.cacheSample.calls++;
+      summary.cacheSample.input += usage.inputTokens;
+      summary.cacheSample.hits += usage.cachedInputTokens;
+    }
     if (!aggregate && !counters.some(key => usage[key] !== undefined)) summary.missingUsageCalls++;
     if (usage.inputTokens === undefined || usage.outputTokens === undefined) { if (!aggregate) summary.incompleteTokenCalls++; }
     else usage.totalTokens ??= count(usage.inputTokens + usage.outputTokens);

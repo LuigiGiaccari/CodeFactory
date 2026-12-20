@@ -89,7 +89,9 @@ test("images survive tool calls and context compaction; editor diagnostics follo
     invoke:async(call,{workspace})=>{assert.equal(workspace,root);return "Existing diagnostics\n".repeat(900);},
     beforeEdit:async(name)=>{events.push(name);await assert.rejects(fs.stat(file),{code:"ENOENT"});return [];},
     afterEdit:async(name,baseline)=>{events.push(name);assert.deepEqual(baseline,[]);assert.equal(await fs.readFile(file,"utf8"),"fix");return "New diagnostic";}};
+  let receipt;
   const result=await engine.run({workspace:root,editorTools,approveEdit:async()=>{events.push("approved");return true;},prompt:"Inspect",
+    onAttachmentReceipt:entry=>{receipt=entry;},
     attachments:[{kind:"selection",name:"code.js",text:"password=private-value",startLine:1,endLine:1},{kind:"image",name:"swatch.png",bytes:fixture.png}]});
   assert.deepEqual(events,["approved","note.txt","note.txt"]);
   assert.ok(result.compactionCount>0);
@@ -100,6 +102,15 @@ test("images survive tool calls and context compaction; editor diagnostics follo
   }
   assert.match(requests.at(-1).messages.at(-1).content,/Wrote note.txt\nNew diagnostic/);
   const history=await engine.conversationHistory({workspace:root,sessionId:result.sessionId});
+  const page=await engine.conversationPage({workspace:root,sessionId:result.sessionId,before:1,limit:1});
+  assert.deepEqual(page.entries,[{role:"user",...receipt}]);
+  assert.equal(receipt.text,history[0].text);
+  assert.equal(receipt.attachments.promptLength,"Inspect".length);
+  const [selectionLength,imageLength]=receipt.attachments.sectionLengths;
+  const selectionStart="Inspect\n\n".length;
+  assert.equal(receipt.text.slice(selectionStart,selectionStart+selectionLength),"Selected code: code.js:1-1\npassword=[redacted]");
+  const imageStart=selectionStart+selectionLength+2;
+  assert.equal(receipt.text.slice(imageStart,imageStart+imageLength),"Image: swatch.png (2×1)");
   assert.doesNotMatch(JSON.stringify(history),/private-value|data:image/);
   assert.ok(!JSON.stringify(history).includes(encoded));
   await engine.run({workspace:root,prompt:"Next turn",toolsEnabled:false,editorTools,sessionId:result.sessionId});

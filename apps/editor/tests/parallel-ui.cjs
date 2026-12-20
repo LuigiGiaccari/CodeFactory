@@ -73,7 +73,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     assert.match(await estimate.innerText(),/\d/);
     await sender.locator("#send").click();
     await probe.waitForBuild();
-    await sender.locator("#turnActivity").filter({hasText:/generating an answer/i}).waitFor();
+    await sender.locator("#turnActivity").filter({hasText:"Thinking…"}).waitFor();
     await sender.locator("#prompt").fill(steer);
     await sender.locator("#steerTurn").click();
     await sender.locator("#pendingTurns").getByText("Steering pending · "+steer).waitFor();

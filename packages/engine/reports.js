@@ -3,6 +3,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { privateRuleFilter } from "./rules.js";
 
+export const productVersion = "0.1.4";
+
 // Environment values can reach free text through tools, user messages, or a
 // provider response. Keep profile-supplied credentials out of secondary uses.
 export function mcpPrivacyFilter(config, includeNames = false) {
@@ -47,7 +49,7 @@ export async function writeReport({ home, config, workspace, session, cost, desc
   const roles = {};
   for (const message of turns) roles[message.role] = (roles[message.role] || 0) + 1;
   const report = {
-    formatVersion: 1, product: "CodeFactory", version: "0.1.3", reportId,
+    formatVersion: 2, product: "CodeFactory", version: productVersion, reportId,
     createdAt: new Date().toISOString(), sessionId: session.sessionId,
     description: clean(description.trim()), platform: process.platform, architecture: process.arch,
     messagesByRole: roles, lastOutcome: session.outcome || "unrecorded", lastUpdated: session.updatedAt,

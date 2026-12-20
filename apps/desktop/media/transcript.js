@@ -273,7 +273,39 @@ function createDesktopTranscript(chat) {
     article.append(panel);
   }
 
-  function row(label, text, prepend, index, work) {
+  function showUserTurn(article,text,attachments) {
+    const body = article.querySelector(".turn-body");
+    const promptLength = attachments?.promptLength, lengths = attachments?.sectionLengths;
+    if (!Array.isArray(lengths) || !lengths.length || lengths.length > 8 ||
+        !Number.isSafeInteger(promptLength) || promptLength < 0 ||
+        !Number.isSafeInteger(attachments.imageNoteLength) || attachments.imageNoteLength < 0) {
+      body.textContent = text;
+      return;
+    }
+    let end = promptLength;
+    const panels = [];
+    for (const length of lengths) {
+      const start = end ? end + 2 : 0;
+      end = start + length;
+      if (!Number.isSafeInteger(length) || length < 1 || end > text.length - attachments.imageNoteLength ||
+          (start && text.slice(start-2,start) !== "\n\n")) {
+        body.textContent = text;
+        return;
+      }
+      const section = text.slice(start,end);
+      const lineBreak = section.indexOf("\n");
+      const panel = element("details","sent-attachment");
+      const heading = lineBreak < 0 ? section : section.slice(0,lineBreak);
+      const contents = lineBreak < 0 ? "Image bytes were supplied for this turn only." : section.slice(lineBreak+1);
+      panel.append(element("summary","",heading),element("pre","",contents));
+      panels.push(panel);
+    }
+    // Keep any delivered conversation notes after the user's original prompt.
+    body.textContent = text.slice(0,promptLength) + text.slice(end,text.length-attachments.imageNoteLength);
+    article.append(...panels);
+  }
+
+  function row(label, text, prepend, index, work, attachments) {
     const user = label === "You";
     const article = element("article", "chat-turn");
     article.dataset.role = user ? "user" : "assistant";
@@ -283,7 +315,7 @@ function createDesktopTranscript(chat) {
     if (!user && brandmark) author.prepend(brandmark.cloneNode(true));
     article.append(author, body);
     let writer;
-    if (user) body.textContent = text;
+    if (user) showUserTurn(article,text,attachments);
     else {
       const markdown = assistantWriter(body);
       // The rendered DOM drops Markdown delimiters and contains UI labels.
@@ -314,5 +346,5 @@ function createDesktopTranscript(chat) {
     else chat.append(article);
     return writer;
   }
-  return { row };
+  return { row, showUserTurn };
 }

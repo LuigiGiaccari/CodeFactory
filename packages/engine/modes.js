@@ -1,11 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { workspaceStorageKey } from "./workspace-storage.js";
 import { workspaceCall, workspaceTools } from "./workspace.js";
 import { findExecutable } from "./program.js";
 import { runCommand } from "./command.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { relativeRulePath } from "./rules.js";
+import { projectRootPaths } from "./workspace-storage.js";
 
 export function validMode(mode) {
   if (!["ask", "plan", "act"].includes(mode)) throw new Error("Choose Ask, Plan or Act.");
@@ -33,8 +34,7 @@ export function workspaceToolTarget(call, mode) {
 }
 
 function planDirectory(home, root, session) {
-  const canonical = process.platform === "win32" ? root.toLowerCase() : root;
-  const key = createHash("sha256").update(canonical).digest("hex");
+  const key = workspaceStorageKey(home,root);
   return path.join(home, "plans", key, session.sessionId);
 }
 
@@ -55,7 +55,7 @@ async function safeDirectory(home, root, session, create = false) {
 export function stateOf(home, root, session) {
   const planPath = privateName(session.planFile) ? path.join(planDirectory(home, root, session), session.planFile) : null;
   return { mode: validMode(session.mode ?? "act"), planPath,
-    ...(session.projectRoots?.length && {projectRoots:session.projectRoots}),
+    ...(session.projectRoots?.length && {projectRoots:projectRootPaths(home,session.projectRoots)}),
     compactionCount: session.compaction?.count ?? 0, compaction: session.compaction ?? null,
     ...(session.restartTurns?.at(-1)?.metrics && {lastTurn:session.restartTurns.at(-1).metrics}) };
 }

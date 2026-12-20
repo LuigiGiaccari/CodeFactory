@@ -48,11 +48,11 @@ def build(dist):
         media=app/'media'; media.mkdir()
         icon='factory-c.ico' if windows else 'factory-c.png'
         shutil.copyfile(BRAND/icon,media/icon)
-        for filename in ('chat.css','chat.js','actions.js','context.js','model-picker.js','act-permissions.js','mcp-settings.js','router-settings.js'):
+        for filename in ('chat.css','chat.js','actions.js','context.js','model-picker.js','act-permissions.js','mcp-settings.js','router-settings.js','insights.js'):
             shutil.copyfile(EDITOR/'media'/filename,media/filename)
         for filename in ('appearance.css','appearance.js','review.html','review.js'):
             shutil.copyfile(HERE/filename,media/filename)
-        for filename in ('sidebar.css','pane-size.js','turn-diff.js','quick-open.js','source-locations.js','file-text-search.js','changed-files.js','projects.js','sidebar.js','workbench.css','workbench.js','job-monitor.js','transcript.css','transcript.js'):
+        for filename in ('sidebar.css','pane-size.js','turn-diff.js','quick-open.js','source-locations.js','file-text-search.js','changed-files.js','projects.js','sidebar.js','workbench.css','workbench.js','command-palette.js','job-monitor.js','transcript.css','transcript.js'):
             shutil.copyfile(HERE/'media'/filename,media/filename)
         # Both clients use the same workflow dialogs and chat controller.
         template=(EDITOR/'media'/'chat.html').read_text(encoding='utf-8')
@@ -64,8 +64,8 @@ def build(dist):
         styles=''.join(f'<link rel="stylesheet" href="{name}.css">' for name in ('appearance','sidebar','workbench','transcript'))
         head=head.replace('{{source}}',"'self'").replace('{{css}}','chat.css').replace('<link rel="stylesheet" href="{{transcriptCss}}">',styles)
         head=head.replace('</head>','<script src="appearance.js"></script></head>')
-        scripts=''.join(f'<script src="{name}.js"></script>' for name in ('pane-size','turn-diff','quick-open','source-locations','file-text-search','changed-files','projects','sidebar','workbench','job-monitor','transcript'))
-        dialogs=dialogs.replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('<script src="{{transcript}}"></script>',scripts).replace('{{modelPicker}}','model-picker.js').replace('{{actPermissions}}','act-permissions.js').replace('{{mcpSettings}}','mcp-settings.js').replace('{{routerSettings}}','router-settings.js').replace('{{js}}','chat.js')
+        scripts=''.join(f'<script src="{name}.js"></script>' for name in ('pane-size','turn-diff','quick-open','source-locations','file-text-search','changed-files','projects','sidebar','workbench','command-palette','job-monitor','transcript'))
+        dialogs=dialogs.replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('<script src="{{transcript}}"></script>',scripts).replace('{{modelPicker}}','model-picker.js').replace('{{actPermissions}}','act-permissions.js').replace('{{mcpSettings}}','mcp-settings.js').replace('{{routerSettings}}','router-settings.js').replace('{{insights}}','insights.js').replace('{{js}}','chat.js')
         page=head+'<body>'+sidebar+workbench+dialogs
         (media/'index.html').write_text(page,encoding='utf-8')
         if windows:

@@ -8,13 +8,14 @@
 <div class="tools"><label>Mode <select id="mode" aria-label="Conversation mode"><option value="ask">Ask</option><option value="plan">Plan</option><option value="act" selected>Act</option></select></label><button id="actPermissions" type="button" aria-haspopup="dialog" aria-controls="actPermissionsDialog" hidden>Permissions</button><button id="showPlan" hidden>View plan</button><button id="executePlan" hidden>Execute plan</button><span id="workflowState"></span></div>
 <button id="moreActions" popovertarget="conversationActions">Conversation actions</button>
 <div id="conversationActions" popover="auto" role="group" aria-label="Conversation actions">
+  <button id="toggleSuggestions" type="button" aria-pressed="true" title="Use the selected model for follow-up suggestions in this conversation">Inline suggestions: on</button>
   <button id="jobs" hidden>Background jobs</button><button id="mail" hidden>Conversation messages</button><button id="restart" hidden>Restart from a message</button>
   <button id="rules">Instructions</button><button id="memory">Memory</button><button id="trees">Worktrees</button>
   <button id="compact" hidden>Compact context</button><button id="report" hidden>Report conversation</button>
 </div></div>
 <div class="transcript-pane"><button id="earlier" hidden>Load earlier messages</button><section id="chat" aria-label="Conversation" role="log" tabindex="0"></section><button id="jumpLatest" type="button" hidden>Jump to latest</button></div>
 <div class="conversation-feedback"><output id="cost" aria-label="Conversation cost"></output><button type="button" id="showReport" hidden>Show report file</button><button type="button" id="previewIssue" hidden>Preview GitHub issue</button><button type="button" id="openIssue" hidden>Open GitHub issue</button><div id="turnActivity" role="status"></div><div id="status" role="status"></div></div>
-<form id="composer"><div id="followupPreview" hidden><span>Suggested follow-up</span><p id="followupText"></p><button id="useFollowup" type="button">Use in draft</button> <button id="dismissFollowup" type="button">Dismiss</button></div><label for="prompt">Message</label><textarea id="prompt" rows="2" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
+<form id="composer"><label for="prompt">Message</label><textarea id="prompt" rows="2" maxlength="200000" aria-describedby="promptHint" placeholder="Ask a question or describe a change"></textarea>
 <div class="pending-input">
   <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
     <input type="checkbox" id="sideQuestion"> Side question
@@ -24,12 +25,30 @@
   <ul id="pendingTurns" aria-label="Pending messages" hidden></ul>
 </div>
 <div class="prompt-tools">
+  <select id="responseDetail" aria-label="Response detail" title="Response detail"><option value="compact">Compact</option><option value="default" selected>Default detail</option><option value="detailed">Detailed</option></select>
+  <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog">Usage</button>
   <span id="contextEstimate"></span>
-  <button id="improve" type="button" aria-haspopup="dialog" aria-controls="suggestDialog" title="Improve the current draft with the selected model" disabled>Improve prompt</button>
-  <button id="suggest" type="button" aria-haspopup="dialog" aria-controls="suggestDialog" title="Suggest a message with the selected model" disabled>Suggest a prompt</button>
+  <span id="promptHint" role="status"></span>
+  <button id="useFollowup" type="button" hidden>Use in draft</button>
+  <button id="improve" type="button" title="Improve the draft or inline suggestion with the selected model" disabled>Improve prompt</button>
 </div>
-<div class="pending-attachments"><span id="attachment"></span><button type="button" id="reviewAttachments" hidden>Review attachments</button><button type="button" id="editRetry" hidden>Edit and retry</button></div>
+<div class="pending-attachments"><span id="attachment"></span><button type="button" id="reviewAttachments" hidden>Review attachments</button><button type="button" id="editRetry" hidden>Edit and retry</button><button id="reportFailure" type="button" hidden>Report a problem</button></div>
 <div class="tools composer-actions"><button id="attach" type="button">Attach text</button><button type="button" id="attachSelection">Attach selected code</button><button type="button" id="attachImage">Attach image</button><button type="button" id="editorContext" hidden>Diagnostics and symbols</button><button id="cancel" type="button" disabled>Stop</button><button id="send" type="submit">Send</button></div></form></main>
+<dialog id="insightsDialog" aria-labelledby="insightsHeading">
+  <h2 id="insightsHeading">Conversation usage</h2>
+  <dl>
+    <dt>Input tokens</dt><dd id="insightInput"></dd>
+    <dt>Output tokens</dt><dd id="insightOutput"></dd>
+    <dt>Total tokens</dt><dd id="insightTotal"></dd>
+    <dt>Cache reads / writes</dt><dd id="insightCache"></dd>
+    <dt>Cache hit rate</dt><dd id="insightHits"></dd>
+    <dt>Estimated context</dt><dd id="insightContext"></dd>
+    <dt>Model context window</dt><dd id="insightWindow"></dd>
+    <dt>Auto-compact at</dt><dd id="insightThreshold"></dd>
+    <dt>Last compaction</dt><dd id="insightCompact"></dd>
+  </dl>
+  <button id="closeInsights" type="button">Close</button>
+</dialog>
 <dialog id="mcpDialog" aria-labelledby="mcpHeading">
   <h2 id="mcpHeading">MCP servers</h2>
   <div id="mcpOverview">
@@ -112,18 +131,21 @@
 <fieldset id="jobFields"><label>Program <input id="jobCommand" placeholder="Executable"></label>
 <div id="jobArgs"></div><button id="addJobArg" type="button">Add argument</button></fieldset>
 <dl id="jobPreview"><dt>Working directory</dt><dd id="jobDirectory"></dd><dt>Command preview</dt><dd><code id="jobCommandPreview"></code></dd></dl>
-<button id="jobStart">Review and start</button><hr><label>Jobs <select id="jobList"></select></label><p id="jobState"></p><button id="jobReuse" type="button" hidden>Use this command again</button><pre id="jobOutput"></pre><p role="status"></p><div class="tools"><button id="jobRefresh">Refresh jobs</button><button id="jobCancel">Cancel job</button><button id="closeJobs">Close jobs</button></div></dialog>
+<button id="jobStart">Review and start</button><hr><label>Jobs <select id="jobList"></select></label><p id="jobState"></p><button id="jobReuse" type="button" hidden>Use this command again</button><button id="jobFindInOutput" type="button" hidden>Find in output</button><pre id="jobOutput"></pre><p role="status"></p><div class="tools"><button id="jobRefresh">Refresh jobs</button><button id="jobCancel">Cancel job</button><button id="closeJobs">Close jobs</button></div></dialog>
 <dialog id="mailDialog"><h2>Conversation messages</h2><label>Recipient <select id="recipient"></select></label><label>Message to conversation<textarea id="mailText" rows="3" maxlength="4096"></textarea></label><button id="sendMail">Send message</button><h3>Inbox</h3><div id="inbox"></div><button id="olderMail" hidden>Older messages</button><p role="status"></p><button id="refreshMail">Refresh inbox</button> <button id="closeMail">Close messages</button></dialog>
 <dialog id="retryDialog" aria-labelledby="retryHeading"><h2 id="retryHeading">Edit and retry</h2><label for="retryText">Failed message</label><textarea id="retryText" rows="5" maxlength="200000"></textarea><p>Your newer draft stays in the composer.</p><div class="tools"><button id="closeRetry" type="button">Cancel</button><button id="sendRetry" type="button">Send edited message</button></div></dialog>
-<dialog id="suggestDialog" aria-labelledby="suggestionHeading">
-  <h2 id="suggestionHeading">Suggested prompt</h2>
-  <label for="suggestionText">Prompt preview</label>
-  <textarea id="suggestionText" rows="6" maxlength="24000" readonly></textarea>
-  <p role="status"></p>
-  <label><input id="autoFollowups" type="checkbox"> Suggest a follow-up after each reply in this chat (uses metered model calls)</label>
-  <div class="tools"><button id="useSuggestion" type="button" disabled>Use in draft</button><button id="closeSuggestion" type="button">Cancel</button></div>
-</dialog>
-<dialog id="reportDialog"><form id="reportForm"><h2>Report conversation</h2><label for="description">Describe the problem</label><textarea id="description" rows="4" required maxlength="8000"></textarea><p><label><input id="includeTranscript" type="checkbox"> Include conversation text in the report</label></p><button id="dismissReport" type="button">Cancel</button> <button type="submit">Save local report</button></form></dialog>
+<dialog id="reportDialog" aria-labelledby="reportHeading"><form id="reportForm">
+  <h2 id="reportHeading">Report conversation</h2>
+  <label for="description">Describe the problem</label>
+  <textarea id="description" rows="4" required maxlength="8000" placeholder="What happened? What did you expect?"></textarea>
+  <p><label><input id="includeTranscript" type="checkbox"> Include conversation text in the report</label></p>
+  <label><input id="automaticIssues" type="checkbox" disabled> Automatically file future failures in this chat</label>
+  <p id="issueReportingScope" role="status"></p>
+  <button id="saveIssueReporting" type="button" disabled>Save reporting preference</button>
+  <button id="lastAutomaticIssue" type="button" hidden>Open last automatic issue</button>
+  <div class="tools"><button id="reviewReportIssue" type="submit">Review GitHub issue…</button><button type="submit">Save local report</button>
+    <button id="draftFix" type="button">Add fix request to draft</button><button id="dismissReport" type="button">Cancel</button></div>
+</form></dialog>
 <dialog id="issueDialog"><h2>Preview GitHub issue</h2><p id="issueDestination"></p><p>Anyone with access to the repository can read the issue. Public repositories are visible to everyone.</p><label>Issue title<input id="issueTitle" readonly></label><p><label>Issue body<textarea id="issueBody" rows="9" readonly></textarea></label></p><button id="cancelIssue">Cancel</button> <button id="publishIssue">Create GitHub issue</button></dialog>
 <dialog id="rulesDialog"><h2>Instructions</h2><label>Workspace path <input id="rulesPath" placeholder="Current conversation" maxlength="1024"></label> <button id="lookupRules">Show sources</button><ol id="ruleSources"></ol><p role="status"></p><button id="closeRules" aria-label="Close instructions">Close</button></dialog>
 <dialog id="planDialog" aria-labelledby="planHeading"><h2 id="planHeading">Saved plan</h2>
@@ -141,4 +163,4 @@
 <p id="memoryLeaveSummary"></p><div class="tools"><button id="memoryKeep" autofocus>Keep editing</button><button id="memoryDiscard">Discard</button><button id="memorySaveAll">Save</button></div></dialog>
 <dialog id="treesDialog"><h2>Task worktrees</h2><label>Worktree <select id="treeList"></select></label><div class="tools"><button id="treeUse">Use worktree</button><button id="treePrimary">Use primary workspace</button><button id="treeApply">Apply changes</button><button id="treeRemove">Remove worktree</button></div><label>Title <input id="treeTitle" aria-label="Worktree title" maxlength="160"></label><div class="tools"><label>Base branch <input id="treeBase" placeholder="Current commit"></label><button id="treeCreate">Create worktree</button><button id="treePublish">Publish pull request</button><button id="closeTrees" aria-label="Close worktrees">Close</button></div><p role="status"></p></dialog>
 <dialog id="importDialog"><h2>Choose a conversation</h2><select id="importList" aria-label="Conversation to import"></select><label id="speakerLabel" hidden>Assistant heading <select id="importSpeaker"></select></label><button id="importChoice">Import selected</button> <button id="cancelImport">Cancel</button></dialog>
-<script src="{{context}}"></script><script src="{{actions}}"></script><script src="{{transcript}}"></script><script src="{{modelPicker}}"></script><script src="{{actPermissions}}"></script><script src="{{mcpSettings}}"></script><script src="{{routerSettings}}"></script><script src="{{js}}"></script></body></html>
+<script src="{{context}}"></script><script src="{{actions}}"></script><script src="{{transcript}}"></script><script src="{{modelPicker}}"></script><script src="{{actPermissions}}"></script><script src="{{mcpSettings}}"></script><script src="{{routerSettings}}"></script><script src="{{insights}}"></script><script src="{{js}}"></script></body></html>

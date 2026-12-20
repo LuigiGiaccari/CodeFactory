@@ -1,6 +1,8 @@
 const assert = require("node:assert/strict");
+const path = require("node:path");
+const { clickTool } = require("../../editor/tests/conversation-tools.cjs");
 
-module.exports = async function inspectMonitor(app,page,{watch,first,failed}) {
+module.exports = async function inspectMonitor(app,page,{watch,first,failed,workspace}) {
   const toggle = page.locator("#jobMonitorToggle");
   const panel = page.locator("#jobMonitorPanel");
   const output = panel.locator("#jobMonitorOutput");
@@ -36,6 +38,33 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed}) {
   assert.equal(await select.inputValue(),watch);
   await select.selectOption(first);
   await output.filter({hasText:"Build succeeded"}).waitFor();
+  await page.locator("#jobMonitorClose").press("Enter");
+  await clickTool(page,"#jobs");
+  await page.locator("#jobOutput").filter({hasText:"Build succeeded"}).waitFor();
+  assert.equal(await page.locator("#jobList").inputValue(),first);
+  await page.locator("#closeJobs").click();
+  await toggle.click();
+  await select.selectOption(first);
+  await output.filter({hasText:"Build succeeded"}).waitFor();
+  await panel.getByRole("button",{name:"Use this command again"}).press("Enter");
+  const dialog=page.locator("#jobsDialog[open]");
+  await dialog.getByText("Command copied.",{exact:false}).waitFor();
+  assert.equal(await dialog.locator("#jobList").inputValue(),first);
+  assert.equal(await dialog.locator("#jobCommand").inputValue(),"node");
+  assert.equal(path.relative(workspace,await dialog.locator("#jobDirectory").textContent()),"");
+  const argv=await dialog.locator("#jobArgs input").evaluateAll(inputs=>inputs.map(input=>input.value));
+  assert.ok(argv[0].endsWith("build task.cjs"));
+  assert.deepEqual(argv.slice(1),["build","two words",""]);
+  const labels=await dialog.locator("#jobList option").allTextContents();
+  assert.ok(labels.some(label=>label.includes('build "two words" ""')));
+  assert.ok(labels.some(label=>label.includes('watch "two words" ""')));
+  const [approval]=await Promise.all([app.waitForEvent("window"),dialog.locator("#jobStart").click()]);
+  await approval.getByRole("button",{name:"Run once"}).waitFor();
+  assert.deepEqual(JSON.parse(await approval.locator("#arguments").textContent()),argv);
+  await approval.getByRole("button",{name:"Decline"}).click();
+  await dialog.locator("#jobStart:enabled").waitFor();
+  assert.equal(await dialog.locator("#jobList option").count(),labels.length);
+  await dialog.locator("#closeJobs").click();
   await select.selectOption(watch);
   await output.filter({hasText:"Tests are watching"}).waitFor();
   await page.locator("#prompt").fill("Follow up on the build");

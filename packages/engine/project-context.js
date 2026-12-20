@@ -4,6 +4,7 @@ import { outsideWorkspace } from "./private-directory.js";
 import { collectRules, relativeRulePath } from "./rules.js";
 import { workspaceCall, workspaceTools } from "./workspace.js";
 import { withSession } from "./sessions.js";
+import { projectRootPaths, workspaceStorageIdentity } from "./workspace-storage.js";
 
 // Store the user's folder selection with the chat. A later addition to a
 // project must not broaden an existing conversation's file access.
@@ -19,14 +20,15 @@ export async function createProjectConversation({home, preferencesHome, workspac
   }
   if (!secondary.length) throw Error("Select at least one other project folder.");
   return withSession(home,primary,undefined,async (session, _, save) => {
-    session.projectRoots = secondary;
+    session.projectRoots = secondary.map(folder => workspaceStorageIdentity(home,folder));
     await save();
     return session.sessionId;
   },false,preferencesHome);
 }
 
 const underlying = new Map([["project_read","read_file"],["project_search","search_workspace"]]);
-export function projectContext(roots = []) {
+export function projectContext(identities = [],home,preferencesHome) {
+  const roots = identities.length ? projectRootPaths(home,identities) : [];
   const labels = roots.map((root,i) => "repo" + (i + 1) + " (" + path.basename(root) + ")");
   const tools = roots.length ? Array.from(underlying,([name,base]) => {
     const {parameters,description} = workspaceTools.find(item => item.function.name === base).function;
@@ -38,6 +40,8 @@ export function projectContext(roots = []) {
     const args = JSON.parse(call.arguments);
     const index = labels.indexOf(args?.repository);
     if (index === -1) throw Error("Choose a secondary repository listed for this conversation.");
+    if (path.relative(roots[index],projectRootPaths(home,[identities[index]])[0]) !== "")
+      throw Error("The project folder moved during this turn. Retry in the reconnected folder.");
     return roots[index];
   }
   return {
@@ -47,6 +51,7 @@ export function projectContext(roots = []) {
     async invoke(call,config,signal) {
       const root = target(call);
       if (path.relative(root,await fs.realpath(root)) !== "") throw Error("The selected repository has moved.");
+      await outsideWorkspace(preferencesHome,root);
       const {repository,...args} = JSON.parse(call.arguments);
       const base = underlying.get(call.name);
       const focus = relativeRulePath(base === "read_file" ? args.path : args.folder ?? ".");

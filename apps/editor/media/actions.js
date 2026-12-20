@@ -218,97 +218,138 @@ function memoryControls(by,post) {
 }
 
 function suggestionControls(by,post) {
-  const prompt=by("prompt"), dialog=by("suggestDialog"), checkbox=by("autoFollowups");
-  const preview=by("followupPreview"), status=dialog.querySelector("[role=status]");
-  const editor=by("suggestionText"), use=by("useSuggestion");
-  let key, ticket=0, request, suggestion;
+  const prompt=by("prompt"), hint=by("promptHint"), improve=by("improve"), toggle=by("toggleSuggestions");
+  const useFollowup=by("useFollowup");
+  const defaultHint="Ask a question or describe a change";
+  const starters={
+    ask:"Explain how this project is organized and where I should start reading.",
+    plan:"Help me plan my next change and identify how to verify it.",
+    act:"Review this workspace and suggest a small improvement I can test.",
+  };
+  let key, ticket=0, request, ghost="", timer, eligible, sessionId, lastTurn;
+  let mode="act", enabled=true, blocked=true, dismissed=false, modelFollowup=false;
+  function draw() {
+    prompt.placeholder=ghost || defaultHint;
+    useFollowup.hidden=!modelFollowup || blocked || !!prompt.value;
+    improve.disabled=blocked || !key || (request && !request.followup) || !(ghost || prompt.value.trim());
+    toggle.setAttribute("aria-pressed",String(enabled));
+    toggle.textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
+    if (ghost) hint.textContent="Tab to accept";
+  }
   function invalidate() {
+    clearTimeout(timer);
+    timer=undefined;
     if (request) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
-    request=suggestion=undefined;
-    preview.hidden=true;
-    use.disabled=true;
-    by("followupText").textContent="";
-    editor.value="";
-    editor.readOnly=true;
+    request=undefined;
+    ghost="";
+    modelFollowup=false;
+    hint.textContent="";
+    dismissed=true;
+    draw();
   }
-  function begin(followup,promptAction) {
-    invalidate();
-    request={ticket:++ticket,draft:prompt.value,followup,promptAction};
-    if (followup) {
-      preview.hidden=false;
-      by("useFollowup").hidden=true;
-      by("followupText").textContent="Preparing a suggestion…";
+  function begin(followup,draft) {
+    modelFollowup=false;
+    request={ticket:++ticket,followup,original:prompt.value};
+    post("suggest",{ticket,conversationKey:key,followup,draft,promptAction:followup ? undefined : "improve",
+      model:by("models").value,profile:by("presets").value});
+    draw();
+  }
+  function offer() {
+    if (blocked || !enabled || !key || dismissed || prompt.value || request) return;
+    if (!sessionId) {
+      if (!ghost) ghost=starters[mode] || starters.act;
+      draw(); return;
     }
-    post("suggest",{...request,conversationKey:key,model:by("models").value,profile:by("presets").value});
+    ghost ||= "Review the latest result and suggest how I can verify it.";
+    draw();
+    if (!Number.isSafeInteger(eligible) || lastTurn===eligible || timer) return;
+    timer=setTimeout(()=>{
+      timer=undefined;
+      lastTurn=eligible;
+      begin(true,"");
+    },650);
   }
-  function apply() {
-    if (!suggestion || suggestion.draft!==prompt.value) return;
-    const text=dialog.open ? editor.value.trim() : suggestion.text;
-    if (!text) return;
-    if (dialog.open) dialog.close();
-    invalidate();
+  function accept(text) {
     prompt.value=text;
     prompt.oninput();
     prompt.focus();
   }
-  function openPreview(action) {
-    if (!key || (action==="improve" && !prompt.value.trim())) return;
-    by("suggestionHeading").textContent=action==="improve" ? "Improve prompt" : "Suggest a prompt";
-    use.textContent=prompt.value.trim() ? "Replace draft" : "Use in draft";
-    status.textContent=action==="improve" ? "Improving your draft…" : "Preparing a prompt…";
-    dialog.showModal();
-    begin(false,action);
-  }
-  by("improve").onclick=()=>openPreview("improve");
-  by("suggest").onclick=()=>openPreview("suggest");
-  editor.oninput=()=>{use.disabled=!suggestion || !editor.value.trim();};
-  by("closeSuggestion").onclick=()=>{invalidate();dialog.close();};
-  dialog.oncancel=invalidate;
-  checkbox.onchange=()=>{
-    if (!checkbox.checked && (request?.followup || !preview.hidden)) invalidate();
-    post("setFollowups",{conversationKey:key,enabled:checkbox.checked});
+  useFollowup.onclick=()=>{if (!useFollowup.hidden && !prompt.value) accept(ghost);};
+  prompt.onkeydown=event=>{
+    if (!ghost || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key==="Tab" && !prompt.value) {
+      event.preventDefault();
+      accept(ghost);
+    } else if (event.key==="Escape") {
+      event.preventDefault();
+      invalidate();
+    }
   };
-  by("useSuggestion").onclick=by("useFollowup").onclick=apply;
-  by("dismissFollowup").onclick=invalidate;
+  improve.onclick=()=>{
+    if (improve.disabled) return;
+    clearTimeout(timer);
+    timer=undefined;
+    lastTurn=eligible;
+    if (request?.followup) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
+    const draft=prompt.value || ghost;
+    begin(false,draft);
+    hint.textContent="Improving prompt…";
+    prompt.focus();
+  };
+  toggle.onclick=()=>post("setFollowups",{conversationKey:key,enabled:!enabled});
   return {
     invalidate,
     updateButtons(disabled) {
-      by("suggest").disabled=disabled || !key;
-      by("improve").disabled=by("suggest").disabled || !prompt.value.trim();
+      if (disabled && !blocked) {
+        const wasDismissed=dismissed;
+        invalidate();
+        dismissed=wasDismissed;
+      }
+      blocked=disabled;
+      draw(); offer();
     },
     receive(m) {
       if (m.type==="clear" || m.type==="running" || (m.type==="location" && key!==m.conversationKey)) {
         invalidate();
-        if (dialog.open) dialog.close();
-        key=m.conversationKey;
-        if (m.type==="clear") checkbox.checked=false;
+        key=undefined;
+        eligible=lastTurn=sessionId=undefined;
+        mode="act";
       } else if (m.type==="ready") {
+        if (key!==m.conversationKey) dismissed=false;
         key=m.conversationKey;
-        checkbox.checked=!!m.followups;
+        sessionId=m.sessionId;
+        eligible=m.suggestionReplyIndex;
+        enabled=m.followups!==false;
+        draw(); offer();
+      } else if (m.type==="workflowState") {
+        if (!sessionId && ghost===starters[mode]) ghost="";
+        mode=m.state.mode; offer();
       } else if (m.type==="followupSetting" && key===m.conversationKey) {
-        checkbox.checked=m.enabled;
-        if (!m.enabled && (request?.followup || !preview.hidden)) invalidate();
-      } else if (m.type==="finished" && key && m.conversationKey===key && m.outcome==="complete" && checkbox.checked && !prompt.value && !dialog.open) {
-        begin(true);
+        enabled=m.enabled;
+        invalidate();
+        dismissed=!enabled;
+        offer();
+      } else if (m.type==="finished" && key && m.conversationKey===key) {
+        eligible=m.outcome==="complete" ? m.suggestionReplyIndex : undefined;
+        dismissed=false;
+        offer();
       } else if (m.type==="suggestion" && request && m.conversationKey===key && m.ticket===request.ticket) {
-        const received=request;
+        const {original,followup}=request;
         request=undefined;
-        if (prompt.value!==received.draft) return;
-        if (received.followup) {
-          if (!checkbox.checked || (!m.text && !m.error)) {invalidate();return;}
-          by("followupText").textContent=m.text || m.error;
-          by("useFollowup").hidden=!m.text;
-        } else {
-          if (!dialog.open) return;
-          status.textContent=m.error || (m.text ? "" : "No prompt was returned.");
-          editor.value=m.text || "";
-          editor.readOnly=!m.text;
-          use.disabled=!m.text;
-        }
-        if (m.text) suggestion={draft:received.draft,text:m.text};
+        if (prompt.value!==original) { invalidate(); return; }
+        if (m.text && !followup && original) { accept(m.text); return; }
+        if (m.text) {ghost=m.text; modelFollowup=followup;}
+        draw();
+        if (m.error && !followup) hint.textContent=m.error;
+        else if (!ghost) hint.textContent="";
       }
     },
   };
+}
+
+function formatJobCommand({command,args}) {
+  // Display literal arguments (including empty strings). Never parse this as a shell command.
+  return [command,...args].map(value=>/^[\w.\/:=-]+$/.test(value)?value:JSON.stringify(value)).join(" ");
 }
 
 function conversationActions(by,post) {
@@ -320,7 +361,8 @@ function conversationActions(by,post) {
   const say=(dialog,text)=>{by(dialog).querySelector("[role=status]").textContent=text;};
   const draft=text=>{by("prompt").value=text; by("prompt").oninput(); by("prompt").focus();};
   const dialogs=["jobsDialog","restartDialog","mailDialog"];
-  let review, jobTimer, selectedJob, mailCursor, running=false, jobTicket=0, jobPending=false;
+  let review, jobTimer, selectedJob, reuseId, mailCursor, running=false, jobTicket=0, jobPending=false;
+  let mailTicket=0, pendingMail;
   for (const [button,dialog] of [["closeJobs","jobsDialog"],["closeRestart","restartDialog"],
     ["closeMail","mailDialog"]]) click(button,()=>by(dialog).close());
   click("parallel",()=>post("parallel"));
@@ -348,15 +390,14 @@ function conversationActions(by,post) {
     by("jobCancel").disabled=pending||!["running","starting"].includes(by("jobState").textContent);
     by("jobReuse").hidden=!selectedJob || !["succeeded","failed","cancelled","interrupted"].includes(selectedJob.state);
     by("jobReuse").disabled=pending;
+    by("jobFindInOutput").hidden=!by("jobMonitorPanel") || !selectedJob;
+    by("jobFindInOutput").disabled=pending;
   }
   const argRows=by("jobArgs");
   const jobArguments=()=>Array.from(argRows.querySelectorAll("input"),input=>input.value);
   function updateJobPreview() {
     const program=by("jobCommand").value;
-    // Display each literal argument distinctly, including empty strings. The
-    // preview is never parsed or executed as a shell command.
-    by("jobCommandPreview").textContent=program ? [program,...jobArguments()]
-      .map(value=>/^[\w.\/:=-]+$/.test(value)?value:JSON.stringify(value)).join(" ") : "Enter a program.";
+    by("jobCommandPreview").textContent=program ? formatJobCommand({command:program,args:jobArguments()}) : "Enter a program.";
     jobControls(jobPending);
   }
   function numberArguments() {
@@ -393,8 +434,8 @@ function conversationActions(by,post) {
     updateJobPreview();
     input.focus();
   });
-  click("jobReuse",()=>{
-    if (jobPending || selectedJob?.id!==by("jobList").value) return;
+  function reuseCommand() {
+    if (jobPending || !selectedJob || selectedJob.id!==by("jobList").value) return;
     by("jobCommand").value=selectedJob.command;
     argRows.replaceChildren();
     for (const value of selectedJob.args) appendArgument(value);
@@ -402,17 +443,24 @@ function conversationActions(by,post) {
     updateJobPreview();
     say("jobsDialog","Command copied. Edit it or choose Review and start.");
     by("jobCommand").focus();
-  });
+  }
+  click("jobReuse",reuseCommand);
   by("jobCommand").oninput=argRows.oninput=updateJobPreview;
   function requestJobs() {
     if (!jobPending && by("jobsDialog").open) post("jobList",{ticket:++jobTicket,id:by("jobList").value});
   }
-  click("jobs",()=>{
+  function openJobs(id,reuse=false) {
+    delete by("jobs").dataset.inspectedJob;
     selectedJob=undefined;
+    reuseId=reuse ? id : undefined;
     by("jobDirectory").textContent="";
     jobPending=false;updateJobPreview();
-    by("jobsDialog").showModal(); say("jobsDialog","Loading jobs…"); requestJobs();
-  });
+    by("jobsDialog").showModal(); say("jobsDialog","Loading jobs…");
+    jobControls(true);
+    post("jobList",{ticket:++jobTicket,id:id || by("jobList").value});
+  }
+  click("jobs",()=>openJobs(by("jobs").dataset.inspectedJob));
+  if (by("jobMonitorReuse")) click("jobMonitorReuse",()=>openJobs(by("jobMonitorSelect").value,true));
   by("jobsDialog").onclose=()=>clearTimeout(jobTimer);
   click("jobRefresh",requestJobs);
   by("jobList").onchange=()=>{
@@ -426,10 +474,21 @@ function conversationActions(by,post) {
     post("jobStart",{ticket:++jobTicket,command:by("jobCommand").value,args:jobArguments()});
   });
   click("jobCancel",()=>{clearTimeout(jobTimer);jobControls(true);post("jobCancel",{ticket:++jobTicket,id:by("jobList").value});});
-  click("mail",()=>{by("mailDialog").showModal();say("mailDialog","Loading messages…");post("inbox");});
-  click("refreshMail",()=>post("inbox"));
-  click("olderMail",()=>post("inbox",{before:mailCursor}));
-  click("sendMail",()=>post("sendMessage",{to:by("recipient").value,text:by("mailText").value}));
+  function mailControls() {
+    by("refreshMail").disabled=by("olderMail").disabled=!!pendingMail;
+    by("sendMail").disabled=!!pendingMail || !by("recipient").childElementCount;
+  }
+  function requestMail(type,fields={}) {
+    if (pendingMail) return;
+    pendingMail={ticket:"mail-"+ ++mailTicket,text:fields.text};
+    mailControls();
+    say("mailDialog",type==="sendMessage"?"Sending message…":"Loading messages…");
+    post(type,{...fields,ticket:pendingMail.ticket});
+  }
+  click("mail",()=>{by("mailDialog").showModal();requestMail("inbox");});
+  click("refreshMail",()=>requestMail("inbox"));
+  click("olderMail",()=>requestMail("inbox",{before:mailCursor}));
+  click("sendMail",()=>requestMail("sendMessage",{to:by("recipient").value,text:by("mailText").value}));
   return m=>{
     if (m.type==="running" || m.type==="finished") {
       running=m.type==="running";jobControls(jobPending);
@@ -443,6 +502,10 @@ function conversationActions(by,post) {
       numberArguments();
       for (const id of ["restart","jobs","mail"]) by(id).hidden=true;
       by("mailText").value=""; review=undefined;
+      pendingMail=mailCursor=undefined;
+      by("inbox").replaceChildren();
+      by("recipient").replaceChildren();
+      by("olderMail").hidden=true;
     } else if (m.type==="restartPoints" && by("restartDialog").open) {
       by("restartTurn").replaceChildren(...m.points.map(p=>new Option(p.turn+". "+p.text.slice(0,120),String(p.turn))));
       say("restartDialog",m.points.length?"":"No earlier user messages.");preview();
@@ -455,18 +518,31 @@ function conversationActions(by,post) {
     else if (m.type==="jobs" && m.ticket===jobTicket && by("jobsDialog").open) {
       clearTimeout(jobTimer);
       by("jobDirectory").textContent=m.workspace;
-      by("jobList").replaceChildren(...m.items.map(item=>new Option(item.command+" · "+item.state+" · "+item.id.slice(0,8),item.id)));
+      by("jobList").replaceChildren(...m.items.map(item=>{
+        const command=formatJobCommand(item);
+        const preview=command.length>120?command.slice(0,119)+"…":command;
+        const option=new Option(preview+" · "+item.state+" · "+item.id.slice(0,8),item.id);
+        option.title=command;
+        return option;
+      }));
       if (m.id) by("jobList").value=m.id;
       selectedJob=m.output || m.items.find(j=>j.id===m.id);
       by("jobState").textContent=selectedJob?.state || "";
       by("jobOutput").textContent=(m.output?.truncated?"[Earlier output omitted]\n":"")+(m.output?.output || "");
       jobControls(false);say("jobsDialog",m.items.length?"":"No background jobs.");
+      if (reuseId) {
+        if (reuseId===selectedJob?.id) reuseCommand();
+        else say("jobsDialog","The inspected job is no longer available.");
+        reuseId=undefined;
+      }
       if (m.items.some(j=>["running","starting"].includes(j.state))) jobTimer=setTimeout(requestJobs,1500);
-    } else if (m.type==="inbox" && by("mailDialog").open) {
+    } else if (m.type==="inbox" && pendingMail && m.ticket===pendingMail.ticket) {
+      if (m.sent && by("mailText").value===pendingMail.text) by("mailText").value="";
+      pendingMail=undefined;
       const selected=by("recipient").value;
       by("recipient").replaceChildren(...m.recipients.map(s=>new Option((s.title||"Conversation")+" · "+s.sessionId.slice(0,8),s.sessionId)));
       if (m.recipients.some(s=>s.sessionId===selected)) by("recipient").value=selected;
-      by("sendMail").disabled=!m.recipients.length;
+      mailControls();
       if (!m.older) by("inbox").replaceChildren();
       for (const note of m.messages) {
         const row=document.createElement("article");
@@ -476,9 +552,12 @@ function conversationActions(by,post) {
         row.append(label,body);by("inbox").append(row);
       }
       mailCursor=m.before;by("olderMail").hidden=!mailCursor;
-      if (m.sent) by("mailText").value="";
       say("mailDialog",m.sent?"Message sent.":by("inbox").childElementCount?"":"No messages received.");
     } else if (m.type==="error") {
+      if (pendingMail && m.ticket===pendingMail.ticket) {
+        pendingMail=undefined;
+        mailControls();
+      }
       if (m.ticket===jobTicket) jobControls(false);
       if (review && by("restartDialog").open) preview();
     }

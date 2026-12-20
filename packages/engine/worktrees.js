@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { findExecutable, toolEnvironment } from "./program.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { listSessions } from "./sessions.js";
+import { physicalStorageKey, workspaceStorageKey } from "./workspace-storage.js";
 
 const exec = promisify(execFile);
 const registry = home => path.join(home, "task-worktrees");
@@ -58,8 +59,8 @@ export async function withWorktreeRun(home, workspace, run) {
 }
 
 async function preserveHistory(home, tree) {
-  const key = dir => createHash("sha256").update(process.platform === "win32" ? dir.toLowerCase() : dir).digest("hex");
-  const from = key(await fs.realpath(tree.workspace)), to = key(await fs.realpath(tree.sourceWorkspace));
+  const from = workspaceStorageKey(home,await fs.realpath(tree.workspace));
+  const to = workspaceStorageKey(home,await fs.realpath(tree.sourceWorkspace));
   // Session writers replace files by rename. Linking the completed records
   // preserves their metadata and makes the handoff atomic, even on a retry.
   async function linkFile(source, target) {
@@ -82,7 +83,7 @@ async function preserveHistory(home, tree) {
     const jobs=path.join(home,"jobs",from,id);
     for (const job of (await names(jobs)).filter(n=>idPattern.test(n))) {
       const target=path.join(home,"jobs",to,id,job);
-      for (const part of (await names(path.join(jobs,job))).filter(n=>n==="request.json"||n==="state.json")) {
+      for (const part of (await names(path.join(jobs,job))).filter(n=>["request.json","state.json","retained.log"].includes(n))) {
         await fs.mkdir(target,{recursive:true,mode:0o700});
         await linkFile(path.join(jobs,job,part),path.join(target,part));
       }
@@ -244,13 +245,16 @@ async function publish(tree, {title,body="",confirmed,previewRevision}) {
 }
 
 export function worktreeActions({home, config={}, now=Date.now}) {
+  const sourceKeyOf = tree => tree.sourceStorageKey ?? physicalStorageKey(tree.sourceWorkspace);
   async function selected({workspace,id}, action) {
     if (!idPattern.test(id)) throw new Error("Choose a managed worktree.");
     const current = await fs.realpath(workspace || process.cwd());
     return locked(home, id, async () => {
       const tree = JSON.parse(await fs.readFile(path.join(registry(home),id+".json"),"utf8"));
-      if (!same(tree.sourceWorkspace,current) && !same(tree.workspace,current))
-        throw new Error("The worktree belongs to another workspace.");
+      if (!same(tree.workspace,current)) {
+        if (sourceKeyOf(tree) !== workspaceStorageKey(home,current)) throw new Error("The worktree belongs to another workspace.");
+        if (!same(tree.sourceWorkspace,current)) throw new Error("The task worktree is still registered to " + tree.sourceWorkspace + ". Its conversation remains available in Projects.");
+      }
       await verifyTree(tree);
       return action(tree);
     });
@@ -317,7 +321,9 @@ export function worktreeActions({home, config={}, now=Date.now}) {
     },
     async worktrees({workspace}) {
       const current = await fs.realpath(workspace || process.cwd());
-      return (await records(home)).filter(t => same(t.sourceWorkspace,current) || same(t.workspace,current));
+      const sourceKey = workspaceStorageKey(home,current);
+      return (await records(home)).filter(t =>
+        same(t.workspace,current) || sourceKeyOf(t) === sourceKey);
     },
     async createWorktree({workspace,title="Task",baseRef=config.worktrees?.baseRef ?? "HEAD"}) {
       const repo = await inspectRepository(workspace);
@@ -342,7 +348,8 @@ export function worktreeActions({home, config={}, now=Date.now}) {
       if (contains(repo.root,dir) || contains(primary,dir)) throw new Error("Choose a worktree directory outside the source checkout.");
       if (contains(dir,await fs.realpath(home).catch(() => path.resolve(home)))) throw new Error("Choose an external user data directory.");
       await fs.mkdir(registry(home),{recursive:true,mode:0o700});
-      const record = {...repo,id,branch,baseRef,createdAt:now(),path:dir,workspace:path.join(dir,path.relative(repo.root,repo.sourceWorkspace))};
+      const record = {...repo,id,branch,baseRef,createdAt:now(),path:dir,workspace:path.join(dir,path.relative(repo.root,repo.sourceWorkspace)),
+        sourceStorageKey:workspaceStorageKey(home,repo.sourceWorkspace)};
       await git(repo.root, ["worktree","add","-b",branch,dir,repo.base]);
       try {
         try {

@@ -4,6 +4,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
   const status = by("projectChatStatus");
   const multiDialog = by("multiFolderDialog");
   let project, workspace, sessionId, historyRequest = 0, visible = false, running = false;
+  let missing = new Set();
 
   function row(list, title, action, selected) {
     const item = document.createElement("li"), button = document.createElement("button");
@@ -28,12 +29,49 @@ function createProjectsPane(by, api, showProjects, openChat) {
   function openProject(fields) {
     if (!running && project) api.postMessage({type:"openProject",id:project.id,...fields});
   }
+  function updateNewChatControls() {
+    const unavailable = running || !workspace || missing.has(workspace);
+    by("projectNewChat").disabled = unavailable;
+    by("projectMultiChat").disabled = unavailable || !project?.folders.some(path => path !== workspace && !missing.has(path));
+  }
+  function renderFolders() {
+    const focused = folders.contains(document.activeElement) && document.activeElement.dataset.key;
+    folders.replaceChildren();
+    for (const path of project?.folders || []) {
+      const disconnected = missing.has(path);
+      const button = row(folders,disconnected ? "Locate folder…" : folderLabel(path),() => {
+        if (disconnected) api.postMessage({type:"reconnectProjectFolder",id:project.id,folder:path});
+        else openProject({folder:path});
+      },path === workspace);
+      button.dataset.key = path;
+      button.title = path;
+      if (disconnected) {
+        const label = document.createElement("small");
+        label.className = "missing-project-folder";
+        label.textContent = "Unavailable · " + path;
+        button.append(label);
+        button.setAttribute("aria-label","Locate folder: " + path);
+      } else {
+        const icon = document.createElement("span");
+        icon.className = "side-nav-icon icon-files";
+        icon.setAttribute("aria-hidden","true");
+        button.prepend(icon);
+      }
+      if (path === focused) button.focus({preventScroll:true});
+    }
+    updateNewChatControls();
+  }
   async function refreshHistory() {
     const ticket = ++historyRequest;
     if (!project || !visible) return;
     try {
-      const sessions = await api.projectSessions(project.id);
+      const result = await api.projectSessions(project.id);
       if (ticket !== historyRequest) return;
+      const {sessions} = result;
+      if (result.missing.length !== missing.size || result.missing.some(path=>!missing.has(path))) {
+        missing = new Set(result.missing);
+        renderFolders();
+      }
       const focused = chats.contains(document.activeElement) && document.activeElement.dataset.chat;
       chats.replaceChildren();
       for (const chat of sessions) {
@@ -49,7 +87,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
         button.append(folder);
         if (button.dataset.chat === focused) button.focus({preventScroll:true});
       }
-      status.textContent = sessions.length ? "" : "No conversations in this project yet.";
+      status.textContent = sessions.length ? "" : missing.size ? "Reconnect an unavailable folder to see its conversations." : "No conversations in this project yet.";
     } catch (error) {
       if (ticket === historyRequest) status.textContent = error.message || "Could not load project conversations.";
     }
@@ -59,7 +97,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
     const previousId = project?.id;
     project = items.find(item => item.id === message.projectId);
     workspace = message.workspace;
-    const focus = [...projectList.querySelectorAll("button"),...folders.querySelectorAll("button")]
+    const focus = [...projectList.querySelectorAll("button")]
       .find(button => button === document.activeElement)?.dataset.key;
     projectList.replaceChildren();
     for (const item of items) {
@@ -71,17 +109,8 @@ function createProjectsPane(by, api, showProjects, openChat) {
     by("projectEmpty").hidden = items.length > 0;
     by("projectContents").hidden = !project;
     by("projectMultiChat").hidden = !(project?.folders.length > 1);
-    folders.replaceChildren();
-    if (project) for (const path of project.folders) {
-      const button = row(folders,folderLabel(path),() => openProject({folder:path}),path === workspace);
-      const icon = document.createElement("span");
-      icon.className = "side-nav-icon icon-files";
-      icon.setAttribute("aria-hidden","true");
-      button.prepend(icon);
-      button.dataset.key = path;
-      button.title = path;
-      if (path === focus) button.focus({preventScroll:true});
-    }
+    if (previousId !== project?.id) missing.clear();
+    renderFolders();
     if (previousId !== project?.id) {
       chats.replaceChildren();
       status.textContent = project ? "Loading conversations…" : "";
@@ -117,7 +146,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
     const choices = by("projectReadFolders");
     for (const label of choices.querySelectorAll("label")) label.remove();
     by("projectPrimary").textContent = "Edits and commands use " + workspace;
-    for (const path of project.folders.filter(path => path !== workspace)) {
+    for (const path of project.folders.filter(path => path !== workspace && !missing.has(path))) {
       const label = document.createElement("label"), input = document.createElement("input");
       input.type = "checkbox";
       input.value = path;
@@ -150,8 +179,10 @@ function createProjectsPane(by, api, showProjects, openChat) {
     if (message.type === "running" || message.type === "finished" || (message.type === "error" && !message.background)) {
       running = message.type === "running";
       for (const button of by("sideProjectsPane").querySelectorAll("button")) button.disabled = running;
+      updateNewChatControls();
     }
   });
+  window.addEventListener("focus",refreshHistory);
   return function setVisible(next) {
     if (visible === next) return;
     visible = next;

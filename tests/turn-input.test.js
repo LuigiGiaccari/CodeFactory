@@ -51,6 +51,23 @@ test("side answers use the saved context and read tools; later prompts and summa
   assert.equal((await readManifest(home,workspace,sessionId)).ledger.length,calls.length);
 });
 
+test("side-question attachment receipts retain their parent index across repeated side exchanges",async t=>{
+  const {engine,workspace} = await fixture(t,()=>({content:"Answer."}));
+  const {sessionId} = await engine.run({workspace,prompt:"Start."});
+  const session={workspace,sessionId};
+  await engine.run({...session,prompt:"First aside.",sideQuestion:true});
+  await fs.writeFile(path.join(workspace,"sample.txt"),"Attached text.");
+  const selection=await engine.readSelection(workspace,"sample.txt",1,1);
+  let receipt;
+  await engine.run({...session,prompt:"Second aside.",sideQuestion:true,attachments:[selection],
+    onAttachmentReceipt:event=>{receipt=event;}});
+  const {entries}=await engine.conversationPage(session);
+  const attached=entries.find(entry=>entry.text.startsWith("Second aside."));
+  assert.equal(attached.index,4);
+  assert.deepEqual(receipt,{index:attached.index,text:attached.text,attachments:attached.attachments});
+  assert.equal(attached.attachments.promptLength,"Second aside.".length);
+});
+
 test("steering suppresses tools proposed before a correction, persists the correction and continues the same turn",async t => {
   let pending = [];
   const {engine,workspace,calls} = await fixture(t,(_request,n) => {

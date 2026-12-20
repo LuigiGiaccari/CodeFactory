@@ -3,14 +3,17 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { killGroup, startProcess } from "./command.js";
 import { publish, read, tailBytes } from "./job-store.js";
+import { retainedJobLog } from "./job-log.js";
 import { withWorktreeRun } from "./worktrees.js";
 
 // Each worker owns exactly one approved process tree and one private job directory.
 const [dir,home] = process.argv.slice(2);
 const request = await read(path.join(dir,"request.json"));
 const tails = {stdout:Buffer.alloc(0),stderr:Buffer.alloc(0)};
+const log = retainedJobLog();
 let truncated = false, revision = 0;
 function collect(stream,chunk) {
+  log.append(chunk);
   const tail=tails[stream];
   if (tail.length + chunk.length > tailBytes) truncated=true;
   tails[stream]=Buffer.concat([tail.subarray(Math.max(0,tail.length+chunk.length-tailBytes)),chunk.subarray(-tailBytes)]);
@@ -49,9 +52,15 @@ async function run() {
   child.once("error",error=>{ended={error:error.message};});
   child.once("close",(exitCode,signal)=>{ended ??= {exitCode,signal};});
   let publishedAt=0, publishedRevision=-1;
+  let loggedAt=0, loggedRevision=0;
   try {
     while (!ended) {
       if (!cancelled && await cancellationRequested()) { cancelled=true; killGroup(child); }
+      if (revision !== loggedRevision && Date.now()-loggedAt >= 1000) {
+        loggedRevision=revision;
+        await log.save(dir);
+        loggedAt=Date.now();
+      }
       if (revision !== publishedRevision || Date.now()-publishedAt > 5000) {
         publishedRevision=revision;
         await save("running");
@@ -60,6 +69,7 @@ async function run() {
       await delay(150);
     }
     const state = cancelled ? "cancelled" : ended.exitCode === 0 ? "succeeded" : "failed";
+    if (loggedRevision !== revision) await log.save(dir);
     await save(state,ended);
   } finally {
     if (!ended) killGroup(child);
