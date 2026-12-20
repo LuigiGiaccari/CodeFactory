@@ -53,7 +53,7 @@
   }
   function updateSend() {
     const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
-    const draftBlocked = locked || setupIncomplete || awaitingDraftReady || waitingForModel;
+    const draftBlocked = locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || waitingForModel;
     suggestions.updateButtons(draftBlocked);
     const incompatible = incompatibleImages();
     const warning = by("imageCompatibility");
@@ -98,8 +98,9 @@
       else storage.removeItem("codefactory.draft."+key);
     }
   }
-  let awaitingDraftReady = false, currentLocation;
+  let awaitingDraftReady = false, currentLocation, workspaceKey;
   function selectDraft(location) {
+    workspaceKey = location.workspaceKey;
     if (!editor && currentLocation !== location.conversationKey) awaitingDraftReady = true;
     currentLocation = location.conversationKey;
     updateSend();
@@ -250,7 +251,10 @@
       estimate.title = m.unavailable ? "" : "Includes "+m.toolTokens+" tool-definition tokens and "+m.imageTokens+" image tokens.";
     }
     if (m.type === "workflowState" && !locked && m.state?.lastTurn) showMetrics(m.state.lastTurn);
-    if (m.type === "desktopSetup" && !editor) {
+    if (m.type === "newDraftSettled" && !editor) {
+      prompt.readOnly = false;
+      updateSend();
+    } else if (m.type === "desktopSetup" && !editor) {
       setupIncomplete = !m.profileName || !m.workspace;
       updateSend();
     } else if (m.type === "ready") {
@@ -402,7 +406,6 @@
   else transport.onMessage(receive);
   for (const id of [
     "setup",
-    "new",
     "attach",
     "chooseWorkspace",
     "cancel",
@@ -411,6 +414,15 @@
     "openIssue",
   ])
     by(id).onclick = () => post(id);
+  by("new").onclick = () => {
+    if (editor) return post("new");
+    if (locked || prompt.readOnly) return;
+    // The host may still be saving the selection and loading the next draft.
+    // Typing here would otherwise update the conversation being left.
+    prompt.readOnly = true;
+    updateSend();
+    post("new",{workspaceKey});
+  };
   by("issueDialog").oncancel = () => post("cancelIssue");
   by("cancelIssue").onclick = () => {
     by("issueDialog").close();

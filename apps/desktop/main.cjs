@@ -274,6 +274,9 @@ async function initialize() {
     if (!chat) return;
     if (msg?.type === "parallel") {
       void openConversation(chat.workspace(),true,chat.projectId()).catch(error=>chat.win.webContents.send("codefactory:response",{type:"error",message:error.message}));
+    } else if (msg?.type === "new") {
+      // Restore editing even when the host declines a stale request or setup is incomplete.
+      void chat.host.handle(msg).finally(() => chat.send({type:"newDraftSettled"}));
     } else void chat.host.handle(msg);
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));

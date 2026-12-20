@@ -457,8 +457,8 @@ export function createChatHost(api) {
         if (issueUrl) await api.openIssue(issueUrl);
       } else if (message.type === "new") {
         if (message.workspaceKey && message.workspaceKey !== locationKey()) return;
-        changeConversation(undefined);
         await api.setSelectedSession?.(workspace,undefined);
+        changeConversation(undefined);
         await refresh();
       } else if (message.type === "resume") {
         if (!workspace) throw Error("Choose a workspace first.");

@@ -407,8 +407,7 @@
       item.className = "side-session-row";
       const row = button("", () => {
         if (!isNew) return resumeSession(session.sessionId);
-        api.postMessage({type:"new",workspaceKey});
-        if (narrow.matches) collapse();
+        by("new").click();
       });
       label(row, draft ? name+" · Draft" : name);
       row.dataset.sessionId = session.sessionId;
