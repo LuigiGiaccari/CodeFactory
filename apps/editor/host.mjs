@@ -240,7 +240,7 @@ export function createChatHost(api) {
         await activateWorkspace();
       } else if (message.type === "addProjectFolder") {
         await api.addProjectFolder?.(message.id);
-      } else if (["chooseWorkspace","openProject","createProject"].includes(message.type)) {
+      } else if (["chooseWorkspace","openProject","createProject","reconnectProjectFolder"].includes(message.type)) {
         const firstWorkspace = !baseWorkspace;
         const changed = message.type === "chooseWorkspace" ? await api.chooseWorkspace(message.recent) :
           await api.chooseProject?.(message);
@@ -364,7 +364,8 @@ export function createChatHost(api) {
         const items=await instance.jobs(scope);
         const latestActive=monitor && items.find(item=>["running","starting"].includes(item.state));
         id=items.some(item=>item.id===id)?id:latestActive?.id || items[0]?.id;
-        const output=id && (!monitor || message.includeOutput) ? await instance.jobOutput({...scope,id}) : null;
+        const output=id && (!monitor || message.includeOutput) ? await instance.jobOutput({...scope,id,
+          includeRetainedLog:monitor && message.includeRetainedLog === true}) : null;
         post(monitor?"jobMonitor":"jobs",{ticket:monitor?message.monitorTicket:message.ticket,
           ...scope,items,id,output});
       } else if (message.type === "rules") {
@@ -533,10 +534,14 @@ export function createChatHost(api) {
         post("running",{conversationKey});
         let lastTurn, work, replyIndex, userMessageIndex, outcome = "cancelled";
         let activity = {phase:"preparing",toolCalls:0};
-        async function approval(action) {
+        async function approval(action, allowRevision = false) {
           if (controller.signal.aborted) return false;
           post("turnActivity",{...activity,phase:"approval"});
-          try { return await action() === true && !controller.signal.aborted; }
+          try {
+            const decision = await action();
+            if (controller.signal.aborted) return false;
+            return allowRevision ? decision : decision === true;
+          }
           finally { if (!controller.signal.aborted) post("turnActivity",activity); }
         }
         const toolApproval = (title, proposal) => approval(() => api.approveTool(title,proposal,controller.signal));
@@ -564,7 +569,7 @@ export function createChatHost(api) {
               streamed = true;
               post("delta", { text: String(chunk) });
             },
-            approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare)),
+            approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare),true),
             approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),
             approveRead: proposal => toolApproval("Allow this read?",proposal),
             approveMcp: proposal => toolApproval(proposal.kind === "connect" ? "Start this MCP server?" : "Allow this MCP tool call?",proposal),
@@ -730,7 +735,7 @@ export function createChatHost(api) {
     }
     const foreground = !["ready","historyPage","jobList","inbox"].includes(message.type);
     const changesContext = startsRun ||
-      ["new","resume","fork","chooseWorkspace","openProject","createProject","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
+      ["new","resume","fork","chooseWorkspace","openProject","createProject","reconnectProjectFolder","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
     if (changesContext || (foreground && suggestionRequest?.automatic)) suggestionRequest?.controller.abort();
     if (changesContext || ["saveMcpServer","setMcpServerEnabled"].includes(message.type)) connectionTest?.controller.abort();
     // Keep reports, previews and workspace changes in arrival order, including
@@ -762,7 +767,14 @@ export function createChatHost(api) {
       return context.addAll(items);
     });
   }
-  return { handle, attachSelection, attachPastedImages, selectionTarget, activeWorkspace:()=>workspace, activeSession:()=>sessionId, cancel: () => {
+  function attachDroppedFiles(files,expectedKey) {
+    if (runRequested) throw Error("Wait for the current response to finish before adding files.");
+    return enqueue(()=>{
+      if (lifetime.signal.aborted || conversationKey!==expectedKey) throw Error("The conversation changed. Drop the files again.");
+      return context.addFiles(files);
+    });
+  }
+  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, activeWorkspace:()=>workspace, activeSession:()=>sessionId, cancel: () => {
     estimation?.abort();
     suggestionRequest?.controller.abort();
     connectionTest?.controller.abort();

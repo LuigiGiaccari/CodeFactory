@@ -14,6 +14,7 @@
   </div>
   <button id="toolsToggle" type="button" popovertarget="toolsMenu">Tools<span class="disclosure-arrow" aria-hidden="true"></span></button>
   <div id="toolsMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="toolsToggle">
+    <button id="openCommandPalette" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+P">Find an action…</button>
     <div class="menu-section">
       <button id="rules" type="button">Instructions</button>
       <button id="memory" type="button">Memory</button>
@@ -46,6 +47,14 @@
     <button id="desktop-install" type="button" hidden>Restart to update</button>
   </div>
 </header>
+<dialog id="commandPalette" aria-labelledby="commandHeading">
+  <div class="side-heading"><h2 id="commandHeading">Find an action</h2>
+    <form method="dialog"><button class="side-small" aria-label="Close action search">×</button></form>
+  </div>
+  <input id="commandInput" role="combobox" aria-label="Search actions" aria-autocomplete="list" aria-expanded="true" aria-controls="commandList" placeholder="Search actions" autocomplete="off" spellcheck="false">
+  <ul id="commandList" role="listbox" aria-label="Matching actions"></ul>
+  <p id="commandStatus" role="status"></p>
+</dialog>
 <main>
   <select id="sessions" aria-label="Saved conversations" hidden><option value="">Conversations</option></select>
   <div class="conversation-content">
@@ -63,9 +72,20 @@
       <code id="jobMonitorCommand"></code>
       <div class="monitor-controls">
         <span id="jobMonitorState" role="status"></span>
+        <button id="jobMonitorFind" type="button" aria-controls="jobLogSearch">Find in output</button>
         <button id="jobMonitorReuse" type="button" hidden>Use this command again</button>
         <button id="jobMonitorCancel" type="button" hidden>Cancel job</button>
       </div>
+      <div id="jobLogSearch" hidden>
+        <label>Find in saved output <input id="jobLogQuery" type="search" maxlength="1024"></label>
+        <div class="monitor-search-controls">
+          <button type="button" id="jobLogNext" disabled>Next match</button>
+          <button type="button" id="jobLogLive">Back to live output</button>
+        </div>
+        <span id="jobLogCoverage"></span>
+        <span role="status" id="jobLogCount"></span>
+      </div>
+      <pre id="jobLogExcerpt" aria-label="Matching job output" hidden></pre>
       <pre id="jobMonitorOutput" role="region" aria-label="Job output" tabindex="0"></pre>
     </aside>
   </div>
@@ -83,6 +103,7 @@
         <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog">Usage</button>
         <span id="contextEstimate"></span>
         <span id="promptHint" role="status"></span>
+        <button id="useFollowup" type="button" hidden>Use in draft</button>
         <button id="improve" type="button" title="Improve the draft or inline suggestion with the selected model" disabled>Improve prompt</button>
       </div>
       <div id="draftModelNotice" role="status" hidden></div>
@@ -98,11 +119,11 @@
       <div class="composer-actions">
         <button id="attachToggle" type="button" popovertarget="attachMenu"><span class="attachment-icon" aria-hidden="true"></span>Attach</button>
         <div id="attachMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="attachToggle">
-          <button id="attach" type="button">Attach text</button>
+          <button id="attach" type="button">Attach files…</button>
           <button id="attachSelection" type="button">Attach selected code</button>
           <button id="attachImage" type="button">Attach image</button>
           <button id="editorContext" type="button" hidden>Diagnostics and symbols</button>
-          <small>Paste a screenshot into the message with Ctrl+V.</small>
+          <small>Drop files onto the message or paste a screenshot with Ctrl+V.</small>
         </div>
         <div class="composer-options">
           <select id="mode" aria-label="Conversation mode" title="Conversation mode">

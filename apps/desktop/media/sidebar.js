@@ -85,7 +85,7 @@
   by("chat").addEventListener("open-workspace-file", event => {
     if (workspaceKey) openWorkspaceFile(event.detail.path,event.detail.line);
   });
-  const changeTextSearchWorkspace = createFileTextSearch(by,
+  const textSearch = createFileTextSearch(by,
     (query,selectedPath) => api.files({action:"findText",query,workspaceKey,selectedPath}),
     (match,query) => preview(match.path,{line:match.line,column:match.column,match:{...match,query},focus:true}),
     () => largeFile && selectedFile);
@@ -697,6 +697,7 @@
     const previous = shownLocation;
     shownLocation = undefined;
     const paging = !!page && !refresh && !saved;
+    if (!match && !refresh && !page) textSearch.leavePreview();
     if (focus) changedFiles.all();
     if (saved) fileHistory.visit(saved);
     else if (!refresh && !paging && diff === undefined) fileHistory.hide();
@@ -1030,13 +1031,13 @@
       refreshSessions(m.sessions);
     } else if (m.type === "attached") {
       updateDraft(attachmentDrafts,m.draftKey,!!m.items?.length);
-    } else if (m.type === "location" && workspaceKey !== m.workspaceKey) {
+    } else if (m.type === "location" && (m.workspaceChanged || workspaceKey !== m.workspaceKey)) {
       workspaceKey = m.workspaceKey;
       textDrafts.clear();
       attachmentDrafts.clear();
       draftsOnly = false;
       draftsToggle.setAttribute("aria-pressed","false");
-      changeTextSearchWorkspace(!!workspaceKey);
+      textSearch.changeWorkspace(!!workspaceKey);
       by("sideFindFile").disabled = !workspaceKey;
       if (by("quickOpenDialog").open) by("quickOpenDialog").close();
       if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();

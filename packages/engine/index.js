@@ -209,7 +209,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
         };
         await verify();
         approval = async (proposal,compare) => {
-          if (await approveEdit?.(proposal,compare) !== true) return false;
+          const decision = await approveEdit?.(proposal,compare);
+          if (decision !== true) return decision;
           try { baseline=await editor?.beforeEdit?.(target.path,editorContext); }
           catch { signal?.throwIfAborted(); }
           await verify();

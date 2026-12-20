@@ -17,8 +17,12 @@ async function textFile(filename) {
       length+=bytesRead;
     }
     const bytes=buffer.subarray(0,length);
-    if (length>textLimit || bytes.includes(0)) throw Error("Choose a text file of 64 KB or less.");
-    return {name:path.basename(filename),text:new TextDecoder("utf-8",{fatal:true}).decode(bytes)};
+    if (length>textLimit) throw Error("Choose a text file of 64 KB or less.");
+    if (bytes.includes(0)) throw Error("This is not a UTF-8 text file.");
+    let text;
+    try { text=new TextDecoder("utf-8",{fatal:true}).decode(bytes); }
+    catch { throw Error("This is not a UTF-8 text file."); }
+    return {name:path.basename(filename),text};
   } finally {await file.close();}
 }
 
@@ -39,15 +43,38 @@ export function contextPanel(api,getEngine,post) {
     attachments=next;
     report();
   }
+  function append(next,item) {
+    if (next.size>=8) throw Error("Remove an attachment before adding another (maximum eight).");
+    if (item.kind==="image") {
+      let total=item.bytes.length;
+      for (const other of next.values()) if (other.kind==="image") total+=other.bytes.length;
+      if (total>8*1024*1024) throw Error("The attached images exceed 8 MiB.");
+    }
+    next.set(randomUUID(),item);
+  }
   async function addAll(items,replacing) {
     const next=new Map(attachments);
     if (replacing) next.delete(replacing);
-    if (next.size+items.length>8) throw Error("Remove an attachment before adding another (maximum eight).");
-    let total=0;
-    for (const item of [...next.values(),...items]) total+=item.kind==="image"?item.bytes.length:0;
-    if (total>8*1024*1024) throw Error("The attached images exceed 8 MiB.");
-    for (const item of items) next.set(randomUUID(),item);
+    for (const item of items) append(next,item);
     await replace(next);
+  }
+  async function addFiles(files,imagesOnly=false) {
+    if (!files.length) return;
+    const next=new Map(attachments), skipped=[];
+    for (const file of files) {
+      try {
+        if (next.size>=8) throw Error("The draft already has eight attachments.");
+        const image=imagesOnly || /\.(png|jpe?g|webp)$/i.test(file);
+        const item=image ? await api.readAttachmentImage(file) : await textFile(file);
+        append(next,item);
+      } catch (error) {
+        skipped.push(path.basename(file)+" — "+error.message);
+      }
+    }
+    const count=next.size-attachments.size;
+    if (count) await replace(next);
+    const status=count+" "+(count===1?"file":"files")+" attached.";
+    post("batchAttached",{summary:status+(skipped.length ? " Skipped: "+skipped.join("; ") : "")});
   }
   function add(item) { if (item) return addAll([item]); }
   async function reset() {
@@ -56,7 +83,7 @@ export function contextPanel(api,getEngine,post) {
     else report();
   }
   return {
-    add,addAll,
+    add,addAll,addFiles,
     reset,
     async attachmentDrafts(sessions) {
       if (!api.imageDrafts || !draftKey) return;
@@ -107,11 +134,13 @@ export function contextPanel(api,getEngine,post) {
           }
           break;
         case "attach": {
+          if (api.chooseAttachmentFiles) { await addFiles(await api.chooseAttachmentFiles(false)); break; }
           const file=await api.chooseAttachment();
           if (file) await add(await textFile(file));
           break;
         }
         case "attachImage": {
+          if (api.chooseAttachmentFiles) { await addFiles(await api.chooseAttachmentFiles(true),true); break; }
           const file=await api.chooseImage();
           if (file) await add(await (await getEngine()).readImage(file));
           break;

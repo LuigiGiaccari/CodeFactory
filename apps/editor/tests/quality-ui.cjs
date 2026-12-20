@@ -35,22 +35,32 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   await frame.locator("#composer #improve").click();
   await frame.waitForFunction(value=>document.querySelector("#prompt").value===value,quality.suggestion);
   assert.equal(await rows.count(),chat);
-  await draft.fill(quality.progress);
-  await frame.locator("#send").click();
-  await frame.waitForFunction(value=>document.querySelector("#prompt").placeholder===value,quality.followup);
-  assert.equal(await draft.inputValue(),"");
-  await draft.fill("Use my own prompt instead.");
-  assert.notEqual(await draft.getAttribute("placeholder"),quality.followup);
-  await draft.fill(quality.progress);
-  await frame.locator("#send").click();
-  await frame.waitForFunction(value=>document.querySelector("#prompt").placeholder===value,quality.followup);
-  await draft.press("Tab");
-  assert.equal(await draft.inputValue(),quality.followup);
+  const useFollowup=frame.locator("#useFollowup");
+  for (const action of ["type","tab","click"]) {
+    await draft.fill(quality.progress);
+    await frame.locator("#send").click();
+    await useFollowup.waitFor({state:"visible"});
+    const preview=await draft.getAttribute("placeholder");
+    assert.equal(preview,quality.followup);
+    assert.equal(await draft.inputValue(),"");
+    const beforeAction=await rows.count();
+    if (action==="type") {
+      await draft.fill("Use my own prompt instead.");
+      assert.notEqual(await draft.getAttribute("placeholder"),preview);
+    } else {
+      if (action==="tab") await draft.press("Tab");
+      else await useFollowup.click();
+      assert.equal(await draft.inputValue(),preview);
+    }
+    await useFollowup.waitFor({state:"hidden"});
+    assert.equal(await rows.count(),beforeAction);
+  }
   const completed=JSON.parse(await fs.readFile(file,"utf8"));
-  assert.equal(completed.messages.length+completed.historyParts.messages.reduce((n,part)=>n+part.count,0),quality.count+4);
-  assert.ok(completed.ledger.filter(row=>row.kind==="suggestion" && row.status==="success").length>=3);
+  assert.equal(completed.messages.length+completed.historyParts.messages.reduce((n,part)=>n+part.count,0),quality.count+6);
+  assert.ok(completed.ledger.filter(row=>row.kind==="suggestion" && row.status==="success").length>=4);
   await frame.locator("#new").click();
   await frame.waitForFunction(()=>document.querySelector("#promptHint").textContent==="Tab to accept");
+  assert.equal(await useFollowup.isVisible(),false);
   assert.equal(await draft.inputValue(),"");
   const starter=await draft.getAttribute("placeholder");
   await draft.press("Tab");

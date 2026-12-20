@@ -5,6 +5,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
   const search = by("projectChatSearch");
   let project, workspace, sessionId, historyRequest = 0, visible = false, running = false;
   let searchTimer, pendingSearch, openFirst = false;
+  let missing = new Set();
 
   function row(list, title, action, selected) {
     const item = document.createElement("li"), button = document.createElement("button");
@@ -38,6 +39,33 @@ function createProjectsPane(by, api, showProjects, openChat) {
     if (pendingSearch) void api.searchProject(pendingSearch.id,"").catch(() => {});
     pendingSearch = undefined;
   }
+  function renderFolders() {
+    const focused = folders.contains(document.activeElement) && document.activeElement.dataset.key;
+    folders.replaceChildren();
+    for (const path of project?.folders || []) {
+      const disconnected = missing.has(path);
+      const button = row(folders,disconnected ? "Locate folder…" : folderLabel(path),() => {
+        if (disconnected) api.postMessage({type:"reconnectProjectFolder",id:project.id,folder:path});
+        else openProject({folder:path});
+      },path === workspace);
+      button.dataset.key = path;
+      button.title = path;
+      if (disconnected) {
+        const label = document.createElement("small");
+        label.className = "missing-project-folder";
+        label.textContent = "Unavailable · " + path;
+        button.append(label);
+        button.setAttribute("aria-label","Locate folder: " + path);
+      } else {
+        const icon = document.createElement("span");
+        icon.className = "side-nav-icon icon-files";
+        icon.setAttribute("aria-hidden","true");
+        button.prepend(icon);
+      }
+      if (path === focused) button.focus({preventScroll:true});
+    }
+    by("projectNewChat").disabled = running || !workspace || missing.has(workspace);
+  }
   async function refreshHistory() {
     const ticket = ++historyRequest;
     clearTimeout(searchTimer);
@@ -47,9 +75,13 @@ function createProjectsPane(by, api, showProjects, openChat) {
     if (!query) cancelSearch();
     try {
       if (query) pendingSearch = {id:project.id,ticket};
-      const {rows:sessions,truncated} = query ? await api.searchProject(project.id,query) :
-        {rows:await api.projectSessions(project.id)};
+      const result = query ? await api.searchProject(project.id,query) : await api.projectSessions(project.id);
       if (ticket !== historyRequest) return;
+      const sessions = query ? result.rows : result.sessions;
+      if (result.missing.length !== missing.size || result.missing.some(path=>!missing.has(path))) {
+        missing = new Set(result.missing);
+        renderFolders();
+      }
       const focused = chats.contains(document.activeElement) && document.activeElement.dataset.key;
       chats.replaceChildren();
       for (const chat of sessions) {
@@ -76,8 +108,9 @@ function createProjectsPane(by, api, showProjects, openChat) {
         }
         if (button.dataset.key === focused) button.focus({preventScroll:true});
       }
-      if (!query) status.textContent = sessions.length ? "" : "No conversations in this project yet.";
-      else if (truncated) status.textContent = "Showing the first 60 matches. Refine your search to see others.";
+      if (!sessions.length && missing.size) status.textContent = "Reconnect an unavailable folder to see its conversations.";
+      else if (!query) status.textContent = sessions.length ? "" : "No conversations in this project yet.";
+      else if (result.truncated) status.textContent = "Showing the first 60 matches. Refine your search to see others.";
       else status.textContent = sessions.length ? sessions.length + (sessions.length === 1 ? " match" : " matches") :
         "No matching conversations in this project.";
       if (query && openFirst && document.activeElement === search) chats.querySelector("button:enabled")?.click();
@@ -114,7 +147,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
     const previousId = project?.id;
     project = items.find(item => item.id === message.projectId);
     workspace = message.workspace;
-    const focus = [...projectList.querySelectorAll("button"),...folders.querySelectorAll("button")]
+    const focus = [...projectList.querySelectorAll("button")]
       .find(button => button === document.activeElement)?.dataset.key;
     projectList.replaceChildren();
     for (const item of items) {
@@ -125,17 +158,8 @@ function createProjectsPane(by, api, showProjects, openChat) {
     }
     by("projectEmpty").hidden = items.length > 0;
     by("projectContents").hidden = !project;
-    folders.replaceChildren();
-    if (project) for (const path of project.folders) {
-      const button = row(folders,folderLabel(path),() => openProject({folder:path}),path === workspace);
-      const icon = document.createElement("span");
-      icon.className = "side-nav-icon icon-files";
-      icon.setAttribute("aria-hidden","true");
-      button.prepend(icon);
-      button.dataset.key = path;
-      button.title = path;
-      if (path === focus) button.focus({preventScroll:true});
-    }
+    if (previousId !== project?.id) missing.clear();
+    renderFolders();
     if (previousId !== project?.id) {
       search.value = "";
       openFirst = false;
@@ -178,8 +202,10 @@ function createProjectsPane(by, api, showProjects, openChat) {
     if (message.type === "running" || message.type === "finished" || (message.type === "error" && !message.background)) {
       running = message.type === "running";
       for (const button of by("sideProjectsPane").querySelectorAll("button")) button.disabled = running;
+      by("projectNewChat").disabled = running || !workspace || missing.has(workspace);
     }
   });
+  window.addEventListener("focus",refreshHistory);
   return function setVisible(next) {
     if (visible === next) return;
     visible = next;

@@ -109,6 +109,7 @@ test("native selection actions are bound to a single draft, including queued swi
   const change=host.handle({type:"new"});
   const image={kind:"image",name:"Screenshot.png",bytes:new Uint8Array(8)};
   await Promise.all([
+    assert.rejects(host.attachDroppedFiles([path.join(root,"notes.txt")],old),/conversation changed/i),
     assert.rejects(host.attachPastedImages([image],old),/conversation changed/i),
     assert.rejects(host.attachSelection(excerpt,root,old),/conversation changed/i),
     change,
@@ -118,6 +119,7 @@ test("native selection actions are bound to a single draft, including queued swi
   await assert.rejects(host.attachSelection(excerpt,path.resolve("other"),current),/conversation changed/i);
   const staged=host.attachSelection(excerpt,root,current);
   const turn=host.handle({type:"run",prompt:"Use the excerpt."});
+  assert.throws(()=>host.attachDroppedFiles([path.join(root,"notes.txt")],current),/current response/);
   assert.throws(()=>host.attachPastedImages([image],current),/current response/);
   await Promise.all([staged,turn]);
   assert.deepEqual(runs[0].attachments,[excerpt]);

@@ -71,6 +71,12 @@
     <section id="sidePreviewPane" aria-label="File preview" hidden>
       <div class="side-heading"><strong id="sideFileTitle"></strong><button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview">×</button></div>
       <div id="sidePreviewStatus" class="side-muted" role="status"></div>
+      <div id="matchNavigation" class="side-actions" role="group" aria-label="File search matches" hidden>
+        <button id="previousMatch" type="button" class="side-small" aria-keyshortcuts="Shift+F3" title="Previous match (Shift+F3)">Previous match</button>
+        <span id="matchPosition" role="status"></span>
+        <button id="nextMatch" type="button" class="side-small" aria-keyshortcuts="F3" title="Next match (F3)">Next match</button>
+        <button id="backToMatches" type="button" class="side-small" aria-haspopup="dialog">Back to results</button>
+      </div>
       <button id="sideSearchCurrentFile" type="button" class="side-small" aria-haspopup="dialog" hidden>Search this file</button>
       <div id="sideFilePages" class="side-actions" role="group" aria-label="File preview pages" hidden>
         <button id="sidePreviousLines" type="button" class="side-small">Previous lines</button>
