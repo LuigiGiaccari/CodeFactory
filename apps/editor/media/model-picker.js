@@ -83,11 +83,14 @@ function modelPicker(by, post, onSelect) {
     }
   }
 
-  function open(onlyImages) {
+  function setImageChoices(onlyImages) {
     imageChoices = onlyImages;
     by("modelHeading").textContent = onlyImages ? "Choose an image-capable model" : "Choose a model";
     filters.hidden = onlyImages;
     automatic.hidden = onlyImages && !imageRoutes.profiles.includes(by("presets").value);
+  }
+  function open(onlyImages) {
+    setImageChoices(onlyImages);
     by("modelStatus").textContent = "";
     search.value = "";
     render();
@@ -96,6 +99,13 @@ function modelPicker(by, post, onSelect) {
   }
   trigger.onclick = () => open(false);
   if (by("chooseImageModel")) by("chooseImageModel").onclick = () => open(true);
+  dialog.onclose = () => {
+    if (!dialog.open && imageChoices) {
+      setImageChoices(false);
+      search.value = "";
+      render();
+    }
+  };
   by("closeModels").onclick = () => dialog.close();
   search.oninput = render;
   automatic.onclick = () => choose("");
