@@ -45,7 +45,11 @@ function fitText(text, bytes, marker="…") {
 }
 
 export function projected(session, projection = session.compaction, resolve = identity) {
-  if (!projection) return resolve===identity ? session.messages : session.messages.map(resolve);
+  const onWire = stored => {
+    const message = resolve(stored);
+    return message.steering ? {role:message.role, content:message.content} : message;
+  };
+  if (!projection) return session.messages.filter(message => !message.sideQuestion).map(onWire);
   const boundary = projection.covered - (session.messageOffset ?? 0);
   const tail = session.messages.slice(boundary);
   let summary = projection.summary;
@@ -56,22 +60,24 @@ export function projected(session, projection = session.compaction, resolve = id
     summary = [summary,renderNotes(notes,1200)].filter(Boolean).join("\n");
   }
   const result = [summaryMessage(summary)];
-  if (tail[0] && tail[0].role !== "user") {
+  const first = tail.find(message => !message.sideQuestion);
+  if (first && first.role !== "user") {
     // Cutting between tool cycles can land inside one user turn. Preserve its
     // exact request and the newest complete tool cycle in the active context.
     let user = session.earlierUser;
     for (let i=boundary-1;i>=0;i--) {
-      if (session.messages[i].role === "user") { user = session.messages[i]; break; }
+      if (session.messages[i].role === "user" && !session.messages[i].sideQuestion) { user = session.messages[i]; break; }
     }
-    if (user) result.push(resolve(user));
+    if (user) result.push(onWire(user));
   }
   const excerpt = projection.toolExcerpt;
   return result.concat(tail.map((stored,i) => {
-    const message = resolve(stored);
+    if (stored.sideQuestion) return null;
+    const message = onWire(stored);
     if (!excerpt || projection.covered+i>=excerpt.end || message.role!=="tool" || typeof message.content!=="string") return message;
     const content = fitText(message.content,excerpt.bytes,"\n[… tool output omitted during context compaction …]\n");
     return content===message.content ? message : {...message,content};
-  }));
+  }).filter(Boolean));
 }
 
 function boundary(session, tailBudget) {
@@ -79,6 +85,7 @@ function boundary(session, tailBudget) {
   let retained = 0, split = null;
   for (let i = session.messages.length - 1; i > first; i--) {
     const message = session.messages[i];
+    if (message.sideQuestion) continue;
     if (message.role === "user" || message.role === "assistant" && message.tool_calls?.length) {
       if (retained > tailBudget && split !== null) break;
       split = i;
@@ -125,6 +132,7 @@ export async function compactContext({config, model, session, reason, trackedCal
     let remaining = Math.floor(inputLimit/2);
     for (let i=split-1;i>=start && remaining>80;i--) {
       const message = session.messages[i];
+      if (message.sideQuestion) continue;
       const text = excerpt(clean(message.content || "Tool request."),Math.min(1200,remaining-40));
       const line = "[m"+(offset+i+1)+"] "+message.role+": "+text;
       input.push(line); remaining -= line.length+1;

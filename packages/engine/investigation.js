@@ -1,0 +1,85 @@
+import { excerpt } from "./continuity.js";
+import { estimateTokens } from "./context.js";
+
+const maxTasks = 3;
+const rounds = 4;
+const readNames = new Set(["read_file","search_workspace","project_read","project_search"]);
+
+export const investigationTool = {type:"function",function:{
+  name:"investigate",
+  description:"Delegate independent repository questions to parallel read-only investigators. Each returns a concise finding and sources. Up to three questions per turn.",
+  parameters:{type:"object",properties:{questions:{type:"array",minItems:1,maxItems:maxTasks,
+    items:{type:"string",minLength:1,maxLength:2000}}},required:["questions"],additionalProperties:false},
+}};
+
+const instruction = "You are a read-only investigator answering one question for the conversation. Inspect the selected workspace with the available read tools. Return a concise answer with file paths and line numbers. Say what you could not verify.";
+
+export function turnInvestigations({tools,read,callModel,rules,capacity,signal}) {
+  const allowed = tools.filter(tool => readNames.has(tool.function.name));
+  const available = new Set(allowed.map(tool => tool.function.name));
+  let remaining = maxTasks;
+  // Provider calls can overlap. Hosts have a single approval dialog, so file
+  // operations (and the corresponding scoped instruction updates) take turns.
+  let reads = Promise.resolve();
+  function readOne(call) {
+    const operation = reads.then(() => {
+      signal?.throwIfAborted();
+      return read(call);
+    });
+    reads = operation.catch(() => {});
+    return operation;
+  }
+
+  async function investigate(question) {
+    const history = [{role:"user",content:question}];
+    let calls = 0, inspections = 0;
+    try {
+      for (let turn=0;turn<rounds;turn++) {
+        signal?.throwIfAborted();
+        const definitions = turn+1 < rounds ? allowed : [];
+        const messages = [{role:"system",content:[instruction,await rules()].filter(Boolean).join("\n\n")},...history];
+        if (estimateTokens(messages)+estimateTokens(definitions)>capacity())
+          throw Error("The investigation reached the selected model's context limit.");
+        calls++;
+        const response = await callModel(messages,definitions);
+        const requested = response.toolCalls ?? [];
+        if (!requested.length) {
+          if (!response.text?.trim()) throw Error("The investigator returned no answer.");
+          return {question,status:"completed",answer:excerpt(response.text.trim(),4000),calls,inspections};
+        }
+        if (!definitions.length || requested.length>3 || requested.some(tool=>tool.arguments.length>5000))
+          throw Error("The investigation exceeded its inspection limit.");
+        history.push({role:"assistant",content:null,tool_calls:requested.map(({id,name,arguments:args})=>
+          ({id,type:"function",function:{name,arguments:args}}))});
+        for (const call of requested) {
+          let result = "This investigation permits only the listed read tools.";
+          if (available.has(call.name)) {
+            inspections++;
+            try { result = (await readOne(call)).content; }
+            catch (error) { signal?.throwIfAborted(); result = "Read failed: " + error.message; }
+          }
+          history.push({role:"tool",tool_call_id:call.id,content:excerpt(result,4000)});
+        }
+      }
+    } catch (error) {
+      signal?.throwIfAborted();
+      return {question,status:"failed",error:excerpt(error.message,400),calls,inspections};
+    }
+  }
+
+  return async call => {
+    const {questions} = JSON.parse(call.arguments);
+    if (!Array.isArray(questions) || !questions.length || questions.length>remaining ||
+      questions.some(question=>typeof question!=="string" || !question.trim() || question.length>2000))
+      throw Error("Supply one to three short investigation questions. At most three are allowed in a turn.");
+    remaining -= questions.length;
+    // Wait for every child to settle (including cancellation and its usage
+    // write) before the parent can save its final transcript or release its lock.
+    const settled = await Promise.allSettled(questions.map(investigate));
+    signal?.throwIfAborted();
+    return settled.map(item => {
+      if (item.status === "rejected") throw item.reason;
+      return item.value;
+    });
+  };
+}

@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { git } from "../packages/engine/worktrees.js";
+import { deliveryEvidence } from "../packages/engine/delivery.js";
+
+test("delivery evidence binds reported checks to the PR head and the selected checkout",async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(),"cf-delivery-"));
+  t.after(() => fs.rm(root,{recursive:true,force:true}));
+  await git(root,["init","-b","topic"]);
+  await git(root,["-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","--allow-empty","-m","fixture"]);
+  const localHead = (await git(root,["rev-parse","HEAD"])).trim();
+  const noOrigin = await deliveryEvidence(root,() => assert.fail("local checkout has no origin"));
+  assert.equal(noOrigin.localHead,localHead);
+  assert.match(noOrigin.notice,/no GitHub HTTPS origin/);
+  await git(root,["remote","add","origin","https://github.com/example/project.git"]);
+  const head = "b".repeat(40);
+  const contexts = {totalCount:2,nodes:[{name:"build",status:"COMPLETED",conclusion:"FAILURE"},{context:"smoke",state:"PENDING"}]};
+  const pr = {number:8,state:"OPEN",isDraft:true,headRefOid:head,headRepository:{nameWithOwner:"Example/Project"},
+    commits:{nodes:[{commit:{oid:head,statusCheckRollup:{contexts}}}]}};
+  const result = await deliveryEvidence(root,async (workspace,owner,name,branch) => {
+    assert.deepEqual([workspace,owner,name,branch],[root,"example","project","topic"]);
+    return {nodes:[{headRepository:{nameWithOwner:"other/project"}},pr]};
+  });
+  assert.equal(result.localHead,localHead);
+  assert.equal(result.head,head);
+  assert.equal(result.state,"DRAFT");
+  assert.deepEqual(result.checks,[{name:"build",state:"FAILURE"},{name:"smoke",state:"PENDING"}]);
+  const stale = await deliveryEvidence(root,async () => ({nodes:[{...pr,headRefOid:localHead}]}));
+  assert.deepEqual(stale.checks,[]);
+  assert.match(stale.notice,/matched/);
+  const missing = await deliveryEvidence(root,async () => ({nodes:[]}));
+  assert.match(missing.notice,/No pull request/);
+  const offline = await deliveryEvidence(root,async () => { throw Error("offline"); });
+  assert.match(offline.notice,/unavailable/);
+  const switched = await deliveryEvidence(root,async () => {
+    await git(root,["switch","-c","next"]);
+    return {nodes:[pr]};
+  });
+  assert.equal(switched.number,undefined);
+  assert.match(switched.notice,/changed during lookup/);
+});

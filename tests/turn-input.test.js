@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { createEngine } from "../packages/engine/index.js";
+import { readManifest } from "../packages/engine/sessions.js";
+
+async function fixture(t, respond) {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-input-"));
+  t.after(() => fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
+  const home = path.join(tmp,"home"), workspace = path.join(tmp,"repo"), profilePath = path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    models:[{id:"sample"}],defaultProfile:"main",profiles:[{id:"main",pool:["sample"],rules:[]}]}));
+  const calls = [];
+  t.mock.method(globalThis,"fetch",async (_url,{body}) => {
+    const request = JSON.parse(body);
+    calls.push(request);
+    return Response.json({choices:[{message:respond(request,calls.length)}],usage:{prompt_tokens:11,completion_tokens:2}});
+  });
+  return {engine:await createEngine({profilePath,home}),workspace,home,calls};
+}
+
+test("side answers use the saved context and read tools; later prompts and summaries omit the entire exchange",async t => {
+  const {engine,workspace,home,calls} = await fixture(t,(request,n) => {
+    if (n===2) {
+      assert.match(JSON.stringify(request.messages),/Main goal/);
+      assert.ok(request.tools.some(tool=>tool.function.name==="read_file"));
+      assert.ok(!request.tools.some(tool=>["write_file","save_memory","investigate","web_search"].includes(tool.function.name)));
+      return {tool_calls:[{id:"denied",type:"function",function:{name:"write_file",arguments:JSON.stringify({path:"bad",content:"bad"})}}]};
+    }
+    if (n===3) {
+      assert.match(request.messages.at(-1).content,/read-only/);
+      return {content:"side-only reply"};
+    }
+    return {content:"Main response "+n};
+  });
+  const {sessionId} = await engine.run({workspace,prompt:"Main goal",mode:"act"});
+  const side = await engine.run({workspace,sessionId,prompt:"side-only question",sideQuestion:true,
+    approveEdit:()=>{throw Error("Side questions must never request edit approval");}});
+  assert.equal(side.text,"side-only reply");
+  assert.equal((await engine.sessionState({workspace,sessionId})).mode,"act");
+  const entries = (await engine.conversationPage({workspace,sessionId})).entries;
+  assert.deepEqual(entries.filter(row=>row.sideQuestion).map(row=>row.text),["side-only question","side-only reply"]);
+  await assert.rejects(fs.access(path.join(workspace,"bad")),{code:"ENOENT"});
+  await engine.run({workspace,sessionId,prompt:"Resume the goal"});
+  await engine.compact({workspace,sessionId});
+  await engine.run({workspace,sessionId,prompt:"Next step"});
+  assert.doesNotMatch(JSON.stringify(calls.slice(3)),/side-only|Side questions allow/);
+  assert.equal((await readManifest(home,workspace,sessionId)).ledger.length,calls.length);
+});
+
+test("side-question attachment receipts retain their parent index across repeated side exchanges",async t=>{
+  const {engine,workspace} = await fixture(t,()=>({content:"Answer."}));
+  const {sessionId} = await engine.run({workspace,prompt:"Start."});
+  const session={workspace,sessionId};
+  await engine.run({...session,prompt:"First aside.",sideQuestion:true});
+  await fs.writeFile(path.join(workspace,"sample.txt"),"Attached text.");
+  const selection=await engine.readSelection(workspace,"sample.txt",1,1);
+  let receipt;
+  const result=await engine.run({...session,prompt:"Second aside.",sideQuestion:true,attachments:[selection],
+    onAttachmentReceipt:event=>{receipt=event;}});
+  const {entries}=await engine.conversationPage(session);
+  const attached=entries.find(entry=>entry.text.startsWith("Second aside."));
+  assert.equal(attached.index,4);
+  assert.equal(result.userMessageIndex,attached.index);
+  assert.deepEqual((await engine.restartPoints({...session,includeIndices:true})).map(point=>point.index),[0]);
+  assert.deepEqual(receipt,{index:attached.index,text:attached.text,attachments:attached.attachments});
+  assert.equal(attached.attachments.promptLength,"Second aside.".length);
+});
+
+test("steering suppresses tools proposed before a correction, persists the correction and continues the same turn",async t => {
+  let pending = [];
+  const {engine,workspace,calls} = await fixture(t,(_request,n) => {
+    if (n===1) {
+      pending = [{id:"1",text:"Keep the file unchanged"}];
+      return {tool_calls:[{id:"old",type:"function",function:{name:"write_file",arguments:JSON.stringify({path:"old",content:"bad"})}}]};
+    }
+    if (n===2) pending = [{id:"2",text:"Also mention the test"}];
+    return {content:n===2 ? "File untouched." : "Test reported."};
+  });
+  const acknowledgements = [];
+  const result = await engine.run({workspace,prompt:"Inspect the file",steering:{
+    pending:()=>pending.slice(),received(items){acknowledgements.push(...items);pending=[];}
+  },approveEdit:()=>{throw Error("The stale tool must be skipped");}});
+  assert.equal(result.text,"Test reported.");
+  assert.equal(calls.length,3);
+  assert.match(calls[1].messages.at(-2).content,/Skipped/);
+  assert.deepEqual(calls[1].messages.at(-1),{role:"user",content:"Keep the file unchanged"});
+  assert.equal(calls[2].messages.at(-1).content,"Also mention the test");
+  assert.equal(acknowledgements.length,2);
+  await assert.rejects(fs.access(path.join(workspace,"old")),{code:"ENOENT"});
+  const {entries} = await engine.conversationPage({workspace,sessionId:result.sessionId});
+  assert.deepEqual(entries.filter(row=>row.steering).map(row=>row.text),["Keep the file unchanged","Also mention the test"]);
+  const points=await engine.restartPoints({workspace,sessionId:result.sessionId,includeIndices:true});
+  assert.deepEqual(points.map(point=>point.index),[result.userMessageIndex]);
+});

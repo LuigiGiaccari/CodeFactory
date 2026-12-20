@@ -14,12 +14,16 @@ import { suggest, secondaryText } from "./suggestions.js";
 import { memoryCall, memoryEnabled, memoryPrompt, memoryTools, privateActions } from "./private-state.js";
 import { withWorktreeRun, worktreeActions } from "./worktrees.js";
 import { jobActions } from "./jobs.js";
+import { jobTools, turnJobTools } from "./agent-jobs.js";
+import { investigationTool, turnInvestigations } from "./investigation.js";
 import { captureEdit, restartActions } from "./restart.js";
 import { collectRules, focusOn, instructionsChanged, privateRuleFilter, privateToolArguments, rulePaths } from "./rules.js";
 import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
 import { attachmentLayout, readSelection, readImage, turnAttachments } from "./attachments.js";
 import { trackTurn } from "./turn-activity.js";
+import { runSideQuestion } from "./side-question.js";
+import { projectContext } from "./project-context.js";
 import { modelFavorites } from "./model-favorites.js";
 import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, readActDefaults, sessionPermissions, writeActDefaults } from "./act-permissions.js";
 import { createMcpTools } from "./mcp.js";
@@ -44,24 +48,31 @@ function conversationCost(session) {
 
 function meteredProvider(config, session, save) {
   if (!Array.isArray(session.ledger)) { session.ledger = []; session.partialCostHistory = true; }
+  let writing = Promise.resolve();
+  function record(entry) {
+    const operation = writing.then(() => {
+      session.ledger.push(entry);
+      return save();
+    });
+    writing = operation.catch(() => {});
+    return operation;
+  }
   return async (kind, options) => {
     const pricing = config.models.find(entry => entry.id === options.model)?.pricing;
     let response;
     try { response = await complete(options); }
     catch (error) {
       if (error.requestStarted) {
-        session.ledger.push(accountCall({ model: options.model, kind, status: "failed", usage: error.usage, pricing }));
-        await save();
+        await record(accountCall({ model: options.model, kind, status: "failed", usage: error.usage, pricing }));
       }
       throw error;
     }
-    session.ledger.push(accountCall({ model: options.model, kind, usage: response.usage, pricing }));
-    await save();
+    await record(accountCall({ model: options.model, kind, usage: response.usage, pricing }));
     return response;
   };
 }
 
-const readTools = new Set(["read_file","search_workspace","editor_context","recall_memory"]);
+const readTools = new Set(["read_file","search_workspace","editor_context","recall_memory","project_read","project_search","list_jobs","job_output"]);
 // Tool IDs belong to one assistant message. Some providers reuse them in later turns.
 function interruptedToolResults(messages, end = messages.length) {
   const answered = new Set();
@@ -111,7 +122,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     };
   };
   let clean = save ? makeFilter() : text => text;
-  const incoming = session.sessionId ? await pendingMail(home,root,session) : [];
+  const incoming = session.sessionId && !input.sideQuestion ? await pendingMail(home,root,session) : [];
   const draft = incoming.length ? clean(request.content) : undefined;
   if (incoming.length) {
     // Delivery and the user's turn are published together under the recipient's writer lock.
@@ -143,13 +154,15 @@ async function runTurn(config, home, session, root, save, request, input, permis
   let notes = "";
   const memoryAllowed = toolsEnabled && await memoryEnabled(scope);
   const editor = toolsEnabled && input.editorTools;
+  const project = projectContext(toolsEnabled ? session.projectRoots : [],home,input.preferencesHome);
   const editorDefinition=editor?.definitions?.find(tool=>tool.type==="function" && tool.function?.name==="editor_context");
-  const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? memoryTools : []),
-    ...(editorDefinition?[editorDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool] : [])] : [];
+  const permittedMemory = input.sideQuestion ? memoryTools.filter(tool => tool.function.name === "recall_memory") : memoryTools;
+  const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? permittedMemory : []),
+    ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools,investigationTool] : [])] : [];
   const live = new Map([[storedRequest,request]]);
   const liveMessage = message => live.get(message) ?? message;
   const systemMessages = () => {
-    const instructions = [modeInstruction(session.mode),detailInstruction(input.responseDetail),notes,visible.prompt].filter(Boolean).join("\n\n");
+    const instructions = [modeInstruction(session.mode),detailInstruction(input.responseDetail),notes,visible.prompt,project.prompt].filter(Boolean).join("\n\n");
     return instructions ? [{role:"system",content:instructions}] : [];
   };
   const providerMessages = (includeImages=false) => {
@@ -193,8 +206,42 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
   const { activity } = input;
   const trackedCall = meteredProvider(config, session, save);
+  async function applySteering() {
+    const waiting = input.steering?.pending() ?? [];
+    if (!waiting.length) return false;
+    for (const item of waiting) {
+      const current = {role:"user",content:item.text};
+      const stored = {...current,content:clean(item.text),steering:true};
+      messages.push(stored);
+      live.set(stored,current);
+    }
+    await save();
+    fullText = "";
+    input.steering.received(waiting);
+    return true;
+  }
+  const runJob = turnJobTools({home,root,session,signal,approveCommand,onCommand:recordCommand});
+  const investigate = turnInvestigations({tools,signal,read:call=>dispatchTool(call,true),
+    capacity:()=>budget(config,session.lastModel),
+    rules:async()=>{
+      const current = await loadRules();
+      for (const line of current.privateLines) privateLines.add(line);
+      return current.prompt;
+    },
+    callModel:(messages,definitions)=>trackedCall("investigation",{
+      connection:config.connection,model:session.lastModel,messages,tools:definitions,signal,
+      options:completionOptions(config,choice,session.lastModel),
+    }),
+  });
   const changedFiles=new Map();
+  function recordCommand(proposal,result,cancelled) {
+    const redact=secondaryText(config,privateLines);
+    const reviewText=text=>redact(clean(text));
+    input.work.commands.push({...result,command:reviewText(proposal.command),args:proposal.args.map(reviewText),
+      ...(cancelled && {cancelled:true}),stdout:reviewText(result.stdout),stderr:reviewText(result.stderr)});
+  }
   async function workspaceTool(call) {
+    if (project.handles(call.name)) return project.invoke(call,config,signal);
     const editorContext={workspace:root,signal};
     if (editorDefinition && call.name==="editor_context") return {content:await editor.invoke(call,editorContext)};
     const target = workspaceToolTarget(call, session.mode);
@@ -232,11 +279,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       }
       file.diffs.push(preview);
     };
-    const onCommand=(proposal,result,cancelled)=>{
-      input.work.commands.push({...result,command:reviewText(proposal.command),args:proposal.args.map(reviewText),
-        ...(cancelled && {cancelled:true}),stdout:reviewText(result.stdout),stderr:reviewText(result.stderr)});
-    };
-    let content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand,signal,onCommand,
+    let content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand,signal,onCommand:recordCommand,
       checkpoint: edit => captureEdit({home,root,session,start,save,recordChange,clean:reviewText},edit)});
     if (baseline!==undefined && target?.edit) {
       try {
@@ -255,6 +298,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const threshold = config.compaction?.threshold ?? 0.9;
   const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
   async function dispatchTool(call, known) {
+    if (input.sideQuestion && (!known || call.name === "save_memory"))
+      throw new Error("Side questions allow read-only inspection.");
     if (known && call.name === "web_search") {
       const proposal = webSearchProposal(JSON.parse(call.arguments),root);
       const approve = approvalFor(permissions.web,input.approveWeb,input.allowAutoWeb);
@@ -266,11 +311,16 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (permissions && !permissions.read && known && readTools.has(call.name)) {
       const args = JSON.parse(call.arguments);
       if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Provide an object of read arguments.");
-      const approved = await input.approveRead?.({tool:call.name,arguments:args,workspace:root});
+      const approved = await input.approveRead?.({tool:call.name,arguments:args,workspace:project.handles(call.name) ? project.target(call) : root});
       signal?.throwIfAborted();
       if (approved !== true) return {content:"The user did not approve this read."};
     }
     if (mcp?.definitions.some(tool => tool.function.name === call.name)) return {content:await mcp.invoke(call)};
+    if (known && permissions && (call.name === "investigate" || jobTools.some(tool=>tool.function.name===call.name))) {
+      const output = call.name === "investigate" ? await investigate(call) : await runJob(call);
+      const redact = secondaryText(config,privateLines);
+      return {content:JSON.stringify(output,(_,value)=>typeof value==="string" ? redact(clean(value)) : value)};
+    }
     if (isMemory(call)) {
       if (!memoryAllowed) throw new Error("Private memory is disabled.");
       return memoryCall({...scope,call,model:session.lastModel,approveMemory:input.approveMemory,signal});
@@ -302,6 +352,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     let result;
     while (current < choice.candidates.length) {
       signal?.throwIfAborted();
+      await applySteering();
       const selected = choice.candidates[current];
       visible = await loadRules();
       for (const line of visible.privateLines) privateLines.add(line);
@@ -340,6 +391,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     session.lastModel = choice.candidates[current];
     if (!result.toolCalls?.length) {
       messages.push({ role: "assistant", content: clean(result.text || "") });
+      if (await applySteering()) continue;
       session.outcome = "complete";
       session.restartTurns.at(-1).metrics = activity.finish("complete");
       const review=await saveTurnWork(home,root,session,input.work);
@@ -359,6 +411,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
     live.set(stored, assistant);
     for (const call of result.toolCalls) {
       signal?.throwIfAborted();
+      if (input.steering?.pending().length) {
+        messages.push({role:"tool",tool_call_id:call.id,content:"Skipped because the user supplied a correction. Read it before choosing the next action."});
+        continue;
+      }
       const known = tools.some(tool => tool.function.name === call.name);
       activity.phase("tool",{tool:known ? call.name : "unknown"});
       let content, persisted;
@@ -496,15 +552,15 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         ? {role:"user",content:prepared.sections.join("\n\n")} : userMessage(input.prompt,prepared);
       const root = await fs.realpath(input.workspace || process.cwd());
       const session = input.sessionId ? await readActiveSession(home,root,input.sessionId) : {messages:[]};
-      session.mode = validMode(input.mode ?? session.mode ?? "act");
+      session.mode = input.sideQuestion ? "ask" : validMode(input.mode ?? session.mode ?? "act");
       return runConversation(await routingConfig(root),home,session,root,undefined,request,{...input,prepared,preferencesHome});
     },
-    sessions: (workspace,includeDraftId) => listSessions(home,workspace,undefined,includeDraftId),
+    sessions: (workspace,includeDraftId) => listSessions(home,workspace,undefined,false,includeDraftId),
     async conversationHistory({ workspace, sessionId }) {
       const session = await readSession(home, workspace, sessionId);
       return session.messages
         .filter(m => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.length)
-        .map(m => ({role:m.role, text:m.content}));
+        .map(m => ({role:m.role, text:m.content,...(m.sideQuestion && {sideQuestion:true})}));
     },
     conversationCost: async ({ workspace, sessionId }) => conversationCost(await readAccounting(home, workspace, sessionId)),
     async reportConversation({ workspace, sessionId, description, includeTranscript }) {
@@ -527,6 +583,14 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       input.signal?.throwIfAborted();
       const activity = trackTurn(input.onActivity);
       return withWorktreeRun(home, input.workspace, () => withActiveSession(home, input.workspace, input.sessionId, async (session, root, save) => {
+        if (input.sideQuestion) {
+          if (!input.sessionId || input.executePlan) throw Error("Ask a side question in a saved conversation.");
+          const routeConfig = await routingConfig(root);
+          return runSideQuestion(session,save,(scratch,saveExchange,userIndex) =>
+            runConversation(routeConfig,home,scratch,root,saveExchange,request,
+              {...input,prepared,activity,work:{files:[],commands:[]},preferencesHome,steering:undefined,
+                onAttachmentReceipt:receipt => input.onAttachmentReceipt?.({...receipt,index:userIndex})}));
+        }
         applyDraftPermissions(session,input);
         if (input.executePlan === true) {
           const plan = await planContents(home, root, session);

@@ -6,6 +6,7 @@ import { findExecutable } from "./program.js";
 import { runCommand } from "./command.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { relativeRulePath } from "./rules.js";
+import { projectRootPaths } from "./workspace-storage.js";
 
 export function validMode(mode) {
   if (!["ask", "plan", "act"].includes(mode)) throw new Error("Choose Ask, Plan or Act.");
@@ -55,6 +56,7 @@ export function stateOf(home, root, session) {
   const planPath = privateName(session.planFile) ? path.join(planDirectory(home, root, session), session.planFile) : null;
   return { mode: validMode(session.mode ?? "act"), planPath,
     ...(session.forkedFrom && {forkedFrom:session.forkedFrom}),
+    ...(session.projectRoots?.length && {projectRoots:projectRootPaths(home,session.projectRoots)}),
     compactionCount: session.compaction?.count ?? 0, compaction: session.compaction ?? null,
     ...(session.restartTurns?.at(-1)?.metrics && {lastTurn:session.restartTurns.at(-1).metrics}) };
 }
