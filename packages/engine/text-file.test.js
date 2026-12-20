@@ -135,6 +135,10 @@ test("ambiguous, missing, denied, cancelled and superseded requests leave local 
   const feedback=await tool("replace_text",{oldText:"next",newText:"NEW"},()=>({revision:"Keep the lowercase wording."}));
   assert.match(feedback,/requested changes to "example.txt"/);
   assert.match(feedback,/Keep the lowercase wording/);
+  const edit = changes => tool("replace_text",{oldText:"next",newText:"NEW"},()=>changes);
+  const changeNotes = "Old lines 2 · New lines 2\n- next\n+ NEW\nComment: Keep this label lowercase.";
+  assert.match(await edit({revision:"",changeNotes}),/Comments on "example.txt":\nOld lines 2 · New lines 2/);
+  assert.match(await edit({revision:"",changeNotes:"a".repeat(8193)}),/did not approve/);
   assert.equal(await fs.readFile(file,"utf8"),original);
   const stop = new AbortController();
   await assert.rejects(tool("replace_text",{oldText:"next",newText:"NEW"},()=>{stop.abort();return true;},stop.signal),{name:"AbortError"});

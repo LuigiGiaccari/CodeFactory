@@ -101,6 +101,15 @@ async function projectSessions(project, home, listSessions, worktrees) {
   return rows.flat().sort((a,b) => Number(!!b.pinned)-Number(!!a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
 }
 
+function attentionItems(saved,live) {
+  const active = new Set(live.map(row => row.sessionId).filter(Boolean));
+  const states = {complete:"Ready for review",failed:"Failed",cancelled:"Stopped"};
+  const items = saved.filter(row => states[row.outcome] && !row.reviewed && !active.has(row.sessionId))
+    .map(row => ({...row,status:states[row.outcome]}));
+  const order = {"Approval needed":0,"Answer needed":0,"Failed":1,"Stopped":2,"Ready for review":3,"Running":4};
+  return [...items,...live].sort((a,b) => order[a.status]-order[b.status] || b.updatedAt.localeCompare(a.updatedAt));
+}
+
 async function searchProjectSessions(project,home,query,signal,searchSessions,worktrees) {
   const rows = [], limit = 60;
   const missing = await unavailableFolders(project);
@@ -129,4 +138,4 @@ async function searchProjectSessions(project,home,query,signal,searchSessions,wo
 }
 
 module.exports = {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-  workspaceIdentity, projectSessions, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder};
+  workspaceIdentity, projectSessions, searchProjectSessions, sameFolder, attentionItems, unavailableFolders, reconnectProjectFolder};

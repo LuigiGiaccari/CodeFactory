@@ -95,7 +95,7 @@ function points(session) {
   const result=[];
   const drafts=new Map((session.restartTurns || []).filter(mark=>typeof mark.draft==="string").map(mark=>[mark.start,mark.draft]));
   session.messages.forEach((m,index)=>{
-    if (m.role==="user") result.push({start:index,turn:result.length+1,text:drafts.get(index) ?? m.content});
+    if (m.role==="user" && !m.sideQuestion && !m.steering) result.push({start:index,turn:result.length+1,text:drafts.get(index) ?? m.content});
   });
   return result;
 }
@@ -130,7 +130,18 @@ function diff(current,desired,clean) {
   return hunk(before,after,offset);
 }
 
-async function inspect(home,root,source,turn) {
+// A metered suggestion updates the ledger and timestamp without changing the
+// transcript or the fork. Hash the restart inputs independently of those saves.
+function restartSourceRevision(source) {
+  const hash=createHash("sha256");
+  for (const entries of [source.messages,source.restartTurns,source.checkpointEdits,source.projectRoots]) {
+    for (const entry of entries ?? []) hash.update(JSON.stringify(entry)).update("\n");
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
+async function inspect(home,root,source,turn,sourceRevision) {
   const point=pointAt(source,turn);
   const unavailable=new Set();
   const changes=new Map();
@@ -145,12 +156,7 @@ async function inspect(home,root,source,turn) {
   }
   const files=[];
   const remaining=[];
-  // Metered follow-up suggestions can update the journal during file review.
-  // Bind the fork's history and checkpoints independently of accounting.
-  const history=createHash("sha256");
-  for (let i=0;i<=point.start;i++) history.update(JSON.stringify(source.messages[i])).update("\n");
-  const revisionParts=[source.sessionId,key(root),turn,point.start,history.digest("hex"),source.messages.length,
-    source.projectRoots,source.restartTurns,source.checkpointEdits];
+  const revisionParts=[source.sessionId,sourceRevision,turn,key(root)];
   for (const edit of changes.values()) {
     if (same(edit.before,edit.after)) continue;
     let current, desired, conflict=false, satisfied=false, detail;
@@ -203,7 +209,7 @@ export function restartActions(home,preferencesHome=home) {
     async previewRestart({workspace,sessionId,turn}) {
       const root=await fs.realpath(workspace || process.cwd());
       const source=await readSession(home,root,sessionId);
-      return (await inspect(home,root,source,turn)).preview;
+      return (await inspect(home,root,source,turn,restartSourceRevision(source))).preview;
     },
     async restart({workspace,sessionId,turn,restore=false,revision}) {
       if (!sessionId || typeof restore!=="boolean") throw Error("Select a conversation and restart option.");
@@ -211,11 +217,12 @@ export function restartActions(home,preferencesHome=home) {
         const point=pointAt(source,turn), restored=[], locks=[];
         try {
           if (restore) {
-            const review=await inspect(home,root,source,turn);
+            const sourceRevision=restartSourceRevision(source);
+            const review=await inspect(home,root,source,turn,sourceRevision);
             if (!revision || revision!==review.preview.revision || !review.preview.canRestore)
               throw Error("Restore is unavailable or the preview changed. Review the current files.");
             for (const file of review.preview.files) locks.push(await lockEdit((await targetFile(root,file.path)).file));
-            const checked=await inspect(home,root,source,turn);
+            const checked=await inspect(home,root,source,turn,sourceRevision);
             if (checked.preview.revision!==revision || !checked.preview.canRestore) throw Error("Files changed during review.");
             for (const edit of checked.remaining) { await apply(home,root,edit); restored.push(edit); }
           }
@@ -224,7 +231,8 @@ export function restartActions(home,preferencesHome=home) {
             fork.mode=(source.restartTurns || []).find(mark=>mark.start===point.start)?.mode ?? "act";
             fork.title=("Restart: "+String(point.text).trim()).slice(0,100);
             fork.outcome="ready";
-            fork.forkedFrom={sessionId,turn};
+            fork.forkedFrom={sessionId,turn,index:point.start};
+            if (source.projectRoots) fork.projectRoots = [...source.projectRoots];
             fork.restartTurns=(source.restartTurns || []).filter(mark=>mark.start<point.start);
             fork.checkpointEdits=(source.checkpointEdits || []).filter(edit=>edit.start<point.start);
             // Ledger, plans, model projection and later private memory captures

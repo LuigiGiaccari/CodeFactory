@@ -6,6 +6,7 @@ import path from "node:path";
 import {captureEdit,restartActions} from "../packages/engine/restart.js";
 import {workspaceCall,lockEdit} from "../packages/engine/workspace.js";
 import {readSession,withSession,withSuggestionSession} from "../packages/engine/sessions.js";
+import {createEngine} from "../packages/engine/index.js";
 
 async function fixture(t) {
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"restart-"));
@@ -79,6 +80,38 @@ test("reviewed restores survive background suggestion accounting but require a n
     });
     await assert.rejects(api.restart({...context,restore:true,revision:next.revision}),/review/i);
   }
+});
+
+test("a metered follow-up can finish between restart review and restore",async t=>{
+  const {api,workspace,home,context,sessionId,write}=await fixture(t);
+  await write("created","new file");
+  await withSession(home,workspace,sessionId,async (source,_root,save)=>{
+    source.messages.push({role:"assistant",content:"Created the file."});
+    await save();
+  });
+  const profilePath=path.join(home,"profile.json");
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    models:[{id:"fixture"}],profiles:[{id:"test",pool:["fixture"],rules:[]}],defaultProfile:"test"}));
+  const engine=await createEngine({home,profilePath});
+  t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content:'{"suggestion":"Review the file."}'}}],
+    usage:{prompt_tokens:120,completion_tokens:10}}));
+  const preview=await api.previewRestart(context);
+  const result=await engine.suggestPrompt({workspace,sessionId,followup:true,expectedReplyIndex:3});
+  assert.equal(result.suggestion,"Review the file.");
+  assert.equal((await readSession(home,workspace,sessionId)).ledger.at(-1).kind,"suggestion");
+  assert.deepEqual((await api.restart({...context,restore:true,revision:preview.revision})).restored,["created"]);
+});
+
+test("a new conversation turn invalidates an earlier restore review even with unchanged files",async t=>{
+  const {api,workspace,home,context,sessionId,write}=await fixture(t);
+  await write("created","new file");
+  const preview=await api.previewRestart(context);
+  await withSession(home,workspace,sessionId,async (source,_root,save)=>{
+    source.messages.push({role:"user",content:"Continue from this work."});
+    await save();
+  });
+  await assert.rejects(api.restart({...context,restore:true,revision:preview.revision}),/preview changed/);
+  assert.equal(await fs.readFile(path.join(workspace,"created"),"utf8"),"new file");
 });
 
 test("missing checkpoints and intervening edits permit a transcript fork without unsafe file restore",async t=>{

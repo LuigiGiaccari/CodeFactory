@@ -85,6 +85,17 @@ async function main() {
     const send = (text) =>
       res.write("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n");
     if (transcript.respond(message, send, res)) return;
+    if (message.messages.at(-1)?.content === "Compare the drawing specification") {
+      const read = message.tools.find(item => item.function.name === "project_read");
+      const repository = read?.function.parameters.properties.repository.enum[0];
+      res.write("data: "+JSON.stringify({choices:[{delta:{tool_calls:[{index:0,id:"drawing1",type:"function",
+        function:{name:"project_read",arguments:JSON.stringify({repository,path:"spec.txt"})}}]}}]})+"\n\n");
+      return res.end("data: [DONE]\n\n");
+    }
+    if (message.messages.at(-1)?.tool_call_id === "drawing1") {
+      send(message.messages.at(-1).content);
+      return res.end("data: [DONE]\n\n");
+    }
     if (message.messages.at(-1).content === "wait") {
       send("pending");
       return;

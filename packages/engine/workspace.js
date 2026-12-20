@@ -74,7 +74,7 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
   const content = replacement?.content ?? args.content;
   if (!replacement && (!validText(content) || Buffer.byteLength(content) > textLimit)) throw new Error("Supply valid UTF-8 text within the 512 KiB edit limit.");
   const proposal = {path:args.path,content,exists:Boolean(stat)};
-  if (replacement) Object.assign(proposal,{kind:"replace",diff:replacement.diff});
+  if (replacement) Object.assign(proposal,{kind:"replace",diff:replacement.diff,anchor:replacement.anchor});
   // Only hosts that display the comparison request it. Read from the same
   // file version checked at commit time, never from a second UI path lookup.
   const compare = !replacement && stat && (async () => {
@@ -91,10 +91,12 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
   const decision = await approveEdit?.(proposal,compare || undefined);
   signal?.throwIfAborted();
   if (decision !== true) {
-    const note = typeof decision?.revision === "string" && decision.revision.trim();
-    if (note && note.length <= 1000)
+    const note = typeof decision?.revision === "string" ? decision.revision.trim() : "";
+    const comments = typeof decision?.changeNotes === "string" ? decision.changeNotes.trim() : "";
+    if ((note || comments) && note.length <= 1000 && comments.length <= 8192)
       return "The user requested changes to " + JSON.stringify(args.path) + ". The file was not modified. " +
-        "Prepare a revised proposal for review. User feedback: " + JSON.stringify(note);
+        "Prepare a revised proposal for review." + (note ? " User feedback: " + JSON.stringify(note) : "") +
+        (comments ? "\nComments on " + JSON.stringify(args.path) + ":\n" + comments : "");
     return "The user did not approve this edit.";
   }
   const checkTarget = async () => {
