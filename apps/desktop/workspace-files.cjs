@@ -110,6 +110,34 @@ function sameFile(a, b) {
     a.ctimeMs === b.ctimeMs && b.isFile() && b.nlink === 1;
 }
 
+async function findFiles(workspace, input, searchWorkspace, signal) {
+  if (typeof input !== "string" || input.length > 256)
+    throw Error("Enter a filename or relative path of up to 256 characters.");
+  const query = input.trim().replaceAll("\\","/");
+  if (!query) return {paths:[],truncated:false};
+  const [name, number, ...extra] = query.split(":");
+  if (number !== undefined && (!/^[0-9]+$/.test(number) || Number(number) < 1 ||
+      Number(number) > Number.MAX_SAFE_INTEGER-128 || extra.length))
+    throw Error("Enter a positive line number after the colon.");
+  if (!name || !name.replace(/\/$/,"").split("/").every(allowedName)) throw Error("Enter a workspace-relative filename or path.");
+  const line = number === undefined ? undefined : Number(number);
+  const root = (await locate(workspace,"",true)).file;
+  signal?.throwIfAborted();
+  // An exact path is usable even for an ignored file or a very large project.
+  const exact = await locate(root,name,false).then(
+    async ({file}) => path.relative(root,await fs.realpath(file)).split(path.sep).join("/"),() => undefined);
+  if (exact && name.includes("/")) return {paths:[exact],line,truncated:false};
+  const {matches,truncated} = JSON.parse(await searchWorkspace({query:name,mode:"path"},root,signal));
+  const paths = exact ? [exact] : [];
+  for (const match of matches) {
+    signal?.throwIfAborted();
+    // The workspace tree and preview additionally exclude aliases and device names.
+    if (paths.includes(match.path) || !await locate(root,match.path,false).then(() => true,() => false)) continue;
+    paths.push(match.path);
+  }
+  return {paths,line,truncated};
+}
+
 async function previewFile(workspace, ref, atLine, readText) {
   try {
     const {file, stat} = await locate(workspace, ref, false);
@@ -156,4 +184,4 @@ async function previewFile(workspace, ref, atLine, readText) {
   } catch (error) { throw readableError(error, "This file no longer exists in the workspace."); }
 }
 
-module.exports = {listDirectory, previewFile};
+module.exports = {listDirectory, previewFile, findFiles};

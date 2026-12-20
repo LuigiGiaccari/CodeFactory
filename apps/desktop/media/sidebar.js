@@ -35,6 +35,13 @@
   const selectionStatus = by("sideSelectionStatus");
   let previewId, conversationKey, addingSelection = false, highlighted = false;
   const address = by("sideAddress");
+  const openQuickFile = createQuickOpen(by,
+    query => api.files({action:"find",query,workspaceKey}),
+    (path,line) => {
+      expanded = true;
+      views.files[0].click();
+      void preview(path,{line,focus:true});
+    });
   function button(text, onClick) {
     const element = document.createElement("button");
     element.type = "button";
@@ -460,11 +467,11 @@
     lineNumbers.textContent = "";
     markSelected();
   }
-  async function preview(path, {diff, refresh = false} = {}) {
+  async function preview(path, {diff, line, focus = false, refresh = false} = {}) {
     const request = ++previewRequest;
     const historical = diff !== undefined;
     const anchor = historical && recordedChangeAnchor(diff);
-    const atLine = refresh ? previewAtLine : anchor?.line;
+    const atLine = refresh ? previewAtLine : line ?? anchor?.line;
     previewId = undefined;
     clearHighlight();
     if (historical) {
@@ -495,23 +502,36 @@
       status.textContent = result.truncated ? (result.firstLine > 1 ? "Partial preview" : "Showing the beginning of this file.") : result.text ? "" : "Empty file.";
       const top = refresh ? filePreview.scrollTop : 0, left = refresh ? filePreview.scrollLeft : 0;
       filePreview.textContent = result.text;
-      const lineCount = filePreview.value.split("\n").length;
+      const lines = filePreview.value.split("\n");
+      const lineCount = lines.length;
       const firstLine = result.firstLine ?? 1;
       lineNumbers.textContent = Array.from({length:lineCount}, (_, index) => firstLine + index).join("\n");
       filePreview.scrollTop = lineNumbers.scrollTop = top;
       filePreview.scrollLeft = left;
       previewId = result.previewId;
-      if (historical) {
-        status.textContent = "Current file";
-        if (result.truncated) status.textContent += " · Partial preview";
-        const range = anchor && locateRecordedChange(filePreview.value,anchor,firstLine);
+      if (historical || focus) {
+        let range;
+        if (historical) {
+          status.textContent = result.truncated ? "Current file · Partial preview" : "Current file";
+          range = anchor && locateRecordedChange(filePreview.value,anchor,firstLine);
+          if (anchor && !range) status.textContent += " · The recorded lines could not be located in this preview.";
+        } else if (line !== undefined) {
+          const index = line - firstLine;
+          if (index >= 0 && index < lineCount && !(result.truncated && !result.firstLine && index === lineCount-1)) {
+            const start = lines.slice(0,index).reduce((sum,text) => sum + text.length + 1,0);
+            range = {start,end:start + lines[index].length,line:index+1};
+            status.textContent = "Line " + line + (result.truncated ? " · Partial preview" : "");
+          } else {
+            status.textContent = "Line " + line + " is outside this " + (result.truncated ? "preview." : "file.");
+          }
+        }
         if (expanded && view === "files") filePreview.focus();
         if (range) {
           filePreview.setSelectionRange(range.start,range.end);
           highlighted = range.end > range.start;
           const height = parseFloat(getComputedStyle(filePreview).lineHeight);
           filePreview.scrollTop = Math.max(0,(range.line - 2) * height);
-        } else if (anchor) status.textContent += " · The recorded lines could not be located in this preview.";
+        }
       }
       updateSelection();
     } catch (error) {
@@ -678,7 +698,9 @@
     by("sideBrowserSelectionHint").hidden = !url;
   }
   api.onMessage(m => {
-    if (m.type === "ready") {
+    if (m.type === "openQuickFile") {
+      openQuickFile();
+    } else if (m.type === "ready") {
       if (conversationKey !== m.conversationKey) clearHighlight();
       conversationKey = m.conversationKey;
       updateSelection();
@@ -688,6 +710,8 @@
       refreshSessions(m.sessions);
     } else if (m.type === "location" && workspaceKey !== m.workspaceKey) {
       workspaceKey = m.workspaceKey;
+      by("sideFindFile").disabled = !workspaceKey;
+      if (by("quickOpenDialog").open) by("quickOpenDialog").close();
       if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();
       if (renameDialog.open) renameDialog.close();
       by("sideOrganizeStatus").textContent = "";

@@ -121,7 +121,7 @@ export async function modeCall(call, {home, root, session, approveEdit, approveC
       if (file !== null) {
         if (!privateName(file)) throw new Error("Use a Markdown filename for a private plan.");
         const dir = await safeDirectory(home, root, session, call.name === "write_file");
-        const approval = change => approveEdit?.({...change, path:path.join(dir,file)});
+        const approval = (change,compare) => approveEdit?.({...change, path:path.join(dir,file)},compare);
         const args = {...JSON.parse(call.arguments),path:file};
         const result = await workspaceCall({...call,arguments:JSON.stringify(args)}, dir, approval, signal);
         if (result === "Wrote " + file && file === "PLAN.md") session.planFile = file;

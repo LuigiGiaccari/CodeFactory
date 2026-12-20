@@ -31,7 +31,7 @@ function pageSelection(params) {
   return {text};
 }
 
-function createBrowserPane(win, notify, captureSelectionTarget) {
+function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile) {
   const {Menu, WebContentsView, session} = require("electron");
   let view, region, mounted = false, disposed = false;
   let url = "", title = "", error = "", notice = "", failedUrl;
@@ -78,6 +78,14 @@ function createBrowserPane(win, notify, captureSelectionTarget) {
       webSecurity:true, webviewTag:false, navigateOnDragDrop:false, disableDialogs:true,
     }});
     const contents = view.webContents;
+    contents.on("before-input-event", (event,input) => {
+      if (mounted && openQuickFile && input.type === "keyDown" && input.key.toLowerCase() === "p" &&
+          input.control && !input.alt && !input.shift && !input.meta) {
+        event.preventDefault();
+        win.webContents.focus();
+        openQuickFile();
+      }
+    });
     contents.on("context-menu", (event, params) => {
       invalidateSelection();
       const selected = pageSelection(params);

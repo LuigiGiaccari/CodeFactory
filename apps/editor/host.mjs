@@ -195,8 +195,14 @@ export function createChatHost(api) {
         const page=await instance.inbox({workspace,sessionId,before:message.before});
         post("inbox",{...page,older:!!message.before,recipients:(await instance.sessions(workspace)).filter(s=>s.sessionId!==sessionId),sent:message.type==="sendMessage"});
       } else if (["jobList","jobStart","jobCancel"].includes(message.type)) {
-        const instance=await getEngine();
         const scope={workspace,sessionId};
+        const monitor=message.monitorTicket!==undefined && message.type!=="jobStart";
+        if (monitor && (!sessionId || message.sessionId!==sessionId ||
+            message.workspaceKey!==createHash("sha256").update(workspace || "").digest("hex"))) {
+          post("jobMonitor",{ticket:message.monitorTicket,stale:true});
+          return;
+        }
+        const instance=await getEngine();
         let id=message.id;
         if (message.type==="jobStart") {
           const job=await instance.startJob({...scope,command:message.command,args:message.args,signal:lifetime.signal,
@@ -205,8 +211,11 @@ export function createChatHost(api) {
         }
         if (message.type==="jobCancel") await instance.cancelJob({...scope,id});
         const items=await instance.jobs(scope);
-        id=items.some(item=>item.id===id)?id:items[0]?.id;
-        post("jobs",{ticket:message.ticket,workspace,items,id,output:id?await instance.jobOutput({...scope,id}):null});
+        const latestActive=monitor && items.find(item=>["running","starting"].includes(item.state));
+        id=items.some(item=>item.id===id)?id:latestActive?.id || items[0]?.id;
+        const output=id && (!monitor || message.includeOutput) ? await instance.jobOutput({...scope,id}) : null;
+        post(monitor?"jobMonitor":"jobs",{ticket:monitor?message.monitorTicket:message.ticket,
+          ...scope,items,id,output});
       } else if (message.type === "rules") {
         if (!workspace) throw Error("Choose a workspace to inspect its instructions.");
         const instance = await getEngine();
@@ -382,7 +391,7 @@ export function createChatHost(api) {
               streamed = true;
               post("delta", { text: String(chunk) });
             },
-            approveEdit: change => approval(() => api.approve({...change,workspace},controller.signal)),
+            approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare)),
             approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),
             approveMemory: ({scope,text}) => approval(() => api.confirmAction("Save this private "+scope+" note?",text)),
           });
@@ -411,6 +420,10 @@ export function createChatHost(api) {
         }
       }
     } catch (error) {
+      if (message.monitorTicket!==undefined) {
+        post("jobMonitor",{ticket:message.monitorTicket,error:String(error.message || "Could not read background jobs.")});
+        return;
+      }
       post("error", {
         background:concurrentActions.has(message.type),
         ...(message.ticket!==undefined && {ticket:message.ticket}),

@@ -18,6 +18,8 @@ const { openTools, clickTool } = require("../../editor/tests/conversation-tools.
 const exec = promisify(execFile);
 
 const sampleText = "Forecast < target & within tolerance.\n";
+const priorText = "Report\nQuarter 1\nCurrency: EUR\nDraft\n";
+const updatedText = "Report\nQuarter 2\nCurrency: EUR\nApproved\n";
 const model = "example-test-model";
 
 function provider() {
@@ -49,7 +51,7 @@ function provider() {
         message = {role:"assistant",content:last.content};
       } else if (prompt.startsWith("propose ")) {
         const name = prompt.slice(8);
-        const arg = {path:name,content:sampleText};
+        const arg = {path:name,content:name === "existing.txt" ? updatedText : sampleText};
         message = {role:"assistant",content:null,tool_calls:[{id:"file-1",type:"function",function:{name:"write_file",arguments:JSON.stringify(arg)}}]};
       } else {
         message = {role:"assistant",content: "Reply delivered"};
@@ -193,7 +195,7 @@ async function main() {
     assert.equal(await page.locator("#attachment").textContent(),"");
     pass("Text attachment delivery, cleanup and size limit");
 
-    const denied=path.join(one,"existing.txt"); await fs.writeFile(denied,"Original text");
+    const denied=path.join(one,"existing.txt"); await fs.writeFile(denied,priorText);
     for (const dismiss of ["Decline", "Escape", "Close", "Stop"]) {
       const review = await openReview(app, () => send(page, "propose existing.txt"));
       await review.getByText("Replace entire file", {exact:true}).waitFor();
@@ -209,7 +211,7 @@ async function main() {
         ]);
       }
       await waitIdle(page);
-      assert.equal(await fs.readFile(denied,"utf8"),"Original text", dismiss);
+      assert.equal(await fs.readFile(denied,"utf8"),priorText, dismiss);
     }
     pass("Decline, Escape, closing the review, and cancellation preserve the existing file");
 
@@ -224,7 +226,18 @@ async function main() {
     pass("Preview preserves proposed contents and writes only after Apply");
 
     const replace = await openReview(app, () => send(page,"propose existing.txt"));
-    await replace.waitForFunction(expected=>document.querySelector("pre")?.textContent===expected,sampleText);
+    await replace.locator("#change-position").filter({hasText:"Change 1 of 2"}).waitFor();
+    assert.equal(await replace.locator(".diff-line.removed code").textContent(),"Quarter 1");
+    assert.equal(await replace.locator(".diff-line.added .lineno").last().textContent(),"2");
+    await replace.getByRole("button",{name:"Next change"}).click();
+    assert.equal(await replace.locator(".diff-line.removed code").textContent(),"Draft");
+    assert.equal(await replace.locator(".diff-line.added code").textContent(),"Approved");
+    await replace.getByRole("button",{name:"Previous change"}).click();
+    await replace.getByRole("button",{name:"Full proposed file"}).click();
+    await replace.locator("#complete-proposal").waitFor();
+    assert.equal(await replace.locator("#complete-proposal").textContent(),updatedText);
+    await replace.getByRole("button",{name:"Full proposed file"}).click();
+    await replace.locator("#replacement-diff").waitFor();
     await fs.writeFile(denied,"Changed while reviewing");
     await replace.getByRole("button", {name:"Apply change"}).click(); await waitIdle(page);
     assert.equal(await fs.readFile(denied,"utf8"),"Changed while reviewing");
@@ -283,7 +296,7 @@ async function main() {
     const before = await openReview(app, () => send(page, repair.prompt));
     await checkCommandReview(before, root);
     const edit = await openReview(app, () => before.getByRole("button", {name: "Run once"}).click());
-    await edit.locator("#contents").waitFor();
+    await edit.locator("#replacement-diff").waitFor();
     const after = await openReview(app, () => edit.getByRole("button", {name:"Apply change"}).click());
     await checkCommandReview(after, root);
     await after.getByRole("button", {name: "Run once"}).click();

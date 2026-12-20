@@ -7,7 +7,10 @@
       <div id="recentWorkspaces" aria-label="Recent workspaces"></div>
       <button id="chooseWorkspace" type="button">Browse…</button>
     </div>
-    <h1 id="conversationTitle">New conversation</h1>
+    <div class="conversation-title-row">
+      <h1 id="conversationTitle">New conversation</h1>
+      <button id="jobMonitorToggle" type="button" aria-controls="jobMonitorPanel" aria-expanded="false" title="Background jobs" hidden></button>
+    </div>
   </div>
   <button id="toolsToggle" type="button" popovertarget="toolsMenu">Tools<span class="disclosure-arrow" aria-hidden="true"></span></button>
   <div id="toolsMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="toolsToggle">
@@ -45,10 +48,25 @@
 </header>
 <main>
   <select id="sessions" aria-label="Saved conversations" hidden><option value="">Conversations</option></select>
-  <div class="transcript-pane">
-    <button id="earlier" type="button" hidden>Load earlier messages</button>
-    <section id="chat" aria-label="Conversation" role="log" tabindex="0"></section>
-    <button id="jumpLatest" type="button" hidden>Jump to latest</button>
+  <div class="conversation-content">
+    <div class="transcript-pane">
+      <button id="earlier" type="button" hidden>Load earlier messages</button>
+      <section id="chat" aria-label="Conversation" role="log" tabindex="0"></section>
+      <button id="jumpLatest" type="button" hidden>Jump to latest</button>
+    </div>
+    <aside id="jobMonitorPanel" aria-labelledby="jobMonitorHeading" hidden>
+      <div class="monitor-heading">
+        <h2 id="jobMonitorHeading">Background jobs</h2>
+        <button id="jobMonitorClose" type="button" aria-label="Close job output" title="Close job output">×</button>
+      </div>
+      <select id="jobMonitorSelect" aria-label="Job to inspect" hidden></select>
+      <code id="jobMonitorCommand"></code>
+      <div class="monitor-controls">
+        <span id="jobMonitorState" role="status"></span>
+        <button id="jobMonitorCancel" type="button" hidden>Cancel job</button>
+      </div>
+      <pre id="jobMonitorOutput" role="region" aria-label="Job output" tabindex="0"></pre>
+    </aside>
   </div>
   <div class="composer-dock">
     <div id="status" role="status"></div>

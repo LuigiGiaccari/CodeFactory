@@ -106,6 +106,7 @@ module.exports = async function verifySidebar(app,page,workspace) {
   await page.locator('#sideTree [data-path="src/example.js"]').click();
   await page.waitForFunction(expected=>document.querySelector("#sideFilePreview").textContent===expected,code);
   await require("./files-refresh.cjs")(page,workspace);
+  await require("./quick-open.cjs")(page,workspace);
 
   const visits=[];
   const server=http.createServer((req,res)=>{
@@ -131,6 +132,16 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await eventually(async()=> (await webPage(base+"/first"))?.title==="First");
     assert.deepEqual(await webPage(base+"/first"),{title:"First",bridge:"undefined",node:"undefined"});
     assert.equal(await attached(),1);
+    await app.evaluate(({webContents},target)=>{
+      const guest=webContents.getAllWebContents().find(contents=>contents.getURL()===target);
+      guest.focus();
+      guest.sendInputEvent({type:"keyDown",keyCode:"P",modifiers:["control"]});
+      guest.sendInputEvent({type:"keyUp",keyCode:"P",modifiers:["control"]});
+    },base+"/first");
+    await page.locator("#quickOpenDialog[open]").waitFor();
+    await eventually(async()=>await attached()===0);
+    await page.keyboard.press("Escape");
+    await eventually(async()=>await attached()===1);
     const divider=page.getByRole("separator",{name:"Browser pane width"});
     const sideWidth=()=>page.locator("#workspaceSidebar").evaluate(node=>Math.round(node.getBoundingClientRect().width));
     const originalWidth=await sideWidth();
@@ -196,6 +207,11 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await page.locator("#sideToggle").press("Enter");
     await page.locator("#sideFiles").click();
     assert.equal(await page.locator("#sideDivider").isVisible(),false);
+    await page.locator("#sideFindFile").click();
+    await page.locator("#quickOpenInput").fill("src/example.js:1");
+    await page.locator("#quickOpenInput").press("Enter");
+    await page.locator("#sidePreviewStatus").getByText("Line 1",{exact:true}).waitFor();
+    assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"true");
     await page.locator("#sideConversations").click();
     const settings = page.getByRole("button", {name:"Settings",exact:true});
     await settings.press("Space");
