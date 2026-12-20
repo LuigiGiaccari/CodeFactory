@@ -71,6 +71,29 @@ dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .review dd { margin:.25rem 0 1.25rem; overflow-wrap:anywhere; }
 .review dd pre { margin:0; }
 .review button { font:inherit; border:1px solid var(--border); border-radius:.3rem; padding:.4rem .8rem; }
+.review .comparison-bar, .review #change-navigation:not([hidden]), .review #diff-pages:not([hidden]) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:.45rem; margin:.6rem 0;
+}
+.review .comparison-bar strong { font-size:.94rem; }
+.review #line-counts { color:var(--secondary); font: .78rem ui-monospace,monospace; white-space:pre; }
+.review #toggle-proposed { margin-left:auto; }
+.review #toggle-proposed[aria-pressed=true], .review:has(#replacement-review:not([hidden])) #accept { background:var(--accent); color:var(--on-accent); }
+.review #replacement-review button { font-size:.8rem; }
+.review #replacement-diff, .review #complete-proposal {
+  overflow:auto; max-height:53vh; border:1px solid var(--border); border-radius:6px; background:var(--field);
+}
+.review #replacement-diff { font: .82rem/1.6 Consolas,monospace; }
+.review .diff-line { display:grid; grid-template-columns:5ch 5ch 3ch 1fr; min-width:100%; width:max-content; }
+.review .diff-line .lineno { padding-inline:.25em; color:var(--secondary); text-align:right; user-select:none; }
+.review .diff-line .sign { text-align:center; }
+.review .diff-labels { background:var(--surface); color:var(--secondary); }
+.review .diff-line code { font:inherit; white-space:pre; padding-right:1ch; tab-size:4; }
+.review .diff-line.added { background:color-mix(in srgb,#4baa75 18%,var(--field)); }
+.review .diff-line.removed { background:color-mix(in srgb,#b95050 18%,var(--field)); }
+.review .line-annotation { font-size:.74rem; margin-inline:.4em; color:var(--secondary); }
+.review #complete-proposal { padding:.65rem; white-space:pre; }
+.review #change-position,.review #page-position,.review #comparison-note { color:var(--secondary); font-size:.84rem; }
+.review #change-position,.review #page-position { margin-right:auto; }
 @media (forced-colors: active) {
   :root { scrollbar-color: auto; }
   button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline-color: Highlight; }

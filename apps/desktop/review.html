@@ -4,6 +4,27 @@
 <link rel="stylesheet" href="appearance.css"><script src="review.js"></script><title>Review proposal</title></head>
 <body class="review"><main tabindex="0" aria-labelledby="filename"><h1 id="filename"></h1>
 <section id="file-review" hidden><p id="file-operation"></p><pre id="contents"></pre>
+<section id="replacement-review" aria-label="Replacement comparison" hidden>
+  <div class="comparison-bar">
+    <strong id="comparison-heading">Changes</strong>
+    <span id="line-counts"></span>
+    <button id="toggle-proposed" type="button" aria-pressed="false">Full proposed file</button>
+  </div>
+  <div id="change-view">
+    <p id="comparison-note" hidden></p>
+    <div id="replacement-diff" role="region" aria-label="Numbered file diff" tabindex="0"></div>
+    <div id="change-navigation">
+      <span id="change-position" role="status"></span>
+      <button id="previous-change" type="button">Previous change</button>
+      <button id="next-change" type="button">Next change</button>
+    </div>
+    <div id="diff-pages" hidden><span id="page-position"></span>
+      <button id="previous-page" type="button">Previous lines</button>
+      <button id="next-page" type="button">More lines</button>
+    </div>
+  </div>
+  <pre id="complete-proposal" tabindex="0" aria-label="Full proposed contents" hidden></pre>
+</section>
 <details id="full-file" hidden><summary>Full proposed file</summary><pre id="proposed"></pre></details></section>
 <section id="command-review" hidden>
   <dl><dt>Working directory</dt><dd><code id="directory"></code></dd>

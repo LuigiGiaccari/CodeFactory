@@ -139,8 +139,8 @@ async function runConversation(config, home, session, root, save, request, input
             throw new Error("Workspace instructions changed or now apply. Review them and submit a fresh edit.");
         };
         await verify();
-        approval = async proposal => {
-          if (await approveEdit?.(proposal) !== true) return false;
+        approval = async (proposal,compare) => {
+          if (await approveEdit?.(proposal,compare) !== true) return false;
           try { baseline=await editor?.beforeEdit?.(target.path,editorContext); }
           catch { signal?.throwIfAborted(); }
           await verify();

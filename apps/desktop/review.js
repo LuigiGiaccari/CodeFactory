@@ -1,4 +1,92 @@
 document.documentElement.dataset.theme = window.fileReview.initialTheme;
+function showReplacement(comparison,content) {
+  const by = id => document.getElementById(id);
+  const {before,after,changes = []} = comparison;
+  const container = by("replacement-diff");
+  let selected = 0, page = 0;
+  const pageSize = 100;
+  const note = comparison.notice || (comparison.grouped ? "Large rewrite grouped as one change." :
+    !changes.length ? "The proposed file is identical to the current file." : "");
+  const ending = text => text.endsWith("\r\n") ? "CRLF" : text.endsWith("\r") ? "CR" : text.endsWith("\n") ? "LF" : "";
+  const endings = new Set((before || []).map(ending));
+  for (const line of after || []) endings.add(ending(line));
+  endings.delete("");
+  function cell(parent,name,text) {
+    const span = document.createElement("span");
+    span.className = name;
+    span.textContent = text;
+    parent.append(span);
+  }
+  function row(parent,oldIndex,newIndex,kind,text) {
+    const line = document.createElement("div");
+    line.className = "diff-line " + kind;
+    cell(line,"lineno",oldIndex == null ? "" : oldIndex+1);
+    cell(line,"lineno",newIndex == null ? "" : newIndex+1);
+    cell(line,"sign",kind === "removed" ? "−" : kind === "added" ? "+" : "");
+    const code = document.createElement("code");
+    const eol = ending(text);
+    if (text.startsWith("\uFEFF")) cell(code,"line-annotation","BOM ");
+    code.append(text.replace(/^\uFEFF/,"").replace(/(?:\r\n|\n|\r)$/,""));
+    if (kind !== "context" && (!eol || endings.size > 1)) cell(code,"line-annotation",eol || "No final newline");
+    line.append(code);
+    parent.append(line);
+  }
+  function render() {
+    const {oldStart,oldEnd,newStart,newEnd} = changes[selected];
+    const preceding = Math.min(2,oldStart-(changes[selected-1]?.oldEnd ?? 0));
+    const following = Math.min(2,(changes[selected+1]?.oldStart ?? before.length)-oldEnd);
+    const removed = oldEnd-oldStart, added = newEnd-newStart;
+    const total = preceding+removed+added+following;
+    const fragment = document.createDocumentFragment();
+    const header = document.createElement("div");
+    header.className = "diff-line diff-labels";
+    cell(header,"lineno","Old"); cell(header,"lineno","New");
+    fragment.append(header);
+    for (let i=page*pageSize;i<Math.min(total,(page+1)*pageSize);i++) {
+      const offset = i-preceding;
+      if (offset < 0) row(fragment,oldStart+offset,newStart+offset,"context",before[oldStart+offset]);
+      else if (offset < removed) row(fragment,oldStart+offset,null,"removed",before[oldStart+offset]);
+      else if (offset < removed+added) row(fragment,null,newStart+offset-removed,"added",after[newStart+offset-removed]);
+      else {
+        const tail = offset-removed-added;
+        row(fragment,oldEnd+tail,newEnd+tail,"context",before[oldEnd+tail]);
+      }
+    }
+    container.replaceChildren(fragment);
+    container.scrollTop = container.scrollLeft = 0;
+    by("change-position").textContent = "Change " + (selected+1) + " of " + changes.length;
+    by("previous-change").disabled = selected === 0;
+    by("next-change").disabled = selected === changes.length-1;
+    by("diff-pages").hidden = total <= pageSize;
+    by("page-position").textContent = "Rows " + (page*pageSize+1) + "–" + Math.min(total,(page+1)*pageSize) + " of " + total;
+    by("previous-page").disabled = page === 0;
+    by("next-page").disabled = (page+1)*pageSize >= total;
+  }
+  by("replacement-review").hidden = false;
+  by("contents").hidden = true;
+  by("comparison-note").hidden = !note;
+  by("comparison-note").textContent = note;
+  by("change-navigation").hidden = container.hidden = !changes.length;
+  by("complete-proposal").textContent = content;
+  by("toggle-proposed").onclick = event => {
+    const full = !by("change-view").hidden;
+    by("change-view").hidden = full;
+    by("complete-proposal").hidden = !full;
+    by("comparison-heading").textContent = full ? "Proposed contents" : "Changes";
+    event.currentTarget.setAttribute("aria-pressed",String(full));
+  };
+  if (!changes.length) return;
+  const added = changes.reduce((n,hunk)=>n+hunk.newEnd-hunk.newStart,0);
+  const removed = changes.reduce((n,hunk)=>n+hunk.oldEnd-hunk.oldStart,0);
+  by("line-counts").textContent = "+" + added + "  −" + removed;
+  by("line-counts").setAttribute("aria-label",added + " lines added, " + removed + " lines removed");
+  by("previous-change").onclick = () => { selected--; page = 0; render(); };
+  by("next-change").onclick = () => { selected++; page = 0; render(); };
+  by("previous-page").onclick = () => { page--; render(); };
+  by("next-page").onclick = () => { page++; render(); };
+  render();
+}
+
 window.fileReview.receive((change) => {
   const by = id => document.getElementById(id);
   const accept = by("accept");
@@ -14,7 +102,9 @@ window.fileReview.receive((change) => {
     document.title = "Review file change";
     by("filename").textContent = change.path;
     by("file-operation").textContent = change.diff ? "Edit file" : change.exists ? "Replace entire file" : "Create file";
-    if (change.diff) {
+    if (change.comparison) {
+      showReplacement(change.comparison,change.content);
+    } else if (change.diff) {
       const contents = by("contents");
       for (const [index, line] of change.diff.split("\n").entries()) {
         const row = document.createElement("span");

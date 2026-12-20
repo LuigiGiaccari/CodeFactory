@@ -5,7 +5,7 @@ const { pathToFileURL } = require("node:url");
 const { homedir } = require("node:os");
 const {randomUUID} = require("node:crypto");
 const {createBrowserPane} = require("./browser.cjs");
-const {listDirectory, previewFile} = require("./workspace-files.cjs");
+const {listDirectory, previewFile, findFiles} = require("./workspace-files.cjs");
 
 app.setName("CodeFactory");
 const dataRoot = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
@@ -170,6 +170,18 @@ async function initialize() {
     const workspace = chat?.host.activeWorkspace();
     if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
       throw Error("Choose a workspace to browse its files.");
+    if (request.action === "find") {
+      chat.fileSearch?.abort();
+      const controller = new AbortController();
+      chat.fileSearch = controller;
+      try {
+        const found = await findFiles(workspace,request.query,searchWorkspace,controller.signal);
+        controller.signal.throwIfAborted();
+        return found;
+      } finally {
+        if (chat.fileSearch === controller) chat.fileSearch = undefined;
+      }
+    }
     if (!["list","preview"].includes(request.action) || typeof request.path !== "string") throw Error("Invalid file request.");
     const previewId = request.action === "preview" ? randomUUID() : undefined;
     if (previewId) {
@@ -236,6 +248,7 @@ async function initialize() {
   const {withWorktreeRun} = await import(pathToFileURL(path.join(__dirname, "engine/worktrees.js")).href);
   const {selectionFromPreview,reviewImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readText} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
+  const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
   const {dataHome,listSessions,searchSessions,organizeSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   await openConversation(settings.workspace,false);
@@ -300,7 +313,7 @@ async function initialize() {
     const browser = createBrowserPane(win, state => send({type:"browserState",...state}), () => {
       const key=host.selectionTarget(), workspace=host.activeWorkspace();
       if (key) return text=>host.attachSelection({kind:"text",name:"Web selection",text},workspace,key);
-    });
+    }, () => send({type:"openQuickFile"}));
     let revision = 0, locationRevision = 0;
     async function refreshHistory() {
       const workspace = host.activeWorkspace(), key = chat.workspaceKey, ticket = ++revision;
@@ -325,6 +338,7 @@ async function initialize() {
         if (msg.type === "location") locationRevision = revision;
         if (msg.type === "location" && msg.workspaceKey!==chat.workspaceKey) {
           chat.searchController?.abort();
+          chat.fileSearch?.abort();
           chat.workspaceKey = msg.workspaceKey;
           chat.previewId = chat.preview = undefined;
         }
@@ -379,7 +393,8 @@ async function initialize() {
       showReport: async (filename) => shell.showItemInFolder(filename),
       openIssue: (url) => shell.openExternal(url),
       approveCommand: (proposal, signal) => reviewProposal(win, "Review command", {...proposal, kind:"command"}, signal),
-      approve: (change, signal) => reviewProposal(win, "Review file change", change, signal),
+      approve: async (change, signal, compare) => reviewProposal(win, "Review file change",
+        compare ? {...change,comparison:await compare()} : change, signal),
     });
     const contents=win.webContents;
     const chat = {win,host,browser,refreshHistory,reportSetup,hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined};
@@ -387,6 +402,7 @@ async function initialize() {
     win.on("focus",refreshHistory);
     win.once("closed", () => {
       chat.searchController?.abort();
+      chat.fileSearch?.abort();
       conversations.delete(contents);
       browser.dispose();
       if (mainWindow===win) mainWindow=Array.from(conversations.values()).at(-1)?.win;

@@ -49,6 +49,19 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideRecentHeading { margin:10px 0 1px 8px }
 #sideConversationPane { gap:4px }
 .side-actions { display:flex; align-items:center; gap:3px }
+#quickOpenDialog { width:min(32rem,calc(100vw - 32px)); padding:16px; max-height:80vh }
+#quickOpenDialog h2 { font-size:1.04rem }
+#quickOpenDialog .side-heading { margin-bottom:12px }
+#quickOpenDialog .side-heading button { background:transparent; color:var(--secondary); padding:3px 8px }
+#quickOpenInput { width:100%; margin:0 }
+#quickOpenResults { padding:0; margin:8px 0 0; list-style:none; max-height:45vh; overflow:auto }
+#quickOpenResults:empty { display:none }
+#quickOpenResults li { padding:6px 10px; border-radius:5px; cursor:pointer; display:grid; gap:2px; overflow-wrap:anywhere }
+#quickOpenResults li[aria-selected="true"] { background:var(--side-selected); box-shadow:inset 2px 0 var(--accent) }
+#quickOpenResults li:hover { background:var(--hover) }
+#quickOpenResults strong { font-size:.86rem }
+#quickOpenResults span { font-size:.76rem; color:var(--secondary) }
+#quickOpenStatus:not(:empty) { margin-top:10px }
 #workspaceSidebar #new, #workspaceSidebar #sideFilterToggle { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
 #new::before { content:"+"; font-weight:400; margin-right:4px }
 #workspaceSidebar #sideFilterToggle { display:grid; place-items:center; width:28px; color:var(--secondary) }

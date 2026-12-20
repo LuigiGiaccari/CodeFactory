@@ -33,7 +33,8 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   }
   async function approve(action,content) {
     const preview = await openReview(app,action);
-    await preview.waitForFunction(expected => document.querySelector("#contents").textContent === expected,content);
+    await preview.waitForFunction(expected => ["#contents","#complete-proposal"].some(
+      id => document.querySelector(id).textContent === expected),content);
     await preview.getByRole("button", {name:"Apply change"}).click();
     await waitIdle(page);
   }
@@ -184,7 +185,8 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     fresh:async()=>{await page.locator("#new").click();await page.waitForFunction(()=>!document.querySelector("#sessions").value);},
   });
   pass("Restart preview, dismissal, history-only fork and reviewed file restoration");
-  await require("../../editor/tests/jobs-ui.cjs").verify(page,{workspace:second,approveJob:async action=>{
+  await require("../../editor/tests/jobs-ui.cjs").verify(page,{workspace:second,
+    inspectMonitor:data=>require("./job-monitor.cjs")(app,page,data),approveJob:async action=>{
     const review=await openReview(app,action);
     await review.getByRole("button",{name:"Run once"}).click();
   }});

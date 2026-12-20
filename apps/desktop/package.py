@@ -52,7 +52,7 @@ def build(dist):
             shutil.copyfile(EDITOR/'media'/filename,media/filename)
         for filename in ('appearance.css','appearance.js','review.html','review.js'):
             shutil.copyfile(HERE/filename,media/filename)
-        for filename in ('sidebar.css','pane-size.js','turn-diff.js','sidebar.js','workbench.css','workbench.js','transcript.css','transcript.js'):
+        for filename in ('sidebar.css','pane-size.js','turn-diff.js','quick-open.js','sidebar.js','workbench.css','workbench.js','job-monitor.js','transcript.css','transcript.js'):
             shutil.copyfile(HERE/'media'/filename,media/filename)
         # Both clients use the same workflow dialogs and chat controller.
         template=(EDITOR/'media'/'chat.html').read_text(encoding='utf-8')
@@ -64,7 +64,7 @@ def build(dist):
         styles=''.join(f'<link rel="stylesheet" href="{name}.css">' for name in ('appearance','sidebar','workbench','transcript'))
         head=head.replace('{{source}}',"'self'").replace('{{css}}','chat.css').replace('<link rel="stylesheet" href="{{transcriptCss}}">',styles)
         head=head.replace('</head>','<script src="appearance.js"></script></head>')
-        scripts=''.join(f'<script src="{name}.js"></script>' for name in ('pane-size','turn-diff','sidebar','workbench','transcript'))
+        scripts=''.join(f'<script src="{name}.js"></script>' for name in ('pane-size','turn-diff','quick-open','sidebar','workbench','job-monitor','transcript'))
         dialogs=dialogs.replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('<script src="{{transcript}}"></script>',scripts).replace('{{modelPicker}}','model-picker.js').replace('{{js}}','chat.js')
         page=head+'<body>'+sidebar+workbench+dialogs
         (media/'index.html').write_text(page,encoding='utf-8')
