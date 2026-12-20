@@ -230,18 +230,20 @@ function createDesktopTranscript(chat, openRestart) {
     article.append(panel);
   }
 
+  const restartLauncher = document.getElementById("restart");
+  function restartUnavailable() { return restartLauncher.hidden || restartLauncher.disabled; }
   function setUserIndex(article,index) {
     article.dataset.messageIndex = String(index);
     const restart = element("button","restart-from-here","Restart from here");
     restart.type = "button";
     restart.setAttribute("aria-haspopup","dialog");
     restart.setAttribute("aria-controls","restartDialog");
-    restart.disabled = document.getElementById("restart").disabled;
+    restart.disabled = restartUnavailable();
     restart.onclick = () => openRestart(index);
     article.querySelector(".turn-author").append(restart);
   }
-  function lockRestart(locked) {
-    for (const button of chat.querySelectorAll(".restart-from-here")) button.disabled = locked;
+  function syncRestart() {
+    for (const button of chat.querySelectorAll(".restart-from-here")) button.disabled = restartUnavailable();
   }
 
   function showUserTurn(article,text,attachments) {
@@ -319,5 +321,5 @@ function createDesktopTranscript(chat, openRestart) {
     else chat.append(article);
     return writer;
   }
-  return {row,setUserIndex,lockRestart,showUserTurn};
+  return {row,setUserIndex,syncRestart,showUserTurn};
 }

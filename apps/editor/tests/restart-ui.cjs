@@ -35,7 +35,8 @@ exports.verify=async function verify(frame,{workspace,send,reply,approveEdit,fre
   }
   async function sourceAgain() {
     await selectSession(source);
-    await frame.waitForFunction(id=>document.querySelector("#sessions").value===id,source);
+    await frame.waitForFunction(id=>document.querySelector("#sessions").value===id &&
+      !document.querySelector("#restart").hidden && !document.querySelector("#restart").disabled,source);
     await frame.locator("#chat").getByText(fixture.editedReply,{exact:true}).waitFor();
   }
   await review();

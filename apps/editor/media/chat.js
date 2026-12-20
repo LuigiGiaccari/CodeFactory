@@ -208,7 +208,6 @@
   }
   function lock(value) {
     locked = value;
-    transcript?.lockRestart(value);
     if (historyGap) historyGap.disabled = value;
     for (const id of [
       "setup",
@@ -224,6 +223,7 @@
       "mode","memory","trees","importChat","compact","executePlan","showPlan","rules","restart","earlier",
     ])
       by(id).disabled = value;
+    transcript?.syncRestart();
     (by("attachmentChips") || by("reviewAttachments")).disabled = value;
     by("cancel").disabled = !value;
     updateSend();
@@ -260,6 +260,8 @@
       setupIncomplete = !m.profileName || !m.workspace;
       updateSend();
     } else if (m.type === "ready") {
+      // Resuming can render user messages before the restart scope is ready.
+      transcript?.syncRestart();
       const preset = by("presets").value;
       by("presets").replaceChildren(new Option("Default routing profile", ""));
       for (const id of m.presets) by("presets").add(new Option(id, id));
