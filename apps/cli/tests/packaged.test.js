@@ -29,6 +29,13 @@ test("CLI from the extracted portable ZIP", async t => {
     assert.equal((await json(["route","--stdin","--model","standard"],{input:'{"model":"unavailable"}'})).model,"standard");
     const plain = await run(["route","--profile","fallback"]);
     assert.equal(plain.out.trim(),"unavailable -> standard");
+    const routingProfile = JSON.parse(await fs.readFile(profile,"utf8"));
+    routingProfile.profiles[1].rules = [{name:"design",match:{mode:"plan",pattern:"design"},prefer:["standard"]}];
+    const previewProfile = path.join(home,"route-preview.json");
+    await fs.writeFile(previewProfile,JSON.stringify(routingProfile));
+    const preview = ["route","--config",previewProfile,"--profile","fallback"];
+    assert.equal((await json([...preview,"--mode","plan","--prompt","Design a test"])).route,"design");
+    assert.deepEqual((await json([...preview,"--prompt","/model standard Review the test"])).candidates,["standard"]);
     await fail(["chat"],/requires a terminal/i);
     await fail(["made-up"],/Unknown command/);
     const invalid = await fail(["route","--stdin","--json"],/JSON/i,{input:"example-private-pipeline-input"});
