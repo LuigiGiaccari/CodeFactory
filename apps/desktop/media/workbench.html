@@ -11,6 +11,10 @@
       <h1 id="conversationTitle">New conversation</h1>
       <button id="jobMonitorToggle" type="button" aria-controls="jobMonitorPanel" aria-expanded="false" title="Background jobs" hidden></button>
     </div>
+    <nav id="restartLinks" aria-label="Related conversations" hidden>
+      <button id="restartOrigin" type="button" hidden></button>
+      <button id="returnToRestart" type="button" hidden></button>
+    </nav>
   </div>
   <button id="toolsToggle" type="button" popovertarget="toolsMenu">Tools<span class="disclosure-arrow" aria-hidden="true"></span></button>
   <div id="toolsMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="toolsToggle">
@@ -85,8 +89,12 @@
         <span id="jobLogCoverage"></span>
         <span role="status" id="jobLogCount"></span>
       </div>
-      <pre id="jobLogExcerpt" aria-label="Matching job output" hidden></pre>
+      <pre id="jobLogExcerpt" role="region" aria-label="Matching job output" tabindex="0" hidden></pre>
       <pre id="jobMonitorOutput" role="region" aria-label="Job output" tabindex="0"></pre>
+      <div class="job-selection-actions">
+        <button id="jobAskOutput" type="button" title="Select lines in the output to attach them to your draft" disabled>Ask about this output</button>
+        <span id="jobSelectionStatus" role="status"></span>
+      </div>
     </aside>
   </div>
   <div class="composer-dock">

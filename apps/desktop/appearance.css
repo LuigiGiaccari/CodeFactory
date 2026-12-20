@@ -63,6 +63,14 @@ dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .review #revision-fields { flex:1; text-align:right; }
 .review #revision-fields label, .review #revision-fields textarea { display:block; width:100%; text-align:left; }
 .review #revision-fields textarea { box-sizing:border-box; margin:.35rem 0; resize:vertical; }
+.review #comment-count { align-self:center; margin-right:auto; font-size:.82rem; color:var(--secondary); }
+.review #hunk-feedback { margin-block:.8rem; }
+.review #comment-hunk { color:var(--accent); font-size:.82rem; }
+.review #hunk-fields { padding:.65rem .8rem; border-inline-start:3px solid var(--accent); background:var(--surface); }
+.review #hunk-fields label { display:block; font-size:.82rem; font-weight:600; }
+.review #hunk-note { box-sizing:border-box; width:100%; margin:.4rem 0; padding:.4rem .55rem; font:inherit; border:1px solid var(--border); border-radius:4px; resize:vertical; }
+.review #remove-hunk-note { font-size:.78rem; }
+.review #revision-summary { max-height:16vh; overflow:auto; margin:0 0 .45rem; padding-left:1.2rem; color:var(--secondary); text-align:left; font-size:.82rem; overflow-wrap:anywhere; }
 .review #file-operation { color:var(--secondary); }
 .review .diff-added { color:#91dfae; }
 .review .diff-removed { color:#ffaba9; }

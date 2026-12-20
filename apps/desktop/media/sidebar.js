@@ -18,6 +18,24 @@
   let view = "conversations";
   let expanded = !narrow.matches;
   let workspaceKey, activeId, sessionItems = [], locked = false;
+  let restartOrigin, returnToRestart;
+  function showRestartLinks() {
+    for (const [id,target] of [["restartOrigin",restartOrigin?.sessionId],["returnToRestart",returnToRestart]]) {
+      const link = by(id);
+      link.hidden = !target;
+      if (!target) continue;
+      const item = sessionItems.find(session => session.sessionId === target);
+      const title = item?.title || "Untitled conversation";
+      link.textContent = id === "restartOrigin"
+        ? (item ? "Restarted from " + title : "Original conversation unavailable") + " · Turn " + restartOrigin.turn
+        : item ? "Return to " + title : "Restarted conversation unavailable";
+      link.title = link.textContent;
+      link.disabled = locked || !conversationKey || !item;
+    }
+    by("restartLinks").hidden = !restartOrigin && !returnToRestart;
+  }
+  by("restartOrigin").onclick = () => api.postMessage({type:"openRestartOrigin",workspaceKey,conversationKey});
+  by("returnToRestart").onclick = () => api.postMessage({type:"returnToRestart",workspaceKey,conversationKey});
   let treeGeneration = 0, previewRequest = 0, selectedFile, treeRequested = false;
   let nativeBounds = "", navigating = false, currentURL = "";
   const filter = by("sideSessionFilter");
@@ -284,13 +302,20 @@
     }
   }
   by("chat").addEventListener("focus-search-result",event => {
-    const {sessionId,index} = event.detail;
-    if (!selectedMatch || selectedMatch.sessionId !== sessionId || selectedMatch.index !== index) return;
+    const {sessionId,index,sourceTurn} = event.detail;
+    if (!sourceTurn && (!selectedMatch || selectedMatch.sessionId !== sessionId || selectedMatch.index !== index)) return;
     const article = event.target;
+    if (sourceTurn) {
+      const label = document.createElement("span");
+      label.className = "restart-point-label";
+      label.textContent = "Restart point · Turn " + sourceTurn;
+      article.querySelector(".restart-from-here").before(label);
+    }
     article.classList.add("search-hit");
     article.tabIndex = -1;
     article.focus({preventScroll:true});
     article.scrollIntoView({block:"center"});
+    if (sourceTurn) return;
     const range = renderedMatch(article,selectedMatch.text);
     if (!range) return;
     CSS.highlights.set("conversation-match",new Highlight(range));
@@ -383,6 +408,7 @@
       item.sessionId !== sessionItems[index]?.sessionId || item.updatedAt !== sessionItems[index]?.updatedAt ||
       item.title !== sessionItems[index]?.title || item.pinned !== sessionItems[index]?.pinned);
     sessionItems = items;
+    showRestartLinks();
     if (changed && filter.value.trim()) updateSearch();
     else renderSessions();
   }
@@ -1027,6 +1053,10 @@
       fileHistory.scope(workspaceKey,activeId);
       changedFiles.setScope(workspaceKey,activeId);
       refreshSessions(m.sessions);
+    } else if (m.type === "workflowState" && conversationKey && conversationKey === m.conversationKey) {
+      restartOrigin = m.state.forkedFrom;
+      returnToRestart = m.returnToRestart;
+      showRestartLinks();
     } else if (m.type === "sidebarSessions" && m.workspaceKey === workspaceKey) {
       refreshSessions(m.sessions);
     } else if (m.type === "attached") {
@@ -1045,6 +1075,8 @@
       by("sideOrganizeStatus").textContent = "";
       by("sideFileWorkspace").textContent = m.workspace;
       sessionItems = [];
+      restartOrigin = returnToRestart = undefined;
+      showRestartLinks();
       activeId = undefined;
       changedFiles.setScope(workspaceKey,undefined);
       closeFilter();
@@ -1061,6 +1093,8 @@
         selectedMatch = {sessionId:m.sessionId,index:m.focusIndex,text:m.focusText};
       if (recordedFile) closePreview();
       conversationKey = undefined;
+      restartOrigin = returnToRestart = undefined;
+      showRestartLinks();
       clearHighlight();
       activeId = m.sessionId;
       fileHistory.scope(workspaceKey,activeId);
@@ -1068,6 +1102,7 @@
       renderSessions();
     } else if (m.type === "running" || m.type === "finished" || (m.type === "error" && !m.background)) {
       locked = m.type === "running";
+      showRestartLinks();
       if (m.type === "finished" && m.work?.files.length && changedFiles.active()) void changedFiles.refresh();
       if (locked) {conversationKey = m.conversationKey;clearHighlight();}
       else updateSelection();
