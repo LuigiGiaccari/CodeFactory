@@ -119,6 +119,8 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
     assert.ok(last("resumed").history.some(msg=>msg.role==="assistant" && msg.text==="Fixture reply."));
     assert.ok(last("resumed").history.every(msg=>["user","assistant"].includes(msg.role) && msg.text.trim()));
     assert.ok(last("cost").cost.display.includes("USD"));
+    await send("inbox",{ticket:"mail-1"});
+    assert.equal(last("inbox").ticket,"mail-1");
     await send("run",{prompt:"continue"});
     assert.ok(transcript.at(-1).messages.some(msg=>msg.role==="user" && msg.content==="request a change"));
     await send("report",{description:"Check retained conversation.",includeTranscript:true});

@@ -128,7 +128,12 @@ async function load(file,config,speaker) {
   let data;
   if (/\.(md|markdown)$/i.test(file) || /^\s*#/.test(raw)) data=fromMarkdown(raw,[...(config.importing?.assistantHeadings || []),...(speaker?[speaker]:[])]);
   else {
-    try { data=JSON.parse(raw); }
+    try {
+      data=JSON.parse(raw);
+      // One JSONL message is also a complete JSON document.
+      if (data && !Array.isArray(data.messages) && !Array.isArray(data.tasks) &&
+          (typeof data.role==="string" || data.type==="say")) data=[data];
+    }
     catch {
       try { data=raw.split(/\r?\n/).filter(line=>line.trim()).map(line=>JSON.parse(line)); }
       catch { throw new Error("Could not read the conversation format."); }

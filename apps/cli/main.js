@@ -76,6 +76,10 @@ process.once("SIGINT", cancel);
 const questionOptions = { signal: controller.signal };
 const output = value => process.stdout.write(JSON.stringify(value) + "\n");
 
+function parseJsonInput(text) {
+  return JSON.parse(text.replace(/^\uFEFF/, ""));
+}
+
 async function stdinText() {
   const chunks = [];
   let bytes = 0;
@@ -96,7 +100,7 @@ async function batchCommandApprovals(filename, workspace) {
   const stat = await fs.stat(file);
   if (!stat.isFile() || stat.size > 65536) throw new Error("Choose an approval file of 64 KiB or less.");
   let entries;
-  try { entries = JSON.parse(await fs.readFile(file, "utf8")); } catch { throw new Error("Invalid command approval file."); }
+  try { entries = parseJsonInput(await fs.readFile(file, "utf8")); } catch { throw new Error("Invalid command approval file."); }
   if (!Array.isArray(entries) || !entries.every(item => item && Object.keys(item).every(k => k === "command" || k === "args") && typeof item.command === "string" &&
       Array.isArray(item.args) && item.args.every(arg => typeof arg === "string"))) throw new Error("Invalid command approval entries.");
   return entries;
@@ -212,7 +216,7 @@ async function main() {
     let input = {};
     if (values.stdin) {
       const text = await stdinText();
-      try { input = JSON.parse(text); }
+      try { input = parseJsonInput(text); }
       catch { throw new Error("Expected JSON routing options on standard input."); }
     }
     const choose = obj => {

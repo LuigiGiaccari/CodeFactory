@@ -115,7 +115,7 @@ def main():
                         command(*cmd,cwd=snapshot,env=env,stdout=file,stderr=subprocess.STDOUT,timeout=timeout)
 
                     if group == "engine":
-                        run("node","--test")
+                        run("npm.cmd","test")
                     else:
                         if group == "cli":
                             run(sys.executable,"scripts/package-cli.py")

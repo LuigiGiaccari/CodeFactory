@@ -326,6 +326,7 @@ function conversationActions(by,post) {
   const draft=text=>{by("prompt").value=text; by("prompt").oninput(); by("prompt").focus();};
   const dialogs=["jobsDialog","restartDialog","mailDialog"];
   let review, jobTimer, selectedJob, reuseId, mailCursor, running=false, jobTicket=0, jobPending=false;
+  let mailTicket=0, pendingMail;
   for (const [button,dialog] of [["closeJobs","jobsDialog"],["closeRestart","restartDialog"],
     ["closeMail","mailDialog"]]) click(button,()=>by(dialog).close());
   click("parallel",()=>post("parallel"));
@@ -435,10 +436,21 @@ function conversationActions(by,post) {
     post("jobStart",{ticket:++jobTicket,command:by("jobCommand").value,args:jobArguments()});
   });
   click("jobCancel",()=>{clearTimeout(jobTimer);jobControls(true);post("jobCancel",{ticket:++jobTicket,id:by("jobList").value});});
-  click("mail",()=>{by("mailDialog").showModal();say("mailDialog","Loading messages…");post("inbox");});
-  click("refreshMail",()=>post("inbox"));
-  click("olderMail",()=>post("inbox",{before:mailCursor}));
-  click("sendMail",()=>post("sendMessage",{to:by("recipient").value,text:by("mailText").value}));
+  function mailControls() {
+    by("refreshMail").disabled=by("olderMail").disabled=!!pendingMail;
+    by("sendMail").disabled=!!pendingMail || !by("recipient").childElementCount;
+  }
+  function requestMail(type,fields={}) {
+    if (pendingMail) return;
+    pendingMail={ticket:"mail-"+ ++mailTicket,text:fields.text};
+    mailControls();
+    say("mailDialog",type==="sendMessage"?"Sending message…":"Loading messages…");
+    post(type,{...fields,ticket:pendingMail.ticket});
+  }
+  click("mail",()=>{by("mailDialog").showModal();requestMail("inbox");});
+  click("refreshMail",()=>requestMail("inbox"));
+  click("olderMail",()=>requestMail("inbox",{before:mailCursor}));
+  click("sendMail",()=>requestMail("sendMessage",{to:by("recipient").value,text:by("mailText").value}));
   return m=>{
     if (m.type==="running" || m.type==="finished") {
       running=m.type==="running";jobControls(jobPending);
@@ -452,6 +464,10 @@ function conversationActions(by,post) {
       numberArguments();
       for (const id of ["restart","jobs","mail"]) by(id).hidden=true;
       by("mailText").value=""; review=undefined;
+      pendingMail=mailCursor=undefined;
+      by("inbox").replaceChildren();
+      by("recipient").replaceChildren();
+      by("olderMail").hidden=true;
     } else if (m.type==="restartPoints" && by("restartDialog").open) {
       by("restartTurn").replaceChildren(...m.points.map(p=>new Option(p.turn+". "+p.text.slice(0,120),String(p.turn))));
       say("restartDialog",m.points.length?"":"No earlier user messages.");preview();
@@ -482,11 +498,13 @@ function conversationActions(by,post) {
         reuseId=undefined;
       }
       if (m.items.some(j=>["running","starting"].includes(j.state))) jobTimer=setTimeout(requestJobs,1500);
-    } else if (m.type==="inbox" && by("mailDialog").open) {
+    } else if (m.type==="inbox" && pendingMail && m.ticket===pendingMail.ticket) {
+      if (m.sent && by("mailText").value===pendingMail.text) by("mailText").value="";
+      pendingMail=undefined;
       const selected=by("recipient").value;
       by("recipient").replaceChildren(...m.recipients.map(s=>new Option((s.title||"Conversation")+" · "+s.sessionId.slice(0,8),s.sessionId)));
       if (m.recipients.some(s=>s.sessionId===selected)) by("recipient").value=selected;
-      by("sendMail").disabled=!m.recipients.length;
+      mailControls();
       if (!m.older) by("inbox").replaceChildren();
       for (const note of m.messages) {
         const row=document.createElement("article");
@@ -496,9 +514,12 @@ function conversationActions(by,post) {
         row.append(label,body);by("inbox").append(row);
       }
       mailCursor=m.before;by("olderMail").hidden=!mailCursor;
-      if (m.sent) by("mailText").value="";
       say("mailDialog",m.sent?"Message sent.":by("inbox").childElementCount?"":"No messages received.");
     } else if (m.type==="error") {
+      if (pendingMail && m.ticket===pendingMail.ticket) {
+        pendingMail=undefined;
+        mailControls();
+      }
       if (m.ticket===jobTicket) jobControls(false);
       if (review && by("restartDialog").open) preview();
     }

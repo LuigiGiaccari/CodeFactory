@@ -312,7 +312,7 @@ export function createChatHost(api) {
         const instance=await getEngine();
         if (message.type==="sendMessage") await instance.sendMessage({workspace,sessionId,to:message.to,text:message.text});
         const page=await instance.inbox({workspace,sessionId,before:message.before});
-        post("inbox",{...page,older:!!message.before,recipients:(await instance.sessions(workspace)).filter(s=>s.sessionId!==sessionId),sent:message.type==="sendMessage"});
+        post("inbox",{...page,ticket:message.ticket,older:!!message.before,recipients:(await instance.sessions(workspace)).filter(s=>s.sessionId!==sessionId),sent:message.type==="sendMessage"});
       } else if (["jobList","jobStart","jobCancel"].includes(message.type)) {
         const scope={workspace,sessionId};
         const monitor=message.monitorTicket!==undefined && message.type!=="jobStart";
