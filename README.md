@@ -104,9 +104,17 @@ codefactory permissions --workspace . --session <id> --auto-approve read,web
 codefactory permissions --workspace . --session <id> --auto-approve none
 ```
 
-### Connect a local MCP server
+### Manage MCP servers
 
-Add a top-level `mcpServers` object to your external provider profile. For example, to launch an installed Node-based server, replace the example path with its entry point.
+In Desktop, open **Settings → MCP servers**. In VS Code, choose **MCP servers** beside **Choose profile**. The panel lists the local stdio servers in the selected provider profile, including ones you previously configured by hand.
+
+Choose **Add server**, enter its name and executable, and add each argument separately. For a Node-based server, use `node` as the executable and the full path to its entry point as one argument. You can also set a timeout, add environment variables, or pass a named variable from the host environment. Choose **Save server** to make it available for the next Act turn.
+
+Choose **Edit** to change an existing server. Stored literal environment values are masked and preserved when you edit other fields. Use **Disable** to keep a configuration for later and **Enable** to make it available again. Act permissions control approval for server launches and tool calls.
+
+With a workspace open, choose **Test connection** beside a saved server. CodeFactory starts it in the current workspace, lists the names and descriptions of its tools, then disconnects. You can also test a disabled server. Testing leaves its enabled setting in place and does not invoke any tools.
+
+The CLI reads the same top-level `mcpServers` object from the provider profile. Here is the configuration for a Node-based server.
 
 ```json
 {
@@ -136,7 +144,7 @@ codefactory execute-plan --workspace . --session <id>
 codefactory compact --workspace . --session <id>
 ```
 
-In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Compact context** shortens the history sent to the model. It retains conversation evidence by message number, including goals, constraints, decisions, tool actions, results and open work. Provider summaries and the local fallback share these references. The saved conversation keeps its original messages and cost ledger. Automatic compaction uses the selected model's budget and can retry a context overflow. The external profile accepts `compaction.strategy` (`summary` or `basic`), `threshold` (a fraction), `inputTokens`, and an optional `summaryModel`. Provider-generated summaries are metered. Basic compaction runs locally.
+In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Compact context** shortens the history sent to the model. It retains conversation evidence by message number, including goals, constraints, decisions, tool actions, results and open work. When a large tool result would crowd out the conversation, the model can receive a marked excerpt with the beginning and end of the output. The saved journal keeps the full original record and cost ledger. Automatic compaction budgets for instructions, tools and images, and can retry a context overflow. The external profile accepts `compaction.strategy` (`summary` or `basic`), `threshold` (a fraction), `inputTokens`, and an optional `summaryModel`. Provider-generated summaries are metered. Basic compaction and the fallback for a summary request too large for its model run locally.
 
 ### Restart and review file changes
 
@@ -151,6 +159,8 @@ codefactory restart fork --session <id> --turn 2 --restore --revision <review-to
 ### Background builds and tests
 
 Open **Background jobs** in a saved Act conversation. Enter the executable and add one row per argument. A path containing spaces goes in a single row. Check the command preview and working directory, then choose **Review and start**. You can continue chatting, reopen the conversation, inspect the job's state and output, or cancel its process tree. Each job keeps a bounded 32 KiB view of stdout and stderr. The CLI supports the same one-use command approvals as foreground commands.
+
+To repeat a finished job, select it in **Background jobs** and choose **Use this command again**. The launcher restores the program and each argument, including empty arguments. You can edit them, check the working directory and choose **Review and start** for a fresh approval.
 
 In Desktop, the status beside the conversation title shows a running job’s elapsed time and its final status when it finishes. Select the status to follow output alongside the chat. The monitor lets you switch between that conversation’s jobs or cancel a running job while keeping the message box available.
 
@@ -169,13 +179,15 @@ Open **Conversation messages** to send a note to another saved conversation in t
 
 ### Long histories and prompt suggestions
 
-Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
+Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Paging and transcript search can skip whole segments that contain only tool traffic. Older journals remain readable. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
 
-Type a draft and choose **Suggest prompt** to ask the configured model for a revision using the conversation's recent work, compacted context and mode. Inspect the result, then choose **Use suggestion** or **Discard**. The preview has its own cost entry and sending the revised prompt is a separate action. In the CLI, use `suggest --session <id> --prompt "Investigate the remaining failure"`.
+In the Desktop or VS Code composer, choose **Improve prompt** to revise what you have typed. Choose **Suggest a prompt** for a starting question in a new chat or a next step based on the conversation. Both actions use the selected model and have their own cost entries. Edit the preview, then choose **Use in draft** or **Replace draft**. Press **Send** when you are ready. In the CLI, use `suggest --session <id> --prompt "Investigate the remaining failure"` to revise a draft.
+
+For automatic suggestions in Desktop or VS Code, open **Suggest a prompt** and enable **Suggest a follow-up after each reply in this chat**. After a successful reply, an empty composer can show a proposed next message based on the visible conversation. Choose **Use in draft** to edit it or **Dismiss** to clear it. Starting to type cancels a pending suggestion. The setting is per conversation, defaults to off, and each request is metered.
 
 ### Private memory and conversation import
 
-Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. You can switch between unfinished notes in the dialog. Closing it with unsaved edits lets you save them, discard them, or keep editing. A conversation captures its automatic notes on first use and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
+Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. You can switch between unfinished notes in the dialog. Closing it with unsaved edits lets you save them, discard them, or keep editing. A conversation captures its automatic notes on first use, including an empty selection, and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. An explicit memory lookup returns notes matching words in the query. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
 
 ```sh
 codefactory memory add --scope user --text "Use metric units."
@@ -206,7 +218,9 @@ The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees
 
 ### Desktop sidebar
 
-On first use, choose a workspace and a provider profile beside the message box. **Settings** shows the active profile filename. To switch projects, open the workspace picker in the header. Each recent entry shows its parent folder. Choose **Browse…** to open another folder.
+Open **Projects** in the sidebar and choose **New project**, or use **File → New Project…**. Name the project and select one or more folders. You can add folders later. Select the folder where you want to work and start a conversation. The project lists conversations from all its folders, and opening a conversation restores its working folder.
+
+To work in a standalone folder, use **File → Open Folder…** or choose a recent workspace from the header. On first use, choose a provider profile beside the message box. **File → Settings…** shows the active profile. The **Edit** menu provides clipboard and undo commands, **View** controls the sidebar and zoom, and **Help** shows the installed version and checks for updates.
 
 **Conversations** lists the current workspace’s chats. Open a conversation’s row menu to rename it or pin it above **Recent**. Unpinning returns it to **Recent**. Search finds titles and saved messages in both lists, including older pages of a conversation. Select a highlighted snippet to jump to that message, or a matching title to resume at the latest reply. **Open parallel conversation** opens another window. Completed conversations appear in other windows for the same workspace.
 
@@ -216,11 +230,15 @@ Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choo
 
 Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. Type a filename or workspace-relative path. Each result shows its parent folder. Add a line number, such as `invoice-total.cjs:15`, to open that line in the preview. Use the arrow keys to select a result and Enter to open it.
 
+Choose **Find in files** to search for case-sensitive text. Results are grouped by workspace-relative path and show the line number and matching text. Press **Enter** on a match to highlight it in the file preview. Choose **Ask about these lines** or **Add selected lines to message** to use it in a conversation.
+
+In an assistant reply, select a workspace file link or a reference such as `src/retry.js:42` to open the same read-only preview. **Copy reply** keeps the original Markdown.
+
 To quote code, highlight the characters in the numbered file preview and choose **Add selected lines to message**. The excerpt keeps its original spacing and line endings. To quote a web page, highlight the passage, right-click the highlighted text and choose **Add selection to conversation**. This creates a **Web selection** attachment containing only the selected page text. The command is available for regular page text, including text in frames. The desktop composer shows each attachment in the current draft, including the line range for selected code and a thumbnail for images. Select an attachment to preview it, or use its remove button to take it out of the draft.
 
 Choose **Ask about these lines** to attach the highlighted code and move to the message box. An empty draft opens with a question you can edit. If you already wrote a question, you can continue editing it. When you send selected code with workspace tools enabled, CodeFactory includes applicable instructions from the selected file’s directory and its ancestors in the first completion request.
 
-To share a screenshot, paste it into the message box with **Ctrl+V**. Select the thumbnail to preview it or remove it from the draft. The image reaches the model when you send the message.
+To share a screenshot, paste it into the message box with **Ctrl+V**. Select the thumbnail to preview it or remove it from the draft. You can send the image on its own or add a question. If the current model or routing profile cannot accept images, use **Choose image-capable model** beside the composer. The image reaches the model when you send the message.
 
 Drag the right edge of **Files** or **Browser** to resize it. You can also focus the divider and use the Left and Right arrow keys, Home, or End. Desktop remembers the width of each pane separately. The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
 
@@ -230,9 +248,15 @@ When an edit would replace an existing text file, the review window shows the ol
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
 
+Select a source reference such as `src/invoice.cjs:4:10` in command output or the background job monitor to open that workspace file at the reported line and column. The log stays available and your message draft is preserved.
+
+In **Files**, select **Changed in this chat** to see which files have recorded edits across the conversation. Each path lists the turns that edited it. Select a turn to inspect its recorded change, or choose **Open current file** to read the workspace version.
+
 Choose **Copy reply** beneath an answer to copy its original Markdown, including headings, lists, and code fences. The button also works on replies in saved conversations.
 
 Each conversation keeps its own draft, including the unsent draft under **New conversation**. Switching conversations in the same window also restores their pending attachments. If a send fails, choose **Edit and retry** to revise it. You can resend the edited message while keeping a follow-up you already started typing.
+
+The main desktop window remembers your selected conversation in each workspace, including **New conversation**. Switching back or restarting restores that selection, its draft text and private local copies of its unsent attachments. If a saved attachment is unavailable, choose **Reattach** or remove it before sending. Parallel chat windows keep their own selection and drafts for the lifetime of the window.
 
 ### Selected code, images and editor diagnostics
 

@@ -60,14 +60,16 @@ function createAttachmentChips(by, post, review) {
     chip.className = "attachment-chip";
     chip.dataset.id = item.id;
     chip.dataset.kind = item.kind;
-    const open = button("attachment-open", "Preview " + item.label, () => review(item.id));
-    open.setAttribute("aria-haspopup", "dialog");
+    const missing = item.kind === "missing";
+    const open = missing ? button("attachment-open","Reattach "+item.name,()=>post("reattach",{id:item.id})) :
+      button("attachment-open", "Preview " + item.label, () => review(item.id));
+    if (!missing) open.setAttribute("aria-haspopup", "dialog");
     const icon = document.createElement("span");
     icon.className = "attachment-symbol";
     icon.setAttribute("aria-hidden", "true");
     const name = document.createElement("span");
     name.className = "attachment-name";
-    name.textContent = item.name;
+    name.textContent = missing ? item.name+" · Missing · Reattach" : item.name;
     open.append(icon, name);
     if (item.kind === "selection") {
       const range = document.createElement("span");
@@ -127,6 +129,10 @@ function createAttachmentChips(by, post, review) {
   by("welcomeProfile").onclick = () => api.postMessage({type:"setup"});
   api.onMessage(message => {
     if (message.type !== "desktopSetup") return;
+    const project = message.projects?.find(item => item.id === message.projectId);
+    by("activeProjectName").textContent = project?.name || "";
+    by("activeProjectName").hidden = !project;
+    by("activeProjectName").title = project?.name || "";
     by("activeProfile").textContent = message.profileName || "None selected";
     by("welcomeProfile").hidden = !!message.profileName;
     by("welcomeWorkspace").hidden = !!message.workspace;

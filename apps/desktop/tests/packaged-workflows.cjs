@@ -52,6 +52,9 @@ function provider() {
       } else if (prompt === "invoke fixture MCP echo") {
         message = {role:"assistant",content:null,tool_calls:[{id:"fixture-echo",type:"function",function:{
           name:"use_mcp_tool",arguments:JSON.stringify({server:"local",tool:"echo",arguments:{message:"Desktop MCP response"}})}}]};
+      } else if (prompt === "list panel configured tools") {
+        message = {role:"assistant",content:null,tool_calls:[{id:"panel-list",type:"function",function:{
+          name:"list_mcp_tools",arguments:JSON.stringify({server:"panel-verified"})}}]};
       } else if (prompt === "request a web search") {
         message = {role:"assistant",content:null,tool_calls:[{id:"fixture-web-search",type:"function",function:{
           name:"web_search",arguments:JSON.stringify({query:"desktop fixture query"})}}]};
@@ -167,6 +170,7 @@ async function main() {
     await page.locator("#sideBrowser").click();
     await page.getByRole("separator",{name:"Browser pane width"}).press("Home");
     await page.getByRole("separator",{name:"Browser pane width"}).press("ArrowRight");
+    await require("./draft-attachments.cjs").prepare({app,page,home,selectPath});
     await app.close();
     app=await _electron.launch({executablePath:exe,env,timeout:30000});
     page=await app.firstWindow();
@@ -187,6 +191,7 @@ async function main() {
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark" && !document.querySelector("#theme").disabled);
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"dark");
     pass("Fresh native and rendered windows are dark, light choice survives restart, and dark can be restored");
+    await require("./draft-attachments.cjs").verify({app,page,home,selectPath,pass});
 
     const attached=path.join(one,"input.txt");
     await fs.writeFile(attached,"Attachment sample");
@@ -272,11 +277,19 @@ async function main() {
     await selectPath(app,page,"#chooseWorkspace",one);
     await page.waitForFunction(()=>document.querySelector("#location").textContent==="alpha");
     await page.waitForFunction(()=>document.querySelector("#sessions").options.length===2);
-    assert.equal(await page.locator("#prompt").inputValue(),"");
+    await page.waitForFunction(()=>document.querySelector("#prompt").value==="Draft from first workspace");
+    assert.equal(await page.locator("#sessions").inputValue(),failedId);
+    await page.locator("#new").click();
+    await page.waitForFunction(()=>!document.querySelector("#sessions").value);
+    await page.locator("#prompt").fill("A separate new chat");
+    await selectPath(app,page,"#chooseWorkspace",two);
+    await page.waitForFunction(()=>document.querySelector("#prompt").value==="Second workspace draft");
+    await selectPath(app,page,"#chooseWorkspace",one);
+    await page.waitForFunction(()=>document.querySelector("#prompt").value==="A separate new chat");
+    assert.equal(await page.locator("#sessions").inputValue(),"");
     await page.locator('[data-session-id="'+failedId+'"]').click();
     await page.waitForFunction(()=>document.querySelector("#prompt").value==="Draft from first workspace");
-    assert.equal(await page.locator("#sessions option").nth(1).getAttribute("value"),failedId);
-    pass("Workspace switching isolates drafts and history");
+    pass("Returning to each workspace restores its selected chat or explicit New conversation and the matching draft");
 
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].minimize());
     await exec(exe,[],{env,timeout:20000,windowsHide:true});
@@ -290,6 +303,7 @@ async function main() {
     const root = path.join(home, "repair");
     await fs.mkdir(root);
     await repair.seed(root);
+    await fs.appendFile(path.join(root,"total.test.cjs"),'if (total(5,2) !== 7) console.error("src/total.cjs:1:9: unexpected total");\n');
     await selectPath(app, page, "#chooseWorkspace", root);
     await page.waitForFunction(()=>document.querySelector("#location").textContent==="repair");
     const refused = await openReview(app, () => send(page, repair.prompt));
@@ -318,11 +332,15 @@ async function main() {
     await page.getByRole("menuitem",{name:"Pin",exact:true}).click();
     await page.locator('#sidePinnedList [data-session-id="'+repairId+'"]').waitFor();
 
+    const jobs=require("./job-reuse.cjs");
+    const job=await jobs.start(page,action=>openReview(app,action));
     await app.close();
     app = await _electron.launch({executablePath: exe, env, timeout: 30000});
     page = await app.firstWindow();
-    await page.locator('#sidePinnedList [data-session-id="'+repairId+'"]').click();
+    await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,repairId);
     await page.getByText(repair.success, {exact: true}).waitFor();
+    await jobs.restore(page,action=>openReview(app,action),root,job);
+    pass("The selected conversation and job survived restart; command reuse preserved spaced and empty arguments and required a fresh review");
     const {readSession} = await import("../../../packages/engine/sessions.js");
     const work=page.locator("#chat article").last().locator(".turn-work");
     await work.locator("summary").getByText("1 file changed · 2 commands",{exact:true}).waitFor();
@@ -331,6 +349,12 @@ async function main() {
     assert.deepEqual(await work.locator(".work-command code").allTextContents(),["node --test total.test.cjs","node --test total.test.cjs"]);
     assert.match((await work.locator(".work-exit").allTextContents()).join(", "),/^Exit [1-9]\d*, Exit 0$/);
     assert.match(await work.innerText(),/adds the two totals/);
+    const sourceLocation = work.getByRole("button",{name:"src/total.cjs:1:9",exact:true});
+    await sourceLocation.click();
+    await page.waitForFunction(() => {
+      const preview = document.getElementById("sideFilePreview");
+      return document.activeElement === preview && preview.selectionStart === 8;
+    });
     const changedFile = work.getByRole("button",{name:repair.source,exact:true});
     const currentSource = await fs.readFile(path.join(root,repair.source),"utf8");
     await changedFile.click();
@@ -351,8 +375,25 @@ async function main() {
       assert.equal(await currentFile.inputValue(),"// changed after this turn\n");
       assert.equal(await page.locator("#sideAskSelection").isDisabled(),true);
     } finally { await fs.writeFile(path.join(root,repair.source),currentSource); }
+    await page.locator("#sideChangedFilter").click();
+    const changeTurn = page.locator("#sideChangedList").getByRole("button",{name:"Turn 1 · "+repair.source,exact:true});
+    await changeTurn.click();
+    await recorded.getByText("At turn 1",{exact:true}).waitFor();
+    assert.equal(await recorded.locator(".work-diff").textContent(),turnText);
+    await page.locator("#sideOpenCurrent").click();
+    await page.waitForFunction(()=>!document.querySelector("#sideAskSelection").disabled);
+    assert.equal(await currentFile.inputValue(),currentSource);
     await page.locator("#sideConversations").click();
     await work.locator("summary").click();
+    await page.locator("#new").click();
+    await page.locator("#sideFiles").click();
+    await page.locator("#sideChangedStatus").filter({hasText:"No recorded file changes in this chat."}).waitFor();
+    assert.equal(await page.locator("#sideChangedList li").count(),0);
+    assert.equal(await currentFile.isVisible(),false);
+    await page.locator("#sideAllFilter").click();
+    await page.locator("#sideConversations").click();
+    await page.locator('#sidePinnedList [data-session-id="'+repairId+'"]').click();
+    await page.getByText(repair.success,{exact:true}).waitFor();
     const saved = await readSession(home, root, repairId);
     repair.assertHistory(saved.messages);
     assert.equal(saved.ledger.length, 6);
@@ -373,7 +414,7 @@ async function main() {
     await require("./conversation-workflows.cjs")({app,page,home,port:server.address().port,calls,probe,
       queueApproval,openReview,selectPath,selectSetting,send,waitIdle,pass});
     await require("./attachments.cjs")({app,page,home,port:server.address().port,calls,selectPath,send,waitIdle});
-    pass("Selected lines and a reviewed image reached the vision model; rejection kept the draft and attachments");
+    pass("Vision routing retained incompatible drafts and delivered captioned and image-only turns by explicit Send");
     await selectPath(app,page,"#setup",profile);
     await page.locator("#modelList [data-model="+model+"]").waitFor({state:"attached"});
     await page.locator("#new").click();
@@ -411,6 +452,15 @@ async function main() {
     await waitIdle(page);
     assert.match(calls.at(-1).messages.at(-1).content,/did not approve.*web search/i);
     pass("The web search review shows the outgoing query and provider and honors Decline with automatic MCP enabled");
+    await require("../../../tests/mcp-settings-fixture.cjs").verify(page, profile, {desktop:true, async checkCatalog(name, enabled) {
+      const start = calls.length;
+      await send(page, enabled ? "list panel configured tools" : "inspect catalog after disabling panel server");
+      await waitIdle(page);
+      const list = calls[start].tools.find(tool => tool.function.name === "list_mcp_tools");
+      assert.equal(list.function.parameters.properties.server.enum.includes(name), enabled);
+      if (enabled) assert.equal(JSON.parse(calls.at(-1).messages.at(-1).content).tools[0].name, "echo");
+    }});
+    pass("MCP panel tests a disabled server, shows both tool pages, and Act honors the saved enabled state");
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
   } finally {
     if(app) await app.close();

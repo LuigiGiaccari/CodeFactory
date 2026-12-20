@@ -142,7 +142,7 @@ async function load(file,config,speaker) {
   return {data,key:createHash("sha256").update(bytes).digest("hex")};
 }
 
-export async function importConversation(home,config,{workspace,file,task,speaker,preview=false}) {
+export async function importConversation(home,config,{workspace,file,task,speaker,preview=false},preferencesHome=home) {
   const {data,key}=await load(file,config,speaker);
   const tasks=Array.isArray(data?.tasks) ? data.tasks : [data];
   if (!tasks.length || tasks.length>10000) throw new Error("Choose a file containing conversations.");
@@ -156,6 +156,6 @@ export async function importConversation(home,config,{workspace,file,task,speake
   const {record,skipped}=normalize(tasks[index]);
   // Avoid creating private conversation files in the selected project.
   await outsideWorkspace(path.join(home,"sessions"),workspace);
-  const result=await insertImportedSession(home,workspace,key+"#"+index+"#"+createHash("sha256").update(JSON.stringify(record.messages)).digest("hex"),record);
+  const result=await insertImportedSession(home,workspace,key+"#"+index+"#"+createHash("sha256").update(JSON.stringify(record.messages)).digest("hex"),record,preferencesHome);
   return {...result,title:record.title,messageCount:record.messages.length,skipped,partialCostHistory:record.partialCostHistory};
 }

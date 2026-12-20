@@ -1,10 +1,10 @@
 import { accountCall, formatCostSummary, summarizeCosts } from "./accounting.js";
 import { classifyRequest, completionOptions } from "./classify.js";
 import { prepareIssue, publishIssue } from "./issues.js";
-import { loadProfile, listModels, modelCatalog } from "./profile.js";
+import { defaultProfilePath, loadProfile, listModels, modelCatalog } from "./profile.js";
 import { writeReport } from "./reports.js";
 import { selectRoute } from "./router.js";
-import { dataHome, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, withActiveSession, withSession } from "./sessions.js";
+import { dataHome, followupPreference, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { complete } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, estimateTokens, projected } from "./context.js";
@@ -21,13 +21,14 @@ import { trackTurn } from "./turn-activity.js";
 import { modelFavorites } from "./model-favorites.js";
 import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, readActDefaults, sessionPermissions, writeActDefaults } from "./act-permissions.js";
 import { createMcpTools } from "./mcp.js";
+import { mcpProfileSettings } from "./mcp-settings.js";
 import { webSearchTool, webSearchProposal, searchWeb } from "./web-search.js";
-import { saveTurnWork } from "./history.js";
+import { lastMessageIndex, saveTurnWork } from "./history.js";
 export { readSelection, readImage };
 
 function userMessage(prompt, attachments) {
-  if (typeof prompt !== "string" || !prompt.trim()) throw new Error("Provide a prompt.");
-  const content = [prompt, ...attachments.sections].join("\n\n");
+  if (typeof prompt !== "string" || (!prompt.trim() && !attachments.images.length)) throw new Error("Provide a prompt.");
+  const content = (prompt.trim() ? [prompt,...attachments.sections] : attachments.sections).join("\n\n");
   if (Buffer.byteLength(content) > 1024 * 1024) throw new Error("The prompt and attachments exceed 1 MiB.");
   return { role: "user", content };
 }
@@ -130,22 +131,28 @@ async function runTurn(config, home, session, root, save, request, input, permis
     await save();
   }
 
-  const scope = {home, workspace:root, config};
-  const notes = await memoryPrompt({...scope, prompt:request.content, session, save, model:input.model || session.lastModel});
+  const scope = {home:input.preferencesHome, workspace:root, config};
+  let notes = "";
   const memoryAllowed = toolsEnabled && await memoryEnabled(scope);
   const editor = toolsEnabled && input.editorTools;
   const editorDefinition=editor?.definitions?.find(tool=>tool.type==="function" && tool.function?.name==="editor_context");
   const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? memoryTools : []),
     ...(editorDefinition?[editorDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool] : [])] : [];
   const live = new Map([[storedRequest,request]]);
-  const providerMessages = (includeImages=false) => {
+  const liveMessage = message => live.get(message) ?? message;
+  const systemMessages = () => {
     const instructions = [modeInstruction(session.mode), notes, visible.prompt].filter(Boolean).join("\n\n");
-    const result = instructions ? [{role:"system",content:instructions}] : [];
-    const history = projected(session);
-    for (const [index,message] of history.entries()) {
+    return instructions ? [{role:"system",content:instructions}] : [];
+  };
+  const providerMessages = (includeImages=false) => {
+    const history = projected(session,session.compaction,message => {
       if (includeImages && attachment.images.length && message===storedRequest)
-        result.push({...request,content:[{type:"text",text:request.content},...attachment.images.map(image=>({type:"image_url",image_url:{url:image.url}}))]});
-      else result.push(live.get(message) ?? message);
+        return {...request,content:[{type:"text",text:request.content},...attachment.images.map(image=>({type:"image_url",image_url:{url:image.url}}))]};
+      return liveMessage(message);
+    });
+    const result = systemMessages();
+    for (const [index,message] of history.entries()) {
+      result.push(message);
       // Old journals may have an unanswered call before a later user turn.
       // Keep the repair in the provider view to preserve saved message indices.
       if ((message.tool_calls || message.role === "tool") && history[index+1]?.role !== "tool")
@@ -157,9 +164,17 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const estimateInput = () => estimateTokens(providerMessages()) + attachment.tokens + toolTokens;
   const routing = { stickyModelId:session.lastModel, ...features, prompt:request.content, profile, model, mode:session.mode,
     hasImages:attachment.images.length>0 || features.hasImages, estimatedTokens:estimateInput() };
+  // Resolve aliases and the candidate pool against the actual draft before spending its memory budget.
+  // If only context size excludes a model, compacting the request can still make that model eligible.
+  const initialRoute = selectRoute(config,{...routing,diagnostic:true});
+  const memoryModel = initialRoute.model ?? initialRoute.excluded.context[0];
+  if (memoryModel) {
+    notes = await memoryPrompt({...scope,prompt:request.content,session,save,model:memoryModel});
+    if (notes) routing.estimatedTokens = estimateInput();
+  }
   // Drafts use a private in-memory snapshot. Stop before classification, compaction, or a provider call.
   if (!save) {
-    const preview = selectRoute(config,{...routing,diagnostic:true});
+    const preview = notes ? selectRoute(config,{...routing,diagnostic:true}) : initialRoute;
     return {estimatedTokens:routing.estimatedTokens, toolTokens, imageTokens:attachment.tokens,
       overBudget:preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};
   }
@@ -221,7 +236,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const compact = (reason, selected) => {
     activity.phase("compaction",{model:selected});
     return compactContext({config, model:selected, session, reason, trackedCall, save, signal,
-      clean:secondaryText(config,privateLines)});
+      resolve:liveMessage,reservedTokens:toolTokens+attachment.tokens+estimateTokens(systemMessages()),clean:secondaryText(config,privateLines)});
   };
   const threshold = config.compaction?.threshold ?? 0.9;
   const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
@@ -244,7 +259,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (mcp?.definitions.some(tool => tool.function.name === call.name)) return {content:await mcp.invoke(call)};
     if (isMemory(call)) {
       if (!memoryAllowed) throw new Error("Private memory is disabled.");
-      return memoryCall({...scope,call,approveMemory:input.approveMemory,signal});
+      return memoryCall({...scope,call,model:session.lastModel,approveMemory:input.approveMemory,signal});
     }
     return workspaceTool(call);
   }
@@ -315,7 +330,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
       session.restartTurns.at(-1).metrics = activity.finish("complete");
       const review=await saveTurnWork(home,root,session,input.work);
       await save();
-      return { text: fullText, model: session.lastModel, sessionId: session.sessionId, attempted, ...review, cost: conversationCost(session), ...stateOf(home, root, session) };
+      return { text: fullText, model: session.lastModel, sessionId: session.sessionId, attempted,
+        ...(review ?? {replyIndex:lastMessageIndex(session)}), cost: conversationCost(session), ...stateOf(home, root, session) };
     }
     if (!toolsEnabled || result.toolCalls.length > 16) throw new Error("The provider requested unsupported tool use.");
     const assistant = {role:"assistant", content:result.text || null,
@@ -346,28 +362,32 @@ async function runTurn(config, home, session, root, save, request, input, permis
   throw new Error("Session reached the tool turn limit.");
 }
 
-export async function createEngine({ profilePath, home = dataHome() } = {}) {
-  const config = await loadProfile(profilePath);
+export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFILE || defaultProfilePath(),
+  home = dataHome(), preferencesHome = home } = {}) {
+  const file = await fs.realpath(profilePath);
+  const config = await loadProfile(file);
+  const mcpSettings = mcpProfileSettings(file,config);
   return {
     readSelection, readImage,
-    ...restartActions(home),
+    ...mcpSettings.actions,
+    ...restartActions(home,preferencesHome),
     ...worktreeActions({home, config}),
     ...jobActions(home),
-    ...privateActions({home, config}),
-    ...modelFavorites(home, config.models),
+    ...privateActions({home:preferencesHome, sessionHome:home, config}),
+    ...modelFavorites(preferencesHome, config.models),
     ...mailActions(home),
     async actPermissions({workspace,sessionId} = {}) {
-      const defaults = await readActDefaults(home,workspace);
+      const defaults = await readActDefaults(preferencesHome,workspace);
       return {defaults,current:sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : {...defaults}};
     },
     async setActPermissions({workspace,sessionId,scope,permissions,previousPermissions}) {
       if (scope === "defaults") {
         const current = sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : undefined;
-        const defaults = await writeActDefaults(home,workspace,permissions,previousPermissions);
+        const defaults = await writeActDefaults(preferencesHome,workspace,permissions,previousPermissions);
         return {defaults,current:current ?? {...defaults}};
       }
       if (scope !== "conversation") throw new Error("Choose default or conversation Act permissions.");
-      const defaults = await readActDefaults(home,workspace);
+      const defaults = await readActDefaults(preferencesHome,workspace);
       if (!sessionId) return {defaults,current:checkedPermissions(permissions,defaults.web)};
       return withWorktreeRun(home,workspace,() => withActiveSession(home,workspace,sessionId,async (session,root,save) => {
         const current = sessionPermissions(session);
@@ -405,9 +425,21 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
       }));
     },
     conversationPage: input => readHistoryPage(home,input),
+    followupPreference: input => followupPreference(home,input),
     async suggestPrompt(input) {
-      return withWorktreeRun(home,input.workspace,() => withSession(home,input.workspace,input.sessionId,async (session,root,save) => {
+      if (input.followup && !input.sessionId) throw Error("Select a saved conversation for a follow-up suggestion.");
+      return withWorktreeRun(home,input.workspace,() => withSuggestionSession(home,input.workspace,input.sessionId,async (session,root,save) => {
+        // A different window can advance the conversation or revoke consent
+        // between a reply and the renderer asking for its follow-up.
+        if (input.followup && input.expectedReplyIndex !== undefined) {
+          if (!await followupPreference(home,{workspace:root,sessionId:session.sessionId}))
+            return {sessionId:session.sessionId,suggestion:"",followups:false};
+          if (input.expectedReplyIndex !== lastMessageIndex(session))
+            return {sessionId:session.sessionId,suggestion:""};
+        }
         applyDraftPermissions(session,input);
+        const config = await mcpSettings.forWorkspace(root);
+        session.mode = validMode(session.mode ?? input.mode ?? "act");
         const {privateLines} = await collectRules({config,root,includeProject:false});
         try {
           const result = await suggest({config,session,input,trackedCall:meteredProvider(config,session,save),
@@ -417,11 +449,12 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
           if (session.ledger?.length) error.sessionId = session.sessionId;
           throw error;
         }
-      }));
+      },preferencesHome));
     },
     async compact({ workspace, sessionId, signal }) {
       if (!sessionId) throw new Error("Select a conversation.");
-      return withWorktreeRun(home, workspace, () => withSession(home, workspace, sessionId, async (session, root, save) => {
+      return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
+        const config = await mcpSettings.forWorkspace(root);
         const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config).model;
         const trackedCall = meteredProvider(config, session, save);
         const {privateLines} = await collectRules({config,root,includeProject:false});
@@ -440,7 +473,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
       const root = await fs.realpath(input.workspace || process.cwd());
       const session = input.sessionId ? await readActiveSession(home,root,input.sessionId) : {messages:[]};
       session.mode = validMode(input.mode ?? session.mode ?? "act");
-      return runConversation(config,home,session,root,undefined,request,{...input,prepared});
+      return runConversation(await mcpSettings.forWorkspace(root),home,session,root,undefined,request,{...input,prepared,preferencesHome});
     },
     sessions: workspace => listSessions(home, workspace),
     async conversationHistory({ workspace, sessionId }) {
@@ -453,6 +486,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
     async reportConversation({ workspace, sessionId, description, includeTranscript }) {
       const session = await readSession(home, workspace, sessionId);
       const root = await fs.realpath(workspace || process.cwd());
+      const config = await mcpSettings.forWorkspace(root);
       const {privateLines} = await collectRules({config,root,includeProject:false});
       return writeReport({ home, config, workspace, session, description, includeTranscript, privateLines,cost: conversationCost(session) });
     },
@@ -476,7 +510,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
         } else session.mode = validMode(input.mode ?? session.mode ?? "act");
         const previousTurn = session.restartTurns?.at(-1);
         const work={files:[],commands:[]};
-        try { return await runConversation(config, home, session, root, save, request, {...input,prepared,activity,work}); }
+        try { return await runConversation(await mcpSettings.forWorkspace(root), home, session, root, save, request, {...input,prepared,activity,work,preferencesHome}); }
         catch (error) {
           session.outcome = input.signal?.aborted ? "cancelled" : "failed";
           const turn = session.restartTurns?.at(-1);
@@ -492,7 +526,7 @@ export async function createEngine({ profilePath, home = dataHome() } = {}) {
           error.sessionId = session.sessionId;
           throw error;
         }
-      }));
+      },preferencesHome));
     },
   };
 }

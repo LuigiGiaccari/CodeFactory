@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const {listDirectory, previewFile, findFiles} = require("../workspace-files.cjs");
+const {listDirectory, previewFile, findFiles, findText} = require("../workspace-files.cjs");
 
 async function fixture(t) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-tree-"));
@@ -65,6 +65,17 @@ test("Quick Open can open a root filename when the checkout cannot be searched",
   await assert.rejects(findFiles(workspace,"absent",searchWorkspace));
 });
 
+test("content results return previewable lines in the active workspace and skip aliases", async t => {
+  const {workspace,other} = await fixture(t);
+  const {searchWorkspace} = await import("../../../packages/engine/search.js");
+  await fs.writeFile(path.join(workspace,"tasks.js"),"const first = true;\nrunTask(first);\n");
+  await fs.writeFile(path.join(other,"tasks.js"),"runTask(other);\n");
+  await fs.link(path.join(other,"tasks.js"),path.join(workspace,"alias.js"));
+  const found = await findText(workspace,"runTask",searchWorkspace);
+  assert.deepEqual(found,{matches:[{path:"tasks.js",line:2,column:1,snippetOffset:0,text:"runTask(first);"}],truncated:false});
+  await assert.rejects(findText(workspace,"runTask",searchWorkspace,AbortSignal.abort()),/abort/i);
+});
+
 test("preview bounds bytes, handles UTF-8 boundaries and rejects binary or invalid text", async t => {
   const {workspace} = await fixture(t);
   const ref = "example.txt", file = path.join(workspace,ref);
@@ -81,6 +92,24 @@ test("preview bounds bytes, handles UTF-8 boundaries and rejects binary or inval
     await fs.writeFile(file,invalid);
     await assert.rejects(previewFile(workspace,ref),/UTF-8 text files/);
   }
+});
+
+test("Find in files returns previewable literal matches with exact source and snippet columns",async t => {
+  const {workspace,other} = await fixture(t);
+  const {searchWorkspace} = await import("../../../packages/engine/search.js");
+  const prefix = "x".repeat(90) + " bookkeeper ";
+  await fs.writeFile(path.join(workspace,"report.txt"),"header\r" + prefix + "book confirmed\r\n");
+  const external = path.join(other,"external.txt");
+  await fs.writeFile(external,"book");
+  await fs.link(external,path.join(workspace,"alias.txt"));
+  await fs.writeFile(path.join(workspace,".hidden.txt"),"book");
+  await fs.writeFile(path.join(workspace,"binary.dat"),"book\u0003");
+  const {matches,truncated} = await findText(workspace,"book",searchWorkspace);
+  assert.equal(truncated,false);
+  assert.equal(matches.length,1);
+  assert.deepEqual(matches[0],{path:"report.txt",line:2,column:prefix.length+1,
+    text:prefix.slice(-80) + "book confirmed",snippetOffset:80});
+  await assert.rejects(findText(workspace,"x\ny",searchWorkspace),/single-line literal/);
 });
 
 test("a recorded change opens a bounded range with absolute line numbers for attachments",async t => {

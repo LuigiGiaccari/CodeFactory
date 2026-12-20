@@ -4,12 +4,94 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
-import { readActiveSession, readManifest, readSession, searchSessions, withActiveSession, withSession } from "../packages/engine/sessions.js";
+import { listSessions, organizeSession, readActiveSession, readManifest, readSession, searchSessions, withActiveSession, withSession } from "../packages/engine/sessions.js";
 import { summarizeCosts } from "../packages/engine/accounting.js";
 import { restartActions } from "../packages/engine/restart.js";
 import { compactContext, estimateTokens, projected } from "../packages/engine/context.js";
 import { secondaryText, suggest } from "../packages/engine/suggestions.js";
-import { expandJournal, historyPage, packJournal } from "../packages/engine/history.js";
+import { expandJournal, historyPage, packJournal, saveTurnWork } from "../packages/engine/history.js";
+
+test("the sidebar reads bounded headers across large sessions and recognizes legacy manifests and aliases",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-sidebar-scale-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  const ids=[];
+  const title='A "quoted",\nUnicode 雪 title.';
+  for (let i=0;i<16;i++) {
+    ids.push(await withSession(home,workspace,undefined,async(session,_root,save)=>{
+      session.title=title+i;
+      session.messages=[{role:"user",content:"z".repeat(120000)}];
+      await save(); return session.sessionId;
+    }));
+  }
+  await organizeSession(home,workspace,{sessionId:ids[1],action:"rename",title:"A new title"});
+  await organizeSession(home,workspace,{sessionId:ids[1],action:"pin"});
+  const [scope]=await fs.readdir(path.join(home,"sessions"));
+  const legacy=path.join(home,"sessions",scope,ids[0]+".json");
+  const old=JSON.parse(await fs.readFile(legacy,"utf8"));
+  old.title="雪".repeat(700);
+  // Mimic a pre-header, single-line journal whose multibyte title crosses 1 KiB.
+  await fs.writeFile(legacy,JSON.stringify(old));
+  const open=fs.open.bind(fs);
+  let headerBytes=0, fullReads=0;
+  t.mock.method(fs,"open",async(...args)=>{
+    const handle=await open(...args);
+    const read=handle.read.bind(handle),readFile=handle.readFile.bind(handle);
+    handle.read=async(...fields)=>{
+      const result=await read(...fields); headerBytes+=result.bytesRead; return result;
+    };
+    handle.readFile=(...fields)=>{fullReads++;return readFile(...fields);};
+    return handle;
+  });
+  const items=await listSessions(home,workspace);
+  assert.equal(items.length,ids.length);
+  assert.equal(headerBytes,ids.length*1024);
+  assert.equal(fullReads,1);
+  assert.equal(items.find(i=>i.sessionId===ids[0]).title,old.title);
+  assert.equal(items.find(i=>i.sessionId===ids[1]).pinned,true);
+  assert.equal(items.find(i=>i.sessionId===ids[1]).title,"A new title");
+  assert.equal(items.find(i=>i.sessionId===ids[15]).title,title+15);
+});
+
+test("paging tool-heavy archives skips invisible blocks and retains stopped work and absolute cursors",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-page-tools-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  const work={files:[{path:"test.txt"}],commands:[]};
+  const stoppedIndex=700;
+  const id=await withSession(home,workspace,undefined,async(session,root,save)=>{
+    session.messages=[{role:"user",content:"Trace this tool run."}];
+    session.restartTurns=[{start:0,metrics:{outcome:"cancelled"}}];
+    for (let i=1;i<=1800;i++) {
+      session.messages.push(i%2 ? {role:"assistant",content:null,tool_calls:[]} : {role:"tool",content:"private tool output "+i});
+      if (i===stoppedIndex) await saveTurnWork(home,root,session,work);
+    }
+    session.messages.push({role:"assistant",content:"Trace complete."});
+    await save();return session.sessionId;
+  });
+  const manifest=await readManifest(home,workspace,id);
+  const original=fs.readFile.bind(fs);
+  let segmentReads=0;
+  t.mock.method(fs,"readFile",async(file,...args)=>{
+    if (file.includes("history-parts")) segmentReads++;
+    return original(file,...args);
+  });
+  const newest=await historyPage(home,manifest,{limit:2});
+  assert.deepEqual(newest.entries.map(entry=>entry.index),[stoppedIndex,1801]);
+  assert.equal(newest.entries[0].text,"Turn stopped.");
+  assert.deepEqual(newest.entries[0].work,work);
+  assert.equal(newest.before,stoppedIndex);
+  assert.equal(segmentReads,2); // First visible segment plus review evidence.
+  assert.deepEqual((await historyPage(home,manifest,{before:newest.before})).entries.map(entry=>entry.index),[0]);
+  segmentReads=0;
+  const search=await searchSessions(home,workspace,"trace");
+  assert.deepEqual(search.groups[0].matches.map(hit=>hit.index),[1801,0]);
+  assert.equal(segmentReads,1);
+  for (const part of manifest.historyParts.messages) delete part.hasVisibleText;
+  assert.deepEqual(await historyPage(home,manifest,{limit:2}),newest);
+});
 
 test("workspace search returns literal title and visible message matches at their journal positions",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-search-"));

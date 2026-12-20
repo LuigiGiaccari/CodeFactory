@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("codefactory", {
   onUpdateState: fn => ipcRenderer.on("codefactory:update-state", (_event, state) => fn(state)),
   files: request => ipcRenderer.invoke("codefactory:files", request),
   searchConversations: request => ipcRenderer.invoke("codefactory:search-conversations", request),
+  projectSessions: id => ipcRenderer.invoke("codefactory:project-sessions", id),
   organizeConversation: request => ipcRenderer.invoke("codefactory:organize-conversation", request),
   addFileSelection: request => ipcRenderer.invoke("codefactory:add-file-selection", request),
   pasteImages: request => ipcRenderer.invoke("codefactory:paste-images", request),

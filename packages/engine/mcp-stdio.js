@@ -91,13 +91,19 @@ export class McpStdio {
     });
   }
 
-  async initialize() {
+  async initialize({requireTools=true} = {}) {
     const info = await this.request("initialize", {
-      protocolVersion:versions[0], capabilities:{}, clientInfo:{name:"CodeFactory", version:"0.1.1"}
+      protocolVersion:versions[0], capabilities:{}, clientInfo:{name:"CodeFactory", version:"0.1.3"}
     });
     if (!versions.includes(info?.protocolVersion)) throw new Error("Unsupported MCP protocol version.");
-    if (!info.capabilities?.tools) throw new Error("MCP server does not offer tools.");
+    if (!info.capabilities || typeof info.capabilities !== "object" || Array.isArray(info.capabilities))
+      throw new Error("Invalid MCP capabilities.");
+    const hasTools = Object.hasOwn(info.capabilities, "tools");
+    if (hasTools && (!info.capabilities.tools || typeof info.capabilities.tools !== "object" || Array.isArray(info.capabilities.tools)))
+      throw new Error("Invalid MCP tools capability.");
+    if (requireTools && !hasTools) throw new Error("MCP server does not offer tools.");
     this.send({method:"notifications/initialized"});
+    return hasTools;
   }
 
   async close() {

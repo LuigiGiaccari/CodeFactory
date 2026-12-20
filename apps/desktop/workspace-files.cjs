@@ -1,6 +1,7 @@
 const fs = require("node:fs/promises");
 const { constants } = require("node:fs");
 const { randomUUID } = require("node:crypto");
+const {fileURLToPath} = require("node:url");
 const path = require("node:path");
 
 const previewLimit = 64 * 1024;
@@ -145,6 +146,41 @@ async function findFiles(workspace, input, searchWorkspace, signal) {
   return {paths,line,truncated};
 }
 
+async function findText(workspace, query, searchWorkspace, signal) {
+  if (query === "") return {matches:[],truncated:false};
+  const root = (await locate(workspace,"",true)).file;
+  const result = JSON.parse(await searchWorkspace({query,mode:"text"},root,signal,{previewLocations:true}));
+  // Enforce the preview's path restrictions before displaying snippets.
+  const allowed = new Set();
+  for (const ref of new Set(result.matches.map(match => match.path))) {
+    signal?.throwIfAborted();
+    if (await locate(root,ref,false).then(() => true,() => false)) allowed.add(ref);
+  }
+  return {matches:result.matches.filter(match => allowed.has(match.path)),truncated:result.truncated};
+}
+
+async function resolveLocations(workspace, paths) {
+  if (!Array.isArray(paths) || paths.length > 128) throw Error("Invalid source locations.");
+  const resolved = [];
+  for (const raw of new Set(paths)) {
+    if (typeof raw !== "string" || !raw || raw.length > 4096) continue;
+    try {
+      let file = raw;
+      if (raw.startsWith("file://")) {
+        const url = new URL(raw);
+        if (url.search || url.hash) continue;
+        file = fileURLToPath(url);
+      }
+      file = file.replaceAll("\\","/");
+      if (file.split("/").includes("..")) continue;
+      const ref = path.isAbsolute(file) ? path.relative(workspace,file).split(path.sep).join("/") : file.replace(/^\.\//,"");
+      await locate(workspace,ref,false);
+      resolved.push([raw,ref]);
+    } catch { /* Missing and out-of-workspace locations stay ordinary log text. */ }
+  }
+  return resolved;
+}
+
 async function previewFile(workspace, ref, atLine, readText) {
   try {
     const {file, stat} = await locate(workspace, ref, false);
@@ -194,4 +230,4 @@ async function previewFile(workspace, ref, atLine, readText) {
   } catch (error) { throw readableError(error, "This file no longer exists in the workspace."); }
 }
 
-module.exports = {listDirectory, previewFile, findFiles};
+module.exports = {listDirectory, previewFile, findFiles, findText, resolveLocations};

@@ -38,6 +38,30 @@ body.side-collapsed #workspaceSidebar { display:none }
 .icon-browser { width:15px; height:15px; border:1.5px solid currentColor; border-radius:50% }
 .icon-browser::before { content:""; position:absolute; inset:-1px 3px; border:1px solid currentColor; border-radius:50% }
 .icon-browser::after { content:""; position:absolute; left:0; right:0; top:5px; border-top:1px solid currentColor }
+.icon-projects { width:16px; height:15px; border:1.5px solid currentColor; border-radius:3px }
+.icon-projects::before { content:""; position:absolute; inset:0 7px 0 0; border-right:1.5px solid currentColor }
+.icon-projects::after { content:""; position:absolute; inset:0 0 6px 6px; border-bottom:1.5px solid currentColor }
+#sideProjectsPane { gap:8px }
+#sideProjectsPane ul { list-style:none; margin:0; padding:0 }
+#sideProjectsPane li { min-width:0 }
+#sideProjectsPane li button { display:flex; align-items:center; gap:9px; width:100%; min-width:0; padding:6px 8px; text-align:left; background:transparent; font-size:.83rem }
+#sideProjectsPane li button[aria-current="true"] { color:var(--accent); background:var(--side-selected); font-weight:600 }
+#sideProjectsPane li button > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#projectList button::before { content:""; flex:none; width:6px; height:6px; border:1.5px solid currentColor; border-radius:2px }
+#projectList button[aria-current]::before { background:var(--accent) }
+#sideProjectsPane .project-action { flex:none; padding:4px 6px; background:transparent; font-size:.77rem; color:var(--accent); font-weight:600 }
+#projectContents { border-top:1px solid var(--side-edge) }
+#projectContents .side-heading { margin-top:12px }
+#projectContents h3 { margin:0; color:var(--secondary); font-size:.78rem; font-weight:600 }
+#projectChatStatus { margin:4px 8px }
+#projectChats li button { display:block }
+#projectChats li button > span, #projectChats small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#projectChats small { color:var(--secondary); font-weight:400; margin-top:2px }
+#newProjectDialog { width:min(24rem,calc(100vw - 32px)); padding:20px }
+#newProjectDialog h2 { margin:0 0 14px; font-size:1.1rem }
+#newProjectForm { display:grid; gap:8px }
+#newProjectForm input { width:100% }
+#newProjectForm div { display:flex; justify-content:flex-end; gap:8px; margin-top:10px }
 .side-pane { display:flex; flex-direction:column; gap:10px; min-height:0; flex:1; padding:15px 12px 10px; overflow:auto }
 .side-heading { display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:22px }
 .side-heading h2 { margin:0; font-size:.93rem; font-weight:650; letter-spacing:-.015em }
@@ -62,6 +86,22 @@ body.side-collapsed #workspaceSidebar { display:none }
 #quickOpenResults strong { font-size:.86rem }
 #quickOpenResults span { font-size:.76rem; color:var(--secondary) }
 #quickOpenStatus:not(:empty) { margin-top:10px }
+#fileTextDialog { width:min(38rem,calc(100vw - 32px)); padding:16px; max-height:80vh }
+#fileTextDialog .side-heading { margin-bottom:12px }
+#fileTextDialog h2 { font-size:1.04rem }
+#fileTextDialog .side-heading button { background:transparent; color:var(--secondary); padding:3px 8px }
+#fileTextInput { display:block; width:100%; padding:8px 10px }
+#fileTextResults { max-height:48vh; overflow:auto }
+.file-text-group { padding:8px 0 }
+.file-text-group + .file-text-group { border-top:1px solid var(--side-edge) }
+.file-text-group h3 { margin:4px 6px; overflow-wrap:anywhere; font:600 .85rem system-ui; color:var(--text) }
+.file-text-group button { display:flex; gap:9px; align-items:baseline; width:100%; background:transparent; padding:5px 6px; text-align:left }
+.file-text-group button:is(:hover,:focus-visible) { background:var(--hover) }
+.file-text-group button:focus-visible { outline-offset:-2px }
+.file-text-group small { flex:none; min-width:3ch; text-align:right; color:var(--secondary); font-variant-numeric:tabular-nums }
+.file-text-group code { white-space:pre-wrap; overflow-wrap:anywhere; font:.8rem/1.45 Consolas, monospace }
+.file-text-group mark { background:color-mix(in srgb,var(--accent) 23%,transparent); color:inherit; border-radius:2px }
+#fileTextStatus:not(:empty) { margin:6px 0 0 }
 #workspaceSidebar #new, #workspaceSidebar #sideFilterToggle { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
 #new::before { content:"+"; font-weight:400; margin-right:4px }
 #workspaceSidebar #sideFilterToggle { display:grid; place-items:center; width:28px; color:var(--secondary) }
@@ -120,6 +160,19 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar #settingsToggle { display:flex; align-items:center; gap:10px; min-height:32px; width:100%; padding:5px 9px; color:var(--secondary); background:transparent; font-size:.83rem; text-align:left }
 #workspaceSidebar #settingsToggle:hover { background:var(--hover) }
 #sideTree { flex:1 }
+#sideFileFilter { display:flex; flex:none; gap:2px; padding:2px; background:var(--field); border:1px solid var(--side-edge); border-radius:6px; align-self:flex-start }
+#workspaceSidebar #sideFileFilter button { padding:4px 7px; color:var(--secondary); background:transparent; font-size:.75rem }
+#workspaceSidebar #sideFileFilter button[aria-pressed="true"] { color:var(--accent); background:var(--side-selected); font-weight:600 }
+#sideFilesPane[data-filter="changed"] #sideTree { display:none }
+#sideChangedStatus { margin:2px 0 }
+#sideChangedList { list-style:none; padding:0; margin:0; flex:0 1 auto; overflow:auto }
+#sideChangedList:not(:empty) { min-height:3rem }
+#sideFilesPane:has(#sideTurnReview:not([hidden]),#sidePreviewPane:not([hidden])) #sideChangedList { max-height:35% }
+#sideChangedList li { padding:7px 3px; border-bottom:1px solid var(--side-edge) }
+#sideChangedList .changed-path { font-weight:600; font-size:.82rem; overflow-wrap:anywhere }
+#sideChangedList .changed-turns { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px }
+#workspaceSidebar #sideChangedList button { padding:2px 6px; font-size:.72rem; color:var(--secondary); background:var(--field); border:1px solid var(--side-edge) }
+#workspaceSidebar #sideChangedList button[aria-current="true"] { color:var(--accent); border-color:currentColor }
 #sideTurnReview { border-top:1px solid var(--side-edge); padding-top:10px; min-height:0 }
 #sideTurnPath { margin:2px 0 10px; overflow-wrap:anywhere; font:600 .89rem system-ui }
 #sideTurnDiff { max-height:46vh; overflow:auto; background:var(--field); border:1px solid var(--side-edge); border-radius:6px; padding:6px 0 }
@@ -141,6 +194,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-code-preview { position:relative; padding-left:6.5ch; margin:5px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:5px; font:12px/1.6 Consolas,monospace }
 #sideLineNumbers { position:absolute; inset:0 auto 0 0; width:6.5ch; margin:0; padding:8px .6ch 28px 0; overflow:hidden; border-right:1px solid var(--side-edge); color:var(--secondary); font:inherit; text-align:right; user-select:none; pointer-events:none }
 #sideFilePreview { display:block; width:100%; field-sizing:content; resize:none; white-space:pre; tab-size:4; margin:0; padding:8px; max-height:32vh; overflow:auto; background:transparent; border:0; font:inherit }
+.file-column-measure { position:absolute; inset:0 auto auto 0; visibility:hidden; pointer-events:none; white-space:pre; tab-size:4 }
 #sideAddressForm { margin:0; display:flex; gap:5px }
 #sideAddress { min-width:0; flex:1; font:inherit; font-size:.83rem; border:1px solid var(--side-edge); border-radius:5px; padding:6px 8px }
 #workspaceSidebar #sideGo { font-size:.8rem; padding:5px 10px; font-weight:600; color:var(--accent); background:var(--side-selected) }

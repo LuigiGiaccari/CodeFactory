@@ -1,7 +1,7 @@
 <header>
   <div class="conversation-heading">
     <button id="workspaceMenuToggle" class="workspace-picker" type="button" popovertarget="workspaceMenu" aria-label="Choose workspace" aria-describedby="location" title="Choose workspace">
-      <span class="side-nav-icon icon-files" aria-hidden="true"></span><span id="location">Choose workspace</span><span class="disclosure-arrow" aria-hidden="true"></span>
+      <span class="side-nav-icon icon-files" aria-hidden="true"></span><span id="activeProjectName" hidden></span><span id="location">Choose workspace</span><span class="disclosure-arrow" aria-hidden="true"></span>
     </button>
     <div id="workspaceMenu" class="workbench-menu" popover="auto" role="group" aria-label="Choose workspace">
       <div id="recentWorkspaces" aria-label="Recent workspaces"></div>
@@ -20,7 +20,6 @@
       <button id="trees" type="button">Worktrees</button>
     </div>
     <div class="menu-section">
-      <button id="suggest" type="button">Suggest prompt</button>
       <button id="showPlan" type="button" hidden>View plan</button>
       <button id="executePlan" type="button" hidden>Execute plan</button>
       <button id="compact" type="button" hidden>Compact context</button>
@@ -76,11 +75,20 @@
     </div>
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
     <form id="composer" aria-label="Compose a message">
+      <div id="followupPreview" hidden><span>Suggested follow-up</span><p id="followupText"></p><button id="useFollowup" type="button">Use in draft</button> <button id="dismissFollowup" type="button">Dismiss</button></div>
       <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate" rows="2" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
-      <span id="contextEstimate"></span>
+      <div class="prompt-tools">
+        <span id="contextEstimate"></span>
+        <button id="improve" type="button" aria-haspopup="dialog" aria-controls="suggestDialog" title="Improve the current draft with the selected model" disabled>Improve prompt</button>
+        <button id="suggest" type="button" aria-haspopup="dialog" aria-controls="suggestDialog" title="Suggest a message with the selected model" disabled>Suggest a prompt</button>
+      </div>
       <div class="attachment-summary">
         <fieldset id="attachmentChips" aria-label="Pending attachments" hidden><ul id="attachment"></ul></fieldset>
         <button id="editRetry" type="button" hidden>Edit and retry</button>
+      </div>
+      <div id="imageCompatibility" hidden>
+        <span id="imageCompatibilityHint" role="status"></span>
+        <button id="chooseImageModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog">Choose image-capable model</button>
       </div>
       <div class="composer-actions">
         <button id="attachToggle" type="button" popovertarget="attachMenu"><span class="attachment-icon" aria-hidden="true"></span>Attach</button>
@@ -107,6 +115,7 @@
 <dialog id="settingsDialog" aria-labelledby="settingsHeading">
   <h2 id="settingsHeading">Settings</h2>
   <div class="settings-row"><span>Provider profile <strong id="activeProfile">None selected</strong></span><button id="setup" type="button">Choose profile</button></div>
+  <div class="settings-row"><button id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers</button></div>
   <label class="settings-row">Routing profile
     <select id="presets" aria-label="Routing profile"><option value="">Default routing profile</option></select>
   </label>

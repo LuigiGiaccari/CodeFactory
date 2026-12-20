@@ -66,6 +66,80 @@ test("model-proposed memories require separate approval and recall leaves a neut
   assert.deepEqual(await fs.readdir(workspace),[]);
 });
 
+test("overlapping memory writers preserve distinct notes, deduplicate identical saves and reject a stale edit",async t=>{
+  const {workspace,other,api,home}=await setup(t);
+  const run=promisify(execFile);
+  const moduleUrl=new URL("../packages/engine/private-state.js",import.meta.url).href;
+  const worker=`
+    import {privateActions} from ${JSON.stringify(moduleUrl)};
+    const [home,workspace,worker]=process.argv.slice(1);
+    const api=privateActions({home,config:{}});
+    const save=text=>api.addMemory({workspace,scope:"workspace",text});
+    await Promise.all([...Array.from({length:8},(_,i)=>save("writer "+worker+" item "+i)),save("shared note")]);
+  `;
+  const writers=await Promise.allSettled(Array.from({length:4},(_,i)=>run(process.execPath,["--input-type=module","--eval",worker,home,workspace,String(i)])));
+  for (const result of writers) if (result.status==="rejected") throw result.reason;
+  const notes=await api.listMemory({workspace});
+  assert.equal(notes.length,33);
+  assert.equal(new Set(notes.map(note=>note.text)).size,33);
+  assert.deepEqual(await api.listMemory({workspace:other}),[]);
+  const note=notes.find(n=>n.text==="shared note");
+  const edits=await Promise.allSettled(["new value","other new value"].map(text=>
+    api.updateMemory({workspace,...note,previousText:note.text,text})));
+  assert.equal(edits.filter(result=>result.status==="fulfilled").length,1);
+  assert.match(edits.find(result=>result.status==="rejected").reason.message,/note has changed/i);
+  assert.deepEqual((await fs.readdir(path.join(home,"memory"))).filter(name=>name.endsWith(".lock") || name.endsWith(".tmp")),[]);
+});
+
+test("full memory stores return relevant live notes within the selected model's budget",async t=>{
+  const {workspace,other,api,home,config}=await setup(t);
+  config.models=[{id:"small",contextWindow:1280}];
+  config.memory={maxTokens:"10%"};
+  await api.addMemory({workspace,scope:"workspace",text:"Workspace seed."});
+  await api.addMemory({workspace,scope:"user",text:"Personal seed."});
+  const dir=path.join(home,"memory");
+  const files=await fs.readdir(dir);
+  for (const name of files) {
+    const file=path.join(dir,name);
+    const [seed]=JSON.parse(await fs.readFile(file,"utf8"));
+    const entries=Array.from({length:998},(_,i)=>({id:seed.scope+"-"+i,scope:seed.scope,text:"Unrelated fixture note "+i}));
+    entries.push({...seed,text:seed.scope+" keyneedle "+"字".repeat(220)});
+    entries.push({id:"short",scope:seed.scope,text:seed.scope+" keyneedle command"});
+    await fs.writeFile(file,JSON.stringify(entries));
+  }
+  assert.equal((await api.listMemory({workspace})).length,2000);
+  await assert.rejects(api.addMemory({workspace,text:"one more"}),/Review existing notes/);
+  const read=(query,root=workspace)=>memoryCall({home,workspace:root,config,model:"small",
+    call:{name:"recall_memory",arguments:JSON.stringify({query})}});
+  const found=await read("keyneedle");
+  assert.match(found.content,/workspace keyneedle command/);
+  assert.match(found.content,/user keyneedle command/);
+  assert.doesNotMatch(found.content,/Unrelated|字/);
+  assert.ok(Math.ceil(Buffer.byteLength(JSON.stringify(found.content))/4)<=128);
+  assert.equal((await read("missingkeyword")).content,"No notes found.");
+  assert.doesNotMatch((await read("keyneedle",other)).content,/workspace keyneedle/);
+  const session={}, options={home,workspace,config,model:"small",prompt:"keyneedle",session};
+  const preview=await memoryPrompt(options);
+  assert.equal(await memoryPrompt({...options,save:async()=>{}}),preview);
+  assert.ok(Math.ceil(Buffer.byteLength(JSON.stringify(preview))/4)<=128);
+  await fs.unlink(path.join(home,"memory-context",session.memoryCapture.id+".json"));
+  assert.equal(await memoryPrompt(options),"");
+});
+
+test("empty captures survive resume without snapshot files and failed captures leave no dangling pointer",async t=>{
+  const {workspace,api,home,config}=await setup(t);
+  const options={home,workspace,config,prompt:"telemetry"}, session={};
+  assert.equal(await memoryPrompt({...options,session,save:async()=>{}}),"");
+  await assert.rejects(fs.access(path.join(home,"memory-context")),{code:"ENOENT"});
+  await api.addMemory({workspace,text:"Use telemetry counters."});
+  assert.equal(await memoryPrompt({...options,session:JSON.parse(JSON.stringify(session))}),"");
+  const fresh={};
+  await assert.rejects(memoryPrompt({...options,session:fresh,save:async()=>{throw Error("disk full");}}),/disk full/);
+  assert.deepEqual(fresh,{});
+  assert.deepEqual(await fs.readdir(path.join(home,"memory-context")),[]);
+  assert.match(await memoryPrompt({...options,session:fresh,save:async()=>{}}),/telemetry counters/);
+});
+
 test("multi-conversation import is explicit, idempotent and preserves source, visible text and charges",async t=>{
   const {workspace,other,api,home,tmp}=await setup(t);
   const file=path.join(tmp,"history.json");

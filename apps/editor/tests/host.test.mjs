@@ -5,12 +5,178 @@ import os from "node:os";
 import path from "node:path";
 import { createEngine } from "../../../packages/engine/index.js";
 import { createChatHost } from "../host.mjs";
+import { readSession } from "../../../packages/engine/sessions.js";
 import hostFlow from "./host-flow.cjs";
+
+test("a foreground turn preempts an automatic suggestion and accounts for its dispatched call",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-followup-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data"),profilePath=path.join(tmp,"config.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  const entered=Promise.withResolvers(),events=[];
+  let autoCalls=0;
+  t.mock.method(globalThis,"fetch",async(_url,{body,signal})=>{
+    const request=JSON.parse(body);
+    if (request.messages[0].content.startsWith("Suggest a single short next message")) {
+      autoCalls++;
+      entered.resolve();
+      if (autoCalls===1) await new Promise((_,reject)=>signal.addEventListener("abort",()=>reject(signal.reason),{once:true}));
+    }
+    return Response.json({choices:[{message:{content:"Continue checking the remaining rows."}}]});
+  });
+  const engine=await createEngine({profilePath,home});
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>profilePath,
+    post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  const key=()=>events.findLast(m=>m.type==="ready").conversationKey;
+  await host.handle({type:"ready"});
+  await host.handle({type:"setFollowups",enabled:true,conversationKey:key()});
+  await host.handle({type:"run",prompt:"Inspect the catalog."});
+  const sessionId=events.findLast(m=>m.type==="ready").sessionId;
+  assert.equal(await engine.followupPreference({workspace,sessionId}),true);
+  const followup=host.handle({type:"suggest",followup:true,conversationKey:key(),ticket:1});
+  await entered.promise;
+  await host.handle({type:"run",prompt:"Keep both columns."});
+  await followup;
+  const session=await readSession(home,workspace,sessionId);
+  assert.deepEqual(session.ledger.map(row=>[row.kind,row.status]),
+    [["completion","success"],["suggestion","failed"],["completion","success"]]);
+  assert.deepEqual(events.filter(m=>m.type==="suggestion").map(m=>m.text),[""]);
+  assert.ok(!events.some(m=>m.type==="error"));
+  // A second window has already appended another turn to this same chat.
+  const otherWindow=await createEngine({profilePath,home});
+  const later=await otherWindow.run({workspace,sessionId,prompt:"Update the third column."});
+  assert.equal(later.replyIndex,5);
+  assert.equal(later.work,undefined);
+  await host.handle({type:"suggest",followup:true,conversationKey:key(),ticket:2});
+  assert.deepEqual(events.at(-1),{type:"suggestion",conversationKey:key(),ticket:2,draft:undefined,text:""});
+  const advanced=await readSession(home,workspace,sessionId);
+  assert.equal(advanced.ledger.length,session.ledger.length+1);
+  assert.equal(autoCalls,1);
+  // Revoking consent from that other window also prevents a call after the next local turn.
+  await host.handle({type:"run",prompt:"Keep the fourth column."});
+  await engine.followupPreference({workspace,sessionId,enabled:false});
+  await host.handle({type:"suggest",followup:true,conversationKey:key(),ticket:3});
+  assert.equal(events.at(-1).type,"followupSetting");
+  assert.equal(events.at(-1).enabled,false);
+  assert.equal(autoCalls,1);
+});
 
 test("chat host handles setup, write consent, failed runs, reporting and workspace-bound resume",async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),"codefactory-editor-"));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
   await hostFlow.verifyHostFlow({createEngine,createChatHost,dir});
+});
+
+test("MCP settings messages can only update the active profile in a trusted, current window", async t=>{
+  const events=[], writes=[];
+  let trusted=true;
+  const settings={revision:"initial",servers:[]};
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[],
+    actPermissions:async()=>({current:{},defaults:{}}),
+    mcpSettings:async()=>settings,
+    setMcpServerEnabled:async input=>{writes.push(input);return settings;},
+  };
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>os.tmpdir(),getProfile:()=>null,
+    post:m=>events.push(m),canManageMcp:()=>trusted});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  const conversationKey=events.findLast(event=>event.type==="ready").conversationKey;
+  await host.handle({type:"getMcpSettings",conversationKey,ticket:"load"});
+  assert.deepEqual(events.at(-1),{type:"mcpSettings",conversationKey,ticket:"load",...settings});
+  const toggle={type:"setMcpServerEnabled",conversationKey,ticket:"toggle",revision:"initial",name:"docs",enabled:false,
+    profilePath:"from-renderer.json"};
+  trusted=false;
+  await host.handle(toggle);
+  assert.match(events.at(-1).message,/trusted/);
+  trusted=true;
+  await host.handle(toggle);
+  assert.deepEqual(writes,[{revision:"initial",name:"docs",enabled:false}]);
+  await host.handle({type:"new"});
+  await host.handle(toggle);
+  assert.match(events.at(-1).message,/current conversation/);
+  assert.equal(writes.length,1);
+});
+
+test("MCP connection tests use the host workspace and respect trust, cancellation and window lifetime",async t=>{
+  const events=[], requests=[], workspace=os.tmpdir();
+  let trusted=true, activeFolder=true, entered;
+  const result={tools:[{name:"lookup",description:"Find a document."}],truncated:false};
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[],
+    actPermissions:async()=>({current:{},defaults:{}}),
+    async testMcpConnection(input) {
+      requests.push(input);
+      if (entered) {
+        entered.resolve();
+        await new Promise(resolve=>input.signal.addEventListener("abort",resolve,{once:true}));
+      }
+      return result;
+    },
+  };
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>null,
+    post:m=>events.push(m),canManageMcp:()=>trusted,canAutoAct:()=>activeFolder});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  const conversationKey=events.findLast(event=>event.type==="ready").conversationKey;
+  const probe={type:"testMcpConnection",conversationKey,ticket:"probe",revision:"revision",name:"docs",
+    workspace:"elsewhere",server:{command:"unconfigured"},profilePath:"other.json"};
+  trusted=false;
+  await host.handle(probe);
+  assert.match(events.at(-1).message,/trusted workspace/);
+  trusted=true;
+  activeFolder=false;
+  await host.handle(probe);
+  assert.equal(requests.length,0);
+  activeFolder=true;
+  await host.handle(probe);
+  assert.deepEqual(events.at(-1),{type:"mcpConnectionResult",conversationKey,ticket:"probe",...result});
+  assert.deepEqual(requests[0],{workspace,revision:"revision",name:"docs",signal:requests[0].signal});
+  assert.ok(requests[0].signal instanceof AbortSignal);
+  entered=Promise.withResolvers();
+  const pending=host.handle(probe);
+  await entered.promise;
+  await host.handle({type:"cancelMcpConnectionTest",conversationKey,ticket:"older"});
+  assert.equal(requests.at(-1).signal.aborted,false);
+  await host.handle({type:"cancelMcpConnectionTest",conversationKey,ticket:"probe"});
+  await pending;
+  assert.equal(requests.at(-1).signal.aborted,true);
+  entered=Promise.withResolvers();
+  const next=host.handle(probe);
+  await entered.promise;
+  host.cancel();
+  await next;
+  assert.equal(requests.at(-1).signal.aborted,true);
+  assert.equal(events.filter(m=>m.type==="mcpConnectionResult").length,1);
+});
+
+test("a missing profile still exposes the remembered draft and a removed session falls back to New",async t=>{
+  const events=[];
+  let selected="old-chat", available=false;
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[],
+    actPermissions:async()=>({current:{}}),
+  };
+  const host=createChatHost({
+    post:m=>events.push(m),getWorkspace:()=>os.tmpdir(),getProfile:()=>null,
+    getSelectedSession:()=>selected,setSelectedSession:(_root,id)=>{selected=id;},
+    createEngine:async()=>{
+      if (!available) throw Object.assign(Error("Profile unavailable"),{code:"ENOENT"});
+      return engine;
+    },
+  });
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  assert.match(events.find(m=>m.type==="location").draftKey,/\.old-chat$/);
+  assert.match(events.at(-1).message,/Choose a provider profile/);
+  available=true;
+  await host.handle({type:"ready"});
+  assert.equal(selected,undefined);
+  assert.match(events.findLast(m=>m.type==="location").draftKey,/\.new$/);
+  assert.equal(events.findLast(m=>m.type==="ready").sessionId,undefined);
 });
 
 test("the job monitor reads and cancels in its own conversation while a reply is pending", async t=>{

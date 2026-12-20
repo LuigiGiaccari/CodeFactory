@@ -8,7 +8,7 @@ module.exports = async function verifyTranscript(app, page) {
     for (const message of messages) target.send("codefactory:response", message);
   }, {contentsId, messages});
   const code = 'const sample = "<button>literal text</button>";\r\n\r\n  log(sample);\r\n';
-  const first = "### Example\n\nUse **bold** and `inline` text.\n\n- One\n- Two\n\n````js\r\n";
+  const first = "### Example\n\nUse **bold** and `inline` text. See [the retry guide](docs/guide.md) and src/retry.js:42.\n\n- One\n- Two\n\n````js\r\n";
   const last = "````\r\n\nDone.";
   await emit({type:"clear"}, {type:"running"}, {type:"delta", text:first + code.slice(0, -1)});
   const body = page.locator('#chat [data-role="assistant"] .turn-body');
@@ -25,6 +25,7 @@ module.exports = async function verifyTranscript(app, page) {
   assert.deepEqual(await body.locator("li").allTextContents(), ["One", "Two"]);
   assert.equal(await body.locator("p > strong").textContent(), "bold");
   assert.equal(await body.locator("p > code").textContent(), "inline");
+  assert.deepEqual(await body.locator(".reply-file").allTextContents(), ["the retry guide","src/retry.js:42"]);
   const rendered = await body.innerHTML();
   const source = first + code + last;
 
