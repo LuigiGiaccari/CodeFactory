@@ -46,15 +46,43 @@ For a remote service, use HTTPS and set `connection.apiKeyEnv` to your credentia
 
 ### Choose and favorite models
 
+For a single turn, type `Use <model name> to <task>` or `/model <id> <task>` in any chat client. Quote names containing spaces after `/model`. For example, `/model sample-model Review this change` sends the review and its tool follow-ups to that model. A failed pinned request reports the error. The next ordinary turn resumes the previous routing selection.
+
+For a model-specific part of a larger task, ask the coordinator to consult that model, for example `Draft a plan and ask sample-model to review it`. The `consult_model` tool sends the worker a self-contained text task and returns its model ID and answer. Worker calls appear in conversation usage. When the coordinator omits the model, a router uses its worker rules and a pinned coordinator uses its own model. To choose a worker outside that selection, name it in your request.
+
 In Desktop or VS Code, open **Automatic model** in the chat controls. Choose **Free** or **Paid** to narrow the list, then select a model to use it for the next request. Choose **Automatic model** in the picker to return to the routing profile. Each row shows a description and a star. Click the star to add or remove a favorite. Starred models appear first, and **Favorites** shows just those models. Favorites are shared by clients using the same CodeFactory user data directory.
 
 To change which model a router tries first, open **Settings → Router settings** in Desktop or **Router settings** in the VS Code chat. Choose a routing preset, move your first choice to the top, arrange any preferred fallbacks, and choose **Save order**. The next automatic request on that preset tries the first eligible model in your list. Other models in the preset remain available if needed. A model you select explicitly in chat takes precedence.
 
 Each preset has its own order. Choose **Restore automatic order** and save to return to its configured routing rules.
 
+For a manual model-generated conversation summary, choose a concrete model in the picker before clicking **Compact context**, or run `codefactory compact --session <id> --model <id>`. This selection applies to that summary. A profile configured for basic compaction summarizes locally.
+
+A routing preset can limit automatic use of a model by estimated input size. For example, `"automaticInputLimits": {"sample-model": 100000}` keeps that model eligible through 100,000 estimated input tokens. The router checks again as tool results add context. Selecting the model explicitly uses its configured provider limits.
+
 The CLI shows the same descriptions, price tiers and stars with `codefactory models`. Use `models --tier free`, `models --tier paid` or `models --favorites` to narrow the list. Use `models --star <id>` or `models --unstar <id>` to change a favorite, then `run --model <id>` or `chat --model <id>` to use it.
 
 In the private profile, a model can include a `displayName` and a brief `description`. Without a description, CodeFactory summarizes its configured capabilities. A positive token rate, including a cache rate, marks a model as paid. All-zero rates mark it as free. For a model without rates, set `"priceTier": "free"` or `"priceTier": "paid"` if you know its tier. Models with neither rates nor a tier appear under **All** with **Price unknown**.
+
+### Configure the Balanced and Frontier presets
+
+Add `routerModels` to your private profile and map each role to a distinct ID in its `models` catalog. All three clients then offer the `balance` and `frontier` routing presets. For example, a local service might expose these IDs.
+
+```json
+{
+  "routerModels": {
+    "planner": "lab/planner",
+    "coder": "lab/coder",
+    "smallWorker": "lab/fast",
+    "largeWorker": "lab/worker",
+    "longContext": "lab/long"
+  }
+}
+```
+
+Select **frontier** in the routing profile picker or pass `--profile frontier` in the CLI. Frontier prefers the planner for design and review, and the coder for implementation. Balanced prefers the coder for both. Both presets favor the small worker for delegated tasks through 100,000 estimated input tokens, the large worker above that, and the long-context model from 180,000 tokens. Configure `promptCache` on individual model entries according to their gateway's protocol.
+
+Existing named presets take precedence. To upgrade the coder in an existing `balance` preset, add `"previousBalancedCoders": ["lab/old-coder"]` inside `routerModels`. CodeFactory replaces those references in that preset when loading the profile. A fresh profile can omit `profiles` and choose `"defaultProfile": "balance"` or `"defaultProfile": "frontier"`.
 
 ## Search and run a project test
 
@@ -323,6 +351,8 @@ During a turn, the status line shows the active model and what it is doing, incl
 ### Costs and reports
 
 Choose **Usage** beside the composer to see input and output tokens, cache reads and writes, and the cache hit rate for calls that reported both input and cached tokens. The panel also shows estimated context occupancy, the configured model window, the compaction threshold, and the estimated history size before and after the last compaction.
+
+If a model's gateway accepts ephemeral cache markers on text content blocks, set `"promptCache": "content-blocks"` on its entry in your private profile. CodeFactory marks the system prompt and conversation prefixes, including tool results, so the next request can reuse them. One-off operations such as generating a summary mark only their reusable instructions. The provider determines which prefixes qualify for caching and reports actual reads and writes.
 
 Each session keeps a ledger for model requests, retries, tool turns, and model-assisted routing. All clients show reported charges, estimates, and calls whose cost is unknown. To estimate from token usage, set a model's `pricing` in the external profile, for example `{"currency":"USD","inputPerMillion":1,"outputPerMillion":2}`. Optional cache read and write rates use the same units. If a provider rejects streaming usage requests, set `connection.includeUsage` to `false`. A resumed conversation retains its original rates and charges.
 

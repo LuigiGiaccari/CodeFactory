@@ -107,6 +107,39 @@ test("Desktop waits for New draft navigation before accepting typing or a send",
 });
 
 for (const client of ["editor","desktop"]) {
+  test(client+" checks the model named in an image draft and ignores stale estimates",async t=>{
+    t.mock.timers.enable({apis:["setTimeout"]});
+    const ui=view(client), prompt=ui.get("prompt");
+    ui.receive({type:"location",workspaceKey:"project",draftKey:"project.new",conversationKey:"scope"});
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey:"scope",
+      imageRoutes:{models:["camera"],profiles:[""]}});
+    ui.receive({type:"attached",items:[{kind:"image",name:"swatch.png"}]});
+    const estimate = text => {
+      prompt.value=text;
+      prompt.oninput();
+      assert.equal(ui.get("send").disabled,true);
+      t.mock.timers.tick(300);
+      return ui.sent.at(-1).ticket;
+    };
+    const reply = (ticket,requestedModel) => ui.receive({type:"contextEstimate",ticket,requestedModel,estimatedTokens:200});
+    ui.get("models").value="text";
+    const first=estimate("Please use camera to review.");
+    reply(first,"camera");
+    assert.equal(ui.get("send").disabled,false);
+    ui.get("models").value="camera";
+    const second=estimate("/model text review.");
+    reply(first,"camera");
+    assert.equal(ui.get("send").disabled,true);
+    reply(second,"text");
+    assert.match(ui.get("imageCompatibilityHint").textContent,/named in this draft/);
+    assert.equal(ui.get("chooseImageModel").hidden,true);
+    assert.equal(ui.get("send").disabled,true);
+    prompt.value="Describe the colors.";
+    prompt.oninput();
+    assert.equal(ui.get("send").disabled,false);
+    reply(second,"text");
+    assert.equal(ui.get("send").disabled,false);
+  });
   test(client+" shows conversation token coverage, compaction and response detail",() => {
     const ui=view(client);
     ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],responseDetail:"compact"});

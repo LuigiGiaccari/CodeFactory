@@ -10,6 +10,8 @@ test("normalizes inclusive and additive cache counters without counting cache to
   const openai = readProviderUsage({prompt_tokens:1100, completion_tokens:100, prompt_tokens_details:{cached_tokens:300,cache_write_tokens:200}});
   const additive = readProviderUsage({input_tokens:600, output_tokens:100, cache_read_input_tokens:300,cache_creation_input_tokens:200});
   assert.deepEqual(openai, expected);
+  assert.deepEqual(readProviderUsage({prompt_tokens:1100, completion_tokens:100,
+    prompt_tokens_details:{cached_tokens:300,cache_creation_tokens:200}, cache_creation_input_tokens:200}), expected);
   assert.deepEqual(additive, expected);
   const entry = call(openai);
   assert.equal(entry.cost.source, "estimated");

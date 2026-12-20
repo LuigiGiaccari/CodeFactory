@@ -7,10 +7,17 @@ export function withRouterPriorities(config, orders) {
 
 function canonicalId(profile, id) {
   const aliases = profile.aliases;
-  if (!aliases || !id) return id;
+  if (!aliases || typeof id !== "string" || !id) return id;
   if (Object.hasOwn(aliases.exact ?? {}, id)) return aliases.exact[id];
   const prefix = aliases.prefixes?.find(entry => id.startsWith(entry.from));
-  return prefix ? prefix.to + id.slice(prefix.from.length) : id;
+  if (prefix) return prefix.to + id.slice(prefix.from.length);
+  // Keep literal catalog IDs and existing case-sensitive aliases authoritative.
+  if (profile.models.some(model => model.id === id) || profile.profiles.some(group => group.id === id || group.modelId === id)) return id;
+  const folded = id.toLowerCase();
+  const matches = new Set(Object.entries(aliases.exact ?? {})
+    .filter(([alias]) => alias.toLowerCase() === folded).map(([,target]) => target));
+  if (matches.size > 1) throw Error("Ambiguous model alias. Use a full catalog ID.");
+  return matches.size ? matches.values().next().value : id;
 }
 
 function admits(rule, request, classified) {
@@ -46,6 +53,12 @@ export function modelInputCapacity(model) {
   return Math.min(model.maxInputTokens ?? Infinity,available);
 }
 
+// Automatic routes can enforce a cost threshold below the provider's context window.
+export function automaticInputLimit({group,fixed}, modelId) {
+  const limits = group.automaticInputLimits;
+  return !fixed && limits && Object.hasOwn(limits,modelId) ? limits[modelId] : Infinity;
+}
+
 export function resolveSelection(profile, request = {}) {
   const target = canonicalId(profile,request.model);
   const preset = request.profile ?? profile.defaultProfile;
@@ -60,7 +73,8 @@ export function resolveSelection(profile, request = {}) {
 
 /** Returns the chosen model and the complete ordered list available for retries. */
 export function selectRoute(profile, request = {}) {
-  const {group,fixed} = resolveSelection(profile,request);
+  const selection = resolveSelection(profile,request);
+  const {group,fixed} = selection;
   const models = new Map(profile.models.map(model => [model.id,model]));
   if (fixed && !models.has(fixed)) throw new Error("Unknown model");
   if (request.estimatedTokens !== undefined && (!Number.isFinite(request.estimatedTokens) || request.estimatedTokens < 0))
@@ -81,6 +95,7 @@ export function selectRoute(profile, request = {}) {
     if (disabled.has(id)) excluded.disabled.push(id);
     else if (failed.has(id)) excluded.failed.push(id);
     else if (request.hasImages && !model.images) excluded.images.push(id);
+    else if ((request.estimatedTokens ?? 0) > automaticInputLimit(selection,id)) (excluded.automaticInputLimit ??= []).push(id);
     else if (modelInputCapacity(model) < demand) excluded.context.push(id);
     else candidates.push(id);
   }

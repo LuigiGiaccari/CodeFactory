@@ -3,7 +3,7 @@ import { excerpt } from "./continuity.js";
 import { classifyRequest, completionOptions } from "./classify.js";
 import { mcpPrivacyFilter, scrub } from "./reports.js";
 import { privateRuleFilter } from "./rules.js";
-import { resolveSelection, selectRoute } from "./router.js";
+import { automaticInputLimit, resolveSelection, selectRoute } from "./router.js";
 import { suggestionEntries } from "./history.js";
 
 export function secondaryText(config,privateLines) {
@@ -105,9 +105,10 @@ export async function suggest({config,session,input,trackedCall,clean}) {
   const mode=session.mode ?? "act";
   const params = {profile:input.profile,model:input.model,mode,prompt:safe,
     estimatedTokens:estimateTokens(envelope({mode,summary:"",history:[],draft:safe},system)),stickyModelId:session.lastModel};
-  const {group}=resolveSelection(config,params);
+  const selection=resolveSelection(config,params);
+  const {group}=selection;
   const multiplier=Math.max(1,group.contextMultiplier ?? 1);
-  const limitFor=model=>budget(config,model,multiplier);
+  const limitFor=model=>Math.min(budget(config,model,multiplier),automaticInputLimit(selection,model));
   const eligible=route=>route.candidates.filter(model=>params.estimatedTokens<=limitFor(model));
   const initial=selectRoute(config,{...params,diagnostic:true});
   if (!eligible(initial).length)

@@ -95,7 +95,7 @@ function boundary(session, tailBudget) {
   return split;
 }
 
-export async function compactContext({config, model, session, reason, trackedCall, save, signal,clean=text=>text,
+export async function compactContext({config, model, requestedSummaryModel, session, reason, trackedCall, save, signal,clean=text=>text,
   resolve=identity,reservedTokens=0}) {
   signal?.throwIfAborted();
   const previous = session.compaction;
@@ -123,7 +123,7 @@ export async function compactContext({config, model, session, reason, trackedCal
     strategy=previous.strategy;
     summary=previous.summary;
   } else if (reason !== "overflow" && config.compaction?.strategy !== "basic") {
-    const summaryModel = config.compaction?.summaryModel ?? model;
+    const summaryModel = requestedSummaryModel ?? config.compaction?.summaryModel ?? model;
     // Only transcript content enters the summarizer. Session instructions,
     // credentials, approval callbacks, and private memory are not forwarded.
     const summaryBudget = budget(config,summaryModel);
@@ -149,6 +149,8 @@ export async function compactContext({config, model, session, reason, trackedCal
       const answer = messages[1].content && messages[1].content!=="…" && await trackedCall("compaction", {
         connection:config.connection, model:summaryModel, signal, messages,
       });
+      if (requestedSummaryModel && (!answer?.text?.trim() || answer.toolCalls?.length))
+        throw new Error("The requested model could not produce a compaction summary.");
       if (answer?.text?.trim() && !answer.toolCalls?.length) {
         strategy = "summary";
         const facts = renderNotes(evidence,Math.floor(limit/2));
@@ -156,7 +158,7 @@ export async function compactContext({config, model, session, reason, trackedCal
       }
     } catch (error) {
       signal?.throwIfAborted();
-      if (error.name !== "ProviderError") throw error;
+      if (requestedSummaryModel || error.name !== "ProviderError") throw error;
     }
   }
   const next = {covered, summary, evidence, count:(previous?.count ?? 0) + 1, reason, strategy, beforeTokens};

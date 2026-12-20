@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadProfile, normalizeProfile, listModels, modelCatalog } from "../packages/engine/profile.js";
-import { selectRoute } from "../packages/engine/router.js";
+import { selectRoute, withRouterPriorities } from "../packages/engine/router.js";
 
 function example() {
   return {
@@ -60,6 +60,8 @@ test("rejects unknown policy inputs and ambiguous or unsafe connection configura
     raw => {raw.models[0].priceTier="maybe";},
     raw => {raw.profiles[0].modelId="sample-text";},
     raw => {raw.profiles[0].pool=["unlisted"];},
+    raw => {raw.profiles[0].automaticInputLimits={"unknown":100};},
+    raw => {raw.profiles[0].automaticInputLimits={"sample-text":-1};},
     raw => {raw.defaultProfile="unlisted";},
   ]) {
     const raw=example(); mutate(raw);
@@ -113,4 +115,29 @@ test("filters failed, disabled, oversized and image-ineligible models before att
   assert.deepEqual(decision.excluded.context,["sample-text"]);
   assert.throws(() => selectRoute(overflow,{estimatedTokens:2000,hasImages:true,failedModels:["sample-image"]}),/No eligible/);
   assert.throws(() => selectRoute(overflow,{estimatedTokens:-1}),/Invalid input token/);
+});
+
+test("enforces an inclusive automatic input limit across priority, sticky and overflow fallbacks", () => {
+  const raw = example();
+  raw.profiles[0].automaticInputLimits = {"sample-text":100};
+  raw.profiles[0].contextMultiplier = 1.15;
+  raw.profiles[0].allowContextOverflow = true;
+  const config = withRouterPriorities(normalizeProfile(raw),{standard:["sample-text"]});
+  const request = {model:"automatic", stickyModelId:"sample-text"};
+  assert.equal(selectRoute(config,{...request,estimatedTokens:100}).model,"sample-text");
+  const larger = selectRoute(config,{...request,estimatedTokens:101});
+  assert.deepEqual(larger.candidates,["sample-image"]);
+  assert.deepEqual(larger.excluded.automaticInputLimit,["sample-text"]);
+  assert.throws(() => selectRoute(config,{...request,estimatedTokens:101,failedModels:["sample-image"]}),/No eligible/);
+  assert.deepEqual(selectRoute(config,{model:"sample-text",estimatedTokens:101}).candidates,["sample-text"]);
+});
+
+test("short model aliases ignore case when they have an unambiguous target", () => {
+  const raw = example();
+  raw.aliases.exact = {Writer:"sample-text","SAMPLE-TEXT":"sample-image",Mix:"sample-image",MIX:"sample-text"};
+  const profile = normalizeProfile(raw);
+  assert.deepEqual(selectRoute(profile,{model:"writer"}).candidates,["sample-text"]);
+  assert.deepEqual(selectRoute(profile,{model:"sample-text"}).candidates,["sample-text"]);
+  assert.deepEqual(selectRoute(profile,{model:"Mix"}).candidates,["sample-image"]);
+  assert.throws(() => selectRoute(profile,{model:"mix"}),/Ambiguous model alias/);
 });

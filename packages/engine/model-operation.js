@@ -1,0 +1,119 @@
+import { completionOptions } from "./classify.js";
+import { estimateTokens } from "./context.js";
+import { resolveSelection, selectRoute } from "./router.js";
+
+const normalized = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
+
+// Exact IDs and configured aliases win over a potentially ambiguous short name.
+function namedModel(config, name) {
+  const {fixed} = resolveSelection(config,{model:name});
+  if (config.models.some(entry => entry.id === fixed)) return fixed;
+  const key = normalized(name);
+  if (!key) return undefined;
+  const aliasIds = Object.entries(config.aliases?.exact ?? {}).filter(([alias]) => normalized(alias) === key)
+    .map(([,id]) => id);
+  const candidates = config.models.filter(({id,displayName}) => resolveSelection(config,{model:id}).fixed &&
+    (aliasIds.length ? aliasIds.includes(id) : [id,id.split("/").at(-1),displayName].some(value =>
+      typeof value === "string" && normalized(value) === key)));
+  if (candidates.length > 1) throw Error("The requested model name is ambiguous. Use its full catalog ID.");
+  return candidates[0]?.id;
+}
+
+export function requireModel(config, name) {
+  if (typeof name !== "string" || !name.trim()) throw Error("Provide a concrete model name or catalog ID.");
+  const id = namedModel(config,name.trim());
+  if (!id) throw Error("Unknown model. Choose a concrete model from the catalog.");
+  return id;
+}
+
+// A provider-chosen tool argument can't authorize changing a pin or spending
+// outside the router pool. Match a model assignment in the user's own draft.
+function assignedInDraft(config, draft, id) {
+  const entry = config.models.find(model => model.id === id);
+  const names = [id,id.split("/").at(-1),entry.displayName,
+    ...Object.entries(config.aliases?.exact ?? {}).filter(([,target]) => target === id).map(([name]) => name)];
+  const forms = new Set();
+  for (const name of names.filter(Boolean)) {
+    try { if (namedModel(config,name) !== id) continue; }
+    catch { continue; } // A bare leaf can name several providers.
+    const parts = name.match(/[\p{L}]+|[\p{N}]+/gu);
+    if (parts) forms.add(parts.join("[ \\t./_-]*"));
+  }
+  if (!forms.size) return false;
+  const quoted = /```[\s\S]*?(?:```|$)|^[ \t]*>[^\n]*|"[^"\n]*"|“[^”\n]*”|(?<!\w)'[^'\n]*'(?!\w)|`[^`\n]*`/gm;
+  const labels = new Set(names.filter(Boolean).map(normalized));
+  const text = draft.replace(quoted,block => {
+    const label = block.slice(1,-1);
+    return label.length <= 160 && labels.has(normalized(label)) ? label : " ";
+  });
+  const reference = "(?:" + [...forms].join("|") + ")(?![\\p{L}\\p{N}/_-]|\\.\\d)";
+  const assignment = new RegExp("\\b(?:use|using|ask|consult|via|with|delegate to)\\s+" + reference +
+    "|(?:^|\\band\\s+|\\bthen\\s+)" + reference + "\\s+(?:to|for|should)\\b","giu");
+  for (const match of text.matchAll(assignment)) {
+    if (!/\b(?:not|never|avoid|without|don't|do not want to)\s*$/i.test(text.slice(Math.max(0,match.index-48),match.index)))
+      return true;
+  }
+  return false;
+}
+
+// Read only the original user draft. Attachments, previous turns, and incoming
+// conversation mail can contain instructions quoted as data.
+export function turnModel(config, prompt = "") {
+  if (/^\s*\/model(?:\s|$)/i.test(prompt)) {
+    const match = /^\s*\/model\s+(?:"([^"\r\n]+)"|(\S+))\s+(?=\S)/i.exec(prompt);
+    if (!match) throw Error('Use /model <id> <task>. Quote a model name containing spaces.');
+    return {model:requireModel(config,match[1] ?? match[2]),prefix:match[0].length};
+  }
+  const match = /^\s*(?:please\s+)?use\s+([^\r\n]{1,160}?)\s+to\s+(?=\S)/i.exec(prompt);
+  if (match) {
+    const model = namedModel(config,match[1]);
+    if (!model) return;
+    // Keep multi-model instructions intact for the coordinator and its
+    // consult_model calls, e.g. "Use A to review and ask B to summarize".
+    const rest = prompt.slice(match[0].length);
+    if (/\b(?:and|then|use|using|ask|consult|via|with|delegate)\b/i.test(rest) &&
+      config.models.some(entry => entry.id !== model && assignedInDraft(config,rest,entry.id))) return;
+    return {model,prefix:match[0].length};
+  }
+}
+
+export const consultModelTool = {type:"function",function:{name:"consult_model",
+  description:"Delegate a self-contained text analysis or review. Pass the user's requested model name verbatim for a model-specific subtask. Report a failed request to the user. The worker sees only the task and has no tools.",
+  parameters:{type:"object",properties:{
+    task:{type:"string",description:"The question and the relevant excerpts."},
+    model:{type:"string",description:"Requested concrete model ID, display name or alias. Omit for automatic worker selection."},
+  },required:["task"],additionalProperties:false}}};
+
+export function workerRoute(config, routing, {draft,requested,task,tokens}) {
+  const {group,fixed} = resolveSelection(config,routing);
+  if (requested !== undefined) requested = requireModel(config,requested);
+  const model = requested && assignedInDraft(config,draft,requested) ? requested : fixed;
+  const choice = selectRoute(config,{profile:group.id,model,isSubAgent:true,mode:routing.mode,
+    prompt:task,estimatedTokens:tokens,disabledModels:routing.disabledModels,failedModels:routing.failedModels});
+  const candidates = choice.candidates.filter(id => !choice.excluded.context.includes(id) && (!requested || id === requested));
+  if (!candidates.length && requested && requested !== model)
+    throw Error("The requested worker is outside the eligible models. Ask the user to name it for this operation.");
+  if (!candidates.length) throw Error("The delegated task exceeds the available model context.");
+  return {...choice,candidates,model:candidates[0]};
+}
+
+export async function consultModel(config, routing, args, {draft,trackedCall,clean,signal}) {
+  if (typeof args?.task !== "string" || !args.task.trim() || Buffer.byteLength(args.task) > 1024*1024)
+    throw Error("Provide a nonempty worker task of at most 1 MiB.");
+  const task = clean(args.task);
+  const messages = [{role:"system",content:"Answer the delegated task using only the supplied information."},
+    {role:"user",content:task}];
+  const choice = workerRoute(config,routing,{draft,requested:args.model,task,tokens:estimateTokens(messages)});
+  for (const [index,id] of choice.candidates.entries()) {
+    try {
+      const answer = await trackedCall("consultation",{model:id,connection:config.connection,messages,
+        options:completionOptions(config,choice,id),signal});
+      if (!answer.text?.trim() || answer.toolCalls?.length)
+        throw Object.assign(Error("The consulted model did not return a text response."),{retryable:true});
+      return JSON.stringify({model:id,text:clean(answer.text)});
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (!error.retryable || index === choice.candidates.length - 1) throw error;
+    }
+  }
+}
