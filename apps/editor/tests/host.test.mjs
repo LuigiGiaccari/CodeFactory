@@ -13,6 +13,32 @@ test("chat host handles setup, write consent, failed runs, reporting and workspa
   await hostFlow.verifyHostFlow({createEngine,createChatHost,dir});
 });
 
+test("a missing profile still exposes the remembered draft and a removed session falls back to New",async t=>{
+  const events=[];
+  let selected="old-chat", available=false;
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[],
+    actPermissions:async()=>({current:{}}),
+  };
+  const host=createChatHost({
+    post:m=>events.push(m),getWorkspace:()=>os.tmpdir(),getProfile:()=>null,
+    getSelectedSession:()=>selected,setSelectedSession:(_root,id)=>{selected=id;},
+    createEngine:async()=>{
+      if (!available) throw Object.assign(Error("Profile unavailable"),{code:"ENOENT"});
+      return engine;
+    },
+  });
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  assert.match(events.find(m=>m.type==="location").draftKey,/\.old-chat$/);
+  assert.match(events.at(-1).message,/Choose a provider profile/);
+  available=true;
+  await host.handle({type:"ready"});
+  assert.equal(selected,undefined);
+  assert.match(events.findLast(m=>m.type==="location").draftKey,/\.new$/);
+  assert.equal(events.findLast(m=>m.type==="ready").sessionId,undefined);
+});
+
 test("the job monitor reads and cancels in its own conversation while a reply is pending", async t=>{
   const entered=Promise.withResolvers(), reply=Promise.withResolvers(), events=[];
   let outputReads=0, cancellations=0;

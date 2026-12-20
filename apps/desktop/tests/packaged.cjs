@@ -130,7 +130,7 @@ async function main() {
     assert.ok(id);
     await require("./sidebar-flow.cjs")(app,page,workspace);
     await require("./selection-flow.cjs")(app,page,workspace,requests);
-    await transcript.verify({app,page});
+    await transcript.verify({page,workspace});
     await checkComposerLayout(app,page);
     await page.locator("#new").click();
     await page.locator('[data-session-id="'+id+'"]').click();

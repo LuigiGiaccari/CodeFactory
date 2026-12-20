@@ -7,7 +7,7 @@
   const plans = planControls(by,post,readDraft,saveDraft);
   const context = attachmentControls(by,post);
   const actions = conversationActions(by,post);
-  const models = modelPicker(by, post, estimateDraft);
+  const models = modelPicker(by, post, () => { updateSend(); estimateDraft(); });
   const permissions = actPermissionControls(by, post);
   let before;
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before});};
@@ -38,8 +38,28 @@
     draftKey,
     locked = false;
   let setupIncomplete = !editor && !!by("setupActions");
+  let imageRoutes, imageNames = [], hasMissingAttachments = false;
   const imagePastePending = editor ? undefined : window.createImagePaste?.(by,updateSend);
-  function updateSend() { by("send").disabled = locked || setupIncomplete || !!imagePastePending?.(); }
+  function incompatibleImages() {
+    if (!imageNames.length || !imageRoutes) return false;
+    const model = by("models").value;
+    return model ? !imageRoutes.models.includes(model) : !imageRoutes.profiles.includes(by("presets").value);
+  }
+  function updateSend() {
+    const incompatible = incompatibleImages();
+    const warning = by("imageCompatibility");
+    if (warning) {
+      warning.hidden = !incompatible;
+      if (incompatible) {
+        by("imageCompatibilityHint").textContent = imageRoutes.models.length
+          ? (by("models").value ? "This model" : "This routing profile") + " cannot accept images."
+          : "This provider profile has no image-capable model. Change the provider profile in Settings or remove the images.";
+        by("chooseImageModel").hidden = !imageRoutes.models.length;
+      }
+    }
+    by("send").disabled = locked || setupIncomplete || !!imagePastePending?.() || incompatible ||
+      hasMissingAttachments || (imageNames.length > 0 && !imageRoutes);
+  }
   const retryButton=by("editRetry"), retryFallback=retryButton.parentElement;
   let failedMessage="", failedIndex="", outgoingRow;
   function placeRetry() {
@@ -114,11 +134,11 @@
     const current = ++ticket;
     if (estimateTimer) clearTimeout(estimateTimer);
     by("contextEstimate").textContent = "";
-    if (locked || !draftKey || !prompt.value.trim()) return;
+    if (locked || !draftKey || hasMissingAttachments || (!prompt.value.trim() && !imageNames.length)) return;
     estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:prompt.value,
       model:by("models").value,profile:by("presets").value}),300);
   }
-  by("presets").onchange = estimateDraft;
+  by("presets").onchange = () => { updateSend(); estimateDraft(); };
   function showMetrics(metrics, firstShownMs) {
     const seconds = ms => (ms/1000).toFixed(2)+" s";
     const outcome = {complete:"Completed",failed:"Failed",cancelled:"Cancelled"}[metrics.outcome];
@@ -192,6 +212,13 @@
     context(m);
     actions(m);
     models(m);
+    if (!editor && (m.type === "attached" || m.type === "clear")) {
+      if (m.type === "clear") imageRoutes = undefined;
+      const items = m.items || [];
+      imageNames = items.filter(item => item.kind === "image").map(item => item.name);
+      hasMissingAttachments = items.some(item => item.kind === "missing");
+      updateSend();
+    }
     if (["workflowState","attached","memories"].includes(m.type)) estimateDraft();
     if (m.type === "contextEstimate" && m.ticket===ticket && !locked) {
       const estimate = by("contextEstimate");
@@ -208,6 +235,8 @@
       by("presets").replaceChildren(new Option("Default routing profile", ""));
       for (const id of m.presets) by("presets").add(new Option(id, id));
       if (m.presets.includes(preset)) by("presets").value = preset;
+      imageRoutes = m.imageRoutes;
+      updateSend();
       by("sessions").replaceChildren(new Option("Conversations", ""));
       for (const s of m.sessions) by("sessions").add(new Option(s.title || s.sessionId, s.sessionId));
       if (m.sessionId) by("sessions").value = m.sessionId;
@@ -385,9 +414,9 @@
     estimateDraft();
   };
   function submit(text,clearComposer) {
-    if (!text || locked || setupIncomplete || imagePastePending?.()) return;
+    if ((!text && !imageNames.length) || by("send").disabled) return;
     submittedAt = clock();
-    row("You", text);
+    row("You", text || imageNames.map(name => "Image: "+name).join("\n"));
     outgoingRow=chat.lastElementChild;
     showLatest();
     failedMessage="";

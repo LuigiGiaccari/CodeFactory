@@ -35,13 +35,16 @@
   const selectionStatus = by("sideSelectionStatus");
   let previewId, conversationKey, addingSelection = false, highlighted = false;
   const address = by("sideAddress");
+  function openWorkspaceFile(path,line) {
+    expanded = true;
+    views.files[0].click();
+    void preview(path,{line,focus:true});
+  }
   const openQuickFile = createQuickOpen(by,
-    query => api.files({action:"find",query,workspaceKey}),
-    (path,line) => {
-      expanded = true;
-      views.files[0].click();
-      void preview(path,{line,focus:true});
-    });
+    (action,query) => api.files({action,query,workspaceKey}), openWorkspaceFile);
+  by("chat").addEventListener("open-workspace-file", event => {
+    if (workspaceKey) openWorkspaceFile(event.detail.path,event.detail.line);
+  });
   function button(text, onClick) {
     const element = document.createElement("button");
     element.type = "button";
@@ -788,6 +791,7 @@
     } else if (m.type === "location" && workspaceKey !== m.workspaceKey) {
       workspaceKey = m.workspaceKey;
       by("sideFindFile").disabled = !workspaceKey;
+      by("sideFindContent").disabled = !workspaceKey;
       if (by("quickOpenDialog").open) by("quickOpenDialog").close();
       if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();
       if (renameDialog.open) renameDialog.close();

@@ -138,6 +138,19 @@ async function findFiles(workspace, input, searchWorkspace, signal) {
   return {paths,line,truncated};
 }
 
+async function findContent(workspace, query, searchWorkspace, signal) {
+  if (query === "") return {matches:[],truncated:false};
+  const root = (await locate(workspace,"",true)).file;
+  const found = JSON.parse(await searchWorkspace({query,mode:"text"},root,signal,{allowHardLinks:false}));
+  // Apply the same alias and path rules as the preview before returning snippets.
+  const visible = new Set();
+  for (const name of new Set(found.matches.map(match => match.path))) {
+    signal?.throwIfAborted();
+    if (await locate(root,name,false).then(() => true,() => false)) visible.add(name);
+  }
+  return {matches:found.matches.filter(match => visible.has(match.path)),truncated:found.truncated};
+}
+
 async function previewFile(workspace, ref, atLine, readText) {
   try {
     const {file, stat} = await locate(workspace, ref, false);
@@ -184,4 +197,4 @@ async function previewFile(workspace, ref, atLine, readText) {
   } catch (error) { throw readableError(error, "This file no longer exists in the workspace."); }
 }
 
-module.exports = {listDirectory, previewFile, findFiles};
+module.exports = {listDirectory, previewFile, findFiles, findContent};

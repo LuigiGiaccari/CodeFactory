@@ -164,6 +164,7 @@ async function main() {
     await page.locator("#sideBrowser").click();
     await page.getByRole("separator",{name:"Browser pane width"}).press("Home");
     await page.getByRole("separator",{name:"Browser pane width"}).press("ArrowRight");
+    await require("./draft-attachments.cjs").prepare({app,page,home,selectPath});
     await app.close();
     app=await _electron.launch({executablePath:exe,env,timeout:30000});
     page=await app.firstWindow();
@@ -184,6 +185,7 @@ async function main() {
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark" && !document.querySelector("#theme").disabled);
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"dark");
     pass("Fresh native and rendered windows are dark, light choice survives restart, and dark can be restored");
+    await require("./draft-attachments.cjs").verify({app,page,home,selectPath,pass});
 
     const attached=path.join(one,"input.txt");
     await fs.writeFile(attached,"Attachment sample");
@@ -269,11 +271,19 @@ async function main() {
     await selectPath(app,page,"#chooseWorkspace",one);
     await page.waitForFunction(()=>document.querySelector("#location").textContent==="alpha");
     await page.waitForFunction(()=>document.querySelector("#sessions").options.length===2);
-    assert.equal(await page.locator("#prompt").inputValue(),"");
+    await page.waitForFunction(()=>document.querySelector("#prompt").value==="Draft from first workspace");
+    assert.equal(await page.locator("#sessions").inputValue(),failedId);
+    await page.locator("#new").click();
+    await page.waitForFunction(()=>!document.querySelector("#sessions").value);
+    await page.locator("#prompt").fill("A separate new chat");
+    await selectPath(app,page,"#chooseWorkspace",two);
+    await page.waitForFunction(()=>document.querySelector("#prompt").value==="Second workspace draft");
+    await selectPath(app,page,"#chooseWorkspace",one);
+    await page.waitForFunction(()=>document.querySelector("#prompt").value==="A separate new chat");
+    assert.equal(await page.locator("#sessions").inputValue(),"");
     await page.locator('[data-session-id="'+failedId+'"]').click();
     await page.waitForFunction(()=>document.querySelector("#prompt").value==="Draft from first workspace");
-    assert.equal(await page.locator("#sessions option").nth(1).getAttribute("value"),failedId);
-    pass("Workspace switching isolates drafts and history");
+    pass("Returning to each workspace restores its selected chat or explicit New conversation and the matching draft");
 
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].minimize());
     await exec(exe,[],{env,timeout:20000,windowsHide:true});
@@ -315,11 +325,15 @@ async function main() {
     await page.getByRole("menuitem",{name:"Pin",exact:true}).click();
     await page.locator('#sidePinnedList [data-session-id="'+repairId+'"]').waitFor();
 
+    const jobs=require("./job-reuse.cjs");
+    const job=await jobs.start(page,action=>openReview(app,action));
     await app.close();
     app = await _electron.launch({executablePath: exe, env, timeout: 30000});
     page = await app.firstWindow();
-    await page.locator('#sidePinnedList [data-session-id="'+repairId+'"]').click();
+    await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,repairId);
     await page.getByText(repair.success, {exact: true}).waitFor();
+    await jobs.restore(page,action=>openReview(app,action),root,job);
+    pass("The selected conversation and job survived restart; command reuse preserved spaced and empty arguments and required a fresh review");
     const {readSession} = await import("../../../packages/engine/sessions.js");
     const work=page.locator("#chat article").last().locator(".turn-work");
     await work.locator("summary").getByText("1 file changed · 2 commands",{exact:true}).waitFor();
@@ -370,7 +384,7 @@ async function main() {
     await require("./conversation-workflows.cjs")({app,page,home,port:server.address().port,calls,probe,
       queueApproval,openReview,selectPath,selectSetting,send,waitIdle,pass});
     await require("./attachments.cjs")({app,page,home,port:server.address().port,calls,selectPath,send,waitIdle});
-    pass("Selected lines and a reviewed image reached the vision model; rejection kept the draft and attachments");
+    pass("Vision routing retained incompatible drafts and delivered captioned and image-only turns by explicit Send");
     await selectPath(app,page,"#setup",profile);
     await page.locator("#modelList [data-model="+model+"]").waitFor({state:"attached"});
     await page.locator("#new").click();

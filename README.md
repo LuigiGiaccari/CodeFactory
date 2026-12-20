@@ -148,6 +148,8 @@ codefactory restart fork --session <id> --turn 2 --restore --revision <review-to
 
 Open **Background jobs** in a saved Act conversation. Enter the executable and add one row per argument. A path containing spaces goes in a single row. Check the command preview and working directory, then choose **Review and start**. You can continue chatting, reopen the conversation, inspect the job's state and output, or cancel its process tree. Each job keeps a bounded 32 KiB view of stdout and stderr. The CLI supports the same one-use command approvals as foreground commands.
 
+To repeat a finished job, select it in **Background jobs** and choose **Use this command again**. The launcher restores the program and each argument, including empty arguments. You can edit them, check the working directory and choose **Review and start** for a fresh approval.
+
 In Desktop, the status beside the conversation title shows a running job’s elapsed time and its final status when it finishes. Select the status to follow output alongside the chat. The monitor lets you switch between that conversation’s jobs or cancel a running job while keeping the message box available.
 
 ```sh
@@ -212,11 +214,13 @@ Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choo
 
 Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. Type a filename or workspace-relative path. Each result shows its parent folder. Add a line number, such as `invoice-total.cjs:15`, to open that line in the preview. Use the arrow keys to select a result and Enter to open it.
 
+Choose **Find in files** in the Files pane to search for case-sensitive text. Each result shows the workspace-relative path, line number and matching text. Press **Enter** on a result to open that line. In assistant replies, select a workspace file link or a reference such as `src/retry.js:42` to open the same read-only preview. **Copy reply** keeps the original Markdown.
+
 To quote code, highlight the characters in the numbered file preview and choose **Add selected lines to message**. The excerpt keeps its original spacing and line endings. To quote a web page, highlight the passage, right-click the highlighted text and choose **Add selection to conversation**. This creates a **Web selection** attachment containing only the selected page text. The command is available for regular page text, including text in frames. The desktop composer shows each attachment in the current draft, including the line range for selected code and a thumbnail for images. Select an attachment to preview it, or use its remove button to take it out of the draft.
 
 Choose **Ask about these lines** to attach the highlighted code and move to the message box. An empty draft opens with a question you can edit. If you already wrote a question, you can continue editing it. When you send selected code with workspace tools enabled, CodeFactory includes applicable instructions from the selected file’s directory and its ancestors in the first completion request.
 
-To share a screenshot, paste it into the message box with **Ctrl+V**. Select the thumbnail to preview it or remove it from the draft. The image reaches the model when you send the message.
+To share a screenshot, paste it into the message box with **Ctrl+V**. Select the thumbnail to preview it or remove it from the draft. You can send the image on its own or add a question. If the current model or routing profile cannot accept images, use **Choose image-capable model** beside the composer. The image reaches the model when you send the message.
 
 Drag the right edge of **Files** or **Browser** to resize it. You can also focus the divider and use the Left and Right arrow keys, Home, or End. Desktop remembers the width of each pane separately. The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
 
@@ -229,6 +233,8 @@ Expand **Work summary** beneath a Desktop reply to see the changed files, comman
 Choose **Copy reply** beneath an answer to copy its original Markdown, including headings, lists, and code fences. The button also works on replies in saved conversations.
 
 Each conversation keeps its own draft, including the unsent draft under **New conversation**. Switching conversations in the same window also restores their pending attachments. If a send fails, choose **Edit and retry** to revise it. You can resend the edited message while keeping a follow-up you already started typing.
+
+The main desktop window remembers your selected conversation in each workspace, including **New conversation**. Switching back or restarting restores that selection, its draft text and private local copies of its unsent attachments. If a saved attachment is unavailable, choose **Reattach** or remove it before sending. Parallel chat windows keep their own selection and drafts for the lifetime of the window.
 
 ### Selected code, images and editor diagnostics
 

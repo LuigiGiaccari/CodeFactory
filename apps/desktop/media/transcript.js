@@ -9,14 +9,50 @@ function createDesktopTranscript(chat) {
     return node;
   }
 
+  function fileReference(label, target, requireLine) {
+    let ref = target;
+    if (!requireLine) {
+      try { ref = decodeURIComponent(ref); }
+      catch { return; }
+    }
+    const suffix = /(?::|#L)([1-9]\d*)$/.exec(ref);
+    if (requireLine && !suffix) return;
+    const line = suffix ? Number(suffix[1]) : undefined;
+    if (suffix && (!Number.isSafeInteger(line) || line > Number.MAX_SAFE_INTEGER - 128)) return;
+    const path = (suffix ? ref.slice(0,suffix.index) : ref).replaceAll("\\","/").replace(/^\.\//,"");
+    if (requireLine && (!/^[\p{L}\p{N}_.@+~ ()/-]+$/u.test(path) || !/[\p{L}_]/u.test(path))) return;
+    if (!path || path.length > 32768 || /[\\:<>"|?*#\p{Cc}]/u.test(path) ||
+        path.split("/").some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".git"))
+      return;
+    const control = element("button","reply-file",label);
+    control.type = "button";
+    control.title = "Open " + path + (line ? " at line " + line : "") + " in Files";
+    control.setAttribute("aria-controls","sidePreviewPane");
+    control.onclick = () => control.dispatchEvent(new CustomEvent("open-workspace-file",{bubbles:true,detail:{path,line}}));
+    return control;
+  }
+
   function inline(parent, text) {
-    const tokens = /`([^`\n]+)`|\*\*([^*\n]+)\*\*/g;
+    // Keep an unsupported Markdown destination together so a URL or an absolute
+    // path cannot produce a clickable substring. Never assign a destination to href.
+    const tokens = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|(!?)\[([^\[\]\n]+)\]\((<[^<>\n]+>|(?:[^()\s]|\([^()\s]*\))+)\)|(?<![^\s("'“‘])((?:\.[/\\])?[\p{L}\p{N}_.-]+(?:[/\\][\p{L}\p{N}_.-]+)*:[1-9]\d*)(?=$|[\s.,!?;)"'’”])/gu;
     let start = 0;
     for (const match of text.matchAll(tokens)) {
       parent.append(text.slice(start, match.index));
-      parent.append(match[1] === undefined
-        ? element("strong", "", match[2])
-        : element("code", "", match[1]));
+      if (match[1] !== undefined) {
+        const code = element("code");
+        code.append(fileReference(match[1],match[1],true) || match[1]);
+        parent.append(code);
+      } else if (match[2] !== undefined) {
+        const strong = element("strong");
+        inline(strong,match[2]);
+        parent.append(strong);
+      } else if (match[4] !== undefined) {
+        const target = match[5].replace(/^<|>$/g,"");
+        parent.append((!match[3] && fileReference(match[4],target,false)) || match[0]);
+      } else {
+        parent.append(fileReference(match[6],match[6],true) || match[0]);
+      }
       start = match.index + match[0].length;
     }
     parent.append(text.slice(start));

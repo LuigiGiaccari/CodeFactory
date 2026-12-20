@@ -3,7 +3,7 @@ function createQuickOpen(by, search, openFile) {
   const input = by("quickOpenInput");
   const results = by("quickOpenResults");
   const status = by("quickOpenStatus");
-  let generation = 0, timer, pending, selected = -1, line, acceptFirst = false;
+  let generation = 0, timer, pending, selected = -1, action = "find", acceptFirst = false;
 
   function select(index) {
     results.children[selected]?.setAttribute("aria-selected","false");
@@ -15,10 +15,10 @@ function createQuickOpen(by, search, openFile) {
     option.scrollIntoView({block:"nearest"});
   }
   function choose(index) {
-    const path = results.children[index]?.dataset.path;
+    const {path,line} = results.children[index]?.dataset || {};
     if (!path) return;
     dialog.close();
-    openFile(path,line);
+    openFile(path,line ? Number(line) : undefined);
   }
   function reset() {
     generation++;
@@ -30,38 +30,41 @@ function createQuickOpen(by, search, openFile) {
     status.textContent = "";
     if (pending) {
       pending = undefined;
-      void search("").catch(() => {});
+      void search(action,"").catch(() => {});
     }
   }
   input.oninput = () => {
     reset();
-    const query = input.value.trim(), ticket = generation;
-    if (!query) return;
+    const query = input.value, ticket = generation;
+    if (!query.trim()) return;
     timer = setTimeout(async () => {
       pending = ticket;
       status.textContent = "Searching…";
       try {
-        const found = await search(query);
+        const found = await search(action,query);
         if (generation !== ticket || !dialog.open) return;
-        line = found.line;
-        for (const [i,path] of found.paths.entries()) {
+        const content = action === "findContent";
+        const matches = content ? found.matches : found.paths.map(path => ({path,line:found.line}));
+        for (const [i,{path,line,text}] of matches.entries()) {
           const option = document.createElement("li"), split = path.lastIndexOf("/");
           option.id = "quickOpenOption" + i;
           option.dataset.path = path;
-          option.title = path;
+          if (line) option.dataset.line = line;
+          option.title = line ? path + ":" + line : path;
           option.setAttribute("role","option");
           option.setAttribute("aria-selected","false");
           const name = document.createElement("strong"), parent = document.createElement("span");
-          name.textContent = path.slice(split+1);
-          parent.textContent = split < 0 ? "./" : path.slice(0,split)+"/";
+          name.textContent = content ? path + ":" + line : path.slice(split+1);
+          parent.textContent = content ? text : split < 0 ? "./" : path.slice(0,split)+"/";
           option.append(name,parent);
           option.onclick = () => choose(i);
           results.append(option);
         }
         select(0);
-        input.setAttribute("aria-expanded",String(!!found.paths.length));
-        status.textContent = found.truncated ? "Search limit reached. Try a more specific path." :
-          found.paths.length ? "" : "No matching files.";
+        input.setAttribute("aria-expanded",String(!!matches.length));
+        if (found.truncated) status.textContent = "Search limit reached. Try a more specific search.";
+        else if (content) status.textContent = matches.length ? matches.length + (matches.length === 1 ? " matching line." : " matching lines.") : "No matching text.";
+        else status.textContent = matches.length ? "" : "No matching files.";
         if (acceptFirst && selected >= 0) choose(selected);
       } catch (error) {
         if (generation === ticket && dialog.open)
@@ -82,13 +85,21 @@ function createQuickOpen(by, search, openFile) {
     event.preventDefault();
   };
   dialog.addEventListener("close",reset);
-  function open() {
+  function open(content = false) {
     if (dialog.open || by("sideFindFile").disabled || document.querySelector("dialog[open]")) return;
+    action = content ? "findContent" : "find";
+    const heading = content ? "Find in files" : "Quick Open";
+    by("quickOpenHeading").textContent = heading;
+    dialog.querySelector("form button").setAttribute("aria-label","Close " + heading);
+    input.placeholder = content ? "Text to find (case-sensitive)" : "Filename or path:line";
+    input.setAttribute("aria-label",content ? input.placeholder : "Filename or path and optional line number");
+    results.setAttribute("aria-label",content ? "Matching lines" : "Matching files");
     input.value = "";
     dialog.showModal();
     input.focus();
   }
-  by("sideFindFile").onclick = open;
+  by("sideFindFile").onclick = () => open();
+  by("sideFindContent").onclick = () => open(true);
   document.addEventListener("keydown",event => {
     if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "p") {
       event.preventDefault();

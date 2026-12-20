@@ -5,7 +5,7 @@ const { pathToFileURL } = require("node:url");
 const { homedir } = require("node:os");
 const {randomUUID} = require("node:crypto");
 const {createBrowserPane} = require("./browser.cjs");
-const {listDirectory, previewFile, findFiles} = require("./workspace-files.cjs");
+const {listDirectory, previewFile, findFiles, findContent} = require("./workspace-files.cjs");
 
 app.setName("CodeFactory");
 const dataRoot = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
@@ -135,9 +135,13 @@ async function initialize() {
     if (!fromChat(event) || typeof text !== "string") throw Error("Invalid clipboard request.");
     clipboard.writeText(text);
   });
+  function publishedWorkspace(chat) {
+    const root=chat?.host.activeWorkspace();
+    return root===chat?.publishedRoot ? root : undefined;
+  }
   ipcMain.handle("codefactory:search-conversations", async (event, request) => {
     const chat = fromChat(event);
-    const workspace = chat?.host.activeWorkspace();
+    const workspace = publishedWorkspace(chat);
     if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
       throw Error("Choose a workspace to search its conversations.");
     chat.searchController?.abort();
@@ -157,7 +161,7 @@ async function initialize() {
   });
   ipcMain.handle("codefactory:organize-conversation", async (event, request) => {
     const chat = fromChat(event);
-    const workspace = chat?.host.activeWorkspace();
+    const workspace = publishedWorkspace(chat);
     if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
       throw Error("Choose a workspace to organize its conversations.");
     const home = dataHome();
@@ -167,15 +171,16 @@ async function initialize() {
   });
   ipcMain.handle("codefactory:files", async (event, request) => {
     const chat = fromChat(event);
-    const workspace = chat?.host.activeWorkspace();
+    const workspace = publishedWorkspace(chat);
     if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
       throw Error("Choose a workspace to browse its files.");
-    if (request.action === "find") {
+    if (request.action === "find" || request.action === "findContent") {
       chat.fileSearch?.abort();
       const controller = new AbortController();
       chat.fileSearch = controller;
       try {
-        const found = await findFiles(workspace,request.query,searchWorkspace,controller.signal);
+        const find = request.action === "findContent" ? findContent : findFiles;
+        const found = await find(workspace,request.query,searchWorkspace,controller.signal);
         controller.signal.throwIfAborted();
         return found;
       } finally {
@@ -205,9 +210,11 @@ async function initialize() {
       throw Error("Open the file preview and highlight the text again.");
     if (!request.conversationKey || request.conversationKey!==chat.host.selectionTarget())
       throw Error("The conversation is busy or has changed. Highlight the text again.");
+    const root=publishedWorkspace(chat);
+    if (!root) throw Error("The workspace changed. Open the file again.");
     const {path:name,text,firstLine}=chat.preview;
     const excerpt=selectionFromPreview(name,text,request.start,request.end,firstLine);
-    await chat.host.attachSelection(excerpt,chat.host.activeWorkspace(),request.conversationKey);
+    await chat.host.attachSelection(excerpt,root,request.conversationKey);
   });
   ipcMain.handle("codefactory:paste-images", async (event, request) => {
     const chat=fromChat(event);
@@ -251,6 +258,7 @@ async function initialize() {
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
   const {dataHome,listSessions,searchSessions,organizeSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
+  const {draftAttachmentStore} = await import(pathToFileURL(path.join(__dirname,"engine/draft-attachments.js")).href);
   await openConversation(settings.workspace,false);
   if (packagedWindows) void updater.start();
 
@@ -258,6 +266,7 @@ async function initialize() {
     let currentWorkspace=initialWorkspace;
     let activeProfile;
     const trees=new Map(Object.entries(settings.taskTrees || {}));
+    const selectedSessions=new Map(Object.entries(parallel ? {} : settings.selectedSessions || {}));
     const win = new BrowserWindow({
       title: "CodeFactory",
       icon: windowIcon,
@@ -316,17 +325,19 @@ async function initialize() {
     }, () => send({type:"openQuickFile"}));
     let revision = 0, locationRevision = 0;
     async function refreshHistory() {
-      const workspace = host.activeWorkspace(), key = chat.workspaceKey, ticket = ++revision;
+      const workspace = publishedWorkspace(chat), key = chat.workspaceKey, ticket = ++revision;
       if (!workspace || !key || win.isDestroyed()) return;
       try {
         const sessions = await listSessions(dataHome(),workspace);
-        if (ticket === revision && key === chat.workspaceKey)
+        if (ticket === revision && key === chat.workspaceKey && workspace===publishedWorkspace(chat))
           send({type:"sidebarSessions",workspaceKey:key,sessions});
       } catch {
         // The conversation host reports a missing or inaccessible workspace.
       }
     }
     const host = createChatHost({
+      draftAttachments: parallel ? undefined : draftAttachmentStore(data),
+      imageDrafts: true,
       createEngine: async ({profilePath}) => {
         const file = profilePath || process.env.CODEFACTORY_PROFILE || defaultProfilePath();
         const instance = await engineMod.createEngine({profilePath:file});
@@ -335,7 +346,10 @@ async function initialize() {
         return instance;
       },
       post: (msg) => {
-        if (msg.type === "location") locationRevision = revision;
+        if (msg.type === "location") {
+          locationRevision = revision;
+          chat.publishedRoot=host.activeWorkspace();
+        }
         if (msg.type === "location" && msg.workspaceKey!==chat.workspaceKey) {
           chat.searchController?.abort();
           chat.fileSearch?.abort();
@@ -355,8 +369,18 @@ async function initialize() {
         if (msg.type === "location") reportSetup();
       },
       getProfile: () => settings.profile,
+      getSelectedSession: root => selectedSessions.get(root),
+      setSelectedSession: async (root,id) => {
+        const selected=id || null;
+        if (!root || selectedSessions.get(root)===selected) return;
+        if (!parallel) await save(s=>({selectedSessions:{...s.selectedSessions,[root]:selected}}));
+        selectedSessions.set(root,selected);
+      },
       getTree: root => trees.get(root),
-      setTree: (root,id) => {trees.set(root,id); return save(s=>({taskTrees:{...s.taskTrees,[root]:id}}));},
+      setTree: (root,id) => {
+        trees.set(root,id);
+        if (!parallel) return save(s=>({taskTrees:{...s.taskTrees,[root]:id}}));
+      },
       openWorkspaces: () => Array.from(conversations.values(),chat=>chat.host.activeWorkspace()).filter(Boolean),
       chooseTranscript: () => pick("Import conversation",["openFile"],[{name:"Conversation",extensions:["json","jsonl","md","markdown"]}]),
       confirmAction: async (message,detail) => (await dialog.showMessageBox(win,{type:"question",message,detail,buttons:["Cancel","Confirm"],defaultId:0,cancelId:0})).response===1,
@@ -379,10 +403,11 @@ async function initialize() {
       chooseWorkspace: async recent => {
         const choices = recentFolders(settings,currentWorkspace);
         if (recent !== undefined && !choices.includes(recent)) throw Error("Choose a listed workspace or browse for a folder.");
-        const folder = recent ?? await pick("Use workspace", ["openDirectory"]);
-        if (!folder || (currentWorkspace && sameFolder(currentWorkspace,folder))) return false;
+        const picked = recent ?? await pick("Use workspace", ["openDirectory"]);
+        if (!picked || (currentWorkspace && sameFolder(currentWorkspace,picked))) return false;
+        const folder = [...choices,...selectedSessions.keys()].find(dir=>sameFolder(dir,picked)) || picked;
         if (!(await fs.stat(folder).catch(() => undefined))?.isDirectory()) throw Error("Workspace unavailable. Browse for its folder.");
-        await save(s => ({workspace:folder, recentWorkspaces:recentFolders(s,folder)}));
+        await save(s => ({...(!parallel && {workspace:folder}), recentWorkspaces:recentFolders(s,folder)}));
         currentWorkspace=folder;
         for (const other of conversations.values()) if (other !== chat) other.reportSetup();
         return true;

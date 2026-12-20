@@ -112,7 +112,7 @@ async function* candidates(root, folder, signal) {
   }
 }
 
-export async function searchWorkspace({ query, mode = "text", folder = ".", fileGlob }, root, signal) {
+export async function searchWorkspace({ query, mode = "text", folder = ".", fileGlob }, root, signal, {allowHardLinks = true} = {}) {
   signal?.throwIfAborted();
   if (typeof query !== "string" || !query.trim() || query.length > 256 || /[\0\r\n]/u.test(query))
     throw new Error("Use a single-line literal search of 1 to 256 characters.");
@@ -144,7 +144,7 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
       if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + path.sep) ||
           path.relative(file, await fs.realpath(file)) !== "") continue;
       const stat = await fs.lstat(file);
-      if (!stat.isFile()) continue;
+      if (!stat.isFile() || (!allowHardLinks && stat.nlink !== 1)) continue;
       if (mode === "path") {
         const base = path.posix.basename(name).toLowerCase();
         const exact = base === lowerQuery || name.toLowerCase() === lowerQuery;
@@ -157,7 +157,7 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
         let length = 0;
         try {
           const opened = await handle.stat();
-          if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev ||
+          if (!opened.isFile() || (!allowHardLinks && opened.nlink !== 1) || opened.ino !== stat.ino || opened.dev !== stat.dev ||
               path.relative(file, await fs.realpath(file)) !== "") continue;
           while (length < buffer.length) {
             const read = await handle.read(buffer, length, buffer.length - length, length);

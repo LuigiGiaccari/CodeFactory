@@ -1,11 +1,40 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
+import fs from "node:fs/promises";
+import os from "node:os";
+import {draftAttachmentStore} from "../../../packages/engine/draft-attachments.js";
 import {contextPanel} from "../context-panel.mjs";
 import {createChatHost} from "../host.mjs";
 
 const actPermissions=async()=>({current:{read:true,edit:false,commands:false,mcp:false},
   defaults:{read:true,edit:false,commands:false,mcp:false}});
+
+test("durable drafts adopt New once, preserve selected code across chats and erase sent snapshots",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-context-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+  const root=path.join(tmp,"workspace"), data=path.join(tmp,"data");
+  await fs.mkdir(root);
+  const createPanel=()=>contextPanel({draftAttachments:draftAttachmentStore(data)},async()=>{},()=>{});
+  const panel=createPanel();
+  const selection={kind:"selection",name:"build.js",startLine:42,endLine:42,text:"return value;"};
+  await panel.selectDraft("ws.new",undefined,false,root);
+  await panel.add(selection);
+  // The host adopts New when a failed first send returns a saved session ID.
+  await panel.selectDraft("ws.first","ws.new",false,root);
+  await panel.selectDraft("ws.new",undefined,false,root);
+  assert.deepEqual(panel.values(),[]);
+  await panel.add({kind:"text",name:"Web selection",text:"A new question"});
+  const restored=createPanel();
+  await restored.selectDraft("ws.first",undefined,false,root);
+  assert.deepEqual(restored.values(),[selection]);
+  await restored.sent();
+  await restored.selectDraft("ws.new",undefined,false,root);
+  assert.equal(restored.values()[0].text,"A new question");
+  await restored.selectDraft("ws.first",undefined,false,root);
+  assert.deepEqual(restored.values(),[]);
+  assert.equal((await fs.readdir(path.join(data,"draft-attachments"))).length,1);
+});
 
 test("attachment actions use only the results and file chosen in the active workspace",async()=>{
   const root=path.resolve("project"), other=path.resolve("other"), posts=[], opened=[];

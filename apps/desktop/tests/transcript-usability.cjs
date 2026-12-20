@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
 
 const prompt = "Show the transcript formatting fixture";
 const code = 'const tag = "<img src=x>";\nconsole.log(tag);\n';
@@ -11,13 +13,20 @@ exports.respond = function respond(request, send, response) {
   send("`js\n" + code + "```\n\n" + list + "\n");
   sendMore = () => send("1. Check the output\n2. Compare results\n");
   finish = () => {
-    send("### Finished");
+    send("### Finished\n\nSee [the retry guide](<docs/Retry guide (current).md>) and `src/retry.js:42`. Compare src/retry.js:2.\n\n");
+    send("See [archived notes](docs/retry(archived).md#L2).\n\n");
+    send("[External](https://example.test/) [Parent](../file.txt) [Absolute](/file.txt) [Git](.git/config) [Encoded parent](%2e%2e/file.txt)\n\n");
+    send("```\nsrc/retry.js:8\n```");
     response.end("data: [DONE]\n\n");
   };
   return true;
 };
 
-exports.verify = async function verify({ page }) {
+exports.verify = async function verify({ page, workspace }) {
+  await fs.mkdir(path.join(workspace,"docs"),{recursive:true});
+  await fs.writeFile(path.join(workspace,"docs","Retry guide (current).md"),"Retry guide\n");
+  await fs.writeFile(path.join(workspace,"docs","retry(archived).md"),"Archived notes\nOlder behavior\n");
+  await fs.writeFile(path.join(workspace,"src","retry.js"),Array.from({length:45},(_,i) => "Retry rule " + (i+1)).join("\n"));
   await page.locator("#new").click();
   await page.locator("#prompt").fill(prompt);
   await page.locator("#send").click();
@@ -46,7 +55,27 @@ exports.verify = async function verify({ page }) {
   await page.locator('[data-session-id="' + id + '"]').click();
   await last.getByRole("heading", {name: "Finished"}).waitFor();
   assert.equal(await last.locator("ul > li").count(), 90);
-  assert.equal(await last.locator("pre code").textContent(), code);
-  assert.equal(await last.getByRole("button", {name: "Copy code"}).count(), 1);
+  assert.equal(await last.locator("pre code").first().textContent(), code);
+  assert.equal(await last.getByRole("button", {name: "Copy code"}).count(), 2);
+  assert.equal(await last.locator(".reply-file").count(),4);
+  assert.equal(await last.locator("pre .reply-file").count(),0);
+  await last.getByRole("button",{name:"the retry guide"}).press("Enter");
+  await page.waitForFunction(() => document.getElementById("sideFilePreview").value === "Retry guide\n");
+  await last.getByRole("button",{name:"archived notes",exact:true}).click();
+  await page.waitForFunction(() => {
+    const field = document.getElementById("sideFilePreview");
+    return field.value.slice(field.selectionStart,field.selectionEnd) === "Older behavior";
+  });
+  await last.getByRole("button",{name:"src/retry.js:2",exact:true}).click();
+  await page.getByText("Line 2",{exact:true}).waitFor();
+  await last.getByRole("button",{name:"src/retry.js:42",exact:true}).press("Enter");
+  await page.waitForFunction(() => {
+    const field = document.getElementById("sideFilePreview");
+    return document.activeElement === field && field.value.slice(field.selectionStart,field.selectionEnd) === "Retry rule 42";
+  });
+  if (process.env.CODEFACTORY_QA_SCREENSHOT_DIR)
+    await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"reply-file-reference.png")});
+  await page.locator("#sideConversations").click();
+  console.log("Workspace Markdown references and inline path:line controls opened the current file at the requested line.");
   console.log("Desktop formats streaming and restored replies and respects the reader's scroll position.");
 };

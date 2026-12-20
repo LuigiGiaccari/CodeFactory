@@ -82,6 +82,10 @@
         <fieldset id="attachmentChips" aria-label="Pending attachments" hidden><ul id="attachment"></ul></fieldset>
         <button id="editRetry" type="button" hidden>Edit and retry</button>
       </div>
+      <div id="imageCompatibility" hidden>
+        <span id="imageCompatibilityHint" role="status"></span>
+        <button id="chooseImageModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog">Choose image-capable model</button>
+      </div>
       <div class="composer-actions">
         <button id="attachToggle" type="button" popovertarget="attachMenu"><span class="attachment-icon" aria-hidden="true"></span>Attach</button>
         <div id="attachMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="attachToggle">

@@ -226,7 +226,7 @@ function conversationActions(by,post) {
   const say=(dialog,text)=>{by(dialog).querySelector("[role=status]").textContent=text;};
   const draft=text=>{by("prompt").value=text; by("prompt").oninput(); by("prompt").focus();};
   const dialogs=["jobsDialog","restartDialog","suggestDialog","mailDialog"];
-  let review, suggestion, jobTimer, mailCursor, running=false, jobTicket=0, jobPending=false;
+  let review, suggestion, jobTimer, selectedJob, mailCursor, running=false, jobTicket=0, jobPending=false;
   for (const [button,dialog] of [["closeJobs","jobsDialog"],["closeRestart","restartDialog"],
     ["closeSuggestion","suggestDialog"],["closeMail","mailDialog"]]) click(button,()=>by(dialog).close());
   click("parallel",()=>post("parallel"));
@@ -265,6 +265,8 @@ function conversationActions(by,post) {
     by("jobRefresh").disabled=by("jobList").disabled=pending;
     by("jobStart").disabled=running||pending||!by("jobDirectory").textContent||!by("jobCommand").value.trim();
     by("jobCancel").disabled=pending||!["running","starting"].includes(by("jobState").textContent);
+    by("jobReuse").hidden=!selectedJob || !["succeeded","failed","cancelled","interrupted"].includes(selectedJob.state);
+    by("jobReuse").disabled=pending;
   }
   const argRows=by("jobArgs");
   const jobArguments=()=>Array.from(argRows.querySelectorAll("input"),input=>input.value);
@@ -283,11 +285,12 @@ function conversationActions(by,post) {
     });
     by("addJobArg").disabled=argRows.childElementCount>=128;
   }
-  click("addJobArg",()=>{
+  function appendArgument(value) {
     const row=document.createElement("div");
     const label=document.createElement("label");
     const input=document.createElement("input");
     input.placeholder="Empty argument";
+    input.value=value;
     const remove=document.createElement("button");
     remove.type="button";
     remove.textContent="Remove";
@@ -301,22 +304,41 @@ function conversationActions(by,post) {
     label.append(document.createElement("span"),input);
     row.append(label,remove);
     argRows.append(row);
+    return input;
+  }
+  click("addJobArg",()=>{
+    const input=appendArgument("");
     numberArguments();
     updateJobPreview();
     input.focus();
+  });
+  click("jobReuse",()=>{
+    if (jobPending || selectedJob?.id!==by("jobList").value) return;
+    by("jobCommand").value=selectedJob.command;
+    argRows.replaceChildren();
+    for (const value of selectedJob.args) appendArgument(value);
+    numberArguments();
+    updateJobPreview();
+    say("jobsDialog","Command copied. Edit it or choose Review and start.");
+    by("jobCommand").focus();
   });
   by("jobCommand").oninput=argRows.oninput=updateJobPreview;
   function requestJobs() {
     if (!jobPending && by("jobsDialog").open) post("jobList",{ticket:++jobTicket,id:by("jobList").value});
   }
   click("jobs",()=>{
+    selectedJob=undefined;
     by("jobDirectory").textContent="";
     jobPending=false;updateJobPreview();
     by("jobsDialog").showModal(); say("jobsDialog","Loading jobs…"); requestJobs();
   });
   by("jobsDialog").onclose=()=>clearTimeout(jobTimer);
   click("jobRefresh",requestJobs);
-  by("jobList").onchange=requestJobs;
+  by("jobList").onchange=()=>{
+    selectedJob=undefined;
+    jobControls(jobPending);
+    requestJobs();
+  };
   click("jobStart",()=>{
     clearTimeout(jobTimer);
     jobControls(true); say("jobsDialog","Waiting for command review…");
@@ -334,6 +356,10 @@ function conversationActions(by,post) {
       for (const id of ["restart","jobs","mail"]) by(id).hidden=!m.sessionId;
     } else if (m.type==="clear") {
       for (const dialog of dialogs) if (by(dialog).open) by(dialog).close();
+      selectedJob=undefined;
+      by("jobCommand").value="";
+      argRows.replaceChildren();
+      numberArguments();
       for (const id of ["restart","jobs","mail"]) by(id).hidden=true;
       by("mailText").value=""; review=suggestion=undefined;
     } else if (m.type==="restartPoints" && by("restartDialog").open) {
@@ -352,8 +378,8 @@ function conversationActions(by,post) {
       by("jobDirectory").textContent=m.workspace;
       by("jobList").replaceChildren(...m.items.map(item=>new Option(item.command+" · "+item.state+" · "+item.id.slice(0,8),item.id)));
       if (m.id) by("jobList").value=m.id;
-      const item=m.items.find(j=>j.id===m.id);
-      by("jobState").textContent=m.output?.state || item?.state || "";
+      selectedJob=m.output || m.items.find(j=>j.id===m.id);
+      by("jobState").textContent=selectedJob?.state || "";
       by("jobOutput").textContent=(m.output?.truncated?"[Earlier output omitted]\n":"")+(m.output?.output || "");
       jobControls(false);say("jobsDialog",m.items.length?"":"No background jobs.");
       if (m.items.some(j=>["running","starting"].includes(j.state))) jobTimer=setTimeout(requestJobs,1500);
