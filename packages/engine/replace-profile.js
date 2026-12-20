@@ -18,7 +18,7 @@ const replaceWindows = [
   "$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User",
   "$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'Allow'))",
   "$out = [IO.FileStream]::new($temp, 'CreateNew', [Security.AccessControl.FileSystemRights]::Write, 'None', 8192, 'None', $acl)",
-  "try { [Console]::OpenStandardInput().CopyTo($out) } finally { $out.Dispose() }",
+  "try { [Console]::OpenStandardInput().CopyTo($out); if ($out.Length -ne [long]$env:CF_PROFILE_BYTES) { exit 2 } } finally { $out.Dispose() }",
   "$old = [IO.File]::Open($file, 'Open', 'Read', [IO.FileShare]'Read,Delete')",
   "try {",
   "  $digest = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($old)).Replace('-','')",
@@ -31,7 +31,7 @@ async function windowsSave(file, tmp, original, next) {
   const shell = path.join(process.env.SystemRoot,"System32/WindowsPowerShell/v1.0/powershell.exe");
   const child = spawn(shell,["-NoLogo","-NoProfile","-NonInteractive","-Command",replaceWindows],{
     cwd:path.dirname(shell),windowsHide:true,stdio:["pipe","ignore","ignore"],
-    env:{...toolEnvironment(),CF_PROFILE_TARGET:file,CF_PROFILE_STAGE:tmp,
+    env:{...toolEnvironment(),CF_PROFILE_TARGET:file,CF_PROFILE_STAGE:tmp,CF_PROFILE_BYTES:String(Buffer.byteLength(next)),
       CF_PROFILE_ORIGINAL:createHash("sha256").update(original).digest("hex")},
   });
   const code = await new Promise((resolve,reject) => {
