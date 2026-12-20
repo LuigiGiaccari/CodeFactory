@@ -27,7 +27,7 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   assert.equal(await page.locator(".side-match:focus .side-match-role").textContent(),"You");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
-  await page.locator('#chat article.search-hit:focus strong').waitFor();
+  await page.locator('#chat article.search-hit:focus strong').filter({hasText:/^change in density$/}).waitFor();
   const hit = await page.evaluate(() => {
     const [range] = CSS.highlights.get("conversation-match") || [];
     if (!range) return null;
