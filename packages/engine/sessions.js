@@ -72,7 +72,7 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function searchSessions(home,workspace,query,signal) {
+export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60}={}) {
   if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
   const groups = [];
   query = query.trim();
@@ -89,18 +89,20 @@ export async function searchSessions(home,workspace,query,signal) {
   let count = 0;
   for (const {sessionId,title} of await listSessions(home,workspace,signal)) {
     signal?.throwIfAborted();
-    const titleMatch = match(title || "");
+    if (sessionId === evidenceFor) continue;
+    const titleMatch = !evidenceFor && match(title || "");
     const group = {sessionId,title,titleMatch,matches:[]};
     if (titleMatch) {
-      if (count === 60) return {groups,truncated:true};
+      if (count === limit) return {groups,truncated:true};
       count++;
       groups.push(group);
     }
     const manifest = await readManifest(home,workspace,sessionId);
-    for await (const {index,role,text} of visibleMessages(home,manifest,undefined,signal)) {
+    for await (const {index,role,text,sideQuestion} of visibleMessages(home,manifest,undefined,signal)) {
+      if (evidenceFor && sideQuestion) continue;
       const snippet = match(text);
       if (!snippet) continue;
-      if (count === 60) return {groups,truncated:true};
+      if (count === limit) return {groups,truncated:true};
       count++;
       if (!titleMatch && !group.matches.length) groups.push(group);
       group.matches.push({index,role,snippet});
@@ -227,7 +229,11 @@ export async function withSession(home, workspace, requested, callback, active=f
   let lock;
   try { lock = await fs.open(file + ".lock", "wx", 0o600); }
   catch (error) {
-    if (error.code === "EEXIST") throw new Error("This session is in use. If the previous process exited, use a new session or remove the abandoned session lock.");
+    if (error.code === "EEXIST") {
+      const busy = new Error("This session is in use. If the previous process exited, use a new session or remove the abandoned session lock.");
+      busy.code = "SESSION_BUSY";
+      throw busy;
+    }
     throw error;
   }
   try {

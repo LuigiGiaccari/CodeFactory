@@ -12,8 +12,11 @@ target = parser.parse_args().output or root / "dist" / f"CodeFactory-CLI-{versio
 target.parent.mkdir(parents=True, exist_ok=True)
 engine_files = sorted((root / "packages" / "engine").glob("*.js"))
 engine_files = [file for file in engine_files if not file.name.endswith(".test.js")]
+validator = root / "apps" / "cli" / "vendor" / "schemasafe"
+validator_files = [validator / name for name in ("package.json", "LICENSE", "ORIGIN.md")]
+validator_files.extend(sorted((validator / "src").glob("*.js")))
 with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-    for file in [root / "package.json", *sorted((root / "apps/cli").glob("*.js")), *engine_files]:
+    for file in [root / "package.json", *sorted((root / "apps/cli").glob("*.js")), *engine_files, *validator_files]:
         archive.write(file, file.relative_to(root).as_posix())
     archive.write(root / "scripts/cli-launch.cjs", "codefactory-launch.cjs")
     launcher = zipfile.ZipInfo("codefactory")

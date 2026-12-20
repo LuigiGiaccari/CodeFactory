@@ -1,4 +1,5 @@
 import { replacementFileLimit, textLimit, validText } from "./text-file.js";
+import { closestLines } from "./closest-lines.js";
 
 function normalize(text) {
   if (!text.includes("\r")) return text;
@@ -81,7 +82,7 @@ export function hunk(before, after, offset) {
   return result.join("\n");
 }
 
-export function prepareReplacement(original, {oldText,newText}) {
+export function prepareReplacement(original, {oldText,newText},showText=true) {
   if (!validText(oldText) || !oldText.length || !validText(newText)) throw new Error("Provide nonempty oldText and valid UTF-8 replacement text.");
   if (Buffer.byteLength(oldText)>textLimit || Buffer.byteLength(newText)>textLimit) throw new Error("Replacement inputs must be at most 512 KiB each.");
   const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
@@ -90,7 +91,10 @@ export function prepareReplacement(original, {oldText,newText}) {
   const needle = normalize(includesBom ? oldText.slice(1) : oldText);
   if (!needle) throw new Error("Choose text beyond the byte order mark.");
   const pos = before.indexOf(needle);
-  if (pos<0 || (includesBom && pos!==0)) throw new Error("No exact match. Read the current lines and retry with their exact text.");
+  if (pos<0 || (includesBom && pos!==0)) {
+    const hint = closestLines(before,needle,showText);
+    throw new Error("No exact match."+hint+" Read the current lines and retry with their exact text.");
+  }
   const second = includesBom ? -1 : before.indexOf(needle,pos+1);
   if (second!==-1) throw new Error("More than one match at lines " + lineNumber(before,pos) + " and " + lineNumber(before,second) + ". Include surrounding text.");
   const a=rawOffset(source,pos), b=rawOffset(source,pos+needle.length);

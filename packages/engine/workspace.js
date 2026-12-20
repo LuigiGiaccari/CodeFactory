@@ -58,7 +58,7 @@ export async function lockEdit(file) {
   return async () => { await handle.close(); await fs.unlink(lock); };
 }
 
-export async function workspaceCall(call, root, approveEdit, signal, approveCommand, checkpoint) {
+export async function workspaceCall(call, root, approveEdit, signal, approveCommand, checkpoint,showMatchText=true) {
   const args = JSON.parse(call.arguments);
   if (call.name === "search_workspace") return searchWorkspace(args, root, signal);
   if (call.name === "run_command") return runCommand(args, root, approveCommand, signal);
@@ -69,7 +69,7 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
   let original, replacement;
   if (call.name === "replace_text") {
     original = await readText(file,stat,{},signal,replacementFileLimit);
-    replacement = prepareReplacement(original,args);
+    replacement = prepareReplacement(original,args,showMatchText);
   }
   const content = replacement?.content ?? args.content;
   if (!replacement && (!validText(content) || Buffer.byteLength(content) > textLimit)) throw new Error("Supply valid UTF-8 text within the 512 KiB edit limit.");

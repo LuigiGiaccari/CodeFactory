@@ -16,6 +16,7 @@ function view(client,saved=new Map(),transcriptSource) {
     if (!elements.has(id)) elements.set(id,{
       value:"",open:false,disabled:false,children:[],
       focus(){}, reset(){}, setAttribute(name,value) { this[name]=value; },
+      addEventListener(name,fn){ this["on"+name]=fn; },
       showModal() { this.open=true; active=id; },
       close() { this.open=false; if (active===id) active=undefined; },
       replaceChildren(...children) { this.children=children; },
@@ -43,6 +44,33 @@ function view(client,saved=new Map(),transcriptSource) {
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
+
+for (const client of ["desktop","editor"]) test(client+" schedules follow-ups, shows remaining runs and cancels the displayed schedule",()=>{
+  const ui = view(client), conversationKey = "selected";
+  ui.receive({type:"ready",sessions:[{sessionId:"saved"}],sessionId:"saved",conversationKey,modelCatalog:[],favoriteModels:[],presets:[]});
+  ui.get("prompt").value = "Inspect the build.";
+  ui.click("manageSchedule");
+  assert.equal(ui.active(),"scheduleDialog");
+  assert.deepEqual({...ui.sent.at(-1)},{type:"getSchedule",conversationKey});
+  assert.equal(ui.get("schedulePrompt").value,"Inspect the build.");
+  ui.get("scheduleCount").value = "3";
+  ui.get("scheduleInterval").value = "20";
+  ui.get("scheduleForm").onsubmit({preventDefault(){}});
+  const request = ui.sent.at(-1);
+  assert.equal(request.type,"createSchedule");
+  assert.equal(request.conversationKey,conversationKey);
+  assert.ok(request.nextAt>Date.now());
+  assert.equal(request.remaining,3);
+  assert.equal(request.intervalMinutes,20);
+  ui.receive({type:"scheduleState",conversationKey,item:{...request,id:"original"}});
+  ui.receive({type:"scheduleState",conversationKey:"previous",item:null});
+  assert.match(ui.get("manageSchedule").textContent,/3 remaining/);
+  ui.click("cancelSchedule");
+  assert.deepEqual({...ui.sent.at(-1)},{type:"cancelSchedule",conversationKey,id:"original"});
+  ui.receive({type:"scheduleState",conversationKey,item:null});
+  assert.equal(ui.get("scheduleForm").hidden,false);
+  assert.equal(ui.get("cancelSchedule").hidden,true);
+});
 
 test("Desktop enables inline restart after the resumed conversation becomes ready",async()=>{
   const transcript=await fs.readFile(new URL("../../desktop/media/transcript.js",import.meta.url),"utf8");

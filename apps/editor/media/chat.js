@@ -1,3 +1,18 @@
+// A citation opens only a saved message in the current workspace. The host
+// validates the session and journal index when it receives the resume request.
+function conversationCitation(label,target) {
+  const found = /^codefactory:\/\/chat\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(0|[1-9]\d*)$/i.exec(target);
+  if (!found || !Number.isSafeInteger(Number(found[2]))) return;
+  const link = document.createElement("button");
+  link.type = "button";
+  link.className = "chat-citation";
+  link.textContent = label;
+  link.title = "Open cited conversation message";
+  link.onclick = () => link.dispatchEvent(new CustomEvent("open-chat-citation",{bubbles:true,
+    detail:{sessionId:found[1],focusIndex:Number(found[2])}}));
+  return link;
+}
+
 (() => {
   const editor = typeof acquireVsCodeApi === "function" ? acquireVsCodeApi() : null;
   const transport = editor || window.codefactory;
@@ -23,6 +38,37 @@
     chat = by("chat"),
     status = by("status");
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
+  let schedule;
+  function drawSchedule(item) {
+    schedule = item;
+    by("scheduleForm").hidden = !!item;
+    by("cancelSchedule").hidden = !item;
+    const summary = item ? new Date(item.nextAt).toLocaleString()+" · "+item.remaining+" remaining" : "";
+    by("scheduledDetails").textContent = item ? item.prompt+" — "+summary : "";
+    by("manageSchedule").textContent = summary ? "Scheduled follow-up · "+summary : "Scheduled follow-up";
+  }
+  by("manageSchedule").onclick = () => {
+    by("scheduleStatus").textContent = "";
+    by("schedulePrompt").value = prompt.value.slice(0,8000);
+    const next = new Date(Date.now()+20*60000);
+    by("scheduleAt").value = new Date(next.getTime()-next.getTimezoneOffset()*60000).toISOString().slice(0,19);
+    by("scheduleDialog").showModal();
+    post("getSchedule",{conversationKey:reportingKey});
+  };
+  by("scheduleForm").onsubmit = event => {
+    event.preventDefault();
+    by("scheduleStatus").textContent = "";
+    post("createSchedule",{conversationKey:reportingKey,prompt:by("schedulePrompt").value,
+      nextAt:new Date(by("scheduleAt").value).getTime(),remaining:Number(by("scheduleCount").value),
+      intervalMinutes:Number(by("scheduleInterval").value),model:by("models").value,profile:by("presets").value});
+  };
+  by("cancelSchedule").onclick = () => {
+    if (schedule) post("cancelSchedule",{conversationKey:reportingKey,id:schedule.id});
+  };
+  by("closeSchedule").onclick = () => by("scheduleDialog").close();
+  chat.addEventListener("open-chat-citation",event => {
+    if (!locked && workspaceKey) post("resume",{...event.detail,workspaceKey});
+  });
   let runningKey, activeSide = false, savedSession = false, held = true, waiting = [], replyHasText = false;
   by("sideQuestion").onchange = () => estimateDraft();
   function writeWaiting() {
@@ -91,6 +137,9 @@
       };
       target.after(historyGap);
     }
+    target.tabIndex = -1;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"center"});
     target.dispatchEvent(new CustomEvent("focus-search-result",{bubbles:true,detail:{sessionId,index}}));
   }
   let reply,
@@ -308,6 +357,10 @@
     if (!m || typeof m !== "object") return;
     insights.receive(m);
     if (m.conversationKey && ["location","ready","running"].includes(m.type)) reportingKey = m.conversationKey;
+    if (m.type === "scheduleState" && m.conversationKey === reportingKey) drawSchedule(m.item);
+    if (m.type === "scheduleError" && m.conversationKey === reportingKey) {
+      (by("scheduleDialog").open ? by("scheduleStatus") : status).textContent = m.message;
+    }
     if (routerSettings(m) || mcpSettings(m) || plans(m)) return;
     workflow(m);
     permissions(m);
@@ -340,6 +393,7 @@
       updateSend();
     } else if (m.type === "ready") {
       savedSession = !!m.sessionId;
+      by("manageSchedule").hidden = !savedSession;
       // Resuming can render user messages before the restart scope is ready.
       transcript?.syncRestart();
       const preset = by("presets").value;
@@ -359,6 +413,10 @@
       selectDraft(m);
       updateSend();
     } else if (m.type === "running") {
+      if (m.scheduledPrompt) {
+        row("You",m.scheduledPrompt);
+        outgoingRow = chat.lastElementChild;
+      }
       runningKey = m.conversationKey;
       activeSide = m.sideQuestion === true;
       replyHasText = false;
@@ -427,6 +485,9 @@
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "clear") {
+      drawSchedule(null);
+      by("manageSchedule").hidden = true;
+      if (by("scheduleDialog").open) by("scheduleDialog").close();
       runningKey=undefined; savedSession=false; by("sideQuestion").checked=false;
       stopProgress();
       lastProblem = lastIssueUrl = reportingKey = "";

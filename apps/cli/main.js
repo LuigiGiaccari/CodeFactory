@@ -10,6 +10,7 @@ import { jobCommand } from "./jobs.js";
 import { suggest, history } from "./suggestions.js";
 import { updateCLI } from "./update.js";
 import { listOrStarModels } from "./models.js";
+import { readOutputSchema } from "./output-schema.js";
 import { permissionCommand, reviewAccess, terminalValue } from "./permissions.js";
 
 const {version} = JSON.parse(await fs.readFile(new URL("../../package.json", import.meta.url), "utf8"));
@@ -20,6 +21,8 @@ const help = `CodeFactory CLI ${version}
   codefactory profiles [--json]
   codefactory route [--profile <lane> | --model <id>] [--stdin] [--json]
   codefactory run --prompt <text> [--workspace <dir>] [--session <id>] [--json]
+  codefactory run --prompt <text> --output-schema <schema.json>
+  codefactory run|chat|execute-plan [--review-model <concrete-model-id>]
   codefactory run --session <id> --side-question --prompt <text>
   codefactory chat [--workspace <dir>] [--session <id>]
   codefactory run|chat [--mode ask|plan|act] [--worktree <id>]
@@ -33,6 +36,7 @@ const help = `CodeFactory CLI ${version}
   codefactory import --file <transcript> [--list] [--task <id>] [--speaker <heading>]
   codefactory sessions [--workspace <dir>] [--json]
   codefactory history --session <id> [--before <index>] [--limit <count>]
+  codefactory history --source <conversation-link> [--workspace <dir>]
   codefactory restart list|preview|fork --session <id> [--turn <number>] [--restore --revision <review-token>]
   codefactory job start|list|status|output|cancel --session <id> [--id <job>] [--command <program> --arg <value>]
   codefactory message send --session <sender> --to <recipient> --text <message>
@@ -53,8 +57,10 @@ Use --command-approvals <file> to allow only exact one-use commands, or
 --no-tools disables all workspace tools. Sessions use CODEFACTORY_HOME or your user data directory.`;
 const argumentSpec = {
   allowPositionals: true, options: {
+    source: { type: "string" },
     help: { type: "boolean", short: "h" }, version: { type: "boolean" }, install: { type: "boolean" },
     config: { type: "string" }, profile: { type: "string" }, model: { type: "string" },
+    "output-schema": {type:"string"}, "review-model": {type:"string"},
     tier: { type: "string" }, favorites: { type: "boolean" }, star: { type: "string" }, unstar: { type: "string" },
     prompt: { type: "string" }, workspace: { type: "string" }, session: { type: "string" },
     json: { type: "boolean" }, stdin: { type: "boolean" }, "approve-edits": { type: "boolean" }, "side-question":{type:"boolean"},
@@ -118,6 +124,12 @@ async function main() {
   const [command] = positionals;
   if (values.version) { console.log(version); return; }
   if (values.help || !command) { console.log(help); return; }
+  if ("source" in values && command !== "history") throw Error("Use --source with history.");
+  if ("output-schema" in values && (command !== "run" || !values["output-schema"]))
+    throw Error("Use --output-schema <schema.json> with run.");
+  if ("review-model" in values && (!["run","chat","execute-plan"].includes(command) || !values["review-model"]))
+    throw Error("Use --review-model <concrete-model-id> with run, chat or execute-plan.");
+  const outputFormat = values["output-schema"] ? await readOutputSchema(values["output-schema"]) : undefined;
   if (command !== "models" && ["tier", "favorites", "star", "unstar"].some(key => key in values)) {
     throw new Error("Use model filters and star options with models.");
   }
@@ -315,13 +327,17 @@ async function main() {
       }
       const executePlan=command==="execute-plan" || (command==="chat" && prompt==="/execute");
       const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, sideQuestion:values["side-question"],mode:executePlan?"act":mode,executePlan,approveMemory,profile: values.profile, model: values.model,
+        outputFormat, reviewModel:values["review-model"],
         workspace: values.workspace, paths: values.path, attachments, signal: controller.signal, approveEdit, approveCommand, ...access,
         allowAutoCommand: approvalFile ? approveCommand : undefined, toolsEnabled: !values["no-tools"],
-        onText: values.json ? undefined : text => process.stdout.write(text) });
+        onText: values.json || outputFormat ? undefined : text => process.stdout.write(text) });
       sessionId = result.sessionId;
       attachments.length=0;
       mode=result.mode;
-      if (values.json) output(result);
+      if (outputFormat) {
+        process.stdout.write(result.text.trim() + "\n");
+        if (result.diffReview) process.stderr.write(result.diffReview.text + "\n");
+      } else if (values.json) output(result);
       else { process.stdout.write("\n"); process.stderr.write("Session " + sessionId + "\n" + result.cost.display + "\n"); }
     } while (command === "chat");
   } finally { reader?.close(); }
@@ -334,5 +350,5 @@ function showIssue(issue) {
 main().catch(error => {
   process.stderr.write("CodeFactory: " + error.message + "\n");
   if (error.sessionId) process.stderr.write("Session " + error.sessionId + "\n");
-  process.exitCode = controller.signal.aborted ? 130 : 1;
+  process.exitCode = controller.signal.aborted ? 130 : error.code === "OUTPUT_SCHEMA_INVALID" ? 4 : 1;
 });

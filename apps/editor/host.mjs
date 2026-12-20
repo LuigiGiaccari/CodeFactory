@@ -18,10 +18,32 @@ export function createChatHost(api) {
   let runRequested = false;
   let steering = [], settledOutcome, acceptsSteering = false;
   let cleanupTimer;
+  let scheduleTimer, scheduleRead = 0;
+  const scheduledTrigger = Symbol("scheduled occurrence");
   let restartReview;
   const lifetime=new AbortController();
-  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage"]);
+  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule"]);
   const post = (type, data = {}) => api.post({ type, ...data });
+  function armSchedule(item, retryDelay=0) {
+    clearTimeout(scheduleTimer);
+    if (!item || lifetime.signal.aborted) return;
+    const key = conversationKey;
+    const tick = () => {
+      if (key !== conversationKey || lifetime.signal.aborted) return;
+      if (runRequested) return armSchedule(item,1000);
+      void handle({type:"run",queued:true,prompt:item.prompt,conversationKey:key,[scheduledTrigger]:item.id});
+    };
+    scheduleTimer = setTimeout(tick,Math.min(2147483647,Math.max(retryDelay,item.nextAt-Date.now())));
+    scheduleTimer.unref?.();
+  }
+  async function showSchedule(instance,retryDelay=0) {
+    const key = conversationKey;
+    const request = ++scheduleRead;
+    const item = sessionId ? await instance.scheduledFollowup?.({workspace,sessionId}) : null;
+    if (request !== scheduleRead || key !== conversationKey || lifetime.signal.aborted) return;
+    armSchedule(item,retryDelay);
+    post("scheduleState",{conversationKey:key,item:item ?? null});
+  }
   async function showIssuePreview(instance) {
     issuePreview = await instance.prepareIssue({reportId});
     const {repository,title,body} = issuePreview;
@@ -61,6 +83,7 @@ export function createChatHost(api) {
     }
   }
   function changeConversation(id) {
+    clearTimeout(scheduleTimer);
     estimation?.abort();
     suggestionRequest?.controller.abort();
     connectionTest?.controller.abort();
@@ -153,6 +176,7 @@ export function createChatHost(api) {
       editorContext:!!api.editorContext,
     });
     await postState(instance);
+    await showSchedule(instance);
     if (sessionId && instance.conversationCost)
       post("cost", { cost: await instance.conversationCost({ workspace, sessionId }) });
   }
@@ -333,6 +357,22 @@ export function createChatHost(api) {
         const result=await instance.restart({workspace,sessionId,turn:review.turn,restore:message.restore===true,revision:review.revision});
         await resume(instance,result.sessionId);
         post("restartDraft",{prompt:result.prompt});
+      } else if (["getSchedule","createSchedule","cancelSchedule"].includes(message.type)) {
+        const key = conversationKey;
+        if (!sessionId || message.conversationKey !== key) return;
+        const scope = {workspace,sessionId};
+        const instance = await getEngine();
+        try {
+          if (message.type === "createSchedule") {
+            const {prompt,nextAt,remaining,intervalMinutes,model,profile} = message;
+            await instance.scheduleFollowup({...scope,prompt,nextAt,remaining,intervalMinutes,model,profile});
+          } else if (message.type === "cancelSchedule") {
+            await instance.cancelScheduledFollowup({...scope,id:message.id});
+          }
+        } catch (error) {
+          if (key === conversationKey) post("scheduleError",{conversationKey:key,message:error.message});
+        }
+        if (key === conversationKey) await showSchedule(instance);
       } else if (message.type === "setFollowups") {
         if (message.conversationKey !== conversationKey || typeof message.enabled !== "boolean") return;
         try {
@@ -521,6 +561,8 @@ export function createChatHost(api) {
         const instance = await getEngine();
         await resume(instance,message.sessionId,message.focusIndex);
       } else if (message.type === "run" || message.type==="executePlan") {
+        const scheduledId = message[scheduledTrigger];
+        if (scheduledId && (message.conversationKey !== conversationKey || lifetime.signal.aborted)) return;
         if (
           message.type==="run" && (
           typeof message.prompt !== "string" ||
@@ -531,9 +573,14 @@ export function createChatHost(api) {
         const controller = busy;
         issueUrl = undefined;
         eligibleTurn = undefined;
-        conversationKey = randomUUID();
-        acceptsSteering = !message.sideQuestion;
-        post("running",{conversationKey,sideQuestion:message.sideQuestion === true});
+        let started = false;
+        function start(scheduledPrompt) {
+          started = true;
+          conversationKey = randomUUID();
+          acceptsSteering = !message.sideQuestion;
+          post("running",{conversationKey,sideQuestion:message.sideQuestion === true,...(scheduledPrompt && {scheduledPrompt})});
+        }
+        if (!scheduledId) start();
         let lastTurn, work, replyIndex, userMessageIndex, outcome = "cancelled";
         let activity = {phase:"preparing",toolCalls:0};
         async function approval(action, allowRevision = false) {
@@ -556,6 +603,7 @@ export function createChatHost(api) {
             workspace,
             sessionId,
             prompt: message.prompt?.trim(),
+            scheduledId,onScheduledStart:start,
             sideQuestion:message.sideQuestion === true,
             steering:{
               pending:() => steering.slice(),
@@ -591,6 +639,7 @@ export function createChatHost(api) {
             allowAutoWeb: proposal => api.canAutoAct?.(proposal,controller.signal) === true,
             approveMemory: ({scope,text}) => approval(() => api.confirmAction("Save this private "+scope+" note?",text)),
           });
+          if (result.skippedSchedule) return;
           outcome = "complete";
           lastTurn = result.lastTurn;
           work = result.work;
@@ -601,6 +650,11 @@ export function createChatHost(api) {
           if (message.type==="run" && !message.queued) await context.sent();
           await refreshSession(result.sessionId);
         } catch (error) {
+          if (scheduledId && !started) {
+            if (error.code !== "SESSION_BUSY" && !lifetime.signal.aborted)
+              post("scheduleError",{conversationKey,message:error.message});
+            return;
+          }
           if (error.sessionId) {
             await refreshSession(error.sessionId).catch(() => {});
           }
@@ -620,8 +674,9 @@ export function createChatHost(api) {
           settledOutcome = outcome;
           acceptsSteering = false;
           eligibleTurn = outcome==="complete" && followups && !message.sideQuestion ? replyIndex : undefined;
-          post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,
+          if (started) post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,
             userMessageIndex,...(work && {replyIndex,work})});
+          if (scheduledId && !lifetime.signal.aborted) await showSchedule(await getEngine(),5000);
         }
       }
     } catch (error) {
@@ -807,6 +862,6 @@ export function createChatHost(api) {
     estimation?.abort();
     suggestionRequest?.controller.abort();
     connectionTest?.controller.abort();
-    clearTimeout(cleanupTimer); cleanupTimer=undefined; lifetime.abort(); busy?.abort();
+    clearTimeout(scheduleTimer); clearTimeout(cleanupTimer); cleanupTimer=undefined; lifetime.abort(); busy?.abort();
   } };
 }
