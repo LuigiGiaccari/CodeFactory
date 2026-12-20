@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src {{source}}; style-src {{source}}; img-src data:">
 <title>CodeFactory</title><link rel="stylesheet" href="{{css}}"><link rel="stylesheet" href="{{transcriptCss}}"></head>
-<body><header><strong>CodeFactory</strong><div class="profile-actions"><button id="setup">Choose profile</button><button id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers</button></div></header>
+<body><header><strong>CodeFactory</strong><div class="profile-actions"><button id="setup">Choose profile</button><button id="routerSettings" type="button" aria-haspopup="dialog" aria-controls="routerDialog" disabled>Router settings</button><button id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers</button></div></header>
 <main><div class="chat-toolbar"><div class="tools"><button id="chooseWorkspace">Workspace</button><span id="location"></span><select id="presets" aria-label="Routing profile"><option value="">Default routing profile</option></select><button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog">Automatic model</button></div>
 <div class="tools"><select id="sessions" aria-label="Saved conversations"><option value="">Conversations</option></select><button id="new">New conversation</button><button id="parallel">Open parallel conversation</button><button id="importChat">Import conversation</button></div>
 <div class="tools"><label>Mode <select id="mode" aria-label="Conversation mode"><option value="ask">Ask</option><option value="plan">Plan</option><option value="act" selected>Act</option></select></label><button id="actPermissions" type="button" aria-haspopup="dialog" aria-controls="actPermissionsDialog" hidden>Permissions</button><button id="showPlan" hidden>View plan</button><button id="executePlan" hidden>Execute plan</button><span id="workflowState"></span></div>
@@ -55,6 +55,23 @@
     </fieldset>
   </form>
   <p id="mcpStatus" role="status"></p><button id="mcpReload" type="button" hidden>Reload</button>
+</dialog>
+<dialog id="routerDialog" aria-labelledby="routerHeading">
+  <h2 id="routerHeading">Router settings</h2>
+  <label for="routerPreset">Routing profile</label>
+  <select id="routerPreset"></select>
+  <section id="routerEditor" hidden aria-labelledby="routerOrderHeading">
+    <h3 id="routerOrderHeading">Model order</h3>
+    <p id="routerHelp"></p>
+    <ol id="routerOrder" aria-label="Model order"></ol>
+    <div id="routerAddRow" class="tools"><select id="routerCandidate" aria-label="Model to add"></select><button id="routerAdd" type="button">Add model</button></div>
+    <button id="routerReset" type="button">Restore automatic order</button>
+  </section>
+  <p id="routerStatus" role="status"></p>
+  <div class="tools router-footer">
+    <button id="routerReload" type="button" hidden>Reload settings</button>
+    <button id="routerClose" type="button">Close</button><button id="routerSave" type="button" disabled>Save order</button>
+  </div>
 </dialog>
 <dialog id="actPermissionsDialog" aria-labelledby="permissionHeading">
   <h2 id="permissionHeading">Act permissions</h2>
@@ -124,4 +141,4 @@
 <p id="memoryLeaveSummary"></p><div class="tools"><button id="memoryKeep" autofocus>Keep editing</button><button id="memoryDiscard">Discard</button><button id="memorySaveAll">Save</button></div></dialog>
 <dialog id="treesDialog"><h2>Task worktrees</h2><label>Worktree <select id="treeList"></select></label><div class="tools"><button id="treeUse">Use worktree</button><button id="treePrimary">Use primary workspace</button><button id="treeApply">Apply changes</button><button id="treeRemove">Remove worktree</button></div><label>Title <input id="treeTitle" aria-label="Worktree title" maxlength="160"></label><div class="tools"><label>Base branch <input id="treeBase" placeholder="Current commit"></label><button id="treeCreate">Create worktree</button><button id="treePublish">Publish pull request</button><button id="closeTrees" aria-label="Close worktrees">Close</button></div><p role="status"></p></dialog>
 <dialog id="importDialog"><h2>Choose a conversation</h2><select id="importList" aria-label="Conversation to import"></select><label id="speakerLabel" hidden>Assistant heading <select id="importSpeaker"></select></label><button id="importChoice">Import selected</button> <button id="cancelImport">Cancel</button></dialog>
-<script src="{{context}}"></script><script src="{{actions}}"></script><script src="{{transcript}}"></script><script src="{{modelPicker}}"></script><script src="{{actPermissions}}"></script><script src="{{mcpSettings}}"></script><script src="{{js}}"></script></body></html>
+<script src="{{context}}"></script><script src="{{actions}}"></script><script src="{{transcript}}"></script><script src="{{modelPicker}}"></script><script src="{{actPermissions}}"></script><script src="{{mcpSettings}}"></script><script src="{{routerSettings}}"></script><script src="{{js}}"></script></body></html>

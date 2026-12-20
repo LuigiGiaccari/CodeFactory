@@ -6,6 +6,7 @@ const repair = require("../../../tests/repair-fixture.cjs");
 const workflow = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
 const modelPicker = require("../../../tests/model-picker-fixture.cjs");
+const routerSettings = require("../../../tests/router-settings-fixture.cjs");
 const actPermissions = require("../../../tests/act-permissions-fixture.cjs");
 const installedUI = require("./installed-ui.cjs");
 const quality = require("../../../tests/quality-fixture.cjs");
@@ -29,6 +30,7 @@ exports.run = async function run(vscode = require("vscode")) {
   let server;
   let fixtureError;
   const requests=[];
+  const priorityRequests=[];
   let greetingModel;
   const probe=parallel.provider();
   const port = process.env.CODEFACTORY_QA_PORT;
@@ -40,6 +42,7 @@ exports.run = async function run(vscode = require("vscode")) {
         const body=JSON.parse(payload);
         const messages=body.messages;
         if (messages.at(-1)?.content === "hello") greetingModel = body.model;
+        if (messages.at(-1)?.content === routerSettings.prompt) priorityRequests.push(body.model);
         requests.push(messages.at(-1)?.role+"/"+messages.length);
         let completion;
         try {
@@ -77,7 +80,7 @@ exports.run = async function run(vscode = require("vscode")) {
           version: 1,
           connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true },
           models: modelPicker.models,
-          profiles: [{ id: "standard", pool: ["sample"], rules: [] }],
+          profiles: [{ id: "standard", pool: ["sample"], rules: [] }, routerSettings.preset],
           defaultProfile: "standard",
           rules:{userFiles:[guide]},
           compaction:{strategy:"summary",inputTokens:2048,threshold:0.9},
@@ -96,6 +99,7 @@ exports.run = async function run(vscode = require("vscode")) {
       await actPermissions.verify(frame, id => frame.locator("#sessions").selectOption(id));
       await require("../../../tests/mcp-settings-fixture.cjs").verify(frame, process.env.CODEFACTORY_PROFILE);
       assert.equal(greetingModel, "quick-edit");
+      await routerSettings.verify(frame, {profile:process.env.CODEFACTORY_PROFILE,observedModels:priorityRequests,reply:"editor result"});
     }
     if (process.env.CODEFACTORY_QA_LANGUAGE_ONLY) {
       await installedUI.language(browser,vscode);

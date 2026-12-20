@@ -101,7 +101,7 @@ export function createChatHost(api) {
     const models = instance.models(), presets = instance.presets?.() || [];
     if (api.imageDrafts && routingEngine !== instance) {
       // Route locally so aliases, virtual models and profile pools match the actual send.
-      const admitsImages = selection => instance.route({...selection,hasImages:true,diagnostic:true}).candidates.length > 0;
+      const admitsImages = selection => instance.canRouteImages(selection);
       imageRoutes = {models:models.filter(model => admitsImages({model})),
         profiles:["",...presets].filter(profile => admitsImages({profile:profile || undefined}))};
       routingEngine = instance;
@@ -226,10 +226,18 @@ export function createChatHost(api) {
           cleanupTimer=setTimeout(collect,5*60*1000);
           cleanupTimer.unref?.();
         }
+      } else if (message.type === "getRouterSettings" || message.type === "saveRouterSettings") {
+        if (message.conversationKey !== conversationKey) throw Error("Reopen router settings in the current conversation.");
+        const instance = await getEngine();
+        if (lifetime.signal.aborted || api.canManageProfile?.() !== true) throw Error("Open a trusted CodeFactory window to manage router settings.");
+        const {profile,priority,previousPriority,ticket} = message;
+        const settings = message.type === "getRouterSettings" ? await instance.routerSettings({workspace}) :
+          await instance.saveRouterPriority({workspace,profile,priority,previousPriority});
+        post("routerSettings",{conversationKey,ticket,...settings});
       } else if (["getMcpSettings","saveMcpServer","setMcpServerEnabled"].includes(message.type)) {
         if (message.conversationKey !== conversationKey) throw Error("Reopen MCP servers in the current conversation.");
         const instance = await getEngine();
-        if (lifetime.signal.aborted || api.canManageMcp?.() !== true) throw Error("Open a trusted CodeFactory window to manage MCP servers.");
+        if (lifetime.signal.aborted || api.canManageProfile?.() !== true) throw Error("Open a trusted CodeFactory window to manage MCP servers.");
         const {revision, originalName, server, name, enabled} = message;
         let settings;
         if (message.type === "saveMcpServer") settings = await instance.saveMcpServer({revision, originalName, server});
@@ -626,7 +634,7 @@ export function createChatHost(api) {
         const instance = await getEngine();
         signal.throwIfAborted();
         if (!workspace) throw Error("Choose a workspace before testing an MCP server.");
-        const canTest = () => api.canManageMcp?.() === true && api.canAutoAct?.({workspace},signal) === true;
+        const canTest = () => api.canManageProfile?.() === true && api.canAutoAct?.({workspace},signal) === true;
         if (!canTest()) throw Error("Open a trusted workspace to test an MCP server.");
         const result = await instance.testMcpConnection({workspace,revision,name,signal});
         if (!signal.aborted && key === conversationKey) {
