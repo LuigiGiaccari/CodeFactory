@@ -38,20 +38,24 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     await preview.getByRole("button", {name:"Apply change"}).click();
     await waitIdle(page);
   }
-  async function closeBeforeReply(action, close, type, notice) {
-    // Both clicks occur in the same renderer turn, before the real host can reply.
-    await page.evaluate(({action,close,type,notice}) => new Promise((resolve,reject) => {
-      const timer = setTimeout(() => reject(Error("Missing host reply: " + type)), 10000);
+  async function awaitAction(action, type, notice, close) {
+    // Register before clicking, including when we dismiss the dialog in the same turn.
+    const response=await page.evaluate(({action,close,type,notice}) => new Promise((resolve,reject) => {
+      const timer = setTimeout(() => reject(Error("Missing host reply after " + action + ": " + type)), 30000);
       window.codefactory.onMessage(message => {
-        if (message.type === type && (!notice || message.notice === notice)) {
+        if (message.type === "error" && !message.background) {
           clearTimeout(timer);
-          resolve();
+          reject(Error(action + ": " + message.message));
+        } else if (message.type === type && (!notice || message.notice === notice)) {
+          clearTimeout(timer);
+          resolve(message);
         }
       });
       document.querySelector(action).click();
-      document.querySelector(close).click();
+      if (close) document.querySelector(close).click();
     }), {action,close,type,notice});
-    assert.equal(await page.locator("dialog[open]").count(), 0, "A late response reopened a dismissed dialog");
+    if (close) assert.equal(await page.locator("dialog[open]").count(), 0, "A late response reopened a dismissed dialog");
+    return response;
   }
   await choose(project);
   await page.locator("#mode").selectOption("ask");
@@ -135,10 +139,12 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#treeApply").click();
   await page.waitForFunction(()=>document.querySelector("#treesDialog [role=status]").textContent.includes("applied"));
   assert.equal(await fs.readFile(path.join(project,"workflow.txt"),"utf8"),fixture.contents);
-  await page.locator("#treePrimary").click();
-  await page.waitForFunction(()=>document.querySelector("#location").textContent==="workflow-project");
+  const primary=await awaitAction("#treePrimary","worktrees");
+  assert.equal(primary.active,undefined);
+  assert.ok(primary.items.length);
+  assert.equal(await page.locator("#location").textContent(),"workflow-project");
   await queueApproval(app,["Confirm"]);
-  await closeBeforeReply("#treeRemove","#closeTrees","worktrees","Worktree removed.");
+  await awaitAction("#treeRemove","worktrees","Worktree removed.","#closeTrees");
   await assert.rejects(fs.stat(managed),{code:"ENOENT"});
   pass("Worktree creation isolated task changes, Apply brought them into the primary checkout, and clean removal succeeded");
   const userFile=path.join(home,"guide.md");
@@ -151,7 +157,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#rulesPath").fill(catalog.target);
   await page.locator("#lookupRules").click();
   await page.locator("#ruleSources").getByText(/catalog\/AGENTS\.md/).waitFor();
-  await closeBeforeReply("#lookupRules","#closeRules","ruleSources");
+  await awaitAction("#lookupRules","ruleSources",undefined,"#closeRules");
   for (const [decision,reply,contents] of [["Decline",catalog.declined,catalog.before],["Apply change",catalog.accepted,catalog.after]]) {
     await page.locator("#new").click();
     const review=await openReview(app,()=>send(page,catalog.prompt));

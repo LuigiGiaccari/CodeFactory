@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const {listDirectory, previewFile, findFiles} = require("../workspace-files.cjs");
+const {listDirectory, previewFile, findFiles, findText} = require("../workspace-files.cjs");
 
 async function fixture(t) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-tree-"));
@@ -55,6 +55,17 @@ test("Quick Open ranks filenames, accepts scoped paths and line numbers, and ski
   for (const query of ["../","/absolute",".git/config","total.js:0","total.js:-2","total.js:2:3"]) await assert.rejects(find(query));
 });
 
+test("content results return previewable lines in the active workspace and skip aliases", async t => {
+  const {workspace,other} = await fixture(t);
+  const {searchWorkspace} = await import("../../../packages/engine/search.js");
+  await fs.writeFile(path.join(workspace,"tasks.js"),"const first = true;\nrunTask(first);\n");
+  await fs.writeFile(path.join(other,"tasks.js"),"runTask(other);\n");
+  await fs.link(path.join(other,"tasks.js"),path.join(workspace,"alias.js"));
+  const found = await findText(workspace,"runTask",searchWorkspace);
+  assert.deepEqual(found,{matches:[{path:"tasks.js",line:2,column:1,snippetOffset:0,text:"runTask(first);"}],truncated:false});
+  await assert.rejects(findText(workspace,"runTask",searchWorkspace,AbortSignal.abort()),/abort/i);
+});
+
 test("preview bounds bytes, handles UTF-8 boundaries and rejects binary or invalid text", async t => {
   const {workspace} = await fixture(t);
   const ref = "example.txt", file = path.join(workspace,ref);
@@ -76,7 +87,6 @@ test("preview bounds bytes, handles UTF-8 boundaries and rejects binary or inval
 test("Find in files returns previewable literal matches with exact source and snippet columns",async t => {
   const {workspace,other} = await fixture(t);
   const {searchWorkspace} = await import("../../../packages/engine/search.js");
-  const {findText} = require("../workspace-files.cjs");
   const prefix = "x".repeat(90) + " bookkeeper ";
   await fs.writeFile(path.join(workspace,"report.txt"),"header\r" + prefix + "book confirmed\r\n");
   const external = path.join(other,"external.txt");

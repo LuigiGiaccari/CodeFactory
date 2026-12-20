@@ -20,6 +20,7 @@ export function createChatHost(api) {
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage"]);
   const post = (type, data = {}) => api.post({ type, ...data });
   const context=contextPanel(api,getEngine,post);
+  let routingEngine, imageRoutes;
   let estimation;
   async function estimateDraft(message) {
     estimation?.abort();
@@ -27,7 +28,8 @@ export function createChatHost(api) {
     estimation = controller;
     const key = conversationKey;
     try {
-      if (!workspace || !message.prompt?.trim() || message.prompt.length > 200000) return;
+      if (!workspace || typeof message.prompt !== "string" || message.prompt.length > 200000 ||
+          (!message.prompt.trim() && !(api.imageDrafts && context.hasImage()))) return;
       const instance = await getEngine();
       const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
         model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(),
@@ -70,7 +72,7 @@ export function createChatHost(api) {
     draftPermissions ??= state.current;
     return {...state,current:draftPermissions};
   }
-  async function refresh(adoptNewDraft=false, firstWorkspace=false) {
+  async function showLocation(adoptNewDraft,firstWorkspace) {
     baseWorkspace = await api.getWorkspace();
     workspace = tree?.workspace || baseWorkspace;
     const workspaceKey = createHash("sha256")
@@ -78,26 +80,29 @@ export function createChatHost(api) {
       .digest("hex");
     const draftKey=workspaceKey+"."+(sessionId || "new");
     const adoptFrom=adoptNewDraft ? workspaceKey+".new" : undefined;
-    context.selectDraft(draftKey,adoptFrom,firstWorkspace);
+    await context.selectDraft(draftKey,adoptFrom,firstWorkspace,workspace);
     post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey, draftKey, conversationKey, adoptFrom, firstWorkspace });
     context.report();
+  }
+  async function refresh(adoptNewDraft=false, firstWorkspace=false) {
+    await showLocation(adoptNewDraft,firstWorkspace);
     const instance = await getEngine();
-    if (!tree && baseWorkspace && api.getTree) {
-      const id = await api.getTree(baseWorkspace);
-      if (id) {
-        tree = (await instance.worktrees({workspace:baseWorkspace})).find(t => t.id===id);
-        if (tree) return refresh();
-        await api.setTree(baseWorkspace,null);
-      }
-    }
     const sessions = workspace ? await instance.sessions(workspace) : [];
+    const models = instance.models(), presets = instance.presets?.() || [];
+    if (api.imageDrafts && routingEngine !== instance) {
+      // Route locally so aliases, virtual models and profile pools match the actual send.
+      const admitsImages = selection => instance.route({...selection,hasImages:true,diagnostic:true}).candidates.length > 0;
+      imageRoutes = {models:models.filter(model => admitsImages({model})),
+        profiles:["",...presets].filter(profile => admitsImages({profile:profile || undefined}))};
+      routingEngine = instance;
+    }
     if (sessionId) followups = await instance.followupPreference?.({workspace,sessionId}) === true;
     post("ready", {
-      models: instance.models(),
+      models, imageRoutes,
       modelCatalog: instance.modelCatalog(),
       favoriteModels: await instance.favoriteModels({workspace}).catch(() => []),
       actPermissions: await permissionsFor(instance),
-      presets: instance.presets?.() || [],
+      presets,
       sessions,
       sessionId,
       conversationKey,
@@ -113,6 +118,7 @@ export function createChatHost(api) {
     if (adoptNewDraft && followups) await (await getEngine()).followupPreference({workspace,sessionId:id,enabled:true});
     sessionId=id;
     if (id) draftPermissions=undefined;
+    await api.setSelectedSession?.(workspace,id);
     await refresh(adoptNewDraft);
   }
   async function postState(instance) {
@@ -136,14 +142,43 @@ export function createChatHost(api) {
       }
     }
     changeConversation(id);
+    await api.setSelectedSession?.(workspace,id);
     post("resumed",{sessionId:id,history:page.entries,before:page.before,focusIndex,gapBefore});
     await refresh();
+  }
+  async function activateWorkspace(firstWorkspace=false) {
+    const root=await api.getWorkspace();
+    workspace=tree?.workspace || root;
+    const treeId=!tree && root && await api.getTree?.(root);
+    let instance;
+    if (treeId || (workspace && api.getSelectedSession?.(workspace))) {
+      try { instance=await getEngine(); }
+      catch (error) {
+        // Keep the draft and profile picker available while the provider is offline or missing.
+        changeConversation(workspace && api.getSelectedSession?.(workspace));
+        await showLocation(false,firstWorkspace);
+        throw error;
+      }
+    }
+    if (treeId) {
+      tree=(await instance.worktrees({workspace:root})).find(item=>item.id===treeId);
+      if (!tree) await api.setTree(root,null);
+    }
+    workspace=tree?.workspace || root;
+    const selected=workspace && api.getSelectedSession?.(workspace);
+    if (selected) {
+      if ((await instance.sessions(workspace)).some(item=>item.sessionId===selected))
+        return resume(instance,selected);
+      await api.setSelectedSession(workspace,undefined);
+      if (sessionId) changeConversation(undefined);
+    }
+    await refresh(false,firstWorkspace);
   }
   async function selectTree(next) {
     await api.setTree?.(baseWorkspace,next?.id || null);
     tree=next;
     changeConversation(undefined);
-    await refresh();
+    await activateWorkspace();
   }
   async function dispatch(message) {
     try {
@@ -153,7 +188,7 @@ export function createChatHost(api) {
         if (!selected) return;
         engine = selected.engine;
         changeConversation(undefined);
-        await refresh();
+        await activateWorkspace();
       } else if (message.type === "chooseWorkspace") {
         const firstWorkspace = !baseWorkspace;
         if (!(await api.chooseWorkspace(message.recent))) return;
@@ -161,9 +196,9 @@ export function createChatHost(api) {
         tree=undefined;
         changeConversation(undefined);
         draftPermissions=adoptedPermissions;
-        await refresh(false,firstWorkspace);
+        await activateWorkspace(firstWorkspace);
       } else if (message.type === "ready") {
-        await refresh();
+        await activateWorkspace();
         if (!cleanupTimer) {
           const collect=async ()=>{
             cleanupTimer=setTimeout(collect,24*60*60*1000);
@@ -385,6 +420,7 @@ export function createChatHost(api) {
         if (issueUrl) await api.openIssue(issueUrl);
       } else if (message.type === "new") {
         changeConversation(undefined);
+        await api.setSelectedSession?.(workspace,undefined);
         await refresh();
       } else if (message.type === "resume") {
         if (!workspace) throw Error("Choose a workspace first.");
@@ -398,7 +434,7 @@ export function createChatHost(api) {
         if (
           message.type==="run" && (
           typeof message.prompt !== "string" ||
-          !message.prompt.trim() ||
+          (!message.prompt.trim() && !(api.imageDrafts && context.hasImage())) ||
           message.prompt.length > 200000)
         )
           return;
@@ -454,7 +490,7 @@ export function createChatHost(api) {
           replyIndex = result.replyIndex;
           if (result.cost) post("cost", { cost: result.cost });
           if (!streamed && result.text) post("delta", { text: result.text });
-          if (message.type==="run") context.sent();
+          if (message.type==="run") await context.sent();
           await refreshSession(result.sessionId);
         } catch (error) {
           if (error.sessionId) {
@@ -580,14 +616,14 @@ export function createChatHost(api) {
     return enqueue(()=>{
       if (lifetime.signal.aborted || !workspace || !expectedWorkspace || relative(workspace,expectedWorkspace)!=="" || conversationKey!==expectedKey)
         throw Error("The conversation changed. Select the text again.");
-      context.add(snapshot);
+      return context.add(snapshot);
     });
   }
   function attachPastedImages(items,expectedKey) {
     if (runRequested) throw Error("Wait for the current response to finish before pasting an image.");
     return enqueue(()=>{
       if (lifetime.signal.aborted || conversationKey!==expectedKey) throw Error("The conversation changed. Paste the image again.");
-      context.addAll(items);
+      return context.addAll(items);
     });
   }
   return { handle, attachSelection, attachPastedImages, selectionTarget, activeWorkspace:()=>workspace, activeSession:()=>sessionId, cancel: () => {

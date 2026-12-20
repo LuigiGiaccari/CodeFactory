@@ -162,6 +162,7 @@ body > main {
 }
 #turnActivity:not(:empty) { margin: 0 4px 7px; max-height: 14vh; overflow: auto }
 #contextEstimate { display: block }
+#imageCompatibility { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .35rem; font-size: .88rem }
 #prompt:not(:placeholder-shown) + #contextEstimate { min-height: 1.4em }
 #composer {
   width: 100%;

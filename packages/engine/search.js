@@ -145,7 +145,7 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
       if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + path.sep) ||
           path.relative(file, await fs.realpath(file)) !== "") continue;
       const stat = await fs.lstat(file);
-      if (!stat.isFile()) continue;
+      if (!stat.isFile() || (previewLocations && stat.nlink !== 1)) continue;
       if (mode === "path") {
         const base = path.posix.basename(name).toLowerCase();
         const exact = base === lowerQuery || name.toLowerCase() === lowerQuery;

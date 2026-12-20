@@ -25,7 +25,8 @@ async function textFile(filename) {
 export function contextPanel(api,getEngine,post) {
   const parkedAttachments=new Map();
   let attachments=new Map();
-  let draftKey, source, result, setupAttachments;
+  const store=api.draftAttachments;
+  let draftKey, draftWorkspace, source, result, setupAttachments;
   function report() {
     const items=Array.from(attachments,([id,a])=>({
       id,kind:a.kind || "text",name:a.name,
@@ -33,39 +34,66 @@ export function contextPanel(api,getEngine,post) {
     }));
     post("attached",{name:items.map(item=>item.label).join(", "),items});
   }
-  function addAll(items) {
-    if (attachments.size+items.length>8) throw Error("Remove an attachment before adding another (maximum eight).");
-    let total=0;
-    for (const item of [...attachments.values(),...items]) total+=item.kind==="image"?item.bytes.length:0;
-    if (total>8*1024*1024) throw Error("The attached images exceed 8 MiB.");
-    for (const item of items) attachments.set(randomUUID(),item);
+  async function replace(next) {
+    if (store && draftKey) await store.save(draftKey,draftWorkspace,next,attachments);
+    attachments=next;
     report();
   }
-  function add(item) { if (item) addAll([item]); }
-  function reset() {attachments.clear();source=result=undefined;}
+  async function addAll(items,replacing) {
+    const next=new Map(attachments);
+    if (replacing) next.delete(replacing);
+    if (next.size+items.length>8) throw Error("Remove an attachment before adding another (maximum eight).");
+    let total=0;
+    for (const item of [...next.values(),...items]) total+=item.kind==="image"?item.bytes.length:0;
+    if (total>8*1024*1024) throw Error("The attached images exceed 8 MiB.");
+    for (const item of items) next.set(randomUUID(),item);
+    await replace(next);
+  }
+  function add(item) { if (item) return addAll([item]); }
+  async function reset() {
+    source=result=undefined;
+    if (attachments.size) await replace(new Map());
+    else report();
+  }
   return {
     add,addAll,
     reset,
     invalidateSelection() {source=result=undefined;},
-    selectDraft(key,adoptFrom,firstWorkspace) {
+    async selectDraft(key,adoptFrom,firstWorkspace,workspace) {
       if (key===draftKey) return;
-      setupAttachments=firstWorkspace && attachments.size ? {from:draftKey,to:key} : undefined;
-      if (!draftKey || draftKey!==adoptFrom) {
-        if (draftKey && attachments.size) parkedAttachments.set(draftKey,attachments);
-        attachments=parkedAttachments.get(key) || new Map();
+      setupAttachments=firstWorkspace && attachments.size ? {from:draftKey,fromWorkspace:draftWorkspace,to:key} : undefined;
+      if (draftKey && draftKey===adoptFrom) {
+        if (store && attachments.size) await store.move(draftKey,draftWorkspace,key,workspace);
+      } else {
+        if (!store && draftKey && attachments.size) parkedAttachments.set(draftKey,attachments);
+        if (store) {
+          try { attachments=await store.load(key,workspace); }
+          catch {
+            attachments=new Map([[randomUUID(),{kind:"missing",originalKind:"text",name:"Unreadable draft attachment list"}]]);
+          }
+        } else attachments=parkedAttachments.get(key) || new Map();
         parkedAttachments.delete(key);
       }
       draftKey=key;
+      draftWorkspace=workspace;
       source=result=undefined;
     },
     report,
-    values:()=>Array.from(attachments.values()),
-    sent() {reset();report();},
+    hasImage:()=>Array.from(attachments.values()).some(item=>item.kind==="image"),
+    values() {
+      const items=Array.from(attachments.values());
+      if (items.some(item=>item.kind==="missing")) throw Error("Reattach or remove the missing attachments before sending.");
+      return items;
+    },
+    sent:reset,
     async handle(message,workspace) {
       switch (message.type) {
         case "adoptSetupAttachments":
           if (setupAttachments && setupAttachments.to===message.draftKey && draftKey===message.draftKey && !attachments.size) {
-            attachments=parkedAttachments.get(setupAttachments.from);
+            if (store) {
+              await store.move(setupAttachments.from,setupAttachments.fromWorkspace,draftKey,draftWorkspace);
+              attachments=await store.load(draftKey,draftWorkspace);
+            } else attachments=parkedAttachments.get(setupAttachments.from);
             parkedAttachments.delete(setupAttachments.from);
             setupAttachments=undefined;
             report();
@@ -73,17 +101,17 @@ export function contextPanel(api,getEngine,post) {
           break;
         case "attach": {
           const file=await api.chooseAttachment();
-          if (file) add(await textFile(file));
+          if (file) await add(await textFile(file));
           break;
         }
         case "attachImage": {
           const file=await api.chooseImage();
-          if (file) add(await (await getEngine()).readImage(file));
+          if (file) await add(await (await getEngine()).readImage(file));
           break;
         }
         case "attachSelection": {
           if (!workspace) throw Error("Choose a workspace before attaching code.");
-          if (api.editorContext) add(await api.editorContext.selection(workspace));
+          if (api.editorContext) await add(await api.editorContext.selection(workspace));
           else {
             const file=await api.chooseSelectionFile();
             if (!file) break;
@@ -98,10 +126,32 @@ export function contextPanel(api,getEngine,post) {
         case "addLines": {
           if (!source || message.token!==source.token || source.workspace!==workspace) throw Error("Choose the source file again.");
           const item=await (await getEngine()).readSelection(workspace,source.name,message.startLine,message.endLine);
-          add(item);source=undefined;post("linesAdded");
+          await add(item);source=undefined;post("linesAdded");
           break;
         }
-        case "removeAttachment": attachments.delete(message.id);report();break;
+        case "removeAttachment": {
+          if (attachments.has(message.id)) {
+            const next=new Map(attachments); next.delete(message.id); await replace(next);
+          }
+          break;
+        }
+        case "reattach": {
+          const item=attachments.get(message.id);
+          if (item?.kind!=="missing") break;
+          let replacement;
+          if (item.originalKind==="selection") {
+            const file=await api.chooseSelectionFile();
+            if (file) replacement=await (await getEngine()).readSelection(workspace,path.relative(workspace,file),item.startLine,item.endLine);
+          } else if (item.originalKind==="image") {
+            const file=await api.chooseImage();
+            if (file) replacement=await (await getEngine()).readImage(file);
+          } else {
+            const file=await api.chooseAttachment();
+            if (file) replacement=await textFile(file);
+          }
+          if (replacement) await addAll([replacement],message.id);
+          break;
+        }
         case "attachmentThumbnail":
         case "attachmentPreview": {
           const item=attachments.get(message.id);
@@ -110,7 +160,8 @@ export function contextPanel(api,getEngine,post) {
           if (item.kind==="image") {
             if (!["image/png","image/jpeg","image/webp"].includes(item.mimeType)) throw Error("Unsupported image format.");
             post(message.type,{id:message.id,name:item.name,image:"data:"+item.mimeType+";base64,"+Buffer.from(item.bytes).toString("base64"),width:item.width,height:item.height});
-          } else post("attachmentPreview",{id:message.id,name:item.name,text:item.text});
+          } else post("attachmentPreview",{id:message.id,name:item.name,
+            text:item.kind==="missing" ? "This saved attachment is unavailable. Reattach it from the composer or remove it." : item.text});
           break;
         }
         case "queryContext": {
@@ -130,7 +181,7 @@ export function contextPanel(api,getEngine,post) {
           if (message.type==="openContext") await api.editorContext.open(workspace,item);
           else {
             const location=item.path+":"+item.line+":"+item.column;
-            add({name:location,text:[location,[item.severity,item.source,item.code].filter(x=>x!=null).join(" "),item.label,item.detail].filter(Boolean).join("\n")});
+            await add({name:location,text:[location,[item.severity,item.source,item.code].filter(x=>x!=null).join(" "),item.label,item.detail].filter(Boolean).join("\n")});
             post("contextAttached");
           }
           break;
