@@ -1,3 +1,111 @@
+function planControls(by,post,readDraft,saveDraft) {
+  const dialog=by("planDialog"), leave=by("planLeave"), status=by("planStatus");
+  const edit=by("planEdit"), saved=by("planText"), save=by("savePlan");
+  // Keep the draft usable in this window if persistent storage is full or unavailable.
+  const volatileDrafts=new Map();
+  let key, conversationKey, pending, sequence=0;
+  const dirty=()=>!edit.hidden && edit.value!==saved.textContent.replace(/\r\n?/g,"\n");
+  function store(draft) {
+    try {
+      saveDraft(key,draft?JSON.stringify(draft):"");
+      volatileDrafts.delete(key);
+    } catch {
+      volatileDrafts.set(key,draft);
+    }
+  }
+  function restore() {
+    if (volatileDrafts.has(key)) return volatileDrafts.get(key);
+    try {
+      const draft=JSON.parse(readDraft(key) || "null");
+      if (typeof draft?.text==="string" && typeof draft.previousText==="string") return draft;
+    } catch { /* An unreadable recovery copy must not block opening the saved plan. */ }
+  }
+  function buttons() {
+    save.disabled=by("planSaveClose").disabled=!!pending || !dirty() || !edit.value.trim();
+    edit.readOnly=by("reloadPlan").disabled=by("closePlan").disabled=!!pending;
+  }
+  function setEditing(editing,compare=false) {
+    save.hidden=edit.hidden=!editing;
+    by("editPlan").hidden=editing;
+    saved.hidden=editing && !compare;
+    by("planSavedLabel").hidden=!compare;
+    by("reloadPlan").hidden=true;
+    buttons();
+  }
+  function request(action,closeAfter=false) {
+    if (pending) return;
+    pending={ticket:"plan-"+(++sequence),action,closeAfter};
+    buttons();
+    status.textContent=action==="savePlan"?"Saving plan…":"Loading plan…";
+    post(action,{ticket:pending.ticket,conversationKey,
+      ...(action==="savePlan" && {text:edit.value,previousText:saved.textContent})});
+  }
+  function close() {
+    if (pending) return;
+    if (dirty()) leave.showModal();
+    else dialog.close();
+  }
+  by("showPlan").onclick=by("reloadPlan").onclick=()=>request("readPlan");
+  by("editPlan").onclick=()=>{
+    edit.value=saved.textContent;
+    setEditing(true);
+    status.textContent="";
+    edit.focus();
+  };
+  edit.oninput=()=>{
+    store(dirty()?{text:edit.value,previousText:saved.textContent}:null);
+    buttons();
+    status.textContent=!dirty()?"":volatileDrafts.has(key)?"Unsaved changes. Save before reloading or closing the window.":"Unsaved changes.";
+  };
+  save.onclick=()=>request("savePlan");
+  by("closePlan").onclick=close;
+  dialog.oncancel=event=>{event.preventDefault();close();};
+  by("planKeep").onclick=()=>leave.close();
+  leave.onclose=()=>{if (dialog.open && !edit.hidden) edit.focus();};
+  by("planDiscard").onclick=()=>{store(null);leave.close();dialog.close();};
+  by("planSaveClose").onclick=()=>{leave.close();request("savePlan",true);};
+  return message=>{
+    if (message.type==="clear" || (message.type==="location" && key!==message.draftKey+".plan")) {
+      leave.close();
+      dialog.close();
+      pending=undefined;
+      conversationKey=undefined;
+      key=message.type==="location"?message.draftKey+".plan":undefined;
+    }
+    if (message.type==="location" || message.type==="ready" || message.type==="running")
+      conversationKey=message.conversationKey;
+    if (message.type!=="plan" && !(message.type==="error" && String(message.ticket).startsWith("plan-"))) return false;
+    if (!pending || message.ticket!==pending.ticket) return true;
+    const {action,closeAfter}=pending;
+    pending=undefined;
+    buttons();
+    if (message.type==="error") {
+      (dialog.open?status:by("status")).textContent=message.message;
+      if (action==="savePlan") by("reloadPlan").hidden=false;
+      return true;
+    }
+    saved.textContent=message.text;
+    if (action==="savePlan") store(null);
+    const draft=restore();
+    if (draft && draft.text!==message.text.replace(/\r\n?/g,"\n")) {
+      const changed=draft.previousText!==message.text;
+      edit.value=draft.text;
+      setEditing(true,changed);
+      status.textContent=changed?"The saved plan changed. Compare the saved text above with your draft before saving.":"Unsaved draft restored.";
+    } else {
+      if (draft) store(null);
+      setEditing(false);
+      status.textContent=action==="savePlan"?"Plan saved.":"";
+    }
+    if (closeAfter) dialog.close();
+    else {
+      if (!dialog.open) dialog.showModal();
+      (edit.hidden?by("editPlan"):edit).focus();
+    }
+    return true;
+  };
+}
+
 // Drafts live for one open Memory dialog. Each existing note keeps the text it
 // was based on so the engine can reject a concurrent edit by another window.
 function memoryControls(by,post) {

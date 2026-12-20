@@ -89,6 +89,12 @@ function imageAttachment(name,bytes) {
   return {kind:"image",name,bytes:data,mimeType,width,height};
 }
 
+export function reviewImage(name, bytes) {
+  const image = imageAttachment(name, bytes);
+  reviewedImages.set(image,{name,width:image.width,height:image.height,size:bytes.length});
+  return image;
+}
+
 export async function readImage(file) {
   const stat=await fs.lstat(file);
   if (!stat.isFile() || !stat.size || stat.size>imageLimit) throw Error("Choose a regular image file of up to 4 MiB.");
@@ -103,9 +109,7 @@ export async function readImage(file) {
       offset+=bytesRead;
     }
     if (!unchanged(await handle.stat(),stat)) throw Error("Image changed while reading.");
-    const image = imageAttachment(path.basename(file),bytes);
-    reviewedImages.set(image,{name:image.name,width:image.width,height:image.height,size:bytes.length});
-    return image;
+    return reviewImage(path.basename(file),bytes);
   } finally { await handle.close(); }
 }
 

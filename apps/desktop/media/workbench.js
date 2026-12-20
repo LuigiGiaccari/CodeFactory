@@ -1,3 +1,49 @@
+function createImagePaste(by, updateSend) {
+  const prompt = by("prompt"), status = by("status");
+  let conversationKey, pending = false;
+  const formats = new Map([["image/png","png"], ["image/jpeg","jpg"], ["image/webp","webp"]]);
+  window.codefactory.onMessage(message => {
+    if (message.type === "clear") conversationKey = undefined;
+    if (message.type === "location" || message.type === "running") conversationKey = message.conversationKey;
+  });
+  prompt.addEventListener("paste", async event => {
+    const data = event.clipboardData;
+    const files = Array.from(data?.files || []).filter(file => file.type.startsWith("image/"));
+    if (!files.length) return;
+    // Let the textarea insert any accompanying plain text normally.
+    if (!data.getData("text/plain")) event.preventDefault();
+    if (!conversationKey || !by("cancel").disabled || pending) {
+      status.textContent = "Wait a moment, then paste the image again.";
+      return;
+    }
+    const key = conversationKey;
+    pending = true;
+    updateSend();
+    try {
+      if (files.length > 8) throw Error("Paste up to eight images at a time.");
+      if (files.some(file => !formats.has(file.type))) throw Error("Paste a static PNG, JPEG or WebP image.");
+      if (files.some(file => file.size > 4*1024*1024)) throw Error("Choose an image of up to 4 MiB.");
+      if (files.reduce((sum,file) => sum + file.size,0) > 8*1024*1024) throw Error("The attached images exceed 8 MiB.");
+      const images = await Promise.all(files.map(async file => {
+        const extension = formats.get(file.type);
+        const name = file.name || "Pasted image";
+        const suffix = name.split(".").pop().toLowerCase();
+        const matches = name.includes(".") && (suffix === extension || extension === "jpg" && suffix === "jpeg");
+        return {name:matches ? name : name+"."+extension, bytes:new Uint8Array(await file.arrayBuffer())};
+      }));
+      if (key !== conversationKey) return;
+      await window.codefactory.pasteImages({conversationKey:key, images});
+      if (key === conversationKey) status.textContent = files.length === 1 ? "Image attached." : files.length + " images attached.";
+    } catch (error) {
+      if (key === conversationKey) status.textContent = error.message.replace(/^Error invoking remote method 'codefactory:paste-images': Error: /, "");
+    } finally {
+      pending = false;
+      updateSend();
+    }
+  });
+  return () => pending;
+}
+
 function createAttachmentChips(by, post, review) {
   const list = by("attachment");
   function button(className, label, action) {

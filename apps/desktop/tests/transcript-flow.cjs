@@ -12,8 +12,10 @@ module.exports = async function verifyTranscript(app, page) {
   const last = "````\r\n\nDone.";
   await emit({type:"clear"}, {type:"running"}, {type:"delta", text:first + code.slice(0, -1)});
   const body = page.locator('#chat [data-role="assistant"] .turn-body');
+  const copyReply = page.getByRole("button", {name:"Copy reply as Markdown", exact:true});
   const block = body.locator("pre code");
   await page.waitForFunction(text => document.querySelector("#chat pre code")?.textContent === text, code.slice(0, -1));
+  assert.equal(await copyReply.count(), 0, "A streaming reply is still incomplete");
   // Split CRLF and the closing fence across token boundaries.
   await emit({type:"delta", text:"\n``"}, {type:"delta", text:last.slice(2)}, {type:"finished"});
   await body.getByText("Done.", {exact:true}).waitFor();
@@ -24,6 +26,7 @@ module.exports = async function verifyTranscript(app, page) {
   assert.equal(await body.locator("p > strong").textContent(), "bold");
   assert.equal(await body.locator("p > code").textContent(), "inline");
   const rendered = await body.innerHTML();
+  const source = first + code + last;
 
   // Observe the production IPC call in the main process without changing the
   // interactive user's system clipboard during a packaged test run.
@@ -38,18 +41,30 @@ module.exports = async function verifyTranscript(app, page) {
     await body.getByRole("button", {name:"Copy code"}).click();
     await body.getByText("Copied", {exact:true}).waitFor();
     assert.equal(await app.evaluate(() => globalThis.transcriptTestClipboard.text), code);
+    await copyReply.focus();
+    await page.keyboard.press("Enter");
+    await page.locator(".reply-actions").getByText("Copied", {exact:true}).waitFor();
+    assert.equal(await app.evaluate(() => globalThis.transcriptTestClipboard.text), source);
+
+    const prompt = "Keep **this** prompt literal.";
+    await emit({type:"clear"}, {type:"resumed", history:[{role:"user", text:prompt}, {role:"assistant", text:source}]});
+    await page.locator('#chat [data-role="user"]').getByText(prompt, {exact:true}).waitFor();
+    assert.equal(await body.innerHTML(), rendered);
+    assert.equal(await copyReply.count(), 1);
+    const earlier = "# Earlier reply\n\n" + source;
+    await emit({type:"historyPage", prepend:true, entries:[{role:"assistant", text:earlier}]});
+    await copyReply.nth(1).waitFor();
+    assert.equal(await body.first().locator("pre code").textContent(), code);
+    for (const [index, expected] of [earlier, source].entries()) {
+      await copyReply.nth(index).click();
+      await page.locator(".reply-actions").nth(index).getByText("Copied", {exact:true}).waitFor();
+      assert.equal(await app.evaluate(() => globalThis.transcriptTestClipboard.text), expected);
+    }
   } finally {
     await app.evaluate(({clipboard}) => {
       clipboard.writeText = globalThis.transcriptTestClipboard.original;
       delete globalThis.transcriptTestClipboard;
     });
   }
-  const entry = {role:"assistant", text:first + code + last};
-  const prompt = "Keep **this** prompt literal.";
-  await emit({type:"clear"}, {type:"resumed", history:[{role:"user", text:prompt}, entry]});
-  await page.locator('#chat [data-role="user"]').getByText(prompt, {exact:true}).waitFor();
-  assert.equal(await body.innerHTML(), rendered);
-  await emit({type:"historyPage", prepend:true, entries:[entry]});
-  await page.waitForFunction(() => document.querySelectorAll("#chat .code-block").length === 2);
-  assert.equal(await body.first().innerHTML(), rendered);
+  console.log("Copy reply preserves the original Markdown for streamed, restored and earlier messages.");
 };

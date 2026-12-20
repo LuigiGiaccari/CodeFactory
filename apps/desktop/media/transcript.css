@@ -66,14 +66,22 @@
 }
 #chat .code-language { margin-right: auto; overflow-wrap: anywhere }
 #chat .copy-feedback { flex: none }
-#chat .copy-code {
+#chat .reply-actions {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  margin-top: .45rem;
+  color: var(--secondary);
+  font-size: .78rem;
+}
+#chat .transcript-copy {
   padding: .18rem .45rem;
   font: inherit;
-  color: var(--text);
+  color: inherit;
   background: transparent;
   border: 1px solid transparent;
 }
-#chat .copy-code:hover { background: var(--hover) }
+#chat .transcript-copy:hover { color: var(--text); background: var(--hover) }
 #chat .code-block pre {
   padding: .65rem .8rem;
   margin: 0;
@@ -84,7 +92,7 @@
 }
 @media (forced-colors: active) {
   #chat .chat-turn[data-role="user"], #chat .code-block { border: 1px solid CanvasText }
-  #chat .copy-code { border-color: ButtonText }
+  #chat .transcript-copy { border-color: ButtonText }
 }
 
 #chat .turn-work {

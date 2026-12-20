@@ -67,7 +67,7 @@ export function createChatHost(api) {
     const draftKey=workspaceKey+"."+(sessionId || "new");
     const adoptFrom=adoptNewDraft ? workspaceKey+".new" : undefined;
     context.selectDraft(draftKey,adoptFrom,firstWorkspace);
-    post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey, draftKey, adoptFrom, firstWorkspace });
+    post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey, draftKey, conversationKey, adoptFrom, firstWorkspace });
     context.report();
     const instance = await getEngine();
     if (!tree && baseWorkspace && api.getTree) {
@@ -218,10 +218,12 @@ export function createChatHost(api) {
         if (sessionId) await instance.setMode({workspace,sessionId,mode:message.mode});
         mode=message.mode;
         await postState(instance);
-      } else if (message.type === "readPlan") {
-        post("plan",{text:await (await getEngine()).readPlan({workspace,sessionId})});
-      } else if (message.type === "savePlan") {
-        post("plan",{text:await (await getEngine()).savePlan({workspace,sessionId,text:message.text,previousText:message.previousText})});
+      } else if (message.type === "readPlan" || message.type === "savePlan") {
+        if (message.conversationKey!==conversationKey) throw Error("Reopen the plan in its conversation.");
+        const instance = await getEngine();
+        const text = message.type === "readPlan" ? await instance.readPlan({workspace,sessionId})
+          : await instance.savePlan({workspace,sessionId,text:message.text,previousText:message.previousText});
+        post("plan",{ticket:message.ticket,text});
       } else if (message.type === "compact") {
         const instance=await getEngine();
         const result=await instance.compact({workspace,sessionId});
@@ -458,7 +460,14 @@ export function createChatHost(api) {
       context.add(snapshot);
     });
   }
-  return { handle, attachSelection, selectionTarget, activeWorkspace:()=>workspace, cancel: () => {
+  function attachPastedImages(items,expectedKey) {
+    if (runRequested) throw Error("Wait for the current response to finish before pasting an image.");
+    return enqueue(()=>{
+      if (lifetime.signal.aborted || conversationKey!==expectedKey) throw Error("The conversation changed. Paste the image again.");
+      context.addAll(items);
+    });
+  }
+  return { handle, attachSelection, attachPastedImages, selectionTarget, activeWorkspace:()=>workspace, cancel: () => {
     estimation?.abort();
     clearTimeout(cleanupTimer); cleanupTimer=undefined; lifetime.abort(); busy?.abort();
   } };

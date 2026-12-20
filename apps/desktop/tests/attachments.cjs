@@ -53,8 +53,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,send,w
   await page.getByRole("button",{name:"Remove swatch.png"}).press("Enter");
   await page.waitForFunction(()=>!document.querySelector("#attachment").textContent.includes("swatch.png"));
   assert.equal(await page.locator(":focus").getAttribute("aria-label"),"Preview swatch.js · lines 2–2");
-  await selectPath(app,page,"#attachImage",image);
-  await page.waitForFunction(()=>document.querySelector("#attachment").textContent.includes("swatch.png"));
+  await require("./clipboard-images.cjs")(page,calls);
   await page.locator("#models").click();
   await page.locator("[data-model=words] .model-choice").click();
   const before=calls.length;
