@@ -6,7 +6,7 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "cli": "node apps/cli/main.js",
-    "test": "node --test \"tests/*.test.js\" \"packages/*/*.test.js\" \"apps/*/tests/*.test.*\"",
+    "test": "node scripts/run-tests.js",
     "package:cli": "python scripts/package-cli.py"
   }
 }
