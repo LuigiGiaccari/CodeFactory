@@ -32,7 +32,7 @@ function metadata(request,state) {
 function checkMode(session) {
   if ((session.mode ?? "act") !== "act") throw Error("Switch to Act mode before starting a background command.");
 }
-export function jobActions(home) {
+export function jobActions(home, activeTurn) {
   async function scope({workspace,sessionId}) {
     const root = await fs.realpath(workspace || process.cwd());
     const session = await readManifest(home,root,sessionId);
@@ -54,7 +54,7 @@ export function jobActions(home) {
       const proposal = commandProposal({command:input.command,args:input.args},root);
       if (await input.approveCommand?.(proposal) !== true) throw Error("The user did not approve this background command.");
       const executable = await findExecutable(proposal.command,root);
-      return withWorktreeRun(home,root,()=>withSession(home,root,session.sessionId,async current=>{
+      const start = async current => {
         // The user can change modes or close the client during approval.
         checkMode(current);
         input.signal?.throwIfAborted();
@@ -86,7 +86,11 @@ export function jobActions(home) {
           await delay(50);
         }
         return metadata(request,await snapshot(dir,request));
-      }));
+      };
+      // The engine already owns both leases throughout an active tool call.
+      if (activeTurn?.root === root && activeTurn.session.sessionId === session.sessionId)
+        return start(activeTurn.session);
+      return withWorktreeRun(home,root,()=>withSession(home,root,session.sessionId,start));
     },
     async jobs(input) {
       const {parent}=await scope(input);

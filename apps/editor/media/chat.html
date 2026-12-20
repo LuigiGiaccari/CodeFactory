@@ -16,6 +16,14 @@
 <div class="transcript-pane"><button id="earlier" hidden>Load earlier messages</button><section id="chat" aria-label="Conversation" role="log" tabindex="0"></section><button id="jumpLatest" type="button" hidden>Jump to latest</button></div>
 <div class="conversation-feedback"><output id="cost" aria-label="Conversation cost"></output><button type="button" id="showReport" hidden>Show report file</button><button type="button" id="previewIssue" hidden>Preview GitHub issue</button><button type="button" id="openIssue" hidden>Open GitHub issue</button><div id="turnActivity" role="status"></div><div id="status" role="status"></div></div>
 <form id="composer"><label for="prompt">Message</label><textarea id="prompt" rows="2" maxlength="200000" aria-describedby="promptHint" placeholder="Ask a question or describe a change"></textarea>
+<div class="pending-input">
+  <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
+    <input type="checkbox" id="sideQuestion"> Side question
+  </label>
+  <button type="button" id="steerTurn" hidden title="Deliver a correction before the next agent action">Steer task</button>
+  <button type="button" id="queueTurn" hidden title="Send a separate turn after this one completes">Queue follow-up</button>
+  <ul id="pendingTurns" aria-label="Pending messages" hidden></ul>
+</div>
 <div class="prompt-tools">
   <select id="responseDetail" aria-label="Response detail" title="Response detail"><option value="compact">Compact</option><option value="default" selected>Default detail</option><option value="detailed">Detailed</option></select>
   <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog">Usage</button>

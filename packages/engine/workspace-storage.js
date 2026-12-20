@@ -8,14 +8,27 @@ const aliases = new Map();
 // access still uses the selected physical directory; only private data is keyed here.
 export function setWorkspaceStorageAliases(home, identities = {}) {
   const key = canonical(path.resolve(home));
-  const entries = Object.entries(identities).map(([root,id]) => [canonical(root),id]);
+  const entries = Object.entries(identities).map(([root,id]) => [canonical(root),{root,id}]);
   if (entries.length) aliases.set(key,new Map(entries));
   else aliases.delete(key);
 }
 
+export function workspaceStorageIdentity(home, root) {
+  return aliases.get(canonical(path.resolve(home)))?.get(canonical(root))?.id ?? root;
+}
+
+export function projectRootPaths(home, identities = []) {
+  const bindings = aliases.get(canonical(path.resolve(home)));
+  const paths = new Map(Array.from(bindings?.values() || [],entry => [canonical(entry.id),entry.root]));
+  return identities.map(identity => {
+    const root = paths.get(canonical(identity)) ?? identity;
+    if (!path.isAbsolute(root)) throw Error("Reconnect this conversation's project folder in Desktop.");
+    return root;
+  });
+}
+
 export function workspaceStorageKey(home, root) {
-  const identity = aliases.get(canonical(path.resolve(home)))?.get(canonical(root)) ?? root;
-  return physicalStorageKey(identity);
+  return physicalStorageKey(workspaceStorageIdentity(home,root));
 }
 
 export function physicalStorageKey(root) {

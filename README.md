@@ -156,7 +156,7 @@ In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Co
 
 Choose **Restart from a message** in Desktop or VS Code, select a user turn, and review the proposed file changes. **Restart and keep files** opens a new conversation with the earlier history and an editable draft. **Restart and restore reviewed files** also restores the recorded file contents and removes files that the conversation created during those turns. Changes made by shell commands are outside these checkpoints. A conflicting file or a turn without checkpoints still allows a conversation-only restart. Costs already incurred stay with the original session.
 
-In Desktop, choose **Restart from here** on a saved user message to open the preview at that exact turn. **Restart and keep files** is the default choice. You can inspect the recorded file changes before choosing whether to restore them.
+In Desktop, choose **Restart from here** on the saved prompt that started a main conversation turn. To restart work that you later steered, choose that turn’s opening prompt. Side questions retain their place in the transcript. **Restart and keep files** is the default choice. You can inspect the recorded file changes before choosing whether to restore them.
 
 ```sh
 codefactory restart list --session <id>
@@ -165,6 +165,8 @@ codefactory restart fork --session <id> --turn 2 --restore --revision <review-to
 ```
 
 ### Background builds and tests
+
+In Act, ask the agent to start a long build in the background and follow it to completion. It can start a job under the conversation's command permissions, inspect its output and exit status, or request cancellation. Each wait can last up to ten minutes. The same job appears in **Background jobs**. An observed command exit is included in the turn's work summary.
 
 Open **Background jobs** in a saved Act conversation. Enter the executable and add one row per argument. A path containing spaces goes in a single row. Check the command preview and working directory, then choose **Review and start**. You can continue chatting, reopen the conversation, inspect the job's state and output, or cancel its process tree. Each job keeps a bounded 32 KiB view of stdout and stderr. The CLI supports the same one-use command approvals as foreground commands.
 
@@ -182,6 +184,10 @@ codefactory job cancel --session <id> --id <job-id>
 ```
 
 ### Parallel conversations and messages
+
+While a Desktop or VS Code turn is running, type a correction and choose **Steer task** to deliver it at the next agent boundary. Choose **Queue follow-up** to send it as a new turn after success. A stopped or failed turn leaves pending messages available for review. In an idle saved chat, select **Side question** to ask about the current work in read-only mode. The exchange remains visible in the transcript. Later model requests and compaction omit it. In the CLI, use `run --session <id> --side-question --prompt "Why was this test selected?"`.
+
+In Act, ask the agent to investigate independent questions in parallel. It can delegate up to three questions per turn. Each investigator can read and search the conversation's selected repositories, follows the conversation's read permissions, and returns a short report to the parent. Cancelling the parent cancels its investigators. Their model calls count toward the conversation's usage.
 
 Choose **Open parallel conversation** for a second Desktop window or VS Code panel. In the CLI, start a separate `chat` or `run` process. Conversations can work in the same workspace at the same time. Each conversation owns its own history, costs and stop control.
 
@@ -228,6 +234,10 @@ The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees
 
 ### Desktop sidebar
 
+In a project with several folders, choose **New multi-folder chat…** and select the additional repositories the conversation may read. Edits and commands use the primary folder. Secondary repositories have their own scoped project instructions. Each chat retains the folders you selected when it was created.
+
+Open **Attention inbox** to find conversations waiting for input, failed or stopped turns, and completed work awaiting review. Open an entry to return to its conversation. Marking a result reviewed acknowledges that revision. New activity can bring the conversation back.
+
 Open **Projects** in the sidebar and choose **New project**, or use **File → New Project…**. Name the project and select one or more folders. You can add folders later. Select the folder where you want to work and start a conversation. The project lists conversations from all its folders, and opening a conversation restores its working folder.
 
 Search the selected project's conversations by title or message text. Each result names its folder. A message match includes the passage and opens the conversation at that message.
@@ -273,6 +283,8 @@ When an edit would replace an existing text file, the review window shows the ol
 Choose **Request changes…** to send feedback about the proposed edit. You can review the revised proposal before applying it. To find Desktop actions by name, press **Ctrl+Shift+P**, enter a term such as “router” or “saved plan”, and press **Enter**. Unavailable actions explain what you need to open or select.
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
+
+**Delivery evidence** lists observed exit statuses for recognized test commands. Choose **Check branch PR and checks** to inspect the current checkout's GitHub pull request and the checks reported for its head commit. The view shows both local and remote commits when they differ and the time of the lookup. Refresh it for current results. The lookup uses GitHub CLI and a GitHub HTTPS origin.
 
 Select a source reference such as `src/invoice.cjs:4:10` in command output or the background job monitor to open that workspace file at the reported line and column. The log stays available and your message draft is preserved.
 

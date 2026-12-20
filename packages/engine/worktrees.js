@@ -106,7 +106,7 @@ async function preserveHistory(home, tree) {
   }
 }
 
-async function git(root, args, options = {}) {
+export async function git(root, args, options = {}) {
   const exe = await findExecutable("git", root, {outsideWorkspace:true});
   const env = {...toolEnvironment(), GIT_TERMINAL_PROMPT:"0", ...options.env};
   try {

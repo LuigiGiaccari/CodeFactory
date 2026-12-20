@@ -186,19 +186,62 @@ function createDesktopTranscript(chat, openRestart) {
     return { append, finish };
   }
 
+  function deliverySection(commands) {
+    const group = element("section","delivery-evidence");
+    const tests = commands.filter(({command,args}) => {
+      const executable = command.split(/[\\/]/).at(-1).toLowerCase().replace(/\.(exe|cmd)$/,"");
+      if (executable === "node") return args[0] === "--test";
+      if (["python","python3","py"].includes(executable)) return args[0] === "-m" && ["pytest","unittest"].includes(args[1]);
+      if (["pytest","ctest","vitest","jest"].includes(executable)) return true;
+      if (["npm","pnpm","yarn","bun","cargo","go","dotnet"].includes(executable))
+        return args[0] === "test" || (args[0] === "run" && args[1] === "test");
+      return false;
+    });
+    const observed = tests.map(test => test.timedOut ? "timed out" : test.cancelled ? "cancelled" :
+      Number.isInteger(test.exitCode) ? "exit "+test.exitCode : "exit unconfirmed");
+    group.append(element("h4","","Delivery evidence"),element("p","delivery-tests",tests.length
+      ? "Test command results in order: "+observed.join(", ") : "No recognized test command result recorded for this turn."));
+    const refresh = element("button","work-path","Check branch PR and checks");
+    refresh.type = "button";
+    const remote = element("div","delivery-remote");
+    remote.setAttribute("role","status");
+    refresh.onclick = async () => {
+      refresh.disabled = true;
+      remote.textContent = "Checking the current branch…";
+      try {
+        const evidence = await window.codefactory.deliveryEvidence();
+        const lines = [];
+        if (evidence.branch) lines.push("Current branch "+evidence.branch+" · "+(evidence.localHead || "no commits"));
+        if (evidence.number) {
+          lines.push(evidence.repository+" #"+evidence.number+" · "+evidence.state, "PR head "+evidence.head);
+          if (evidence.head !== evidence.localHead) lines.push("The PR head differs from the local checkout.");
+          for (const check of evidence.checks) lines.push(check.name+" · "+check.state);
+          if (evidence.totalChecks > evidence.checks.length) lines.push("Showing "+evidence.checks.length+" of "+evidence.totalChecks+" checks.");
+          if (!evidence.totalChecks && !evidence.notice) lines.push("No checks reported for this head.");
+        }
+        if (evidence.notice) lines.push(evidence.notice);
+        if (evidence.checkedAt) lines.push("Checked "+new Date(evidence.checkedAt).toLocaleString());
+        remote.textContent = lines.join("\n");
+      } catch { remote.textContent = "Branch evidence unavailable. Refresh to try again."; }
+      finally { refresh.disabled = false; refresh.textContent = "Refresh branch PR and checks"; }
+    };
+    group.append(refresh,remote);
+    return group;
+  }
+
   function workSummary(article, work) {
     const {files,commands}=work;
     const parts=[];
     if (files.length) parts.push(files.length + (files.length === 1 ? " file changed" : " files changed"));
     if (commands.length) parts.push(commands.length + (commands.length === 1 ? " command" : " commands"));
-    if (!parts.length) return;
     const panel=element("details","turn-work");
     const summary=element("summary");
-    summary.append(element("strong","","Work summary"), element("span","work-count",parts.join(" · ")));
+    summary.append(element("strong","",parts.length ? "Work summary" : "Delivery evidence"), element("span","work-count",parts.join(" · ")));
     panel.append(summary);
     panel.addEventListener("toggle",()=>{
       if (!panel.open || panel.childElementCount > 1) return;
       const body=element("div","work-body");
+      body.append(deliverySection(commands));
       for (const file of files) {
         const path = element("button","work-path",file.path);
         path.type = "button";
@@ -214,13 +257,13 @@ function createDesktopTranscript(chat, openRestart) {
         const heading=element("h4","work-command");
         const status=command.terminationSignal ? "Signal " + command.terminationSignal :
           Number.isInteger(command.exitCode) ? "Exit " + command.exitCode : "Exit code unavailable";
-        const outcome=[command.cancelled && "Cancelled",command.timedOut && "Timed out",status].filter(Boolean).join(" · ");
+        const outcome=[command.jobId && "Background job "+command.jobId,command.cancelled && "Cancelled",command.timedOut && "Timed out",status].filter(Boolean).join(" · ");
         heading.append(element("code","",argv.join(" ")),element("span","work-exit",outcome));
         body.append(heading);
         for (const stream of ["stdout","stderr"]) {
           if (!command[stream]) continue;
           const output = element("pre","work-output");
-          body.append(element("div","work-stream",stream),output);
+          body.append(element("div","work-stream",command.combinedOutput ? "Combined output" : stream),output);
           void renderOutputLinks(output,command[stream]);
         }
         if (command.truncated) body.append(element("div","work-stream","Output truncated"));
@@ -278,7 +321,7 @@ function createDesktopTranscript(chat, openRestart) {
     article.append(...panels);
   }
 
-  function row(label, text, prepend, index, work, attachments) {
+  function row(label, text, prepend, index, work, attachments, restartable=true) {
     const user = label === "You";
     const article = element("article", "chat-turn");
     article.dataset.role = user ? "user" : "assistant";
@@ -290,7 +333,7 @@ function createDesktopTranscript(chat, openRestart) {
     let writer;
     if (user) {
       showUserTurn(article,text,attachments);
-      if (Number.isSafeInteger(index)) setUserIndex(article,index);
+      if (restartable && Number.isSafeInteger(index)) setUserIndex(article,index);
     } else {
       const markdown = assistantWriter(body);
       // The rendered DOM drops Markdown delimiters and contains UI labels.
@@ -304,7 +347,7 @@ function createDesktopTranscript(chat, openRestart) {
         finish(summary, replyIndex) {
           markdown.finish();
           if (Number.isSafeInteger(replyIndex)) article.dataset.messageIndex = String(replyIndex);
-          if (summary) workSummary(article, summary);
+          if (summary || (source && Number.isSafeInteger(replyIndex))) workSummary(article, summary || {files:[],commands:[]});
           if (source) {
             const actions = element("div", "reply-actions");
             actions.append(...copyControl("Copy reply", "Copy reply as Markdown", () => source));

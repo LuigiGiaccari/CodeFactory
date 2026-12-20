@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { createEngine } from "../packages/engine/index.js";
+import { readAccounting } from "../packages/engine/sessions.js";
+import fixture from "./conversation-fixture.cjs";
+
+async function setup(t, respond) {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-agent-work-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:5}));
+  const workspace=path.join(tmp,"repo"), home=path.join(tmp,"data"), profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  const profile = fixture.profile(9999);
+  profile.compaction.inputTokens = 24000;
+  await fs.writeFile(profilePath,JSON.stringify(profile));
+  t.mock.method(globalThis,"fetch",async(_url,{body,signal})=>{
+    const message = await respond(JSON.parse(body),signal);
+    return Response.json({choices:[{message}],usage:{prompt_tokens:4,completion_tokens:2}});
+  });
+  return {engine:await createEngine({profilePath,home}),workspace,home};
+}
+
+function tools(...calls) {
+  return {role:"assistant",content:null,tool_calls:calls.map(([name,args],i)=>({
+    id:name+"-"+i,type:"function",function:{name,arguments:JSON.stringify(args)},
+  }))};
+}
+
+test("delegate separate read-only questions concurrently and account for every investigator request",async t=>{
+  let arrived=0, release;
+  const both = new Promise(resolve=>{release=resolve;});
+  const approvals=[];
+  const {workspace,home,engine}=await setup(t,async ({messages,tools:available})=>{
+    const last=messages.at(-1), prompt=messages.findLast(message=>message.role==="user").content;
+    if (prompt==="Check both") {
+      if (last.role==="user") return tools(["investigate",{questions:["alpha","beta"]}]);
+      const reports=JSON.parse(last.content);
+      assert.deepEqual(reports.map(item=>[item.question,item.status,item.calls,item.inspections]),
+        [["alpha","completed",2,1],["beta","completed",2,1]]);
+      assert.match(reports[0].answer,/alpha evidence/);
+      assert.match(reports[1].answer,/did not approve/);
+      return {content:"Findings received."};
+    }
+    assert.deepEqual(available.map(tool=>tool.function.name).sort(),["read_file","search_workspace"]);
+    assert.ok(!messages.some(message=>message.content==="Check both"));
+    if (last.role==="user") {
+      if (++arrived===2) release();
+      await Promise.race([both,delay(1500,undefined,{ref:false}).then(()=>{throw Error("Investigations did not overlap");})]);
+      return tools(["write_file",{path:"forbidden",content:"changed"}],["read_file",{path:prompt+".txt"}]);
+    }
+    assert.match(messages.at(-2).content,/only the listed read tools/);
+    return {content:last.content};
+  });
+  await fs.writeFile(path.join(workspace,"alpha.txt"),"alpha evidence");
+  let prompting=false;
+  const result=await engine.run({workspace,prompt:"Check both",
+    actPermissions:{read:false,edit:true,commands:true,mcp:true,web:true},
+    approveRead:async ({arguments:args})=>{
+      assert.equal(prompting,false);
+      prompting=true;
+      approvals.push(args.path);
+      await delay(10);
+      prompting=false;
+      return args.path==="alpha.txt";
+    }});
+  assert.equal(result.text,"Findings received.");
+  assert.deepEqual(approvals.sort(),["alpha.txt","beta.txt"]);
+  await assert.rejects(fs.stat(path.join(workspace,"forbidden")),{code:"ENOENT"});
+  const {ledger}=await readAccounting(home,workspace,result.sessionId);
+  assert.equal(ledger.filter(entry=>entry.kind==="investigation").length,4);
+  assert.equal(result.cost.calls,6);
+  assert.equal(result.cost.tokens.inputTokens,24);
+});
+
+test("cancelling the parent stops both active investigators and releases the session",async t=>{
+  const controller=new AbortController();
+  let arrived=0;
+  const {workspace,engine}=await setup(t,async ({messages},signal)=>{
+    const prompt=messages.at(-1).content;
+    if (prompt==="Stop both") return tools(["investigate",{questions:["first","second"]}]);
+    if (prompt==="Resume") return {content:"Ready."};
+    if (++arrived===2) controller.abort(Error("Stopped by parent"));
+    await delay(5000,undefined,{signal});
+    return {content:"Unexpected continuation."};
+  });
+  await assert.rejects(engine.run({workspace,prompt:"Stop both",signal:controller.signal}));
+  assert.equal(arrived,2);
+  const [session]=await engine.sessions(workspace);
+  assert.equal((await engine.run({workspace,sessionId:session.sessionId,prompt:"Resume"})).text,"Ready.");
+});
+
+test("an agent starts a job once, reads its observed exit, and cannot access it in another chat",async t=>{
+  const args=["-e","setTimeout(()=>{console.log('finished-test');process.exitCode=7;},100)"];
+  const approvals=[];
+  let jobId;
+  const {workspace,engine}=await setup(t,async ({messages,tools:available})=>{
+    const request=messages.findLast(message=>message.role==="user").content, last=messages.at(-1);
+    if (request==="Read only") {
+      assert.ok(!available.some(tool=>["start_job","cancel_job","investigate"].includes(tool.function.name)));
+      return {content:"Read only."};
+    }
+    if (request==="Other chat") {
+      if (last.role==="user") return tools(["job_output",{id:jobId}]);
+      assert.match(last.content,/not found in this conversation/);
+      return {content:"Isolated."};
+    }
+    if (last.role==="user") return tools(["start_job",{command:process.execPath,args}]);
+    if (last.tool_call_id.startsWith("start_job")) {
+      jobId=JSON.parse(last.content).id;
+      return tools(["list_jobs",{}],["job_output",{id:jobId,waitSeconds:30}],["job_output",{id:jobId}]);
+    }
+    assert.equal(JSON.parse(messages.at(-3).content).jobs[0].id,jobId);
+    const report=JSON.parse(last.content);
+    assert.deepEqual([report.state,report.exitCode],["failed",7]);
+    assert.match(report.output,/finished-test/);
+    return {content:"Observed failed check."};
+  });
+  const result=await engine.run({workspace,prompt:"Run a long test",approveCommand:proposal=>{
+    approvals.push(proposal);
+    return proposal.command===process.execPath && JSON.stringify(proposal.args)===JSON.stringify(args);
+  }});
+  assert.equal(result.text,"Observed failed check.");
+  assert.equal(approvals.length,1);
+  assert.equal(result.work.commands.length,1);
+  assert.equal(result.work.commands[0].jobId,jobId);
+  assert.deepEqual(result.work.commands[0].args,args);
+  assert.equal(result.work.commands[0].exitCode,7);
+  assert.match(result.work.commands[0].stdout,/finished-test/);
+  assert.equal((await engine.jobOutput({workspace,sessionId:result.sessionId,id:jobId})).exitCode,7);
+  assert.equal((await engine.run({workspace,prompt:"Other chat"})).text,"Isolated.");
+  await engine.run({workspace,prompt:"Read only",mode:"ask"});
+});
+
+test("model cancellation uses a distinct command approval for the selected job",async t=>{
+  let jobId;
+  const {workspace,engine}=await setup(t,async ({messages})=>{
+    const prompt=messages.findLast(message=>message.role==="user").content,last=messages.at(-1);
+    if (last.role==="user") {
+      if (prompt==="Start") return tools(["start_job",{command:process.execPath,args:["-e","setTimeout(()=>{},60000)"]}]);
+      return tools(["cancel_job",{id:jobId}]);
+    }
+    if (prompt==="Start") jobId=JSON.parse(last.content).id;
+    else if (prompt==="Decline") assert.match(last.content,/did not approve cancelling/);
+    else assert.equal(JSON.parse(last.content).state,"cancelled");
+    return {content:"Done."};
+  });
+  const first=await engine.run({workspace,prompt:"Start",approveCommand:p=>p.command===process.execPath});
+  const session={workspace,sessionId:first.sessionId};
+  t.after(()=>engine.cancelJob({...session,id:jobId}).catch(()=>{}));
+  await engine.run({...session,prompt:"Decline",approveCommand:()=>false});
+  assert.equal((await engine.jobStatus({...session,id:jobId})).state,"running");
+  await engine.run({...session,prompt:"Cancel",approveCommand:p=>
+    p.command==="Cancel background job" && p.args[0]===jobId && p.args[1]===process.execPath});
+  assert.equal((await engine.jobStatus({...session,id:jobId})).state,"cancelled");
+});

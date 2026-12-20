@@ -28,6 +28,7 @@ export function continuityNotes(previous, messages, start, end, clean=text=>text
   const commandIds = new Set();
   for (let i=start;i<end;i++) {
     const message = messages[i], number = offset+i+1, body = message.content;
+    if (message.sideQuestion) continue;
     if (message.role !== "tool") commandIds.clear();
     if (typeof body === "string" && body.trim()) {
       if (message.role === "user") remember("Goal",number,body);
