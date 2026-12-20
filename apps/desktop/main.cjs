@@ -108,6 +108,7 @@ async function initialize() {
     path.resolve(__dirname) === path.join(path.dirname(process.execPath), "resources", "app");
   const { checkUpdate, downloadUpdate } = await import(pathToFileURL(path.join(__dirname, "engine/updates.js")).href);
   const currentVersion = require("./package.json").version;
+  const {createDesktopUpdater,hasUpdateWorker} = require("./updates.cjs");
   const pendingActions = new Set();
   async function trackAction(action) {
     pendingActions.add(action);
@@ -121,11 +122,15 @@ async function initialize() {
       return "Finish your secondary conversations and close their windows before restarting.";
     const idle = () => !chat.win.isDestroyed() && chat.win.isEnabled() && !chat.win.getChildWindows().length &&
       conversations.size === 1 && !pendingActions.size;
+    if (!idle())
+      return "Finish the current action or dialog, then select Restart to update.";
+    if (await hasUpdateWorker(path.dirname(process.execPath)))
+      return "A background job is running. Finish or cancel it before restarting to update.";
     if (!idle() || await chat.win.webContents.executeJavaScript('Boolean(document.querySelector("dialog[open]"))') || !idle())
       return "Finish the current action or dialog, then select Restart to update.";
     chat.win.webContents.session.flushStorageData();
   }
-  const updater = require("./updates.cjs").createDesktopUpdater({
+  const updater = createDesktopUpdater({
     currentVersion, destination: packagedWindows ? path.dirname(process.execPath) : null,
     data, checkUpdate, downloadUpdate, restartBlocker, quit:() => app.quit(),
     publish: state => {
