@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { readSession, withSession } from "../packages/engine/sessions.js";
-import { compactContext, projected } from "../packages/engine/context.js";
+import { compactContext, estimateTokens, projected } from "../packages/engine/context.js";
+import { excerpt } from "../packages/engine/continuity.js";
 
 async function setup(t, respond, compaction, profileOptions = {}) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-mode-context-"));
@@ -327,6 +328,111 @@ test("a long tool sequence compacts between complete tool cycles and retains the
   assert.deepEqual(view.at(-1),transcript.at(-1));
   for (const [i,m] of view.entries()) if (m.role === "tool") assert.equal(view[i-1].tool_calls[0].id,m.tool_call_id);
   assert.deepEqual(session.messages,transcript);
+});
+
+for (const knownWindow of [true,false]) {
+  test("a large parallel tool batch finishes and preserves original results with "+(knownWindow?"a declared":"an unreported")+" model window",async t=>{
+    const window=8192;
+    const input="Keep the file format. Report both endings.";
+    const contents=[0,1].map(i=>"Start "+i+"\n"+'中😀\\"'.repeat(28000)+"\nEnding "+i);
+    let rejected=0, summaries=0;
+    const {workspace,home,engine}=await setup(t,body=>{
+      if (body.messages[0].content?.startsWith("Summarize earlier")) {
+        summaries++;
+        return {content:"Keep the requested format [m1]."};
+      }
+      if (body.messages.at(-1).role==="user")
+        return {tool_calls:contents.map((_,i)=>({id:"read-"+i,type:"function",
+          function:{name:"read_file",arguments:JSON.stringify({path:i+".txt"})}}))};
+      const size=estimateTokens(body.messages)+estimateTokens(body.tools);
+      if (size>window) {
+        rejected++;
+        return {error:{code:"context_length_exceeded",message:"test limit"}};
+      }
+      assert.equal(body.messages.at(-3).tool_calls.length,2);
+      assert.ok(body.messages.some(message=>message.role==="user" && message.content===input));
+      for (const [i,result] of body.messages.slice(-2).entries()) {
+        assert.equal(result.tool_call_id,"read-"+i);
+        assert.ok(result.content.startsWith("Start "+i));
+        assert.ok(result.content.includes("tool output omitted"));
+        assert.ok(result.content.endsWith("Ending "+i));
+        assert.ok(result.content.isWellFormed());
+      }
+      return {content:"Both endings verified."};
+    },knownWindow?{strategy:"summary"}:{strategy:"basic"},{models:[knownWindow?{id:"sample",maxInputTokens:window}:{id:"sample"}]});
+    for (const [i,content] of contents.entries()) await fs.writeFile(path.join(workspace,i+".txt"),content);
+    const result=await engine.run({workspace,prompt:input});
+    assert.equal(result.text,"Both endings verified.");
+    assert.equal(rejected,knownWindow?0:1);
+    assert.equal(summaries,knownWindow?1:0);
+    const full=await readSession(home,workspace,result.sessionId);
+    assert.deepEqual(full.messages.filter(m=>m.role==="tool").map(m=>m.content),contents);
+  });
+}
+
+test("repeated fallback compaction retains paths, a changed decision and command evidence",async()=>{
+  const config={models:[{id:"sample"}],compaction:{inputTokens:2048}};
+  const session={messages:[
+    {role:"user",content:"Review the import path. Preserve lib/config.schema.json and version 3.2.1."},
+    {role:"assistant",tool_calls:[{id:"cmd",function:{name:"run_command",arguments:"{}"}}]},
+    {role:"tool",tool_call_id:"cmd",content:JSON.stringify({exitCode:1,stdout:"",stderr:"Failure in parser.test.js:17"})},
+    {role:"user",content:"Actually, use fixtures/types.v2.json instead."},
+  ]};
+  for (let round=0;round<4;round++) {
+    for (let i=0;i<200;i++) session.messages.push({role:"user",content:"Inspect observation "+i},
+      {role:"assistant",content:"Read "+i+"."});
+    assert.ok(await compactContext({config,session,model:"sample",reason:"threshold",
+      trackedCall:async()=>{throw Object.assign(Error("test outage"),{name:"ProviderError"});},save:async()=>{}}));
+    const summary=session.compaction.summary;
+    assert.match(summary,/Constraint \[m1\]: Preserve lib\/config\.schema\.json and version 3\.2\.1\./);
+    assert.match(summary,/Check \[m3\]: Command exit code 1: Failure in parser\.test\.js:17/);
+    assert.match(summary,/Decision \[m4\]: Actually, use fixtures\/types\.v2\.json instead\./);
+  }
+});
+
+test("summary requests fit the selected summary model including Unicode, JSON escapes and instructions",async()=>{
+  const sample="😀🧪 first line\n最後の行 🧪😀";
+  for (let limit=0;limit<=sample.length;limit++) {
+    const text=excerpt(sample,limit);
+    assert.ok(text.isWellFormed() && text.length<=limit);
+  }
+  for (const capacity of [64,256]) {
+    const config={models:[{id:"main"},{id:"lite",maxInputTokens:capacity}],
+      compaction:{inputTokens:2048,summaryModel:"lite"}};
+    const session={messages:Array.from({length:400},(_,i)=>({role:i%2?"assistant":"user",
+      content:(i%2?"Decision: ":"Preserve: ")+"測\u0007😀".repeat(90)}))};
+    let calls=0;
+    await compactContext({config,session,model:"main",reason:"manual",save:async()=>{},
+      trackedCall:async(_kind,request)=>{
+        calls++;
+        assert.equal(request.model,"lite");
+        assert.ok(estimateTokens(request.messages)<=capacity);
+        assert.ok(request.messages[1].content.isWellFormed());
+        return {text:"Keep the fixture constraint [m1]."};
+      }});
+    assert.equal(calls,capacity===64?0:1);
+    assert.equal(session.compaction.strategy,capacity===64?"basic":"summary");
+  }
+});
+
+test("a second compaction can shrink live tool output at an unchanged archive boundary without persisting it",async()=>{
+  const receipt={role:"tool",tool_call_id:"r",content:"Private memory lookup completed."};
+  const session={messages:[{role:"user",content:"Review these notes."},
+    {role:"assistant",tool_calls:[{id:"r",function:{name:"recall_memory",arguments:"{}"}}]},receipt],
+    compaction:{covered:1,count:1,strategy:"basic",summary:"Review the notes.",evidence:{Goal:[{number:1,text:"Review the notes."}]}}};
+  const config={models:[{id:"main",maxInputTokens:1200}]};
+  const live={...receipt,content:"private-fixture\n"+"測".repeat(20000)+"\nend of notes"};
+  const resolve=m=>m===receipt?live:m;
+  assert.ok(await compactContext({config,session,model:"main",reason:"overflow",resolve,reservedTokens:350,save:async()=>{}}));
+  assert.equal(session.compaction.covered,1);
+  const view=projected(session,session.compaction,resolve);
+  assert.ok(estimateTokens(view)+350<=1200);
+  assert.match(view.at(-1).content,/private-fixture[\s\S]*omitted[\s\S]*end of notes/);
+  assert.ok(!JSON.stringify(session).includes("private-fixture"));
+  assert.deepEqual(projected(session).at(-1),receipt);
+  session.messages.push({role:"user",content:"New task."},{role:"assistant",tool_calls:[{id:"r2",function:{name:"read_file",arguments:"{}"}}]},
+    {role:"tool",tool_call_id:"r2",content:"a".repeat(4000)});
+  assert.equal(projected(session).at(-1),session.messages.at(-1));
 });
 
 test("private memory tool payloads and private tool parse failures stay out of transcripts, summaries, and reports",async t => {

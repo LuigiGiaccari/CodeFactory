@@ -21,16 +21,31 @@ export async function readJson(file, fallback) {
   catch (error) { if (error.code === "ENOENT") return fallback; throw error; }
 }
 
-export async function withFileLock(file, label, action) {
+async function acquireLock(lock,label,waitMs) {
+  const deadline=performance.now()+waitMs;
+  for (let pause=10;;pause=Math.min(100,pause*2)) {
+    try { return await fs.open(lock,"wx",0o600); }
+    catch (error) {
+      // On Windows a lock being unlinked can briefly deny CREATE_NEW before it disappears.
+      if (error.code !== "EEXIST" && !(waitMs && process.platform==="win32" && error.code==="EPERM")) throw error;
+      const remaining=deadline-performance.now();
+      if (remaining<=0) {
+        if (error.code!=="EEXIST") throw error;
+        throw new Error(label + " is being edited by another client. Retry after it finishes.");
+      }
+      await delay(Math.min(remaining,pause*(0.5+Math.random())));
+    }
+  }
+}
+
+export async function withFileLock(file, label, action, waitMs=0) {
   const lock = file + ".lock";
-  let handle;
-  try { handle = await fs.open(lock,"wx",0o600); }
-  catch (error) { if (error.code === "EEXIST") throw new Error(label + " is being edited by another client. Retry after it finishes."); throw error; }
+  const handle = await acquireLock(lock,label,waitMs);
   try { return await action(); }
   finally { await handle.close(); await fs.unlink(lock); }
 }
 
-export async function updateFile(file, initial, change, label) {
+export async function updateFile(file, initial, change, label, waitMs=0) {
   await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
   return withFileLock(file,label,async () => {
     const temp = file + "." + randomUUID() + ".tmp";
@@ -41,5 +56,5 @@ export async function updateFile(file, initial, change, label) {
       await publishFile(temp,file);
       return result;
     } finally { await fs.rm(temp,{force:true}); }
-  });
+  },waitMs);
 }

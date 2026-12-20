@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { findExecutable, toolEnvironment } from "./program.js";
+import { validText } from "./text-file.js";
 
 const exec = promisify(execFile);
 const excluded = new Set(["node_modules", "dist", "build", "coverage", "target", "__pycache__"]);
@@ -112,7 +113,7 @@ async function* candidates(root, folder, signal) {
   }
 }
 
-export async function searchWorkspace({ query, mode = "text", folder = ".", fileGlob }, root, signal) {
+export async function searchWorkspace({ query, mode = "text", folder = ".", fileGlob }, root, signal, {previewLocations = false} = {}) {
   signal?.throwIfAborted();
   if (typeof query !== "string" || !query.trim() || query.length > 256 || /[\0\r\n]/u.test(query))
     throw new Error("Use a single-line literal search of 1 to 256 characters.");
@@ -157,7 +158,7 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
         let length = 0;
         try {
           const opened = await handle.stat();
-          if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev ||
+          if (!opened.isFile() || (previewLocations && opened.nlink !== 1) || opened.ino !== stat.ino || opened.dev !== stat.dev ||
               path.relative(file, await fs.realpath(file)) !== "") continue;
           while (length < buffer.length) {
             const read = await handle.read(buffer, length, buffer.length - length, length);
@@ -170,13 +171,17 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
         if (length > fileLimit || data.includes(0)) continue;
         let text;
         try { text = new TextDecoder("utf-8", { fatal: true }).decode(data); } catch { continue; }
-        const lines = text.split(/\r?\n/);
+        if (previewLocations && !validText(text)) continue;
+        const lines = text.split(/\r\n|[\r\n]/);
         for (let i = 0; i < lines.length; i++) {
           let at = lines[i].indexOf(query);
           if (at < 0) continue;
           const whole = exactSymbol?.exec(lines[i]);
           if (whole) at = whole.index;
-          add(exactSymbol && !whole ? 1 : 0, { path: name, line: i + 1, text: lines[i].slice(Math.max(at - 80, 0), at + query.length + 80) });
+          const snippetStart = Math.max(at - 80, 0);
+          const match = { path: name, line: i + 1, text: lines[i].slice(snippetStart, at + query.length + 80) };
+          if (previewLocations) Object.assign(match,{column:at+1, snippetOffset:at-snippetStart});
+          add(exactSymbol && !whole ? 1 : 0, match);
           if (full()) break;
         }
       }

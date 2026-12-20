@@ -5,7 +5,7 @@ const { pathToFileURL } = require("node:url");
 const { homedir } = require("node:os");
 const {randomUUID} = require("node:crypto");
 const {createBrowserPane} = require("./browser.cjs");
-const {listDirectory, previewFile, findFiles} = require("./workspace-files.cjs");
+const {listDirectory, previewFile, findFiles, findText, resolveLocations} = require("./workspace-files.cjs");
 
 app.setName("CodeFactory");
 const dataRoot = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
@@ -170,12 +170,35 @@ async function initialize() {
     const workspace = chat?.host.activeWorkspace();
     if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
       throw Error("Choose a workspace to browse its files.");
-    if (request.action === "find") {
+    if (request.action === "chatChanges" || request.action === "turnFile") {
+      if (!request.sessionId || request.sessionId !== chat.host.activeSession())
+        throw Error("Open this conversation again to review its changes.");
+      chat.changeRequest?.abort();
+      const controller = new AbortController();
+      chat.changeRequest = controller;
+      try {
+        const home = dataHome(), manifest = await readManifest(home,workspace,request.sessionId);
+        const result = request.action === "chatChanges" ? await changedFilesInChat(home,manifest,controller.signal) :
+          await recordedFileAtTurn(home,manifest,request.start,request.path);
+        controller.signal.throwIfAborted();
+        if (workspace !== chat.host.activeWorkspace() || request.sessionId !== chat.host.activeSession())
+          throw Error("The conversation changed. Select a file again.");
+        return result;
+      } finally {
+        if (chat.changeRequest === controller) chat.changeRequest = undefined;
+      }
+    }
+    if (request.action === "resolveLocations") {
+      const pairs = await resolveLocations(workspace,request.paths);
+      return workspace === chat.host.activeWorkspace() && request.workspaceKey === chat.workspaceKey ? pairs : [];
+    }
+    if (request.action === "find" || request.action === "findText") {
       chat.fileSearch?.abort();
       const controller = new AbortController();
       chat.fileSearch = controller;
       try {
-        const found = await findFiles(workspace,request.query,searchWorkspace,controller.signal);
+        const search = request.action === "findText" ? findText : findFiles;
+        const found = await search(workspace,request.query,searchWorkspace,controller.signal);
         controller.signal.throwIfAborted();
         return found;
       } finally {
@@ -249,7 +272,8 @@ async function initialize() {
   const {selectionFromPreview,reviewImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readText} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
-  const {dataHome,listSessions,searchSessions,organizeSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const {dataHome,listSessions,searchSessions,organizeSession,readManifest} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const {changedFilesInChat,recordedFileAtTurn} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   await openConversation(settings.workspace,false);
   if (packagedWindows) void updater.start();
@@ -335,6 +359,7 @@ async function initialize() {
         return instance;
       },
       post: (msg) => {
+        if (msg.type === "clear") chat.changeRequest?.abort();
         if (msg.type === "location") locationRevision = revision;
         if (msg.type === "location" && msg.workspaceKey!==chat.workspaceKey) {
           chat.searchController?.abort();
@@ -404,6 +429,7 @@ async function initialize() {
     conversations.set(contents,chat);
     win.on("focus",refreshHistory);
     win.once("closed", () => {
+      chat.changeRequest?.abort();
       chat.searchController?.abort();
       chat.fileSearch?.abort();
       conversations.delete(contents);

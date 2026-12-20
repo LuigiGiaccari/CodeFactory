@@ -33,7 +33,7 @@ function pickRule(group, request) {
   return group.rules.find(rule => admits(rule,request,false));
 }
 
-function eligibleTokens(model) {
+export function modelInputCapacity(model) {
   const context = model.contextWindow ?? Infinity;
   const available = context - (model.maxOutputTokens ?? 0);
   return Math.min(model.maxInputTokens ?? Infinity,available);
@@ -72,7 +72,7 @@ export function selectRoute(profile, request = {}) {
     if (disabled.has(id)) excluded.disabled.push(id);
     else if (failed.has(id)) excluded.failed.push(id);
     else if (request.hasImages && !model.images) excluded.images.push(id);
-    else if (eligibleTokens(model) < demand) excluded.context.push(id);
+    else if (modelInputCapacity(model) < demand) excluded.context.push(id);
     else candidates.push(id);
   }
   if (candidates.length === 0 && group.allowContextOverflow && !fixed) candidates.push(...excluded.context);

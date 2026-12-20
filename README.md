@@ -142,7 +142,7 @@ codefactory execute-plan --workspace . --session <id>
 codefactory compact --workspace . --session <id>
 ```
 
-In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Compact context** shortens the history sent to the model. It retains conversation evidence by message number, including goals, constraints, decisions, tool actions, results and open work. Provider summaries and the local fallback share these references. The saved conversation keeps its original messages and cost ledger. Automatic compaction uses the selected model's budget and can retry a context overflow. The external profile accepts `compaction.strategy` (`summary` or `basic`), `threshold` (a fraction), `inputTokens`, and an optional `summaryModel`. Provider-generated summaries are metered. Basic compaction runs locally.
+In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Compact context** shortens the history sent to the model. It retains conversation evidence by message number, including goals, constraints, decisions, tool actions, results and open work. When a large tool result would crowd out the conversation, the model can receive a marked excerpt with the beginning and end of the output. The saved journal keeps the full original record and cost ledger. Automatic compaction budgets for instructions, tools and images, and can retry a context overflow. The external profile accepts `compaction.strategy` (`summary` or `basic`), `threshold` (a fraction), `inputTokens`, and an optional `summaryModel`. Provider-generated summaries are metered. Basic compaction and the fallback for a summary request too large for its model run locally.
 
 ### Restart and review file changes
 
@@ -175,13 +175,15 @@ Open **Conversation messages** to send a note to another saved conversation in t
 
 ### Long histories and prompt suggestions
 
-Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
+Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Paging and transcript search can skip whole segments that contain only tool traffic. Older journals remain readable. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
 
-Type a draft and choose **Suggest prompt** to ask the configured model for a revision using the conversation's recent work, compacted context and mode. Inspect the result, then choose **Use suggestion** or **Discard**. The preview has its own cost entry and sending the revised prompt is a separate action. In the CLI, use `suggest --session <id> --prompt "Investigate the remaining failure"`.
+Type a draft and choose **Suggest prompt** to ask the configured model for a revision. The request keeps the draft intact and gives the latest user request and assistant reply priority when fitting history to the model. Choose **Use suggestion** to copy the revision into the composer. The preview has its own cost entry. In the CLI, use `suggest --session <id> --prompt "Investigate the remaining failure"`.
+
+For automatic suggestions in Desktop or VS Code, open **Suggest prompt** and enable **Suggest a follow-up after each reply in this chat**. After a successful reply, an empty composer can show a proposed next message based on the visible conversation. Choose **Use in draft** to edit it or **Dismiss** to clear it. Starting to type cancels a pending suggestion. The setting is per conversation, defaults to off, and each request is metered.
 
 ### Private memory and conversation import
 
-Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. You can switch between unfinished notes in the dialog. Closing it with unsaved edits lets you save them, discard them, or keep editing. A conversation captures its automatic notes on first use and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
+Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. You can switch between unfinished notes in the dialog. Closing it with unsaved edits lets you save them, discard them, or keep editing. A conversation captures its automatic notes on first use, including an empty selection, and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. An explicit memory lookup returns notes matching words in the query. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
 
 ```sh
 codefactory memory add --scope user --text "Use metric units."
@@ -222,6 +224,8 @@ Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choo
 
 Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. Type a filename or workspace-relative path. Each result shows its parent folder. Add a line number, such as `invoice-total.cjs:15`, to open that line in the preview. Use the arrow keys to select a result and Enter to open it.
 
+Choose **Find in files** to search the contents of workspace files for literal text. Results are grouped by file and show the line number and matching text. Select a match to highlight it in the current file, then choose **Ask about these lines** or **Add selected lines to message**.
+
 To quote code, highlight the characters in the numbered file preview and choose **Add selected lines to message**. The excerpt keeps its original spacing and line endings. To quote a web page, highlight the passage, right-click the highlighted text and choose **Add selection to conversation**. This creates a **Web selection** attachment containing only the selected page text. The command is available for regular page text, including text in frames. The desktop composer shows each attachment in the current draft, including the line range for selected code and a thumbnail for images. Select an attachment to preview it, or use its remove button to take it out of the draft.
 
 Choose **Ask about these lines** to attach the highlighted code and move to the message box. An empty draft opens with a question you can edit. If you already wrote a question, you can continue editing it. When you send selected code with workspace tools enabled, CodeFactory includes applicable instructions from the selected file’s directory and its ancestors in the first completion request.
@@ -235,6 +239,10 @@ The message box stays visible while you read the conversation. In Desktop, press
 When an edit would replace an existing text file, the review window shows the old and new line numbers and highlights additions and removals. Choose **Previous change** or **Next change** to move between changes, or **Full proposed file** to read the replacement before deciding. If the original cannot be compared, the window explains why.
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
+
+Select a source reference such as `src/invoice.cjs:4:10` in command output or the background job monitor to open that workspace file at the reported line and column. The log stays available and your message draft is preserved.
+
+In **Files**, select **Changed in this chat** to see which files have recorded edits across the conversation. Each path lists the turns that edited it. Select a turn to inspect its recorded change, or choose **Open current file** to read the workspace version.
 
 Choose **Copy reply** beneath an answer to copy its original Markdown, including headings, lists, and code fences. The button also works on replies in saved conversations.
 

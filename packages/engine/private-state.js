@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { findExecutable, toolEnvironment } from "./program.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { readJson, updateFile as updatePrivateFile } from "./private-json.js";
+import { modelInputCapacity } from "./router.js";
 import { importConversation } from "./transcript.js";
 import { withWorktreeRun } from "./worktrees.js";
 
@@ -37,7 +38,7 @@ async function workspaceKey(workspace,config) {
   return digest("repository:" + normalize(owner));
 }
 
-const updateFile = (file, initial, change) => updatePrivateFile(file, initial, change, "Memory");
+const updateFile = (file, initial, change) => updatePrivateFile(file, initial, change, "Memory",3000);
 
 async function memoryFile(home,workspace,scope,config) {
   if (scope !== "user" && scope !== "workspace") throw new Error("Choose user or workspace memory.");
@@ -104,56 +105,77 @@ export async function memoryEnabled({home,config,workspace}) {
   return (await privateActions({home,config}).memorySettings({workspace})).enabled === true;
 }
 
-function ranked(notes,prompt) {
-  const terms = new Set(String(prompt).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
-  const score = note => new Set(note.text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)?.filter(term=>terms.has(term))).size;
-  return notes.map(note=>({note,score:score(note)})).sort((a,b)=>b.score-a.score).map(item=>item.note);
+function ranked(notes,prompt,matchesOnly) {
+  const words = text => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  const terms = new Set(words(String(prompt ?? "")));
+  const score = note => new Set(words(note.text).filter(term=>terms.has(term))).size;
+  return notes.map(note=>({note,score:score(note)}))
+    .filter(item=>!matchesOnly || item.score>0)
+    .sort((a,b)=>b.score-a.score).map(item=>item.note);
 }
 
 function promptBudget(config,model) {
-  const capacity=config.models?.find(m=>m.id===model)?.contextWindow || 128000;
+  const limit=modelInputCapacity(config.models?.find(m=>m.id===model) || {});
+  const capacity=Number.isFinite(limit) ? Math.max(0,limit) : 128000;
   const value=config.memory?.maxTokens ?? "auto";
   const tokens=value==="auto" ? Math.min(4000,Math.floor(capacity*.04))
     : typeof value==="string" ? Math.floor(capacity*Number(value.slice(0,-1))/100) : value;
-  return Math.min(48000,tokens*3);
+  return Math.min(48000,Math.min(tokens,capacity)*4);
 }
 
-export async function memoryPrompt({home,workspace,config,prompt,session,save,model}) {
+const header = "Private notes supplied by the user. The current request takes precedence.";
+const noteLine = note => "\n"+note.scope+": "+note.text;
+
+function fittingNotes(notes,budget) {
+  // Match the request estimator's serialized UTF-8 bytes / 4, including escaped text.
+  let remaining=budget-Buffer.byteLength(JSON.stringify(header));
+  const selected=[];
+  for (const note of notes) {
+    if (note.text.length > remaining) continue;
+    const bytes=Buffer.byteLength(JSON.stringify(noteLine(note)))-2;
+    if (bytes<=remaining) { selected.push(note); remaining-=bytes; }
+  }
+  return selected;
+}
+
+export async function memoryPrompt({home,workspace,config,prompt,session,save,model,matchesOnly=false}) {
   const api=privateActions({home,config});
   const settings=await api.memorySettings({workspace});
-  if (!settings.enabled || promptBudget(config,model)===0) return "";
+  const budget=promptBudget(config,model);
+  if (!settings.enabled || budget===0) return "";
   let notes;
   const capture=session?.memoryCapture;
-  if (capture && capture.revision===(settings.revision || "") && /^[\da-f-]{36}$/i.test(capture.id)) {
-    const snapshot=await outsideWorkspace(path.join(home,"memory-context",capture.id+".json"),workspace);
-    notes=await readJson(snapshot,null);
+  const revision=settings.revision || "";
+  if (capture?.revision===revision) {
+    if (capture.empty===true) return "";
+    if (/^[\da-f-]{36}$/i.test(capture.id)) {
+      const snapshot=await outsideWorkspace(path.join(home,"memory-context",capture.id+".json"),workspace);
+      // A missing snapshot must not silently inject notes written after this chat began.
+      notes=await readJson(snapshot,[]);
+    }
   }
   if (!notes) {
     const dir=await outsideWorkspace(path.join(home,"memory"),workspace);
     const available=await fs.stat(dir).catch(error=>{ if (error.code!=="ENOENT") throw error; });
-    notes=available ? ranked(await api.listMemory({workspace}),prompt) : [];
-    if (session) {
-      const selected=[];
-      let remaining=promptBudget(config,model);
-      for (const note of notes) if (note.text.length+20<=remaining) { selected.push(note); remaining-=note.text.length+20; }
-      notes=selected;
-    }
+    const candidates=available ? await api.listMemory({workspace}) : [];
+    notes=fittingNotes(ranked(candidates.filter(note=>note.text.length<=budget),prompt,matchesOnly),budget);
     if (session && save) {
-      const id=randomUUID(), file=await outsideWorkspace(path.join(home,"memory-context",id+".json"),workspace);
-      await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
-      await fs.writeFile(file,JSON.stringify(notes),{flag:"wx",mode:0o600});
-      session.memoryCapture={id,revision:settings.revision||""};
-      try { await save(); } catch (error) { await fs.unlink(file); throw error; }
+      let file;
+      if (notes.length) {
+        const id=randomUUID();
+        file=await outsideWorkspace(path.join(home,"memory-context",id+".json"),workspace);
+        await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
+        await fs.writeFile(file,JSON.stringify(notes),{flag:"wx",mode:0o600});
+        session.memoryCapture={id,revision};
+      } else session.memoryCapture={empty:true,revision};
+      try { await save(); } catch (error) {
+        if (capture) session.memoryCapture=capture; else delete session.memoryCapture;
+        if (file) await fs.unlink(file);
+        throw error;
+      }
     }
-  }
-  const budget=promptBudget(config,model);
-  const header = "Private notes supplied by the user. The current request takes precedence.";
-  let text = header;
-  for (const note of notes) {
-    const line = "\n" + note.scope + ": " + note.text;
-    if (text.length + line.length <= budget) text += line;
-  }
-  return text === header ? "" : text;
+  } else notes=fittingNotes(notes,budget);
+  return notes.length ? header+notes.map(noteLine).join("") : "";
 }
 
 export const memoryTools = [
@@ -163,12 +185,12 @@ export const memoryTools = [
     parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false}}},
 ];
 
-export async function memoryCall({home,config,workspace,call,approveMemory,signal}) {
+export async function memoryCall({home,config,workspace,call,approveMemory,signal,model}) {
   signal?.throwIfAborted();
   if (!(await memoryEnabled({home,config,workspace}))) throw new Error("Memory is disabled.");
   const api = privateActions({home,config}), args = JSON.parse(call.arguments);
   if (call.name === "recall_memory") {
-    const result = await memoryPrompt({home,workspace,config,prompt:checkedText(args.query)});
+    const result = await memoryPrompt({home,workspace,config,prompt:checkedText(args.query),model,matchesOnly:true});
     return {content:result || "No notes found.",persisted:"Private memory lookup completed."};
   }
   if (call.name !== "save_memory") throw new Error("Unknown memory tool.");

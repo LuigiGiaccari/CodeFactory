@@ -73,6 +73,25 @@ test("preview bounds bytes, handles UTF-8 boundaries and rejects binary or inval
   }
 });
 
+test("Find in files returns previewable literal matches with exact source and snippet columns",async t => {
+  const {workspace,other} = await fixture(t);
+  const {searchWorkspace} = await import("../../../packages/engine/search.js");
+  const {findText} = require("../workspace-files.cjs");
+  const prefix = "x".repeat(90) + " bookkeeper ";
+  await fs.writeFile(path.join(workspace,"report.txt"),"header\r" + prefix + "book confirmed\r\n");
+  const external = path.join(other,"external.txt");
+  await fs.writeFile(external,"book");
+  await fs.link(external,path.join(workspace,"alias.txt"));
+  await fs.writeFile(path.join(workspace,".hidden.txt"),"book");
+  await fs.writeFile(path.join(workspace,"binary.dat"),"book\u0003");
+  const {matches,truncated} = await findText(workspace,"book",searchWorkspace);
+  assert.equal(truncated,false);
+  assert.equal(matches.length,1);
+  assert.deepEqual(matches[0],{path:"report.txt",line:2,column:prefix.length+1,
+    text:prefix.slice(-80) + "book confirmed",snippetOffset:80});
+  await assert.rejects(findText(workspace,"x\ny",searchWorkspace),/single-line literal/);
+});
+
 test("a recorded change opens a bounded range with absolute line numbers for attachments",async t => {
   const {workspace} = await fixture(t);
   const {readText} = await import("../../../packages/engine/text-file.js");
