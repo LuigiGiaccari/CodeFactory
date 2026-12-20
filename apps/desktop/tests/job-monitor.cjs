@@ -8,6 +8,18 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed}) {
     await toggle.filter({hasText:"Failed · exit 3"}).waitFor();
     await toggle.click();
     await output.filter({hasText:"Background check failed"}).waitFor();
+    await page.locator("#prompt").fill("What failed on this line?");
+    const ref = output.locator(".source-location");
+    await ref.waitFor();
+    await ref.press("Enter");
+    await page.waitForFunction(() => {
+      const field = document.getElementById("sideFilePreview");
+      return document.activeElement === field && field.selectionStart === field.value.split("\n").slice(0,4).join("\n").length+3;
+    });
+    assert.ok(await panel.isVisible());
+    assert.equal(await page.locator("#prompt").inputValue(),"What failed on this line?");
+    await page.locator("#prompt").fill("");
+    await page.locator("#sideConversations").click();
     await page.locator("#jobMonitorClose").click();
     return;
   }

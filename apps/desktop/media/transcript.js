@@ -218,7 +218,10 @@ function createDesktopTranscript(chat) {
         heading.append(element("code","",argv.join(" ")),element("span","work-exit",outcome));
         body.append(heading);
         for (const stream of ["stdout","stderr"]) {
-          if (command[stream]) body.append(element("div","work-stream",stream),element("pre","work-output",command[stream]));
+          if (!command[stream]) continue;
+          const output = element("pre","work-output");
+          body.append(element("div","work-stream",stream),output);
+          void renderOutputLinks(output,command[stream]);
         }
         if (command.truncated) body.append(element("div","work-stream","Output truncated"));
       }

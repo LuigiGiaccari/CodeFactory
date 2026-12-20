@@ -2,6 +2,7 @@ function actPermissionControls(by, post) {
   const categories = [
     ["read", by("permissionRead"), "reads"], ["edit", by("permissionEdit"), "edits"],
     ["commands", by("permissionCommands"), "commands"], ["mcp", by("permissionMcp"), "MCP tools"],
+    ["web", by("permissionWeb"), "web searches"],
   ];
   const trigger = by("actPermissions"), dialog = by("actPermissionsDialog");
   const scope = by("permissionScope"), fields = by("permissionFields"), full = by("permissionFull");

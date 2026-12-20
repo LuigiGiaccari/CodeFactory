@@ -4,7 +4,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createEngine } from "../packages/engine/index.js";
-import { withSession } from "../packages/engine/sessions.js";
+import { readManifest, withSession } from "../packages/engine/sessions.js";
+import { changedFilesInChat, recordedFileAtTurn } from "../packages/engine/history.js";
 import fixture from "./conversation-fixture.cjs";
 
 test("turn review retains applied diffs and observed command results at the same archived reply",async t=>{
@@ -38,6 +39,9 @@ test("turn review retains applied diffs and observed command results at the same
       if (last.role==="tool") return Response.json({error:{message:"Stopped"}},{status:400});
       message={role:"assistant",content:null,tool_calls:[write("kept.txt","kept","partial")]};
     }
+    if (last.role === "user" && prompt === "Revise") message={role:"assistant",content:null,tool_calls:[
+      write("fixture.txt","revised\n","later"),write("second.txt","second","other"),
+    ]};
     return Response.json({choices:[{message,finish_reason:message.tool_calls ? "tool_calls" : "stop"}]});
   });
   const options={profilePath,home};
@@ -60,6 +64,8 @@ test("turn review retains applied diffs and observed command results at the same
   await fs.writeFile(target,"later content");
   assert.equal((await engine.run({...session,prompt:"Follow up"})).work,undefined);
   await withSession(home,workspace,session.sessionId,async(record,_root,save)=>{
+    // Pre-index work descriptors keep paths only inside the archived evidence.
+    delete record.restartTurns[0].work.paths;
     for (let i=0;i<130;i++) record.messages.push({role:i%2 ? "assistant" : "user",content:"Later "+i});
     await save();
   });
@@ -68,6 +74,15 @@ test("turn review retains applied diffs and observed command results at the same
   assert.deepEqual(entries,[{role:"assistant",text:"Finished.",index:result.replyIndex,work:result.work}]);
   const prior=await reopened.conversationPage({...session,before:result.replyIndex,limit:1});
   assert.equal(prior.entries[0].work,undefined);
+  const revised = await reopened.run({...session,prompt:"Revise",approveEdit:()=>true});
+  const manifest = await readManifest(home,workspace,session.sessionId);
+  const later = {start:manifest.restartTurns.at(-1).start,number:68};
+  assert.deepEqual(await changedFilesInChat(home,manifest),[
+    {path:"fixture.txt",turns:[{start:0,number:1},later]}, {path:"second.txt",turns:[later]},
+  ]);
+  assert.deepEqual(await recordedFileAtTurn(home,manifest,0,"fixture.txt"),files[0]);
+  assert.deepEqual(await recordedFileAtTurn(home,manifest,later.start,"fixture.txt"),revised.work.files[0]);
+  await assert.rejects(recordedFileAtTurn(home,manifest,0,"second.txt"),/did not change/);
   let failure;
   await assert.rejects(reopened.run({workspace,prompt:"Interrupted",approveEdit:()=>true}),error=>{
     failure=error;

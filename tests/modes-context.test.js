@@ -36,9 +36,9 @@ async function setup(t, respond, compaction, profileOptions = {}) {
 
 test("Act permissions snapshot defaults for new tasks and keep previous tasks' own settings",async t => {
   const {workspace,home,engine} = await setup(t,() => ({content:"ok"}));
-  const initial = {read:true,edit:false,commands:false,mcp:false};
-  const full = {read:true,edit:true,commands:true,mcp:true};
-  const manual = {read:false,edit:false,commands:false,mcp:false};
+  const initial = {read:true,edit:false,commands:false,mcp:false,web:false};
+  const full = {read:true,edit:true,commands:true,mcp:true,web:true};
+  const manual = {read:false,edit:false,commands:false,mcp:false,web:false};
   const set = (scope,permissions,options={}) => engine.setActPermissions({workspace,scope,permissions,...options});
   assert.deepEqual(await engine.actPermissions({workspace}),{defaults:initial,current:initial});
   const old = await engine.run({workspace,mode:"ask",prompt:"First turn"});
@@ -59,9 +59,35 @@ test("Act permissions snapshot defaults for new tasks and keep previous tasks' o
   await assert.rejects(set("conversation",manual,{sessionId:inherited.sessionId,previousPermissions:initial}),/changed/);
   assert.deepEqual(await set("conversation",manual,{sessionId:inherited.sessionId,previousPermissions:full}),{current:manual,defaults:initial});
   assert.deepEqual((await readSession(home,workspace,inherited.sessionId)).actPermissions,manual);
-  for (const invalid of [{read:true},{...initial,mcp:1},{...initial,shell:true},null]) {
+  for (const invalid of [{read:true},{...initial,mcp:1},{...initial,web:null},{...initial,shell:true},null]) {
     await assert.rejects(set("conversation",invalid),/require a boolean/);
   }
+});
+
+test("legacy four-switch settings start with manual web search and preserve later Web grants",async t => {
+  const {workspace,home,engine} = await setup(t,() => ({content:"ok"}));
+  const allFour={read:true,edit:true,commands:true,mcp:true};
+  const allowWeb={...allFour,web:true};
+  const settingsDir=path.join(home,"settings");
+  await fs.mkdir(settingsDir,{recursive:true});
+  await fs.writeFile(path.join(settingsDir,"act-permissions.json"),JSON.stringify(allFour));
+  const {sessionId} = await engine.run({workspace,prompt:"Start"});
+  await withSession(home,workspace,sessionId,async (session,root,save) => {
+    session.actPermissions={...allFour};
+    await save();
+  });
+  const legacy={...allFour,web:false};
+  assert.deepEqual(await engine.actPermissions({workspace,sessionId}),{current:legacy,defaults:legacy});
+  const set = (scope,permissions,previousPermissions) => engine.setActPermissions({workspace,sessionId,scope,permissions,previousPermissions});
+  await set("defaults",allowWeb,allFour);
+  await set("conversation",allowWeb,legacy);
+  const change={...allFour,commands:false};
+  await set("defaults",change,allFour);
+  await set("conversation",change,allFour);
+  const kept={...change,web:true};
+  assert.deepEqual(await engine.actPermissions({workspace,sessionId}),{current:kept,defaults:kept});
+  await assert.rejects(set("conversation",allFour,allFour),/permissions changed/);
+  await assert.rejects(set("defaults",allowWeb,{...kept,web:false}),/permissions changed/);
 });
 
 test("Act read, edit and command permissions are enforced independently at dispatch",async t => {
@@ -112,6 +138,61 @@ test("Act read, edit and command permissions are enforced independently at dispa
   assert.match(allowed.text,/"exitCode":0/);
   assert.match(allowed.text,/Editor result/);
   assert.equal(editorReads,2);
+});
+
+test("Act sends an approved web query once and enforces approval, mode and cancellation before fetch",async t => {
+  const query = "example topic";
+  const {workspace,engine,calls} = await setup(t,body => {
+    const last = body.messages.at(-1);
+    if (last.role === "tool") return {content:last.content};
+    return {tool_calls:[{id:"search-"+body.messages.length,type:"function",function:{name:"web_search",
+      arguments:JSON.stringify({query:last.content === "Invalid" ? "" : query})}}]};
+  });
+  const fetchCalls=[];
+  const originalFetch=globalThis.fetch;
+  t.mock.method(globalThis,"fetch",(url,options) => {
+    const endpoint = new URL(url);
+    if (endpoint.hostname === "127.0.0.1") return originalFetch(url,options);
+    assert.equal(endpoint.hostname,"html.duckduckgo.com");
+    fetchCalls.push(endpoint.searchParams.get("q"));
+    return new Response('<div class="result"><a class="result__a" href="https://example.org/one">One result</a><a class="result__snippet">Sample snippet.</a></div>',
+      {headers:{"content-type":"text/html"}});
+  });
+  await engine.estimateContext({workspace,prompt:"Draft"});
+  const denied=await engine.run({workspace,prompt:"Manual by default"});
+  assert.match(denied.text,/did not approve this web search/);
+  assert.ok(calls[0].tools.some(tool=>tool.function.name==="web_search"));
+  const context={workspace,sessionId:denied.sessionId};
+  const lookup=(prompt,options={})=>engine.run({...context,prompt,...options});
+  let reviews=0;
+  const approveWeb = proposal => {
+    reviews++;
+    assert.deepEqual(proposal,{query,provider:"DuckDuckGo",workspace});
+    return true;
+  };
+  await lookup("Invalid",{approveWeb});
+  assert.equal(reviews,0);
+  for (const mode of ["ask","plan"]) {
+    const first=calls.length;
+    await lookup("Try searching",{approveWeb,mode});
+    assert.ok(!calls[first].tools.some(tool => tool.function.name === "web_search"));
+  }
+  await assert.rejects(lookup("Try searching",{approveWeb,mode:"act",toolsEnabled:false}),/unsupported tool use/);
+  assert.equal(reviews,0);
+  assert.deepEqual(fetchCalls,[]);
+  assert.match((await lookup("Ask first",{approveWeb})).text,/One result/);
+  assert.equal(reviews,1);
+  const permissions={read:false,edit:false,commands:false,mcp:false,web:true};
+  await engine.setActPermissions({...context,scope:"conversation",permissions});
+  assert.match((await lookup("Host veto",{approveWeb,allowAutoWeb:()=>1})).text,/did not approve this web search/);
+  await lookup("Automatic",{approveWeb});
+  assert.equal(reviews,1);
+  assert.deepEqual(fetchCalls,[query,query]);
+  const controller = new AbortController();
+  await assert.rejects(lookup("Cancel",{signal:controller.signal,allowAutoWeb:() => {
+    controller.abort(); return true;
+  }}),{name:"AbortError"});
+  assert.equal(fetchCalls.length,2);
 });
 
 test("Act gates MCP independently and a context estimate never starts a server",async t => {

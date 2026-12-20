@@ -89,14 +89,18 @@ In Desktop or VS Code, choose **Act → Permissions**. Select **Current conversa
 | Edit files | Create, replace, and edit workspace files. |
 | Run commands | Launch a foreground process with its supplied arguments. |
 | Use MCP tools | Start a configured MCP server and invoke its tools. |
+| Search the web | Send a query to DuckDuckGo and return result titles, URLs, and snippets to the model. |
 
-New installations enable **Read** only. **Full Automatic** selects all four. Clear all four to ask every time. Choose **Apply** to save. With MCP set to ask, you review the server launch and each tool invocation separately. Commands and MCP servers run with your operating-system permissions.
+New installations enable **Read** only. **Full Automatic** selects all five permissions. Clear all five to ask every time. Choose **Apply** to save. With MCP set to ask, you review the server launch and each tool invocation separately. Commands and MCP servers run with your operating-system permissions.
 
-The CLI uses the same settings. Use `--auto-approve all` for Full Automatic. These examples inspect the defaults, auto-approve reads and edits for future conversations, and require approval for every category in one saved conversation.
+To try built-in web search, ask an Act conversation to search the web for a topic. The approval shows the provider and the exact query before it leaves your machine. Search uses DuckDuckGo’s HTML results and requires no API key or MCP setup. Conversations and defaults saved before Web was added ask for approval until you explicitly enable automatic web searches.
+
+The CLI uses the same settings. Use `permissions` to inspect them and `--auto-approve` to set the complete list for the selected scope. Use `all` for Full Automatic or `none` to ask every time.
 
 ```sh
 codefactory permissions
 codefactory permissions --auto-approve read,edit
+codefactory permissions --workspace . --session <id> --auto-approve read,web
 codefactory permissions --workspace . --session <id> --auto-approve none
 ```
 
@@ -214,7 +218,9 @@ Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choo
 
 Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. Type a filename or workspace-relative path. Each result shows its parent folder. Add a line number, such as `invoice-total.cjs:15`, to open that line in the preview. Use the arrow keys to select a result and Enter to open it.
 
-Choose **Find in files** in the Files pane to search for case-sensitive text. Each result shows the workspace-relative path, line number and matching text. Press **Enter** on a result to open that line. In assistant replies, select a workspace file link or a reference such as `src/retry.js:42` to open the same read-only preview. **Copy reply** keeps the original Markdown.
+Choose **Find in files** to search for case-sensitive text. Results are grouped by workspace-relative path and show the line number and matching text. Press **Enter** on a match to highlight it in the file preview. Choose **Ask about these lines** or **Add selected lines to message** to use it in a conversation.
+
+In an assistant reply, select a workspace file link or a reference such as `src/retry.js:42` to open the same read-only preview. **Copy reply** keeps the original Markdown.
 
 To quote code, highlight the characters in the numbered file preview and choose **Add selected lines to message**. The excerpt keeps its original spacing and line endings. To quote a web page, highlight the passage, right-click the highlighted text and choose **Add selection to conversation**. This creates a **Web selection** attachment containing only the selected page text. The command is available for regular page text, including text in frames. The desktop composer shows each attachment in the current draft, including the line range for selected code and a thumbnail for images. Select an attachment to preview it, or use its remove button to take it out of the draft.
 
@@ -229,6 +235,10 @@ The message box stays visible while you read the conversation. In Desktop, press
 When an edit would replace an existing text file, the review window shows the old and new line numbers and highlights additions and removals. Choose **Previous change** or **Next change** to move between changes, or **Full proposed file** to read the replacement before deciding. If the original cannot be compared, the window explains why.
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
+
+Select a source reference such as `src/invoice.cjs:4:10` in command output or the background job monitor to open that workspace file at the reported line and column. The log stays available and your message draft is preserved.
+
+In **Files**, select **Changed in this chat** to see which files have recorded edits across the conversation. Each path lists the turns that edited it. Select a turn to inspect its recorded change, or choose **Open current file** to read the workspace version.
 
 Choose **Copy reply** beneath an answer to copy its original Markdown, including headings, lists, and code fences. The button also works on replies in saved conversations.
 

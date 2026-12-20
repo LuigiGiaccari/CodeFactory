@@ -52,6 +52,9 @@ function provider() {
       } else if (prompt === "invoke fixture MCP echo") {
         message = {role:"assistant",content:null,tool_calls:[{id:"fixture-echo",type:"function",function:{
           name:"use_mcp_tool",arguments:JSON.stringify({server:"local",tool:"echo",arguments:{message:"Desktop MCP response"}})}}]};
+      } else if (prompt === "request a web search") {
+        message = {role:"assistant",content:null,tool_calls:[{id:"fixture-web-search",type:"function",function:{
+          name:"web_search",arguments:JSON.stringify({query:"desktop fixture query"})}}]};
       } else if (prompt.startsWith("propose ")) {
         const name = prompt.slice(8);
         const arg = {path:name,content:name === "existing.txt" ? updatedText : sampleText};
@@ -297,6 +300,7 @@ async function main() {
     const root = path.join(home, "repair");
     await fs.mkdir(root);
     await repair.seed(root);
+    await fs.appendFile(path.join(root,"total.test.cjs"),'if (total(5,2) !== 7) console.error("src/total.cjs:1:9: unexpected total");\n');
     await selectPath(app, page, "#chooseWorkspace", root);
     await page.waitForFunction(()=>document.querySelector("#location").textContent==="repair");
     const refused = await openReview(app, () => send(page, repair.prompt));
@@ -342,6 +346,12 @@ async function main() {
     assert.deepEqual(await work.locator(".work-command code").allTextContents(),["node --test total.test.cjs","node --test total.test.cjs"]);
     assert.match((await work.locator(".work-exit").allTextContents()).join(", "),/^Exit [1-9]\d*, Exit 0$/);
     assert.match(await work.innerText(),/adds the two totals/);
+    const sourceLocation = work.getByRole("button",{name:"src/total.cjs:1:9",exact:true});
+    await sourceLocation.click();
+    await page.waitForFunction(() => {
+      const preview = document.getElementById("sideFilePreview");
+      return document.activeElement === preview && preview.selectionStart === 8;
+    });
     const changedFile = work.getByRole("button",{name:repair.source,exact:true});
     const currentSource = await fs.readFile(path.join(root,repair.source),"utf8");
     await changedFile.click();
@@ -362,8 +372,25 @@ async function main() {
       assert.equal(await currentFile.inputValue(),"// changed after this turn\n");
       assert.equal(await page.locator("#sideAskSelection").isDisabled(),true);
     } finally { await fs.writeFile(path.join(root,repair.source),currentSource); }
+    await page.locator("#sideChangedFilter").click();
+    const changeTurn = page.locator("#sideChangedList").getByRole("button",{name:"Turn 1 · "+repair.source,exact:true});
+    await changeTurn.click();
+    await recorded.getByText("At turn 1",{exact:true}).waitFor();
+    assert.equal(await recorded.locator(".work-diff").textContent(),turnText);
+    await page.locator("#sideOpenCurrent").click();
+    await page.waitForFunction(()=>!document.querySelector("#sideAskSelection").disabled);
+    assert.equal(await currentFile.inputValue(),currentSource);
     await page.locator("#sideConversations").click();
     await work.locator("summary").click();
+    await page.locator("#new").click();
+    await page.locator("#sideFiles").click();
+    await page.locator("#sideChangedStatus").filter({hasText:"No recorded file changes in this chat."}).waitFor();
+    assert.equal(await page.locator("#sideChangedList li").count(),0);
+    assert.equal(await currentFile.isVisible(),false);
+    await page.locator("#sideAllFilter").click();
+    await page.locator("#sideConversations").click();
+    await page.locator('#sidePinnedList [data-session-id="'+repairId+'"]').click();
+    await page.getByText(repair.success,{exact:true}).waitFor();
     const saved = await readSession(home, root, repairId);
     repair.assertHistory(saved.messages);
     assert.equal(saved.ledger.length, 6);
@@ -412,6 +439,16 @@ async function main() {
     assert.match(await fs.readFile(mcpLog,"utf8"),/tools\/call/);
     assert.equal(JSON.parse(calls.at(-1).messages.at(-1).content).text,"Desktop MCP response");
     pass("MCP launch and tool reviews show the proposal; enabling MCP sends the real tool result to the model");
+    const searchReview = await openReview(app,()=>send(page,"request a web search"));
+    await accept(searchReview).waitFor();
+    const search = JSON.parse(await searchReview.locator("#tool-details").textContent());
+    assert.equal(search.query,"desktop fixture query");
+    assert.ok(search.provider);
+    assert.ok((await searchReview.title()).includes(search.provider));
+    await searchReview.getByRole("button",{name:"Decline"}).click();
+    await waitIdle(page);
+    assert.match(calls.at(-1).messages.at(-1).content,/did not approve.*web search/i);
+    pass("The web search review shows the outgoing query and provider and honors Decline with automatic MCP enabled");
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
   } finally {
     if(app) await app.close();

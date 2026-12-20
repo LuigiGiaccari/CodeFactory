@@ -7,8 +7,8 @@ import {draftAttachmentStore} from "../../../packages/engine/draft-attachments.j
 import {contextPanel} from "../context-panel.mjs";
 import {createChatHost} from "../host.mjs";
 
-const actPermissions=async()=>({current:{read:true,edit:false,commands:false,mcp:false},
-  defaults:{read:true,edit:false,commands:false,mcp:false}});
+const actPermissions=async()=>({current:{read:true,edit:false,commands:false,mcp:false,web:false},
+  defaults:{read:true,edit:false,commands:false,mcp:false,web:false}});
 
 test("durable drafts adopt New once, preserve selected code across chats and erase sent snapshots",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-context-"));

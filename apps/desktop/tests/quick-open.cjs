@@ -42,22 +42,25 @@ module.exports = async function verifyQuickOpen(page,workspace) {
   console.log("Quick Open distinguished duplicate names and attached the selected source at the requested line.");
   await page.locator("#sideFiles").click();
   await page.getByRole("button",{name:"Find in files",exact:true}).click();
-  await input.fill("not present in these fixtures");
-  await page.getByText("No matching text.",{exact:true}).waitFor();
-  await input.fill("Line 8000 in");
-  await page.getByText("2 matching lines.",{exact:true}).waitFor();
-  assert.deepEqual((await options.locator("strong").allTextContents()).sort(),files.map(file => file + ":8000"));
-  assert.deepEqual((await options.locator("span").allTextContents()).sort(),files.map(file => "Line 8000 in " + file));
+  const search = page.locator("#fileTextInput"), matches = page.locator("#fileTextResults button");
+  const query = "Line 8000 in";
+  await search.fill(query);
+  await page.getByText("2 matching lines in 2 files.",{exact:true}).waitFor();
+  assert.deepEqual((await matches.evaluateAll(rows => rows.map(row => row.dataset.path+":"+row.dataset.line))).sort(),files.map(file => file + ":8000"));
+  assert.deepEqual((await matches.locator("code").allTextContents()).sort(),files.map(file => query + " " + file));
   if (process.env.CODEFACTORY_QA_SCREENSHOT_DIR) {
     await fs.mkdir(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,{recursive:true});
     await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"find-in-files.png")});
   }
-  await input.press("ArrowDown");
-  const contentFile = await options.nth(1).getAttribute("data-path");
-  await input.press("Enter");
-  await page.waitForFunction(text => {
+  await search.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  const contentFile = await matches.nth(1).getAttribute("data-path");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(({query,contentFile}) => {
     const field = document.getElementById("sideFilePreview");
-    return document.activeElement === field && field.value.slice(field.selectionStart,field.selectionEnd) === text;
-  },"Line 8000 in " + contentFile);
+    return document.getElementById("sideFileTitle").textContent === contentFile &&
+      document.getElementById("sidePreviewStatus").textContent.startsWith("Line 8000 ·") &&
+      document.activeElement === field && field.value.slice(field.selectionStart,field.selectionEnd) === query;
+  },{query,contentFile});
   console.log("Find in files returned both matching snippets and opened line 8000 of the selected file.");
 };
