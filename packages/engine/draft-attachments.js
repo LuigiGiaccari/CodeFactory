@@ -78,6 +78,9 @@ export function draftAttachmentStore(home) {
       } catch {
         item = {kind:"missing",originalKind:kind,name,startLine,endLine,digest:entry.digest};
       }
+      if (typeof entry.sourcePath==="string" && !/[:\\\p{Cc}]/u.test(entry.sourcePath) &&
+          entry.sourcePath.split("/").every(part=>part && part!=="." && part!=="..") &&
+          entry.sourcePath.split("/").at(-1)===name) item.sourcePath=entry.sourcePath;
       items.set(id,item);
     }
     await prune(dir,items).catch(()=>{});
@@ -98,7 +101,7 @@ export function draftAttachmentStore(home) {
       for (const [id,item] of items) {
         const {name,startLine,endLine} = item;
         const kind = item.originalKind || item.kind || "text";
-        const entry = {id,kind,name,startLine,endLine,digest:item.digest};
+        const entry = {id,kind,name,startLine,endLine,digest:item.digest,sourcePath:item.sourcePath};
         if (item.kind !== "missing") {
           const bytes = kind === "image" ? item.bytes : Buffer.from(item.text);
           entry.digest = digest(bytes);

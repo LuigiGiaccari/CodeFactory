@@ -144,6 +144,10 @@
     <form method="dialog"><button class="side-small" aria-label="Close Find in files" title="Close">×</button></form>
   </div>
   <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search for exact text in this workspace" maxlength="256" autocomplete="off" spellcheck="false">
+  <div id="fileTextScope">
+    <label>Folder<input id="fileTextFolder" placeholder="Entire workspace" maxlength="1024" autocomplete="off" spellcheck="false"></label>
+    <label>Filename pattern<input id="fileTextPattern" placeholder="All files (e.g. *.ts)" maxlength="256" autocomplete="off" spellcheck="false"></label>
+  </div>
   <div id="fileTextResults"></div>
   <p id="fileTextStatus" class="side-muted" role="status"></p>
   <div id="fileTextSkipped" hidden>

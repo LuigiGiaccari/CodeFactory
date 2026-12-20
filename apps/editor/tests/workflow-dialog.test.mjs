@@ -411,6 +411,16 @@ for (const client of ["editor","desktop"]) {
     deliver(third,"Another chat.","wrong-key");
     assert.equal(input.value,"Write tests.");
     deliver(third,"Add a test for parsing the manifest.");
+    assert.equal(ui.active(),"rewriteDialog");
+    assert.equal(input.value,"Write tests.");
+    assert.equal(ui.get("originalPrompt").textContent,input.value);
+    assert.equal(ui.get("rewrittenPrompt").textContent,"Add a test for parsing the manifest.");
+    ui.click("keepOriginal");
+    assert.equal(ui.active(),undefined);
+    assert.equal(input.value,"Write tests.");
+    ui.click("improve");
+    deliver(ui.sent.at(-1),"Add a test for parsing the manifest.");
+    ui.click("useRewrite");
     assert.equal(input.value,"Add a test for parsing the manifest.");
     input.value="";input.oninput();
     ui.receive({...ready,sessionId:"saved"});
@@ -428,6 +438,31 @@ for (const client of ["editor","desktop"]) {
     assert.equal(input.value,"My own next step.");
     assert.notEqual(input.placeholder,"Verify the result.");
     assert.ok(ui.sent.every(m=>m.type!=="run"));
+  });
+  test(client+" restores a follow-up or its dismissal and regenerates only on request",t=>{
+    t.mock.timers.enable({apis:["setTimeout"]});
+    const ui=view(client),input=ui.get("prompt");
+    const ready={type:"ready",sessions:[],presets:[],modelCatalog:[],favoriteModels:[],conversationKey:"saved",
+      sessionId:"saved",suggestionReplyIndex:5,followups:true};
+    for (const savedFollowup of [undefined,{text:"Verify the build."},{dismissed:true}]) {
+      ui.receive({type:"clear"});
+      ui.receive({...ready,savedFollowup});
+      t.mock.timers.tick(5000);
+      assert.equal(ui.sent.filter(m=>m.type==="suggest").length,0);
+      assert.equal(ui.get("useFollowup").hidden,!savedFollowup?.text);
+      assert.equal(ui.get("regenerateFollowup").hidden,false);
+      if (savedFollowup?.text) {
+        assert.equal(input.placeholder,savedFollowup.text);
+        input.onkeydown({key:"Escape",preventDefault(){}});
+        assert.equal(ui.sent.at(-1).type,"dismissFollowup");
+        assert.equal(ui.sent.at(-1).replyIndex,5);
+      }
+    }
+    ui.click("regenerateFollowup");
+    const request=ui.sent.at(-1);
+    assert.equal(request.regenerate,true);
+    ui.receive({type:"suggestion",conversationKey:"saved",ticket:request.ticket,text:"Run the build."});
+    assert.equal(input.placeholder,"Run the build.");
   });
   test(client+" keeps a local follow-up when the model is unavailable or has no proposal",t=>{
     t.mock.timers.enable({apis:["setTimeout"]});

@@ -27,4 +27,35 @@ module.exports = async function checkApplicationMenu(app, page) {
   await page.waitForFunction(value => document.querySelector("#sideToggle").getAttribute("aria-expanded") !== value, expanded);
   await click("sideToggle");
   await page.waitForFunction(value => document.querySelector("#sideToggle").getAttribute("aria-expanded") === value, expanded);
+
+  await click("about");
+  const about = page.getByRole("dialog",{name:"About CodeFactory"});
+  await about.waitFor();
+  const {version,platform} = await app.evaluate(({app}) => ({
+    version:app.getVersion(), platform:({win32:"Windows",linux:"Linux",darwin:"macOS"}[process.platform] || process.platform) + " " + process.arch,
+  }));
+  const revision = await about.getAttribute("data-commit");
+  const modified = await about.getAttribute("data-modified") === "true";
+  if (process.env.CODEFACTORY_QA_EXPECTED_COMMIT) {
+    assert.equal(revision,process.env.CODEFACTORY_QA_EXPECTED_COMMIT);
+    assert.equal(modified,false);
+  }
+  const suffix = modified ? " (local changes)" : "";
+  assert.equal(await page.locator("#aboutVersion").textContent(),version);
+  assert.equal(await page.locator("#aboutCommit").textContent(),revision ? revision.slice(0,12)+suffix : "Unavailable");
+  assert.equal(await page.locator("#aboutPlatform").textContent(),platform);
+  await app.evaluate(({clipboard}) => {
+    globalThis.buildTestClipboard = {original:clipboard.writeText};
+    clipboard.writeText = text => { globalThis.buildTestClipboard.text = text; };
+  });
+  try {
+    await about.getByRole("button",{name:"Copy build info"}).click();
+    await about.getByText("Build info copied.").waitFor();
+    assert.equal(await app.evaluate(() => globalThis.buildTestClipboard.text),
+      ["CodeFactory " + version,"Source commit: " + (revision || "Unavailable") + suffix,"Platform: " + platform].join("\n"));
+  } finally {
+    await app.evaluate(({clipboard}) => { clipboard.writeText = globalThis.buildTestClipboard.original; delete globalThis.buildTestClipboard; });
+  }
+  await about.getByRole("button",{name:"Done"}).click();
+  console.log("Help > About displayed the version, source revision and platform, and copied the full build identity.");
 };

@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { withWorktreeRun, worktreeActions } from "./worktrees.js";
-import { followupPreference, insertImportedSession, listSessions, organizeSession, readSession, withSession } from "./sessions.js";
+import { followupPreference, insertImportedSession, listSessions, organizeSession, readSession, replyFollowup, withSession } from "./sessions.js";
 import { issueReporting } from "./issues.js";
 import { mailActions } from "./mail.js";
 import { jobActions } from "./jobs.js";
@@ -93,11 +93,13 @@ test("running conversation excludes management and released lock permits clean r
   const saved = await withSession(home,tree.workspace,undefined,async (session,_root,save) => {
     session.title="Worktree conversation";
     session.messages=Array.from({length:300},(_,i)=>({role:"user",content:"Observation "+i}));
+    session.messages[299]={role:"assistant",content:"Review complete."};
     await save();
     return session.sessionId;
   });
   const config={reporting:{githubRepository:"example/fixture"}};
   const source={workspace:tree.workspace,sessionId:saved};
+  const suggestion=await replyFollowup(home,{...source,replyIndex:299},{text:"Review the changes."});
   await followupPreference(home,{...source,enabled:false});
   await issueReporting(home,config,{...source,enabled:true,repository:"example/fixture"});
   assert.deepEqual(await listSessions(home,sub),[]);
@@ -109,6 +111,7 @@ test("running conversation excludes management and released lock permits clean r
   assert.equal(transferred.messages.length,300);
   assert.equal(transferred.messages[129].content,"Observation 129");
   const destination={workspace:sub,sessionId:saved};
+  assert.deepEqual(await replyFollowup(home,{...destination,replyIndex:299}),suggestion);
   assert.equal(await followupPreference(home,destination),false);
   assert.equal((await issueReporting(home,config,destination)).enabled,true);
   assert.equal((await issueReporting(home,{reporting:{githubRepository:"example/other"}},destination)).enabled,false);
@@ -118,10 +121,11 @@ test("running conversation excludes management and released lock permits clean r
 test("worktree removal retains conversation preferences only on their owning conversation",async t=>{
   const {sub,home,api}=await project(t);
   const tree=await api.createWorktree({workspace:sub,title:"Conversation preferences"});
-  const record={title:"Imported",messages:[{role:"user",content:"Imported prompt"}],ledger:[]};
+  const record={title:"Imported",messages:[{role:"user",content:"Imported prompt"},{role:"assistant",content:"Imported reply"}],ledger:[]};
   const {sessionId}=await insertImportedSession(home,tree.workspace,"same-transcript",record);
   const source={workspace:tree.workspace,sessionId}, destination={workspace:sub,sessionId};
   const repository="example/fixture", config={reporting:{githubRepository:repository}};
+  await replyFollowup(home,{...source,replyIndex:1},{dismissed:true});
   await followupPreference(home,{...source,enabled:false});
   await issueReporting(home,config,{...source,repository,enabled:true});
   await organizeSession(home,tree.workspace,{sessionId,action:"pin"});
@@ -147,6 +151,7 @@ test("worktree removal retains conversation preferences only on their owning con
   finally { fault.mock.restore(); observe.mock.restore(); }
   const {sessionId:other}=await importer;
   assert.equal(other,sessionId);
+  assert.equal(await replyFollowup(home,{...destination,replyIndex:1}),undefined);
   assert.equal((await listSessions(home,sub))[0].pinned,undefined);
   assert.equal((await issueReporting(home,config,destination)).enabled,false);
   await withSession(home,sub,other,async(session,_root,save)=>{
@@ -154,6 +159,7 @@ test("worktree removal retains conversation preferences only on their owning con
     await save();
   });
   await assert.rejects(api.removeWorktree({workspace:sub,id:tree.id}),/different conversation/);
+  assert.equal(await replyFollowup(home,{...destination,replyIndex:1}),undefined);
   assert.equal((await listSessions(home,sub))[0].pinned,undefined);
   assert.equal(await followupPreference(home,destination),true);
   assert.equal((await issueReporting(home,config,destination)).enabled,false);

@@ -1,0 +1,77 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const {png} = require("../../../tests/attachment-fixture.cjs");
+
+const prompt = "Compare the four attached samples.";
+function reply(body) {
+  const content = body.messages.at(-1)?.content;
+  if (Array.isArray(content) && content[0]?.text.startsWith(prompt))
+    return {choices:[{message:{role:"assistant",content:"Compared all four samples."},finish_reason:"stop"}]};
+}
+
+async function verify({app,page,root,calls,waitIdle}) {
+  const files=[], names=[], headings=[];
+  for (const folder of ["eastern","western"]) {
+    const dir=path.join(root,folder,"assets");
+    await fs.mkdir(dir,{recursive:true});
+    for (const base of ["sample.txt","swatch.png"]) {
+      const file=path.join(dir,base), name=folder+"/assets/"+base;
+      const isImage=base==="swatch.png";
+      await fs.writeFile(file,isImage ? png : folder.toUpperCase()+" CONTENT");
+      files.push(file);
+      names.push(name);
+      headings.push(isImage ? "Image: "+name+" (2×1)" : "Attachment: "+name);
+    }
+  }
+  async function pick(files) {
+    await app.evaluate(({dialog},files)=>{
+      const original=dialog.showOpenDialog;
+      dialog.showOpenDialog=async()=>{
+        dialog.showOpenDialog=original;
+        return {canceled:false,filePaths:files};
+      };
+    },files);
+    await page.locator("#attachToggle").click();
+    await page.locator("#attach").click();
+  }
+  await pick(files.slice(0,2));
+  await page.getByRole("button",{name:"Preview sample.txt",exact:true}).waitFor();
+  await pick([files[2]]);
+  await page.getByRole("button",{name:"Remove "+names[2],exact:true}).click();
+  await page.getByRole("button",{name:"Preview sample.txt",exact:true}).waitFor();
+  await pick(files.slice(2));
+  for (const name of names) {
+    await page.getByRole("button",{name:"Preview "+name,exact:true}).click();
+    assert.deepEqual(await page.locator("#pendingAttachments option").allTextContents(),names);
+    assert.equal(await page.locator("#pendingAttachments option:checked").textContent(),name);
+    if (name.endsWith(".png"))
+      await page.waitForFunction(label=>document.querySelector("#attachmentImage").alt===label && document.querySelector("#attachmentImage").naturalWidth===2,name);
+    else
+      await page.locator("#attachmentText").getByText(name.split("/")[0].toUpperCase()+" CONTENT",{exact:true}).waitFor();
+    await page.locator("#closeAttachments").click();
+  }
+  await page.locator("#prompt").fill(prompt);
+  await page.locator("#send").click();
+  await page.getByText("Compared all four samples.",{exact:true}).waitFor();
+  await waitIdle(page);
+  const outgoing=calls.at(-1).messages.at(-1).content;
+  assert.deepEqual(outgoing.map(part=>part.type),["text","image_url","image_url"]);
+  assert.equal((outgoing[0].text.match(/Attachment: sample\.txt/g)||[]).length,2);
+  assert.equal((outgoing[0].text.match(/Image: swatch\.png/g)||[]).length,2);
+  assert.doesNotMatch(JSON.stringify(outgoing),/eastern|western|assets\/|assets\\/);
+  async function checkReceipt() {
+    const summaries=page.locator("#chat article[data-role=user]").last().locator(".sent-attachment summary");
+    await summaries.nth(3).waitFor();
+    assert.deepEqual(await summaries.allTextContents(),headings);
+  }
+  await checkReceipt();
+  const session=await page.locator("#sessions").inputValue();
+  await page.locator("#new").click();
+  await page.locator("#chat article").first().waitFor({state:"detached"});
+  await page.locator("#sideConversations").click();
+  await page.locator('[data-session-id="'+session+'"]').click();
+  await checkReceipt();
+}
+
+module.exports={reply,verify};

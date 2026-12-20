@@ -4,6 +4,38 @@ import { randomUUID } from "node:crypto";
 
 const textLimit=64000;
 
+function withSource(item,file,workspace) {
+  if (workspace) {
+    const relative=path.relative(workspace,file).split(path.sep).join("/");
+    if (relative.split("/").every(part=>part && part!=="." && part!=="..") &&
+        !/[:\\\p{Cc}]/u.test(relative) && relative.split("/").at(-1)===item.name)
+      item.sourcePath=relative;
+  }
+  return item;
+}
+
+function attachmentNames(attachments) {
+  const items=Array.from(attachments.values());
+  return items.map((item,index)=>{
+    const peers=items.filter(other=>other.name===item.name);
+    if (peers.length===1) return item.name;
+    const ordinal=label=>label+" (attachment "+(index+1)+")";
+    const source=item.sourcePath;
+    if (!source) return ordinal(item.name);
+    const otherPaths=peers.map(other=>other.sourcePath).filter(other=>other && other!==source);
+    const parts=source.split("/");
+    let label="./"+source;
+    for (let depth=2;depth<=parts.length;depth++) {
+      const suffix=parts.slice(-depth).join("/");
+      if (!otherPaths.some(other=>other===suffix || other.endsWith("/"+suffix))) {
+        label=suffix;
+        break;
+      }
+    }
+    return peers.filter(other=>other.sourcePath===source).length>1 ? ordinal(label) : label;
+  });
+}
+
 async function textFile(filename) {
   const file=await fs.open(filename,"r");
   try {
@@ -32,9 +64,10 @@ export function contextPanel(api,getEngine,post) {
   const store=api.draftAttachments;
   let draftKey, draftWorkspace, source, result, setupAttachments;
   function report() {
-    const items=Array.from(attachments,([id,a])=>({
-      id,kind:a.kind || "text",name:a.name,
-      label:a.kind==="selection"?a.name+" · lines "+a.startLine+"–"+a.endLine:a.name,
+    const names=attachmentNames(attachments);
+    const items=Array.from(attachments,([id,a],i)=>({
+      id,kind:a.kind || "text",name:names[i],
+      label:a.kind==="selection"?names[i]+" · lines "+a.startLine+"–"+a.endLine:names[i],
     }));
     post("attached",{draftKey,name:items.map(item=>item.label).join(", "),items});
   }
@@ -66,7 +99,7 @@ export function contextPanel(api,getEngine,post) {
         if (next.size>=8) throw Error("The draft already has eight attachments.");
         const image=imagesOnly || /\.(png|jpe?g|webp)$/i.test(file);
         const item=image ? await api.readAttachmentImage(file) : await textFile(file);
-        append(next,item);
+        append(next,withSource(item,file,draftWorkspace));
       } catch (error) {
         skipped.push(path.basename(file)+" — "+error.message);
       }
@@ -95,7 +128,7 @@ export function contextPanel(api,getEngine,post) {
     },
     invalidateSelection() {source=result=undefined;},
     async selectDraft(key,adoptFrom,firstWorkspace,workspace) {
-      if (key===draftKey) return;
+      if (key===draftKey) {draftWorkspace=workspace;return;}
       setupAttachments=firstWorkspace && attachments.size ? {from:draftKey,fromWorkspace:draftWorkspace,to:key} : undefined;
       if (draftKey && draftKey===adoptFrom) {
         if (store && attachments.size) await store.move(draftKey,draftWorkspace,key,workspace);
@@ -114,6 +147,15 @@ export function contextPanel(api,getEngine,post) {
       source=result=undefined;
     },
     report,
+    receiptHeadings() {
+      const names=attachmentNames(attachments);
+      return Array.from(attachments.values(),(item,i)=>{
+        if (names[i]===item.name) return null;
+        if (item.kind==="image") return "Image: "+names[i]+" ("+item.width+"×"+item.height+")";
+        if (item.kind==="selection") return "Selected code: "+names[i]+":"+item.startLine+"-"+item.endLine;
+        return "Attachment: "+names[i];
+      });
+    },
     hasImage:()=>Array.from(attachments.values()).some(item=>item.kind==="image"),
     values() {
       const items=Array.from(attachments.values());
@@ -137,13 +179,13 @@ export function contextPanel(api,getEngine,post) {
         case "attach": {
           if (api.chooseAttachmentFiles) { await addFiles(await api.chooseAttachmentFiles(false)); break; }
           const file=await api.chooseAttachment();
-          if (file) await add(await textFile(file));
+          if (file) await add(withSource(await textFile(file),file,workspace));
           break;
         }
         case "attachImage": {
           if (api.chooseAttachmentFiles) { await addFiles(await api.chooseAttachmentFiles(true),true); break; }
           const file=await api.chooseImage();
-          if (file) await add(await (await getEngine()).readImage(file));
+          if (file) await add(withSource(await (await getEngine()).readImage(file),file,workspace));
           break;
         }
         case "attachSelection": {
@@ -181,10 +223,10 @@ export function contextPanel(api,getEngine,post) {
             if (file) replacement=await (await getEngine()).readSelection(workspace,path.relative(workspace,file),item.startLine,item.endLine);
           } else if (item.originalKind==="image") {
             const file=await api.chooseImage();
-            if (file) replacement=await (await getEngine()).readImage(file);
+            if (file) replacement=withSource(await (await getEngine()).readImage(file),file,workspace);
           } else {
             const file=await api.chooseAttachment();
-            if (file) replacement=await textFile(file);
+            if (file) replacement=withSource(await textFile(file),file,workspace);
           }
           if (replacement) await addAll([replacement],message.id);
           break;
@@ -194,10 +236,11 @@ export function contextPanel(api,getEngine,post) {
           const item=attachments.get(message.id);
           if (message.type==="attachmentThumbnail" && item?.kind!=="image") break;
           if (!item) throw Error("Choose an attachment to review.");
+          const name=attachmentNames(attachments)[Array.from(attachments.keys()).indexOf(message.id)];
           if (item.kind==="image") {
             if (!["image/png","image/jpeg","image/webp"].includes(item.mimeType)) throw Error("Unsupported image format.");
-            post(message.type,{id:message.id,name:item.name,image:"data:"+item.mimeType+";base64,"+Buffer.from(item.bytes).toString("base64"),width:item.width,height:item.height});
-          } else post("attachmentPreview",{id:message.id,name:item.name,
+            post(message.type,{id:message.id,name,image:"data:"+item.mimeType+";base64,"+Buffer.from(item.bytes).toString("base64"),width:item.width,height:item.height});
+          } else post("attachmentPreview",{id:message.id,name,
             text:item.kind==="missing" ? "This saved attachment is unavailable. Reattach it from the composer or remove it." : item.text});
           break;
         }

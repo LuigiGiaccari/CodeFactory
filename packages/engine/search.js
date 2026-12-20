@@ -43,7 +43,10 @@ async function searchFolder(root, folder) {
   for (const part of parts) {
     if (excludedPart(part)) throw new Error("Choose a visible, workspace-relative search folder.");
     directory = path.join(directory, part);
-    const stat = await fs.lstat(directory);
+    const stat = await fs.lstat(directory).catch(error => {
+      if (error.code === "ENOENT") throw new Error("Search folder not found in this workspace.");
+      throw error;
+    });
     if (!stat.isDirectory() || stat.isSymbolicLink() || path.relative(directory, await fs.realpath(directory)) !== "")
       throw new Error("Choose a regular workspace folder without symbolic links.");
     try { await fs.lstat(path.join(directory, ".git")); }

@@ -6,7 +6,7 @@ import { writeReport } from "./reports.js";
 import { automaticInputLimit, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
 import { routerPreferences } from "./router-settings.js";
-import { dataHome, followupPreference, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
+import { dataHome, followupPreference, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { complete } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, estimateTokens, projected } from "./context.js";
@@ -146,7 +146,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   if (save) {
     delete session.promptDraft;
     const layout = attachment.sections.length && !input.executePlan
-      ? attachmentLayout(input.prompt.trim() ? input.prompt : "",attachment.sections,storedRequest.content,clean,imageNote) : undefined;
+      ? attachmentLayout(input.prompt.trim() ? input.prompt : "",attachment.sections,storedRequest.content,clean,imageNote,input.attachmentHeadings) : undefined;
     (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft}),
       ...(layout && {attachments:layout})});
     if (paths.length || session.rulePaths) session.rulePaths = paths.filter(name => clean(name) === name);
@@ -538,16 +538,23 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     conversationPage: input => readHistoryPage(home,input),
     followupPreference: input => input.enabled === undefined ? followupPreference(home,input)
       : withWorktreeRun(home,input.workspace,() => followupPreference(home,input)),
+    savedFollowup: input => replyFollowup(home,input),
+    dismissFollowup: input => withWorktreeRun(home,input.workspace,() => replyFollowup(home,input,{dismissed:true})),
     async suggestPrompt(input) {
       if (input.followup && !input.sessionId) throw Error("Select a saved conversation for a follow-up suggestion.");
       return withWorktreeRun(home,input.workspace,() => withSuggestionSession(home,input.workspace,input.sessionId,async (session,root,save) => {
         // A different window can advance the conversation or revoke consent
         // between a reply and the renderer asking for its follow-up.
+        let reply, previous;
         if (input.followup && input.expectedReplyIndex !== undefined) {
           if (!await followupPreference(home,{workspace:root,sessionId:session.sessionId}))
             return {sessionId:session.sessionId,suggestion:"",followups:false};
           if (input.expectedReplyIndex !== lastMessageIndex(session))
             return {sessionId:session.sessionId,suggestion:""};
+          reply={workspace:root,sessionId:session.sessionId,replyIndex:input.expectedReplyIndex};
+          previous=await replyFollowup(home,reply);
+          if (previous && !input.regenerate)
+            return {sessionId:session.sessionId,suggestion:previous.text,dismissed:previous.dismissed};
         }
         applyDraftPermissions(session,input);
         if (!input.sessionId && input.hideUntilFirstTurn) session.promptDraft=true;
@@ -557,6 +564,12 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         try {
           const result = await suggest({config,session,input,trackedCall:meteredProvider(config,session,save),
             clean:secondaryText(config,privateLines)});
+          if (reply) {
+            input.signal?.throwIfAborted();
+            const state=await replyFollowup(home,reply,{previousRevision:previous?.revision,text:result.suggestion});
+            result.suggestion=state.text;
+            result.dismissed=state.dismissed;
+          }
           return {...result,sessionId:session.sessionId,cost:conversationCost(session)};
         } catch (error) {
           if (session.ledger?.length) error.sessionId = session.sessionId;

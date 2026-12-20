@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,23 @@ BRAND=HERE.parents[1]/'assets'/'brand'
 spec=importlib.util.spec_from_file_location('editor_packager',EDITOR/'package.py')
 packager=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packager)
+def source_revision():
+    # git archive substitutes the commit before packaging outside a checkout.
+    archived = '$Format:%H$'
+    if re.fullmatch(r'[0-9a-f]{40,64}', archived):
+        return archived, False
+    root = HERE.parents[1]
+    if (root/'.git').exists():
+        try:
+            revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+            status = subprocess.check_output(['git', 'status', '--porcelain', '--', 'apps/desktop',
+                                             'apps/editor', 'packages/engine', 'assets/brand'], cwd=root, text=True)
+            if re.fullmatch(r'[0-9a-f]{40,64}', revision):
+                return revision, bool(status.strip())
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    return '', False
+
 def build(dist):
     version=json.loads((HERE/'package.json').read_text())['version']
     expected=json.loads((HERE/'package.json').read_text())['devDependencies']['electron']
@@ -62,6 +80,8 @@ def build(dist):
         sidebar=(HERE/'media'/'sidebar.html').read_text(encoding='utf-8')
         sidebar=sidebar.replace('{{brandmark}}',(BRAND/'factory-c.svg').read_text(encoding='utf-8').strip())
         workbench=(HERE/'media'/'workbench.html').read_text(encoding='utf-8')
+        revision, modified = source_revision()
+        workbench=workbench.replace('{{sourceCommit}}',revision).replace('{{modified}}',str(modified).lower())
         styles=''.join(f'<link rel="stylesheet" href="{name}.css">' for name in ('appearance','sidebar','workbench','transcript'))
         head=head.replace('{{source}}',"'self'").replace('{{css}}','chat.css').replace('<link rel="stylesheet" href="{{transcriptCss}}">',styles)
         head=head.replace('</head>','<script src="appearance.js"></script></head>')

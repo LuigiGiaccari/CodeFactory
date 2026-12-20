@@ -1,4 +1,4 @@
-const { app, dialog, Menu } = require("electron");
+const { Menu } = require("electron");
 
 function installApplicationMenu(isConversationWindow) {
   function command(id, label, accelerator) {
@@ -31,11 +31,7 @@ function installApplicationMenu(isConversationWindow) {
     { label: "&Help", submenu: [
       command("report", "Report a Conversation Problem…"),
       command("desktop-update", "Check for Updates"),
-      { id: "about", label: "About CodeFactory", click(_item, win) {
-        if (isConversationWindow(win)) void dialog.showMessageBox(win, {
-          type: "info", title: "About CodeFactory", message: "CodeFactory", detail: "Version " + app.getVersion(),
-        });
-      } },
+      command("about", "About CodeFactory"),
     ] },
   ]);
   Menu.setApplicationMenu(menu);
