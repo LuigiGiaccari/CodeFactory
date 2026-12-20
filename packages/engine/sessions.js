@@ -168,7 +168,7 @@ export async function readHistoryPage(home,{workspace,sessionId,...page}) {
 }
 
 // Publish a complete import once. Repeating an import never overwrites later turns.
-export async function insertImportedSession(home, workspace, key, record) {
+export async function insertImportedSession(home, workspace, key, record, preferencesHome=home) {
   const { dir } = await location(home, workspace);
   const hash = createHash("sha256").update(key).digest("hex");
   await outsideWorkspace(dir,workspace);
@@ -177,7 +177,7 @@ export async function insertImportedSession(home, workspace, key, record) {
   await fs.mkdir(dir,{recursive:true,mode:0o700});
   const tmp = file+"."+randomUUID()+".tmp";
   try {
-    const actPermissions = await readActDefaults(home,workspace);
+    const actPermissions = await readActDefaults(preferencesHome,workspace);
     const manifest = await packJournal(home,workspace,{...record,sessionId:id,actPermissions,updatedAt:new Date().toISOString()});
     await fs.writeFile(tmp,serializeManifest(manifest),{mode:0o600,flag:"wx"});
     try { await fs.link(tmp,file); }
@@ -186,15 +186,15 @@ export async function insertImportedSession(home, workspace, key, record) {
   } finally { await fs.rm(tmp,{force:true}); }
 }
 
-export function withActiveSession(home, workspace, requested, callback) {
-  return withSession(home,workspace,requested,callback,true);
+export function withActiveSession(home, workspace, requested, callback, preferencesHome=home) {
+  return withSession(home,workspace,requested,callback,true,preferencesHome);
 }
 
-export function withSuggestionSession(home, workspace, requested, callback) {
-  return withSession(home,workspace,requested,callback,"suggestion");
+export function withSuggestionSession(home, workspace, requested, callback, preferencesHome=home) {
+  return withSession(home,workspace,requested,callback,"suggestion",preferencesHome);
 }
 
-export async function withSession(home, workspace, requested, callback, active=false) {
+export async function withSession(home, workspace, requested, callback, active=false, preferencesHome=home) {
   const { root, dir } = await location(home, workspace);
   await outsideWorkspace(dir,root);
   const id = requested ?? randomUUID();
@@ -216,7 +216,7 @@ export async function withSession(home, workspace, requested, callback, active=f
         session = await expandJournal(home,manifest,["messages","ledger"],active);
       }
       catch (error) { if (error.code === "ENOENT") throw new Error("Session not found in this workspace."); throw error; }
-    } else session.actPermissions = await readActDefaults(home,root);
+    } else session.actPermissions = await readActDefaults(preferencesHome,root);
     const save = async () => {
       session.updatedAt = new Date().toISOString();
       const tmp = file + "." + randomUUID() + ".tmp";

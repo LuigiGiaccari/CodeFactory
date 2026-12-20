@@ -49,6 +49,8 @@ body > header {
   font-size: .79rem;
 }
 .workspace-picker .icon-files { width: 14px; height: 9px }
+#activeProjectName { flex:0 1 auto; max-width:42%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-weight:600 }
+#activeProjectName:not([hidden]) + #location::before { content:"/"; margin-right:6px; color:var(--secondary) }
 #workspaceMenuToggle { anchor-name: --workspace-trigger }
 #workspaceMenu { position-anchor: --workspace-trigger; left: anchor(left); top: calc(anchor(bottom) + 6px); max-width: min(32rem, 55vw) }
 #recentWorkspaces:not(:empty) { border-bottom: 1px solid var(--side-edge); padding-bottom: 4px; margin-bottom: 4px }
@@ -163,7 +165,6 @@ body > main {
 #turnActivity:not(:empty) { margin: 0 4px 7px; max-height: 14vh; overflow: auto }
 #contextEstimate { display: block }
 #imageCompatibility { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .35rem; font-size: .88rem }
-#prompt:not(:placeholder-shown) + #contextEstimate { min-height: 1.4em }
 #composer {
   width: 100%;
   margin: 0;

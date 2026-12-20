@@ -1,0 +1,58 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+const {createProject, projectById, extendProject, selectedFolders, availableFolder,
+  workspaceIdentity, projectHome, projectSessions} = require("../projects.cjs");
+
+test("projects own their chat history across folders, including folders shared with other projects", async t => {
+  const {createEngine} = await import("../../../packages/engine/index.js");
+  const {listSessions} = await import("../../../packages/engine/sessions.js");
+  const {worktreeActions} = await import("../../../packages/engine/worktrees.js");
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-projects-"));
+  t.after(() => fs.rm(tmp,{recursive:true,force:true}));
+  const shared = path.join(tmp,"shared"), other = path.join(tmp,"other"), globalHome = path.join(tmp,"data");
+  await Promise.all([fs.mkdir(shared),fs.mkdir(other)]);
+  const roots = await selectedFolders([shared,shared,other]);
+  const research = createProject("Research",roots);
+  const review = extendProject(createProject(" Review ",[roots[0]]),roots);
+  assert.equal(review.name,"Review");
+  assert.deepEqual(review.folders,roots);
+  assert.equal(projectById({projects:[research,review]},review.id),review);
+  assert.notEqual(workspaceIdentity(research,shared),workspaceIdentity(review,shared));
+  assert.equal(workspaceIdentity(undefined,shared),shared);
+
+  const profilePath = path.join(tmp,"profile.json"), transcript = path.join(tmp,"chat.json");
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:8080/v1"},
+    models:[{id:"sample"}],defaultProfile:"standard",profiles:[{id:"standard",pool:["sample"],rules:[]}]}));
+  const engineFor = project => createEngine({profilePath,home:projectHome(globalHome,project),preferencesHome:globalHome});
+  const [outside,first,second] = await Promise.all([undefined,research,review].map(engineFor));
+  const permissions={read:true,edit:true,commands:false,mcp:false,web:false};
+  await outside.setActPermissions({workspace:shared,scope:"defaults",permissions});
+  await outside.setModelFavorite({workspace:shared,id:"sample",favorite:true});
+  await first.addMemory({workspace:shared,scope:"user",text:"A personal note"});
+  async function add(engine,workspace,title) {
+    await fs.writeFile(transcript,JSON.stringify({title,messages:[{role:"user",content:title}]}));
+    return engine.importConversation({workspace,file:transcript});
+  }
+  const standalone = await add(outside,shared,"Standalone");
+  const imported = await add(first,shared,"Research in shared");
+  await add(first,other,"Research in other");
+  await add(second,shared,"Review in shared");
+  assert.deepEqual(await first.favoriteModels({workspace:other}),["sample"]);
+  assert.equal((await second.listMemory({workspace:other,scope:"user"}))[0].text,"A personal note");
+  assert.deepEqual((await first.actPermissions({workspace:shared,sessionId:imported.sessionId})).current,permissions);
+  const home = projectHome(globalHome,research);
+  const rows = await projectSessions(research,home,listSessions,worktreeActions({home}).worktrees);
+  assert.deepEqual(new Map(rows.map(row=>[row.title,row.folder])),new Map([
+    ["Research in shared",roots[0]],["Research in other",roots[1]]]));
+  assert.deepEqual((await second.sessions(shared)).map(row=>row.title),["Review in shared"]);
+  assert.deepEqual((await outside.sessions(shared)).map(row=>row.sessionId),[standalone.sessionId]);
+  assert.equal((await (await engineFor(research)).sessions(shared))[0].sessionId,imported.sessionId);
+  await fs.rmdir(shared);
+  assert.equal(await availableFolder(research),roots[1]);
+  await assert.rejects(availableFolder(research,roots[0]),/unavailable/);
+  assert.deepEqual((await projectSessions(research,home,listSessions,worktreeActions({home}).worktrees)).map(row=>row.title),
+    ["Research in other"]);
+});

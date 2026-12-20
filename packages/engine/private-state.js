@@ -52,7 +52,7 @@ function checkedText(text) {
   return text.trim();
 }
 
-export function privateActions({home,config}) {
+export function privateActions({home,config,sessionHome=home}) {
   const settings = async ({workspace,enabled}={}) => {
     const file = await outsideWorkspace(path.join(home,"memory","settings.json"),workspace);
     const defaults = {enabled:config.memory?.enabled !== false};
@@ -96,7 +96,7 @@ export function privateActions({home,config}) {
         entries.splice(i,1); return {removed:true,id};
       });
     },
-    importConversation:args=>withWorktreeRun(home,args.workspace,()=>importConversation(home,config,args)),
+    importConversation:args=>withWorktreeRun(sessionHome,args.workspace,()=>importConversation(sessionHome,config,args,home)),
   };
 }
 

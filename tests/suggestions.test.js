@@ -68,6 +68,27 @@ test("an oversized draft is kept intact or rejected before a suggestion provider
   assert.equal(calls,0);
 });
 
+test("manual prompt ideas work in a blank conversation and use visible context and a draft when available",async()=>{
+  const requests=[];
+  const propose = (session,draft) => suggest({config,session,input:{promptAction:"suggest",draft},clean:text=>text,
+    trackedCall:async(kind,options)=>{
+      assert.equal(kind,"suggestion");
+      assert.equal(options.tools,undefined);
+      assert.match(options.messages[0].content,/Propose one concise prompt/);
+      requests.push(JSON.parse(options.messages[1].content));
+      return {text:"Which check should I run first?"};
+    }});
+  const starter=await propose({mode:"ask",messages:[]},"");
+  assert.equal(starter.suggestion,"Which check should I run first?");
+  assert.deepEqual(requests[0],{mode:"ask",summary:"",history:[],draft:""});
+  await propose({mode:"plan",compaction:{summary:"private raw output"},messages:[
+    {role:"user",content:"Review CSV validation."},{role:"tool",content:"private raw output"},
+    {role:"assistant",content:"The parser needs a fixture."}]},"Follow up on the parser.");
+  assert.equal(requests[1].draft,"Follow up on the parser.");
+  assert.deepEqual(requests[1].history.map(entry=>entry.role),["user","assistant"]);
+  assert.ok(!JSON.stringify(requests).includes("private raw output"));
+});
+
 test("the complete suggestion context respects a routing profile's token multiplier",async()=>{
   const profile={...config,profiles:[{...config.profiles[0],contextMultiplier:2}]};
   const session={messages:[{role:"user",content:"Use the sample."},{role:"assistant",content:"result ".repeat(1200)}]};

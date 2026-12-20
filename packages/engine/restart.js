@@ -188,7 +188,7 @@ async function apply(home,root,edit,reverse=false) {
   } finally { await fs.rm(tmp,{force:true}); }
 }
 
-export function restartActions(home) {
+export function restartActions(home,preferencesHome=home) {
   return {
     async restartPoints({workspace,sessionId}) {
       return points(await readSession(home,workspace,sessionId)).map(({turn,text})=>({turn,text:text.length>160?text.slice(0,159)+"…":text}));
@@ -224,7 +224,7 @@ export function restartActions(home) {
             // belong to the original conversation. The fork starts new accounting.
             await save();
             return {sessionId:fork.sessionId,prompt:point.text,restored:restored.map(edit=>edit.path)};
-          });
+          },false,preferencesHome);
         } catch (error) {
           const failed=[];
           for (const edit of restored.reverse()) {
