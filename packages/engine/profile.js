@@ -140,6 +140,8 @@ export function normalizeProfile(raw) {
   const connection = validateConnection(raw.connection);
   if (raw.mcpServers !== undefined) validateMcpServers(raw.mcpServers);
   const modelIds = uniqueIds(raw.models, "model");
+  if (raw.diffReview !== undefined)
+    requireValue(record(raw.diffReview) && modelIds.has(raw.diffReview.model), "unknown diff review model");
   raw = withRouterPresets(raw, modelIds);
   if (raw.rules !== undefined) {
     const settings = raw.rules;

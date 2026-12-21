@@ -47,7 +47,9 @@ function markdownReply(body, { fileReference, openLink, codeBlock = editorCodeBl
         const target = destination.replace(/^<|>$/g, "");
         const anchor = links && !image && webLink(target);
         if (anchor) { inline(anchor, label, depth + 1, false); parent.append(anchor); }
-        else parent.append((links && !image && fileReference?.(label, target, false)) || raw);
+        else if (links && !image) {
+          parent.append(conversationCitation(label, target) || fileReference?.(label, target, false) || raw);
+        } else parent.append(raw);
       } else if (angle || bare) {
         let target = angle ? angle.slice(1, -1) : bare;
         if (bare) {

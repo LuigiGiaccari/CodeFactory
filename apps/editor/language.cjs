@@ -154,53 +154,9 @@ exports.createEditorContext = function(vscode,targetFile,lastEditor,makeSelectio
     const range=new vscode.Range(pos(doc,item.line,item.column),pos(doc,item.endLine,item.endColumn));
     await vscode.window.showTextDocument(doc,{viewColumn:vscode.ViewColumn.Beside,selection:range,preview:true});
   }
-  function keys(uri) {
-    return vscode.languages.getDiagnostics(uri).map(d=>JSON.stringify([d.severity,d.source,d.code?.value??d.code,d.message]));
-  }
-  async function beforeEdit(ref,{workspace}) {
-    try {const file=await fileFor(await rootOf(workspace),ref);return keys(vscode.Uri.file(file));}
-    catch {return [];}
-  }
-  async function afterEdit(ref,baseline,{workspace,signal}) {
-    const file=await fileFor(await rootOf(workspace),ref);
-    const uri=vscode.Uri.file(file);
-    const doc=await vscode.workspace.openTextDocument(uri);
-    if (doc.languageId==="plaintext") return "";
-    // Some language services publish diagnostics only for visible editors.
-    // Replace the proposal preview with the saved source without stealing focus.
-    if (!vscode.window.visibleTextEditors.some(editor=>editor.document===doc))
-      await vscode.window.showTextDocument(doc,{viewColumn:vscode.ViewColumn.Beside,preserveFocus:true,preview:true});
-    function added() {
-        const existing=new Map();
-        for (const key of baseline) existing.set(key,(existing.get(key)||0)+1);
-        const diagnostics=vscode.languages.getDiagnostics(uri),newItems=[];
-        diagnostics.forEach(d=>{
-          const key=JSON.stringify([d.severity,d.source,d.code?.value??d.code,d.message]);
-          if (existing.get(key)) existing.set(key,existing.get(key)-1);
-          else if (newItems.length<12) {
-            newItems.push(severities[d.severity]+" "+ref+":"+(d.range.start.line+1)+":"+(d.range.start.character+1)+" "+bounded(d.message,240));
-          }
-        });
-        return newItems.join("\n");
-    }
-    let timer,listener,onAbort;
-    try {
-      signal?.throwIfAborted();
-      const delta=added() || await new Promise(resolve=>{
-        listener=vscode.languages.onDidChangeDiagnostics(e=>{
-          if (e.uris.some(value=>value.toString()===uri.toString())) {
-            const result=added();
-            if (result) resolve(result);
-          }
-        });
-        timer=setTimeout(()=>resolve(added()),3500);
-        onAbort=()=>resolve("");
-        signal?.addEventListener("abort",onAbort,{once:true});
-      });
-      signal?.throwIfAborted();
-      return delta?"New editor diagnostics:\n"+delta:"";
-    } finally {clearTimeout(timer);listener?.dispose();if (onAbort) signal?.removeEventListener("abort",onAbort);}
-  }
-  return {query,open,selection,tools:{definitions:[tool],beforeEdit,afterEdit,
+  const {beforeEdit,afterEdit}=require("./edit-diagnostics.cjs").editDiagnostics(vscode,{rootOf,fileFor,relative,bounded,severities});
+  const {renameTool,renamePlanner}=require("./rename.cjs");
+  const prepareRename=renamePlanner(vscode,{rootOf,fileFor,relative,pos,providerResult});
+  return {query,open,selection,tools:{definitions:[tool,renameTool],beforeEdit,afterEdit,prepareRename,
     invoke:async(call,{workspace,signal})=>JSON.stringify(await query(workspace,JSON.parse(call.arguments),signal))}};
 };

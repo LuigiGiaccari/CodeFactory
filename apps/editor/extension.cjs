@@ -74,9 +74,9 @@ exports.activate = (context) => {
       vscode.workspace.workspaceFolders?.some(folder => folder.uri.fsPath === workspace) === true;
     const canEdit = (change, signal) => {
       if (!canAct(change, signal)) return false;
-      const file = path.resolve(change.workspace, change.path);
+      const files = (change.paths || [change.path]).map(name=>path.resolve(change.workspace,name));
       if (vscode.workspace.textDocuments.some(doc =>
-        doc.isDirty && doc.uri.scheme === "file" && path.relative(file,doc.uri.fsPath) === ""))
+        doc.isDirty && doc.uri.scheme === "file" && files.some(file=>path.relative(file,doc.uri.fsPath) === "")))
         throw Error("Save or discard the open editor changes before approving this edit.");
       return true;
     };
@@ -161,7 +161,8 @@ exports.activate = (context) => {
       approve: async (change,signal) => {
         if (!canEdit(change,signal)) return false;
         const {path:filename, content, exists, diff} = change;
-        const proposal = "/"+randomBytes(12).toString("hex")+"/"+path.basename(filename);
+        const rename=change.kind==="rename";
+        const proposal = "/"+randomBytes(12).toString("hex")+"/"+(rename ? "rename-preview.txt" : path.basename(filename));
         const uri = vscode.Uri.from({scheme:"codefactory-proposal",path:proposal});
         const patch = uri.with({path:proposal+".diff"});
         previews.set(uri.toString(), content);
@@ -175,8 +176,8 @@ exports.activate = (context) => {
             });
             const toggle = showDiff ? "View full proposal" : "View changes";
             const answer = await vscode.window.showWarningMessage(
-              (diff ? "Edit " : exists ? "Replace " : "Create ") + filename + "?",
-              {modal:true,detail:showDiff ? diff : "The proposed contents are open in the preview editor."},
+              rename ? "Rename to "+JSON.stringify(change.newName)+" in "+change.paths.length+" files?" : (diff ? "Edit " : exists ? "Replace " : "Create ") + filename + "?",
+              {modal:true,detail:rename ? content : showDiff ? diff : "The proposed contents are open in the preview editor."},
               "Apply", ...(diff ? [toggle] : []));
             if (diff && answer === toggle) { showDiff = !showDiff; continue; }
             return answer === "Apply" && canEdit(change,signal);

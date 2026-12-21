@@ -156,6 +156,7 @@ function createDesktopTranscript(chat, openRestart) {
   function restartUnavailable() { return restartLauncher.hidden || restartLauncher.disabled; }
   function setUserIndex(article,index) {
     article.dataset.messageIndex = String(index);
+    if (article.dataset.restartable === "false") return;
     const restart = element("button","restart-from-here","Restart from here");
     restart.type = "button";
     restart.setAttribute("aria-haspopup","dialog");
@@ -212,6 +213,7 @@ function createDesktopTranscript(chat, openRestart) {
     article.append(author, body);
     let writer;
     if (user) {
+      if (!restartable) article.dataset.restartable = "false";
       showUserTurn(article,text,attachments);
       if (restartable && Number.isSafeInteger(index)) setUserIndex(article,index);
     } else {

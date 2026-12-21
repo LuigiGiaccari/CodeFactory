@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { createEngine } from "../packages/engine/index.js";
+import { createChatHost } from "../apps/editor/host.mjs";
+
+async function fixture(t, responder) {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-schedule-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const home = path.join(tmp,"private"), workspace = path.join(tmp,"repo"), profilePath = path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    models:[{id:"sample"}],defaultProfile:"main",profiles:[{id:"main",pool:["sample"],rules:[]}]}));
+  const calls = [];
+  t.mock.method(globalThis,"fetch",async (_url,{body})=>{
+    const request = JSON.parse(body);
+    calls.push(request);
+    const message = await responder(request,calls.length);
+    return Response.json({choices:[{message}]});
+  });
+  const open = () => createEngine({profilePath,home});
+  const engine = await open();
+  const {sessionId} = await engine.run({workspace,prompt:"Watch this build",mode:"ask"});
+  const scope = {workspace,sessionId};
+  return {open,engine,scope,calls};
+}
+
+test("overdue schedules survive reopening, claim at most once and keep their interval", async t=>{
+  const entered = Promise.withResolvers(), proceed = Promise.withResolvers();
+  const {open,engine,scope,calls} = await fixture(t,async (_,n)=>{
+    if (n===2) { entered.resolve(); await proceed.promise; }
+    return {content:"Running."};
+  });
+  let now = Date.now();
+  t.mock.method(Date,"now",()=>now);
+  const fields = {...scope,prompt:"Check the build",nextAt:now+60000,remaining:3,intervalMinutes:20,model:"sample"};
+  for (const bad of [{remaining:11},{remaining:0},{intervalMinutes:0},{nextAt:now},{prompt:" "}])
+    await assert.rejects(engine.scheduleFollowup({...fields,...bad}));
+  const {id} = await engine.scheduleFollowup(fields);
+  const reopened = await open();
+  assert.equal((await reopened.scheduledFollowup(scope)).id,id);
+  await assert.rejects(reopened.scheduleFollowup(fields),/Cancel the existing/);
+  const run = () => reopened.run({...scope,scheduledId:id});
+  assert.equal((await run()).skippedSchedule,true);
+  now += 10*86400000;
+  const pending = run();
+  await entered.promise;
+  try {
+    await assert.rejects(engine.run({...scope,scheduledId:id}),{code:"SESSION_BUSY"});
+    assert.equal((await engine.scheduledFollowup(scope)).remaining,2);
+  } finally { proceed.resolve(); }
+  await pending;
+  assert.equal((await run()).skippedSchedule,true);
+  assert.equal((await engine.scheduledFollowup(scope)).nextAt,now+20*60000);
+  assert.equal(calls.length,2);
+  await assert.rejects(reopened.cancelScheduledFollowup({...scope,id:"stale"}),/schedule changed/);
+  await reopened.cancelScheduledFollowup({...scope,id});
+  now += 21*60000;
+  assert.equal((await run()).skippedSchedule,true);
+  assert.equal(await engine.scheduledFollowup(scope),null);
+});
+
+test("a reopened chat dispatches its saved prompt and can stop when the scheduled condition is met",{timeout:8000},async t=>{
+  const {engine,scope,calls} = await fixture(t,async (request,n)=>{
+    if (n===2) {
+      assert.equal(request.messages.at(-1).content,"Check the build. Stop when finished.");
+      assert.ok(request.tools.some(tool=>tool.function.name==="finish_scheduled_followups"));
+      return {tool_calls:[{id:"done",type:"function",function:{name:"finish_scheduled_followups",arguments:"{}"}}]};
+    }
+    return {content:"Build complete."};
+  });
+  let now = Date.now();
+  t.mock.method(Date,"now",()=>now);
+  const events = [], settled = Promise.withResolvers();
+  const createHost = () => {
+    const host = createChatHost({
+      getWorkspace:()=>scope.workspace, getProfile:()=>null, getSelectedSession:()=>scope.sessionId,createEngine:async()=>engine,
+      post(message) {
+        events.push(message);
+        if (message.type==="scheduleDue") void host.handle({...message,type:"takeScheduled"});
+        if (message.type==="runSettled") settled.resolve();
+      }
+    });
+    return host;
+  };
+  const first = createHost();
+  await first.handle({type:"ready"});
+  const conversationKey = events.findLast(m=>m.type==="ready").conversationKey;
+  await first.handle({type:"createSchedule",conversationKey,prompt:"Check the build. Stop when finished.",
+    nextAt:now+60000,intervalMinutes:20,remaining:3,model:"",profile:""});
+  assert.equal(events.at(-1).item.remaining,3);
+  first.cancel();
+  now += 3600000;
+  const reopened = createHost();
+  t.after(()=>reopened.cancel());
+  // The host timer is unref'd so tests must keep the event loop alive like the actual UI.
+  const keepAlive = setInterval(()=>{},1000);
+  t.after(()=>clearInterval(keepAlive));
+  await reopened.handle({type:"ready"});
+  await settled.promise;
+  assert.equal(calls.length,3);
+  assert.ok(events.some(m=>m.type==="running" && m.scheduledPrompt==="Check the build. Stop when finished."));
+  assert.equal(await engine.scheduledFollowup(scope),null);
+  assert.equal(events.filter(m=>m.type==="error").length,0);
+});

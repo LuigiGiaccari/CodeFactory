@@ -7,7 +7,7 @@ const {randomUUID} = require("node:crypto");
 const {createBrowserPane} = require("./browser.cjs");
 const {hunkFeedback} = require("./media/review-anchors.js");
 const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-  workspaceIdentity, projectSessions, searchProjectSessions, sameFolder, attentionItems, unavailableFolders, reconnectProjectFolder} = require("./projects.cjs");
+  workspaceIdentity, projectSessions, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder, attentionItems} = require("./projects.cjs");
 const {listDirectory, previewFile, findFiles, findText, resolveLocations} = require("./workspace-files.cjs");
 
 app.setName("CodeFactory");
@@ -436,7 +436,7 @@ async function initialize() {
       if (peer.win.isMinimized()) peer.win.restore();
       peer.win.show();
       (peer.win.getChildWindows().find(child => child.isVisible()) || peer.win).focus();
-    } else await openConversation(row.folder,true,projectId,row);
+    } else await trackAction(openConversation(row.folder,true,projectId,row));
   });
   const initialProject = settings.projects?.find(item => item.id === settings.projectId);
   const initialWorkspace = initialProject ?
@@ -457,6 +457,7 @@ async function initialize() {
     let activeProfile;
     const trees=new Map(Object.entries(settings.taskTrees || {}));
     const selectedSessions=new Map(Object.entries(parallel ? {} : settings.selectedSessions || {}));
+    let newDraftModes = new Map(Object.entries(parallel ? {} : settings.newDraftModes || {}));
     if (initialSession) {
       trees.set(locationIdentity(initialWorkspace),initialSession.treeId || null);
       let sessionRoot = initialWorkspace;
@@ -467,7 +468,6 @@ async function initialize() {
       }
       selectedSessions.set(locationIdentity(sessionRoot),initialSession.sessionId);
     }
-    let newDraftModes = new Map(Object.entries(parallel ? {} : settings.newDraftModes || {}));
     const win = new BrowserWindow({
       title: "CodeFactory",
       icon: windowIcon,
