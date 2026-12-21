@@ -290,6 +290,7 @@ test("Markdown preserves fenced speaker headings and imports reported totals fro
   await fs.writeFile(file,"# Test\n## You\nQuestion\n## Other speaker\nAnswer");
   assert.deepEqual((await api.importConversation({workspace,file,preview:true})).possibleSpeakers,["Other speaker"]);
   await assert.rejects(api.importConversation({workspace,file}),/speaker/);
+  await assert.rejects(api.importConversation({workspace,file,speaker:"Other speker"}),/speaker/);
   assert.equal((await api.importConversation({workspace,file,speaker:"Other speaker"})).messageCount,2);
 });
 
