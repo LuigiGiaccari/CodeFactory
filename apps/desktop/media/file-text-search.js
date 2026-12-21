@@ -2,6 +2,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   const dialog = by("fileTextDialog"), input = by("fileTextInput");
   const results = by("fileTextResults"), status = by("fileTextStatus");
   const folder = by("fileTextFolder"), pattern = by("fileTextPattern");
+  const filters = by("fileTextFilters"), scope = by("fileTextScope"), chips = by("fileTextChips");
   const repository = by("fileTextRepository");
   let generation = 0, timer, pending, acceptFirst = false;
   const skipped = by("fileTextSkipped"), files = by("fileTextFile"), back = by("fileTextWorkspace");
@@ -10,6 +11,33 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   let continuation, lineCount = 0, skippedCount = 0;
   let matches = [], selected = -1, scrollTop = 0;
   let selectedPath, selectedRepository;
+
+  function setFiltersOpen(open) {
+    scope.hidden = !open;
+    filters.setAttribute("aria-expanded",String(open));
+  }
+  filters.onclick = () => setFiltersOpen(scope.hidden);
+
+  function updateChips() {
+    chips.replaceChildren();
+    for (const [field,label] of [[folder,"Folder"],[pattern,"Filename pattern"]]) {
+      const value = field.value.trim();
+      if (!value) continue;
+      const chip = document.createElement("button"), caption = document.createElement("span");
+      chip.type = "button";
+      chip.title = "Remove " + label.toLowerCase() + " filter: " + value;
+      chip.setAttribute("aria-label",chip.title);
+      caption.textContent = label + ": " + value;
+      chip.append(caption);
+      chip.onclick = () => {
+        field.value = "";
+        updateChips();
+        refresh();
+        input.focus();
+      };
+      chips.append(chip);
+    }
+  }
 
   function invalidate() {
     generation++;
@@ -32,7 +60,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     status.textContent = "";
     skipped.hidden = true;
     back.hidden = !selectedPath;
-    by("fileTextScope").hidden = Boolean(selectedPath);
+    filters.hidden = by("fileTextWorkspaceScope").hidden = Boolean(selectedPath);
     by("fileTextHeading").textContent = selectedPath ? "Find in " +
       (selectedRepository ? [...repository.options].find(option=>option.value===selectedRepository)?.text + " · " : "") + selectedPath : "Find in files";
     acceptFirst = false;
@@ -145,7 +173,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     },160);
   }
   input.oninput = refresh;
-  folder.oninput = pattern.oninput = refresh;
+  folder.oninput = pattern.oninput = () => { updateChips(); refresh(); };
   repository.onchange = refresh;
   function choose(index) {
     const item = matches[index];
@@ -214,7 +242,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   });
   by("fileTextSearchFile").onclick = () => {
     const data = files.selectedOptions[0]?.dataset;
-    if (data) { selectedPath = data.path; selectedRepository = data.repository; refresh(); input.focus(); }
+    if (data) { selectedPath = data.path; selectedRepository = data.repository; setFiltersOpen(false); refresh(); input.focus(); }
   };
   back.onclick = () => { selectedPath = undefined; refresh(); input.focus(); };
   dialog.addEventListener("keydown",event => {
@@ -240,6 +268,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   function showDialog(file) {
     selectedPath = file?.path;
     selectedRepository = file?.repository;
+    setFiltersOpen(false);
     dialog.showModal();
     input.focus();
     input.select();
@@ -260,6 +289,8 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     if (dialog.open) dialog.close();
     selectedPath = undefined;
     folder.value = pattern.value = "";
+    updateChips();
+    setFiltersOpen(false);
     invalidate();
     input.value = "";
     by("sideFindText").disabled = !available;

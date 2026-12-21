@@ -182,6 +182,13 @@ body > main {
 }
 .conversation-content { display:flex; flex:1 1 0; min-height:0; min-width:0 }
 .conversation-content > .transcript-pane { min-width:0; overflow:clip }
+@media (min-height:560px) {
+  main.new-conversation:has(#setupActions[hidden]):has(#chat:empty):has(#jobMonitorPanel[hidden]) {
+    justify-content:safe center;
+    overflow-y:auto;
+    > .conversation-content { display:none }
+  }
+}
 #jobMonitorPanel {
   display:flex; flex-direction:column; gap:9px; flex:0 0 clamp(235px,34%,385px);
   min-width:0; min-height:0; overflow:auto; padding:14px; background:var(--side-bg); border-left:1px solid var(--side-edge);
@@ -212,9 +219,6 @@ body > main {
   #jobMonitorPanel > * { flex-shrink:0 }
   .conversation-content:has(> #jobMonitorPanel:not([hidden])) + .composer-dock {
     display:flex; flex-direction:column; max-height:68%; overflow:auto
-  }
-  .conversation-content:has(> #jobMonitorPanel:not([hidden])) + .composer-dock .usage-strip {
-    flex-shrink:1; min-height:2em; overflow:auto
   }
   .conversation-content:has(> #jobMonitorPanel:not([hidden])) + .composer-dock #composer {
     flex-shrink:1; min-height:0; overflow:auto
@@ -262,14 +266,12 @@ body > main {
   font: 400 var(--type-meta) var(--ui);
 }
 #status:empty, .attachment-summary:not(:has(> :not([hidden]))) { display: none }
-#turnActivity, #contextEstimate {
+#turnActivity {
   color: var(--secondary);
   font: 400 var(--type-meta) var(--ui);
   overflow-wrap: anywhere;
 }
 #turnActivity:not(:empty) { margin: 0 4px 7px; max-height: 14vh; overflow: auto }
-.usage-strip { gap:10px; padding:4px 0 6px; border:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
-.usage-strip #openInsights { padding:2px 6px; border-color:var(--side-edge); border-radius:5px }
 #insightsDialog[open] {
   display:flex; flex-direction:column; width:min(720px,calc(100vw - 32px)); max-width:calc(100vw - 32px);
   max-height:calc(100dvh - 32px); padding:0; overflow:hidden; border:1px solid var(--side-edge); border-radius:12px;
@@ -284,6 +286,9 @@ body > main {
 #closeInsights svg { display:block }
 #closeInsights span { display:none }
 #insightsDialog .insights-body { padding:0 16px 8px; overflow:auto; overscroll-behavior:contain }
+#insightsDialog #nextRequestOverview { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:baseline; margin:12px 0 }
+#nextRequestOverview dt { font:600 var(--type-control) var(--ui) }
+#nextRequestOverview dd { margin:0; color:var(--secondary); font-variant-numeric:tabular-nums }
 #insightsDialog .usage-scope-heading { margin:12px 0 4px; font:600 var(--type-control) var(--ui) }
 #insightsDialog dl.usage-overview { margin:4px 0 12px; gap:8px 16px }
 #insightsDialog .usage-overview dt { color:var(--secondary); font:500 var(--type-meta) var(--ui) }
@@ -306,7 +311,6 @@ body > main {
 #requestSearch { min-width:0; max-width:100% }
 #usageRequestDetails #requestPreviews { margin:8px 0 }
 #turnActivity button { background:transparent; color:var(--text); border:0; padding:0; font:inherit; text-decoration:underline; text-underline-offset:2px; cursor:pointer }
-#contextEstimate { display: block }
 #imageCompatibility { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .35rem; font-size: .88rem }
 #composer {
   width: 100%;
@@ -348,8 +352,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #composer:has(#expandPrompt[aria-expanded="true"]) .prompt-editor { flex:1; min-height:4.5em; overflow:hidden }
 #composer:has(#expandPrompt[aria-expanded="true"]) #prompt { field-sizing:fixed; height:100%; min-height:0; max-height:none }
 #composer .prompt-tools { justify-content:flex-start; gap:3px 9px; margin:4px 0; min-width:0; min-height:1.45rem }
-#composer .prompt-tools #contextEstimate:empty { display:none }
-#composer:not(:has(#sideQuestion:checked)) .prompt-tools:has(#modelPreview[hidden]) { display:none }
+#composer:not(:has(#sideQuestion:checked)) .prompt-tools:has(#expectedModel[hidden]) { display:none }
 #suggestionRow {
   display:flex; align-items:center; gap:5px; margin-bottom:6px; padding:6px 8px;
   background:var(--canvas); border:1px solid var(--side-edge); border-radius:7px;
@@ -373,10 +376,8 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #suggestionRow button:hover:not(:disabled) { background:var(--hover) }
 #suggestionRow:has(#suggestionText:not(:empty)) + .prompt-editor #prompt { min-height:2.8em }
 #promptHint { font:400 var(--type-meta) var(--ui) }
-#modelPreview { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); align-items:center; gap:9px; flex:1 1 19rem; max-width:32rem; min-width:0 }
-#composer .prompt-tools #contextEstimate { min-width:0; font-size:.75rem }
 #composer .prompt-tools button { padding:2px 3px; font-size:.76rem }
-#expectedModel { width:100%; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; color:var(--text) }
+#expectedModel { width:min(100%,22rem); min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; color:var(--text) }
 #composer .side-question-indicator { display:none; color:var(--accent); font-size:.78rem }
 #composer:has(#sideQuestion:checked) .side-question-indicator { display:inline }
 #composer .pending-input:not(:has(> :not([hidden]))) { display:none }
@@ -427,6 +428,12 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   font:500 var(--type-control) var(--ui); white-space:nowrap;
 }
 .composer-options option { color:var(--text); background:var(--surface) }
+.composer-options #openInsights {
+  flex:none; min-height:26px; padding:2px 6px; border:1px solid var(--side-edge); border-radius:5px;
+  font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums;
+}
+#openInsights:hover { color:var(--text); background:var(--hover) }
+#openInsights[data-over-budget="true"] { color:var(--review-error); border-color:currentColor }
 .composer-options #actPermissions {
   display:inline-flex; align-items:center; gap:4px; flex:none; padding-inline:5px;
   border:1px solid var(--side-edge); border-radius:5px; font:500 var(--type-meta) var(--ui);
@@ -539,6 +546,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #send, #cancel { min-width:48px; padding-inline:7px }
 }
 @container composer-toolbar (max-width:26rem) {
+  #openInsights .context-prefix { display:none }
   #models[data-automatic="true"]::before { content:"Auto" / "" }
   #actPermissions .ui-icon { display:none }
 }
@@ -547,10 +555,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #chat { padding-block:8px }
   .composer-dock { padding-block:3px 6px }
   .composer-dock #status,.composer-dock #turnActivity:not(:empty) { max-height:2.8em; margin-bottom:3px }
-  .usage-strip { gap:.15rem .65rem; padding-block:.2rem }
   #composer { padding-block:6px }
   #prompt { min-height:2em; max-height:3em }
-  .prompt-tools #contextEstimate:empty { display:none }
   #send kbd { display:none }
 }
 @media (forced-colors: active) {

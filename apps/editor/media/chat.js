@@ -145,7 +145,7 @@ function conversationCitation(label,target) {
   const plans = planControls(by,post,readDraft,saveDraft);
   const context = attachmentControls(by,post,{read:readDraft,save:saveDraft,text:()=>composerText(),
     offset:at=>pastes ? pastes.sourceOffset(at) : at,select:selectDraftRange,refresh:updateSend});
-  const insights = conversationInsights(by,post,estimateDraft);
+  const insights = conversationInsights(by,post,estimateDraft,!editor);
   const budgetLine = by("providerBudgetInline"), budgetDetails = by("providerBudgetDetails");
   const budgetText = by("providerBudgetText"), budgetRefresh = by("refreshProviderBudget");
   const dollars = new Intl.NumberFormat(undefined,{style:"currency",currency:"USD"});
@@ -568,7 +568,8 @@ function conversationCitation(label,target) {
   let estimateTimer, ticket = 0, submittedAt, turn;
   const clock = () => performance.now();
   const expectedModel = editor ? null : by("expectedModel");
-  const estimateText = by("contextEstimate");
+  const estimateText = editor ? by("contextEstimate") : null;
+  const estimateControl = estimateText ?? by("openInsights");
   let pendingModelClick;
   function activateExpectedModel() {
     if (!imageEstimate) { pendingModelClick=ticket; return; }
@@ -582,7 +583,6 @@ function conversationCitation(label,target) {
   function showDraftEstimate(visible) {
     if (expectedModel) {
       expectedModel.hidden=!visible;
-      by("modelPreview").hidden=!visible;
       if (visible && !expectedModel.textContent) {
         expectedModel.textContent="Estimating model…";
         expectedModel.title="Checking which model can handle this draft";
@@ -591,8 +591,10 @@ function conversationCitation(label,target) {
       }
       if (!visible) expectedModel.textContent="";
     }
-    if (!visible) { estimateText.textContent=""; estimateText.title=""; }
-    else if (!estimateText.textContent) estimateText.textContent="Estimating input…";
+    if (estimateText) {
+      if (!visible) { estimateText.textContent=""; estimateText.title=""; }
+      else if (!estimateText.textContent) estimateText.textContent="Estimating input…";
+    }
   }
   function clearDraftEstimate() {
     ++ticket;
@@ -613,7 +615,7 @@ function conversationCitation(label,target) {
     const blocked = missingPreset || savingPreset || !draftKey || hasMissingAttachments;
     const visible = !blocked && !locked && !contextOnly && !by("retryDialog").open;
     showDraftEstimate(visible);
-    estimateText.setAttribute("aria-busy",String(visible));
+    estimateControl.setAttribute("aria-busy",String(visible));
     expectedModel?.setAttribute("aria-busy",String(visible));
     if (blocked) { insights.estimate(undefined); return; }
     if (locked) return;
@@ -863,7 +865,7 @@ function conversationCitation(label,target) {
       imageEstimate = m;
       updateSend();
       insights.estimate(m);
-      estimateText.setAttribute("aria-busy","false");
+      estimateControl.setAttribute("aria-busy","false");
       if (expectedModel && !expectedModel.hidden) {
         models.setDraft(m,imageNames.length > 0);
         expectedModel.setAttribute("aria-busy","false");
@@ -879,7 +881,7 @@ function conversationCitation(label,target) {
           activateExpectedModel();
         }
       }
-      if (estimateText.textContent) {
+      if (estimateText?.textContent) {
         estimateText.textContent=m.unavailable ? "Context estimate unavailable" : m.estimatedTokens.toLocaleString()+" estimated input tokens"+
           (m.overBudget?" · exceeds available model context":"");
         estimateText.title=estimateText.textContent+(Number.isFinite(m.toolTokens) && Number.isFinite(m.imageTokens) ?

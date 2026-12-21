@@ -171,6 +171,10 @@ function createAttachmentChips(by, post, review) {
   new MutationObserver(syncTitle).observe(rename,{attributes:true,attributeFilter:["hidden","disabled"]});
   const usageDetails = by("desktopUsageDetails");
   const usageDialog = by("insightsDialog");
+  const estimate = by("insightContext"), nextRequest = by("nextRequestOverview");
+  estimate.previousElementSibling.remove();
+  nextRequest.append(estimate);
+  by("insightOverviewHeading").before(nextRequest);
   usageDialog.querySelector(".usage-overview").after(by("providerBudgetInline"));
   by("usageTokenDetails").querySelector("summary").after(by("usageMix"));
   usageDetails.remove();
@@ -187,6 +191,12 @@ function createAttachmentChips(by, post, review) {
   by("welcomeWorkspace").onclick = () => api.postMessage({type:"chooseWorkspace"});
   by("welcomeProfile").onclick = () => api.postMessage({type:"setup"});
   api.onMessage(message => {
+    if (message.type === "ready") {
+      const firstMessage = !message.sessionId;
+      by("composer").closest("main").classList.toggle("new-conversation",firstMessage);
+      by("suggestionCaption").textContent = firstMessage ? "Suggested first message" : "Suggested follow-up";
+      by("useFollowup").setAttribute("aria-label",firstMessage ? "Use suggested first message in draft" : "Use suggested follow-up in draft");
+    }
     if (message.type !== "desktopSetup") return;
     const project = message.projects?.find(item => item.id === message.projectId);
     by("activeProjectName").textContent = project?.name || "";
