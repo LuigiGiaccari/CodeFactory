@@ -24,7 +24,7 @@ Use the same profile contract for all three clients. Support an explicit profile
 | Shared workflows | Compare ask, plan and execution behavior, conversation history/search, restart and recovery, model selection, routing fallbacks, and task worktrees in every client that supports them. |
 | Product identity | Version all three products at 0.1.0. Assign distinct application, extension, command, package, update, and storage identifiers. A fresh install must coexist with other applications. Existing data can be imported from an explicitly selected external location without modifying the original. |
 | Conversation accounting | Preserve a per-conversation cost ledger across restarts. Include model routing, retries, and tool turns. Distinguish provider-reported charges, estimates, and unavailable prices or usage. |
-| Conversation bug reports | Save a private diagnostic report, optionally include a transcript, and allow the user to preview and file a GitHub issue from the conversation. |
+| Conversation bug reports | Save and open a private JSON report with an optional transcript. VS Code also supports reviewing and filing a GitHub issue from the conversation. |
 
 ## Work sequence
 

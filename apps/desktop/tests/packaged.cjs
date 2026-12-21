@@ -5,7 +5,7 @@ const http = require("node:http");
 const os = require("node:os");
 const { once } = require("node:events");
 const launchCandidate = require("./launch-candidate.cjs");
-const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
+const { clickTool } = require("../../editor/tests/conversation-tools.cjs");
 const transcript = require("./transcript-usability.cjs");
 const quality = require("../../../tests/quality-fixture.cjs");
 const modelPicker = require("../../../tests/model-picker-fixture.cjs");
@@ -156,6 +156,10 @@ async function main() {
       send("pending");
       return;
     }
+    if (message.messages.at(-1).content === "Run the second project conversation") {
+      send("Second project request is streaming");
+      return;
+    }
     send("sample ");
     send("answer");
     res.end("data: [DONE]\n\n");
@@ -214,37 +218,37 @@ async function main() {
     assert.equal(await page.locator("#includeTranscript").isChecked(), false);
     await page.locator("#description").fill("Review the displayed answer.");
     await page.getByRole("button", { name: "Save local report" }).click();
-    await openTools(page);
-    await page.locator("#showReport").waitFor();
-    const reportFile = (await fs.readdir(path.join(home, "reports")))[0];
-    const report = JSON.parse(await fs.readFile(path.join(home, "reports", reportFile), "utf8"));
+    const form = page.locator("#reportDialog[open]");
+    await form.locator("#localReportPath").waitFor();
+    const reportFile = await form.locator("#localReportPath").textContent();
+    assert.equal(path.dirname(reportFile),path.join(home,"reports"));
+    assert.equal(path.extname(reportFile),".json");
+    assert.ok((await fs.stat(reportFile)).isFile());
+    const report = JSON.parse(await fs.readFile(reportFile,"utf8"));
     assert.ok(report.sessionId && report.cost && !Object.hasOwn(report, "transcript"));
-    await page.locator("#previewIssue").click();
-    await page.locator("#issueDialog[open]").waitFor();
-    assert.ok(await page.locator("#issueTitle").inputValue());
-    assert.ok(await page.locator("#issueBody").inputValue());
-    await page.locator("#prepareIssueAttachments").click();
-    const reportFiles = page.locator("#issueAttachmentFiles li");
-    await reportFiles.filter({hasText:"diagnostics.json"}).waitFor();
-    assert.equal(await reportFiles.count(),1);
-    // Capture the OS handoff inside the disposable app, and read the real file it reveals.
+    assert.ok(await form.locator("#reviewReportIssue").isHidden());
+    assert.equal(await page.locator("#previewIssue").count(),0);
     await app.evaluate(({shell})=>{
-      globalThis.originalShowItem = shell.showItemInFolder;
-      globalThis.revealedReportFile = new Promise(resolve=>{shell.showItemInFolder=resolve;});
+      globalThis.originalOpenPath = shell.openPath;
+      globalThis.openedReportFile = new Promise(resolve=>{
+        shell.openPath = async file => {resolve(file);return "";};
+      });
     });
     try {
-      await reportFiles.getByRole("button").click();
-      const revealed = await app.evaluate(()=>globalThis.revealedReportFile);
-      assert.equal(path.basename(revealed),"diagnostics.json");
-      assert.deepEqual(JSON.parse(await fs.readFile(revealed,"utf8")),report);
+      await form.getByRole("button",{name:"Open JSON file"}).click();
+      assert.equal(await app.evaluate(()=>globalThis.openedReportFile),reportFile);
+      await app.evaluate(({shell})=>{shell.openPath=async () => "No JSON viewer.";});
+      await form.getByRole("button",{name:"Open JSON file"}).click();
+      await form.locator("#localReportStatus").filter({hasText:"No JSON viewer."}).waitFor();
+      assert.equal(await form.locator("#localReportPath").textContent(),reportFile);
     } finally {
       await app.evaluate(({shell})=>{
-        shell.showItemInFolder=globalThis.originalShowItem;
-        delete globalThis.originalShowItem;
-        delete globalThis.revealedReportFile;
+        shell.openPath=globalThis.originalOpenPath;
+        delete globalThis.originalOpenPath;
+        delete globalThis.openedReportFile;
       });
     }
-    await page.locator("#cancelIssue").click();
+    await form.locator("#dismissReport").click();
     await page.locator("#prompt").fill("Keep this draft.");
     await clickTool(page,"#report");
     await page.locator("#description").fill("The reply stopped midway.");
