@@ -86,6 +86,16 @@ Select **frontier** in the routing profile picker or pass `--profile frontier` i
 
 Existing named presets take precedence. To upgrade the coder in an existing `balance` preset, add `"previousBalancedCoders": ["lab/old-coder"]` inside `routerModels`. CodeFactory replaces those references in that preset when loading the profile. A fresh profile can omit `profiles` and choose `"defaultProfile": "balance"` or `"defaultProfile": "frontier"`.
 
+#### Try a decision model with Frontier
+
+This experimental build accepts a `decisionRouter` field on a named routing profile. Set its `model` to the gateway’s decision model ID, its `path` to the decisions endpoint relative to the connection base URL, and its `roles` to the five concrete IDs from the profile’s pool. The gateway must accept a named `choice` question and return the selected choice and its probability.
+
+An explicit model assignment wins for that operation. For automatic routes the engine filters candidates by capability and input size, then offers the selector a short task description and the eligible roles. Tool rounds reuse the operation’s choice while it remains eligible. Identical decisions share one call within a turn, with a maximum of four new decision calls per turn. The ordinary rules handle large-context workers, ambiguous selector replies and gateway outages. A rate-limited decision service observes its retry delay or a one-minute cooldown in the running engine.
+
+The small worker has a ceiling of 100,000 estimated input tokens. Actual automatic dispatch also checks the serialized text and tool schemas with a conservative byte allowance, and excludes uncounted images. Requests can therefore move to another model below the estimated ceiling. Explicit assignments retain the target model’s own context limit.
+
+The usage ledger records decision requests separately from completions. The selector receives a bounded task excerpt and coarse context size. Completion prompts retain their usual cacheable prefixes. The CLI’s `route` command and draft previews inspect the deterministic candidates locally. Use `run` or `chat` to exercise the live selector.
+
 ## Search and run a project test
 
 Ask any client to find the code behind a failing test, reproduce the failure, fix it, and rerun the test. The shared engine searches for literal text or filenames. Text matches include the relative path and line number. Search skips hidden paths, symlinks, common build and dependency directories, and binary or oversized text files. In Git checkouts, Git must be on PATH so search can enumerate tracked and unignored files.

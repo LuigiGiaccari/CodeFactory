@@ -1,5 +1,4 @@
 import { completionOptions } from "./classify.js";
-import { estimateTokens } from "./context.js";
 import { resolveSelection, selectRoute } from "./router.js";
 
 const normalized = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
@@ -88,22 +87,23 @@ export function workerRoute(config, routing, {draft,requested,task,tokens}) {
   const {group,fixed} = resolveSelection(config,routing);
   if (requested !== undefined) requested = requireModel(config,requested);
   const model = requested && assignedInDraft(config,draft,requested) ? requested : fixed;
-  const choice = selectRoute(config,{profile:group.id,model,isSubAgent:true,mode:routing.mode,
-    prompt:task,estimatedTokens:tokens,disabledModels:routing.disabledModels,failedModels:routing.failedModels});
+  const request = {profile:group.id,model,isSubAgent:true,mode:routing.mode,
+    prompt:task,estimatedTokens:tokens,disabledModels:routing.disabledModels,failedModels:routing.failedModels};
+  const choice = selectRoute(config,request);
   const candidates = choice.candidates.filter(id => !choice.excluded.context.includes(id) && (!requested || id === requested));
   if (!candidates.length && requested && requested !== model)
     throw Error("The requested worker is outside the eligible models. Ask the user to name it for this operation.");
   if (!candidates.length) throw Error("The delegated task exceeds the available model context.");
-  return {...choice,candidates,model:candidates[0]};
+  return {request,route:{...choice,candidates,model:candidates[0]}};
 }
 
-export async function consultModel(config, routing, args, {draft,trackedCall,clean,signal}) {
+export async function consultModel(config, args, {select,trackedCall,clean,signal}) {
   if (typeof args?.task !== "string" || !args.task.trim() || Buffer.byteLength(args.task) > 1024*1024)
     throw Error("Provide a nonempty worker task of at most 1 MiB.");
   const task = clean(args.task);
   const messages = [{role:"system",content:"Answer the delegated task using only the supplied information."},
     {role:"user",content:task}];
-  const choice = workerRoute(config,routing,{draft,requested:args.model,task,tokens:estimateTokens(messages)});
+  const choice = await select(task,args.model,messages);
   for (const [index,id] of choice.candidates.entries()) {
     try {
       const answer = await trackedCall("consultation",{model:id,connection:config.connection,messages,

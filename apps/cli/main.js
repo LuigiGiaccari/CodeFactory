@@ -163,7 +163,7 @@ async function main() {
     values.workspace=tree.workspace;
   }
   if (management.has(command)) {
-    const result=await manage(engine,command,positionals[1],values);
+    const result=await manage(engine,command,positionals[1],values,controller.signal);
     if (values.json) output(result);
     else console.log(typeof result==="string"?result:JSON.stringify(result,null,2));
     return;

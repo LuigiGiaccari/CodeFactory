@@ -96,7 +96,7 @@ function boundary(session, tailBudget) {
 }
 
 export async function compactContext({config, model, requestedSummaryModel, session, reason, trackedCall, save, signal,clean=text=>text,
-  resolve=identity,reservedTokens=0}) {
+  resolve=identity,reservedTokens=0,allowSummary}) {
   signal?.throwIfAborted();
   const previous = session.compaction;
   const before = projected(session,previous,resolve);
@@ -146,7 +146,7 @@ export async function compactContext({config, model, requestedSummaryModel, sess
       renderNotes(evidence,Math.floor(inputLimit/3)),...input.reverse()].filter(Boolean).join("\n");
     messages[1].content=fitText(source,room);
     try {
-      const answer = messages[1].content && messages[1].content!=="…" && await trackedCall("compaction", {
+      const answer = messages[1].content && messages[1].content!=="…" && (!allowSummary || allowSummary(summaryModel,messages)) && await trackedCall("compaction", {
         connection:config.connection, model:summaryModel, signal, messages,
       });
       if (requestedSummaryModel && (!answer?.text?.trim() || answer.toolCalls?.length))

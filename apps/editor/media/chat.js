@@ -791,7 +791,7 @@ function workflowUI(by,post) {
   const click=(id,fn)=>{by(id).onclick=fn;};
   let conversationKey;
   by("mode").onchange=()=>post("setMode",{mode:by("mode").value,conversationKey});
-  click("compact",()=>post("compact",{model:by("models").value}));
+  click("compact",()=>post("compact",{model:by("models").value,profile:by("presets").value}));
   click("importChat",()=>post("importChat"));
   const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
   click("trees",()=>{

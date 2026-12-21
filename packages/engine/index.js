@@ -1,5 +1,6 @@
 import { accountCall, formatCostSummary, summarizeCosts } from "./accounting.js";
 import { classifyRequest, completionOptions } from "./classify.js";
+import { decideRoute, decisionCompletion } from "./decision-router.js";
 import { fileTurnFailure, issueReporting, prepareIssue, publishIssue } from "./issues.js";
 import { defaultProfilePath, loadProfile, listModels, modelCatalog } from "./profile.js";
 import { writeReport } from "./reports.js";
@@ -11,6 +12,7 @@ import { dataHome, followupPreference, listSessions, readAccounting, readActiveS
 import { complete } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, estimateTokens, projected } from "./context.js";
+import { applyWorkerBudget, withinWorkerBudget } from "./worker-budget.js";
 import { suggest, secondaryText } from "./suggestions.js";
 import { memoryCall, memoryEnabled, memoryPrompt, memoryTools, privateActions } from "./private-state.js";
 import { withWorktreeRun, worktreeActions } from "./worktrees.js";
@@ -65,7 +67,10 @@ function meteredProvider(config, session, save) {
   return async (kind, options) => {
     const { pricing, promptCache } = config.models.find(entry => entry.id === options.model) ?? {};
     let response;
-    try { response = await complete({ ...options, promptCache, cacheHistory: kind === "completion" }); }
+    try {
+      response = kind === "routing-decision" ? await decisionCompletion(options) :
+        await complete({ ...options, promptCache, cacheHistory: kind === "completion" });
+    }
     catch (error) {
       if (error.requestStarted) {
         await record(accountCall({ model: options.model, kind, status: "failed", usage: error.usage, pricing }));
@@ -212,7 +217,13 @@ async function runTurn(config, home, session, root, save, request, input, permis
     hasImages:attachment.images.length>0 || features.hasImages, estimatedTokens:estimateInput() };
   // Resolve aliases and the candidate pool against the actual draft before spending its memory budget.
   // If only context size excludes a model, compacting the request can still make that model eligible.
-  const initialRoute = selectRoute(config,{...routing,diagnostic:true});
+  const selection = resolveSelection(config,routing);
+  const experiment = selection.group.decisionRouter;
+  const selectMain = diagnostic => {
+    const route = selectRoute(config,{...routing,diagnostic});
+    return experiment ? applyWorkerBudget(selection,route,providerMessages(),tools,routing.hasImages) : route;
+  };
+  const initialRoute = selectMain(true);
   const memoryModel = initialRoute.model ?? initialRoute.excluded.context[0];
   if (memoryModel) {
     notes = await memoryPrompt({...scope,prompt:request.content,session,save,model:memoryModel});
@@ -220,7 +231,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
   // Drafts use a private in-memory snapshot. Stop before classification, compaction, or a provider call.
   if (!save) {
-    const preview = notes ? selectRoute(config,{...routing,diagnostic:true}) : initialRoute;
+    const preview = notes ? selectMain(true) : initialRoute;
     const model = preview.model ?? preview.excluded.context[0];
     const entry = config.models.find(item => item.id === model);
     const limit = modelInputCapacity(entry ?? {});
@@ -228,10 +239,37 @@ async function runTurn(config, home, session, root, save, request, input, permis
       ...(directive && {requestedModel:directive.model}),
       model,inputLimit:Number.isFinite(limit) ? limit : null,contextWindow:entry?.contextWindow ?? null,
       compactAt:model ? Math.ceil(budget(config,model) * (config.compaction?.threshold ?? .9)) : null,
-      overBudget:preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};
+      overBudget:Boolean(!preview.candidates.length && preview.excluded.workerBudget?.length) ||
+        preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};
   }
   const { activity } = input;
   const trackedCall = meteredProvider(config, session, save);
+  const decisionOptions = {signal,cache:new Map(),complete:options=>trackedCall("routing-decision",options)};
+  function choose(request,route,task) {
+    if (!experiment || route.candidates.length <= 1) return route;
+    const redact = secondaryText(config,privateLines);
+    return decideRoute(config,{...request,decisionPrompt:redact(clean(task))},route,decisionOptions);
+  }
+  async function chooseWorker(task,requested,messages,definitions,previous,investigation = false) {
+    const tokens = estimateTokens(messages) + (definitions?.length ? estimateTokens(definitions) : 0);
+    const worker = workerRoute(config,routing,{draft:input.prompt ?? "",requested,task,tokens});
+    const {request} = worker;
+    const route = experiment ? applyWorkerBudget(resolveSelection(config,request),worker.route,messages,definitions) : worker.route;
+    if (!route.candidates.length) throw Error("The delegated request exceeds the automatic worker input budget.");
+    let candidates = route.candidates;
+    if (investigation) candidates = candidates.filter(id=>tokens <= budget(config,id));
+    if (!candidates.length) throw Error("The investigation reached the selected model's context limit.");
+    if (experiment && previous) {
+      // Reuse the chosen worker while eligible. When new evidence crosses a
+      // budget, the current worker rules decide which model takes over.
+      if (candidates.includes(previous.model)) candidates = [previous.model,...candidates.filter(id=>id!==previous.model)];
+      return {...route,candidates,model:candidates[0]};
+    }
+    // The full consultation can include a source excerpt. The chooser sees a
+    // short task label, and the worker still receives its original task.
+    const label = task.trim().slice(0,240).split(/[\r\n]/,1)[0];
+    return choose(request,{...route,candidates,model:candidates[0]},label);
+  }
   async function applySteering() {
     const waiting = input.steering?.pending() ?? [];
     if (!waiting.length) return false;
@@ -248,11 +286,9 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
   const runJob = turnJobTools({home,root,session,signal,approveCommand,onCommand:recordCommand});
   const investigate = turnInvestigations({tools,signal,read:call=>dispatchTool(call,true),
-    select:(question,requested,tokens)=>{
-      const route = workerRoute(config,routing,{draft:input.prompt ?? "",requested,task:question,tokens});
-      const id = route.candidates.find(candidate=>tokens <= budget(config,candidate));
-      if (!id) throw Error("The investigation reached the selected model's context limit.");
-      return {id,route};
+    select:async(question,requested,messages,definitions,previous)=>{
+      const route = await chooseWorker(question,requested,messages,definitions,previous,true);
+      return {id:route.model,route};
     },
     rules:async()=>{
       const current = await loadRules();
@@ -338,6 +374,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const compact = (reason, selected) => {
     activity.phase("compaction",{model:selected});
     return compactContext({config, model:selected, session, reason, trackedCall, save, signal,
+      allowSummary:(id,messages)=>withinWorkerBudget({...selection,fixed:selection.fixed===id},id,messages),
       resolve:liveMessage,reservedTokens:toolTokens+attachment.tokens+estimateTokens(systemMessages()),clean:secondaryText(config,privateLines)});
   };
   const threshold = config.compaction?.threshold ?? 0.9;
@@ -351,8 +388,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
       throw new Error("Side questions allow read-only inspection.");
     if (known && call.name === "consult_model") {
       const redact = secondaryText(config,privateLines);
-      return {content:await consultModel(config,routing,JSON.parse(call.arguments),{
-        draft:input.prompt ?? "",trackedCall,signal,clean:text=>redact(clean(text))})};
+      return {content:await consultModel(config,JSON.parse(call.arguments),{
+        select:chooseWorker,trackedCall,signal,clean:text=>redact(clean(text))})};
     }
     if (known && call.name === "web_search") {
       const proposal = webSearchProposal(JSON.parse(call.arguments),root);
@@ -392,17 +429,18 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (!probe.candidates.length && probe.excluded.images.length)
       throw Error("No eligible image-capable model. Select a model or routing profile with image support, or remove the images.");
   }
-  routing.classification = await classifyRequest(config, routing, { complete: opts => {
+  if (!experiment) routing.classification = await classifyRequest(config, routing, { complete: opts => {
     activity.phase("classification",{model:opts.model});
     return trackedCall("classification",opts);
   }, signal });
-  const probe = selectRoute(config, {...routing, diagnostic:true});
+  const probe = selectMain(true);
   if (!probe.candidates.length && probe.excluded.context.length) {
     await compact("threshold", probe.excluded.context[0]);
     routing.estimatedTokens = estimateInput();
   }
-  const choice = selectRoute(config, routing);
-  const selection = resolveSelection(config,routing);
+  const eligible = selectMain(false);
+  if (!eligible.candidates.length) throw Error("This request exceeds the automatic worker input budget.");
+  const choice = await choose(routing,eligible,input.prompt ?? "");
   const attempted = [];
   let current = 0;
   let fullText = "";
@@ -423,16 +461,24 @@ async function runTurn(config, home, session, root, save, request, input, permis
         current++;
         continue;
       }
+      let emitted = false;
+      if (!retryingSmallerRequest && inputTokens >= budget(config, selected) * threshold &&
+        await compact("threshold", selected) && estimateInput() > automaticInputLimit(selection,selected)) {
+        current++;
+        continue;
+      }
+      const messagesToSend = providerMessages(true);
+      if (!withinWorkerBudget(selection,selected,messagesToSend,tools,routing.hasImages)) {
+        current++;
+        continue;
+      }
       const switchingModel = attempted.length > 0 && attempted.at(-1) !== selected;
       if (attempted.at(-1) !== selected) attempted.push(selected);
-      let emitted = false;
-      if (!retryingSmallerRequest && inputTokens >= budget(config, selected) * threshold)
-        await compact("threshold", selected);
       activity.phase("generation",{model:selected,retry:retryingSmallerRequest || switchingModel});
       retryingSmallerRequest = false;
       try {
         result = await trackedCall("completion", {
-          connection: config.connection, model: selected, messages:providerMessages(true), options: completionOptions(config, choice, selected,input.responseDetail),
+          connection: config.connection, model: selected, messages:messagesToSend, options: completionOptions(config, choice, selected,input.responseDetail),
           tools, signal,
           onText(text) { if (text) { activity.text(); emitted = true; fullText += text; onText?.(text); } },
         });
@@ -634,7 +680,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         }
       },preferencesHome));
     },
-    async compact({ workspace, sessionId, model: requestedModel, signal }) {
+    async compact({ workspace, sessionId, profile, model: requestedModel, signal }) {
       if (!sessionId) throw new Error("Select a conversation.");
       return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
         const config = await routingConfig(root);
@@ -642,7 +688,9 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         const trackedCall = meteredProvider(config, session, save);
         const {privateLines} = await collectRules({config,root,includeProject:false});
         const summaryModel = requestedModel === undefined ? undefined : requireModel(config,requestedModel);
+        const selection = resolveSelection(config,{profile,model:summaryModel});
         const compacted = await compactContext({config, model, requestedSummaryModel:summaryModel, session, reason:"manual", trackedCall, save, signal,
+          allowSummary:(id,messages)=>withinWorkerBudget(selection,id,messages),
           clean:secondaryText(config,privateLines)});
         return {compacted, ...stateOf(home, root, session), cost:conversationCost(session)};
       }));
