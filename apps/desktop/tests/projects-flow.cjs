@@ -246,7 +246,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await peer.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
   await page.locator("#prompt").fill("wait");
   await page.locator("#send").click();
-  await page.getByText("pending",{exact:true}).waitFor();
+  await page.locator("#chat").getByText("pending",{exact:true}).waitFor({state:"attached"});
   await peer.locator("#sideConversations").click();
   const live = peer.locator("#sideActiveList").getByRole("button",{name:"Show active conversation: Compare the drawing specification",exact:true});
   await live.locator('[data-status="running"]').waitFor();

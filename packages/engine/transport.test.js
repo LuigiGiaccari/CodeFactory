@@ -81,8 +81,9 @@ test("streams split UTF-8, mixed newlines and interleaved function calls by inde
     res.end();
   });
   const pieces = [];
-  const output = await complete({ ...prompt, connection: { baseURL }, tools, onText: text => pieces.push(text) });
-  assert.deepEqual(pieces, ["hi 🌲", "!"]);
+  const output = await complete({ ...prompt, connection: { baseURL }, tools,
+    onText:(text,pendingToolDecision) => pieces.push({text,pendingToolDecision}) });
+  assert.deepEqual(pieces, [{text:"hi 🌲",pendingToolDecision:true},{text:"!",pendingToolDecision:true}]);
   assert.deepEqual(output, {
     text: "hi 🌲!", toolCalls: [
       { id: "c1", name: "first", arguments: "{}" },

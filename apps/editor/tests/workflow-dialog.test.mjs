@@ -125,25 +125,71 @@ test("editor scopes context queries and pending results to the displayed convers
   assert.equal(ui.sent.at(-1).conversationKey,"second");
 });
 
-for (const client of ["desktop","editor"]) test(client+" selects an agent and skills in the composer",()=>{
-  const ui=view(client), key="chat", agent=ui.get("customAgent"), skills=ui.get("customSkills");
-  Object.defineProperty(agent,"selectedOptions",{get:()=>agent.children.filter(option=>option.value===agent.value)});
-  skills.querySelectorAll=()=>skills.children.map(label=>label.children[0]).filter(input=>input.checked);
+for (const client of ["desktop","editor"]) test(client+" manages workspace availability and chooses instructions for this chat",()=>{
+  const ui=view(client), key="chat", rows=ui.get("resourceRows"), bulk=ui.get("toggleResourceGroup");
+  const controls=name=>rows.children.find(row=>row.children.some(node=>node["aria-label"]==="Use "+name+" in this chat")).children;
+  const change=(input,checked)=>{assert.ok(!input.disabled);input.checked=checked;input.onchange();};
   ui.receive({type:"location",workspaceKey:"project",draftKey:"project.chat",conversationKey:key});
   ui.receive({type:"ready",sessions:[],conversationKey:key,modelCatalog:[],presets:[],favoriteModels:[],canChooseCustomizations:true});
   ui.click("customizations");
   assert.equal(ui.sent.at(-1).type,"getCustomizations");
   const items=[
-    {kind:"agent",id:"a",name:"Reviewer",description:"Review code",source:"review.md",scope:"workspace",effectiveTools:["read_file"]},
-    {kind:"agent",id:"b",name:"Limited",disabled:true,problem:"Unsupported frontmatter field: modelId."},
-    {kind:"skill",id:"s",name:"Audit",source:"audit/SKILL.md",scope:"personal"},
+    {kind:"agent",id:"a",name:"Reviewer",description:"Review code",source:"review.md",scope:"workspace",tokens:125,effectiveTools:["read_file"]},
+    {kind:"agent",id:"b",name:"Limited",disabled:true,problem:"Unsupported frontmatter field: modelId.",scope:"workspace",tokens:46},
+    {kind:"skill",id:"s",name:"Audit",source:"audit/SKILL.md",scope:"personal",tokens:321},
+    {kind:"skill",id:"l",name:"Lint",scope:"workspace",enabled:false,tokens:30},
   ];
   ui.receive({type:"customizations",conversationKey:key,items});
-  assert.equal(agent.children[2].disabled,true);
-  assert.match(agent.children[2].text,/modelId/);
-  agent.value="a"; agent.onchange();
-  assert.match(ui.get("customAgentDescription").textContent,/Review code.*Available tools in this mode: read_file/);
-  skills.children[0].children[0].checked=true;
+  assert.equal(bulk.indeterminate,true);
+  assert.equal(ui.get("resourceCount").textContent,"1 of 2 enabled · ~321 tokens available");
+  assert.equal(controls("Audit")[0].children[0].children[1].textContent,"~321 tokens");
+  assert.equal(controls("Lint")[1].disabled,true);
+  change(controls("Audit")[1],true);
+  change(bulk,true);
+  assert.equal(ui.get("resourceFields").disabled,true);
+  const command=ui.sent.at(-1);
+  assert.deepEqual([command.type,command.kind,command.enabled,command.id],["setCustomizationEnabled","skill",true,undefined]);
+  items[3].enabled=true;
+  ui.receive({type:"customizations",conversationKey:key,availabilityChanged:true,items});
+  assert.equal(ui.get("resourceFields").disabled,false);
+  assert.equal(bulk.checked,true);
+  assert.equal(controls("Audit")[1].checked,true,"An availability change preserves staged chat selections");
+  ui.click("refreshCustomizations");
+  const scan=ui.sent.at(-1).scan;
+  ui.receive({type:"customizations",conversationKey:key,scan:scan-1,items:[]});
+  assert.equal(ui.get("resourceFields").disabled,true,"Ignore stale scans");
+  const withoutAudit=items.filter(item=>item.id!=="s");
+  ui.receive({type:"customizations",conversationKey:key,scan,items:withoutAudit});
+  assert.equal(controls("Audit")[1].checked,true,"A removed file stays visible until deselected");
+  assert.match(ui.get("customizationsStatus").textContent,/0 added, 1 removed.*Unavailable selections: Audit/);
+  assert.equal(ui.get("saveCustomizations").disabled,true);
+  ui.click("refreshCustomizations");
+  ui.receive({type:"customizations",conversationKey:key,scan:ui.sent.at(-1).scan,items});
+  assert.match(ui.get("customizationsStatus").textContent,/1 added, 0 removed/);
+  assert.equal(controls("Audit")[1].checked,true);
+  assert.equal(ui.get("saveCustomizations").disabled,false);
+  change(controls("Lint")[2],false);
+  assert.equal(ui.sent.at(-1).id,"l");
+  ui.receive({type:"customizationsError",conversationKey:key,error:"Unable to save."});
+  assert.equal(controls("Lint")[2].checked,true,"On a failed save, show the persisted availability");
+  assert.equal(ui.get("customizationsStatus").textContent,"Unable to save.");
+
+  ui.click("showAgents");
+  const [detail,pick,toggle]=controls("Reviewer");
+  assert.match(detail.children[1].textContent,/Review code.*Available tools in this mode: read_file/);
+  assert.equal(controls("Limited")[2].disabled,true);
+  assert.match(controls("Limited")[0].children[1].textContent,/modelId/);
+  change(pick,true);
+  change(toggle,false);
+  assert.deepEqual([ui.sent.at(-1).kind,ui.sent.at(-1).id,ui.sent.at(-1).enabled],["agent","a",false]);
+  items[0].enabled=false;
+  ui.receive({type:"customizations",conversationKey:key,items,availabilityChanged:true});
+  assert.equal(controls("Reviewer")[1].checked,true,"Disabled selections remain selected for when re-enabled");
+  assert.equal(controls("Reviewer")[2].checked,false);
+  change(bulk,true);
+  assert.equal(ui.sent.at(-1).kind,"agent");
+  items[0].enabled=true;
+  ui.receive({type:"customizations",conversationKey:key,items,availabilityChanged:true});
   ui.click("saveCustomizations");
   assert.deepEqual(JSON.parse(JSON.stringify(ui.sent.at(-1))),{type:"setCustomizations",conversationKey:key,selection:{agent:"a",skills:["s"]}});
   ui.receive({type:"customizationsSaved",conversationKey:key,selection:{agent:"a",skills:["s"]}});
@@ -818,6 +864,13 @@ for (const client of ["editor","desktop"]) {
     ui.click("closeInsights");
     assert.equal(ui.active(),undefined);
     ui.receive({type:"running",conversationKey:"active"});
+    ui.receive({type:"skillsLoaded",conversationKey:"earlier-turn",skills:[{name:"Stale",tokens:1}]});
+    assert.equal(ui.get("loadedSkills").hidden,true);
+    ui.receive({type:"skillsLoaded",conversationKey:"active",skills:[{name:"Fixture review",tokens:24}]});
+    assert.equal(ui.get("loadedSkills").hidden,false);
+    assert.equal(ui.get("loadedSkills").open,false);
+    assert.equal(ui.get("loadedSkillsSummary").textContent,"Loaded skill · Fixture review");
+    assert.equal(ui.get("loadedSkillsList").children[0].textContent,"Fixture review · ~24 tokens");
     ui.receive({type:"turnActivity",phase:"generation",model:"fixture",toolCalls:0});
     assert.equal(ui.get("turnActivity").textContent,"Thinking…");
     ui.receive({type:"delta",text:"Ready."});
@@ -825,7 +878,9 @@ for (const client of ["editor","desktop"]) {
     ui.receive({type:"finished",outcome:"complete"});
     assert.equal(ui.get("turnActivity").textContent,"");
     assert.match(ui.get("insightLastTurn").textContent,/Completed.*fixture.*total/);
+    assert.equal(ui.get("loadedSkills").hidden,false);
     ui.receive({type:"clear"});
+    assert.equal(ui.get("loadedSkills").hidden,true);
     assert.equal(ui.get("insightLastTurn").textContent,"None recorded");
     assert.equal(ui.get("usageTokens").textContent,"0 tokens");
     assert.equal(ui.get("usageHits")["aria-description"],"No provider calls recorded.");

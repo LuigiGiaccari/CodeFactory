@@ -664,7 +664,7 @@ export function createChatHost(api) {
           if (api.openGitReviewLine) await api.openGitReviewLine(workspace,finding.path,finding.line,finding.sourceLine);
           post("gitReviewLocation",{ticket:message.ticket,workspaceKey:locationKey(),path:finding.path,line:finding.line,native:!!api.openGitReviewLine});
         } catch { post("gitReviewLocation",{ticket:message.ticket,error:"This line is unavailable or has changed in the working file. The reviewed excerpt is shown."}); }
-      } else if (message.type === "getCustomizations" || message.type === "setCustomizations") {
+      } else if (["getCustomizations","setCustomizations","setCustomizationEnabled"].includes(message.type)) {
         if (message.conversationKey!==conversationKey || !workspace) return;
         try {
           const instance=await getEngine();
@@ -673,10 +673,14 @@ export function createChatHost(api) {
             if (!sessionId) draftCustomizations=selection;
             post("customizationsSaved",{conversationKey,selection});
           } else {
+            const availabilityChanged=message.type==="setCustomizationEnabled";
+            if (availabilityChanged) {
+              await instance.setCustomizationEnabled({workspace,kind:message.kind,id:message.id,enabled:message.enabled});
+            }
             const items=await instance.customizationCatalog({workspace,sessionId,mode,model:message.model || undefined,
               profile:message.profile || undefined,editorTools:api.editorContext?.tools,sideQuestion:message.sideQuestion===true});
             const selection=draftCustomizations ?? await instance.customizationSelection({workspace,sessionId});
-            post("customizations",{conversationKey:message.conversationKey,scan:message.scan,items,selection});
+            post("customizations",{conversationKey:message.conversationKey,scan:message.scan,items,selection,availabilityChanged});
           }
         } catch (error) { post("customizationsError",{conversationKey:message.conversationKey,scan:message.scan,error:error.message}); }
       } else if (message.type === "setResponseDetail") {
@@ -1002,17 +1006,25 @@ export function createChatHost(api) {
             model: message.model || undefined,
             profile: message.profile || undefined,
             signal: controller.signal,
-            onActivity(event) { activity = event; post("turnActivity",event); },
+            onActivity(event) {
+              if (event.phase==="skillsLoaded") {
+                post("skillsLoaded",{conversationKey,skills:event.skills});
+              } else {
+                activity = event;
+                post("turnActivity",event);
+              }
+            },
             onToolCommentary(index) { post("toolCommentary",{conversationKey,index}); },
+            onAnswerConfirmed() { post("answerConfirmed",{conversationKey}); },
             onUsageChanged,
             onJobStarted({sessionId:owner,job}) {
               activeJobSession = owner;
               post("agentJobStarted",{conversationKey,workspaceKey:locationKey(),sessionId:owner,job});
             },
             onAttachmentReceipt: api.imageDrafts ? receipt => post("sentAttachments",receipt) : undefined,
-            onText: (chunk) => {
+            onText: (chunk,pendingToolDecision) => {
               streamed = true;
-              post("delta", { text: String(chunk) });
+              post("delta", { text: String(chunk), ...(pendingToolDecision && {pendingToolDecision:true}) });
             },
             approveEdit: (change,compare) => approval(() => api.approve({...change,workspace},controller.signal,compare),true),
             approveCommand: command => approval(() => api.approveCommand?.(command,controller.signal)),

@@ -83,6 +83,20 @@ module.exports = async function verifyTranscript(app, page, workspace) {
   const middleStep = {role:"assistant",index:5,text:"Checked the fixture.",thinking:true};
   const lastStep = {role:"assistant",index:7,text:"Verified the fixture.",thinking:true};
   const answer = {role:"assistant",index:9,text:"Ready."};
+  await emit({type:"clear"},{type:"running",conversationKey:"live"},
+    {type:"delta",text:firstStep.text,pendingToolDecision:true});
+  const liveGroup = page.locator("#chat details.turn-thinking");
+  await liveGroup.waitFor();
+  assert.equal(await liveGroup.getByText(firstStep.text,{exact:true}).isVisible(),false);
+  await emit({type:"toolCommentary",conversationKey:"live",index:3},
+    {type:"delta",text:answer.text,pendingToolDecision:true});
+  await liveGroup.locator("summary").press("Enter");
+  await liveGroup.getByText(answer.text,{exact:true}).waitFor();
+  await emit({type:"answerConfirmed",conversationKey:"live"});
+  await page.locator("#chat > article").getByText(answer.text,{exact:true}).waitFor();
+  await emit({type:"finished",outcome:"complete"});
+  assert.equal(await liveGroup.getByText(firstStep.text,{exact:true}).isVisible(),true);
+  assert.equal(await liveGroup.getByText(answer.text,{exact:true}).count(),0);
   await emit({type:"clear"},{type:"resumed",sessionId:"fixture",focusIndex:3,gapBefore:7,
     history:[firstStep,lastStep,answer]});
   const groups = page.locator("#chat details.turn-thinking");

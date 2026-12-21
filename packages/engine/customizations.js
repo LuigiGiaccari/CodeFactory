@@ -2,6 +2,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { readInstructionFile } from "./rules.js";
+import { outsideWorkspace } from "./private-directory.js";
+import { readJson, updateFile } from "./private-json.js";
+import { workspaceStorageKey } from "./workspace-storage.js";
 
 const folders = [".codefactory",".agents",".github",".cline",".clinerules",".claude",".cursor",".ai"];
 const MAX_FILE = 64 * 1024;
@@ -102,18 +105,58 @@ function validSource(kind, source) {
   return kind==="agent" || parts.length===1 || parts[1]==="SKILL.md";
 }
 
+function entryLocation(kind,id) {
+  if (typeof id!=="string" || id.length>512) throw Error("Choose an entry from Skills & agents.");
+  const split=id.indexOf(":"), scope=id.slice(0,split), source=id.slice(split+1);
+  if (!["workspace","personal"].includes(scope) || !validSource(kind,source)) throw Error("Choose an entry from Skills & agents.");
+  return {scope,source};
+}
+
+async function preferencesFile(home,workspace) {
+  const root=await fs.realpath(workspace);
+  return outsideWorkspace(path.join(home,"preferences","customizations",workspaceStorageKey(home,root)+".json"),root);
+}
+
+function isEnabled(settings,kind,id) {
+  return settings[kind]?.overrides?.[id] ?? settings[kind]?.enabled ?? true;
+}
+
+export async function setCustomizationEnabled(home,{workspace,kind,id,enabled}) {
+  if (!["skill","agent"].includes(kind) || typeof enabled!=="boolean") throw Error("Choose whether to enable skills or agents.");
+  if (id!==undefined) {
+    const {scope,source}=entryLocation(kind,id);
+    const item=await readDefinition(scope==="workspace" ? await fs.realpath(workspace) : os.homedir(),source);
+    if (!item || item.problem) throw Error("Review Skills & agents. "+source+" — "+(item?.problem || "Missing definition."));
+  }
+  const file=await preferencesFile(home,workspace);
+  await updateFile(file,{},settings=>{
+    if (id===undefined) {
+      settings[kind]={enabled,overrides:{}};
+    } else {
+      const group=settings[kind] ??= {enabled:true,overrides:{}};
+      if (enabled===group.enabled) delete group.overrides[id];
+      else group.overrides[id]=enabled;
+    }
+  },"Skills & agents",3000);
+  return {kind,id,enabled};
+}
+
 async function readDefinition(root,source) {
   const record=await readInstructionFile(path.join(root,source),MAX_FILE);
   if (!record) return;
   const item=definition(record.text,source);
+  // Estimate the instruction body using the request meter's serialized UTF-8 bytes.
+  // Oversized definitions cannot load, so use their file size without reading the rest.
+  item.tokens=Math.ceil((record.clipped ? record.size : Buffer.byteLength(JSON.stringify(item.body))-2)/4);
   if (record.clipped) item.problem="The definition is larger than 64 KiB.";
   else if (!item.body && !item.problem) item.problem="The instruction body is empty.";
   return item;
 }
 
-export async function customizationCatalog({workspace,personal=os.homedir()}) {
+export async function customizationCatalog({workspace,personal=os.homedir(),preferencesHome}) {
   const items=[];
   if (!workspace) return items;
+  const settings=preferencesHome ? await readJson(await preferencesFile(preferencesHome,workspace),{}) : {};
   const roots=[["workspace",await fs.realpath(workspace)],["personal",personal]];
   for (const [scope,root] of roots) {
     for (const folder of folders) {
@@ -133,8 +176,11 @@ export async function customizationCatalog({workspace,personal=os.homedir()}) {
         }
         for (const source of paths) {
           const item=await readDefinition(root,source);
-          if (item) items.push({id:scope+":"+source,kind,scope,source,name:item.name,description:item.description,
-            disabled:Boolean(item.problem),problem:item.problem,tools:item.tools});
+          if (item) {
+            const id=scope+":"+source;
+            items.push({id,kind,scope,source,name:item.name,description:item.description,tokens:item.tokens,
+              enabled:!item.problem && isEnabled(settings,kind,id),disabled:Boolean(item.problem),problem:item.problem,tools:item.tools});
+          }
         }
       }
     }
@@ -142,25 +188,26 @@ export async function customizationCatalog({workspace,personal=os.homedir()}) {
   return items.sort((a,b)=>a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
-export async function selectedInstructions(workspace,selection,personal=os.homedir()) {
-  const sections=[], privateLines=[];
+export async function selectedInstructions(workspace,selection,personal=os.homedir(),preferencesHome) {
+  const sections=[], privateLines=[], loadedSkills=[];
   let tools;
   const agent=selection?.agent ?? "", skills=selection?.skills ?? [];
   if (typeof agent!=="string" || !Array.isArray(skills) || skills.length>16)
     throw Error("Choose one agent and up to 16 skills.");
+  const settings=preferencesHome && (agent || skills.length) ? await readJson(await preferencesFile(preferencesHome,workspace),{}) : {};
   for (const [kind,id] of [...(agent ? [["agent",agent]] : []),...Array.from(new Set(skills),id=>["skill",id])]) {
-    if (typeof id!=="string" || id.length>512) throw Error("Choose an entry from Skills & agents.");
-    const split=id.indexOf(":"), scope=id.slice(0,split), source=id.slice(split+1);
-    if (!["workspace","personal"].includes(scope) || !validSource(kind,source)) throw Error("Choose an entry from Skills & agents.");
+    const {scope,source}=entryLocation(kind,id);
+    if (!isEnabled(settings,kind,id)) continue;
     const item=await readDefinition(scope==="workspace" ? workspace : personal,source);
     if (item?.problem) throw Error("Review Skills & agents. "+source+" — "+item.problem);
     if (!item)
       throw Error("Review Skills & agents. "+source+" is missing, empty, or larger than 64 KiB.");
     if (kind==="agent") tools=item.tools;
+    else loadedSkills.push({id,name:item.name,tokens:item.tokens});
     sections.push("Selected "+kind+" — "+item.name+" ("+scope+" "+source+")\n"+item.body);
     if (scope==="personal") privateLines.push(...item.body.split(/\r?\n/).map(line=>line.trim()).filter(Boolean));
   }
   const prompt=sections.join("\n\n");
   if (Buffer.byteLength(prompt)>128*1024) throw Error("Choose fewer skills. Selected instructions exceed 128 KiB.");
-  return {prompt,privateLines,tools,selection:{agent,skills:[...new Set(skills)]}};
+  return {prompt,privateLines,tools,loadedSkills,selection:{agent,skills:[...new Set(skills)]}};
 }
