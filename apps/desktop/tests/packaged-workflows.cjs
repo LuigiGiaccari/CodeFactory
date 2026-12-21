@@ -169,6 +169,11 @@ async function main() {
     await selectSetting(page,"#theme","light");
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="light" && !document.querySelector("#theme").disabled);
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"light");
+    await page.locator("#sideConversations").click();
+    const conversationDivider=page.getByRole("separator",{name:"Conversations pane width"});
+    await conversationDivider.press("Home");
+    await conversationDivider.press("ArrowRight");
+    const conversationWidth=Number(await conversationDivider.getAttribute("aria-valuenow"));
     await page.locator("#sideFiles").click();
     await page.getByRole("separator",{name:"Files pane width"}).press("Home");
     await page.locator("#sideBrowser").click();
@@ -184,12 +189,11 @@ async function main() {
     assert.equal(await page.locator("#recentWorkspaces button").count(),3);
     assert.equal(await app.evaluate(({nativeTheme})=>nativeTheme.themeSource),"light");
     assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(251, 252, 252)");
-    for (const [tab,width] of [["#sideFiles",240],["#sideBrowser",296]]) {
+    for (const [tab,width] of [["#sideFiles",240],["#sideBrowser",296],["#sideConversations",conversationWidth]]) {
       await page.locator(tab).click();
       assert.equal(await page.locator("#workspaceSidebar").evaluate(node=>node.getBoundingClientRect().width),width);
     }
-    await page.locator("#sideConversations").click();
-    pass("Files and Browser widths survive a desktop restart independently");
+    pass("Conversation, Files and Browser widths survive a desktop restart independently");
     if(process.env.CODEFACTORY_QA_SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"desktop-light.png")});
     await selectSetting(page,"#theme","dark");
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark" && !document.querySelector("#theme").disabled);

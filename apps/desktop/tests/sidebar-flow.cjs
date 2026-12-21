@@ -26,12 +26,19 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await page.waitForFunction(()=>!document.getElementById("sessions").value && !document.getElementById("prompt").readOnly);
   } finally { await page.mouse.up(); }
   await page.waitForFunction(id=>document.getElementById("sessions").value===id,saved);
-  const recent = page.getByRole("heading", { name:"Recent", exact:true });
+  const recent = page.getByRole("heading", { name:"Chats", exact:true });
   const create = page.getByRole("button", { name:"New conversation", exact:true });
   const recentBox = await recent.boundingBox(), createBox = await create.boundingBox();
   assert(recentBox && createBox && recentBox.x < createBox.x &&
     recentBox.y + recentBox.height >= createBox.y && createBox.y + createBox.height >= recentBox.y);
   assert.equal(await page.locator("#sideSessionFilter").isVisible(),false);
+  const unassigned = page.locator('#sideGroups [data-project=""]');
+  await unassigned.getByRole("button",{name:"Without a project",exact:true}).click();
+  await history.waitFor({state:"hidden"});
+  await unassigned.getByRole("button",{name:"Without a project",exact:true}).press("Enter");
+  await history.waitFor();
+  assert.equal(await history.locator(".side-status-icon").count(),1);
+  await page.locator("#sideActiveList").getByRole("button",{name:"Show active conversation: hello",exact:true}).waitFor();
   await page.getByRole("button", { name:"Search conversations" }).click();
   assert.equal(await page.locator("#sideSessionFilter").evaluate(input=>input===document.activeElement),true);
   await page.locator("#sideSessionFilter").fill("no matching conversation");
@@ -179,7 +186,17 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await filesDivider.press("ArrowRight");
     assert.equal(await sideWidth(),256);
     await page.locator("#sideConversations").click();
-    assert.equal(await page.locator("#sideDivider").isVisible(),false);
+    const conversationDivider=page.getByRole("separator",{name:"Conversations pane width"});
+    assert.equal(await conversationDivider.getAttribute("aria-controls"),"sideConversationPane");
+    const conversationWidth=await sideWidth();
+    await conversationDivider.press("ArrowRight");
+    assert.equal(await sideWidth(),conversationWidth+16);
+    await page.locator("#sideProjects").click();
+    const projectsDivider=page.getByRole("separator",{name:"Projects pane width"});
+    await projectsDivider.press("End");
+    assert.equal(await sideWidth(),await page.evaluate(()=>innerWidth-400));
+    await page.locator("#sideConversations").click();
+    assert.equal(await sideWidth(),conversationWidth+16);
     await page.locator("#sideBrowser").click();
     assert.equal(await sideWidth(),newWidth);
     await eventually(async()=>await attached()===1);
