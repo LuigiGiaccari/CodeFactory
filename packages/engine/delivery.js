@@ -5,10 +5,10 @@ import { findExecutable, toolEnvironment } from "./program.js";
 import { git } from "./worktrees.js";
 
 const exec = promisify(execFile);
-const query = `query($owner:String!, $name:String!, $branch:String!) {
+const query = `query($owner:String!, $name:String!, $branch:String!, $states:[PullRequestState!], $after:String) {
   repository(owner:$owner, name:$name) {
-    pullRequests(headRefName:$branch, first:20, orderBy:{field:UPDATED_AT,direction:DESC}) {
-      pageInfo { hasNextPage }
+    pullRequests(headRefName:$branch, states:$states, first:20, after:$after, orderBy:{field:UPDATED_AT,direction:DESC}) {
+      pageInfo { hasNextPage endCursor }
       nodes {
         number state isDraft headRefOid headRepository { nameWithOwner }
         commits(last:1) { nodes { commit { oid statusCheckRollup {
@@ -30,8 +30,11 @@ export async function githubQuery(workspace, document, fields) {
   return JSON.parse(stdout).data.repository;
 }
 
-async function lookup(workspace, owner, name, branch) {
-  const repository = await githubQuery(workspace,query,["-f","owner="+owner,"-f","name="+name,"-f","branch="+branch]);
+async function lookup(workspace, owner, name, branch, {open,after}={}) {
+  const fields=["-f","owner="+owner,"-f","name="+name,"-f","branch="+branch];
+  if (open) fields.push("-f","states[]=OPEN");
+  if (after) fields.push("-f","after="+after);
+  const repository = await githubQuery(workspace,query,fields);
   return repository.pullRequests;
 }
 
@@ -53,15 +56,34 @@ export async function deliveryEvidence(workspace, readPulls = lookup) {
   const match = /^https:\/\/github\.com\/([\w-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(remote);
   if (!match) return {...local,notice:"This checkout has no GitHub HTTPS origin."};
   const repository = match[1]+"/"+match[2];
-  let pulls;
-  try { pulls = await readPulls(workspace,match[1],match[2],local.branch); }
-  catch { return {...local,repository,notice:"GitHub lookup unavailable. Check GitHub CLI sign-in and connectivity, then refresh."}; }
+  const fromOrigin = item => item.headRepository?.nameWithOwner.toLowerCase() === repository.toLowerCase();
+  const isOpen = item => item.state === "OPEN" && fromOrigin(item);
+  let pr, more;
+  try {
+    const args=[workspace,match[1],match[2],local.branch];
+    const recent=await readPulls(...args);
+    more=recent.pageInfo?.hasNextPage;
+    pr=recent.nodes.find(isOpen);
+    // Recent comments on closed PRs can push the active one off the first page.
+    if (!pr && more) {
+      const seen=new Set();
+      let after;
+      for (;;) {
+        const page=await readPulls(...args,{open:true,after});
+        pr=page.nodes.find(isOpen);
+        if (pr || !page.pageInfo?.hasNextPage) break;
+        after=page.pageInfo.endCursor;
+        if (!after || seen.has(after)) throw Error("Incomplete open pull request list.");
+        seen.add(after);
+      }
+    }
+    pr ??= recent.nodes.find(fromOrigin);
+  } catch { return {...local,repository,notice:"GitHub lookup unavailable. Check GitHub CLI sign-in and connectivity, then refresh."}; }
   const after = await checkout(workspace);
   if (after.localHead !== local.localHead || after.branch !== local.branch || await origin().catch(() => "") !== remote)
     return {notice:"The checkout changed during lookup. Refresh to inspect the current branch."};
   const snapshot = {...local,repository,checkedAt:new Date().toISOString()};
-  const pr = pulls.nodes.find(item => item.headRepository?.nameWithOwner.toLowerCase() === repository.toLowerCase());
-  if (!pr) return {...snapshot,notice:pulls.pageInfo?.hasNextPage
+  if (!pr) return {...snapshot,notice:more
     ? "No matching pull request among the 20 most recently updated results." : "No pull request from this branch in the origin repository."};
   const tip = pr.commits.nodes[0]?.commit;
   const checks = tip?.oid === pr.headRefOid ? tip.statusCheckRollup?.contexts : undefined;
