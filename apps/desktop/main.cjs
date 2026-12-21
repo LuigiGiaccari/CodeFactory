@@ -820,6 +820,25 @@ async function initialize() {
       },
       chooseImage: () => pick("Attach image",["openFile"],[{name:"Images",extensions:["png","jpg","jpeg","webp"]}]),
       chooseSelectionFile: () => pick("Select source file",["openFile"]),
+      chooseSelectionPreview: async workspace => {
+        const key=host.selectionTarget(), sessionId=host.activeSession();
+        const file=await pick("Select source file",["openFile"]);
+        if (!file || !key || host.selectionTarget()!==key || publishedWorkspace(chat)!==workspace) return;
+        const relativeTo = root => {
+          const name=path.relative(root,file);
+          if (name && !path.isAbsolute(name) && name!==".." && !name.startsWith(".."+path.sep))
+            return name.split(path.sep).join("/");
+        };
+        const primary=relativeTo(workspace);
+        if (primary) return {path:primary,conversationKey:key};
+        const repositories=sessionId && await permittedRepositories(chat,workspace,{sessionId}).catch(()=>[]);
+        for (const entry of repositories || []) {
+          const name=relativeTo(entry.root);
+          if (name && host.selectionTarget()===key) return {path:name,repository:entry.repository,
+            repositoryLabel:entry.repositoryLabel,conversationKey:key};
+        }
+        throw Error("Choose a file inside this conversation’s workspace or one of its additional read folders.");
+      },
       showReport: async (filename) => shell.showItemInFolder(filename),
       openIssue: (url) => shell.openExternal(url),
       copyIssueBody: text => clipboard.writeText(text),

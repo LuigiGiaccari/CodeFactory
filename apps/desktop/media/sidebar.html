@@ -92,15 +92,24 @@
         <button id="nextMatch" type="button" class="side-small" aria-keyshortcuts="F3" title="Next match (F3)">Next match</button>
         <button id="backToMatches" type="button" class="side-small" aria-haspopup="dialog">Back to results</button>
       </div>
-      <button id="sideSearchCurrentFile" type="button" class="side-small" aria-haspopup="dialog" hidden>Search this file</button>
+      <button id="sideSearchCurrentFile" type="button" class="side-small" aria-haspopup="dialog" aria-keyshortcuts="Control+F" title="Search this file (Ctrl+F)" hidden>Search this file</button>
       <div id="sideFilePages" class="side-actions" role="group" aria-label="File preview pages" hidden>
         <button id="sidePreviousLines" type="button" class="side-small">Previous lines</button>
         <button id="sideNextLines" type="button" class="side-small">Next lines</button>
       </div>
       <div class="side-code-preview">
         <pre id="sideLineNumbers" aria-hidden="true"></pre>
-        <textarea id="sideFilePreview" rows="2" readonly wrap="off" spellcheck="false" aria-label="File contents"></textarea>
+        <textarea id="sideFilePreview" rows="2" readonly wrap="off" spellcheck="false" aria-label="File contents" aria-describedby="sideSelectionCount"></textarea>
       </div>
+      <details id="sideRange"><summary>Select by line number</summary>
+        <form id="sideRangeForm">
+          <label>First line <input id="sideRangeStart" type="number" min="1" required></label>
+          <label>Last line <input id="sideRangeEnd" type="number" min="1" required></label>
+          <button type="submit" class="side-small" disabled>Highlight lines</button>
+        </form>
+        <p id="sideRangeHelp" class="side-muted" role="status"></p>
+      </details>
+      <p id="sideSelectionCount" class="side-muted" role="status"></p>
       <button id="sideAskSelection" class="side-small" type="button" disabled>Ask about these lines</button>
       <button id="sideAddSelection" class="side-small" type="button" disabled>Add selected lines to message</button>
       <p id="sideSelectionStatus" class="side-muted" role="status"></p>

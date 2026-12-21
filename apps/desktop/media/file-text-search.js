@@ -73,7 +73,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
         status.textContent += " Skipped " + found.skippedCount + (found.skippedCount === 1 ? " file" : " files") + " over 512 KiB.";
       const paths = found.skippedFiles?.slice() || (found.skippedPaths || []).map(path=>({path}));
       const current = !folder.value.trim() && !pattern.value.trim() && currentFile();
-      const inScope = current && (repository.value==="*" || (current.repository || "")===repository.value);
+      const inScope = current?.largeFile && (repository.value==="*" || (current.repository || "")===repository.value);
       if (inScope && !paths.some(item => item.path===current.path && (item.repository || "")===(current.repository || ""))) paths.push(current);
       files.replaceChildren(...paths.map(item => {
         const option = new Option(item.repositoryLabel ? item.repositoryLabel + " · " + item.path : item.path,
@@ -178,6 +178,12 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   }
   by("sideFindText").onclick = () => showDialog();
   by("sideSearchCurrentFile").onclick = () => showDialog(currentFile());
+  by("sidePreviewPane").addEventListener("keydown",event=>{
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.isComposing ||
+        event.key.toLowerCase()!=="f" || !currentFile()) return;
+    event.preventDefault();
+    showDialog(currentFile());
+  });
   dialog.addEventListener("close",() => { if (!dialog.open && selected < 0) invalidate(); });
   function changeWorkspace(available) {
     if (dialog.open) dialog.close();

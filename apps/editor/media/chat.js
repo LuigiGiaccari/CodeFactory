@@ -81,6 +81,17 @@ function conversationCitation(label,target) {
   let presetLabels = new Map();
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
   let schedule, reservedSchedule;
+  let scheduleDraft = "";
+  function updateScheduleDraft(text) {
+    scheduleDraft = text;
+    const excess = text.length - 8000;
+    by("scheduleLength").textContent = excess > 0
+      ? "Shorten by " + excess.toLocaleString() + (excess === 1 ? " character" : " characters") + " to schedule (8,000 maximum)."
+      : text.length.toLocaleString() + " of 8,000 characters";
+    by("schedulePrompt").setAttribute("aria-invalid",String(excess > 0));
+    by("saveSchedule").disabled = excess > 0 || !text.trim();
+  }
+  by("schedulePrompt").oninput = event => updateScheduleDraft(event.target.value);
   function drawSchedule(item) {
     schedule = item;
     by("scheduleForm").hidden = !!item;
@@ -91,7 +102,8 @@ function conversationCitation(label,target) {
   }
   by("manageSchedule").onclick = () => {
     by("scheduleStatus").textContent = "";
-    by("schedulePrompt").value = composerText().slice(0,8000);
+    updateScheduleDraft(composerText());
+    by("schedulePrompt").value = scheduleDraft;
     const next = new Date(Date.now()+20*60000);
     by("scheduleAt").value = new Date(next.getTime()-next.getTimezoneOffset()*60000).toISOString().slice(0,19);
     by("scheduleDialog").showModal();
@@ -99,12 +111,13 @@ function conversationCitation(label,target) {
   };
   by("scheduleForm").onsubmit = event => {
     event.preventDefault();
+    if (by("saveSchedule").disabled) return;
     if (missingPreset || savingPreset) {
       by("scheduleStatus").textContent = savingPreset ? "Wait for the routing profile to finish saving." : "Choose an available routing profile before scheduling.";
       return;
     }
     by("scheduleStatus").textContent = "";
-    post("createSchedule",{conversationKey:reportingKey,prompt:by("schedulePrompt").value,
+    post("createSchedule",{conversationKey:reportingKey,prompt:scheduleDraft,
       nextAt:new Date(by("scheduleAt").value).getTime(),remaining:Number(by("scheduleCount").value),
       intervalMinutes:Number(by("scheduleInterval").value),model:by("models").value,profile:by("presets").value});
   };

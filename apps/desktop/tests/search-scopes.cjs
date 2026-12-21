@@ -26,6 +26,12 @@ exports.chatFiles = async function chatFiles(page,{primary,secondary,excluded}) 
   assert.equal(await preview.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),"export const "+word+" = 'EUR';");
   await page.locator("#sidePinFile").click();
 
+  await preview.press("Control+f");
+  await page.locator("#fileTextHeading").filter({hasText:"Find in "+secondaryName+" · "+file}).waitFor();
+  await page.locator("#fileTextInput").fill(word);
+  await page.locator("#fileTextStatus").filter({hasText:"1 matching line in 1 file"}).waitFor();
+  assert.deepEqual(await page.locator("#fileTextResults h3").allTextContents(),[secondaryName+" · "+file]);
+  await page.locator("#fileTextInput").press("Escape");
   await page.locator("#sideFindText").click();
   await page.locator("#fileTextRepository").selectOption({label:"All chat folders"});
   await page.locator("#fileTextInput").fill(word);

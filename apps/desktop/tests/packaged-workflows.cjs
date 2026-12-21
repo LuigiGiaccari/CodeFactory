@@ -212,6 +212,8 @@ async function main() {
     assert.equal(await page.locator("#attachment").textContent(),"");
     pass("Text attachment delivery, cleanup and size limit");
     await require("./attachment-batch-and-revision.cjs").verify({app,page,root:one,calls,openReview,send,waitIdle,pass});
+    await require("./scheduled-draft.cjs")(page);
+    pass("Scheduling keeps the full folded draft and requires an over-limit message to be shortened");
 
     const denied=path.join(one,"existing.txt"); await fs.writeFile(denied,priorText);
     for (const dismiss of ["Decline", "Escape", "Close", "Stop"]) {

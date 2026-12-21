@@ -253,6 +253,8 @@ codefactory job cancel --session <id> --id <job-id>
 
 Open **Tools → Scheduled follow-up** in Desktop or **Conversation actions → Scheduled follow-up** in VS Code. In a saved conversation, enter the message, choose a first run in local time, and select 1–10 runs spaced 1 minute to 30 days apart. For example, schedule “Check the build. Stop following up when it finishes.” The scheduled turn can cancel the remaining runs once that condition is met. It uses the selected model and routing profile, the conversation's current mode and its normal tool permissions.
 
+The dialog copies the full composer draft. If it exceeds 8,000 characters, a counter shows how many to remove before scheduling. Editing the scheduled message preserves the original draft.
+
 The menu shows the next run and remaining count. Open it to see the message or choose **Cancel remaining runs**. Each conversation supports one schedule. Dispatch requires an open chat and waits for the current turn. Closing the chat preserves the schedule. Reopening it sends at most one overdue occurrence and spaces subsequent runs from that dispatch. Each occurrence counts when it starts, including one interrupted by a failure or shutdown.
 
 ### Parallel conversations and messages
@@ -350,7 +352,7 @@ In a multi-folder chat, choose **All chat folders** in **Quick Open** or **Find 
 
 Use **F3** and **Shift+F3** to step through the matches across files. **Back to results** returns to the selected row in the same search.
 
-The results report workspace search limits and files skipped for size. To look inside a large file, select its path and choose **Search this file**. The search reads up to 8 MiB and reports the last complete line it checked. In a partial preview, **Previous lines** and **Next lines** move through the file using the displayed line numbers.
+The results report workspace search limits and files skipped for size. Choose **Search this file** in a text preview, or press **Ctrl+F** with the preview focused, to find matches in that file. The search reads up to 8 MiB and reports the last complete line it checked. In a partial preview, **Previous lines** and **Next lines** move through the file using the displayed line numbers.
 
 In an assistant reply, select a workspace file link or a reference such as `src/retry.js:42` to open the same read-only preview. **Copy reply** keeps the original Markdown.
 
@@ -372,11 +374,11 @@ The message box stays visible while you read the conversation. In Desktop, press
 
 When an edit would replace an existing text file, the review window shows the old and new line numbers and highlights additions and removals. Use **Jump to change** to choose a block by its line ranges, **Previous change** or **Next change** to move one block, or **Full proposed file** to read the replacement. If the original cannot be compared, the window explains why.
 
-Choose **Comment on this change** to leave a note on a specific block in the diff. Under **Request changes…**, select a drafted comment to reopen its block and edit the note. **Send feedback** sends your comments with the relevant file, line ranges, and excerpts, together with any feedback about the proposal as a whole. You can review the revised proposal before applying it. If you close or decline a review with unsent comments, choose **Keep reviewing**, **Send feedback**, or **Discard feedback and decline**.
+Choose **Comment on this change** to leave a note on a specific block in the diff. Under **Request changes…**, select a drafted comment to reopen its block and edit the note. **Send feedback** sends your comments with the relevant file, line ranges, and excerpts, together with any feedback about the proposal as a whole. You can review the revised proposal before applying it. If you apply, close, or decline a review with unsent comments, you can keep reviewing, send feedback, or explicitly discard those comments and finish the selected action.
 
 If the agent revises the same file during that turn, choose **Compare with previous proposal** to see how its proposed text changed after your feedback. The review shows your earlier comments and where their lines changed. Choose **Back to workspace comparison** to inspect what **Apply change** would write.
 
-To find Desktop actions by name, press **Ctrl+Shift+P**, enter a term such as “router” or “saved plan”, and press **Enter**. Unavailable actions explain what you need to open or select.
+Press **Ctrl+Shift+P** to find Desktop actions by name or keyboard shortcut. Try “Expand editor”, “Scheduled follow-up”, “Search conversations”, or “Ctrl+P”, then press **Enter**. Unavailable actions explain what you need to open or select.
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
 
@@ -404,7 +406,7 @@ The CLI accepts workspace-relative, inclusive line ranges and image files. Repea
 codefactory run --workspace . --select src/main.ts:10-14 --image screenshot.png --prompt "Explain how the selected code produces the highlighted result."
 ```
 
-In Desktop, choose **Attach selected code**, pick a workspace file and enter its first and last lines. In VS Code, highlight the code and use **CodeFactory: Attach Selected Code** or the chat's **Attach selected code** button. The extension captures the exact selection, including unsaved edits within a workspace file. Both graphical clients let you choose an image, review the pending text and images, and remove individual items before sending.
+In Desktop, choose **Attach selected code** and pick a workspace file. In the numbered preview, highlight the code or enter its first and last lines. Check the selection count and choose **Add selected lines to message** to attach up to 256 lines. In VS Code, highlight the code and use **CodeFactory: Attach Selected Code** or the chat's **Attach selected code** button. The extension captures the exact selection, including unsaved edits within a workspace file. Both graphical clients let you choose an image, review the pending text and images, and remove individual items before sending.
 
 Each message accepts up to eight attachments. Each selection can span up to 256 lines and 64 KiB. Static PNG, JPEG and WebP files can be up to 4 MiB each and 8 MiB together, with a limit of 32 megapixels and 16,384 pixels per side. Choose a route or model configured to accept images. The provider receives the pixels on that turn, including retries and tool follow-ups. Saved history retains the selected text and an image receipt with the filename and dimensions. Reattach the image to send its pixels on a later turn.
 
@@ -426,9 +428,9 @@ During a turn, a short status shows when CodeFactory is thinking, using a tool, 
 
 ### Costs and reports
 
-Choose **Options → Usage** in Desktop or **Usage** beside the VS Code composer to see input and output tokens, cache reads and writes, and the cache hit rate for calls that reported both input and cached tokens. The panel also shows estimated context occupancy, the configured model window, the compaction threshold, and the estimated history size before and after the last compaction.
+**Next request** shows estimated input and usable capacity. **This conversation** groups cumulative tokens, calls and cost, including how many calls lack prices. Choose **Options → Usage** in Desktop or **Usage** beside the VS Code composer to see input and output tokens, cache reads and writes, and the cache hit rate for calls that reported both input and cached tokens. The panel also shows estimated context occupancy, the configured model window, the compaction threshold, and the estimated history size before and after the last compaction.
 
-Open **Usage** to search the three most recent model requests for the conversation. Expand a preview to inspect the model, operation, instructions, messages, or tool definitions. Shortened sections are marked. The client keeps previews in memory and masks private content and image bytes.
+Open **Usage** to search the three most recent model requests for the conversation. Expand a preview to inspect the model, operation, instructions, messages, or tool definitions. Search highlights matching text. Press **Enter** for the next occurrence or **Shift+Enter** for the previous one. Shortened sections are marked. The client keeps previews in memory and masks private content and image bytes.
 
 Set a conversation spending threshold in **Usage** by entering the currency and amount. Once recorded charges in that currency reach the threshold, the next potentially paid call pauses. Confirm the displayed increase to continue, or clear the amount for unlimited spending. Calls already in flight can finish above the threshold, and charges with unknown prices remain visible in the ledger. CLI users can set the same threshold with `codefactory cost --session <id> --budget "USD 1.50"` and remove it with `--budget off`.
 

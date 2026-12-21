@@ -42,8 +42,8 @@ main:has(> .chat-toolbar) { overflow-y:auto }
 .usage-strip { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:.3rem .85rem; padding:.35rem .15rem; min-width:0; border-top:1px solid color-mix(in srgb,currentColor 22%,transparent); font-size:.78rem; line-height:1.35; font-variant-numeric:tabular-nums }
 .usage-strip > span { min-width:0; overflow-wrap:anywhere }
 .usage-strip button { font:inherit; padding:.12rem .38rem; color:inherit; background:transparent }
-.usage-context { display:inline-flex; align-items:center; gap:.35rem }
-.usage-context meter { width:3.25rem; height:.67rem; accent-color:var(--accent,var(--vscode-progressBar-background,Highlight)) }
+.usage-scope { display:inline-flex; flex-wrap:wrap; align-items:center; gap:.15rem .5rem }
+.usage-scope meter { width:3.25rem; height:.67rem; accent-color:var(--accent,var(--vscode-progressBar-background,Highlight)) }
 #usageCost { font-weight:600 }
 .usage-mix { min-width:0 }
 .usage-mix[open] { flex-basis:100% }
@@ -93,6 +93,10 @@ main:has(> .chat-toolbar) { overflow-y:auto }
 #insightsDialog dd { margin:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
 #budgetForm { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center }
 #requestPreviews { max-height:18rem; overflow:auto }
+.request-search { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem .5rem }
+.request-search input { max-width:100% }
+#requestPreviews mark { color:MarkText; background:Mark }
+#requestPreviews mark[aria-current="true"] { color:HighlightText; background:Highlight; outline:2px solid currentColor; outline-offset:1px }
 #requestPreviews summary { cursor:pointer; padding:.4rem 0 }
 #requestPreviews pre { white-space:pre-wrap; overflow-wrap:anywhere }
 #prompt::placeholder, #promptHint { color:var(--vscode-input-placeholderForeground,GrayText); opacity:1 }

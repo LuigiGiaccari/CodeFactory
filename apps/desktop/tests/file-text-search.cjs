@@ -76,5 +76,14 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.getByRole("button",{name:"Preview "+catalog+" · lines 900–900",exact:true}).click();
   assert.equal(await page.locator("#attachmentText").textContent(),marker);
   await page.locator("#removeAttachment").click();
+  await page.locator("#sideRange summary").click();
+  await page.locator("#sideRangeStart").fill("3800");
+  await page.locator("#sideRangeEnd").fill("4055");
+  await page.getByRole("button",{name:"Highlight lines"}).click();
+  await page.locator("#sideSelectionCount").filter({hasText:"Lines 3800–4055 · 256 of 256 lines"}).waitFor();
+  await page.locator("#sideAddSelection").click();
+  await page.getByRole("button",{name:"Preview "+catalog+" · lines 3800–4055",exact:true}).click();
+  assert.equal(await page.locator("#attachmentText").textContent(),rows.slice(3799,4055).join("\r\n")+"\r\n");
+  await page.locator("#removeAttachment").click();
   console.log("Find in files identified a skipped catalog, searched it through line 4200 and restored the line 900 selection after paging.");
 };

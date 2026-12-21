@@ -18,8 +18,8 @@
 <div class="conversation-feedback"><output id="cost" aria-label="Conversation cost"></output><button type="button" id="showReport" hidden>Show report file</button><button type="button" id="previewIssue" hidden>Preview GitHub issue</button><button type="button" id="openIssue" hidden>Open GitHub issue</button><div id="turnActivity" role="status"></div><div id="status" role="status"></div></div>
 <section class="usage-strip" aria-label="Conversation usage">
   <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage by model">Usage <span aria-hidden="true">›</span></button>
-  <span class="usage-context"><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated context utilization" hidden></meter><span id="usageContextLabel">Context unavailable</span></span>
-  <span id="usageTokens">0 tokens</span><span id="usageCost">No charges recorded</span><span id="usageCalls">0 calls</span><span id="usageHits">Cache hits unavailable</span>
+  <span class="usage-scope" role="group" aria-labelledby="usageNextHeading"><strong id="usageNextHeading">Next request</strong><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated share of usable input capacity" hidden></meter><span id="usageContextLabel">Input estimate unavailable</span></span>
+  <span class="usage-scope" role="group" aria-labelledby="usageTotalsHeading"><strong id="usageTotalsHeading">This conversation</strong><span id="usageTokens">0 tokens</span><span id="usageCost">No charges recorded</span><span id="usageCalls">0 calls</span><span id="usageHits">Cache hits unavailable</span></span>
   <span id="providerBudgetInline" hidden><span id="providerBudgetText"></span> <button type="button" id="refreshProviderBudget" aria-label="Refresh Pliny budget">Refresh</button></span>
   <details class="usage-mix" id="usageMix">
     <summary>Token mix <span id="usageMixBar" class="usage-mix-bar" role="img" aria-label="No token data"><i class="mix-read" id="mixReadBar"></i><i class="mix-write" id="mixWriteBar"></i><i class="mix-input" id="mixInputBar"></i><i class="mix-output" id="mixOutputBar"></i><i class="mix-unknown" id="mixUnknownBar"></i></span></summary>
@@ -61,6 +61,13 @@
 </dialog>
 <dialog id="insightsDialog" aria-labelledby="insightsHeading">
   <h2 id="insightsHeading">Conversation usage</h2>
+  <h3>Next request</h3>
+  <dl>
+    <dt>Estimated input</dt><dd id="insightContext"></dd>
+    <dt>Model context window</dt><dd id="insightWindow"></dd>
+    <dt>Auto-compact at</dt><dd id="insightThreshold"></dd>
+  </dl>
+  <h3>This conversation</h3>
   <dl>
     <dt>Provider calls</dt><dd id="insightCalls"></dd>
     <dt>Last finished turn</dt><dd id="insightLastTurn">None recorded</dd>
@@ -70,9 +77,6 @@
     <dt>Total tokens</dt><dd id="insightTotal"></dd>
     <dt>Cache reads / writes</dt><dd id="insightCache"></dd>
     <dt>Cache hit rate</dt><dd id="insightHits"></dd>
-    <dt>Estimated context</dt><dd id="insightContext"></dd>
-    <dt>Model context window</dt><dd id="insightWindow"></dd>
-    <dt>Auto-compact at</dt><dd id="insightThreshold"></dd>
     <dt>Last compaction</dt><dd id="insightCompact"></dd>
   </dl>
   <div class="usage-table" role="region" aria-label="Usage by model" tabindex="0">
@@ -91,7 +95,13 @@
   </form>
   <p id="budgetStatus" role="status"></p>
   <h3>Recent model requests</h3>
-  <label>Search request previews <input id="requestSearch" type="search"></label>
+  <p class="usage-note">Search the latest three request previews held in memory. Long previews can be shortened.</p>
+  <div class="request-search">
+    <label>Search request previews <input id="requestSearch" type="search" aria-controls="requestPreviews"></label>
+    <span id="requestMatchCount" role="status" aria-atomic="true"></span>
+    <button id="previousRequestMatch" type="button" aria-label="Previous request match" aria-keyshortcuts="Shift+Enter" title="Previous match (Shift+Enter)" disabled>Previous</button>
+    <button id="nextRequestMatch" type="button" aria-label="Next request match" aria-keyshortcuts="Enter" title="Next match (Enter)" disabled>Next</button>
+  </div>
   <div id="requestPreviews"></div>
   <button id="closeInsights" type="button">Close</button>
 </dialog>
@@ -189,11 +199,12 @@
   <h2 id="scheduleHeading">Scheduled follow-up</h2>
   <p>Runs while this conversation is open. Reopening it sends one overdue follow-up.</p>
   <form id="scheduleForm">
-    <label>Message <textarea id="schedulePrompt" maxlength="8000" rows="3" required></textarea></label>
+    <label>Message <textarea id="schedulePrompt" rows="3" required aria-describedby="scheduleLength"></textarea></label>
+    <p id="scheduleLength" role="status"></p>
     <label>First run (local time) <input id="scheduleAt" type="datetime-local" step="1" required></label>
     <div class="tools"><label>Runs <input id="scheduleCount" type="number" min="1" max="10" value="1" required></label>
       <label>Minutes between runs <input id="scheduleInterval" type="number" min="1" max="43200" value="20" required></label></div>
-    <button type="submit">Schedule</button>
+    <button id="saveSchedule" type="submit">Schedule</button>
   </form>
   <p id="scheduledDetails"></p><p id="scheduleStatus" role="status"></p>
   <button type="button" id="cancelSchedule" hidden>Cancel remaining runs</button>

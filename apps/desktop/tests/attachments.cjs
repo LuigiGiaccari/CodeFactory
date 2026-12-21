@@ -22,10 +22,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   assert.equal(await page.locator("#editorContext").isVisible(),false);
   await page.keyboard.press("Escape");
   await selectPath(app,page,"#attachSelection",source);
-  await page.locator("#selectionStart").fill("2");
-  await page.locator("#selectionEnd").fill("2");
-  await page.locator("#addLines").click();
-  await page.locator("#selectionDialog[open]").waitFor({state:"hidden"});
+  await require("./selection-preview.cjs")(page,sample.selected);
   await selectPath(app,page,"#attachImage",image);
   await page.waitForFunction(()=>document.querySelector("#attachment").textContent.includes("swatch.png"));
   const review=page.locator("#attachmentsDialog[open]");
