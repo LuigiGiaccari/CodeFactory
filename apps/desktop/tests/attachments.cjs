@@ -46,9 +46,10 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     const toggle=page.locator("#sideToggle");
     assert.equal(await toggle.getAttribute("aria-expanded"),"false");
     await selectPath(app,page,"#attachSelection",narrowSource);
-    const preview=page.locator("#sideFilePreview:focus");
-    await preview.press("Control+Home");
-    await preview.press("Shift+End");
+    const preview=page.locator("#sideFilePreview");
+    await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value==="Example excerpt." &&
+      document.activeElement===document.querySelector("#sideFilePreview"));
+    await preview.press("Control+a");
     await page.locator("#sideAddSelection").click();
     await page.waitForFunction(()=>document.querySelector("#sideToggle").getAttribute("aria-expanded")==="false" &&
       document.activeElement===document.querySelector("#prompt"));
