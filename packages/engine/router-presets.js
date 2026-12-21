@@ -30,6 +30,11 @@ function refreshBalanced(group, previous, coder) {
   if (Array.isArray(group.rules))
     result.rules = group.rules.map(rule => rule && {...rule, prefer:replaceList(rule.prefer)});
   if (previous.has(group.classifier?.model)) result.classifier = {...group.classifier, model:coder};
+  if (group.decisionRouter?.roles) {
+    const decision = group.decisionRouter;
+    result.decisionRouter = {...decision, model:replace(decision.model),
+      roles:Object.fromEntries(Object.entries(decision.roles).map(([role,id]) => [role,replace(id)]))};
+  }
   if (group.automaticInputLimits && typeof group.automaticInputLimits === "object" && !Array.isArray(group.automaticInputLimits)) {
     // When multiple old versions collapse to one model, keep the tightest cap.
     const limits = new Map();

@@ -3,6 +3,8 @@ import fs from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 import { randomUUID } from "node:crypto";
+import { summarizeCosts } from "../../../packages/engine/accounting.js";
+import { usageMarkdown } from "../usage-summary.mjs";
 
 const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","insights.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
 const desktopPaste = await fs.readFile(new URL("../../desktop/media/compact-paste.js",import.meta.url),"utf8");
@@ -820,6 +822,24 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("send").disabled,false);
     reply(second,"text");
     assert.equal(ui.get("send").disabled,false);
+  });
+  test(client+" shows imported cost estimates and reported zeros in usage and exports",() => {
+    const ui=view(client);
+    const rows=[{kind:"import-total",model:"sample",cost:{source:"estimated",amount:2.5,currency:"USD"}}];
+    const render=()=>{
+      const cost=summarizeCosts(rows);
+      ui.receive({type:"cost",cost});
+      return usageMarkdown({cost,inferences:[]});
+    };
+    const onlyEstimate=render();
+    assert.equal(ui.get("usageCost").textContent,"USD 2.5 estimated");
+    assert.equal(ui.get("usageCost").title,"USD 2.5 estimated");
+    assert.match(onlyEstimate,/Recorded cost: USD 2.5 \(estimated\)/);
+    rows.push({kind:"import-total",model:"sample",cost:{source:"measured",amount:0,currency:"USD"}});
+    const mixed=render();
+    assert.equal(ui.get("usageCost").textContent,"USD 2.5 incl. estimates");
+    assert.match(ui.get("usageCost").title,/USD 0 reported · USD 2.5 estimated/);
+    assert.match(mixed,/Recorded cost: USD 2.5 \(includes estimates\)/);
   });
   test(client+" shows conversation token coverage, compaction and response detail",() => {
     const ui=view(client);

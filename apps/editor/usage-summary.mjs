@@ -4,8 +4,11 @@ const field = value => String(value ?? "Unattributed").replace(/[\r\n]+/g," ")
   .replace(/([\\`*_{}\[\]<>|])/g,"\\$1");
 const money = (currency,amount) => field(currency)+" "+count(amount);
 function costText(cost) {
-  const values = (cost.currencies ?? []).map(group =>
-    money(group.currency,group.total)+(group.estimatedCalls ? " (includes estimates)" : " (reported)"));
+  const values = (cost.currencies ?? []).map(group => {
+    const estimated = group.estimatedCalls || group.importedSources?.estimated;
+    const measured = group.measuredCalls || group.importedSources?.measured;
+    return money(group.currency,group.total)+(estimated ? (measured ? " (includes estimates)" : " (estimated)") : " (reported)");
+  });
   if (cost.unknownCalls) values.push(cost.unknownCalls+" unpriced calls");
   if (cost.partialHistory) values.push("Earlier cost unknown");
   return values.join(", ") || (cost.calls || cost.importedTotals ? "Cost unknown" : "No charges recorded");
