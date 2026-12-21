@@ -51,8 +51,24 @@ async function reply(frame,text) {
   },text,{timeout:20000});
 }
 async function fresh(frame) {
+  // An empty chat can already be on screen before the host processes New.
+  // Wait for this navigation's clear and ready messages before entering text.
+  await frame.evaluate(()=>{
+    const sessions=document.getElementById("sessions");
+    delete sessions.dataset.newChatReady;
+    let cleared=false;
+    const receive=({data})=>{
+      if (data?.type==="clear") cleared=true;
+      if (cleared && data?.type==="ready" && !data.sessionId) {
+        sessions.dataset.newChatReady="true";
+        window.removeEventListener("message",receive);
+      }
+    };
+    window.addEventListener("message",receive);
+  });
   await click(frame,"New conversation");
-  await frame.waitForFunction(()=>document.querySelector("#chat").childElementCount===0 &&
+  await frame.waitForFunction(()=>document.querySelector("#sessions").dataset.newChatReady==="true" &&
+    document.querySelector("#chat").childElementCount===0 &&
     !document.querySelector("#sessions").value && document.querySelector("#report").hidden);
 }
 async function select(frame,name,label) {
