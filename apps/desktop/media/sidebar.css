@@ -1,5 +1,6 @@
 :root {
   --side-width:clamp(204px,19vw,240px);
+  --project-rail-width:44px;
   --side-bg:#1e252a;
   --side-edge:#374047;
   --side-rail:#172025;
@@ -8,13 +9,13 @@
 :root[data-theme="light"] { --side-bg:#f3f6f6; --side-edge:#d6dfe0; --side-rail:#eaf0ef }
 body {
   height:100dvh; min-height:0; overflow:hidden;
-  display:grid; grid-template-columns:var(--side-width) minmax(0,1fr);
+  display:grid; grid-template-columns:var(--left-track,var(--side-width)) minmax(0,1fr) auto var(--project-rail-width);
   grid-template-rows:auto minmax(0,1fr);
-  grid-template-areas:"sidebar top" "sidebar chat";
+  grid-template-areas:"sidebar top top top" "sidebar chat drawer tools";
 }
 body[data-side-view="browser"] { --side-width:clamp(304px,38vw,610px) }
 body[data-side-view="files"] { --side-width:clamp(270px,30vw,460px) }
-body.side-collapsed { grid-template-columns:0 minmax(0,1fr) }
+body.side-collapsed { --left-track:0px }
 body.side-collapsed #workspaceSidebar { display:none }
 #sideToggle { flex:none; width:32px; height:32px; display:grid; place-items:center; padding:0; border:0; color:var(--secondary); background:transparent }
 .side-symbols { position:absolute; width:0; height:0; overflow:hidden; pointer-events:none }
@@ -28,8 +29,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-brandmark { flex:none }
 .side-brandmark svg { display:block; width:22px; height:22px; fill:var(--accent) }
 .side-nav { display:none }
-#workspaceSidebar button { border:1px solid transparent; border-radius:6px; color:inherit; font:inherit }
-#workspaceSidebar button:not(:disabled):hover,#sideToggle:hover { background:var(--hover) }
+:is(#workspaceSidebar,#projectToolDrawer) button { border:1px solid transparent; border-radius:6px; color:inherit; font:inherit }
+:is(#workspaceSidebar,#projectToolDrawer) button:not(:disabled):hover,#sideToggle:hover { background:var(--hover) }
 #sideViewPicker { field-sizing:content; flex:0 1 auto; min-width:0; max-width:100%; min-height:32px; border:1px solid var(--side-edge); border-radius:6px; padding:3px 4px; background:var(--surface); color:var(--text); font:600 var(--type-control) var(--ui) }
 #sideProjectsPane { gap:8px }
 #sideProjectsPane ul { list-style:none; margin:0; padding:0 }
@@ -105,7 +106,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 #sideConversationPane { gap:4px; container:conversation-pane / inline-size }
 .side-actions { display:flex; align-items:center; gap:3px }
-#workspaceSidebar .file-history-button { min-width:28px; min-height:28px; padding:2px 6px; font-size:1rem }
+:is(#workspaceSidebar,#projectToolDrawer) .file-history-button { min-width:28px; min-height:28px; padding:2px 6px; font-size:1rem }
 #quickOpenDialog, #fileTextDialog {
   width:min(620px,calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px);
   padding:clamp(12px,3vw,20px); border:1px solid var(--side-edge); border-radius:12px; box-shadow:0 12px 36px #0003;
@@ -252,7 +253,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 .side-draft-marker { font:500 var(--type-meta) var(--ui); color:var(--accent); white-space:nowrap }
 .side-footer { flex:none; display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; padding-top:8px }
-#workspaceSidebar .side-footer button,#workspaceSidebar .side-small { min-height:28px; padding:4px 6px; color:var(--secondary); background:transparent; font:500 var(--type-meta) var(--ui) }
+#workspaceSidebar .side-footer button,:is(#workspaceSidebar,#projectToolDrawer) .side-small { min-height:28px; padding:4px 6px; color:var(--secondary); background:transparent; font:500 var(--type-meta) var(--ui) }
 #sideSettingsSlot { flex:none; padding:8px 12px; border-top:1px solid var(--side-edge) }
 #workspaceSidebar #settingsToggle { display:flex; align-items:center; gap:10px; min-height:32px; width:100%; padding:5px 9px; color:var(--secondary); background:transparent; font-size:.83rem; text-align:left }
 #workspaceSidebar #settingsToggle:hover { background:var(--hover) }
@@ -261,8 +262,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideFilesPane > :not(#sideTree):not(#sideChangedList) { flex-shrink:0 }
 #sideTree { flex:1 0 4.75rem }
 #sideFileFilter { display:flex; max-width:100%; flex:none; gap:2px; padding:3px; background:color-mix(in srgb,var(--side-edge) 38%,var(--side-bg)); border-radius:6px; align-self:flex-start }
-#workspaceSidebar #sideFileFilter button { padding:4px 7px; color:var(--secondary); background:transparent; font:500 var(--type-meta) var(--ui) }
-#workspaceSidebar #sideFileFilter button[aria-pressed="true"] { color:var(--text); background:var(--surface); box-shadow:0 1px 3px #0002; font-weight:600 }
+:is(#workspaceSidebar,#projectToolDrawer) #sideFileFilter button { padding:4px 7px; color:var(--secondary); background:transparent; font:500 var(--type-meta) var(--ui) }
+:is(#workspaceSidebar,#projectToolDrawer) #sideFileFilter button[aria-pressed="true"] { color:var(--text); background:var(--surface); box-shadow:0 1px 3px #0002; font-weight:600 }
 #sideFilesPane[data-filter="changed"] #sideTree { display:none }
 #sideChangedStatus { margin:2px 0 }
 #sideChangedList { list-style:none; padding:0; margin:0; flex:0 1 auto; overflow:auto }
@@ -271,8 +272,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideChangedList li { padding:7px 3px; border-bottom:1px solid var(--side-edge) }
 #sideChangedList .changed-path { font-weight:600; font-size:.82rem; overflow-wrap:anywhere }
 #sideChangedList .changed-turns { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px }
-#workspaceSidebar #sideChangedList button { padding:2px 6px; font-size:.72rem; color:var(--secondary); background:var(--field); border:1px solid var(--side-edge) }
-#workspaceSidebar #sideChangedList button[aria-current="true"] { color:var(--accent); border-color:currentColor }
+:is(#workspaceSidebar,#projectToolDrawer) #sideChangedList button { padding:2px 6px; font-size:.72rem; color:var(--secondary); background:var(--field); border:1px solid var(--side-edge) }
+:is(#workspaceSidebar,#projectToolDrawer) #sideChangedList button[aria-current="true"] { color:var(--accent); border-color:currentColor }
 #sideTurnReview { border-top:1px solid var(--side-edge); padding-top:10px; min-height:0 }
 #sideTurnPath { margin:2px 0 10px; overflow-wrap:anywhere; font:600 var(--type-control) var(--ui) }
 #sideTurnDiff { max-height:46vh; overflow:auto; background:var(--field); border:1px solid var(--side-edge); border-radius:6px; padding:6px 0 }
@@ -281,10 +282,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideTurnDiff .work-diff span { display:block; padding:0 6px; min-height:1lh }
 #sideTurnDiff .work-add { background:color-mix(in srgb,#48a868 18%,transparent) }
 #sideTurnDiff .work-remove { background:color-mix(in srgb,#cd6365 18%,transparent) }
-#workspaceSidebar #sideOpenCurrent { margin:9px 0 3px; padding:5px 9px; font-size:.8rem; color:var(--accent); background:var(--side-selected) }
+:is(#workspaceSidebar,#projectToolDrawer) #sideOpenCurrent { margin:9px 0 3px; padding:5px 9px; font-size:.8rem; color:var(--accent); background:var(--side-selected) }
 #sideTree ul { margin-left:9px; padding-left:6px; border-left:1px solid var(--side-edge) }
-#workspaceSidebar #sideTree button { width:100%; min-height:29px; display:flex; align-items:center; gap:9px; padding:4px 8px; background:transparent; text-align:left; font:400 var(--type-control) var(--ui); overflow-wrap:anywhere }
-#workspaceSidebar #sideTree button[aria-current="true"] { background:var(--side-selected) }
+:is(#workspaceSidebar,#projectToolDrawer) #sideTree button { width:100%; min-height:29px; display:flex; align-items:center; gap:9px; padding:4px 8px; background:transparent; text-align:left; font:400 var(--type-control) var(--ui); overflow-wrap:anywhere }
+:is(#workspaceSidebar,#projectToolDrawer) #sideTree button[aria-current="true"] { background:var(--side-selected) }
 #sideTree .side-muted { padding:3px 6px }
 #sideTree .ui-icon { width:15px; height:15px; color:var(--secondary) }
 #sideTree [aria-expanded="false"] .tree-disclosure { transform:rotate(-90deg) }
@@ -296,16 +297,16 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sidePreviewHeader:has(#sideFileTabs[hidden]), #sidePreviewHeader:has(+ #sidePreviewPane[hidden]) #sidePreviewActions { display:none }
 #sideFileTabs { display:flex; flex:1; min-width:0; align-self:stretch; overflow-x:auto; scrollbar-width:thin }
 #sidePreviewActions { display:flex; flex:none; gap:2px }
-:is(#workspaceSidebar,#fileReader) #sidePreviewActions button { display:grid; place-items:center; width:28px; height:28px; padding:0; border:1px solid transparent; border-radius:6px; background:transparent; color:var(--secondary) }
-:is(#workspaceSidebar,#fileReader) #sidePreviewActions button:hover:not(:disabled) { background:var(--hover); color:var(--text) }
+:is(#workspaceSidebar,#projectToolDrawer,#fileReader) #sidePreviewActions button { display:grid; place-items:center; width:28px; height:28px; padding:0; border:1px solid transparent; border-radius:6px; background:transparent; color:var(--secondary) }
+:is(#workspaceSidebar,#projectToolDrawer,#fileReader) #sidePreviewActions button:hover:not(:disabled) { background:var(--hover); color:var(--text) }
 #sidePreviewActions .ui-icon { width:16px; height:16px }
-:is(#workspaceSidebar,#fileReader) #sidePreviewActions #sidePinFile[aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
-:is(#workspaceSidebar,#fileReader) #sideFileTabs button { flex:none; display:inline-flex; align-items:center; justify-content:center; gap:5px; height:34px;
+:is(#workspaceSidebar,#projectToolDrawer,#fileReader) #sidePreviewActions #sidePinFile[aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
+:is(#workspaceSidebar,#projectToolDrawer,#fileReader) #sideFileTabs button { flex:none; display:inline-flex; align-items:center; justify-content:center; gap:5px; height:34px;
   min-width:min(76px,100%); max-width:min(156px,100%); padding:0 9px; border:0; border-radius:0; background:transparent; color:var(--secondary); font:500 var(--type-code) var(--ui) }
 #sideFileTabs button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #sideFileTabs .ui-icon { width:13px; height:13px }
-:is(#workspaceSidebar,#fileReader) #sideFileTabs button[aria-selected="true"] { box-shadow:inset 0 -2px var(--accent); color:var(--text); background:var(--side-selected) }
-:is(#workspaceSidebar,#fileReader) #sideFileTabs button[data-pinned="false"] { font-style:italic }
+:is(#workspaceSidebar,#projectToolDrawer,#fileReader) #sideFileTabs button[aria-selected="true"] { box-shadow:inset 0 -2px var(--accent); color:var(--text); background:var(--side-selected) }
+:is(#workspaceSidebar,#projectToolDrawer,#fileReader) #sideFileTabs button[data-pinned="false"] { font-style:italic }
 #sideFileTabs button:focus-visible { outline-offset:-3px }
 .side-code-preview { --gutter-width:4ch; position:relative; padding-left:var(--gutter-width); margin:5px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:7px; font:400 var(--type-code) var(--mono) }
 .side-code-preview:focus-within { outline:2px solid var(--focus); outline-offset:1px }
@@ -341,11 +342,62 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideSelectionCount, #sideRangeHelp { margin:.3rem 0 }
 #sideAddressForm { margin:0; display:flex; gap:5px }
 #sideAddress { min-width:0; flex:1; font:inherit; font-size:.83rem; border:1px solid var(--side-edge); border-radius:5px; padding:6px 8px }
-#workspaceSidebar #sideGo { font-size:.8rem; padding:5px 10px; font-weight:600; color:var(--accent); background:var(--side-selected) }
+:is(#workspaceSidebar,#projectToolDrawer) #sideGo { font-size:.8rem; padding:5px 10px; font-weight:600; color:var(--accent); background:var(--side-selected) }
 .side-browser-tools { display:flex; align-items:center; gap:3px }
 .side-browser-tools button { background:transparent; min-width:29px; padding:2px 5px }
 #sidePageTitle { min-width:0; margin-left:4px; color:var(--secondary); font-size:.77rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 #sideViewport { flex:1; min-height:55px; border:1px solid var(--side-edge); background:var(--field); display:grid; place-items:center; text-align:center; font-size:.8rem; color:var(--secondary) }
+
+#projectDiffList { flex:none; max-height:40%; overflow:auto; list-style:none; margin:0; padding:0 }
+#projectDiffList:empty { display:none }
+#projectToolDrawer #projectDiffList button {
+  display:flex; align-items:baseline; gap:8px; width:100%; min-width:0; padding:5px 8px; text-align:left;
+  font:500 var(--type-control) var(--ui); overflow-wrap:anywhere; background:transparent;
+}
+#projectToolDrawer #projectDiffList button[aria-current="true"] { color:var(--accent); background:var(--side-selected) }
+#projectDiffList small { flex:none; margin-left:auto; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#projectDiffPatch {
+  flex:1; min-height:4rem; overflow:auto; margin:0; padding:6px 0; border:1px solid var(--side-edge);
+  border-radius:6px; background:var(--field); font:400 var(--type-code) var(--mono); white-space:pre; tab-size:4;
+}
+#projectDiffPatch span { display:block; min-width:100%; width:max-content; padding:0 6px; min-height:1lh }
+#projectDiffPatch .diff-hunk { color:var(--syntax-keyword) }
+#projectDiffPatch .diff-add { background:color-mix(in srgb,#48a868 18%,transparent) }
+#projectDiffPatch .diff-remove { background:color-mix(in srgb,#cd6365 18%,transparent) }
+#projectToolRail {
+  grid-area:tools; display:flex; flex-direction:column; align-items:center; gap:5px;
+  min-height:0; overflow-y:auto; padding:9px 0; border-left:1px solid var(--side-edge); background:var(--side-rail);
+}
+#projectToolRail button, #projectToolDrawer #closeProjectTool {
+  position:relative; flex:none; display:grid; place-items:center; width:34px; height:34px;
+  padding:0; color:var(--secondary); background:transparent; border:1px solid transparent; border-radius:7px;
+}
+#projectToolRail .ui-icon { width:20px; height:20px }
+#projectToolRail button:hover:not(:disabled), #projectToolDrawer #closeProjectTool:hover { background:var(--hover); color:var(--text) }
+#projectToolRail button[aria-expanded="true"] { background:var(--side-selected); color:var(--accent) }
+#projectToolRail button[aria-expanded="true"]::before {
+  content:""; position:absolute; inset-inline-end:-5px; width:3px; height:16px; border-radius:3px; background:currentColor;
+}
+#railTerminal { margin-top:10px }
+#railTerminal::before { content:""; position:absolute; top:-8px; width:20px; border-top:1px solid var(--side-edge) }
+#projectToolDrawer:not([hidden]) {
+  grid-area:drawer; position:relative; display:flex; min-height:0; min-width:0; width:clamp(320px,32vw,540px);
+  overflow:hidden; border-left:1px solid var(--side-edge); color:var(--text); background:var(--side-bg);
+}
+#projectToolDrawer .side-pane { padding:12px }
+#projectToolDrawer .side-pane > .side-heading:first-child { padding-inline-end:32px; min-height:30px }
+#projectToolDrawer #closeProjectTool {
+  position:absolute; z-index:1; top:12px; right:8px; width:28px; height:28px;
+}
+@media (max-width:1199px) {
+  #fileReader:not([hidden]) { z-index:3 }
+  #projectToolDrawer:not([hidden]) {
+    grid-area:chat; justify-self:end; z-index:2; width:min(440px,100%); box-shadow:-8px 0 24px #0002;
+  }
+}
+@media (forced-colors:active) {
+  #projectToolRail button[aria-expanded="true"] { border-color:Highlight; color:Highlight }
+}
 #sideScrim { display:none }
 #annotationDialog { max-width:min(90vw,850px); max-height:90vh; overflow:auto }
 #annotationCanvas { display:block; max-width:100%; max-height:46vh; width:auto; height:auto; cursor:crosshair; touch-action:none }
@@ -408,13 +460,14 @@ body.side-collapsed #workspaceSidebar { display:none }
   #sideFilePreview { min-height:min(100px,24vh) }
 }
 @media (forced-colors:active) {
-  :is(#workspaceSidebar,#fileReader) #sideFileTabs button[aria-selected="true"] { border-bottom:2px solid Highlight }
+  :is(#workspaceSidebar,#projectToolDrawer,#fileReader) #sideFileTabs button[aria-selected="true"] { border-bottom:2px solid Highlight }
   #workspaceSidebar :is(.side-nav button,.side-session-list button,#sideTree button)[aria-current] { outline:1px solid Highlight; outline-offset:-1px }
 }
 @media (max-width:760px) {
+  #projectToolDrawer:not([hidden]) { width:100% }
   #fileReader:not([hidden]) { grid-area:1/1/-1/-1; z-index:5 }
   #sideClose { display:block }
-  body { grid-template-columns:0 minmax(0,1fr) }
+  body { --left-track:0px }
   #workspaceSidebar { position:fixed; z-index:4; inset:0 auto 0 0; width:min(340px,calc(100vw - 52px)); box-shadow:8px 0 32px rgb(0 0 0/.24) }
   body[data-side-view="browser"] #workspaceSidebar { width:calc(100vw - 52px) }
   #sideScrim:not([hidden]) { display:block; z-index:3; position:fixed; inset:0; width:100%; height:100%; background:var(--modal-backdrop); border:0; border-radius:0 }
