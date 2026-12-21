@@ -8,7 +8,9 @@ function subagentInspector(chat, countButton, load) {
   }
   function line(container,{role,text}) {
     const item = node("li");
-    item.append(node("strong","",role),node("pre","",text));
+    const body = node("pre");
+    showConversationPrompt(body,text);
+    item.append(node("strong","",role),body);
     container.append(item);
   }
   function child(tree,agent,start,live) {

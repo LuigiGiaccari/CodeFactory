@@ -302,17 +302,38 @@ exports.advanced = async function(browser,vscode,probe) {
     }});
     phase="concurrent conversations";
     await require("./parallel-ui.cjs").verify(frame,{probe,openSecond:async()=>{
-      await frame.locator("#parallel").click();
+      const group = vscode.window.tabGroups.activeTabGroup;
+      const first = group.activeTab;
+      await frame.getByRole("button",{name:"New conversation tab",exact:true}).click();
       const recipient=await chatFrame(browser,frame);
-      return {recipient,close:async()=>{
-        const second=vscode.window.tabGroups.all.flatMap(group=>group.tabs).find(tab=>tab.label==="CodeFactory · Conversation");
-        assert.ok(second && await vscode.window.tabGroups.close(second));
+      const second = group.activeTab;
+      assert.equal(group,vscode.window.tabGroups.activeTabGroup);
+      assert.ok(first !== second && group.tabs.includes(first) && group.tabs.includes(second));
+      const focus = async tab => {
+        const index = group.tabs.indexOf(tab);
+        assert.ok(index >= 0);
+        await frame.page().locator(".editor-group-container.active .tabs-container .tab").nth(index).click();
+      };
+      return {recipient,focusSender:()=>focus(first),focusRecipient:()=>focus(second),close:async()=>{
+        assert.ok(await vscode.window.tabGroups.close(second));
+        await focus(first);
       }};
     }});
     phase="long conversations and suggestions";
     await require("./quality-ui.cjs").verify(frame,{workspace});
     phase="skills and agents";
     await skillControls(frame,workspace);
+    phase="conversation links";
+    await fresh(frame);
+    const url="https://example.test/guide";
+    await send(frame,"Review [the guide]("+url+").");
+    await reply(frame,"editor result");
+    await frame.locator('#chat a[href="'+url+'"]').press("Enter");
+    const chooser=frame.page().getByRole("dialog").filter({hasText:"Where would you like to open this link?"});
+    await chooser.getByText(url,{exact:true}).waitFor();
+    assert.ok(await chooser.getByRole("button",{name:"Built-in browser"}).isVisible());
+    assert.ok(await chooser.getByRole("button",{name:"Default browser"}).isVisible());
+    await chooser.getByRole("button",{name:"Cancel"}).click();
   } catch (error) {
     const status=await frame.locator("#status").textContent({timeout:1000}).catch(()=>"");
     throw Error("Installed editor "+phase+" failed. Status: "+JSON.stringify(status)+". "+error.message);

@@ -55,10 +55,8 @@ module.exports = async function verifyMarkdown(frame, desktop) {
     const body = render(true);
     const links = Array.from(body.querySelectorAll("a"), link => [link.textContent, link.href]);
     let opened;
-    if (desktop) {
-      body.addEventListener("open-chat-link", event => { opened = event.detail; });
-      body.querySelector("a")?.click();
-    }
+    body.addEventListener("open-chat-link", event => { opened = event.detail; });
+    body.querySelector("a")?.click();
     return {
       identical:body.innerHTML === render(false).innerHTML,
       headings:Array.from(body.querySelectorAll("h2,h4"), node => node.textContent),
@@ -94,8 +92,8 @@ module.exports = async function verifyMarkdown(frame, desktop) {
     ["https://example.test/a_(b)","https://example.test/a_(b)"],
     ["https://example.test/help","https://example.test/help"],
   ]);
+  assert.equal(result.opened,"https://example.test/guide");
   if (desktop) {
-    assert.equal(result.opened,"https://example.test/guide");
     assert.equal(result.file,"src/lib.js:9");
     assert.equal(result.uncheckedFileActions,0);
   }

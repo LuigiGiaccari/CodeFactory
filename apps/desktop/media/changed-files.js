@@ -1,4 +1,4 @@
-function createChangedFiles(by,read,closePreview,showRecorded,visible) {
+function createChangedFiles(by,read,closePreview,showRecorded,visible,onFiles) {
   const all = by("sideAllFilter"), changed = by("sideChangedFilter");
   const list = by("sideChangedList"), status = by("sideChangedStatus");
   let active = false, ticket = 0, workspaceKey, sessionId;
@@ -28,12 +28,14 @@ function createChangedFiles(by,read,closePreview,showRecorded,visible) {
     const request = ++ticket;
     ++openTicket;
     list.replaceChildren();
-    if (!active) return;
+    if (!active && !visible()) return;
     if (!sessionId) { status.textContent = "No recorded file changes in this chat."; return; }
     status.textContent = "Loading changed files…";
     try {
       const files = await read({action:"chatChanges",workspaceKey,sessionId});
       if (request !== ticket) return;
+      onFiles(files);
+      if (!active) return;
       status.textContent = files.length ? files.length + (files.length === 1 ? " file changed" : " files changed") :
         "No recorded file changes in this chat.";
       const rows = document.createDocumentFragment();
@@ -80,6 +82,7 @@ function createChangedFiles(by,read,closePreview,showRecorded,visible) {
     workspaceKey = key;
     sessionId = id;
     selectedTurn = undefined;
+    onFiles([]);
     if (active) closePreview();
     void refresh();
   }

@@ -347,3 +347,66 @@ function createAttachmentChips(by, post, review) {
   new MutationObserver(updateComposer).observe(stop, { attributes: true, attributeFilter: ["disabled"] });
   updateComposer();
 })();
+
+(() => {
+  const api = window.codefactory, bar = document.getElementById("openConversationTabs");
+  const reader = document.getElementById("fileReader");
+  function markSelected() {
+    for (const group of bar.children) {
+      const current = group.dataset.id === bar.dataset.current;
+      group.firstElementChild.setAttribute("aria-selected",String(current && reader.hidden));
+    }
+  }
+  new MutationObserver(markSelected).observe(reader,{attributes:true,attributeFilter:["hidden"]});
+  const confirmClose = document.getElementById("closeConversationTabDialog");
+  const close = () => api.postMessage({type:"closeConversationTab"});
+  document.getElementById("confirmCloseConversationTab").onclick = () => {
+    confirmClose.close();
+    close();
+  };
+  api.onMessage(message => {
+    if (message.type === "showConversationTab") {
+      window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
+      return;
+    }
+    if (message.type !== "conversationTabs") return;
+    const {tabs,current} = message;
+    bar.dataset.current = String(current);
+    bar.dataset.active = String(message.active);
+    const previous = new Map(Array.from(bar.children,el => [el.dataset.id,el]));
+    for (const tab of tabs) {
+      const key = String(tab.id), selected = tab.id === current;
+      let group = previous.get(key);
+      if (!group) {
+        group = document.createElement("span");
+        group.dataset.id = key;
+        const select = document.createElement("button"), dismiss = document.createElement("button");
+        select.type = dismiss.type = "button";
+        select.setAttribute("role","tab");
+        select.onclick = () => api.postMessage({type:"selectConversationTab",id:tab.id});
+        dismiss.className = "close-conversation-tab";
+        dismiss.textContent = "×";
+        dismiss.onclick = () => {
+          if (api.secondary && (document.getElementById("prompt").value.trim() ||
+              document.querySelector("#attachment button, #pastedText summary"))) confirmClose.showModal();
+          else close();
+        };
+        group.append(select,dismiss);
+        bar.append(group);
+      }
+      previous.delete(key);
+      const [select,dismiss] = group.children;
+      select.textContent = tab.title;
+
+      select.title = [tab.title,tab.status].filter(Boolean).join(" · ");
+      select.setAttribute("aria-label",select.title);
+      group.classList.toggle("running",tab.running);
+      dismiss.hidden = !selected || tabs.length === 1;
+      dismiss.disabled = tab.running;
+      dismiss.setAttribute("aria-label","Close conversation tab");
+      dismiss.title = tab.running ? "Stop the turn before closing this tab" : "Close conversation tab";
+    }
+    for (const group of previous.values()) group.remove();
+    markSelected();
+  });
+})();

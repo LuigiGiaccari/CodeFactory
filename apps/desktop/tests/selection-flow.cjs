@@ -12,6 +12,8 @@ const prompt = "Discuss these two selections.";
 
 async function attachCode(page, excerpt, action = "#sideAddSelection") {
   const preview=page.locator("#sideFilePreview");
+  if (!await preview.isVisible()) await page.locator('#sideFileTabs [data-path="src/selections.js"]').click();
+  await page.locator("#sideSearchCurrentFile").waitFor();
   await preview.focus();
   await preview.evaluate((element,text)=>{
     const start=element.value.indexOf(text);

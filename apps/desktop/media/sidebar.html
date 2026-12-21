@@ -4,7 +4,6 @@
   <symbol id="cf-icon-diff" viewBox="0 0 20 20"><path d="M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 9h5 M9.5 6.5v5 M7 14h5"/></symbol>
   <symbol id="cf-icon-terminal" viewBox="0 0 20 20"><rect x="2" y="3.5" width="16" height="13" rx="2"/><path d="m5.5 7 3 3-3 3 M11 13h3"/></symbol>
   <symbol id="cf-icon-conversations" viewBox="0 0 20 20"><path d="M3 3.5h12.5v8H8l-3.5 3v-3H3z M9 14h3l3.5 2.5V14h2V7"/></symbol>
-  <symbol id="cf-icon-attention" viewBox="0 0 20 20"><path d="M2.5 11 5.2 4.4h9.6l2.7 6.6v4.7H2.5z M3 11h4l1.2 2h3.6l1.2-2h4"/></symbol>
   <symbol id="cf-icon-folder" viewBox="0 0 20 20"><path d="M2.5 5h5.3l1.7 2H17v8.5H2.5z"/></symbol>
   <symbol id="cf-icon-globe" viewBox="0 0 20 20"><path d="M10 2.2a7.8 7.8 0 1 1-.01 0 M2.5 10h15 M10 2.5c-4.1 3.4-4.1 11.6 0 15 M10 2.5c4.1 3.4 4.1 11.6 0 15"/></symbol>
   <symbol id="cf-icon-bug" viewBox="0 0 20 20"><path d="M7 6.5 5 4 M13 6.5l2-2 M6 8.5h8v4a4 4 0 0 1-8 0z M6 10H3 M14 10h3 M6 14l-2.5 2 M14 14l2.5 2 M8 8V7a2 2 0 0 1 4 0v1 M10 10v5"/></symbol>
@@ -42,7 +41,6 @@
   <nav class="side-nav" aria-label="Workspace views">
     <button id="sideProjects" type="button" aria-controls="sideProjectsPane" title="Projects"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-projects"/></svg><span class="side-nav-label">Projects</span></button>
     <button id="sideConversations" type="button" aria-current="page" aria-controls="sideConversationPane" title="Conversations"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-conversations"/></svg><span class="side-nav-label">Chats</span></button>
-    <button id="sideAttention" type="button" aria-controls="sideAttentionPane" title="Attention inbox"><span class="side-inbox-icon"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-attention"/></svg><span id="attentionPending" hidden></span></span><span class="side-nav-label">Inbox</span></button>
     <button id="sideFiles" type="button" aria-controls="sideFilesPane" title="Files"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg><span class="side-nav-label">Files</span></button>
     <button id="sideBrowser" type="button" aria-controls="sideBrowserPane" title="Browser"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-globe"/></svg><span class="side-nav-label">Browser</span></button>
   </nav>
@@ -67,6 +65,16 @@
       <ul id="projectChats" aria-label="Project conversations"></ul>
       <p id="projectChatStatus" class="side-muted" role="status"></p>
     </div>
+    <details id="projectWatches">
+      <summary>Watched pull requests</summary>
+      <form id="prWatchForm"><label for="prWatchUrl">GitHub pull request URL</label>
+        <input id="prWatchUrl" type="url" required placeholder="https://github.com/owner/repo/pull/42">
+        <button type="submit">Pin PR</button>
+      </form>
+      <ul id="prWatchList" aria-label="Watched pull requests"></ul>
+      <p id="prWatchStatus" class="side-muted" role="status"></p>
+      <button id="prWatchRefresh" type="button" class="side-small">Refresh pull requests</button>
+    </details>
   </section>
   <section id="sideConversationPane" class="side-pane" aria-label="Workspace conversations">
     <div class="side-heading side-history-heading">
@@ -101,22 +109,8 @@
     <p id="sideOrganizeStatus" class="side-muted" role="alert"></p>
     <p id="sideSessionEmpty" class="side-muted" role="status">No conversations yet.</p>
     <div class="side-footer">
-      <button id="parallel" type="button" aria-label="Open parallel conversation" title="Open parallel conversation">Parallel chat</button>
       <button id="importChat" type="button" aria-label="Import conversation" title="Import conversation">Import</button>
     </div>
-  </section>
-  <section id="sideAttentionPane" class="side-pane" aria-labelledby="attentionHeading" hidden>
-    <div class="side-heading"><h2 id="attentionHeading">Attention inbox</h2><button id="attentionRefresh" type="button" class="side-small">Refresh</button></div>
-    <p id="attentionScope" class="side-muted"></p>
-    <ul id="attentionList" aria-label="Conversations needing attention"></ul>
-    <p id="attentionStatus" class="side-muted" role="status"></p>
-    <h3>Watched pull requests</h3>
-    <form id="prWatchForm"><label for="prWatchUrl">GitHub pull request URL</label>
-      <input id="prWatchUrl" type="url" required placeholder="https://github.com/owner/repo/pull/42">
-      <button type="submit">Pin PR</button>
-    </form>
-    <ul id="prWatchList" aria-label="Watched pull requests"></ul>
-    <p id="prWatchStatus" class="side-muted" role="status"></p>
   </section>
   <section id="sideFilesPane" class="side-pane" aria-labelledby="sideFilesHeading" hidden>
     <div class="side-heading"><h2 id="sideFilesHeading">Files</h2><div class="side-actions">
@@ -135,63 +129,10 @@
     </div>
     <p id="sideChangedStatus" class="side-muted" role="status" hidden></p>
     <ul id="sideChangedList" aria-label="Files changed in this conversation" hidden></ul>
-    <section id="sideTurnReview" aria-labelledby="sideTurnPath" hidden>
-      <div class="side-heading"><span class="side-path" id="sideTurnLabel">At this turn</span><button type="button" class="side-small" id="sideCloseTurn" aria-label="Close recorded diff" title="Close recorded diff"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></div>
-      <h3 id="sideTurnPath"></h3>
-      <div id="sideTurnDiff" tabindex="0" role="region" aria-label="Recorded file changes"></div>
-      <button type="button" id="sideOpenCurrent">Open current file</button>
-      <p class="side-muted" id="sideTurnStatus" role="status"></p>
-    </section>
     <template id="sideFileGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file"/></svg></template>
     <template id="sideDirectoryGlyph"><svg class="ui-icon tree-disclosure" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></template>
     <ul id="sideTree" aria-label="Workspace files"></ul>
     <template id="sideTabPin"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></template>
-    <div id="sidePreviewHeader">
-      <div id="readerIdentity" hidden>
-        <h1 id="readerFilename"></h1>
-        <span id="readerFolder"></span>
-      </div>
-      <div id="sideFileTabs" role="tablist" aria-label="File previews" hidden></div>
-      <div id="sidePreviewActions" role="group" aria-label="File preview actions">
-        <button id="backToChat" type="button" hidden aria-label="Back to chat" aria-keyshortcuts="Escape" title="Back to chat (Escape)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg><span>Back to chat</span></button>
-        <button id="sideSearchCurrentFile" type="button" aria-label="Search this file" aria-haspopup="dialog" aria-keyshortcuts="Control+F" title="Search this file (Ctrl+F)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
-        <button id="sideExpandFile" type="button" aria-label="Expand preview" aria-expanded="false" aria-controls="fileReader" title="Expand preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
-        <button id="sidePinFile" type="button" aria-label="Pin file preview" aria-pressed="false" title="Pin this file preview" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></button>
-        <button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
-      </div>
-    </div>
-    <section id="sidePreviewPane" role="tabpanel" aria-labelledby="sideFileTitle" hidden>
-      <div id="sidePreviewStatus" class="side-muted" role="status"></div>
-      <div id="matchNavigation" class="side-actions" role="group" aria-label="File search matches" hidden>
-        <button id="previousMatch" type="button" class="side-small" aria-keyshortcuts="Shift+F3" title="Previous match (Shift+F3)">Previous match</button>
-        <span id="matchPosition" role="status"></span>
-        <button id="nextMatch" type="button" class="side-small" aria-keyshortcuts="F3" title="Next match (F3)">Next match</button>
-        <button id="backToMatches" type="button" class="side-small" aria-haspopup="dialog">Back to results</button>
-      </div>
-      <div id="sideFilePages" class="side-actions" role="group" aria-label="File preview pages" hidden>
-        <button id="sidePreviousLines" type="button" class="side-small">Previous lines</button>
-        <button id="sideNextLines" type="button" class="side-small">Next lines</button>
-      </div>
-      <div class="side-code-preview">
-        <pre id="sideLineNumbers" aria-hidden="true"></pre>
-        <div id="sidePreviewInk" aria-hidden="true"><pre id="sideSyntax"></pre></div>
-        <textarea id="sideFilePreview" rows="2" readonly wrap="off" spellcheck="false" aria-label="File contents" aria-describedby="sideSelectionCount"></textarea>
-      </div>
-      <details id="sideRange"><summary>Select by line number</summary>
-        <form id="sideRangeForm">
-          <label>First line <input id="sideRangeStart" type="number" min="1" required></label>
-          <label>Last line <input id="sideRangeEnd" type="number" min="1" required></label>
-          <button type="submit" class="side-small" disabled>Highlight lines</button>
-        </form>
-        <p id="sideRangeHelp" class="side-muted" role="status"></p>
-      </details>
-      <p id="sideSelectionCount" class="side-muted" role="status"></p>
-      <div class="side-selection-actions">
-      <button id="sideAskSelection" class="side-small" type="button" disabled>Ask about these lines</button>
-      <button id="sideAddSelection" class="side-small" type="button" disabled>Add selected lines to message</button>
-      </div>
-      <p id="sideSelectionStatus" class="side-muted" role="status"></p>
-    </section>
   </section>
   <section id="sideBrowserPane" class="side-pane" aria-labelledby="sideBrowserHeading" hidden>
     <div class="side-heading"><h2 id="sideBrowserHeading">Browser</h2></div>
@@ -229,7 +170,59 @@
     <pre id="projectDiffPatch" aria-label="Selected file diff" tabindex="0" hidden></pre>
   </section>
 </aside>
-<section id="fileReader" aria-label="Expanded file preview" hidden></section>
+<section id="fileReader" aria-label="File preview" hidden>
+    <section id="sideTurnReview" aria-labelledby="sideTurnPath" hidden>
+      <div class="side-heading"><span class="side-path" id="sideTurnLabel">At this turn</span><button type="button" class="side-small" id="sideCloseTurn" aria-label="Close recorded diff" title="Close recorded diff"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></div>
+      <h3 id="sideTurnPath"></h3>
+      <div id="sideTurnDiff" tabindex="0" role="region" aria-label="Recorded file changes"></div>
+      <button type="button" id="sideOpenCurrent">Open current file</button>
+      <p class="side-muted" id="sideTurnStatus" role="status"></p>
+    </section>
+    <div id="sidePreviewHeader">
+      <div id="readerIdentity">
+        <h1 id="readerFilename"></h1>
+        <span id="readerFolder"></span>
+      </div>
+      <div id="sidePreviewActions" role="group" aria-label="File preview actions">
+        <button id="backToChat" type="button" aria-label="Back to chat" aria-keyshortcuts="Escape" title="Back to chat (Escape)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg><span>Back to chat</span></button>
+        <button id="sideSearchCurrentFile" type="button" aria-label="Search this file" aria-haspopup="dialog" aria-keyshortcuts="Control+F" title="Search this file (Ctrl+F)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
+        <button id="sidePinFile" type="button" aria-label="Pin file preview" aria-pressed="false" title="Pin this file preview" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></button>
+        <button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+      </div>
+    </div>
+    <section id="sidePreviewPane" role="tabpanel" aria-labelledby="sideFileTitle" hidden>
+      <div id="sidePreviewStatus" class="side-muted" role="status"></div>
+      <div id="matchNavigation" class="side-actions" role="group" aria-label="File search matches" hidden>
+        <button id="previousMatch" type="button" class="side-small" aria-keyshortcuts="Shift+F3" title="Previous match (Shift+F3)">Previous match</button>
+        <span id="matchPosition" role="status"></span>
+        <button id="nextMatch" type="button" class="side-small" aria-keyshortcuts="F3" title="Next match (F3)">Next match</button>
+        <button id="backToMatches" type="button" class="side-small" aria-haspopup="dialog">Back to results</button>
+      </div>
+      <div id="sideFilePages" class="side-actions" role="group" aria-label="File preview pages" hidden>
+        <button id="sidePreviousLines" type="button" class="side-small">Previous lines</button>
+        <button id="sideNextLines" type="button" class="side-small">Next lines</button>
+      </div>
+      <div class="side-code-preview">
+        <pre id="sideLineNumbers" aria-hidden="true"></pre>
+        <div id="sidePreviewInk" aria-hidden="true"><pre id="sideSyntax"></pre></div>
+        <textarea id="sideFilePreview" rows="2" readonly wrap="off" spellcheck="false" aria-label="File contents" aria-describedby="sideSelectionCount"></textarea>
+      </div>
+      <details id="sideRange"><summary>Select by line number</summary>
+        <form id="sideRangeForm">
+          <label>First line <input id="sideRangeStart" type="number" min="1" required></label>
+          <label>Last line <input id="sideRangeEnd" type="number" min="1" required></label>
+          <button type="submit" class="side-small" disabled>Highlight lines</button>
+        </form>
+        <p id="sideRangeHelp" class="side-muted" role="status"></p>
+      </details>
+      <p id="sideSelectionCount" class="side-muted" role="status"></p>
+      <div class="side-selection-actions">
+      <button id="sideAskSelection" class="side-small" type="button" disabled>Ask about these lines</button>
+      <button id="sideAddSelection" class="side-small" type="button" disabled>Add selected lines to message</button>
+      </div>
+      <p id="sideSelectionStatus" class="side-muted" role="status"></p>
+    </section>
+</section>
 <dialog id="multiFolderDialog" aria-labelledby="multiFolderTitle"><form method="dialog">
   <h2 id="multiFolderTitle">New multi-folder chat</h2>
   <p id="projectPrimary"></p>
@@ -296,6 +289,7 @@
 <div id="sideRowMenu" class="workbench-menu" popover="auto" role="menu" aria-label="Conversation actions">
   <button id="sideNameAction" type="button" role="menuitem">Rename</button>
   <button id="sidePinAction" type="button" role="menuitem">Pin</button>
+  <button id="sideReviewAction" type="button" role="menuitem" hidden>Mark reviewed</button>
 </div>
 <template id="sideRenameGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m3.5 12.5 8.8-8.8a1.8 1.8 0 0 1 2.5 0l1.5 1.5a1.8 1.8 0 0 1 0 2.5l-8.8 8.8-5.1 1.1z M11 5l4 4"/></svg></template>
 <dialog id="sideNameDialog" aria-labelledby="sideNameHeading">

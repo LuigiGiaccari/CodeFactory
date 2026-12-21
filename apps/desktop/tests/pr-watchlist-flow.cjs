@@ -1,6 +1,8 @@
 const assert = require("node:assert/strict");
 
 module.exports = async function verifyPrWatches(app,page) {
+  await page.locator("#sideProjects").click();
+  await page.locator("#projectWatches summary").click();
   const watchForm = page.locator("#prWatchForm"), watchList = page.locator("#prWatchList");
   const originalPath = await app.evaluate(()=>{const original=process.env.PATH;process.env.PATH="";return original;});
   try {
@@ -13,7 +15,7 @@ module.exports = async function verifyPrWatches(app,page) {
       const entry = watchList.locator("li").filter({hasText:repo+"#12"});
       await entry.getByText(/GitHub lookup unavailable/).waitFor();
     }
-    await page.locator("#attentionRefresh").click();
+    await page.locator("#prWatchRefresh").click();
     assert.equal(await watchList.locator("li").count(),2);
     const previousSize=await app.evaluate(({BrowserWindow})=>{
       const window=BrowserWindow.getAllWindows()[0], size=window.getContentSize();
@@ -23,8 +25,8 @@ module.exports = async function verifyPrWatches(app,page) {
     try {
       const picker=page.getByRole("combobox",{name:"Workspace view"});
       await picker.waitFor();
-      assert.equal(await picker.inputValue(),"attention");
-      await page.locator("#attentionRefresh").click();
+      assert.equal(await picker.inputValue(),"projects");
+      await page.locator("#prWatchRefresh").click();
     } finally {
       await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),previousSize);
       await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,previousSize);
@@ -35,5 +37,5 @@ module.exports = async function verifyPrWatches(app,page) {
       await row.waitFor({state:"detached"});
     }
   } finally { await app.evaluate((_electron,value)=>{process.env.PATH=value;},originalPath); }
-  console.log("The Attention inbox validated, pinned, refreshed and unpinned PRs across repositories with GitHub unavailable.");
+  console.log("Projects validated, pinned, refreshed and unpinned PRs across repositories with GitHub unavailable.");
 };

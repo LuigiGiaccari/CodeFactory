@@ -261,7 +261,7 @@ function createDesktopTranscript(chat, openRestart) {
     if (!Array.isArray(lengths) || !lengths.length || lengths.length > 8 ||
         !Number.isSafeInteger(promptLength) || promptLength < 0 ||
         !Number.isSafeInteger(attachments.imageNoteLength) || attachments.imageNoteLength < 0) {
-      body.textContent = text;
+      showConversationPrompt(body,text);
       return;
     }
     let end = promptLength;
@@ -271,7 +271,7 @@ function createDesktopTranscript(chat, openRestart) {
       end = start + length;
       if (!Number.isSafeInteger(length) || length < 1 || end > text.length - attachments.imageNoteLength ||
           (start && text.slice(start-2,start) !== "\n\n")) {
-        body.textContent = text;
+        showConversationPrompt(body,text);
         return;
       }
       const section = text.slice(start,end);
@@ -284,7 +284,7 @@ function createDesktopTranscript(chat, openRestart) {
       panels.push(panel);
     }
     // Keep any delivered conversation notes after the user's original prompt.
-    body.textContent = text.slice(0,promptLength) + text.slice(end,text.length-attachments.imageNoteLength);
+    showConversationPrompt(body,text.slice(0,promptLength) + text.slice(end,text.length-attachments.imageNoteLength));
     article.append(...panels);
   }
 
@@ -306,7 +306,6 @@ function createDesktopTranscript(chat, openRestart) {
       body.classList.add("reply-markdown");
       const markdown = markdownReply(body, {
         fileReference, codeBlock, headingOffset:2,
-        openLink:url => body.dispatchEvent(new CustomEvent("open-chat-link", {bubbles:true, detail:url})),
       });
       // The rendered DOM drops Markdown delimiters and contains UI labels.
       // Preserve the original stream, including its line endings, for copying.

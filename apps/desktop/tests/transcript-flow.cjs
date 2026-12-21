@@ -8,6 +8,22 @@ module.exports = async function verifyTranscript(app, page, workspace) {
   await fs.writeFile(path.join(folder,"guide.md"),"Guide");
   await fs.writeFile(path.join(folder,"retry.js"),"// Retry\n".repeat(42));
   await require("../../editor/tests/markdown-ui.cjs")(page,true);
+  const promptLinks = await page.evaluate(()=>{
+    const area = document.createElement("section");
+    const transcript = createDesktopTranscript(area,()=>{});
+    const text = ["Read [docs](https://example.test/guide) or http://[::1]:8000/demo.",
+      "`https://example.test/code` [credentials](https://user@example.test/)",
+      "~~~", "https://example.test/literal", "~~~"].join("\n");
+    transcript.row("You",text);
+    const links = [...area.querySelectorAll("a")];
+    let opened;
+    area.addEventListener("open-chat-link",event => { opened = event.detail; });
+    links[0].click();
+    return {preserved:area.querySelector(".turn-body").textContent === text,
+      urls:links.map(link=>link.href), opened};
+  });
+  assert.deepEqual(promptLinks,{preserved:true,
+    urls:["https://example.test/guide","http://[::1]:8000/demo"],opened:"https://example.test/guide"});
   const contentsId = await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith("/index.html")).webContents.id);
   const emit = (...messages) => app.evaluate(({ webContents }, { contentsId, messages }) => {

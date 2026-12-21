@@ -20,7 +20,7 @@
       ["findInConversation","Find in this conversation","search transcript current chat messages"],
       ["expandPrompt","","expand collapse prompt composer editor"],
       ["manageSchedule","Scheduled follow-up","schedule later reminder",conversation],
-      ["parallel","Open parallel conversation","second chat window"],
+      ["newConversationTab","New conversation tab","open concurrent chat"],
       ["importChat","Import conversation","chat history"],
       ["models","Choose model","model picker"],
       ["openInsights","Usage","cost tokens diagnostics"],
@@ -76,6 +76,8 @@
     const action = matches[index];
     if (!action || unavailable(action)) return;
     dialog.close();
+    if (action.scope === "Conversation" && !by("fileReader").hidden)
+      window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
     if (action.target.id === "sideFilterToggle") {
       action.target.dispatchEvent(new Event("open-conversation-search"));
       return;

@@ -11,10 +11,22 @@ function webAddress(value, typed = false) {
   } catch { /* The address bar reports a validation message. */ }
 }
 
-function viewportBounds(rect, win) {
+async function chooseConversationBrowser(win, value, dialog, shell) {
+  const url = webAddress(value);
+  if (!url) throw Error("Choose an HTTP or HTTPS link without credentials.");
+  const {response} = await dialog.showMessageBox(win, {
+    type:"question", message:"Where would you like to open this link?", detail:url,
+    buttons:["Built-in browser", "Default browser", "Cancel"], defaultId:0, cancelId:2,
+  });
+  if (win.isDestroyed()) return;
+  if (response === 0) return url;
+  if (response === 1) await shell.openExternal(url);
+}
+
+function viewportBounds(rect, win, contents = win.webContents) {
   if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) return;
   const [width, height] = win.getContentSize();
-  const zoom = win.webContents.getZoomFactor();
+  const zoom = contents.getZoomFactor();
   const x = Math.max(0, Math.round(rect.x * zoom));
   const y = Math.max(0, Math.round(rect.y * zoom));
   const right = Math.min(width, Math.round((rect.x + rect.width) * zoom));
@@ -46,8 +58,9 @@ function annotationRegion(rect, size) {
   return {x:rect.x, y:rect.y, width:rect.width, height:rect.height};
 }
 
-function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, captureAnnotationTarget) {
+function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, captureAnnotationTarget, chatContents = win.webContents) {
   const {Menu, WebContentsView, session, nativeImage} = require("electron");
+  let active = true;
   let view, region, mounted = false, disposed = false;
   let url = "", title = "", error = "", notice = "", failedUrl;
   let selectionEpoch = 0, selectionMenu, snapshot;
@@ -70,7 +83,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
 
   function layout() {
     if (!view || win.isDestroyed()) return;
-    const bounds = viewportBounds(region, win);
+    const bounds = active && viewportBounds(region,win,chatContents);
     if (bounds) {
       view.setBounds(bounds);
       if (!mounted) win.contentView.addChildView(view);
@@ -84,7 +97,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
 
   function prepare() {
     if (view) return view.webContents;
-    const isolated = session.fromPartition("codefactory-browser-" + win.id, {cache:false});
+    const isolated = session.fromPartition("codefactory-browser-" + chatContents.id, {cache:false});
     isolated.setPermissionCheckHandler(() => false);
     isolated.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
     isolated.setDevicePermissionHandler(() => false);
@@ -98,7 +111,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
       if (mounted && openQuickFile && input.type === "keyDown" && input.key.toLowerCase() === "p" &&
           input.control && !input.alt && !input.shift && !input.meta) {
         event.preventDefault();
-        win.webContents.focus();
+        chatContents.focus();
         openQuickFile();
       }
     });
@@ -253,7 +266,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     layout();
     if (view && !view.webContents.isDestroyed()) view.webContents.close({waitForBeforeUnload:false});
   }
-  return {handle, annotate, dispose};
+  return {handle, annotate, dispose, setActive(value) { active = value; layout(); }};
 }
 
-module.exports = {createBrowserPane, pageSelection, webAddress, viewportBounds, localPreview, annotationRegion};
+module.exports = {createBrowserPane, chooseConversationBrowser, pageSelection, webAddress, viewportBounds, localPreview, annotationRegion};

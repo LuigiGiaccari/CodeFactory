@@ -1,3 +1,4 @@
+const {openTab,focusTab,closeTab} = require("./conversation-tab.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const http = require("node:http");
@@ -56,15 +57,14 @@ module.exports = async function verifySidebar(app,page,workspace) {
   assert.equal(await page.locator("#chat article.search-hit").count(),0);
   assert.equal(await page.locator("#sideFilterToggle").getAttribute("aria-expanded"),"false");
   assert.equal(await page.locator("#sideFilterToggle").evaluate(button=>button===document.activeElement),true);
-  const peerOpened=app.waitForEvent("window");
-  await page.locator("#parallel").click();
-  const peer=await peerOpened;
+  const peer=await openTab(app,()=>page.locator("#newConversationTab").click());
   try {
     await peer.locator("#modelList [data-model=sample]").waitFor({state:"attached"});
     await peer.locator("#prompt").fill("A second workspace conversation");
     await peer.locator("#send").click();
     await page.locator("[data-session-id]").filter({hasText:"A second workspace conversation"}).waitFor();
     assert.equal(await page.locator("#chat article").first().locator(".turn-body").textContent(),"hello");
+    await focusTab(app,page);
     const actions = page.getByRole("button",{name:"Actions for A second workspace conversation",exact:true});
     const peerSession = await actions.getAttribute("data-actions-for");
     await actions.press("Enter");
@@ -112,7 +112,7 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await peer.locator("#sidePinnedList").waitFor({state:"hidden"});
     await page.locator("#sideSessionFilter").press("Escape");
     assert.equal(await page.locator("#chat article").first().locator(".turn-body").textContent(),"hello");
-  } finally {await peer.close();}
+  } finally {await focusTab(app,peer); await closeTab(peer);}
 
   // A match in a sealed segment can sit many pages away from recent history.
   const {withSession} = await import("../../../packages/engine/sessions.js");
@@ -289,9 +289,19 @@ module.exports = async function verifySidebar(app,page,workspace) {
     const viewport = await browserViewport.boundingBox();
     assert.ok(Math.abs(nativeViewport.bounds.x - (viewport.x + 1) * nativeViewport.zoom) <= 2,
       "The native browser surface should align with the drawer viewport");
-    await page.locator("#chat").evaluate((chat, url) => {
-      chat.dispatchEvent(new CustomEvent("open-chat-link", {detail:url}));
-    },base+"/first");
+    const url = base+"/first";
+    await app.evaluate(({dialog},url) => {
+      const original=dialog.showMessageBox;
+      dialog.showMessageBox=async (_win,options)=>{
+        dialog.showMessageBox=original;
+        if (options.detail !== url) throw Error("The link chooser showed a different URL");
+        return {response:options.buttons.indexOf("Built-in browser")};
+      };
+    },url);
+    await page.locator("#chat").evaluate((chat,url)=>{
+      createDesktopTranscript(chat,()=>{}).row("You","Open "+url);
+    },url);
+    await page.locator("#chat").getByRole("link",{name:url,exact:true}).press("Enter");
     await eventually(async()=> (await webPage(base+"/first"))?.title==="First");
     assert.ok(await browserViewport.isVisible());
     assert.ok(await page.locator("#sideConversationPane").isVisible());

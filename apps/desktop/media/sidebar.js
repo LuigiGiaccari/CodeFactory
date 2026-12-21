@@ -11,7 +11,6 @@
   const views = {
     projects: [by("sideProjects"), by("sideProjectsPane")],
     conversations: [by("sideConversations"), by("sideConversationPane")],
-    attention: [by("sideAttention"), by("sideAttentionPane")],
     files: [by("sideFiles"), by("sideFilesPane")],
     browser: [by("sideBrowser"), by("sideBrowserPane")],
   };
@@ -80,8 +79,8 @@
   const fileTree = by("sideTree");
   const filePreview = by("sideFilePreview");
   const fileReader = by("fileReader");
-  const expandPreview = by("sideExpandFile"), backToChat = by("backToChat");
-  let dockedPosition, movingPreview = false;
+  const backToChat = by("backToChat");
+  const overlayDrawer = matchMedia("(max-width:1199px)");
   const previewInk = by("sidePreviewInk");
   const syntaxText = by("sideSyntax");
   const lineNumbers = by("sideLineNumbers");
@@ -94,8 +93,12 @@
     void preview(location.path,{saved:location,fromTab:true});
   });
   let selectedRepository="", selectedRepositoryLabel="", previewRoots=new Set();
+  let chatEdits = new Set(), gitEdits = new Map(), filesVisible = false, changeGeneration = 0;
   const changedFiles = createChangedFiles(by,request=>api.files(request),closePreview,showRecordedFile,
-    ()=>isPaneVisible("files"));
+    ()=>isPaneVisible("files"), files=>{
+      chatEdits = new Set(files.map(file=>file.path));
+      markEditedRows();
+    });
   let recordedFile, previewAtLine;
   let shownLocation, selectionCleared = false;
   let filePage, largeFile = false, pagePositions = new Map();
@@ -130,57 +133,6 @@
   },() => {
     if (narrow.matches) collapse();
   });
-  let attentionTicket = 0;
-  function showPendingCount(count) {
-    const badge = by("attentionPending");
-    badge.hidden = !count;
-    badge.textContent = count > 99 ? "99+" : count ? String(count) : "";
-    const label = count ? "Attention inbox · " + count + (count === 1 ? " conversation needs" : " conversations need") + " your input" : "Attention inbox";
-    by("sideAttention").setAttribute("aria-label",label);
-    by("sideAttention").title = label;
-    viewPicker.querySelector('[value="attention"]').textContent = count ? "Attention inbox (" + count + ")" : "Attention inbox";
-  }
-  async function refreshAttention() {
-    const ticket = ++attentionTicket;
-    const list = by("attentionList"), status = by("attentionStatus");
-    try {
-      if (!expanded || view !== "attention") {
-        const count = await api.attention({action:"pending"});
-        if (ticket === attentionTicket) showPendingCount(count);
-        return;
-      }
-      const rows = await api.attention({action:"list"});
-      if (ticket !== attentionTicket) return;
-      showPendingCount(rows.filter(row => ["Approval needed","Answer needed"].includes(row.status)).length);
-      if (view !== "attention" || !expanded) return;
-      const fragment = document.createDocumentFragment();
-      const folders = [...new Set(rows.map(row => row.folder))];
-      const basename = path => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
-      for (const [index,row] of rows.entries()) {
-        const item = document.createElement("li"), heading = document.createElement("strong");
-        heading.textContent = row.status;
-        const act = async action => {
-          try { await api.attention({action,sessionId:row.sessionId,windowId:row.windowId,
-            folder:row.folder,treeId:row.treeId,updatedAt:row.updatedAt}); await refreshAttention(); }
-          catch (error) { status.textContent = error.message; }
-        };
-        const open = button(row.title || "Untitled conversation",() => void act("open"));
-        open.title = row.folder;
-        const location = document.createElement("small");
-        const name = basename(row.folder);
-        const folder = folders.some(path => path !== row.folder && basename(path) === name) ? row.folder : name;
-        location.textContent = row.treeLabel ? folder + " · " + row.treeLabel : folder;
-        location.id = "attentionLocation" + index;
-        location.title = row.folder;
-        open.setAttribute("aria-describedby",location.id);
-        item.append(heading,open,location);
-        if (!row.windowId) item.append(button("Mark reviewed",() => void act("reviewed")));
-        fragment.append(item);
-      }
-      list.replaceChildren(fragment);
-      status.textContent = rows.length ? "" : "No conversations need attention.";
-    } catch (error) { if (ticket === attentionTicket) status.textContent = error.message; }
-  }
   let watchRequest = 0;
   async function displayWatches() {
     const ticket = ++watchRequest;
@@ -231,16 +183,20 @@
     event.preventDefault();
     void watchAction("pin",{url:by("prWatchUrl").value});
   };
-  by("attentionRefresh").onclick = () => { void refreshAttention(); void watchAction("refresh"); };
+  const watches = by("projectWatches");
+  function refreshVisibleWatches() {
+    if (watches.open && expanded && view === "projects")
+      void displayWatches().catch(error => { by("prWatchStatus").textContent = error.message; });
+  }
+  watches.ontoggle = refreshVisibleWatches;
+  by("prWatchRefresh").onclick = () => void watchAction("refresh");
   api.onMessage(message => {
-    if (message.type === "pullWatchlistChanged" && expanded && view === "attention") void displayWatches();
-    if (message.type === "attentionChanged" || message.type === "location" || message.type === "ready") void refreshAttention();
+    if (message.type === "pullWatchlistChanged") refreshVisibleWatches();
     if (message.type === "desktopSetup") {
       hierarchy.setSetup(message);
       const project = message.projects?.find(item => item.id === message.projectId);
       chatScope.querySelector('[value="project"]').disabled = !project;
       if (!project && chatScope.value === "project") chatScope.value = "all";
-      by("attentionScope").textContent = project?.name || message.activePath || message.workspace || "";
     }
     if (["desktopSetup","attentionChanged","projectHistoryChanged","sidebarSessions","sidebarHistoryChanged","ready"].includes(message.type))
       void hierarchy.refresh();
@@ -373,7 +329,6 @@
   };
   function updateLayout() {
     if (projectTool && expanded && narrow.matches) setProjectTool(undefined);
-    if (!isPaneVisible("files") && !fileReader.hidden) setReader(false);
     const paneHeading = views[view][1].querySelector(".side-heading");
     if (viewPicker.parentElement !== paneHeading) {
       const wasFocused = viewPicker === document.activeElement;
@@ -389,16 +344,19 @@
     by("sideScrim").hidden = !expanded || !narrow.matches;
     header.inert = expanded && narrow.matches;
     document.querySelector("main").inert = !fileReader.hidden || header.inert || (!!projectTool && narrow.matches);
-    drawer.inert = !fileReader.hidden && narrow.matches;
-    by("workspaceSidebar").inert = !fileReader.hidden && narrow.matches;
-    by("projectToolRail").inert = header.inert || (!fileReader.hidden && narrow.matches);
+    fileReader.inert = header.inert || (!!projectTool && overlayDrawer.matches);
+    by("centralTabs").inert = header.inert;
+    by("projectToolRail").inert = header.inert;
     for (const [name, [tab, pane]] of Object.entries(views)) {
       pane.hidden = name !== view && name !== projectTool;
       if (name === view) tab.setAttribute("aria-current", "page");
       else tab.removeAttribute("aria-current");
     }
-    if (isPaneVisible("files") && !treeRequested && workspaceKey) reloadTree();
-    if (!isPaneVisible("files")) {
+    const nowVisible = isPaneVisible("files");
+    if (nowVisible && !filesVisible && workspaceKey) refreshFileChanges();
+    filesVisible = nowVisible;
+    if (nowVisible && !treeRequested && workspaceKey) reloadTree();
+    if (fileReader.hidden && !isPaneVisible("files")) {
       pickerOrigin=undefined;
       clearHighlight();
     }
@@ -406,10 +364,7 @@
     projectDiffs.setVisible(projectTool === "diffs");
     setProjectsVisible(expanded && view === "projects");
     hierarchy.setVisible(expanded && view === "conversations");
-    if (view === "attention") {
-      void refreshAttention();
-      if (expanded) void displayWatches();
-    }
+    refreshVisibleWatches();
     updateBrowserBounds();
   }
   function collapse() {
@@ -424,13 +379,18 @@
     (viewPicker.offsetWidth ? viewPicker : views[view][0]).focus();
   };
   by("sideScrim").onclick = by("sideClose").onclick = collapse;
+  overlayDrawer.addEventListener("change", () => {
+    if (overlayDrawer.matches && !fileReader.hidden && projectTool) setProjectTool(undefined);
+    updateLayout();
+  });
   narrow.addEventListener("change", () => {
-    expanded = !narrow.matches || (!fileReader.hidden && !projectTool);
+    expanded = !narrow.matches;
+    if (!fileReader.hidden && projectTool && overlayDrawer.matches) setProjectTool(undefined);
     updateLayout();
   });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], :popover-open")) return;
-    if (!fileReader.hidden) {
+    if (!fileReader.hidden && !fileReader.inert) {
       event.preventDefault();
       setReader(false,true);
     } else if (projectTool) {
@@ -442,6 +402,7 @@
     tab.onclick = () => {
       if (projectTool && (name === "files" || name === "browser")) setProjectTool(undefined);
       view = name;
+      if (name === "conversations" && !fileReader.hidden) setReader(false);
       if (view !== "conversations") clearSearchHit();
       updateLayout();
       if (view === "browser") api.browser({ action:"state" });
@@ -454,7 +415,7 @@
   const rowMenu = by("sideRowMenu");
   const renameDialog = by("sideNameDialog");
   const nameInput = by("sideNameInput");
-  let menuFor, renaming;
+  let menuFor, reviewRevision, renaming;
 
   function actionsButton(session) {
     const {sessionId} = session, scope = workspaceKey;
@@ -468,6 +429,10 @@
       }
       if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();
       menuFor = sessionId;
+      const result = hierarchy.status(sessionId);
+      reviewRevision = result && !result.reviewed && (!result.status || result.status === "Open") &&
+        ["complete","cancelled","failed"].includes(result.outcome) ? result.updatedAt : undefined;
+      by("sideReviewAction").hidden = !reviewRevision;
       trigger.setAttribute("aria-expanded","true");
       by("sidePinAction").textContent = current.pinned ? "Unpin" : "Pin";
       by("sideOrganizeStatus").textContent = "";
@@ -489,14 +454,19 @@
     if (event.newState === "closed") triggerFor(menuFor)?.setAttribute("aria-expanded","false");
   });
   rowMenu.addEventListener("keydown",event => {
-    const first = by("sideNameAction"), last = by("sidePinAction");
+    const items = [...rowMenu.querySelectorAll('[role="menuitem"]:not([hidden])')];
+    const first = items[0], last = items.at(-1);
     if (event.key === "Escape" || event.key === "Tab") {
       rowMenu.hidePopover();
       triggerFor(menuFor)?.focus();
       if (event.key === "Tab") return;
     } else if (event.key === "Home") first.focus();
     else if (event.key === "End") last.focus();
-    else if (event.key === "ArrowDown" || event.key === "ArrowUp") (document.activeElement === first ? last : first).focus();
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const index = items.indexOf(document.activeElement);
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      items[(index + step + items.length) % items.length].focus();
+    }
     else return;
     event.preventDefault();
     event.stopPropagation();
@@ -538,13 +508,15 @@
     rowMenu.hidePopover();
     if (session) openRename({workspaceKey,sessionId:session.sessionId},session.title,() => triggerFor(session.sessionId));
   };
-  by("sidePinAction").onclick = async () => {
-    const request = {sessionId:menuFor,workspaceKey,action:by("sidePinAction").textContent === "Pin" ? "pin" : "unpin"};
+  by("sidePinAction").onclick = () => organizeFromMenu({action:by("sidePinAction").textContent === "Pin" ? "pin" : "unpin"});
+  by("sideReviewAction").onclick = () => organizeFromMenu({action:"reviewed",updatedAt:reviewRevision});
+  async function organizeFromMenu(options) {
+    const request = {sessionId:menuFor,workspaceKey,...options};
     rowMenu.hidePopover();
     triggerFor(request.sessionId)?.focus();
     try { await api.organizeConversation(request); }
     catch (error) { if (workspaceKey === request.workspaceKey) by("sideOrganizeStatus").textContent = errorText(error); }
-  };
+  }
   nameInput.oninput = () => { by("sideNameSave").disabled = renaming?.saving || !nameInput.value.trim(); };
   by("sideNameForm").onsubmit = async event => {
     event.preventDefault();
@@ -941,7 +913,7 @@
     previewInk.style.setProperty("--selection-lines",selectedRows);
     by("sidePreviewPane").toggleAttribute("data-selection",selectedRows>0);
     by("sideSelectionCount").textContent=message;
-    addSelection.disabled = !isPaneVisible("files") || !previewId || !conversationKey ||
+    addSelection.disabled = fileReader.hidden || !previewId || !conversationKey ||
       locked || addingSelection || !valid;
     askSelection.disabled = addSelection.disabled;
   }
@@ -992,7 +964,6 @@
     filePreview.scrollTo(left,top);
   });
   function clearHighlight() {
-    if (movingPreview) return;
     pickerPosition = undefined;
     rememberFileLocation();
     selectionCleared = true;
@@ -1010,9 +981,9 @@
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
       else if (e.target !== addSelection && e.target !== askSelection && !by("sidePinFile").contains(e.target) &&
-          !expandPreview.contains(e.target) && !backToChat.contains(e.target) &&
+          !backToChat.contains(e.target) &&
           !inFilePicker(e.target) && !by("sideFindFile").contains(e.target) &&
-          !by("sideFileTabs").contains(e.target) && !pageControls.contains(e.target) &&
+          !by("sideFileTabs").contains(e.target) && !by("sideRange").contains(e.target) && !pageControls.contains(e.target) &&
           !by("matchNavigation").contains(e.target)) clearHighlight();
     });
   }
@@ -1047,8 +1018,8 @@
       await api.addFileSelection(request);
       if (request.conversationKey === conversationKey && request.previewId === previewId) {
         clearHighlight();
-        if (ask && !fileReader.hidden) setReader(false,true);
         const origin=pickerOrigin;
+        setReader(false,true);
         if (origin) {
           pickerOrigin=undefined;
           expanded=origin.expanded;
@@ -1076,7 +1047,6 @@
     recordedFile = undefined;
     turnReview.hidden = true;
     turnDiff.replaceChildren();
-    fileTree.hidden = false;
     by("sideOpenCurrent").disabled = false;
     by("sideTurnStatus").textContent = "";
   }
@@ -1113,7 +1083,7 @@
     by("sideTurnPath").textContent = recordedFile.path;
     turnDiff.replaceChildren(...recordedFile.diffs.map(recordedDiffBlock));
     turnReview.hidden = false;
-    fileTree.hidden = true;
+    setReader(true);
     turnDiff.focus();
     // Recorded hunks start with nearby context. Bring the first edit into view.
     turnDiff.scrollTop = 0;
@@ -1136,7 +1106,8 @@
   });
   by("sideCloseTurn").onclick = () => {
     closePreview();
-    (by("sideChangedList").querySelector('[aria-current="true"]') || by("sideFilesRefresh")).focus();
+    const origin = by("sideChangedList").querySelector('[aria-current="true"]') || by("sideFilesRefresh");
+    (isPaneVisible("files") ? origin : by("prompt")).focus();
   };
   by("sideOpenCurrent").onclick = () => preview(recordedFile.path,{diff:recordedFile.diffs[0]});
   function setPreviewText(text, path = "") {
@@ -1150,41 +1121,22 @@
     alignPreviewInk();
   }
   function setReader(open, focus = false) {
-    if (open === !fileReader.hidden) return;
-    movingPreview = true;
-    let top = filePreview.scrollTop, left = filePreview.scrollLeft;
-    // A wider or taller viewport can clamp the scroll offset without any user scrolling.
-    // Restore that axis on return, unless the user moved it or opened another file/page.
-    if (open) dockedPosition = {id:previewId, top, left};
-    else if (dockedPosition?.id === previewId) {
-      if (top === dockedPosition.expandedTop) top = dockedPosition.top;
-      if (left === dockedPosition.expandedLeft) left = dockedPosition.left;
-    }
-    const destination = open ? fileReader : views.files[1];
-    if (open) fileReader.hidden = false;
-    destination.moveBefore(by("sidePreviewHeader"),null);
-    destination.moveBefore(by("sidePreviewPane"),null);
-    fileReader.hidden = !open;
-    header.hidden = open;
-    by("readerIdentity").hidden = !open;
-    backToChat.hidden = !open;
-    expandPreview.setAttribute("aria-expanded",String(open));
-    updateLayout();
-    filePreview.scrollTo(left,top);
     if (open) {
-      dockedPosition.expandedTop = filePreview.scrollTop;
-      dockedPosition.expandedLeft = filePreview.scrollLeft;
+      if (projectTool && overlayDrawer.matches) setProjectTool(undefined);
+      if (narrow.matches) expanded = false;
+    } else {
+      rememberFileLocation();
+      fileHistory.hide();
     }
-    alignPreviewInk();
-    if (focus) {
-      if (open) filePreview.focus({preventScroll:true});
-      else if (narrow.matches) { returnToChat(); by("prompt").focus({preventScroll:true}); }
-      else expandPreview.focus({preventScroll:true});
-    }
-    movingPreview = false;
+    fileReader.hidden = !open;
+    fileTabs.setVisible(open);
+    updateLayout();
+    if (focus) (open ? filePreview : by("prompt")).focus({preventScroll:true});
   }
-  expandPreview.onclick = () => setReader(true,true);
   backToChat.onclick = () => setReader(false,true);
+  window.addEventListener("codefactory:show-conversation", () => {
+    if (!fileReader.hidden) setReader(false,true);
+  });
   function closePreview() {
     if (!fileReader.hidden) setReader(false);
     pickerOrigin=undefined;
@@ -1235,7 +1187,8 @@
     if (saved && saved !== previous && !fromHistory) saved={...saved,pagePositions:new Map(saved.pagePositions)};
     shownLocation = undefined;
     const paging = !!page && !refresh && !saved;
-    if (!match && !refresh && !page) textSearch.leavePreview();
+    const reopening = fromTab && previous?.path === path && (previous.repository || "") === repository;
+    if (!match && !refresh && !page && !reopening) textSearch.leavePreview();
     if (focus) changedFiles.all();
     if (saved) fileHistory.visit(saved);
     else if (!refresh && !paging && diff === undefined) fileHistory.hide();
@@ -1273,6 +1226,7 @@
       previewAtLine = atLine;
       markSelected();
       by("sidePreviewPane").hidden = false;
+      if (!refresh && !paging) setReader(true);
     }
     if (!refresh && !paging) {
       setPreviewText("");
@@ -1347,7 +1301,7 @@
             status.textContent = "Line " + line + " is outside this " + (result.truncated ? "preview." : "file.");
           }
         }
-        if (isPaneVisible("files")) filePreview.focus();
+        if (!fileReader.hidden) filePreview.focus();
         if (range) {
           filePreview.setSelectionRange(range.start,range.end);
           highlighted = range.end > range.start;
@@ -1365,7 +1319,7 @@
       }
       if (filePage) status.textContent += " · Lines " + filePage.startLine + "–" + filePage.endLine;
       if (result.rangeNotice) status.textContent += " " + result.rangeNotice;
-      if (paging && isPaneVisible("files")) {
+      if (paging && !fileReader.hidden) {
         const position = pagePositions.get(result.firstLine);
         filePreview.focus();
         if (position && position.revision === result.revision) {
@@ -1376,7 +1330,7 @@
         }
       }
       if (saved) {
-        if (!fromTab && isPaneVisible("files")) filePreview.focus();
+        if (!fromTab && !fileReader.hidden) filePreview.focus();
         if (saved.revision === result.revision) {
           filePreview.setSelectionRange(saved.start,saved.end,saved.direction);
           highlighted = saved.end > saved.start;
@@ -1410,7 +1364,7 @@
         shownLocation = previous;
         by("sideOpenCurrent").disabled = false;
         by("sideTurnStatus").textContent = message;
-        if (isPaneVisible("files")) by("sideOpenCurrent").focus();
+        if (!fileReader.hidden) by("sideOpenCurrent").focus();
       } else if (paging && previousPage) {
         shownLocation = previous;
         filePage = previousPage;
@@ -1435,14 +1389,48 @@
     const remaining=fileTabs.close();
     closePreview();
     if (remaining) { changedFiles.all(); void preview(remaining.path,{saved:remaining}); return; }
-    (selected || by("sideFilesRefresh")).focus();
+    (isPaneVisible("files") ? selected || by("sideFilesRefresh") : by("prompt")).focus();
   };
+  function markEdited(row) {
+    const path = row.dataset.path;
+    const kinds = gitEdits.get(path) || [];
+    const inChat = chatEdits.has(path);
+    if (!kinds.length && !inChat) {
+      delete row.dataset.change;
+      row.title = path;
+      row.removeAttribute("aria-description");
+      return;
+    }
+    const change = kinds.includes("untracked") ? "New" : "Edited";
+    const details = [...kinds, ...(inChat ? ["changed in this chat"] : [])].join(", ");
+    row.dataset.change = change;
+    row.title = path + " (" + details + ")";
+    row.setAttribute("aria-description",details);
+  }
+  function markEditedRows() {
+    for (const row of fileTree.querySelectorAll("button[data-path]:not([aria-expanded])")) markEdited(row);
+  }
+  async function refreshFileChanges() {
+    void changedFiles.refresh();
+    const generation = ++changeGeneration, scope = workspaceKey;
+    let changes;
+    try {
+      changes = await api.files({action:"treeChanges",workspaceKey:scope});
+    } catch { /* Non-Git folders still show edits recorded in the chat. */ }
+    if (generation !== changeGeneration || scope !== workspaceKey) return;
+    gitEdits = new Map();
+    for (const {path,kind} of changes?.files || []) {
+      if (!gitEdits.has(path)) gitEdits.set(path,[]);
+      gitEdits.get(path).push(kind);
+    }
+    markEditedRows();
+  }
   function fileEntry(entry) {
     const item = document.createElement("li");
     const directory = entry.kind === "directory";
     let children;
     const row = button("", () => {
-      if (!directory) return preview(entry.path);
+      if (!directory) return preview(entry.path,{focus:true});
       if (children) {
         children.remove();
         children = undefined;
@@ -1455,8 +1443,9 @@
         listDirectory(children, entry.path);
       }
     });
-    row.title = entry.path;
     row.dataset.path = entry.path;
+    row.title = entry.path;
+    if (!directory) markEdited(row);
     if (directory) row.setAttribute("aria-expanded", "false");
     if (!directory && !selectedRepository && entry.path === selectedFile) row.setAttribute("aria-current", "true");
     const glyph = by(directory ? "sideDirectoryGlyph" : "sideFileGlyph").content.cloneNode(true);
@@ -1512,15 +1501,15 @@
     const generation = ++treeGeneration;
     treeRequested = true;
     if (!workspaceKey) return;
-    if (selectedFile !== undefined) void preview(selectedFile,{refresh:true,repository:selectedRepository,repositoryLabel:selectedRepositoryLabel});
+    if (!fileReader.hidden && selectedFile !== undefined) void preview(selectedFile,{refresh:true,repository:selectedRepository,repositoryLabel:selectedRepositoryLabel});
     for (const list of [fileTree, ...fileTree.querySelectorAll("ul")]) {
       if (generation !== treeGeneration) return;
       if (list.isConnected) await listDirectory(list, list.dataset.directory || "");
     }
   }
   by("sideFilesRefresh").onclick = () => {
-    if (changedFiles.active()) void changedFiles.refresh();
-    else void reloadTree();
+    void refreshFileChanges();
+    if (!changedFiles.active()) void reloadTree();
   };
 
   function updateBrowserBounds() {
@@ -1564,13 +1553,17 @@
     navigating = true;
     api.browser({ action:"navigate", url });
   };
-  by("chat").addEventListener("open-chat-link", event => {
+  by("chat").addEventListener("open-chat-link", async event => {
+    let url;
+    try { url = await api.chooseConversationBrowser(event.detail); }
+    catch (error) { by("status").textContent = errorText(error); return; }
+    if (!url) return;
     if (!isPaneVisible("browser")) {
       expanded = true;
       views.browser[0].click();
     }
     navigating = true;
-    api.browser({action:"navigate", url:event.detail});
+    api.browser({action:"navigate", url});
     address.focus();
   });
   for (const action of ["back", "forward", "reload"]) {
@@ -1660,10 +1653,12 @@
       setPreviewRepositories([]);
       fileHistory.scope(workspaceKey,undefined);
       quickOpen.changeScope();
+      gitEdits.clear();
+      ++changeGeneration;
       fileTree.replaceChildren();
       delete fileTree.dataset.pages;
       treeRequested = false;
-      if (isPaneVisible("files") && workspaceKey) reloadTree();
+      if (isPaneVisible("files") && workspaceKey) { refreshFileChanges(); reloadTree(); }
     } else if (m.type === "resumed" || m.type === "clear") {
       pickerOrigin=undefined;
       fileSessionId = undefined;
@@ -1673,6 +1668,7 @@
       if (m.type === "resumed" && Number.isSafeInteger(m.focusIndex) && m.focusText)
         selectedMatch = {sessionId:m.sessionId,index:m.focusIndex,text:m.focusText};
       if (recordedFile) closePreview();
+      else if (!fileReader.hidden) setReader(false);
       setPreviewRepositories([]);
       conversationKey = undefined;
       restartOrigin = returnToRestart = undefined;
@@ -1685,7 +1681,10 @@
     } else if (m.type === "running" || m.type === "finished" || (m.type === "error" && !m.background)) {
       locked = m.type === "running";
       showRestartLinks();
-      if (m.type === "finished" && m.work?.files.length && changedFiles.active()) void changedFiles.refresh();
+      if (m.type === "finished" && m.work?.files.length && isPaneVisible("files")) {
+        void refreshFileChanges();
+        if (!changedFiles.active()) void reloadTree();
+      }
       if (locked) {conversationKey = m.conversationKey;clearHighlight();}
       else updateSelection();
       renderSessions();

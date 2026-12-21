@@ -27,7 +27,7 @@ exports.run = async function run(vscode = require("vscode")) {
   await require("./host-flow.cjs").verifyHostFlow({createEngine:packagedEngine.createEngine,createChatHost:packagedHost.createChatHost,
     dir:path.join(path.dirname(process.env.CODEFACTORY_QA_RECEIPT),"host-workflows")});
   const commands = await vscode.commands.getCommands(true);
-  assert.ok(commands.includes("codefactory.open") && commands.includes("codefactory.chooseProfile") && commands.includes("codefactory.checkForUpdates"));
+  assert.ok(commands.includes("codefactory.open") && commands.includes("codefactory.newConversationTab") && commands.includes("codefactory.chooseProfile") && commands.includes("codefactory.checkForUpdates"));
   let server;
   const budget = require("../../../tests/provider-budget-fixture.cjs")();
   let fixtureError, phase="activation";
@@ -129,7 +129,7 @@ exports.run = async function run(vscode = require("vscode")) {
         return installedUI.interact(name,browser,vscode,requests);
       };
       async function reopenPanel() {
-        const panel=vscode.window.tabGroups.all.flatMap(group=>group.tabs).find(tab=>tab.label==="CodeFactory");
+        const panel=vscode.window.tabGroups.all.flatMap(group=>group.tabs).find(tab=>tab.input instanceof vscode.TabInputWebview && tab.label.startsWith("CodeFactory"));
         assert.ok(panel && await vscode.window.tabGroups.close(panel));
         await vscode.commands.executeCommand("codefactory.open");
       }

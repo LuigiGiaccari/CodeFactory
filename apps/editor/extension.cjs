@@ -6,6 +6,7 @@ const { randomBytes } = require("node:crypto");
 const {createEditorContext}=require("./language.cjs");
 const {updateExtension}=require("./update.cjs");
 const {revealPanel}=require("./panel-activation.cjs");
+const {openConversationLink}=require("./conversation-browser.cjs");
 
 exports.activate = (context) => {
   const panels = new Map();
@@ -17,7 +18,7 @@ exports.activate = (context) => {
   const load = (name) => import(pathToFileURL(path.join(context.extensionPath, name)).href);
   const language=Promise.all([load("engine/workspace.js"),load("engine/attachments.js")]).then(
     ([{targetFile},{selection}])=>createEditorContext(vscode,targetFile,()=>sourceEditor,selection));
-  let current;
+  let current, tabNumber = 0;
   const previews = new Map();
   context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider("codefactory-proposal", {
     provideTextDocumentContent: uri => previews.get(uri.toString()) || "",
@@ -35,17 +36,19 @@ exports.activate = (context) => {
     await context.globalState.update("codefactory.profile", uri.fsPath);
     return true;
   }
-  async function open(parallel=false, initialWorkspace) {
-    if (!parallel && current) {
+  async function open(newTab=false, initialWorkspace) {
+    if (!newTab && current) {
       const target=current;
       await revealPanel(target);
       return starting.get(target) || panels.get(target);
     }
     const assets = vscode.Uri.joinPath(context.extensionUri, "media");
+    const number = ++tabNumber;
+    const untitled = number === 1 ? "CodeFactory" : "CodeFactory · Conversation " + number;
     const currentPanel = vscode.window.createWebviewPanel(
       "codefactory.chat",
-      parallel ? "CodeFactory · Conversation" : "CodeFactory",
-      parallel ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active,
+      untitled,
+      vscode.ViewColumn.Active,
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [assets] },
     );
     currentPanel.iconPath = {
@@ -55,11 +58,11 @@ exports.activate = (context) => {
     current=currentPanel;
     panels.set(currentPanel,null);
     currentPanel.onDidChangeViewState(({webviewPanel})=>{if(webviewPanel.active) current=currentPanel;});
-    const initialized=initialize(currentPanel,assets,initialWorkspace,parallel);
+    const initialized=initialize(currentPanel,assets,initialWorkspace,newTab,untitled);
     starting.set(currentPanel,initialized);
     try {return await initialized;} finally {starting.delete(currentPanel);}
   }
-  async function initialize(currentPanel,assets,initialWorkspace,parallel) {
+  async function initialize(currentPanel,assets,initialWorkspace,newTab,untitled) {
     let panelHost;
     currentPanel.onDidDispose(() => {
       panelHost?.cancel();
@@ -93,15 +96,21 @@ exports.activate = (context) => {
     }
     panelHost = createChatHost({
       createEngine,
-      promptDrafts:parallel ? undefined : context.workspaceState.get("codefactory.promptDrafts"),
-      savePromptDrafts:parallel ? undefined : drafts => context.workspaceState.update("codefactory.promptDrafts",drafts),
-      getSetupPermissions:parallel ? undefined : key => context.workspaceState.get("codefactory.setupPermissions."+key),
-      setSetupPermissions:parallel ? undefined : (key,value) => context.workspaceState.update("codefactory.setupPermissions."+key,value),
+      promptDrafts:newTab ? undefined : context.workspaceState.get("codefactory.promptDrafts"),
+      savePromptDrafts:newTab ? undefined : drafts => context.workspaceState.update("codefactory.promptDrafts",drafts),
+      getSetupPermissions:newTab ? undefined : key => context.workspaceState.get("codefactory.setupPermissions."+key),
+      setSetupPermissions:newTab ? undefined : (key,value) => context.workspaceState.update("codefactory.setupPermissions."+key,value),
       editorContext:await language,
       workspaceMentions:await load("engine/workspace-mentions.js"),
       chooseImage:async()=> (await vscode.window.showOpenDialog({canSelectMany:false,canSelectFolders:false,
         openLabel:"Attach image",filters:{Images:["png","jpg","jpeg","webp"]}}))?.[0]?.fsPath,
-      post: (msg) => currentPanel.webview.postMessage(msg),
+      post: msg => {
+        if (panels.has(currentPanel) && (msg.type === "ready" || msg.type === "conversationList")) {
+          const title = msg.sessions.find(item => item.sessionId === msg.sessionId)?.title;
+          currentPanel.title = title ? "CodeFactory · " + title : untitled;
+        }
+        return currentPanel.webview.postMessage(msg);
+      },
       getProfile: () => context.globalState.get("codefactory.profile"),
       canManageProfile: () => vscode.workspace.isTrusted && panels.has(currentPanel),
       getTree: root => {
@@ -239,7 +248,9 @@ exports.activate = (context) => {
     });
     panels.set(currentPanel,panelHost);
     currentPanel.webview.onDidReceiveMessage((msg) => {
-      if (msg?.type==="parallel") return open(true,workspace);
+      if (msg?.type==="newConversationTab") return open(true,workspace);
+      if (msg?.type==="openConversationLink") return openConversationLink(vscode,msg.url)
+        .catch(error=>vscode.window.showErrorMessage(error.message));
       return panelHost.handle(msg);
     });
     const [template, css, script, actions, editorActions, transcript, transcriptCss, modelPicker, actPermissions, mcpSettings, routerSettings, insights, contextHelp, subagents] = await Promise.all(
@@ -276,7 +287,10 @@ exports.activate = (context) => {
     vscode.commands.registerCommand("codefactory.checkForUpdates", async () =>
       updateExtension(vscode, context.extension.packageJSON.version, await load("engine/updates.js"))),
     vscode.commands.registerCommand("codefactory.open", () => open()),
-    vscode.commands.registerCommand("codefactory.parallel", () => open(true)),
+    vscode.commands.registerCommand("codefactory.newConversationTab", () => {
+      const selected = panels.get(current);
+      return open(true, selected?.activeTree()?.sourceWorkspace || selected?.activeWorkspace());
+    }),
     vscode.commands.registerCommand("codefactory.attachSelection",async()=>{
       const editor=vscode.window.activeTextEditor;
       if (!editor) throw Error("Select source code in the editor first.");

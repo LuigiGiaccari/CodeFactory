@@ -284,6 +284,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   }
   by("sidePreviewPane").addEventListener("keydown",findInPreview);
   by("sidePreviewHeader").addEventListener("keydown",findInPreview);
+  by("sideFileTabs").addEventListener("keydown",findInPreview);
   dialog.addEventListener("close",() => { if (!dialog.open && selected < 0) invalidate(); });
   function changeWorkspace(available) {
     if (dialog.open) dialog.close();

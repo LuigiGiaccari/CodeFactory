@@ -48,6 +48,7 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
     await page.getByRole("button",{name:"Preview "+name+"/"+file+" · lines 2–2",exact:true}).waitFor();
   };
   await attach(primaryName);
+  await page.locator("#sideFileTitle").click();
   await page.locator("#nextMatch").click();
   await attach(secondaryName);
   for (const name of [primaryName,secondaryName]) {
@@ -78,6 +79,7 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
     const show=dialog.showOpenDialog;
     dialog.showOpenDialog=async()=>{dialog.showOpenDialog=show;return {canceled:false,filePaths:[source]};};
   },path.join(secondary,picked));
+  await page.locator("#backToChat").click();
   await page.locator("#attachToggle").click();
   await page.locator("#attachSelection").click();
   await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value==="secondary excerpt");
