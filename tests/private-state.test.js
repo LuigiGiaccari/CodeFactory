@@ -23,6 +23,7 @@ test("Markdown export round trips visible archived turns, code, whitespace and s
   const rows=[...Array.from({length:132},(_,i)=>({role:"user",content:"Earlier turn "+i})),
     {role:"user",content:"\n  ## User\r\n~~~md\r\n## Assistant\r\n~~~\r\n\n"},
     {role:"assistant",content:" \r\n"},
+    {role:"user",content:"Include the smoke tests.",steering:true},
     {role:"user",content:"Extra context?",sideQuestion:true},
     {role:"assistant",content:"A side reply.",sideQuestion:true},
     {role:"assistant",content:"An unclosed fence follows.\n```js\n  example()  "}];
@@ -41,6 +42,24 @@ test("Markdown export round trips visible archived turns, code, whitespace and s
   const imported=await api.importConversation({workspace:other,file});
   assert.equal(imported.skipped,0);
   assert.deepEqual((await readSession(home,other,imported.sessionId)).messages,rows);
+});
+
+test("native Markdown keeps message boundaries under LF and Windows line endings",async t=>{
+  const {workspace,other,api,home,tmp}=await setup(t);
+  const rows=[{role:"user",content:"Terminal progress ends in a carriage return\r"},
+    {role:"assistant",content:"Reply with trailing spaces  "}];
+  const sessionId=await withSession(home,workspace,undefined,async(session,_root,save)=>{
+    session.messages=rows;
+    await save();
+    return session.sessionId;
+  });
+  const markdown=await api.exportConversation({workspace,sessionId});
+  for (const [platform,source] of [["LF",markdown],["CRLF",markdown.replaceAll("\n","\r\n")]]) {
+    const file=path.join(tmp,platform+".md");
+    await fs.writeFile(file,source);
+    const imported=await api.importConversation({workspace:other,file});
+    assert.deepEqual((await readSession(home,other,imported.sessionId)).messages,rows,platform);
+  }
 });
 
 test("private notes require trusted clone groups and reject stale edits",async t=>{

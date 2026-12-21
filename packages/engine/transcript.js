@@ -25,7 +25,8 @@ export async function exportConversation(home,{workspace,sessionId,title}) {
   const workTurns=new Map((manifest.restartTurns ?? []).filter(turn=>turn.work).map(turn=>[turn.work.index,turn]));
   for await (const row of visibleMessages(home,manifest,undefined,undefined,workTurns)) {
     const speaker=row.role==="user" ? "User" : "Assistant";
-    const section=boundary+"## "+speaker+(row.sideQuestion ? " (side question)" : "")+"\n\n"+row.text;
+    const qualifier=row.sideQuestion ? " (side question)" : row.steering ? " (steering)" : "";
+    const section=boundary+"## "+speaker+qualifier+"\n\n"+row.text;
     bytes+=Buffer.byteLength(section);
     if (bytes>limit) throw Error("The conversation exceeds the 32 MiB transcript limit.");
     turns.push(section);
@@ -37,14 +38,18 @@ export async function exportConversation(home,{workspace,sessionId,title}) {
 function readCodeFactoryMarkdown(raw) {
   const header=/^# ([^\r\n]*)\r?\n<!-- CodeFactory transcript ([a-f0-9-]{36}) -->/.exec(raw);
   if (!header) return;
-  const boundary=new RegExp("\\r?\\n\\r?\\n<!-- codefactory-turn "+header[2]+" -->\\r?\\n\\r?\\n","g");
-  const [prefix,...sections]=raw.slice(header[0].length).replace(/\n$/,"").split(boundary);
+  // Match whole pairs of line endings so a literal CR at the end of a
+  // message remains part of its content in an LF document.
+  const boundary=new RegExp("(?:\\r\\n\\r\\n|\\n\\n)<!-- codefactory-turn "+header[2]+" -->\\r?\\n\\r?\\n","g");
+  const finalNewline=header[0].includes("\r\n") ? /\r?\n$/ : /\n$/;
+  const [prefix,...sections]=raw.slice(header[0].length).replace(finalNewline,"").split(boundary);
   if (prefix || !sections.length) return;
   const messages=[];
   for (const section of sections) {
-    const speaker=/^## (User|Assistant)( \(side question\))?\r?\n\r?\n/.exec(section);
+    const speaker=/^## (User|Assistant)(?: \((side question|steering)\))?\r?\n\r?\n/.exec(section);
     if (!speaker) return;
-    messages.push({role:speaker[1].toLowerCase(),content:section.slice(speaker[0].length),...(speaker[2] && {sideQuestion:true})});
+    messages.push({role:speaker[1].toLowerCase(),content:section.slice(speaker[0].length),
+      ...(speaker[2]==="side question" && {sideQuestion:true}),...(speaker[2]==="steering" && {steering:true})});
   }
   return {title:header[1],messages,[nativeMarkdown]:true};
 }
@@ -134,7 +139,8 @@ function normalize(document) {
     }
     if (!["user","assistant"].includes(role) || !(document[nativeMarkdown] ? content.length : content.trim())) { skipped++; continue; }
     if (role==="assistant") assistantTurns++;
-    messages.push({role,content,...(row.sideQuestion===true && {sideQuestion:true})});
+    messages.push({role,content,...(row.sideQuestion===true && {sideQuestion:true}),
+      ...(role==="user" && row.steering===true && {steering:true})});
   }
   if (!messages.length) throw new Error("The transcript has no visible user or assistant messages.");
   let partialCostHistory=assistantTurns===0 || meteredTurns<assistantTurns;

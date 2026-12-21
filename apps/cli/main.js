@@ -412,9 +412,8 @@ async function main() {
         if (workflowDraft!==undefined) {
           if (prompt==="/cancel") workflowDraft=undefined;
           else if (prompt==="/send") {
-            const draft=workflowDraft;
+            await runTurn(workflowDraft,false);
             workflowDraft=undefined;
-            await runTurn(draft,false);
           } else {
             const edit=/^\/edit ([1-9]\d*)(?: (.*))?$/.exec(prompt);
             const lines=workflowDraft.split(/\r?\n/);
@@ -460,8 +459,12 @@ async function main() {
           sessionId = error.sessionId;
           mode = undefined; // Resume using the saved conversation mode.
         }
-        if (Number.isSafeInteger(error.userMessageIndex)) attachments.length=0;
+        if (Number.isSafeInteger(error.userMessageIndex)) {
+          attachments.length=0;
+          workflowDraft=undefined;
+        }
         printError(error);
+        if (workflowDraft!==undefined && prompt==="/send") showWorkflowDraft();
       }
     }
   } finally { reader?.close(); }
