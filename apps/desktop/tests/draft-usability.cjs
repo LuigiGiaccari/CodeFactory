@@ -20,6 +20,8 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   // machine still exercises editing the next draft during this turn.
   async function sendAndContinue(message,nextDraft) {
     await prompt.fill(message);
+    // Location restores the composer before the new workspace is ready to send.
+    await waitIdle(page);
     await page.evaluate(text=>{
       document.getElementById("send").click();
       const input=document.getElementById("prompt");
