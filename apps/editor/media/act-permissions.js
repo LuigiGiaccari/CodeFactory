@@ -17,7 +17,15 @@ function actPermissionControls(by, post) {
     const summary=!enabled.length ? "Ask every time" : enabled.length===categories.length ? "Full Automatic" :
       "Auto-allow "+enabled.map(([, , label])=>label).join(", ");
     const actions=new Intl.ListFormat("en").format(enabled.map(([, , , action])=>action));
-    trigger.textContent="Permissions · "+summary;
+    const name="Permissions · "+summary;
+    const badge=trigger.lastElementChild;
+    if (badge?.classList.contains("permission-summary")) {
+      badge.textContent=!enabled.length ? "Ask first" : enabled.length===categories.length ? "Full auto" :
+        enabled.length===1 ? "Auto "+enabled[0][2] : enabled.length+" allowed";
+      trigger.setAttribute("aria-label",name);
+    } else {
+      trigger.textContent=name;
+    }
     const help=enabled.length ? "Act can "+actions+" without asking." : "File reads and searches, edits, commands, MCP tools, and web searches require approval.";
     trigger.setAttribute("aria-description",help+" Open to change approval rules.");
   }
