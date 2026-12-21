@@ -11,7 +11,7 @@ function transcriptMatches(body, pattern) {
   }
   for (let node=walker.nextNode(); node; node=walker.nextNode()) {
     const parent = node.parentElement;
-    if (!node.length || parent.closest(".code-toolbar")) continue;
+    if (!node.length || parent.closest(".code-toolbar,.code-excerpt,.code-disclosure")) continue;
     const next = parent.closest("p,li,h1,h2,h3,h4,h5,h6,pre,td,th,summary") || body;
     if (next !== block) {
       finish();
@@ -55,6 +55,7 @@ function createTranscriptFind(chat) {
       if (el.tagName==="DETAILS") el.open=true;
     const pre=group.block.closest("pre");
     if (pre) {
+      if (pre.hidden) pre.parentElement.querySelector('.code-disclosure[aria-expanded="false"]')?.click();
       const box=range.getBoundingClientRect(), viewport=pre.getBoundingClientRect();
       pre.scrollTop += box.top-viewport.top-(pre.clientHeight-box.height)/2;
       pre.scrollLeft += box.left-viewport.left-(pre.clientWidth-box.width)/2;

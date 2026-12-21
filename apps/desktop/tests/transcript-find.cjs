@@ -9,6 +9,8 @@ module.exports = async function verifyTranscriptFind(app,page,workspace) {
       role:i%2 ? "assistant" : "user",
       content:i===17 ? "The **copper** compass and copper compass." : i===61 ? "A COPPER COMPASS." : "Entry "+i,
     }));
+    const lines=Array.from({length:24},(_,line)=>"const sample"+line+" = "+line+";");
+    session.messages[149].content=["~~~js",...lines,"~~~"].join("\n");
     await save();
     return session.sessionId;
   });
@@ -36,6 +38,19 @@ module.exports = async function verifyTranscriptFind(app,page,workspace) {
   assert.deepEqual(await hit(),["61","COPPER COMPASS"]);
   await field.press("Enter");
   await count.getByText("1 of 3",{exact:true}).waitFor();
+  const disclosure=chat.locator('[data-message-index="149"] .code-disclosure');
+  assert.equal(await disclosure.getAttribute("aria-expanded"),"false");
+  await field.fill("Show all 24 lines");
+  await count.getByText("No matches",{exact:true}).waitFor();
+  await field.fill("sample0 =");
+  await count.getByText("1 of 1",{exact:true}).waitFor();
+  assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
+  await disclosure.click();
+  await field.fill("sample23 =");
+  await count.getByText("1 of 1",{exact:true}).waitFor();
+  assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
+  assert.deepEqual(await hit(),["149","sample23 ="]);
+  assert.ok(await page.evaluate(()=>[...CSS.highlights.get("transcript-current")][0].getBoundingClientRect().height>0));
   await field.fill("sample answer");
   await count.getByText("No matches",{exact:true}).waitFor();
   await field.press("Escape");
