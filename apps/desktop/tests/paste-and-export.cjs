@@ -53,6 +53,12 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   await page.locator('[data-session-id="'+saved+'"]').click();
   await list.locator("summary").waitFor();
   assert.equal(await copyDraft(),expected);
+  await page.locator("#sideDrafts").click();
+  await page.getByRole("searchbox",{name:"Search unsent draft text"}).fill("trace 15");
+  await page.locator("#sideSessionList button.side-match").first().click();
+  assert.equal(await input.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),"trace 15");
+  assert.equal(await copyDraft(),expected);
+  await page.locator("#sideDrafts").click();
   await page.locator("#send").click();
   await waitIdle(page);
   assert.ok(calls.some(call=>call.messages.at(-1)?.content===expected),"provider received the complete draft in order");

@@ -156,10 +156,10 @@ function compactPasteControls(prompt,list,status) {
     let unfolded=false;
     for (const [at,length] of saved) {
       if (at+length<=start || at>=finish) { kept.push([at,length]); continue; }
-      // Expose the directive for native editing; leave the rest of the log
+      // Expose the selected source text for editing; leave the rest of the log
       // folded so the textarea cannot normalize its original line endings.
       unfolded=true;
-      if (at<start && full.slice(at,start).includes("\r")) kept.push([at,start-at]);
+      if (at<start && (start-at>256 || /[\r\n]/.test(full.slice(at,start)))) kept.push([at,start-at]);
       if (at+length>finish) kept.push([finish,at+length-finish]);
     }
     if (unfolded) {
