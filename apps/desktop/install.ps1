@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param([string] $Destination = (Join-Path $env:LOCALAPPDATA 'Programs/CodeFactory'), [switch] $NoShortcut,
-    [string] $Source)
+    [string] $Source, [ValidateRange(0, 30)] [int] $WaitForExitSeconds = 0)
 $ErrorActionPreference = 'Stop'
 if (!$PSBoundParameters.ContainsKey('Source')) { $Source = Join-Path $PSScriptRoot 'application' }
 $source = [IO.Path]::GetFullPath($Source).TrimEnd('\')
@@ -16,7 +16,17 @@ $backup = $target + '.previous-' + [Guid]::NewGuid().ToString('N')
 New-Item -ItemType Directory -Force -Path $targetParent | Out-Null
 try {
     Copy-Item -LiteralPath $source -Destination $stage -Recurse
-    if (Get-Process CodeFactory -ErrorAction SilentlyContinue | Where-Object Path -eq (Join-Path $target 'CodeFactory.exe')) { throw 'Close CodeFactory before updating.' }
+    $targetExe = Join-Path $target 'CodeFactory.exe'
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $running = @(Get-Process CodeFactory -ErrorAction SilentlyContinue | Where-Object Path -eq $targetExe)
+        if (!$running.Count) { break }
+        if ($timer.Elapsed.TotalSeconds -ge $WaitForExitSeconds) {
+            $ids = ($running.Id | Sort-Object) -join ', '
+            throw "CodeFactory.exe is still running from $target (process IDs: $ids). Close its windows and wait for those processes to exit before retrying."
+        }
+        Start-Sleep -Milliseconds 250
+    }
     if (Test-Path -LiteralPath $target) { [IO.Directory]::Move($target, $backup) }
     try { [IO.Directory]::Move($stage, $target) } catch {
         if (Test-Path -LiteralPath $backup) { [IO.Directory]::Move($backup, $target) }

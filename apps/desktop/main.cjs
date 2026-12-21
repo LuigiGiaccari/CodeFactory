@@ -120,27 +120,16 @@ async function initialize() {
     path.resolve(__dirname) === path.join(path.dirname(process.execPath), "resources", "app");
   const { checkUpdate, downloadUpdate } = await import(pathToFileURL(path.join(__dirname, "engine/updates.js")).href);
   const currentVersion = require("./package.json").version;
-  const {createDesktopUpdater,hasUpdateWorker} = require("./updates.cjs");
-  const pendingActions = new Set();
-  async function trackAction(action) {
-    pendingActions.add(action);
+  const {createDesktopUpdater,checkRestartBlocker,hasUpdateWorker} = require("./updates.cjs");
+  const pendingActions = new Map();
+  async function trackAction(type, action) {
+    pendingActions.set(action, type);
     try { return await action; }
     finally { pendingActions.delete(action); }
   }
   async function restartBlocker() {
     await writing;
-    const [chat] = conversations.values();
-    if (conversations.size !== 1 || chat.secondary)
-      return "Finish your secondary conversations and close their windows before restarting.";
-    const idle = () => !chat.win.isDestroyed() && chat.win.isEnabled() && !chat.win.getChildWindows().length &&
-      conversations.size === 1 && !pendingActions.size;
-    if (!idle())
-      return "Finish the current action or dialog, then select Restart to update.";
-    if (await hasUpdateWorker(path.dirname(process.execPath)))
-      return "A background job is running. Finish or cancel it before restarting to update.";
-    if (!idle() || await chat.win.webContents.executeJavaScript('Boolean(document.querySelector("dialog[open]"))') || !idle())
-      return "Finish the current action or dialog, then select Restart to update.";
-    chat.win.webContents.session.flushStorageData();
+    return checkRestartBlocker(conversations, pendingActions, () => hasUpdateWorker(path.dirname(process.execPath)));
   }
   const updater = createDesktopUpdater({
     currentVersion, destination: packagedWindows ? path.dirname(process.execPath) : null,
@@ -383,7 +372,7 @@ async function initialize() {
     const {path:name,text,firstLine,repository,repositoryLabel,sessionId}=chat.preview;
     if (repository && sessionId !== chat.host.activeSession()) throw Error("Select the file in the active conversation.");
     const excerpt=selectionFromPreview(repositoryLabel ? repositoryLabel+"/"+name : name,text,request.start,request.end,firstLine);
-    await trackAction(chat.host.attachSelection(excerpt,root,request.conversationKey));
+    await trackAction("attachSelectedLines", chat.host.attachSelection(excerpt,root,request.conversationKey));
   });
   ipcMain.handle("codefactory:add-job-selection", async (event, request) => {
     const chat=fromChat(event), workspace=publishedWorkspace(chat);
@@ -401,14 +390,14 @@ async function initialize() {
     const label=command.length<=90 ? command : command.slice(0,89)+"…";
     const text=command+" · "+result+"\n\n"+request.text;
     if (Buffer.byteLength(text)>64*1024) throw Error("Select fewer lines so the command and output fit within 64 KiB.");
-    await trackAction(chat.host.attachSelection({kind:"text",name:"Job output · "+label+" · "+result,text},workspace,request.conversationKey));
+    await trackAction("attachJobOutput", chat.host.attachSelection({kind:"text",name:"Job output · "+label+" · "+result,text},workspace,request.conversationKey));
   });
   ipcMain.handle("codefactory:drop-files", async (event, key, paths) => {
     const chat=fromChat(event);
     if (!chat || typeof key!=="string" || !Array.isArray(paths) || !paths.length ||
         !paths.every(file=>typeof file==="string" && path.isAbsolute(file)))
       throw Error("Drop files from Explorer onto the message.");
-    await trackAction(chat.host.attachDroppedFiles(paths,key));
+    await trackAction("attachFiles", chat.host.attachDroppedFiles(paths,key));
   });
   ipcMain.handle("codefactory:paste-images", async (event, request) => {
     const chat=fromChat(event);
@@ -424,7 +413,7 @@ async function initialize() {
     }
     if (total>8*1024*1024) throw Error("The attached images exceed 8 MiB.");
     const items=images.map(({name,bytes})=>reviewImage(name,bytes));
-    await trackAction(chat.host.attachPastedImages(items,request.conversationKey));
+    await trackAction("attachImages", chat.host.attachPastedImages(items,request.conversationKey));
   });
   ipcMain.on("codefactory:browser", (event, request) => {
     const chat = fromChat(event);
@@ -433,7 +422,7 @@ async function initialize() {
   ipcMain.handle("codefactory:annotate-preview", (event, request) => {
     const chat = fromChat(event);
     if (!chat) throw Error("Open a workspace conversation to annotate its preview.");
-    return trackAction(chat.browser.annotate(request));
+    return trackAction("annotatePreview", chat.browser.annotate(request));
   });
   ipcMain.handle("codefactory:theme", async (event, theme) => {
     if (!fromChat(event) || !["dark","light"].includes(theme)) throw Error("Invalid theme.");
@@ -445,11 +434,11 @@ async function initialize() {
     const chat = fromChat(event);
     if (!chat) return;
     if (msg?.type === "parallel") {
-      void trackAction(openConversation(chat.workspace(),true,chat.projectId())).catch(error=>chat.win.webContents.send("codefactory:response",{type:"error",message:error.message}));
+      void trackAction("openConversationWindow", openConversation(chat.workspace(),true,chat.projectId())).catch(error=>chat.win.webContents.send("codefactory:response",{type:"error",message:error.message}));
     } else if (msg?.type === "new") {
       // Restore editing even when the host declines a stale request or setup is incomplete.
-      void trackAction(chat.host.handle(msg)).finally(() => chat.send({type:"newDraftSettled"}));
-    } else void trackAction(chat.host.handle(msg));
+      void trackAction("newConversation", chat.host.handle(msg)).finally(() => chat.send({type:"newDraftSettled"}));
+    } else void trackAction(msg?.type, chat.host.handle(msg));
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
@@ -645,7 +634,7 @@ async function initialize() {
     if (peer && !peer.win.isDestroyed()) {
       peer.send({type:"showAttentionConversation"});
       focusChat(peer);
-    } else await trackAction(openConversation(row.folder,true,projectId,row));
+    } else await trackAction("openConversationWindow", openConversation(row.folder,true,projectId,row));
   });
   const initialProject = settings.projects?.find(item => item.id === settings.projectId);
   const initialWorkspace = initialProject ?

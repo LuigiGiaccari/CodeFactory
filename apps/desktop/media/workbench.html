@@ -53,8 +53,9 @@
       <output id="cost" aria-label="Conversation cost"></output>
     </div>
   </div>
-  <button id="desktop-install" type="button" hidden>Restart to update</button>
+  <button id="desktop-install" type="button" aria-describedby="desktop-restart-status" hidden>Restart to update</button>
   <button id="desktop-update-notice" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" hidden>Update available</button>
+  <span id="desktop-restart-status" role="status"></span>
 </header>
 <dialog id="commandPalette" aria-labelledby="commandHeading">
   <div class="side-heading"><h2 id="commandHeading">Find an action</h2>
