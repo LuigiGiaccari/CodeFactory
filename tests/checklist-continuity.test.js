@@ -92,3 +92,15 @@ test("a worker repeating a task with its message citation keeps one status acros
   assert.equal(reconcileChecklist(summary,next.Checklist),
     "- [x] Correct the fallback [m1]\n- [ ] Document syntax\n- [x] Document syntax [m1]\n- [x] Correct fallback [m1]\n- [x] Correct the fallback [m10]");
 });
+
+test("standalone checkbox lines from a model update the user's Markdown list", () => {
+  const notes=continuityNotes(null,[
+    {role:"user",content:"- [ ] Correct the fallback\n- [ ] Publish the migration note"},
+    {role:"assistant",content:"Updated checklist\n[x] Correct the fallback\n[ ] Publish the migration note"},
+  ],0,2);
+  assert.deepEqual(notes.Checklist.map(({text,done})=>[text,done]),[
+    ["Correct the fallback",true],["Publish the migration note",false],
+  ]);
+  assert.equal(reconcileChecklist("[ ] Correct the fallback\n~~~text\n[ ] Example task\n~~~",notes.Checklist),
+    "[x] Correct the fallback\n~~~text\n[ ] Example task\n~~~");
+});

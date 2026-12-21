@@ -55,7 +55,7 @@ function mapTaskLines(body, visit) {
       if (!fence) fence = marker[1];
       else if (marker[1].startsWith(fence) && !marker[2].trim()) fence = "";
     }
-    const item = !fence && /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s+(.+)$/.exec(line);
+    const item = !fence && /^\s*(?:(?:[-*+]|\d+[.)])\s+)?\[([ xX])\]\s+(.+)$/.exec(line);
     if (!item) return entry;
     const replacement = visit(line,item[2].trim(),item[1]!==" ");
     return replacement===null ? "" : replacement+ending;
