@@ -19,6 +19,7 @@ const appId = "tools.codefactory.desktop";
 app.setAppUserModelId(appId);
 const colors = { dark: "#171b20", light: "#f7f9fa" };
 nativeTheme.themeSource = "dark";
+ipcMain.on("codefactory:current-theme",event => { event.returnValue = nativeTheme.themeSource; });
 let mainWindow;
 const currentVersion = require("./package.json").version;
 const crashStore = createCrashStore(data, {version:currentVersion});
@@ -501,7 +502,10 @@ async function initialize() {
     if (!fromChat(event) || !["dark","light"].includes(theme)) throw Error("Invalid theme.");
     await save({theme});
     nativeTheme.themeSource=theme;
-    for (const {win} of conversations.values()) win.setBackgroundColor(colors[theme]);
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.setBackgroundColor(colors[theme]);
+      win.webContents.send("codefactory:theme-changed",theme);
+    }
   });
   ipcMain.on("codefactory:request", (event,msg) => {
     const chat = fromChat(event);
