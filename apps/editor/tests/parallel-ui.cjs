@@ -70,7 +70,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await frame.locator("#send").click();
   };
   const reply=(frame,text)=>frame.waitForFunction(value=>
-    !document.querySelector("#send").disabled && document.querySelector("#chat article:last-child > :is(.turn-body,.reply-markdown)")?.textContent===value,text);
+    !document.querySelector("#send").disabled && document.querySelector("#chat > article:last-child > :is(.turn-body,.reply-markdown)")?.textContent===value,text);
   try {
     await sender.locator("#prompt").fill(first);
     const estimate=sender.locator("#contextEstimate").filter({hasText:/estimated input tokens/i});
@@ -167,7 +167,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     if (await recipient.locator("#writingMenu").isVisible()) await recipient.locator("#sideQuestion").press("Escape");
     await send(recipient,side);
     await reply(recipient,"Side-only folder explained.");
-    assert.match(await recipient.locator("#chat article:last-child > b").innerText(),/Side question/);
+    assert.match(await recipient.locator("#chat > article:last-child > b").innerText(),/Side question/);
     await send(recipient,resume);
     await reply(recipient,"Main build discussion resumed.");
     await recipient.locator("#sessions").selectOption(recipientId,{force:true});
