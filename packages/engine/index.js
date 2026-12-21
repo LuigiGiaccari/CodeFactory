@@ -9,7 +9,7 @@ import { turnDiagnostics, writeReport } from "./reports.js";
 import { safeProviderDetails } from "./provider-details.js";
 import { automaticInputLimit, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
-import { agentTools, customizationCatalog, selectedInstructions } from "./customizations.js";
+import { agentTools, customizationCatalog, selectedInstructions, setCustomizationEnabled } from "./customizations.js";
 import { formatAnswer, reviewEdits } from "./finish-turn.js";
 import { reviewChanges } from "./git-review.js";
 import { routerPreferences } from "./router-settings.js";
@@ -208,7 +208,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     : rulePaths([...new Set([...rulePaths(input.paths), ...selectionPaths])]);
   const loadRules = () => collectRules({config,root,paths,signal,includeProject:toolsEnabled});
   let visible = await loadRules();
-  const custom = await selectedInstructions(root,input.customizations ?? session.customizations);
+  const custom = await selectedInstructions(root,input.customizations ?? session.customizations,undefined,input.preferencesHome);
   if (save && input.customizations) session.customizations = custom.selection;
   const privateLines = new Set([...visible.privateLines,...custom.privateLines]);
   const makeFilter=()=>{
@@ -378,6 +378,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};
   }
   const { activity } = input;
+  if (custom.loadedSkills.length) activity.phase("skillsLoaded",{skills:custom.loadedSkills});
   const trackedCall = meteredProvider(config, session, save, {inspector:input.inspector,root,approveBudget:input.approveBudget,onUsageChanged:input.onUsageChanged,
     previewFilter:()=>{
       const redact=secondaryText(config,[...privateLines,...(notes ? [notes] : [])]);
@@ -660,14 +661,20 @@ async function runTurn(config, home, session, root, save, request, input, permis
         const response = await trackedCall("completion", {
           connection: config.connection, model: selected, messages:messagesToSend, options: completionOptions(config, choice, selected,input.responseDetail),
           tools:roundTools, systemSuffix:turnInstructions, signal,
-          onText(text) { if (text) { activity.text(); emitted = true; fullText += text; onText?.(text); } },
+          onText(text,pendingToolDecision) {
+            if (!text) return;
+            activity.text();
+            emitted = true;
+            fullText += text;
+            onText?.(text,pendingToolDecision);
+          },
         });
         if (!response.text?.trim() && !response.toolCalls?.length) {
           throw Object.assign(new Error("The provider returned no text or tool calls."), { retryable: true });
         }
         result = response;
         if (externalChanges) session.fileObservations=externalChanges.observations;
-        if (!emitted && result.text) { activity.text(); fullText += result.text; onText?.(result.text); }
+        if (!emitted && result.text) { activity.text(); fullText += result.text; onText?.(result.text,Boolean(result.toolCalls?.length)); }
         break;
       } catch (error) {
         if (signal?.aborted || emitted) throw error;
@@ -721,7 +728,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       session.restartTurns.at(-1).metrics = activity.finish("complete");
       const review=await saveTurnWork(home,root,session,input.work);
       await save();
-      return { text: fullText, model: respondingModel, sessionId: session.sessionId, userMessageIndex:start, attempted,
+      return { text: fullText, model: respondingModel, sessionId: session.sessionId, userMessageIndex:start, attempted, loadedSkills:custom.loadedSkills,
         ...(diffReview && {diffReview}),
         ...(review ?? {replyIndex:lastMessageIndex(session)}), cost: conversationCost(session,input.includeModels), ...stateOf(home, root, session) };
     }
@@ -877,7 +884,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     providerBudget: accountBudgetReader(config.connection),
     responseDetail: ({workspace,value}={}) => responseDetail(preferencesHome,workspace,value),
     async customizationCatalog({workspace,sessionId,mode,model,profile,editorTools,sideQuestion}) {
-      const items=await customizationCatalog({workspace});
+      const items=await customizationCatalog({workspace,preferencesHome});
       if (items.some(item=>item.tools)) {
         const available=await this.estimateContext({workspace,sessionId,mode,model,profile,editorTools,sideQuestion,
           prompt:"",contextOnly:true,customizations:{},catalogPreview:true});
@@ -890,9 +897,10 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     async customizationSelection({workspace,sessionId}) {
       return sessionId ? (await readManifest(home,workspace,sessionId)).customizations : undefined;
     },
+    setCustomizationEnabled: input => setCustomizationEnabled(preferencesHome,input),
     async setCustomizations({workspace,sessionId,selection}) {
       const root=await fs.realpath(workspace);
-      const checked=(await selectedInstructions(root,selection)).selection;
+      const checked=(await selectedInstructions(root,selection,undefined,preferencesHome)).selection;
       if (sessionId) await withActiveSession(home,root,sessionId,async(session,_root,save)=>{
         session.customizations=checked;
         await save();

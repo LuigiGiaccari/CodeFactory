@@ -1,64 +1,144 @@
 function customizationControls(by,post,estimateDraft) {
-  const button=by("customizations"), dialog=by("customizationsDialog"), agent=by("customAgent");
-  const skills=by("customSkills"), status=by("customizationsStatus"), apply=by("saveCustomizations");
-  let key, enabled=false, locked=false, loaded=false;
-  const selectedSkills=()=>Array.from(skills.querySelectorAll("input:checked"),input=>input.value);
+  const button=by("customizations"), dialog=by("customizationsDialog"), rows=by("resourceRows");
+  const status=by("customizationsStatus"), apply=by("saveCustomizations"), refresh=by("refreshCustomizations");
+  const bulk=by("toggleResourceGroup"), fields=by("resourceFields");
+  const kinds={skill:by("showSkills"),agent:by("showAgents")};
+  let key, enabled=false, locked=false, loaded=false, saving=false, kind="skill", catalog=[];
+  let chosenAgent="", chosenSkills=new Set(), restoreFocus;
+  const available=item=>!item.disabled && item.enabled!==false;
+  const tokens=item=>Number.isFinite(item.tokens) ? "~"+item.tokens.toLocaleString()+" tokens" : "Token estimate unavailable";
   function summarize(selection) {
     const count=Number(!!selection?.agent)+(selection?.skills?.length || 0);
     button.textContent=count ? "Skills & agents ("+count+")" : "Skills & agents";
     button.dataset.active=String(count>0);
   }
+  function scanning(value) {
+    saving=value;
+    apply.disabled=value || !loaded;
+    fields.disabled=value || !loaded;
+    refresh.disabled=value;
+  }
+  function catalogRequest(type,extra={}) {
+    scanning(true);
+    post(type,{conversationKey:key,model:by("models").value,profile:by("presets").value,
+      sideQuestion:by("sideQuestion").checked,...extra});
+  }
   function request() {
     loaded=false;
+    restoreFocus=undefined;
+    rows.replaceChildren();
+    by("resourceCount").textContent="";
     status.textContent="Scanning for skills and agents…";
-    apply.disabled=true;
-    post("getCustomizations",{conversationKey:key,model:by("models").value,profile:by("presets").value,sideQuestion:by("sideQuestion").checked});
+    catalogRequest("getCustomizations");
   }
   button.onclick=()=>{
     dialog.showModal();
     request();
   };
-  by("refreshCustomizations").onclick=request;
+  refresh.onclick=request;
   by("cancelCustomizations").onclick=()=>dialog.close();
   apply.onclick=()=>{
-    if (!loaded || locked) return;
-    apply.disabled=true;
-    post("setCustomizations",{conversationKey:key,selection:{agent:agent.value,skills:selectedSkills()}});
+    if (!loaded || locked || saving) return;
+    scanning(true);
+    post("setCustomizations",{conversationKey:key,selection:{agent:chosenAgent,skills:[...chosenSkills]}});
   };
-  agent.onchange=()=>{by("customAgentDescription").textContent=agent.selectedOptions[0]?.title || "";};
-  function render(items,selection={}) {
-    const agents=items.filter(item=>item.kind==="agent");
-    agent.replaceChildren(new Option("Generic agent",""));
-    for (const item of agents) {
-      const option=new Option([item.name,item.scope+" "+item.source,item.problem].filter(Boolean).join(" · "),item.id);
-      const restriction=item.effectiveTools && "Available tools in this mode: "+(item.effectiveTools.join(", ") || "none")+
-        ". Delegated investigations share this agent’s inspection limits.";
-      option.title=[item.problem || item.description,restriction].filter(Boolean).join(" ");
-      option.disabled=item.disabled;
-      agent.add(option);
+  function setAvailability(checked,id) {
+    if (!loaded || locked || saving) return;
+    restoreFocus=id ?? "all";
+    status.textContent="Saving workspace availability…";
+    catalogRequest("setCustomizationEnabled",{kind,enabled:checked,...(id && {id})});
+  }
+  bulk.onchange=()=>setAvailability(bulk.checked);
+  for (const [type,tab] of Object.entries(kinds)) tab.onclick=()=>{
+    kind=type;
+    for (const [name,control] of Object.entries(kinds)) control.setAttribute("aria-pressed",String(name===type));
+    rows.scrollTop=0;
+    by("resourceBulkName").textContent="All "+kind+"s";
+    restoreFocus=undefined;
+    if (loaded) render();
+  };
+  function rowFor(item) {
+    const row=document.createElement("div"), details=document.createElement("details"), title=document.createElement("summary");
+    row.className="resource-row";
+    const size=document.createElement("small");
+    size.className="resource-meta";
+    size.textContent=tokens(item);
+    title.append(item.name,size);
+    const description=document.createElement("p"), source=document.createElement("p");
+    const restriction=item.effectiveTools && "Available tools in this mode: "+(item.effectiveTools.join(", ") || "none")+
+      ". Delegated investigations share this agent’s inspection limits.";
+    description.textContent=[item.problem || item.description,restriction].filter(Boolean).join(" ");
+    source.className="resource-meta";
+    source.textContent=item.source;
+    details.append(title,description,source);
+
+    const pick=document.createElement("input"), toggle=document.createElement("input");
+    pick.type=kind==="skill" ? "checkbox" : "radio";
+    if (kind==="agent") pick.name="conversationAgent";
+    pick.checked=kind==="skill" ? chosenSkills.has(item.id) : chosenAgent===item.id;
+    pick.disabled=!available(item) && (kind==="agent" || !pick.checked);
+    pick.setAttribute("aria-label","Use "+item.name+" in this chat");
+    pick.onchange=()=>{
+      if (kind==="agent") chosenAgent=item.id;
+      else if (pick.checked) chosenSkills.add(item.id);
+      else chosenSkills.delete(item.id);
+      if (!available(item)) pick.disabled=!pick.checked;
+    };
+    toggle.type="checkbox";
+    toggle.className="resource-switch";
+    toggle.setAttribute("role","switch");
+    toggle.setAttribute("aria-label","Enable "+item.name+" in this workspace");
+    toggle.checked=available(item);
+    toggle.disabled=Boolean(item.disabled);
+    toggle.onchange=()=>setAvailability(toggle.checked,item.id);
+    row.append(details,pick,toggle);
+    rows.append(row);
+    if (restoreFocus===item.id) toggle.focus();
+  }
+  function render() {
+    const items=catalog.filter(item=>item.kind===kind);
+    const usable=items.filter(item=>!item.disabled), active=usable.filter(available);
+    const total=active.reduce((sum,item)=>sum+item.tokens,0);
+    by("resourceCount").textContent=active.length+" of "+items.length+" enabled"+
+      (Number.isFinite(total) ? " · ~"+total.toLocaleString()+" tokens available" : "");
+    bulk.disabled=usable.length===0;
+    bulk.checked=active.length>0 && active.length===usable.length;
+    bulk.indeterminate=active.length>0 && active.length<usable.length;
+    bulk.setAttribute("aria-label","Enable all "+kind+"s in this workspace");
+    const saved=kind==="skill" ? [...chosenSkills] : chosenAgent ? [chosenAgent] : [];
+    for (const id of saved) {
+      if (!items.some(item=>item.id===id)) items.push({id,name:"Unavailable",source:id,disabled:true,problem:"File no longer found."});
     }
-    if (selection.agent && !agents.some(item=>item.id===selection.agent))
-      agent.add(new Option("Unavailable · "+selection.agent,selection.agent));
-    agent.value=selection.agent || "";
-    agent.onchange();
-    const checks=items.filter(item=>item.kind==="skill");
-    for (const id of selection.skills || [])
-      if (!checks.some(item=>item.id===id)) checks.push({id,name:"Unavailable",source:id,disabled:true});
-    skills.replaceChildren();
-    for (const item of checks) {
-      const label=document.createElement("label"), input=document.createElement("input"), detail=document.createElement("small");
-      input.type="checkbox";
-      input.value=item.id;
-      input.checked=selection.skills?.includes(item.id) || false;
-      input.disabled=Boolean(item.disabled && !input.checked);
-      detail.textContent=[item.problem || item.description,[item.scope,item.source].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
-      label.append(input," "+item.name+(item.disabled ? " (unavailable)" : ""),detail);
-      skills.append(label);
+    const scroll=rows.scrollTop;
+    rows.replaceChildren();
+    if (kind==="agent") {
+      const row=document.createElement("label"), pick=document.createElement("input"), label=document.createElement("span");
+      row.className="resource-row";
+      label.textContent="Generic agent";
+      pick.type="radio";
+      pick.name="conversationAgent";
+      pick.checked=!chosenAgent;
+      pick.onchange=()=>{chosenAgent="";};
+      row.append(label,pick);
+      rows.append(row);
     }
-    if (!checks.length) skills.textContent="No skills found. Add .codefactory/skills/<name>/SKILL.md in this workspace.";
-    status.textContent=agents.length ? "" : "To add a custom agent, create .codefactory/agents/<name>.md in this workspace.";
-    loaded=true;
-    apply.disabled=false;
+    for (const [scope,name] of [["workspace","Workspace"],["personal","Personal"],[undefined,"Unavailable"]]) {
+      const group=items.filter(item=>item.scope===scope);
+      if (!group.length) continue;
+      const heading=document.createElement("h3");
+      heading.textContent=name+" "+kind+"s";
+      rows.append(heading);
+      group.forEach(rowFor);
+    }
+    if (!items.length) {
+      const empty=document.createElement("p");
+      empty.textContent=kind==="skill" ? "No skills found. Add .codefactory/skills/<name>/SKILL.md in this workspace." :
+        "No custom agents found. Add .codefactory/agents/<name>.md in this workspace.";
+      rows.append(empty);
+    }
+    rows.scrollTop=scroll;
+    if (restoreFocus==="all") bulk.focus();
+    restoreFocus=undefined;
   }
   return {
     lock(value) { locked=value; button.disabled=value || !enabled; if (value && dialog.open) dialog.close(); },
@@ -70,19 +150,32 @@ function customizationControls(by,post,estimateDraft) {
         if (dialog.open) dialog.close();
         summarize();
       } else if (message.type==="ready") {
+        if (key!==message.conversationKey && dialog.open) dialog.close();
         key=message.conversationKey;
         enabled=message.canChooseCustomizations;
         button.disabled=locked || !enabled;
         summarize(message.customizations);
       } else if (key && key===message.conversationKey) {
-        if (message.type==="customizations" && dialog.open) render(message.items,message.selection);
-        if (message.type==="customizationsSaved") {
+        if (message.type==="customizations") {
+          if (message.availabilityChanged) estimateDraft();
+          if (!dialog.open) return;
+          if (!message.availabilityChanged || !loaded) {
+            chosenAgent=message.selection?.agent || "";
+            chosenSkills=new Set(message.selection?.skills || []);
+          }
+          catalog=message.items;
+          loaded=true;
+          scanning(false);
+          status.textContent="";
+          render();
+        } else if (message.type==="customizationsSaved") {
           summarize(message.selection);
           if (dialog.open) dialog.close();
           estimateDraft();
-        } else if (message.type==="customizationsError") {
+        } else if (message.type==="customizationsError" && dialog.open) {
+          scanning(false);
+          if (loaded) render();
           status.textContent=message.error;
-          apply.disabled=!loaded;
         }
       }
     }
@@ -588,6 +681,18 @@ function conversationCitation(label,target) {
     const label = labels[event.phase] || "";
     if (by("turnActivity").textContent !== label) by("turnActivity").textContent = label;
   }
+  function showLoadedSkills(skills=[]) {
+    const details=by("loadedSkills");
+    details.open=false;
+    details.hidden=skills.length===0;
+    by("loadedSkillsSummary").textContent=skills.length===1 ? "Loaded skill · "+skills[0].name :
+      skills.length ? "Loaded "+skills.length+" skills" : "";
+    by("loadedSkillsList").replaceChildren(...skills.map(skill=>{
+      const item=document.createElement("li");
+      item.textContent=skill.name+" · ~"+skill.tokens.toLocaleString()+" tokens";
+      return item;
+    }));
+  }
   // Keep the journal index on each article so search, citations and paging
   // can still target one step within a turn.
   function markThinking(article,index) {
@@ -643,9 +748,25 @@ function conversationCitation(label,target) {
     else chat.append(article);
     return renderer;
   }
+  let pendingArticle;
+  function revealPendingAnswer() {
+    if (!pendingArticle) return;
+    const article = pendingArticle;
+    pendingArticle = undefined;
+    const group = article.parentElement;
+    const focused = group.firstElementChild === document.activeElement;
+    delete article.dataset.thinking;
+    group.after(article);
+    if (group.childElementCount === 1) {
+      group.remove();
+      if (focused) { article.tabIndex = -1; article.focus({preventScroll:true}); }
+    }
+    if (turn) turn.firstShownMs ??= clock()-turn.start;
+  }
   function finishReply(work, index) {
     if (!reply) return;
     const follow = !awayFromLatest();
+    revealPendingAnswer();
     if (transcript) reply.finish(work,index);
     else reply.append("", true);
     reply = undefined;
@@ -815,6 +936,7 @@ function conversationCitation(label,target) {
         outgoingRow = chat.lastElementChild;
       }
       runningKey = m.conversationKey;
+      showLoadedSkills();
       activeSide = m.sideQuestion === true;
       replyHasText = false;
       by("reportFailure").hidden = true;
@@ -837,6 +959,8 @@ function conversationCitation(label,target) {
     } else if (m.type === "sentAttachments" && outgoingRow?.isConnected && transcript) {
       outgoingRow.dataset.messageIndex=String(m.index);
       transcript.showUserTurn(outgoingRow,m.text,m.attachments);
+    } else if (m.type === "skillsLoaded" && turn && m.conversationKey===runningKey) {
+      showLoadedSkills(m.skills);
     } else if (m.type === "turnActivity" && turn) {
       turn.writing = false;
       turn.model = m.model;
@@ -845,7 +969,8 @@ function conversationCitation(label,target) {
     } else if (m.type === "toolCommentary" && runningKey === m.conversationKey && replyHasText) {
       // A completion can stream text before it declares a tool call. Once the
       // round is known, keep that preamble out of the subsequent answer.
-      const article = chat.lastElementChild;
+      const article = pendingArticle || chat.lastElementChild;
+      pendingArticle = undefined;
       finishReply();
       markThinking(article,m.index);
       groupThinkingRows();
@@ -872,9 +997,16 @@ function conversationCitation(label,target) {
     } else if (m.type === "delta") {
       if (m.text) replyHasText = true;
       const follow = !awayFromLatest();
+      if (reply && m.text && m.pendingToolDecision && !pendingArticle) {
+        // Keep ambiguous streamed text available on demand until the provider
+        // identifies the round. Move the same article out if it is the answer.
+        pendingArticle = chat.lastElementChild;
+        markThinking(pendingArticle);
+        groupThinkingRows();
+      } else if (!m.pendingToolDecision) revealPendingAnswer();
       reply?.append(m.text);
       if (follow) showLatest();
-      if (turn && m.text && !turn.writing) {
+      if (turn && m.text && !turn.writing && (!pendingArticle || pendingArticle.parentElement.open)) {
         turn.firstShownMs ??= clock()-turn.start;
         turn.writing = true;
         showPhase({phase:"writing",model:turn.model});
@@ -906,6 +1038,7 @@ function conversationCitation(label,target) {
       by("manageSchedule").hidden = true;
       if (by("scheduleDialog").open) by("scheduleDialog").close();
       runningKey=undefined; savedSession=false; by("sideQuestion").checked=false;
+      showLoadedSkills();
       activeFollowup = undefined;
       if (desktopQueue) { awaitingDraftReady = true; drawWaiting(); }
       by("insightLastTurn").textContent = "None recorded";
@@ -915,6 +1048,7 @@ function conversationCitation(label,target) {
       if (retryFallback && retryButton.parentElement!==retryFallback) retryFallback.append(retryButton);
       retryButton.hidden=true;
       chat.replaceChildren();
+      pendingArticle = undefined;
       historyGap = undefined;
       jumpLatest.hidden = true;
       before=null;by("earlier").hidden=true;

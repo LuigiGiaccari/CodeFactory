@@ -99,6 +99,70 @@ test("custom agents intersect their tool list with the current mode and delegate
   assert.equal(permits("review","github/pull_request_read"),false);
 });
 
+test("resource toggles persist per workspace and only loaded skills produce activity",async t=>{
+  const requests=[];
+  const {workspace,engine,home}=await setup(t,request=>{
+    requests.push(request);
+    return {content:"Done."};
+  });
+  const agent="workspace:.github/agents/qa.md", skill="workspace:.github/skills/first.md", second="workspace:.github/skills/second.md";
+  async function define(root,id,body) {
+    const file=path.join(root,id.split(":")[1]);
+    await fs.mkdir(path.dirname(file),{recursive:true});
+    await fs.writeFile(file,body);
+  }
+  const agentBody="Review the changes.", skillBody="Check unicode ✓ and line endings.";
+  await define(workspace,agent,"---\ntools: [read]\n---\n"+agentBody);
+  await define(workspace,skill,skillBody);
+  const set=(kind,enabled,id)=>engine.setCustomizationEnabled({workspace,kind,id,enabled});
+  const events=[];
+  const onActivity=event=>events.push(event);
+  const selection={agent,skills:[skill]};
+  const input={workspace,prompt:"Start",customizations:selection,onActivity};
+  const result=await engine.run(input);
+  const tokens=Math.ceil(Buffer.byteLength(skillBody)/4);
+  const loaded=[{id:skill,name:"first",tokens}];
+  assert.deepEqual(result.loadedSkills,loaded);
+  assert.deepEqual(events.filter(e=>e.phase==="skillsLoaded").map(e=>e.skills),[loaded]);
+  assert.match(requests.at(-1).messages[0].content,/Check unicode/);
+  assert.match(requests.at(-1).messages[0].content,/Review the changes/);
+  assert.ok(!requests.at(-1).tools.some(tool=>tool.function.name==="write_file"));
+  const {sessionId}=result;
+  await Promise.all([set("skill",false),set("agent",false,agent)]);
+  await define(workspace,second,"Another skill");
+  const resumed=await createEngine({profilePath:path.join(path.dirname(home),"profile.json"),home});
+  const rows=await resumed.customizationCatalog({workspace});
+  for (const id of [agent,skill,second]) {
+    const row=rows.find(item=>item.id===id);
+    assert.equal(row.enabled,false);
+    assert.equal(row.disabled,false);
+    assert.ok(row.tokens>0);
+  }
+  assert.equal(rows.find(item=>item.id===skill).tokens,tokens);
+  events.length=0;
+  const next={workspace,sessionId,prompt:"Again",onActivity};
+  assert.deepEqual((await resumed.run(next)).loadedSkills,[]);
+  assert.deepEqual(await resumed.customizationSelection({workspace,sessionId}),selection);
+  assert.ok(!events.some(e=>e.phase==="skillsLoaded"));
+  assert.doesNotMatch(requests.at(-1).messages[0].content,/Check unicode|Review the changes/);
+  assert.ok(requests.at(-1).tools.some(tool=>tool.function.name==="write_file"));
+  const other=path.join(path.dirname(home),"other-repo");
+  await define(other,skill,skillBody);
+  assert.equal((await resumed.customizationCatalog({workspace:other})).find(item=>item.id===skill).enabled,true);
+  await set("skill",true,skill);
+  events.length=0;
+  const estimate=await resumed.estimateContext(next);
+  assert.ok(estimate.breakdown.find(row=>row.label==="Skills & agents")?.tokens>0);
+  assert.deepEqual(events,[]);
+  assert.deepEqual((await resumed.run(next)).loadedSkills,loaded);
+  assert.match(requests.at(-1).messages[0].content,/Check unicode/);
+  await set("skill",false);
+  assert.deepEqual((await resumed.run(next)).loadedSkills,[]);
+  await set("skill",true);
+  assert.deepEqual((await resumed.run(next)).loadedSkills,loaded);
+  await assert.rejects(set("agent",true,skill),/Choose an entry/);
+});
+
 test("delegate separate read-only questions concurrently and account for every investigator request",async t=>{
   let arrived=0, release;
   const both = new Promise(resolve=>{release=resolve;});

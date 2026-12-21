@@ -61,6 +61,44 @@ test("installed CLI emits live tool and text events and one terminal result", as
   await assert.rejects(fs.stat(path.join(root, "note.txt")), {code:"ENOENT"});
 });
 
+test("installed CLI lists, toggles, selects and reports loaded resources",async t=>{
+  const {workspace,run,json,fail,requests}=await setup(t);
+  const root=await workspace("resources");
+  const skill="workspace:.github/skills/first.md", agent="workspace:.github/agents/qa.md";
+  for (const [id,body] of [[skill,"Check the color palette."],[agent,"Review all figures."]]) {
+    const file=path.join(root,id.split(":")[1]);
+    await fs.mkdir(path.dirname(file),{recursive:true});
+    await fs.writeFile(file,body);
+  }
+  const scope=["--workspace",root], args=["run",...scope,"--prompt","Check figures"];
+  const [entry]=await json(["skills","list",...scope]);
+  assert.equal(entry.id,skill);
+  assert.equal(entry.enabled,true);
+  assert.equal(entry.tokens,6);
+  const listing=await run(["agents","list",...scope]);
+  assert.equal(listing.code,0,listing.err);
+  assert.match(listing.out,/qa\.md.*on.*tokens/);
+  const first=events(await run([...args,"--agent",agent,"--skill",skill,"--stream"]),"succeeded",0);
+  const loaded=[{id:skill,name:"first",tokens:6}];
+  assert.deepEqual(first.find(row=>row.phase==="skillsLoaded").skills,loaded);
+  assert.deepEqual(first.at(-1).loadedSkills,loaded);
+  assert.match(requests.at(-1).messages[0].content,/Review all figures/);
+  const resume=[...args,"--session",first.at(-1).sessionId];
+  await json(["skills","off","--id",skill,...scope]);
+  assert.equal((await json(["skills","list",...scope]))[0].enabled,false);
+  assert.deepEqual((await json(resume)).loadedSkills,[]);
+  assert.doesNotMatch(requests.at(-1).messages[0].content,/Check the color palette/);
+  await json(["skills","on","--all",...scope]);
+  const plain=await run(resume);
+  assert.equal(plain.code,0,plain.err);
+  assert.match(plain.err,/Loaded skills: "first"/);
+  assert.doesNotMatch(plain.out,/Loaded skills/);
+  assert.deepEqual((await json([...resume,"--clear-customizations"])).loadedSkills,[]);
+  assert.doesNotMatch(requests.at(-1).messages[0].content,/Review all figures|Check the color palette/);
+  await fail(["skills","off",...scope],/--id or .*--all/);
+  await fail(["skills","off","--all","--id",skill,...scope],/--id or .*--all/);
+});
+
 test("schema streams emit the validated value and omit unvalidated text events", async t => {
   const {workspace, run, stream} = await setup(t);
   const root = await workspace("schema progress"), file = path.join(root, "value.json");
