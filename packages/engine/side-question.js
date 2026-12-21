@@ -8,7 +8,7 @@ export async function runSideQuestion(parent, save, answer) {
     throw Error("Start a conversation before asking a side question.");
   const messages = projected(parent).slice();
   const start = messages.length;
-  const userMessageIndex = (parent.messageOffset ?? 0)+parent.messages.length;
+  const parentStart = (parent.messageOffset ?? 0)+parent.messages.length;
   const scratch = {...parent, messages, mode:"ask", compaction:undefined, restartTurns:[], ledger:parent.ledger ?? []};
   if (parent.archivedCosts) Object.defineProperty(scratch,"archivedCosts",{value:parent.archivedCosts});
   let stored = false, answered = false;
@@ -28,11 +28,13 @@ export async function runSideQuestion(parent, save, answer) {
     await save();
   }
   try {
-    const result = await answer(scratch,saveExchange,userMessageIndex);
-    return {...result, mode:parent.mode, userMessageIndex, replyIndex:(parent.messageOffset ?? 0)+parent.messages.length-1};
+    // A projected context can omit archived turns or earlier side exchanges.
+    // Public transcript indices always refer to the parent journal.
+    const result = await answer(scratch,saveExchange,parentStart);
+    return {...result, mode:parent.mode, userMessageIndex:parentStart, replyIndex:(parent.messageOffset ?? 0)+parent.messages.length-1};
   } catch (error) {
     error.sessionId = parent.sessionId;
-    if (stored) error.userMessageIndex = userMessageIndex;
+    if (stored) error.userMessageIndex = parentStart;
     throw error;
   }
 }

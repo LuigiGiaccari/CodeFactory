@@ -28,7 +28,7 @@ exports.run = async function run(vscode = require("vscode")) {
   const commands = await vscode.commands.getCommands(true);
   assert.ok(commands.includes("codefactory.open") && commands.includes("codefactory.chooseProfile") && commands.includes("codefactory.checkForUpdates"));
   let server;
-  let fixtureError;
+  let fixtureError, phase="activation";
   const requests=[];
   const priorityRequests=[];
   let greetingModel;
@@ -93,6 +93,7 @@ exports.run = async function run(vscode = require("vscode")) {
       "http://127.0.0.1:"+port,{timeout:10000}) : undefined;
     await vscode.commands.executeCommand("codefactory.open");
     await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT + ".commands", "activated");
+    phase="model and tool settings";
     if (browser && !process.env.CODEFACTORY_QA_LANGUAGE_ONLY) {
       const frame=await installedUI.chatFrame(browser);
       await modelPicker.verify(frame, "editor result");
@@ -102,11 +103,15 @@ exports.run = async function run(vscode = require("vscode")) {
       await routerSettings.verify(frame, {profile:process.env.CODEFACTORY_PROFILE,observedModels:priorityRequests,reply:"editor result"});
     }
     if (process.env.CODEFACTORY_QA_LANGUAGE_ONLY) {
+      phase="editor language service";
       await installedUI.language(browser,vscode);
     } else if (process.env.CODEFACTORY_QA_NATIVE_UI) {
       const run=require('node:util').promisify(require('node:child_process').execFile);
       const path=require('node:path');
-      const interact=phase=>installedUI.interact(phase,browser,vscode,requests);
+      const interact=name=>{
+        phase=name;
+        return installedUI.interact(name,browser,vscode,requests);
+      };
       async function reopenPanel() {
         const panel=vscode.window.tabGroups.all.flatMap(group=>group.tabs).find(tab=>tab.label==="CodeFactory");
         assert.ok(panel && await vscode.window.tabGroups.close(panel));
@@ -181,7 +186,9 @@ exports.run = async function run(vscode = require("vscode")) {
         await catalog.verifyFile(workspace,expected);
         assert.ok((await readRecords(sessionDir)).some(record=>record.messages.at(-1)?.content===outcome));
       }
+      phase="advanced workflows";
       await installedUI.advanced(browser,vscode,probe);
+      phase="editor language service";
       await installedUI.language(browser,vscode);
     } else if (port) {
       const frame=await installedUI.chatFrame(browser);
@@ -204,7 +211,9 @@ exports.run = async function run(vscode = require("vscode")) {
     if (process.env.CODEFACTORY_QA_RECEIPT)
       await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT, port || process.env.CODEFACTORY_QA_NATIVE_UI ? "streamed" : "activated");
   } catch(error) {
-    await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT+'.error',String(fixtureError?.message || error.stderr || error.message).slice(0,2000));
+    const failure=String(error.stderr || error.stack || error.message).slice(0,2000);
+    const provider=fixtureError ? "\nProvider fixture: "+String(fixtureError.stack || fixtureError.message).slice(0,2000) : "";
+    await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT+".error",phase+"\n"+failure+provider);
     throw error;
   } finally {
     if (server) {

@@ -143,12 +143,12 @@ export async function suggestionEntries(session,followup,signal,home) {
 
 // Yield only the records shown in chat. Both paging and search use the raw
 // journal index so links survive segmentation and skipped tool messages.
-export async function* visibleMessages(home,manifest,before,signal,workTurns) {
+export async function* visibleMessages(home,manifest,before,signal,workTurns,first=0) {
   const parts = descriptors(manifest,"messages");
   let end = partCount(parts) + manifest.messages.length;
   if (before === undefined) before = end;
   if (!Number.isSafeInteger(before) || before < 0 || before > end) throw Error("Choose a valid history cursor.");
-  for (let i=parts.length;i>=0;i--) {
+  for (let i=parts.length;i>=0 && end>first;i--) {
     signal?.throwIfAborted();
     const start = end - (i === parts.length ? manifest.messages.length : parts[i].count);
     // Archive segments filled with tool output can be much larger than the
@@ -156,7 +156,7 @@ export async function* visibleMessages(home,manifest,before,signal,workTurns) {
     const hidden = i < parts.length && parts[i].hasVisibleText === false;
     if (before > start && (!hidden || workTurns?.size)) {
       const rows = i === parts.length ? manifest.messages : hidden ? [] : await readPart(home,parts[i]);
-      for (let index=Math.min(before,end)-1;index>=start;index--) {
+      for (let index=Math.min(before,end)-1;index>=Math.max(start,first);index--) {
         // Legacy unsegmented journals may have no disk reads between thousands
         // of entries. Let the desktop process receive cancellation during a scan.
         if (signal && rows.length > recordsPerPart && index % 512 === 0) {
@@ -178,6 +178,23 @@ export async function* visibleMessages(home,manifest,before,signal,workTurns) {
     }
     end = start;
   }
+}
+
+// Keep the cursor in journal coordinates. Even an old citation needs only
+// the segments near its target, including segments sealed after the lookup.
+export async function evidenceWindow(home,manifest,index,signal) {
+  const total = partCount(descriptors(manifest,"messages")) + manifest.messages.length;
+  if (!Number.isSafeInteger(index) || index < 0 || index >= total)
+    throw Error("Choose a message returned by conversation search.");
+  const rows = [];
+  for await (const row of visibleMessages(home,manifest,Math.min(total,index+17),signal,undefined,Math.max(0,index-16))) {
+    if (row.sideQuestion) continue;
+    rows.push(row);
+  }
+  rows.reverse();
+  const at = rows.findIndex(row => row.index === index);
+  if (at < 0) throw Error("Choose a message returned by conversation search.");
+  return rows.slice(Math.max(0,at-2),at+3);
 }
 
 function costPrefix(manifest, parts, count) {

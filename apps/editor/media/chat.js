@@ -1,3 +1,18 @@
+// A citation opens only a saved message in the current workspace. The host
+// validates the session and journal index when it receives the resume request.
+function conversationCitation(label,target) {
+  const found = /^codefactory:\/\/chat\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(0|[1-9]\d*)$/i.exec(target);
+  if (!found || !Number.isSafeInteger(Number(found[2]))) return;
+  const link = document.createElement("button");
+  link.type = "button";
+  link.className = "chat-citation";
+  link.textContent = label;
+  link.title = "Open cited conversation message";
+  link.onclick = () => link.dispatchEvent(new CustomEvent("open-chat-citation",{bubbles:true,
+    detail:{sessionId:found[1],focusIndex:Number(found[2])}}));
+  return link;
+}
+
 (() => {
   const editor = typeof acquireVsCodeApi === "function" ? acquireVsCodeApi() : null;
   const transport = editor || window.codefactory;
@@ -22,6 +37,37 @@
     chat = by("chat"),
     status = by("status");
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
+  let schedule, reservedSchedule;
+  function drawSchedule(item) {
+    schedule = item;
+    by("scheduleForm").hidden = !!item;
+    by("cancelSchedule").hidden = !item;
+    const summary = item ? new Date(item.nextAt).toLocaleString()+" · "+item.remaining+" remaining" : "";
+    by("scheduledDetails").textContent = item ? item.prompt+" — "+summary : "";
+    by("manageSchedule").textContent = summary ? "Scheduled follow-up · "+summary : "Scheduled follow-up";
+  }
+  by("manageSchedule").onclick = () => {
+    by("scheduleStatus").textContent = "";
+    by("schedulePrompt").value = prompt.value.slice(0,8000);
+    const next = new Date(Date.now()+20*60000);
+    by("scheduleAt").value = new Date(next.getTime()-next.getTimezoneOffset()*60000).toISOString().slice(0,19);
+    by("scheduleDialog").showModal();
+    post("getSchedule",{conversationKey:reportingKey});
+  };
+  by("scheduleForm").onsubmit = event => {
+    event.preventDefault();
+    by("scheduleStatus").textContent = "";
+    post("createSchedule",{conversationKey:reportingKey,prompt:by("schedulePrompt").value,
+      nextAt:new Date(by("scheduleAt").value).getTime(),remaining:Number(by("scheduleCount").value),
+      intervalMinutes:Number(by("scheduleInterval").value),model:by("models").value,profile:by("presets").value});
+  };
+  by("cancelSchedule").onclick = () => {
+    if (schedule) post("cancelSchedule",{conversationKey:reportingKey,id:schedule.id});
+  };
+  by("closeSchedule").onclick = () => by("scheduleDialog").close();
+  chat.addEventListener("open-chat-citation",event => {
+    if (!locked && workspaceKey) post("resume",{...event.detail,workspaceKey});
+  });
   let runningKey, activeSide = false, savedSession = false, held = true, waiting = [], replyHasText = false;
   by("sideQuestion").onchange = () => estimateDraft();
   function writeWaiting() {
@@ -90,6 +136,9 @@
       };
       target.after(historyGap);
     }
+    target.tabIndex = -1;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"center"});
     target.dispatchEvent(new CustomEvent("focus-search-result",{bubbles:true,detail:{sessionId,index,sourceTurn}}));
   }
   let reply,
@@ -101,15 +150,18 @@
   function draftText() {
     return by("retryDialog").open ? by("retryText").value : prompt.value;
   }
+  function draftBlocked(requestedModel) {
+    const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
+    return locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || (waitingForModel && !requestedModel);
+  }
   function updateSend() {
     drawWaiting();
     // Ordinary drafts can use the picker immediately. For possible directives
     // only the engine decides whether the text names a model or is an ordinary instruction.
     const needsEstimate = imageNames.length && /^\s*(?:\/model|(?:please\s+)?use)(?:\s|$)/i.test(draftText());
     const requested = needsEstimate && imageEstimate?.requestedModel;
-    const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
-    const draftBlocked = locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || (waitingForModel && !requested);
-    suggestions.updateButtons(draftBlocked);
+    const blocked = draftBlocked(requested);
+    suggestions.updateButtons(blocked);
     const checking = needsEstimate && !imageEstimate;
     const unknown = needsEstimate && imageEstimate?.unavailable;
     const model = requested || by("models").value;
@@ -127,7 +179,7 @@
         by("chooseImageModel").hidden = !incompatible || !!requested || !imageRoutes?.models.length;
       }
     }
-    by("send").disabled = draftBlocked || !!imagePastePending?.() || incompatible ||
+    by("send").disabled = blocked || !!imagePastePending?.() || incompatible ||
       hasMissingAttachments || !!checking || !!unknown || (imageNames.length > 0 && !imageRoutes);
     if (by("retryDialog").open) by("sendRetry").disabled = by("send").disabled;
   }
@@ -260,7 +312,7 @@
     window.clearInterval?.(progressTimer);
     by("turnActivity").setAttribute("data-elapsed","");
   }
-  function row(label, text, prepend=false,index,work,sideQuestion=false,attachments,steering=false) {
+  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments}={}) {
     if (transcript) {
       const result = transcript.row(label, text, prepend, index, work, attachments,!sideQuestion && !steering);
       if (sideQuestion) (prepend ? chat.firstElementChild : chat.lastElementChild)?.querySelector(".turn-author")?.append(" · Side question");
@@ -318,6 +370,18 @@
     if (!m || typeof m !== "object") return;
     insights.receive(m);
     if (m.conversationKey && ["location","ready","running"].includes(m.type)) reportingKey = m.conversationKey;
+    if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !draftBlocked() && !by("rewriteDialog").open) {
+      reservedSchedule = {key:m.conversationKey,id:m.id};
+      lock(true);
+      post("takeScheduled",{conversationKey:m.conversationKey,id:m.id});
+    } else if (m.type === "scheduleReleased" && reservedSchedule?.key === m.conversationKey && reservedSchedule?.id === m.id) {
+      reservedSchedule = undefined;
+      lock(false);
+    }
+    if (m.type === "scheduleState" && m.conversationKey === reportingKey) drawSchedule(m.item);
+    if (m.type === "scheduleError" && m.conversationKey === reportingKey) {
+      (by("scheduleDialog").open ? by("scheduleStatus") : status).textContent = m.message;
+    }
     if (routerSettings(m) || mcpSettings(m) || plans(m)) return;
     workflow(m);
     permissions(m);
@@ -351,6 +415,7 @@
       updateSend();
     } else if (m.type === "ready") {
       savedSession = !!m.sessionId;
+      by("manageSchedule").hidden = !savedSession;
       // Resuming can render user messages before the restart scope is ready.
       transcript?.syncRestart();
       const preset = by("presets").value;
@@ -369,6 +434,11 @@
       selectDraft(m);
       estimateDraft();
     } else if (m.type === "running") {
+      reservedSchedule = undefined;
+      if (m.scheduledPrompt) {
+        row("You",m.scheduledPrompt);
+        outgoingRow = chat.lastElementChild;
+      }
       runningKey = m.conversationKey;
       activeSide = m.sideQuestion === true;
       replyHasText = false;
@@ -384,7 +454,7 @@
       progressTimer = window.setInterval?.(elapsed,1000);
       submittedAt = undefined;
       const follow = !awayFromLatest();
-      reply = row("CodeFactory", "",false,undefined,undefined,activeSide);
+      reply = row("CodeFactory", "",false,undefined,undefined,{sideQuestion:activeSide});
       if (follow) showLatest();
       status.textContent = "";
       showPhase({phase:"preparing"});
@@ -401,7 +471,7 @@
       else chat.lastElementChild?.remove();
       for (const item of m.items) {
         waiting = waiting.filter(other => other.id!==item.id);
-        row("You",item.text);
+        row("You",item.text,false,undefined,undefined,{steering:true});
       }
       reply = row("CodeFactory","");
       replyHasText = false;
@@ -437,6 +507,10 @@
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "clear") {
+      if (reservedSchedule) { reservedSchedule = undefined; lock(false); }
+      drawSchedule(null);
+      by("manageSchedule").hidden = true;
+      if (by("scheduleDialog").open) by("scheduleDialog").close();
       runningKey=undefined; savedSession=false; by("sideQuestion").checked=false;
       stopProgress();
       lastProblem = lastIssueUrl = reportingKey = "";
@@ -463,7 +537,7 @@
       by("openIssue").hidden = true;
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
-      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry.sideQuestion,entry.attachments,entry.steering);
+      for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry);
       placeRetry();
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
@@ -478,7 +552,7 @@
         const next = historyGap.nextSibling;
         for (const entry of m.entries) {
           if (entry.index <= m.gapAfter) continue;
-          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work,entry.sideQuestion,entry.attachments,entry.steering);
+          row(entry.role==="user"?"You":"CodeFactory",entry.text,false,entry.index,entry.work,entry);
           chat.insertBefore(chat.lastElementChild,next);
         }
         if (m.before == null || m.before <= m.gapAfter+1) {
@@ -500,7 +574,7 @@
       const retryFocused=document.activeElement===retryButton;
       if (!m.prepend) chat.replaceChildren();
       for (const entry of m.prepend?[...m.entries].reverse():m.entries)
-        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work,entry.sideQuestion,entry.attachments,entry.steering);
+        row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work,entry);
       placeRetry();
       if (retryFocused) retryButton.focus({preventScroll:true});
       if (m.prepend) chat.scrollTop = previousTop + chat.scrollHeight - height;
@@ -546,8 +620,8 @@
       by("openIssue").hidden = false;
       by("previewIssue").hidden = true;
     } else if (m.type === "sendFailed") {
-      failedSide=m.sideQuestion===true;
       lastProblem = m.problem || "";
+      failedSide=m.sideQuestion===true;
       failedMessage=m.prompt;
       failedIndex=Number.isSafeInteger(m.index) ? String(m.index) : "";
       if (draftKey) {
@@ -654,11 +728,11 @@
     estimateDraft();
   };
   function submit(text,clearComposer,{queued=false}={}) {
-    if ((!text && (editor || !imageNames.length)) || (queued ? locked || setupIncomplete : by("send").disabled)) return false;
+    if ((!text && (editor || !imageNames.length)) || (queued ? draftBlocked() : by("send").disabled)) return false;
     const sideQuestion = !queued && savedSession && by("sideQuestion").checked;
     if (sideQuestion) by("sideQuestion").checked=false;
     submittedAt = clock();
-    row("You", text || imageNames.map(name => "Image: "+name).join("\n"),false,undefined,undefined,sideQuestion);
+    row("You", text || imageNames.map(name => "Image: "+name).join("\n"),false,undefined,undefined,{sideQuestion});
     outgoingRow=chat.lastElementChild;
     showLatest();
     failedMessage="";

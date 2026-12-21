@@ -49,7 +49,7 @@ function createDesktopTranscript(chat, openRestart) {
         parent.append(strong);
       } else if (match[4] !== undefined) {
         const target = match[5].replace(/^<|>$/g,"");
-        parent.append((!match[3] && fileReference(match[4],target,false)) || match[0]);
+        parent.append((!match[3] && (conversationCitation(match[4],target) || fileReference(match[4],target,false))) || match[0]);
       } else {
         parent.append(fileReference(match[6],match[6],true) || match[0]);
       }
@@ -277,6 +277,7 @@ function createDesktopTranscript(chat, openRestart) {
   function restartUnavailable() { return restartLauncher.hidden || restartLauncher.disabled; }
   function setUserIndex(article,index) {
     article.dataset.messageIndex = String(index);
+    if (article.dataset.restartable === "false") return;
     const restart = element("button","restart-from-here","Restart from here");
     restart.type = "button";
     restart.setAttribute("aria-haspopup","dialog");
@@ -333,6 +334,7 @@ function createDesktopTranscript(chat, openRestart) {
     article.append(author, body);
     let writer;
     if (user) {
+      if (!restartable) article.dataset.restartable = "false";
       showUserTurn(article,text,attachments);
       if (restartable && Number.isSafeInteger(index)) setUserIndex(article,index);
     } else {
