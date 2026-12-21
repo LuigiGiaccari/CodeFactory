@@ -1,3 +1,4 @@
+import { usageMarkdown } from "./usage-summary.mjs";
 import { contextPanel } from "./context-panel.mjs";
 import { basename, relative } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -6,7 +7,7 @@ export function createChatHost(api) {
   let engine, engineScope;
   let workspace;
   let busy;
-  let sessionId, activeJobSession;
+  let sessionId, activeJobSession, activeUsageSession;
   // Improving a New draft can create a metered session before its first turn.
   // Keep that draft reachable when another conversation becomes selected.
   let promptDrafts = {...api.promptDrafts};
@@ -25,7 +26,8 @@ export function createChatHost(api) {
   const scheduledTrigger = Symbol("scheduled occurrence");
   let restartReview, restartOrigin, restartTrail = [];
   const lifetime=new AbortController();
-  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","getRequestInsights"]);
+  const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights"]);
+  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule"]);
   const post = (type, data = {}) => api.post({ type, ...data });
   const approveBudget = pause => api.confirmAction("Raise the conversation budget and continue?",
     pause.display+"\n\nCurrent threshold: "+pause.currency+" "+pause.amount+
@@ -79,9 +81,10 @@ export function createChatHost(api) {
   }
   const context=contextPanel(api,getEngine,post);
   let routingEngine, imageRoutes;
-  let estimation;
+  let estimation, latestEstimate;
   async function estimateDraft(message) {
     estimation?.abort();
+    latestEstimate=undefined;
     const controller = new AbortController();
     estimation = controller;
     const key = conversationKey;
@@ -93,13 +96,17 @@ export function createChatHost(api) {
         responseDetail,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
         model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(),
         editorTools:api.editorContext?.tools,signal:controller.signal});
-      if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,...estimate});
+      if (key === conversationKey && !controller.signal.aborted) {
+        latestEstimate=estimate;
+        post("contextEstimate",{ticket:message.ticket,...estimate});
+      }
     } catch (error) {
       if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,unavailable:true,
         ...(error.modelDirectiveRange && {modelDirectiveRange:error.modelDirectiveRange})});
     }
   }
   function changeConversation(id) {
+    latestEstimate=undefined;
     clearTimeout(scheduleTimer);
     estimation?.abort();
     suggestionRequest?.controller.abort();
@@ -550,6 +557,26 @@ export function createChatHost(api) {
         const text = message.type === "readPlan" ? await instance.readPlan({workspace,sessionId})
           : await instance.savePlan({workspace,sessionId,text:message.text,previousText:message.previousText});
         post("plan",{ticket:message.ticket,text});
+      } else if (message.type==="copyUsageSummary" || message.type==="saveUsageSummary") {
+        const key=message.conversationKey;
+        if (!workspace || key!==conversationKey) return;
+        try {
+          const instance=await getEngine();
+          const snapshot=await instance.conversationUsageSummary({workspace,sessionId:activeUsageSession || sessionId});
+          if (key!==conversationKey || lifetime.signal.aborted) return;
+          const text=usageMarkdown(snapshot,latestEstimate);
+          let status;
+          if (message.type==="copyUsageSummary") {
+            await api.copyUsageSummary(text);
+            status="Summary copied.";
+          } else {
+            const file=await api.saveUsageSummary(text);
+            status=file ? "Summary saved to "+file+"." : "";
+          }
+          if (key===conversationKey) post("usageSummaryStatus",{conversationKey:key,text:status});
+        } catch (error) {
+          if (key===conversationKey) post("usageSummaryStatus",{conversationKey:key,text:error.message});
+        }
       } else if (message.type==="getRequestInsights" || message.type==="setConversationBudget") {
         const key=message.conversationKey;
         if (key!==conversationKey || !workspace) return;
@@ -560,10 +587,10 @@ export function createChatHost(api) {
               ...(!sessionId && {mode,actPermissions:await permissionsForNewTurn(instance)})});
             if (!sessionId) await refreshSession(result.sessionId);
           }
-          const state=await instance.requestInsights({workspace,sessionId});
-          if (key===conversationKey) post("requestInsights",{conversationKey:key,...state});
+          const state=await instance.requestInsights({workspace,sessionId:activeUsageSession || sessionId,before:message.before});
+          if (key===conversationKey) post("requestInsights",{conversationKey:key,requestedBefore:message.before,ticket:message.ticket,...state});
         } catch (error) {
-          if (key===conversationKey) post("requestInsightsError",{conversationKey:key,message:error.message});
+          if (key===conversationKey) post("requestInsightsError",{conversationKey:key,ticket:message.ticket,message:error.message});
         }
       } else if (message.type === "setResponseDetail") {
         const instance = await getEngine();
@@ -770,6 +797,10 @@ export function createChatHost(api) {
             profile: message.profile || undefined,
             signal: controller.signal,
             onActivity(event) { activity = event; post("turnActivity",event); },
+            onUsageChanged({sessionId:owner}) {
+              activeUsageSession=owner;
+              post("usageChanged",{conversationKey});
+            },
             onJobStarted({sessionId:owner,job}) {
               activeJobSession = owner;
               post("agentJobStarted",{conversationKey,workspaceKey:locationKey(),sessionId:owner,job});
@@ -882,7 +913,10 @@ export function createChatHost(api) {
           return;
         }
         if (!sessionId) await refreshSession(result.sessionId);
-        else if (result.cost) post("cost",{cost:result.cost});
+        else if (result.cost) {
+          post("cost",{cost:result.cost});
+          post("usageChanged",{conversationKey});
+        }
         if (!signal.aborted && key === conversationKey)
           post("suggestion",{conversationKey:key,ticket,draft:message.draft,text:result.suggestion,...(result.dismissed && {dismissed:true})});
       } catch (error) {
@@ -972,6 +1006,7 @@ export function createChatHost(api) {
     if (message.type==="suggest" && (!runRequested || (message.followup && !busy))) return suggest(message);
     // A reloaded renderer needs the committed transcript when the active run settles.
     if (runRequested && message.type !== "ready") {
+      if (usageReads.has(message.type)) return dispatch(message);
       const scoped = sessionId || (activeJobSession && message.monitorTicket!==undefined && ["jobList","jobCancel"].includes(message.type));
       return scoped && concurrentActions.has(message.type) ? dispatch(message) : Promise.resolve();
     }
@@ -983,7 +1018,7 @@ export function createChatHost(api) {
       runRequested = true;
       busy = new AbortController();
     }
-    const foreground = !["ready","historyPage","jobList","inbox","getRequestInsights"].includes(message.type);
+    const foreground = !["ready","historyPage","jobList","inbox",...usageReads].includes(message.type);
     const changesContext = startsRun ||
       ["new","resume","fork","openRestartOrigin","returnToRestart","chooseWorkspace","openProject","createProject","reconnectProjectFolder","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
     if (changesContext || (foreground && suggestionRequest?.automatic)) suggestionRequest?.controller.abort();
@@ -993,6 +1028,7 @@ export function createChatHost(api) {
     const result = enqueue(() => dispatch(message));
     if (startsRun) return result.finally(() => {
       runRequested = false;
+      activeUsageSession = undefined;
       activeJobSession = undefined;
       busy = undefined;
       acceptsSteering = false;

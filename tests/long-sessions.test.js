@@ -11,6 +11,53 @@ import { compactContext, estimateTokens, projected } from "../packages/engine/co
 import { secondaryText, suggest } from "../packages/engine/suggestions.js";
 import { expandJournal, historyPage, packJournal, saveTurnWork } from "../packages/engine/history.js";
 
+test("usage insights page archived calls and export full accounting without transcript or preview data",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-usage-pages-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const home=path.join(tmp,"data"),workspace=path.join(tmp,"workspace"),profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"main",models:[{id:"sample"}],profiles:[{id:"main",pool:["sample"],rules:[]}]}));
+  const engine=await createEngine({home,profilePath});
+  const draft=await engine.conversationUsageSummary({workspace});
+  assert.equal(draft.startedAt,null);
+  assert.deepEqual(draft.inferences,[]);
+  assert.equal(draft.cost.calls,0);
+  const sessionId=await withSession(home,workspace,undefined,async(session,_root,save)=>{
+    session.messages=[{role:"user",content:"personal prompt"}];
+    session.ledger=[{kind:"import-total",usage:{totalTokens:13}},...Array.from({length:212},(_,i)=>({
+      kind:"completion",model:i%2?"a":"b",status:i%3?"success":"failed",usage:{
+        inputTokens:80+i,cachedInputTokens:20,cacheWriteTokens:10,outputTokens:30
+      },cost:{source:"measured",amount:0,currency:"USD"}
+    }))];
+    await save();
+    return session.sessionId;
+  });
+  const scope={workspace,sessionId};
+  const newest=await engine.requestInsights(scope);
+  assert.ok(Number.isFinite(Date.parse(newest.startedAt)));
+  assert.deepEqual(newest.inferences.map(call=>call.index),Array.from({length:100},(_,i)=>i+114));
+  const middle=await engine.requestInsights({...scope,before:newest.before});
+  const oldest=await engine.requestInsights({...scope,before:middle.before});
+  assert.equal(oldest.before,null);
+  assert.equal(oldest.inferences.length,12);
+  const exported=await engine.conversationUsageSummary(scope);
+  assert.equal(exported.startedAt,newest.startedAt);
+  assert.deepEqual(exported.inferences,[...oldest.inferences,...middle.inferences,...newest.inferences]);
+  assert.equal(exported.inferences[0].model,"b");
+  assert.equal(exported.inferences[0].status,"failed");
+  assert.deepEqual(exported.inferences[0].tokenMix,{
+    read:20,write:10,input:50,output:30,unclassified:0,incompleteCalls:0,inputReported:true
+  });
+  assert.equal(exported.cost.importedTotals,true);
+  assert.equal(exported.cost.calls,212);
+  assert.equal(exported.cost.currencies[0].measuredCalls,212);
+  assert.doesNotMatch(JSON.stringify(exported),/personal prompt/);
+  await assert.rejects(engine.requestInsights({...scope,before:214}),/valid inference history cursor/);
+  await withSession(home,workspace,sessionId,async(session,_root,save)=>{delete session.startedAt; await save();});
+  assert.equal((await engine.requestInsights(scope)).startedAt,null);
+});
+
 test("the sidebar reads bounded headers across large sessions and recognizes legacy manifests and aliases",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-sidebar-scale-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
@@ -178,7 +225,8 @@ test("very long history migrates once and repeated resume preserves indices, acc
   const engine=await createEngine({profilePath,home});
   fromDisk.length=0;
   assert.ok((await engine.sessionState(fields)).compaction.count>0);
-  const {display,partialHistory,...cost}=await engine.conversationCost({...fields,includeModels:true});
+  const {display,partialHistory,budget,...cost}=await engine.conversationCost({...fields,includeModels:true});
+  assert.deepEqual(budget,{currency:"USD",amount:5});
   assert.deepEqual(cost,summarizeCosts(full.ledger));
   assert.equal((await engine.conversationCost(fields)).models,undefined);
   assert.equal((await engine.conversationPage({...fields,limit:8})).entries.at(-1).index,initial+7);

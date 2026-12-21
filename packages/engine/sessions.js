@@ -6,6 +6,7 @@ import { publishFile as publishJournal, readJson, updateFile, withFileLock } fro
 import { outsideWorkspace } from "./private-directory.js";
 import { workspaceStorageKey } from "./workspace-storage.js";
 import { readActDefaults } from "./act-permissions.js";
+import { DEFAULT_CONVERSATION_BUDGET } from "./request-insights.js";
 import { expandJournal, historyPage, lastMessageIndex, packJournal, visibleMessages } from "./history.js";
 
 export function dataHome() {
@@ -263,7 +264,7 @@ export async function withSession(home, workspace, requested, callback, active=f
     throw error;
   }
   try {
-    let session = { sessionId: id, title: "", messages: [], updatedAt: "", ledger: [] };
+    let session = { sessionId: id, title: "", messages: [], startedAt:new Date().toISOString(), updatedAt: "", ledger: [] };
     let manifest = {};
     if (requested) {
       try {
@@ -271,7 +272,10 @@ export async function withSession(home, workspace, requested, callback, active=f
         session = await expandJournal(home,manifest,["messages","ledger"],active);
       }
       catch (error) { if (error.code === "ENOENT") throw new Error("Session not found in this workspace."); throw error; }
-    } else session.actPermissions = await readActDefaults(preferencesHome,root);
+    } else {
+      session.actPermissions = await readActDefaults(preferencesHome,root);
+      session.spendingBudget = {...DEFAULT_CONVERSATION_BUDGET};
+    }
     let lastIndex = lastMessageIndex(session), lastOutcome = session.outcome;
     let attentionAt = session.attentionAt ?? session.updatedAt;
     const save = async () => {

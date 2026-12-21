@@ -1,10 +1,61 @@
-module.exports = async function verifyRequestInsights(frame) {
+const assert = require("node:assert/strict");
+const {openWritingTools} = require("../apps/editor/tests/conversation-tools.cjs");
+const draft = "Check cache accounting in the usage fixture.";
+const improved = "Compare cache reads and writes for each request.";
+
+function reply(body) {
+  if (!body.messages[0]?.content?.startsWith?.("Rewrite the draft") ||
+      JSON.parse(body.messages.at(-1).content).draft !== draft) return;
+  return {choices:[{message:{role:"assistant",content:improved},finish_reason:"stop"}],
+    usage:{prompt_tokens:100,completion_tokens:10,prompt_tokens_details:{cached_tokens:30,cache_write_tokens:20},cost_usd:.02}};
+}
+
+async function verify(frame,verifyFiles) {
   const dialog=frame.locator("#insightsDialog");
   async function openUsage() {
     await frame.locator("#openInsights").click();
     await dialog.locator("#saveBudget:enabled").waitFor();
   }
+  // The greeting uses quick-edit. A metered rewrite adds a second model without
+  // changing the saved transcript used by the remaining installed-client tests.
+  await frame.locator("#prompt").fill(draft);
+  await frame.locator("#models").click();
+  await frame.locator('[data-model="sample"] .model-choice').click();
+  await openWritingTools(frame);
+  await frame.locator("#improve").click();
+  await frame.locator("#rewrittenPrompt").filter({hasText:improved}).waitFor();
+  await frame.locator("#keepOriginal").click();
+  await frame.locator("#models").click();
+  await frame.locator('[data-model="quick-edit"] .model-choice').click();
   await openUsage();
+  const bars=dialog.locator("#inferenceChart button");
+  const calls=Number.parseInt(await dialog.locator("#insightCalls").innerText(),10);
+  assert.ok(calls>=2);
+  assert.equal(await bars.count(),calls);
+  assert.match(await dialog.locator("#insightStart").innerText(),/\d/);
+  assert.equal(await dialog.locator("#insightBudget").innerText(),"USD 5");
+  await dialog.locator("#insightWindow").filter({hasText:/32\D?768 tokens/}).waitFor();
+  assert.match(await dialog.locator("#insightThreshold").innerText(),/\d.*tokens/);
+  const filter=dialog.getByLabel("Filter inferences by model");
+  await filter.selectOption({label:"sample"});
+  assert.ok(await bars.count()<calls);
+  const rewrite=bars.filter({has:frame.locator("i.mix-write")});
+  await rewrite.click();
+  assert.equal(await rewrite.locator("i").count(),4);
+  await dialog.locator("#inferenceDebug summary").click();
+  const debug=JSON.parse(await dialog.locator("#inferenceJson").innerText());
+  assert.equal(debug.model,"sample");
+  assert.equal(debug.kind,"suggestion");
+  assert.deepEqual([debug.tokenMix.read,debug.tokenMix.write,debug.tokenMix.input,debug.tokenMix.output],[30,20,50,10]);
+  assert.deepEqual(debug.cost,{source:"measured",amount:.02,currency:"USD"});
+  assert.ok(!JSON.stringify(debug).includes(draft));
+  assert.match(await dialog.locator("#inferenceTotals").innerText(),/30% cache hit rate/);
+  await filter.selectOption({label:"quick-edit"});
+  assert.ok(await bars.count()>0 && await bars.count()<calls);
+  assert.equal(JSON.parse(await dialog.locator("#inferenceJson").innerText()).model,"quick-edit");
+  await filter.selectOption({label:"All models"});
+  assert.equal(await bars.count(),calls);
+  if (verifyFiles) await verifyFiles(dialog,calls);
   await dialog.getByLabel("Search request previews").fill("hello");
   await dialog.locator("#requestPreviews details[open] pre").filter({hasText:/hello/}).first().waitFor();
   await dialog.locator("#budgetCurrency").fill("USD");
@@ -18,4 +69,9 @@ module.exports = async function verifyRequestInsights(frame) {
   await dialog.getByRole("button",{name:"Save threshold"}).click();
   await dialog.locator("#budgetStatus").filter({hasText:"Unlimited"}).waitFor();
   await dialog.locator("#closeInsights").click();
-};
+  await frame.locator("#models").click();
+  await frame.locator("#modelAutomatic").click();
+  await frame.locator("#prompt").fill("");
+}
+
+module.exports = {verify,reply};

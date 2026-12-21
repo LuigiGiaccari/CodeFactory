@@ -46,10 +46,13 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
       return {...instance,publishIssue:async () => { publications++; throw Error("Unexpected issue publication"); }};
     };
     const readApprovals=[];
+    let copiedUsage,savedUsage;
+    const firstEdit=Promise.withResolvers(),dismissEdit=Promise.withResolvers();
     const adapter={
       createEngine:engine,getWorkspace:()=>workspace,getProfile:()=>profile,post:event=>events.push(event),
+      copyUsageSummary:text=>{copiedUsage=text;},saveUsageSummary:text=>{savedUsage=text;return "summary.md";},
       chooseWorkspace:async()=>true,chooseProfile:async()=>{if (!selected) return false;profile=selected;return true;},
-      approve:async change=>{assert.equal(change.exists,true);assert.equal(change.content,"changed");approvals++;return allow;},
+      approve:async change=>{assert.equal(change.exists,true);assert.equal(change.content,"changed");approvals++; if (approvals===1) { firstEdit.resolve();await dismissEdit.promise; } return allow;},
       approveTool:async (title,proposal)=>{readApprovals.push({title,proposal});return false;},
       showReport:async file=>{assert.equal(path.extname(file),".json");},openIssue:async()=>{throw Error("Unexpected opening of an issue");},
     };
@@ -81,11 +84,35 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
     assert.match(last("error").message,/permissions changed/i);
     await send("setModelFavorite",{id:"sample",favorite:true});
     assert.deepEqual(last("modelFavorites").favoriteModels,["sample"]);
-    await send("run",{prompt:"request a change"});
+    const firstRun=send("run",{prompt:"request a change"});
+    try {
+      await Promise.race([firstEdit.promise,firstRun.then(()=>{throw Error("Expected edit approval");})]);
+      const runningKey=last("running").conversationKey;
+      assert.equal(last("usageChanged").conversationKey,runningKey);
+      await host.handle({type:"getRequestInsights",conversationKey:runningKey,ticket:1});
+      const during=last("requestInsights");
+      assert.ok(during.startedAt);
+      assert.equal(during.cost.calls,1);
+      assert.deepEqual(during.inferences.map(call=>call.index),[1]);
+      await host.handle({type:"copyUsageSummary",conversationKey:runningKey});
+      assert.match(copiedUsage,/Provider calls: 1/);
+      copiedUsage=undefined;
+    } finally { dismissEdit.resolve();await firstRun; }
     assert.equal(approvals,1);assert.equal(await fs.readFile(original,"utf8"),"original");
     const sessionId=last("ready").sessionId;
     assert.ok(sessionId && last("cost").cost.display.includes("USD"));
     assert.deepEqual(last("ready").actPermissions.current,manual);
+    const usageKey=last("ready").conversationKey;
+    await send("copyUsageSummary",{conversationKey});
+    assert.equal(copiedUsage,undefined);
+    await send("copyUsageSummary",{conversationKey:usageKey});
+    assert.equal(last("usageSummaryStatus").text,"Summary copied.");
+    assert.match(copiedUsage,/Provider calls: 2/);
+    assert.match(copiedUsage,/\| 2 \| sample \| completion/);
+    assert.doesNotMatch(copiedUsage,/request a change|note\.txt/);
+    await send("saveUsageSummary",{conversationKey:usageKey});
+    assert.equal(last("usageSummaryStatus").text,"Summary saved to summary.md.");
+    assert.equal(savedUsage,copiedUsage);
     await send("setActPermissions",{conversationKey,scope:"conversation",permissions:initial.current});
     assert.match(last("error").message,/current conversation/);
     await send("run",{prompt:"read the note",actPermissions:initial.current});

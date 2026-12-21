@@ -59,8 +59,8 @@ def build(dist):
         if windows:
             for filename in ('launch-update.vbs','apply-update.ps1','update-worker.ps1','install.ps1'):
                 shutil.copyfile(HERE/filename,app/filename)
-        shutil.copyfile(EDITOR/'host.mjs',app/'host.mjs')
-        shutil.copyfile(EDITOR/'context-panel.mjs',app/'context-panel.mjs')
+        for filename in ('host.mjs','context-panel.mjs','usage-summary.mjs'):
+            shutil.copyfile(EDITOR/filename,app/filename)
         for filename,data in packager.engine_files():
             dest=app/filename; dest.parent.mkdir(exist_ok=True); dest.write_bytes(data)
         media=app/'media'; media.mkdir()
