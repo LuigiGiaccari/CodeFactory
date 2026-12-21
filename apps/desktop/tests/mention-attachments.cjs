@@ -19,13 +19,17 @@ module.exports=async function verify({app,page,home,calls,selectPath,waitIdle,pa
     await page.locator("#mentionOptions [role=option]").filter({hasText:name}).first().click();
     await page.waitForFunction(text=>document.querySelector("#prompt").value===text,prefix+token+" ");
   }
-  async function deliver() {
+  async function deliver(expectedPrompt,filename,snapshot) {
     const count=calls.length;
     await send.click();
     await waitIdle(page);
-    const sent=calls.slice(count).find(body=>body.messages.some(message=>message.role==="user"));
-    assert.ok(sent,"expected a request to the local fixture provider");
-    return sent.messages.findLast(message=>message.role==="user").content;
+    // Automatic compaction may send older user turns to the summarizer before
+    // the provider receives this turn. Verify the complete new message.
+    const turns=calls.slice(count).filter(body=>!body.messages[0]?.content.startsWith("Summarize earlier"));
+    assert.equal(turns.length,1,"expected one chat request to the local fixture provider");
+    const message=turns[0].messages.at(-1);
+    assert.equal(message.role,"user");
+    assert.equal(message.content,expectedPrompt+"\n\nAttachment: "+filename+"\n"+snapshot);
   }
   await open(project);
   await fs.writeFile(file,picked);
@@ -38,7 +42,7 @@ module.exports=async function verify({app,page,home,calls,selectPath,waitIdle,pa
   assert.equal(await chips.count(),0);
   await page.locator("#undoAttachmentRemoval").click();
   await page.waitForFunction(text=>document.querySelector("#prompt").value===text,prefix+token+" ");
-  assert.ok((await deliver()).includes(picked));
+  await deliver(prefix+token,name,picked);
   pass("Removing a picked chip edits only its own mention after switching projects; Undo restores the sent snapshot");
 
   await fs.writeFile(file,manual);
@@ -46,19 +50,19 @@ module.exports=async function verify({app,page,home,calls,selectPath,waitIdle,pa
   await chips.first().waitFor();
   await fs.writeFile(file,picked);
   await pick("Compare ");
-  await prompt.fill("Send just the independently attached snapshot.");
+  const removePrompt="Send just the independently attached snapshot.";
+  await prompt.fill(removePrompt);
   await choice.waitFor();
   assert.equal(await send.isDisabled(),true);
   assert.ok((await choice.innerText()).includes(token));
   await page.locator("#mentionRemove").click();
   await choice.waitFor({state:"hidden"});
-  const removed=await deliver();
-  assert.ok(removed.includes(manual));
-  assert.ok(!removed.includes(picked));
+  await deliver(removePrompt,name,manual);
   pass("Remove attachment after editing a mention sends only the independently attached file of the same name");
 
   await pick("Inspect ");
-  await prompt.fill("Keep the file for this separate request.");
+  const keepPrompt="Keep the file for this separate request.";
+  await prompt.fill(keepPrompt);
   await choice.waitFor();
   await open(away);
   await open(project,false);
@@ -66,9 +70,7 @@ module.exports=async function verify({app,page,home,calls,selectPath,waitIdle,pa
   assert.equal(await send.isDisabled(),true);
   await page.locator("#mentionKeep").click();
   await choice.waitFor({state:"hidden"});
-  const kept=await deliver();
-  assert.ok(kept.includes(picked));
-  assert.ok(!kept.includes(token));
+  await deliver(keepPrompt,name,picked);
   pass("Keep attachment sends the picked snapshot with the new prompt after the mention is deleted");
 
   await pick("Restore ");
@@ -84,8 +86,6 @@ module.exports=async function verify({app,page,home,calls,selectPath,waitIdle,pa
   await fs.writeFile(replacement,"Recovered snapshot contents.");
   await selectPath(app,page,'[aria-label="Reattach '+name+'"]',replacement);
   await page.waitForFunction(()=>document.querySelector("#prompt").value==="Restore @replacement-note.txt ");
-  const recovered=await deliver();
-  assert.ok(recovered.includes("Recovered snapshot contents."));
-  assert.ok(!recovered.includes(token));
+  await deliver("Restore @replacement-note.txt","replacement-note.txt","Recovered snapshot contents.");
   pass("Reattaching a missing picked snapshot updates the mention to the replacement file actually sent");
 };
