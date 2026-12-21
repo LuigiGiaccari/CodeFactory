@@ -5,8 +5,9 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { preferenceStem, withSessionMetadata } from "./sessions.js";
 import { readJson, updateFile } from "./private-json.js";
-import { productVersion } from "./reports.js";
+import { mcpPrivacyFilter, productVersion, scrub } from "./reports.js";
 import { writeIssueAttachments } from "./issue-attachments.js";
+import { crashDiagnostics } from "./desktop-crash.js";
 
 const defaultRepository = "LuigiGiaccari/CodeFactory";
 
@@ -17,7 +18,7 @@ function paths(home, id) {
 }
 
 export function issueRepository(config) {
-  const repository = config.reporting?.githubRepository ?? defaultRepository;
+  const repository = config?.reporting?.githubRepository ?? defaultRepository;
   if (typeof repository !== "string" || !/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(repository)) {
     throw new Error("Invalid GitHub issue repository in the selected profile.");
   }
@@ -67,6 +68,7 @@ export async function prepareIssue(home, config, id, attachmentMode = false) {
   const {dir,report} = paths(home,id);
   const raw = await fs.readFile(report, "utf8");
   const record = JSON.parse(raw);
+  if (record.kind === "desktop-crash") return crashIssuePreview(repository, config, id, record);
   if (record.reportId !== id || record.product !== "CodeFactory") throw new Error("Invalid local report.");
   const title = record.formatVersion >= 2
     ? (record.description || "Conversation bug report").trim().split(/\r?\n/,1)[0].slice(0,120) || "Conversation bug report"
@@ -89,6 +91,26 @@ export async function prepareIssue(home, config, id, attachmentMode = false) {
   return {repository,title,body,previewId,attachments};
 }
 
+function crashIssuePreview(repository, config, id, record) {
+  const details = crashDiagnostics(record,id);
+  if (record.description !== undefined && (typeof record.description !== "string" || record.description.length > 2000))
+    throw new Error("Crash report notes must contain at most 2,000 characters.");
+  const connection = config?.connection;
+  const apiKey = connection?.apiKeyEnv && process.env[connection.apiKeyEnv];
+  const notes = scrub(mcpPrivacyFilter(config ?? {}, true)(record.description?.trim() || ""),
+    [apiKey, ...Object.values(connection?.headers ?? {})].filter(value => typeof value === "string"));
+  const title = "CodeFactory Desktop " + record.processType + " — " + record.reason;
+  const body = [notes, "```json\n" + JSON.stringify(details,null,2) + "\n```"].filter(Boolean).join("\n\n");
+  const previewId = createHash("sha256").update(JSON.stringify([repository,title,body])).digest("hex");
+  return {repository,title,body,previewId};
+}
+
+export async function prepareCrashIssue(home, config, id) {
+  const repository = issueRepository(config);
+  const raw = await fs.readFile(paths(home,id).report, "utf8");
+  return crashIssuePreview(repository, config, id, JSON.parse(raw));
+}
+
 function github(args) {
   return new Promise((resolve, reject) => {
     const child = spawn("gh", args, { cwd: homedir(), shell: false, windowsHide: true, timeout:60_000,
@@ -109,9 +131,18 @@ function github(args) {
 }
 
 export async function publishIssue(home, config, id, previewId, runGitHub = github) {
+  return publishReviewedIssue(home,id,previewId,runGitHub,
+    prepareIssue(home,config,id,typeof previewId === "string" && previewId.startsWith("files-")));
+}
+
+export async function publishCrashIssue(home, config, id, previewId, runGitHub = github) {
+  return publishReviewedIssue(home,id,previewId,runGitHub,prepareCrashIssue(home,config,id));
+}
+
+async function publishReviewedIssue(home, id, previewId, runGitHub, preview) {
   let issue;
   try {
-    issue = await prepareIssue(home,config,id,typeof previewId === "string" && previewId.startsWith("files-"));
+    issue = await preview;
     if (typeof previewId !== "string" || previewId !== issue.previewId)
       throw new Error("Review the current issue content and destination before submitting.");
   } catch (error) {

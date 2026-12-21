@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>CodeFactory crash report</title>
+  <link rel="stylesheet" href="appearance.css">
+  <link rel="stylesheet" href="crash-review.css">
+  <script defer src="crash-review.js"></script>
+</head>
+<body>
+  <main>
+    <section id="local" aria-labelledby="heading">
+      <h1 id="heading" tabindex="-1">Crash report</h1>
+      <p id="explanation"></p>
+      <details>
+        <summary>Local diagnostic details</summary>
+        <pre id="diagnostics" tabindex="0"></pre>
+        <p id="file" hidden></p>
+      </details>
+      <label for="description">What were you doing? <span>(optional)</span></label>
+      <textarea id="description" rows="3" maxlength="2000"></textarea>
+    </section>
+    <section id="issue" aria-labelledby="preview-heading" hidden>
+      <h1 id="preview-heading" tabindex="-1">Review GitHub issue</h1>
+      <p>People with access to this repository will be able to read the issue.</p>
+      <dl>
+        <dt>Destination repository</dt><dd id="repository"></dd>
+        <dt>Issue title</dt><dd id="issue-title"></dd>
+        <dt>Issue body</dt><dd><pre id="issue-body" tabindex="0"></pre></dd>
+      </dl>
+    </section>
+    <section id="success" aria-labelledby="sent-heading" hidden>
+      <h1 id="sent-heading" tabindex="-1">GitHub issue created</h1>
+      <p id="issue-url"></p>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+  <footer>
+    <button id="later" type="button">Remind me later</button>
+    <button id="keep" type="button">Keep locally</button>
+    <button id="preview" type="button" class="primary">Preview GitHub issue</button>
+    <button id="back" type="button" hidden>Back to report</button>
+    <button id="publish" type="button" class="primary" hidden>Create GitHub issue</button>
+    <button id="done" type="button" hidden>Done</button>
+  </footer>
+</body>
+</html>
