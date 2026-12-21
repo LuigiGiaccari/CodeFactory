@@ -45,8 +45,39 @@ function openDialogName() {
   return dialog.getAttribute("aria-label") || dialog.querySelector("h1, h2")?.textContent.trim() || "";
 }
 
+const turns = new Set(["run", "executePlan", "takeScheduled"]);
+
+function createDesktopActivity() {
+  const pending = new Map();
+  let jobRevision = 0, draining = false;
+
+  async function track(type, action) {
+    // A turn may launch a detached job and finish while the native worker probe is pending.
+    if (turns.has(type) || type === "jobStart") jobRevision++;
+    pending.set(action, type);
+    try { return await action; }
+    finally { pending.delete(action); }
+  }
+
+  function willQuit(event, quit, exiting) {
+    if (draining) return event.preventDefault();
+    // Closing the windows aborts their hosts. Let the cancelled turn publish its
+    // terminal journal and release its lock before Electron exits or installs.
+    const writes = [...pending].filter(([, type]) => turns.has(type) || type === "suggest" || type === "jobStart");
+    if (!writes.length) return exiting();
+    event.preventDefault();
+    draining = true;
+    Promise.allSettled(writes.map(([action]) => action)).then(() => {
+      draining = false;
+      quit();
+    });
+  }
+
+  return {pending, track, willQuit, jobRevision: () => jobRevision};
+}
+
 function pendingActionMessage(type) {
-  if (["run", "executePlan", "takeScheduled"].includes(type))
+  if (turns.has(type))
     return "A conversation is running. Wait for the reply or select Stop, then retry the update.";
   if (typeof type !== "string" || !/^[a-z][a-zA-Z0-9]{0,60}$/.test(type))
     return "CodeFactory is processing a conversation request. Retry the update when it finishes.";
@@ -62,6 +93,9 @@ async function checkRestartBlocker(conversations, pendingActions, checkWorker) {
   function windowBlocker() {
     if (!chat || chat.win.isDestroyed())
       return "The main conversation window is closed. Close the remaining Desktop windows to install on exit.";
+    for (const tab of conversations.values()) {
+      if (tab.host.isRunning()) return pendingActionMessage("run");
+    }
     const others = conversations.size - 1;
     if (others) {
       const tabs = others === 1 ? "the other conversation tab" : `the ${others} other conversation tabs`;
@@ -88,7 +122,7 @@ async function checkRestartBlocker(conversations, pendingActions, checkWorker) {
 }
 
 function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, downloadUpdate, publish,
-  restartBlocker, quit, schedule = prepareInstaller }) {
+  restartBlocker, jobRevision = () => 0, quit, schedule = prepareInstaller }) {
   const resultFile = path.join(data, "update-result.json");
   let state = { phase: "idle", message: "", canInstall: Boolean(destination) };
   let onExit, pending, restarting = false;
@@ -144,8 +178,11 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
     if (!onExit) return check();
     return run(async () => {
       try {
+        const revision = jobRevision();
         const blocker = await restartBlocker();
         if (blocker) return set("staged", blocker);
+        if (revision !== jobRevision())
+          return set("staged", "A conversation or background job started during the update check. Retry the update.");
         restarting = true;
         set("restarting", "Restarting CodeFactory to install the update…");
         quit();
@@ -157,4 +194,4 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
   }
   return { start, check, act, getState: () => state, exiting: () => onExit?.(restarting) };
 }
-module.exports = { createDesktopUpdater, prepareInstaller, hasUpdateWorker, checkRestartBlocker };
+module.exports = { createDesktopActivity, createDesktopUpdater, prepareInstaller, hasUpdateWorker, checkRestartBlocker };

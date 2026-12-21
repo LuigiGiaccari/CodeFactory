@@ -4,9 +4,9 @@ import path from "node:path";
 import { privateRuleFilter } from "./rules.js";
 import { maxReportedFinishReasons, safeFinishReason, safeProviderDetails, safeTransportDiagnostics } from "./provider-details.js";
 import { visibleReplyText } from "./visible-reply.js";
-import { reportedProviderFailures, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
+import { reportedProviderFailures, safeCallFailure, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
 
-export const productVersion = "0.1.46";
+export const productVersion = "0.1.47";
 
 // Environment values can reach free text through tools, user messages, or a
 // provider response. Keep profile-supplied credentials out of secondary uses.
@@ -52,9 +52,11 @@ export function turnDiagnostics(session) {
   const metrics = turn?.metrics;
   const reasons = turn?.providerFinishReasons;
   const failure = session.failure;
+  const lastFailedCompletion = safeCallFailure(turn?.lastFailedCompletion);
   const providerDetails = failure?.type === "provider" && safeProviderDetails(failure.providerDetails);
   const detail = outcome === "failed" || outcome === "cancelled" ? {
     type:failure?.type === "provider" ? "provider" : outcome,
+    ...(failure?.interruptedAfterFailedCall === true && {interruptedAfterFailedCall:true}),
     ...(Number.isInteger(failure?.httpStatus) && failure.httpStatus >= 100 && failure.httpStatus < 600 && {httpStatus:failure.httpStatus}),
     ...(typeof failure?.retryable === "boolean" && {retryable:failure.retryable}),
     ...terminalFallbackDiagnostics(failure?.fallbackDecision, outcome, failure?.type === "provider"),
@@ -62,6 +64,7 @@ export function turnDiagnostics(session) {
     ...(providerDetails && {providerDetails}),
   } : undefined;
   return {outcome,mode,...(detail && {failure:detail}), ...reportedProviderFailures(turn),
+    ...(lastFailedCompletion && {lastFailedCompletion}),
     ...(Array.isArray(reasons) && reasons.length > 0 && {
       providerFinishReasons:reasons.slice(-maxReportedFinishReasons).map(reason => safeFinishReason(reason) ?? null),
       ...((turn.earlierFinishReasonsOmitted === true || reasons.length > maxReportedFinishReasons) && {earlierFinishReasonsOmitted:true}),
@@ -86,6 +89,7 @@ export async function writeReport({ home, config, workspace, session, cost, desc
     messagesByRole: roles, lastOutcome: diagnostics.outcome, lastUpdated: session.updatedAt,
     ...(diagnostics.failure && {failure:diagnostics.failure}), mode:diagnostics.mode,
     ...(diagnostics.providerFailures && {providerFailures:diagnostics.providerFailures}),
+    ...(diagnostics.lastFailedCompletion && {lastFailedCompletion:diagnostics.lastFailedCompletion}),
     ...(diagnostics.earlierProviderFailuresOmitted && {earlierProviderFailuresOmitted:true}),
     ...(diagnostics.providerFinishReasons && {providerFinishReasons:diagnostics.providerFinishReasons}),
     ...(diagnostics.earlierFinishReasonsOmitted && {earlierFinishReasonsOmitted:true}),

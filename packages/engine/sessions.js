@@ -2,7 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { publishFile as publishJournal, readJson, updateFile, withFileLock } from "./private-json.js";
+import { isDeepStrictEqual } from "node:util";
+import { safeCallFailure, safeFallbackDecision } from "./fallback-diagnostics.js";
+import { accountCall } from "./accounting.js";
+import { maxReportedFinishReasons } from "./provider-details.js";
+import { openWriterLock, publishFile as publishJournal, readJson, updateFile, withFileLock } from "./private-json.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { workspaceStorageKey } from "./workspace-storage.js";
 import { readActDefaults } from "./act-permissions.js";
@@ -161,7 +165,13 @@ export async function deleteSession(home,workspace,sessionId) {
       throw Error("Wait for this conversation's background jobs to finish or cancel them before deleting.");
     const sidecar = new RegExp("^"+sessionId+"\\.(title|pin|reviewed|issue-reporting|followup(?:-\\d+)?|schedule)$",
       process.platform==="win32" ? "i" : "");
-    const files = (await fs.readdir(dir)).filter(name=>sidecar.test(name));
+    const prefix = sessionId.toLowerCase()+".json.";
+    const files = (await fs.readdir(dir)).filter(name => {
+      if (sidecar.test(name)) return true;
+      if (!name.toLowerCase().startsWith(prefix)) return false;
+      const suffix = name.endsWith(".failed.tmp") ? ".failed.tmp" : ".tmp";
+      return name.endsWith(suffix) && validId.test(name.slice(prefix.length,-suffix.length));
+    });
     // Stage records before removing the manifest. A failed move can be undone
     // without recreating shared history parts or hard-linked worktree records.
     const trash = await fs.mkdtemp(path.join(dir,".delete-"));
@@ -261,10 +271,154 @@ export async function acknowledgeAttention(home,workspace,{sessionId,updatedAt})
   }),3000);
 }
 
+function failedSavePath(file, manifest) {
+  if (manifest.outcome === "in_progress" && typeof manifest.journalGeneration === "string" && validId.test(manifest.journalGeneration))
+    return file + "." + manifest.journalGeneration + ".failed.tmp";
+}
+
+function committedFailedSave(manifest) {
+  return typeof manifest.failedSaveParent === "string" && validId.test(manifest.failedSaveParent) &&
+    manifest.failedSaveParent !== manifest.journalGeneration;
+}
+
+function endInterruptedTurn(record, failure, endIndex, endedAt, published) {
+  const outcome = failure.type === "caller_cancelled" ? "cancelled" : "failed";
+  const turns = record.restartTurns;
+  record.restartTurns = [...turns.slice(0,-1), {...turns.at(-1),endIndex,metrics:{outcome,endedAt}}];
+  record.outcome = outcome;
+  // After normal publication the engine could have dispatched a fallback before
+  // exiting. The last metered failure is evidence, not proof of that attempt's outcome.
+  record.failure = published && outcome === "failed" ? {type:"failed"} :
+    {...failure,type:outcome === "cancelled" ? "cancelled" : "provider"};
+  record.failure.interruptedAfterFailedCall = true;
+  record.updatedAt = record.attentionAt = new Date().toISOString();
+  delete record.journalGeneration;
+  delete record.failedSaveParent;
+}
+
+async function terminalFailedSave(home, root, previous, next) {
+  if (!Array.isArray(next?.restartTurns) || !Array.isArray(previous.restartTurns)) return;
+  const turn = next.restartTurns.at(-1), priorTurn = previous.restartTurns.at(-1);
+  const failure = safeCallFailure(turn?.lastFailedCompletion);
+  if (!failure || !priorTurn || next.sessionId !== previous.sessionId || next.outcome !== "in_progress" ||
+      next.failedSaveParent !== previous.journalGeneration || next.journalGeneration === previous.journalGeneration ||
+      typeof next.journalGeneration !== "string" || !validId.test(next.journalGeneration) ||
+      typeof next.updatedAt !== "string" || !Number.isFinite(Date.parse(next.updatedAt)) ||
+      next.restartTurns.length !== previous.restartTurns.length || priorTurn.metrics || priorTurn.endIndex !== undefined ||
+      turn.start !== priorTurn.start || turn.metrics || turn.endIndex !== undefined ||
+      !isDeepStrictEqual(next.historyParts?.messages, previous.historyParts?.messages) ||
+      !isDeepStrictEqual(next.messages, previous.messages) || !Array.isArray(next.messages) ||
+      !Array.isArray(next.ledger) || !Array.isArray(previous.ledger)) return;
+  const before = previous.historyParts?.ledger ?? [], after = next.historyParts?.ledger ?? [];
+  if (!Array.isArray(before) || !Array.isArray(after) || after.length > before.length + 1 ||
+      !isDeepStrictEqual(after.slice(0,before.length),before)) return;
+  // Only the old tail and at most one newly sealed part can contain the failed
+  // request. Archived history stays in place and the normal part reader checks its digest.
+  let appended;
+  try { appended = await expandJournal(home,{ledger:next.ledger,historyParts:{ledger:after.slice(before.length)}},["ledger"]); }
+  catch (error) {
+    // A missing, incomplete or invalid newly sealed part cannot justify promotion.
+    if (error.code && error.code !== "ENOENT") throw error;
+    return;
+  }
+  const row = appended.ledger.at(-1);
+  if (row?.status !== "failed" || row.kind !== "completion" || typeof row.model !== "string" || !row.model ||
+      !isDeepStrictEqual(row.failure,failure) || appended.ledger.length !== previous.ledger.length + 1) return;
+  const call = accountCall({model:row.model,kind:"completion",status:"failed",usage:row.usage,finishReason:row.finishReason,failure});
+  // Estimated prices were captured on dispatch. A profile can have changed since then.
+  if (call.cost.source === "unknown" && row.cost?.source === "estimated" && Number.isFinite(row.cost.amount) &&
+      row.cost.amount >= 0 && typeof row.cost.currency === "string" && /^[A-Z]{3}$/.test(row.cost.currency))
+    call.cost = {source:"estimated",amount:row.cost.amount,currency:row.cost.currency};
+  if (!isDeepStrictEqual(call,row)) return;
+  for (let i=0; i<previous.ledger.length; i++) {
+    const old = previous.ledger[i], updated = appended.ledger[i];
+    if (isDeepStrictEqual(old,updated)) continue;
+    // Dispatching this attempt can add the known decision to its failed predecessor.
+    const decision = safeFallbackDecision(updated?.failure?.fallbackDecision);
+    if (!decision || !old?.failure || old.failure.fallbackDecision ||
+        !isDeepStrictEqual(updated,{...old,failure:{...old.failure,fallbackDecision:decision}})) return;
+  }
+  // Rebuild using the last published record, including its permissions, prior
+  // turns and model settings. An unpublished replacement cannot update those.
+  const recovered = await expandJournal(home,{...previous},["messages","ledger"],true);
+  recovered.ledger = recovered.ledger.slice(0,recovered.ledger.length-previous.ledger.length).concat(appended.ledger);
+  const reasons = Array.isArray(priorTurn.providerFinishReasons) ? priorTurn.providerFinishReasons : [];
+  recovered.restartTurns = [...previous.restartTurns.slice(0,-1), {...priorTurn,lastFailedCompletion:failure,
+    providerFinishReasons:[...reasons.slice(1-maxReportedFinishReasons),call.finishReason ?? null],
+    ...(reasons.length >= maxReportedFinishReasons && {earlierFinishReasonsOmitted:true})}];
+  endInterruptedTurn(recovered,failure,lastMessageIndex(recovered),next.updatedAt,false);
+  return packJournal(home,root,recovered,previous);
+}
+
+// The writer lock is held. A live writer must finish its own publish and may
+// still use this failure to select another model.
+async function recoverFailedSave(home, root, file, manifest) {
+  const pending = failedSavePath(file,manifest);
+  if (!pending) return manifest;
+  let text;
+  try { text = await fs.readFile(pending,"utf8"); }
+  catch (error) { if (error.code !== "ENOENT") throw error; }
+  let recovered;
+  if (text !== undefined) {
+    let candidate;
+    try { candidate = JSON.parse(text); }
+    catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+    recovered = await terminalFailedSave(home,root,manifest,candidate);
+  }
+  if (!recovered && committedFailedSave(manifest)) {
+    const turn = Array.isArray(manifest.restartTurns) && manifest.restartTurns.at(-1);
+    const failure = safeCallFailure(turn?.lastFailedCompletion);
+    if (failure && !turn.metrics && turn.endIndex === undefined &&
+        typeof manifest.updatedAt === "string" && Number.isFinite(Date.parse(manifest.updatedAt))) {
+      // This snapshot was already committed by the writer; inspect its actual
+      // tail even when the last failed row was sealed into a history segment.
+      const lastPart = manifest.historyParts?.ledger?.at(-1);
+      const {ledger} = lastPart && !manifest.ledger.length ?
+        await expandJournal(home,{ledger:[],historyParts:{ledger:[lastPart]}},["ledger"]) : manifest;
+      const row = ledger?.at(-1);
+      if (row?.status === "failed" && row.kind === "completion" && isDeepStrictEqual(row.failure,failure)) {
+        const archived = (manifest.historyParts?.messages ?? []).reduce((n,part)=>n+part.count,0);
+        recovered = {...manifest};
+        endInterruptedTurn(recovered,failure,archived + manifest.messages.length - 1,manifest.updatedAt,true);
+      }
+    }
+  }
+  if (recovered) {
+    // Preserve the complete failed-call replacement until the terminal journal
+    // has been published, even if this recovery process itself is interrupted.
+    const tmp = file + "." + randomUUID() + ".tmp";
+    try {
+      await fs.writeFile(tmp,serializeManifest(recovered),{mode:0o600,flag:"wx"});
+      await publishJournal(tmp,file);
+    } finally { await fs.rm(tmp,{force:true}); }
+  }
+  if (text !== undefined) await fs.rm(pending,{force:true});
+  return recovered ?? manifest;
+}
+
 export async function readManifest(home, workspace, id) {
   if (typeof id !== "string" || !validId.test(id)) throw new Error("Choose a valid session ID.");
-  const { dir } = await location(home, workspace);
-  try { return JSON.parse(await fs.readFile(path.join(dir, id + ".json"), "utf8")); }
+  const { dir, root } = await location(home, workspace);
+  const file = path.join(dir,id+".json");
+  try {
+    const published = () => fs.readFile(file,"utf8").then(JSON.parse);
+    const manifest = await published();
+    const pending = failedSavePath(file,manifest);
+    if (!pending) return manifest;
+    if (!committedFailedSave(manifest)) {
+      try { await fs.access(pending); }
+      catch (error) { if (error.code === "ENOENT") return manifest; throw error; }
+    }
+    await outsideWorkspace(dir,root);
+    let release;
+    try { release = await openWriterLock(file+".lock"); }
+    catch (error) {
+      if (error.code === "EEXIST" || (process.platform === "win32" && error.code === "EPERM")) return manifest;
+      throw error;
+    }
+    try { return await recoverFailedSave(home,root,file,await published()); }
+    finally { await release(); }
+  }
   catch (error) {
     if (error.code === "ENOENT") throw new Error("Session not found in this workspace.",{cause:error});
     throw error;
@@ -327,8 +481,8 @@ export async function withSession(home, workspace, requested, callback, active=f
   if (!validId.test(id)) throw new Error("Invalid session ID.");
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, id + ".json");
-  let lock;
-  try { lock = await fs.open(file + ".lock", "wx", 0o600); }
+  let release;
+  try { release = await openWriterLock(file + ".lock"); }
   catch (error) {
     if (error.code === "EEXIST") {
       const busy = new Error("This session is in use. If the previous process exited, use a new session or remove the abandoned session lock.");
@@ -342,7 +496,7 @@ export async function withSession(home, workspace, requested, callback, active=f
     let manifest = {};
     if (requested) {
       try {
-        manifest = JSON.parse(await fs.readFile(file, "utf8"));
+        manifest = await recoverFailedSave(home,root,file,JSON.parse(await fs.readFile(file,"utf8")));
         session = await expandJournal(home,manifest,["messages","ledger"],active);
       }
       catch (error) { if (error.code === "ENOENT") throw new Error("Session not found in this workspace."); throw error; }
@@ -350,7 +504,7 @@ export async function withSession(home, workspace, requested, callback, active=f
       session.actPermissions = await readActDefaults(preferencesHome,root);
       session.spendingBudget = {...DEFAULT_CONVERSATION_BUDGET};
     }
-    let lastIndex = lastMessageIndex(session), lastOutcome = session.outcome;
+    let lastIndex = lastMessageIndex(session), lastOutcome = session.outcome, lastCalls = session.ledger?.length ?? 0;
     let attentionAt = session.attentionAt ?? session.updatedAt;
     const save = async () => {
       const now = Date.now();
@@ -362,17 +516,26 @@ export async function withSession(home, workspace, requested, callback, active=f
         const previous = Date.parse(attentionAt);
         attentionAt = previous >= now ? new Date(previous + 1).toISOString() : session.updatedAt;
       }
-      const tmp = file + "." + randomUUID() + ".tmp";
+      const row = session.ledger?.at(-1);
+      const failedSave = session.outcome === "in_progress" && session.ledger?.length === lastCalls + 1 &&
+        row?.kind === "completion" && row.status === "failed" && row.failure &&
+        row.failure === session.restartTurns?.at(-1)?.lastFailedCompletion && failedSavePath(file,manifest);
+      const tmp = failedSave || file + "." + randomUUID() + ".tmp";
       try {
         const next = await packJournal(home,root,session,manifest);
+        if (session.outcome === "in_progress") next.journalGeneration = randomUUID();
+        else delete next.journalGeneration;
+        if (failedSave) next.failedSaveParent = manifest.journalGeneration;
+        else delete next.failedSaveParent;
         if (session.outcome) next.attentionAt = attentionAt;
         await fs.writeFile(tmp, serializeManifest(next), { mode: 0o600, flag: "wx" });
         await publishJournal(tmp,file);
         manifest = next;
         lastIndex = index;
         lastOutcome = session.outcome;
+        lastCalls = session.ledger?.length ?? 0;
       } finally { await fs.rm(tmp, { force: true }); }
     };
     return await callback(session, root, save);
-  } finally { await lock.close(); await fs.unlink(file + ".lock"); }
+  } finally { await release(); }
 }

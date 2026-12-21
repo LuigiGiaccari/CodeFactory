@@ -1,6 +1,7 @@
 // Ledger entries are per provider request. Token counters and billed amounts
 // originate in its response; catalog prices are used only for labelled estimates.
 import { safeFinishReason } from "./provider-details.js";
+import { safeCallFailure } from "./fallback-diagnostics.js";
 
 const counters = ["inputTokens", "outputTokens", "cachedInputTokens", "cacheWriteTokens", "totalTokens"];
 const count = n => Number.isSafeInteger(n) && n >= 0 ? n : undefined;
@@ -74,7 +75,7 @@ function estimate(usage, pricing) {
 
 // Use the pricing snapshot at request time. Totals can then be reproduced
 // after the routing catalog, its prices, or the user's configuration changes.
-export function accountCall({model, kind = "completion", status = "success", usage, pricing, finishReason}) {
+export function accountCall({model, kind = "completion", status = "success", usage, pricing, finishReason, failure}) {
   const data = normalizedUsage(usage);
   const cost = {source: "unknown", amount: null, currency: null};
   if (data?.actualCost !== undefined && data.currency) {
@@ -84,7 +85,8 @@ export function accountCall({model, kind = "completion", status = "success", usa
     if (estimated !== undefined) Object.assign(cost, {source: "estimated", amount: estimated, currency: currencyCode(pricing.currency)});
   }
   const reason = safeFinishReason(finishReason);
-  return {model, kind, status, usage: data ?? null, cost, ...(reason && {finishReason:reason})};
+  const detail = status === "failed" && safeCallFailure(failure);
+  return {model, kind, status, usage: data ?? null, cost, ...(reason && {finishReason:reason}), ...(detail && {failure:detail})};
 }
 
 // Classify a call before adding it to other calls. Partial cache counters

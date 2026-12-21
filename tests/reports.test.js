@@ -43,6 +43,79 @@ test("a statusless in-band provider error is identified in the session and defau
   assert.doesNotMatch(serialized,/private-gateway-detail|Private user request/i);
 });
 
+for (const cancelled of [false,true]) {
+  test(`an in-progress journal records the first failed call before terminal handling (caller cancelled=${cancelled})`, async t => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(),"cf-first-failure-"));
+    t.after(() => fs.rm(dir,{recursive:true,force:true,maxRetries:3}));
+    const home = path.join(dir,"data"), workspace = path.join(dir,"repo"), profilePath = path.join(dir,"profile.json");
+    await fs.mkdir(workspace);
+    const config = {version:1,connection:{baseURL:"http://localhost"},models:[{id:"private-primary"},{id:"private-backup"}],
+      defaultProfile:"main",profiles:[{id:"main",pool:["private-primary","private-backup"],rules:[]}]};
+    await fs.writeFile(profilePath,JSON.stringify(config));
+    const engine = await createEngine({home,profilePath});
+    const controller = new AbortController();
+    let requests = 0, snapshot;
+    t.mock.method(globalThis,"fetch",async () => {
+      requests++;
+      if (requests > 1) return Response.json({choices:[{message:{content:"Reply from backup."},finish_reason:"stop"}]});
+      if (cancelled) {
+        controller.abort();
+        throw new DOMException("private abort text","AbortError");
+      }
+      const packets = [{choices:[{delta:{},finish_reason:"pause_turn"}]},
+        {error:{status:503,type:"service_unavailable",message:"private-gateway-body"}}];
+      return new Response(packets.map(p => "data: " + JSON.stringify(p) + "\n\n").join(""),
+        {headers:{"content-type":"text/event-stream"}});
+    });
+    // Inspect the exact unpublished replacement left behind if the writer dies
+    // between writing a failed-call ledger row and renaming its manifest.
+    const rename = fs.rename.bind(fs);
+    t.mock.method(fs,"rename",async (source,destination) => {
+      if (!snapshot && destination.endsWith(".json") && destination.includes(path.sep+"sessions"+path.sep)) {
+        const pending = JSON.parse(await fs.readFile(source,"utf8"));
+        if (pending.outcome === "in_progress" && pending.ledger.at(-1)?.status === "failed") snapshot = pending;
+      }
+      return rename(source,destination);
+    });
+    const running = engine.run({workspace,prompt:"Private prompt.",toolsEnabled:false,signal:controller.signal});
+    if (cancelled) await assert.rejects(running,{name:"AbortError"});
+    else assert.equal((await running).text,"Reply from backup.");
+    assert.ok(snapshot);
+    assert.equal(requests,cancelled ? 1 : 2);
+    const detail = cancelled
+      ? {type:"caller_cancelled",visibleTextEmitted:false,retryable:false,fallbackDecision:{reason:"cancelled",remainingCandidates:1}}
+      : {type:"provider",transportReason:"provider_error",httpStatus:503,responseHttpStatus:200,visibleTextEmitted:false,
+        retryable:true,providerDetails:{type:"service_unavailable"},finishReason:"pause_turn"};
+    assert.deepEqual(snapshot.ledger.at(-1).failure, detail);
+    assert.deepEqual(snapshot.restartTurns.at(-1).lastFailedCompletion, detail);
+    // Imported journals can bypass the serializer. The report must validate again.
+    snapshot.restartTurns.at(-1).lastFailedCompletion = {...detail,stack:"private-trace",model:"private-model-id",
+      providerDetails:{...detail.providerDetails,raw:"private-admin-token"}};
+    const report = await writeReport({home,config,workspace,session:snapshot,cost:{calls:1},description:"Investigate interruption."});
+    const serialized = await fs.readFile(report.path,"utf8");
+    const diagnostic = JSON.parse(serialized);
+    assert.equal(diagnostic.lastOutcome,"in_progress");
+    assert.equal(diagnostic.failure,undefined);
+    assert.equal(diagnostic.providerFailures,undefined);
+    assert.deepEqual(diagnostic.lastFailedCompletion,detail);
+    assert.doesNotMatch(serialized,/private-|Private prompt|localhost|Reply from backup/);
+    const terminal = await readSession(home,workspace,snapshot.sessionId);
+    const decided = cancelled ? {reason:"cancelled",remainingCandidates:1} : {reason:"next_candidate",remainingCandidates:1};
+    assert.deepEqual(terminal.restartTurns.at(-1).lastFailedCompletion,{...detail,fallbackDecision:decided});
+    assert.deepEqual(terminal.ledger[0].failure,{...detail,fallbackDecision:decided});
+  });
+}
+
+test("untrusted last failed completion fields cannot disclose private strings or an earlier turn", () => {
+  const turn = {lastFailedCompletion:{type:"provider",httpStatus:"503",responseHttpStatus:-1,retryable:"yes",
+    visibleTextEmitted:"yes",transportReason:"private-reason",finishReason:"private-stop",providerDetails:{code:"private-code"},
+    fallbackDecision:{reason:"private-backup",remainingCandidates:1},stack:"private-stack"}};
+  const session = {outcome:"in_progress",restartTurns:[turn]};
+  assert.deepEqual(turnDiagnostics(session).lastFailedCompletion,{type:"provider",finishReason:"other"});
+  assert.equal(turnDiagnostics({...session,restartTurns:[turn,{}]}).lastFailedCompletion,undefined);
+  assert.equal(turnDiagnostics({...session,restartTurns:[{lastFailedCompletion:{type:"private-type"}}]}).lastFailedCompletion,undefined);
+});
+
 test("private reports omit messages and tool output by default, redact explicit transcripts, and require reviewed contents for GitHub", async t => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(),"cf-report-"));
   t.after(() => fs.rm(home,{recursive:true,force:true}));

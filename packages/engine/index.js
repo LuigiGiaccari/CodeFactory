@@ -6,7 +6,7 @@ import { fileTurnFailure, issueReporting, issueRepository, prepareIssue, publish
 import { defaultProfilePath, loadProfile, listModels, modelCatalog, priceTier } from "./profile.js";
 import { budgetPause, checkedBudget, DEFAULT_CONVERSATION_BUDGET, requestInspector } from "./request-insights.js";
 import { turnDiagnostics, writeReport } from "./reports.js";
-import { recordProviderFailure, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
+import { recordProviderFailure, safeFallbackDecision, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
 import { maxReportedFinishReasons, safeProviderDetails, safeTransportDiagnostics } from "./provider-details.js";
 import { automaticInputLimit, isModelExcluded, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
@@ -92,7 +92,7 @@ function legacyToolOwner(session) {
   return owner;
 }
 
-function meteredProvider(config, session, save, {inspector,root,previewFilter,approveBudget,onUsageChanged}) {
+function meteredProvider(config, session, save, {inspector,root,previewFilter,approveBudget,onUsageChanged,recordedFailures}) {
   if (!Array.isArray(session.ledger)) { session.ledger = []; session.partialCostHistory = true; }
   let writing = Promise.resolve();
   function write(action) {
@@ -112,6 +112,7 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
           turn.earlierFinishReasonsOmitted = true;
         }
         reasons.push(entry.finishReason ?? null);
+        if (entry.failure) turn.lastFailedCompletion = entry.failure;
       }
       return save();
     });
@@ -155,8 +156,16 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
     }
     catch (error) {
       if (error.requestStarted) {
-        await record(accountCall({ model: options.model, kind, status: "failed", usage: error.usage, pricing,
-          finishReason:error.providerFinishReason }));
+        const cancelled = error.name === "AbortError" || (kind === "routing-decision" && options.signal?.aborted);
+        const entry = accountCall({model:options.model, kind, status:"failed", usage:error.usage, pricing,
+          finishReason:error.providerFinishReason, failure:{
+            type:cancelled ? "caller_cancelled" : error.name === "ProviderError" ? "provider" : undefined,
+            ...safeTransportDiagnostics(error), providerDetails:error.providerDetails, httpStatus:error.status,
+            retryable:error.retryable, finishReason:error.providerFinishReason,
+            fallbackDecision:cancelled ? {reason:"cancelled",remainingCandidates:options.remainingCandidates} : error.fallbackDecision,
+          }});
+        if (entry.failure) recordedFailures?.set(error, entry.failure);
+        await record(entry);
       }
       throw error;
     }
@@ -440,7 +449,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
   const { activity } = input;
   if (custom.loadedSkills.length) activity.phase("skillsLoaded",{skills:custom.loadedSkills});
-  const trackedCall = meteredProvider(config, session, save, {inspector:input.inspector,root,approveBudget:input.approveBudget,onUsageChanged:input.onUsageChanged,
+  const recordedFailures = new WeakMap();
+  const trackedCall = meteredProvider(config, session, save, {inspector:input.inspector,root,recordedFailures,approveBudget:input.approveBudget,onUsageChanged:input.onUsageChanged,
     previewFilter:()=>{
       const redact=secondaryText(config,[...privateLines,...(notes ? [notes] : [])]);
       return text=>redact(clean(text));
@@ -675,6 +685,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
   function fallbackDecision(error, reason, remainingCandidates = choice.candidates.length - current - 1) {
     if (error.name !== "ProviderError" && !(error.name === "AbortError" && error.requestStarted)) return;
     error.fallbackDecision = {reason, remainingCandidates};
+    const recorded = recordedFailures.get(error);
+    if (recorded) recorded.fallbackDecision = safeFallbackDecision(error.fallbackDecision);
     recordProviderFailure(session.restartTurns.at(-1), error, error.fallbackDecision);
   }
 
@@ -688,10 +700,11 @@ async function runTurn(config, home, session, root, save, request, input, permis
   async function generate(options, retry, fallback) {
     let dispatched = false;
     try {
-      return await trackedCall("completion", {...options, onDispatch() {
+      const candidate = choice.candidates.indexOf(options.model);
+      return await trackedCall("completion", {...options, remainingCandidates:choice.candidates.length - candidate - 1, onDispatch() {
         dispatched = true;
         if (fallback) fallbackDecision(fallback.error, fallback.reason, fallback.remainingCandidates);
-        current = choice.candidates.indexOf(options.model);
+        current = candidate;
         if (attempted.at(-1) !== options.model) attempted.push(options.model);
         activity.phase("generation",{model:options.model, retry});
       }});
