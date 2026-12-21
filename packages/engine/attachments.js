@@ -89,8 +89,16 @@ function imageAttachment(name,bytes) {
   return {kind:"image",name,bytes:data,mimeType,width,height};
 }
 
-export function reviewImage(name, bytes) {
+function imageCaption(value) {
+  if (value === undefined) return "";
+  if (typeof value !== "string" || value.length > 1400 || !validText(value))
+    throw Error("Choose an image caption of up to 1400 readable characters.");
+  return value;
+}
+
+export function reviewImage(name, bytes, caption) {
   const image = imageAttachment(name, bytes);
+  if (caption !== undefined) image.caption = imageCaption(caption);
   reviewedImages.set(image,{name,width:image.width,height:image.height,size:bytes.length});
   return image;
 }
@@ -180,10 +188,12 @@ export function turnAttachments(items, {estimateOnly=false} = {}) {
       const image=(estimateOnly && reviewedImages.get(item)) || imageAttachment(item.name,item.bytes);
       total+=image.size ?? image.bytes.length;
       if (total>2*imageLimit) throw Error("Choose up to 8 MiB of images per turn.");
-      if (estimateOnly) images.push({width:image.width,height:image.height});
+      const cost=imageTokens(image);
+      if (estimateOnly) images.push({width:image.width,height:image.height,tokens:cost});
       else images.push(encodeImage(image));
-      tokens+=imageTokens(image);
-      sections.push("Image: "+image.name+" ("+image.width+"×"+image.height+")");
+      tokens+=cost;
+      const caption = imageCaption(item.caption);
+      sections.push("Image: "+image.name+" ("+image.width+"×"+image.height+")"+(caption ? "\n"+caption : ""));
     } else if (item.kind==="selection") {
       const {name,startLine,endLine,text}=selection(item.name,item.startLine,item.endLine,item.text);
       if (!selectionPaths.includes(name)) selectionPaths.push(name);

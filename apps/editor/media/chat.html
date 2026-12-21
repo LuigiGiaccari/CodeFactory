@@ -33,7 +33,8 @@
     </div>
   </details>
 </section>
-<form id="composer"><label for="prompt">Message</label><textarea id="prompt" rows="2" maxlength="200000" aria-describedby="promptHint" placeholder="Ask a question or describe a change"></textarea>
+<form id="composer"><label for="prompt">Message</label><textarea id="prompt" rows="2" maxlength="200000" aria-describedby="promptHint" aria-autocomplete="list" aria-controls="mentionOptions" placeholder="Message or @mention a file or symbol"></textarea>
+<div id="mentionPicker" hidden><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
 <div class="pending-input">
   <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
     <input type="checkbox" id="sideQuestion"> Side question
@@ -114,6 +115,7 @@
     <dt>Model context window</dt><dd id="insightWindow"></dd>
     <dt>Auto-compact at</dt><dd id="insightThreshold"></dd>
   </dl>
+  <details><summary>Estimated tokens by source</summary><ol id="draftTokenSources"></ol></details>
   </details>
   <details class="usage-section" id="usageBudgetDetails" open><summary>Spending threshold <span id="insightBudget"></span></summary>
   <div id="providerBudgetDetails" hidden></div>

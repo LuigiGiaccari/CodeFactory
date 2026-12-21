@@ -1,8 +1,101 @@
+function composerMentions(by,post) {
+  const field=by("prompt"), panel=by("mentionPicker"), list=by("mentionOptions"), status=by("mentionStatus");
+  let draftKey, request=0, timer, token, items=[], index=0, active, attaching;
+  function close() {
+    clearTimeout(timer);
+    request++;
+    active=token=undefined;
+    items=[];
+    panel.hidden=true;
+    list.replaceChildren();
+    field.removeAttribute("aria-activedescendant");
+  }
+  function current() {
+    if (field.readOnly || field.disabled || field.selectionStart!==field.selectionEnd) return;
+    const end=field.selectionStart;
+    if (end<field.value.length && !/\s/.test(field.value[end])) return;
+    const match=/(?:^|\s)@([^\s@]{0,128})$/u.exec(field.value.slice(0,end));
+    if (match) return {start:end-match[1].length-1,end,query:match[1]};
+  }
+  function refresh() {
+    close();
+    active=current();
+    if (!active || !draftKey || attaching) return;
+    panel.hidden=false;
+    status.textContent=active.query ? "Searching…" : "Type a filename or symbol after @.";
+    const query=active.query;
+    if (query) timer=setTimeout(()=>post("findMentions",{query,request,draftKey}),150);
+  }
+  function highlight(next) {
+    index=next;
+    for (const [i,row] of Array.from(list.children).entries()) row.setAttribute("aria-selected",String(i===index));
+    const row=list.children[index];
+    if (row) {
+      field.setAttribute("aria-activedescendant",row.id);
+      row.scrollIntoView({block:"nearest"});
+    }
+  }
+  function attach(i) {
+    const at=current();
+    if (!items[i] || !token || !at || at.start!==active?.start || at.query!==active.query) return close();
+    const item=items[i];
+    attaching={...at,token,original:field.value,text:"@"+item.path+(item.line?"#L"+item.line:"")+" "};
+    post("attachMention",{index:i,token});
+    close();
+  }
+  field.addEventListener("input",refresh);
+  field.addEventListener("click",refresh);
+  field.addEventListener("blur",close);
+  field.addEventListener("keydown",event=>{
+    if (panel.hidden || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (event.key==="Escape") close();
+    else if (items.length && event.key==="ArrowDown") highlight(Math.min(index+1,items.length-1));
+    else if (items.length && event.key==="ArrowUp") highlight(Math.max(index-1,0));
+    else if (items.length && event.key==="Enter") attach(index);
+    else { if (["ArrowLeft","ArrowRight","Home","End","Tab"].includes(event.key)) close();return; }
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  field.form.addEventListener("submit",event=>{
+    if (attaching) {event.preventDefault();event.stopImmediatePropagation();}
+  },true);
+  return m=>{
+    if (m.type==="location" && draftKey!==m.draftKey || ["clear","running"].includes(m.type)) {
+      close();attaching=undefined;
+    }
+    if (m.type==="location") draftKey=m.draftKey;
+    if (m.type==="error") attaching=undefined;
+    if (m.type==="mentionAttached" && attaching?.token===m.token && m.draftKey===draftKey) {
+      const {start,end,original,text}=attaching;
+      attaching=undefined;
+      if (field.value===original) {
+        field.setRangeText(text,start,end,"end");
+        field.dispatchEvent(new Event("input",{bubbles:true}));
+      }
+    }
+    if (m.type!=="mentionResults" || m.request!==request || m.draftKey!==draftKey || panel.hidden) return;
+    token=m.token; items=m.items;
+    list.replaceChildren(...items.map((item,i)=>{
+      const row=document.createElement("li");
+      row.id="mention-option-"+i;
+      row.setAttribute("role","option");
+      row.textContent=item.kind==="file" ? "File · "+item.path : item.label+" · "+item.path+":"+item.line;
+      if (item.detail) row.title=item.detail;
+      row.onmousedown=e=>e.preventDefault();
+      row.onclick=()=>attach(i);
+      return row;
+    }));
+    status.textContent=m.error || (items.length ? "Choose a file or symbol to attach" : "No matching files or symbols.");
+    highlight(0);
+  };
+}
+
 function attachmentControls(by,post) {
   const click=(id,fn)=>{by(id).onclick=fn;};
   const say=(dialog,text)=>{by(dialog).querySelector("[role=status]").textContent=text;};
   let items=[],sourceToken,resultToken,matches=[],queryNumber=0;
   const chosen=()=>matches[Number(by("contextResults").value)];
+  const mentions=composerMentions(by,post);
   function showResult() {
     const item=chosen();
     by("openContext").disabled=by("attachContext").disabled=!item;
@@ -80,6 +173,7 @@ function attachmentControls(by,post) {
   });
   click("closeContext",()=>by("editorContextDialog").close());
   return m=>{
+    mentions(m);
     if (m.type==="ready") by("editorContext").hidden=!m.editorContext;
     else if (m.type==="clear") {
       items=[];
@@ -106,6 +200,7 @@ function attachmentControls(by,post) {
       if (m.image) {
         by("attachmentImage").src=m.image;by("attachmentImage").alt=m.name;
         by("attachmentImage").hidden=false;by("attachmentInfo").textContent=m.width+" × "+m.height;
+        by("attachmentText").textContent=m.caption || "";
       } else by("attachmentText").textContent=m.text;
     } else if (m.type==="contextResults" && m.request===queryNumber && by("editorContextDialog").open) {
       resultToken=m.token;matches=m.items;

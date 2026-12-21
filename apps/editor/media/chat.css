@@ -7,6 +7,10 @@
   font:normal .85rem/1.45 var(--vscode-font-family,system-ui,sans-serif);
   text-align:start; white-space:normal; overflow-wrap:anywhere; box-shadow:0 2px 8px #0003;
 }
+#mentionPicker { max-height:9rem; overflow:auto; padding:.35rem .5rem; border:1px solid GrayText; border-radius:5px }
+#mentionOptions { margin:.25rem 0 0; padding:0; list-style:none }
+#mentionOptions li { padding:.2rem .4rem; overflow-wrap:anywhere; cursor:pointer }
+#mentionOptions [aria-selected=true] { background:Highlight; color:HighlightText }
 :root { color-scheme: light dark; font-family: var(--vscode-font-family,system-ui,sans-serif); color:var(--vscode-foreground,CanvasText); background:var(--vscode-editor-background,Canvas) }
 body { margin:0; height:100dvh; display:flex; flex-direction:column; overflow:hidden }
 header, main { padding:16px clamp(14px,4vw,36px); max-width:860px; margin:auto }
