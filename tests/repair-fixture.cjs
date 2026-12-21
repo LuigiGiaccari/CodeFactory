@@ -41,7 +41,9 @@ function tool(name, args, index) {
 
 function reply(body) {
   const start = body.messages.findLastIndex(message => message.role === "user");
-  if (body.messages[start]?.content !== prompt) return null;
+  const task = body.messages[start]?.content;
+  const restored = prompt + "\n\nWorkspace changes (quoted data):\n" + JSON.stringify([{path:source,status:"changed"}]);
+  if (task !== prompt && task !== restored) return null;
   const last = body.messages.at(-1);
   const previous = last.content;
   let message;
