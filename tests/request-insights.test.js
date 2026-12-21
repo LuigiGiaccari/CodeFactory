@@ -31,6 +31,27 @@ async function setup(t,respond) {
   return {engine:await createEngine(options),workspace,options,sent};
 }
 
+test("the first turn and side questions notify observers after each durable usage update",async t=>{
+  const notifications=[], observed=[];
+  const {engine,workspace}=await setup(t,async (_request,sequence)=>{
+    const snapshot=await engine.requestInsights({workspace,sessionId:notifications.at(-1)});
+    observed.push([snapshot.cost.calls,snapshot.inferences.length]);
+    return sequence===1 ? {message:{role:"assistant",content:null,tool_calls:[
+      {id:"r",type:"function",function:{name:"read_file",arguments:JSON.stringify({path:"AGENTS.md"})}}
+    ]},usage:{prompt_tokens:5,completion_tokens:2}} : {usage:{prompt_tokens:7,completion_tokens:3}};
+  });
+  const onUsageChanged=({sessionId})=>notifications.push(sessionId);
+  const {sessionId}=await engine.run({workspace,prompt:"Read the rules",model:"sample",onUsageChanged});
+  assert.deepEqual(notifications,[sessionId,sessionId,sessionId]);
+  await engine.run({workspace,sessionId,prompt:"What changed?",model:"sample",sideQuestion:true,onUsageChanged});
+  assert.deepEqual(notifications,[sessionId,sessionId,sessionId,sessionId,sessionId]);
+  assert.deepEqual(observed,[[0,0],[1,1],[2,2]]);
+  const snapshot=await engine.requestInsights({workspace,sessionId});
+  assert.equal(snapshot.cost.calls,3);
+  assert.equal(snapshot.cost.tokens.totalTokens,27);
+  assert.deepEqual(snapshot.inferences.map(call=>call.index),[1,2,3]);
+});
+
 test("private tool results stay hidden when a provider reuses a tool-call ID",()=>{
   const inspector=requestInspector(), messages=[];
   for (const [name,text] of [["recall_memory","personal note"],["read_file","project file"]]) {
@@ -62,6 +83,21 @@ test("recent previews reflect dispatched requests, remain bounded and scoped, an
   assert.equal((await engine.requestInsights({workspace})).requests.length,0);
   assert.deepEqual((await (await createEngine(options)).requestInsights(scope)).requests,[]);
   assert.doesNotMatch(JSON.stringify(await readManifest(options.home,workspace,sessionId)),/Available tools|Recent model requests/);
+});
+
+test("new conversations pause at the default USD 5 and retain an explicit unlimited choice",async t=>{
+  const {engine,workspace,sent,options}=await setup(t,()=>({usage:{cost_usd:5}}));
+  assert.deepEqual((await engine.requestInsights({workspace})).budget,{currency:"USD",amount:5});
+  const first=await engine.run({workspace,prompt:"First call",model:"sample"});
+  const scope={workspace,sessionId:first.sessionId};
+  assert.deepEqual(first.cost.budget,{currency:"USD",amount:5});
+  const reopened=await createEngine(options);
+  await assert.rejects(reopened.run({...scope,prompt:"Second call",model:"sample"}),{code:"BUDGET_REACHED"});
+  assert.equal(sent.length,1);
+  await reopened.setConversationBudget({...scope,budget:null,previousBudget:first.cost.budget});
+  const resumed=await engine.run({...scope,prompt:"Continue without a limit",model:"sample"});
+  assert.equal(resumed.cost.budget,undefined);
+  assert.equal(sent.length,2);
 });
 
 test("a conversation threshold pauses the next paid request and explicit approval resumes that same tool turn",async t=>{

@@ -1,5 +1,7 @@
 import { privateToolArguments } from "./rules.js";
 
+export const DEFAULT_CONVERSATION_BUDGET = Object.freeze({currency:"USD", amount:5});
+
 // V8 slices can keep the entire source string alive. Detach a shortened
 // preview, including on Windows where usage text may contain lone surrogates.
 function prefix(text,length) {

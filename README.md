@@ -271,7 +271,7 @@ Open **Conversation messages** to send a note to another saved conversation in t
 
 ### Conversation usage and account budget
 
-The conversation view shows token consumption, context usage and conversation cost. Open the usage details for the model breakdown, cache reads and writes, and the share of requests for which the provider returned usage. Estimated charges use the prices in the selected provider profile.
+Open **Usage** to see when the conversation started, what it has cost, and how much of the model's context window it uses. Each bar represents one inference. Its segments show uncached input, cache reads, cache writes and output. Select a model to inspect its calls and cache efficiency. CodeFactory shows which calls have usage data and uses profile prices when it estimates charges.
 
 For Pliny connections, the same view shows the remaining account budget returned by the configured gateway. Choose **Refresh** to check it immediately. CodeFactory recognizes a Pliny credential environment-variable name or gateway hostname. For a custom gateway or credential name, set `"budgetProvider": "pliny"` inside the external profile’s `connection` object. Set it to `"none"` to disable the lookup.
 
@@ -428,11 +428,11 @@ During a turn, a short status shows when CodeFactory is thinking, using a tool, 
 
 ### Costs and reports
 
-**Next request** shows estimated input and usable capacity. **This conversation** groups cumulative tokens, calls and cost, including how many calls lack prices. Choose **Options → Usage** in Desktop or **Usage** beside the VS Code composer to see input and output tokens, cache reads and writes, and the cache hit rate for calls that reported both input and cached tokens. The panel also shows estimated context occupancy, the configured model window, the compaction threshold, and the estimated history size before and after the last compaction.
+**Next request** shows estimated input and usable capacity. **This conversation** groups cumulative tokens, calls and cost, including how many calls lack prices. Choose **Options → Usage** in Desktop or **Usage** beside the VS Code composer to inspect context occupancy, the model window, the auto-compaction threshold, and the estimated history size before and after the last compaction. Open the debug details to inspect individual calls, or copy or export a Markdown summary with the conversation’s per-call accounting.
 
 Open **Usage** to search the three most recent model requests for the conversation. Expand a preview to inspect the model, operation, instructions, messages, or tool definitions. Search highlights matching text. Press **Enter** for the next occurrence or **Shift+Enter** for the previous one. Shortened sections are marked. The client keeps previews in memory and masks private content and image bytes.
 
-Set a conversation spending threshold in **Usage** by entering the currency and amount. Once recorded charges in that currency reach the threshold, the next potentially paid call pauses. Confirm the displayed increase to continue, or clear the amount for unlimited spending. Calls already in flight can finish above the threshold, and charges with unknown prices remain visible in the ledger. CLI users can set the same threshold with `codefactory cost --session <id> --budget "USD 1.50"` and remove it with `--budget off`.
+New conversations start with a USD 5 spending threshold. Existing conversations keep their saved setting. To change it, enter a currency and amount in **Usage**. Once recorded charges in that currency reach the threshold, the next potentially paid call pauses. Confirm the displayed increase to continue, or clear the amount for unlimited spending. Calls already in flight can finish above the threshold, and charges with unknown prices remain visible in the ledger. CLI users can set the same threshold with `codefactory cost --session <id> --budget "USD 1.50"` and remove it with `--budget off`.
 
 If a model's gateway accepts ephemeral cache markers on text content blocks, set `"promptCache": "content-blocks"` on its entry in your private profile. CodeFactory marks the system prompt and conversation prefixes, including tool results, so the next request can reuse them. One-off operations such as generating a summary mark only their reusable instructions. The provider determines which prefixes qualify for caching and reports actual reads and writes.
 

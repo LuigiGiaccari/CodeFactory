@@ -675,6 +675,17 @@ async function initialize() {
         // The conversation host reports a missing or inaccessible workspace.
       }
     }
+    async function saveMarkdown(markdown, title, defaultPath) {
+      const {canceled,filePath} = await dialog.showSaveDialog(win,{title,defaultPath,
+        filters:[{name:"Markdown",extensions:["md"]}]});
+      if (canceled || !filePath) return;
+      const temporary = path.join(path.dirname(filePath),".codefactory-"+randomUUID()+".tmp");
+      try {
+        await fs.writeFile(temporary,markdown,{flag:"wx",mode:0o600});
+        await fs.rename(temporary,filePath);
+      } finally { await fs.rm(temporary,{force:true}); }
+      return path.basename(filePath);
+    }
     const host = createChatHost({
       promptDrafts:parallel ? undefined : settings.promptDrafts,
       savePromptDrafts:parallel ? undefined : promptDrafts => save({promptDrafts}),
@@ -766,17 +777,9 @@ async function initialize() {
       },
       openWorkspaces: () => Array.from(conversations.values(),chat=>chat.host.activeWorkspace()).filter(Boolean),
       chooseTranscript: () => pick("Import conversation",["openFile"],[{name:"Conversation",extensions:["json","jsonl","md","markdown"]}]),
-      async saveTranscript(markdown) {
-        const {canceled,filePath}=await dialog.showSaveDialog(win,{title:"Save conversation as Markdown",
-          defaultPath:"Conversation.md",filters:[{name:"Markdown",extensions:["md"]}]});
-        if (canceled || !filePath) return;
-        const temporary=path.join(path.dirname(filePath),".codefactory-"+randomUUID()+".tmp");
-        try {
-          await fs.writeFile(temporary,markdown,{flag:"wx",mode:0o600});
-          await fs.rename(temporary,filePath);
-        } finally { await fs.rm(temporary,{force:true}); }
-        return path.basename(filePath);
-      },
+      saveTranscript: markdown => saveMarkdown(markdown,"Save conversation as Markdown","Conversation.md"),
+      saveUsageSummary: markdown => saveMarkdown(markdown,"Save conversation usage summary","Conversation usage.md"),
+      copyUsageSummary: markdown => clipboard.writeText(markdown),
       confirmAction: async (message,detail) => (await dialog.showMessageBox(win,{type:"question",message,detail,buttons:["Cancel","Confirm"],defaultId:0,cancelId:0})).response===1,
       chooseProfile: async () => {
         const file = await pick(

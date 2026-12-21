@@ -36,7 +36,8 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
     getState:()=>saved.get("state"),setState:state=>saved.set("state",state)};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
   const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
-    dataset:{},children:[], closest(){return null;}, focus(){document.activeElement=this;}, getBoundingClientRect:()=>({top:0,bottom:0}), setAttribute(name,value){this[name]=value;},
+    dataset:{},children:[],style:{}, closest(){return null;}, focus(){document.activeElement=this;},
+    getBoundingClientRect:()=>({top:0,bottom:0}), setAttribute(name,value){this[name]=value;},
     setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;},
     append(...children){this.children.push(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
@@ -51,6 +52,61 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
+
+for (const client of ["desktop","editor"]) test(client+" inspects, filters and pages individual inferences",()=>{
+  const ui=view(client), conversationKey="chart";
+  ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});
+  const summary={calls:4,tokens:{totalTokens:20},models:[{model:"small",calls:3},{model:"large",calls:1}]};
+  ui.receive({type:"cost",cost:summary});
+  ui.click("openInsights");
+  const call=index=>({index,model:index===3?"large":"small",kind:"completion",status:"success",
+    tokenMix:{read:2,write:1,input:3,output:4,unclassified:0,inputReported:true},usage:{inputTokens:6,cachedInputTokens:2,cacheWriteTokens:1,outputTokens:4},
+    cost:{currency:"USD",source:"estimated",amount:0.03}});
+  const state={type:"requestInsights",conversationKey,requests:[],budget:{currency:"USD",amount:5},startedAt:"2026-01-02T03:04:00Z"};
+  const page=(calls,before,extra)=>ui.receive({...state,ticket:ui.sent.at(-1).ticket,inferences:calls.map(call),before,...extra});
+  page([3,4],2);
+  assert.match(ui.get("insightStart").textContent,/2026/);
+  assert.equal(ui.get("inferenceChart").childElementCount,2);
+  assert.equal(ui.get("inferenceChart").children[0].childElementCount,4);
+  ui.get("inferenceChart").children[0].onclick();
+  assert.equal(JSON.parse(ui.get("inferenceJson").textContent).index,3);
+  assert.match(ui.get("inferenceDetails").textContent,/Cache read 2/);
+  ui.get("inferenceModel").value="model:large";
+  ui.get("inferenceModel").onchange();
+  assert.equal(ui.get("inferenceChart").childElementCount,1);
+  ui.click("olderInferences");
+  assert.equal(ui.sent.at(-1).before,2);
+  page([1,2],null,{requestedBefore:2});
+  assert.equal(ui.get("inferenceChart").childElementCount,0);
+  assert.match(ui.get("inferencePage").textContent,/0 matching/);
+  assert.equal(ui.get("olderInferences").hidden,true);
+  ui.click("newerInferences");
+  assert.equal(ui.sent.at(-1).before,undefined);
+  page([3,4],2);
+  assert.equal(ui.get("newerInferences").hidden,true);
+  for (const [id,type] of [["copySummary","copyUsageSummary"],["saveSummary","saveUsageSummary"]]) {
+    ui.click(id);
+    assert.deepEqual({...ui.sent.at(-1)},{type,conversationKey});
+  }
+  ui.receive({type:"running",conversationKey});
+  ui.receive({type:"usageChanged",conversationKey});
+  const firstTicket=ui.sent.at(-1).ticket;
+  page([3,4],2,{cost:summary});
+  // A journal notification arrived while the snapshot was in flight.
+  assert.ok(ui.sent.at(-1).ticket>firstTicket);
+  page([3,4,5],2,{cost:{...summary,calls:5}});
+  assert.equal(ui.get("insightCalls").textContent,"5 calls");
+  assert.match(ui.get("inferencePage").textContent,/3–5/);
+  ui.click("olderInferences");
+  page([1,2],null,{requestedBefore:2});
+  ui.receive({type:"usageChanged",conversationKey});
+  page([4,5,6],3,{cost:{...summary,calls:6}});
+  assert.match(ui.get("inferencePage").textContent,/1–2/);
+  assert.equal(ui.get("insightCalls").textContent,"6 calls");
+  ui.receive({type:"clear"});
+  assert.equal(ui.get("inferenceChart").childElementCount,0);
+  assert.equal(ui.get("copySummary").disabled,true);
+});
 
 for (const client of ["desktop","editor"]) test(client+" searches request snapshots and scopes threshold changes to the selected conversation",()=>{
   const ui=view(client), conversationKey="selected";
@@ -362,11 +418,16 @@ for (const client of ["editor","desktop"]) {
     ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey:"first"});
     const edit=text=>{prompt.value=text;prompt.oninput();t.mock.timers.tick(300);return ui.sent.at(-1).ticket;};
     const report=(ticket,model,estimatedTokens)=>ui.receive({type:"contextEstimate",ticket,model,estimatedTokens});
+    ui.click("openInsights");
+    ui.receive({type:"requestInsights",conversationKey:"first",requests:[],inferences:[]});
     const first=edit("Review this draft.");
     report(first,"original",120);
     const second=edit("Review this draft and its tests.");
     const third=edit("Review and summarize.");
     report(second,"obsolete",950);
+    ui.click("copySummary");
+    assert.equal(ui.sent.at(-1).context.model,"original");
+    assert.equal(ui.sent.at(-1).context.estimatedTokens,120);
     assert.equal(count.textContent,"120 estimated input tokens");
     assert.equal(count["aria-busy"],"true");
     if (client==="desktop") {
