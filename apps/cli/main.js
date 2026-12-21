@@ -281,7 +281,10 @@ async function main() {
   if (["profiles", "sessions"].includes(command)) {
     const records = command === "sessions" ? await engine.sessions(values.workspace) : engine.presets();
     if (values.json) output(records);
-    else for (const item of records) console.log(typeof item === "string" ? item : item.sessionId + "\t" + item.title);
+    else for (const item of records) {
+      if (typeof item === "string") console.log(item);
+      else console.log(item.sessionId + "\t" + String(item.title ?? "").replace(/[\t-\r\u0085\u2028\u2029]+/g, " "));
+    }
     return;
   }
   if (command === "route") {

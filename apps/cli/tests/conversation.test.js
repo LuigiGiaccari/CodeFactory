@@ -11,6 +11,18 @@ import sample from "../../../tests/attachment-fixture.cjs";
 
 const exec = promisify(execFile);
 
+test("packaged sessions keeps multiline prompt titles in a single listing row",async t=>{
+  const {workspace,run,json}=await setup(t);
+  const root=await workspace("multiline session titles");
+  const scope=["--workspace",root], prompt="Review this function:\r\n\treturn result;";
+  const {sessionId}=await json(["run",...scope,"--stdin"],{input:prompt});
+  const [record]=await json(["sessions",...scope]);
+  assert.equal(record.title,prompt);
+  const listing=await run(["sessions",...scope]);
+  assert.equal(listing.code,0,listing.err);
+  assert.equal(listing.out.trimEnd(),sessionId+"\tReview this function: return result;");
+});
+
 test("packaged interactive chat accepts another prompt after recoverable input and turn failures",async t=>{
   const {workspace,home,run,json,requests,profile}=await setup(t);
   const shim=path.join(home,"chat-terminal.cjs");
