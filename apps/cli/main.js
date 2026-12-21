@@ -331,7 +331,7 @@ async function main() {
         } else if (!sessionId && ["/compact","/cost","/report"].includes(prompt)) {
           console.log("Start a conversation first.");
         } else if (prompt === "/compact") {
-          console.log(JSON.stringify(await engine.compact({workspace:values.workspace,sessionId,signal:controller.signal}),null,2));
+          console.log(JSON.stringify(await engine.compact({workspace:values.workspace,sessionId,model:values.model,signal:controller.signal}),null,2));
         } else if (prompt.startsWith("/remember ")) {
           const note=prompt.slice(10).trim(), local=note.startsWith("--workspace ");
           await engine.addMemory({workspace:values.workspace,scope:local?"workspace":"user",text:local?note.slice(12):note});

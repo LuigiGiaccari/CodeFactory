@@ -36,6 +36,20 @@ test("packaged interactive chat accepts another prompt after recoverable input a
       assert.deepEqual(page.entries.filter(row=>row.role==="user").map(row=>row.text),expected);
     });
   }
+  await t.test("manual compaction honors the chat model after turn-specific overrides",async()=>{
+    const root=await workspace("compaction model"), config=JSON.parse(await fs.readFile(profile,"utf8"));
+    config.models.push({id:"worker"});
+    config.compaction={strategy:"summary",summaryModel:"worker"};
+    const selectedProfile=path.join(home,"compaction-model.json");
+    await fs.writeFile(selectedProfile,JSON.stringify(config));
+    const prior=requests.length;
+    const result=await run(["chat","--workspace",root,"--config",selectedProfile,"--model","standard"],
+      {env,chatLines:["/model worker First step.","/model worker Second step.","/compact","resume","/exit"]});
+    assert.equal(result.code,0,result.err);
+    const turns=requests.slice(prior);
+    assert.match(turns[2].messages[0].content,/^Summarize earlier/);
+    assert.deepEqual(turns.map(body=>body.model),["worker","worker","standard","standard"]);
+  });
   for (const available of [true,false]) {
     await t.test("captionless image on a "+(available?"successful":"failed")+" first turn",async()=>{
       const root=await workspace("image-"+available);
