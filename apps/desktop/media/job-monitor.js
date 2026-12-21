@@ -205,11 +205,11 @@
       for (const match of part.matchAll(pattern)) {
         if (matchCount++ !== matchIndex) continue;
         const start = Math.max(0,match.index-600), end = match.index+match[0].length;
-        const mark = document.createElement("mark");
-        mark.textContent = match[0];
         excerpt.toggleAttribute("data-before",start > 0);
         excerpt.toggleAttribute("data-after",end+600 < part.length);
-        excerpt.append(part.slice(start,match.index),mark,part.slice(end,end+600));
+        const job = items.find(item=>item.id===selectedId);
+        void renderOutputLinks(excerpt,part.slice(start,end+600),job?.folder,{start:match.index-start,end:end-start});
+        const mark = excerpt.querySelector("mark");
         excerpt.scrollTop = mark.getBoundingClientRect().top-excerpt.getBoundingClientRect().top-excerpt.clientHeight/2;
       }
     }

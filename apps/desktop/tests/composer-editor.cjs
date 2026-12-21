@@ -1,0 +1,100 @@
+const assert=require("node:assert/strict");
+const fs=require("node:fs/promises");
+const path=require("node:path");
+
+module.exports=async function verifyComposer(app,page,workspace,requests) {
+  const prompt=page.locator("#prompt"),expand=page.locator("#expandPrompt"),expected=page.locator("#expectedModel");
+  const original=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getContentSize());
+  const resize=async size=>{
+    await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),size);
+    await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,size);
+  };
+  const screenshot=async name=>{
+    const dir=process.env.CODEFACTORY_QA_SCREENSHOT_DIR;
+    if (dir) {
+      await fs.mkdir(dir,{recursive:true});
+      await page.screenshot({path:path.join(dir,name+".png")});
+    }
+  };
+  const choose=async id=>page.locator('[data-model="'+id+'"] .model-choice').click();
+  const sample=[
+    "Review the changes to the conversation search.",
+    "",
+    "Check how a returning user can find an unfinished draft.",
+    "Compare the results when the draft contains a filename and when it contains a sentence.",
+    "",
+    "Keep the original conversation and its attachments available.",
+    "Include a short verification checklist for the desktop app.",
+  ].join("\n");
+  const file=path.join(workspace,"search-notes.txt");
+  await fs.writeFile(file,"Keep the original conversation and its attachments available.");
+  await page.locator("#attachToggle").click();
+  await app.evaluate(({dialog},file)=>{
+    const original=dialog.showOpenDialog;
+    dialog.showOpenDialog=async()=>{dialog.showOpenDialog=original;return {canceled:false,filePaths:[file]};};
+  },file);
+  await page.locator("#attach").click();
+  const attachment=page.getByRole("button",{name:"Preview search-notes.txt",exact:true});
+  await attachment.waitFor();
+  const requestCount=requests.length;
+  try {
+    await prompt.fill(sample);
+    await expected.filter({hasText:"Expected model · sample"}).waitFor();
+    await expected.click();
+    await choose("quick-edit");
+    await expected.filter({hasText:"Expected model · quick-edit"}).waitFor();
+    assert.equal(await prompt.inputValue(),sample);
+    await expected.click();
+    await choose("unpriced");
+    await prompt.fill("Review the draft. ".repeat(4000));
+    await expected.filter({hasText:"Model context exceeded"}).waitFor();
+    await expected.click();
+    await page.locator("#modelAutomatic").click();
+    await prompt.fill("  /model unavailable-id check the search");
+    await expected.filter({hasText:"Model estimate unavailable"}).waitFor();
+    await expected.click();
+    assert.equal(await prompt.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),"unavailable-id");
+    await page.keyboard.insertText("quick-edit");
+    assert.equal(await prompt.inputValue(),"  /model quick-edit check the search");
+    await expected.filter({hasText:"Expected model · quick-edit"}).waitFor();
+    await expected.click();
+    assert.equal(await prompt.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),"quick-edit");
+    await prompt.fill(sample);
+    for (const [width,height] of [[1180,720],[460,480]]) {
+      await resize([width,height]);
+      await expected.filter({hasText:"Expected model · sample"}).waitFor();
+      const docked=await prompt.boundingBox();
+      const selection=[7,32,"backward"];
+      await prompt.evaluate((el,selection)=>{el.focus();el.setSelectionRange(...selection);},selection);
+      if (width>500) await screenshot("composer-docked");
+      await prompt.press("Control+Shift+Enter");
+      assert.equal(await expand.getAttribute("aria-expanded"),"true");
+      const expanded=await prompt.boundingBox(),send=await page.locator("#send").boundingBox();
+      await screenshot(width>500 ? "composer-expanded" : "composer-expanded-narrow");
+      assert.ok(expanded.height>docked.height*1.6,"Expanded editor at "+width+" × "+height+" grew from "+docked.height+" to "+expanded.height);
+      assert.ok(send.x>=0 && send.x+send.width<=width && send.y+send.height<=height);
+      assert.ok(await attachment.isVisible());
+      await page.locator("#writingTools").click();
+      await page.getByLabel("Response detail").selectOption("detailed");
+      await page.locator("#writingTools").press("Escape");
+      assert.equal(await page.locator("#writingMenu").isVisible(),false);
+      assert.equal(await expand.getAttribute("aria-expanded"),"true");
+      await prompt.press("Escape");
+      assert.equal(await expand.getAttribute("aria-expanded"),"false");
+      assert.deepEqual(await prompt.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection,
+        el===document.activeElement]),[sample,...selection,true]);
+      assert.ok(await attachment.isVisible());
+    }
+    assert.equal(requests.length,requestCount,"Draft estimates, model choices and editor controls must be local");
+    await page.locator("#writingTools").click();
+    await page.getByLabel("Response detail").selectOption("default");
+    await page.getByRole("button",{name:"Usage",exact:true}).click();
+    await page.locator("#insightsDialog[open]").waitFor();
+    await page.locator("#closeInsights").click();
+    console.log("Expanded and collapsed the same prompt with its selection and attachment at two sizes; local model previews, override, unavailable and over-budget states passed.");
+  } finally {
+    await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),original);
+    await prompt.fill("");
+    await page.getByRole("button",{name:"Remove search-notes.txt",exact:true}).click();
+  }
+};

@@ -43,8 +43,18 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
   await toggle.waitFor({state:"hidden"});
   await page.locator('[data-session-id="'+sessionId+'"]').click();
   await toggle.filter({hasText:/Job running · \d/}).waitFor();
+  const prompt=page.locator("#prompt"),expand=page.locator("#expandPrompt");
+  await prompt.fill("Review the current job output.");
+  await expand.click();
   await toggle.press("Enter");
   await output.filter({hasText:"Tests are watching"}).waitFor();
+  assert.equal(await expand.getAttribute("aria-expanded"),"false");
+  assert.equal(await prompt.inputValue(),"Review the current job output.");
+  await expand.click();
+  assert.equal(await panel.isVisible(),false);
+  await toggle.click();
+  await output.filter({hasText:"Tests are watching"}).waitFor();
+  await prompt.fill("");
   const select = page.locator("#jobMonitorSelect");
   assert.equal(await select.inputValue(),watch);
   await select.selectOption(first);

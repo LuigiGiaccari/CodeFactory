@@ -96,4 +96,14 @@ test("projects own their chat history across folders, including folders shared w
   assert.deepEqual(afterMove.filter(row=>row.sessionId===taskSession.sessionId).map(row=>[row.folder,row.treeId]),[[replacement,treeId]]);
   const movedHit = await searchProjectSessions(extended,home,"Task conversation",signal,searchSessions,worktreeActions({home}).worktrees);
   assert.deepEqual(movedHit.rows.filter(row=>row.index===0).map(row=>[row.folder,row.treeId]),[[replacement,treeId]]);
+  const visited = [];
+  const scoped = scope => searchProjectSessions(extended,home,"Task",signal,async (...args) => {
+    visited.push(args[1]);
+    return searchSessions(...args);
+  },worktreeActions({home}).worktrees,scope);
+  assert.ok((await scoped({folder:replacement,treeId})).rows.length);
+  assert.deepEqual(visited,[task]);
+  await assert.rejects(scoped({folder:roots[0],treeId}),/unavailable/);
+  await assert.rejects(scoped({folder:task}),/unavailable/);
+  assert.deepEqual(visited,[task]);
 });

@@ -103,6 +103,9 @@ dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .review #toggle-proposed { margin-left:auto; }
 .review #toggle-proposed[aria-pressed=true], .review:has(#replacement-review:not([hidden])) #accept { background:var(--accent); color:var(--on-accent); }
 .review #replacement-review button { font-size:.8rem; }
+.review #change-picker-label { font-size:.84rem; }
+.review #change-picker { max-width:100%; font:inherit; border:1px solid var(--border); border-radius:.3rem; padding:.3rem; }
+.review #revision-summary button { max-width:100%; font-size:inherit; text-align:left; overflow-wrap:anywhere; }
 .review #replacement-diff, .review #complete-proposal {
   overflow:auto; max-height:53vh; border:1px solid var(--border); border-radius:6px; background:var(--field);
 }
