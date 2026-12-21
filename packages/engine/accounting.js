@@ -177,9 +177,13 @@ function accumulateGroup(entries, previous) {
     }
     const code = currencyCode(currency);
     const group = groups.get(code) ?? {currency: code, measured: 0, estimated: 0, total: 0, measuredCalls: 0, estimatedCalls: 0};
-    if (!aggregate) summary[source + "Calls"]++;
-    if (!aggregate) group[source + "Calls"]++;
-    else group.importedTotal=true;
+    if (aggregate) {
+      group.importedTotal = true;
+      (group.importedSources ??= {})[source] = true;
+    } else {
+      summary[source + "Calls"]++;
+      group[source + "Calls"]++;
+    }
     group[source] += price;
     groups.set(code, group);
   }
@@ -222,8 +226,8 @@ export function formatCostSummary(summary) {
   if (!summary?.calls && !summary?.importedTotals) return "No provider calls recorded";
   const parts = [];
   for (const group of summary.currencies) {
-    if (group.measuredCalls || group.importedTotal) parts.push(group.currency + " " + group.measured + " reported");
-    if (group.estimatedCalls) parts.push(group.currency + " " + group.estimated + " estimated");
+    if (group.measuredCalls || group.importedSources?.measured) parts.push(group.currency + " " + group.measured + " reported");
+    if (group.estimatedCalls || group.importedSources?.estimated) parts.push(group.currency + " " + group.estimated + " estimated");
   }
   if (summary.unknownCalls) parts.push("cost unknown for " + summary.unknownCalls + (summary.unknownCalls === 1 ? " call" : " calls"));
   if (summary.importedTotals && !parts.length) parts.push("Imported usage totals; historical cost unavailable");

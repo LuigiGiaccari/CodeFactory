@@ -978,7 +978,7 @@
     changedFiles.cancelOpen();
     changedFiles.filter(saved.changed);
     if (saved.file) showRecordedFile(saved.file,saved.turn,saved);
-    else void preview(saved.path,{saved});
+    else void preview(saved.path,{saved,fromHistory:true});
   }
   function showRecordedFile(file,turn,saved) {
     closePreview();
@@ -1063,12 +1063,15 @@
     changePage(first,prior?.revision === filePage.revision ? prior.lastLine : first+127);
   };
   async function preview(path, {diff, line, column, match, focus = false, refresh = false, page, saved,fromTab=false,highlightRange=false,
-    repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
+    fromHistory=false,repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
     if (pickerOrigin && (pickerOrigin.path!==path || pickerOrigin.repository!==repository)) pickerOrigin=undefined;
     if (repository && !previewRoots.has(repository)) return;
     if (!saved && !refresh && !page && diff===undefined && line===undefined) saved=fileTabs.pinned(path,repository);
     rememberFileLocation();
     const previous = shownLocation;
+    // A tab or recent file starts a new visit. Its selections and page positions
+    // can now change without overwriting an earlier stop in Back/Forward.
+    if (saved && saved !== previous && !fromHistory) saved={...saved,pagePositions:new Map(saved.pagePositions)};
     shownLocation = undefined;
     const paging = !!page && !refresh && !saved;
     if (!match && !refresh && !page) textSearch.leavePreview();

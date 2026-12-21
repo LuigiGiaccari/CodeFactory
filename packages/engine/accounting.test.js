@@ -117,3 +117,15 @@ test("the token mix separates missing and inconsistent cache counts on individua
   assert.deepEqual(result.tokenMix,{read:10,write:10,input:0,output:41,unclassified:89,incompleteCalls:0,inputReported:false});
   assert.equal(result.tokens.totalTokens,150);
 });
+
+test("imported measured and estimated totals retain their source without counting as calls", () => {
+  const total=(source,amount,currency)=>({kind:"import-total",cost:{source,amount,currency}});
+  const rows=[total("estimated",0,"EUR"), total("estimated",2.5,"USD"), total("measured",0,"USD")];
+  const summary=summarizeCosts(rows.slice(2),accumulateCosts(rows.slice(0,2)));
+  assert.deepEqual(summary,summarizeCosts(rows));
+  assert.equal(formatCostSummary(summary),"EUR 0 estimated, USD 0 reported, USD 2.5 estimated");
+  assert.equal(formatCostSummary(summary.models[0]),formatCostSummary(summary));
+  assert.equal(summary.calls,0);
+  assert.equal(summary.measuredCalls,0);
+  assert.equal(summary.estimatedCalls,0);
+});

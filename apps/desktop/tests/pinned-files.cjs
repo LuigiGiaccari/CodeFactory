@@ -105,6 +105,39 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   assert.equal(await page.locator('#sideFileTabs [role="tab"]').count(),1);
   await page.locator("#sideCloseFile").click();
   await page.locator("#sideFileTabs").waitFor({state:"hidden"});
+  // Two visits to one pin can have different selections in Back/Forward history.
+  const ledgerText="export const updated = true;\n", receiptText="export const receipt = 6;\n";
+  const waitText=value=>page.waitForFunction(text=>document.getElementById("sideFilePreview").value===text,value);
+  const selectWord=async word=>{
+    await preview.focus();
+    await preview.evaluate((field,text)=>{
+      const start=field.value.indexOf(text);
+      field.setSelectionRange(start,start+text.length);
+    },word);
+    await page.locator("#sideSelectionCount").filter({hasText:"Lines 1–1"}).waitFor();
+  };
+  await row(ledger).click();
+  await waitText(ledgerText);
+  await selectWord("const");
+  await pin.click();
+  await row(receipt).click();
+  await waitText(receiptText);
+  await tab(ledger).click();
+  await waitText(ledgerText);
+  await selectWord("updated");
+  await tab(receipt).click();
+  await waitText(receiptText);
+  for (const [direction,contents,selected] of [
+    ["Back",ledgerText,"updated"],["Back",receiptText,""],["Back",ledgerText,"const"],
+    ["Forward",receiptText,""],["Forward",ledgerText,"updated"],
+  ]) {
+    await page.locator("#sideFile"+direction).click();
+    await waitText(contents);
+    assert.equal(await preview.evaluate(field=>field.value.slice(field.selectionStart,field.selectionEnd)),selected);
+  }
+  await page.locator("#sideCloseFile").click();
+  await waitText(receiptText);
+  await page.locator("#sideCloseFile").click();
   await Promise.all([fs.unlink(name(ledger)),fs.unlink(name(receipt))]);
   await page.locator("#sideFilesRefresh").click();
 };
