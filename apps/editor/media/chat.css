@@ -81,6 +81,14 @@ main:has(> .chat-toolbar) { overflow-y:auto }
   main:has(> .chat-toolbar) #contextEstimate:empty { display:none }
 }
 #insightsDialog { width:50rem; max-width:94vw; max-height:90vh; overflow:auto }
+.insights-titlebar { display:flex; align-items:center; justify-content:space-between; gap:1rem }
+.insights-titlebar h2 { margin:0 }
+#closeInsights svg { display:none }
+.usage-section > summary { cursor:pointer; padding:.6rem 0; font-weight:600 }
+#insightBudget { color:var(--secondary,var(--vscode-descriptionForeground,inherit)); font-weight:400 }
+#insightsDialog dl.usage-overview { grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr)) }
+.usage-overview dt { font-size:.84em }
+.usage-overview dd { font-weight:600 }
 #insightsDialog .summary-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.4rem 1rem }
 .summary-header h2,.summary-header h3 { margin:.3rem 0 }
 #summaryStatus:empty { display:none }

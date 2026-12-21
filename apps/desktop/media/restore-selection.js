@@ -4,9 +4,16 @@ function createRestoreSelection(by) {
   let boxes=[], inspected;
   const selectedPaths=()=>boxes.filter(box=>box.checked).map(box=>box.value);
   function update() {
-    const count=selectedPaths().length;
+    const selected=boxes.filter(box=>box.checked);
+    const count=selected.length;
+    const removals=selected.filter(box=>box.dataset.action==="remove").length;
+    const restores=count-removals;
     const available=boxes.filter(box=>!box.disabled).length;
     confirm.disabled=count===0;
+    const changes=[];
+    if (restores) changes.push("restore "+restores+(restores===1 ? " file" : " files"));
+    if (removals) changes.push("remove "+removals+(removals===1 ? " file" : " files"));
+    confirm.textContent=count ? (changes.length===2 ? "Restart, " : "Restart and ")+changes.join(" and ") : "Restart with selected files";
     toggle.hidden=available<2;
     toggle.textContent=count===available ? "Clear selection" : "Select all available";
     by("restoreCount").textContent=available ? count+" of "+available+" available "+(available===1 ? "file" : "files")+" selected" :
@@ -35,7 +42,27 @@ function createRestoreSelection(by) {
       diff.tabIndex=0;
       diff.setAttribute("role","region");
       diff.setAttribute("aria-label","Checkpoint diff for "+file.path);
-      diff.textContent=file.path+"\n"+file.diff;
+      const path=document.createElement("span");
+      path.className="restore-diff-path";
+      path.textContent=file.path;
+      const lines=file.diff.split("\n").map(line=>{
+        const row=document.createElement("span");
+        row.className="restore-diff-line";
+        const prefix=line.charAt(0);
+        if (prefix==="+" || prefix==="-" || prefix===" ") {
+          const sign=document.createElement("span");
+          sign.className="restore-diff-sign";
+          sign.textContent=prefix;
+          if (prefix==="+") row.classList.add("restore-addition");
+          if (prefix==="-") row.classList.add("restore-removal");
+          row.append(sign,line.slice(1));
+        } else {
+          row.classList.add("restore-diff-note");
+          row.textContent=line;
+        }
+        return row;
+      });
+      diff.replaceChildren(path,...lines);
       diff.scrollTop=0;diff.scrollLeft=0;
     }
     for (const file of review.files) {
@@ -43,6 +70,7 @@ function createRestoreSelection(by) {
       const button=document.createElement("button"), action=document.createElement("span");
       const verb=file.action==="remove" ? "Remove" : "Restore";
       box.type="checkbox"; box.value=file.path; box.disabled=!file.selectable;
+      box.dataset.action=file.action;
       box.setAttribute("aria-label",verb+" "+file.path);
       box.onchange=()=>{inspect(file,button);update();};
       boxes.push(box);

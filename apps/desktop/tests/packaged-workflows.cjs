@@ -159,8 +159,8 @@ async function main() {
     await page.locator("#theme").waitFor({state:"attached"});
     assert.equal(await page.locator("#theme").inputValue(),"dark");
     assert.equal(await app.evaluate(({nativeTheme})=>nativeTheme.themeSource),"dark");
-    assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(23, 27, 32)");
-    assert.equal(await page.locator("#prompt").evaluate(node=>getComputedStyle(node).color),"rgb(230, 237, 242)");
+    assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(24, 29, 33)");
+    assert.equal(await page.locator("#prompt").evaluate(node=>getComputedStyle(node).color),"rgb(234, 240, 243)");
     await require("./setup-recents.cjs")({app,page,home,one,profile,settings,selectPath,model,pass});
     if(process.env.CODEFACTORY_QA_SCREENSHOT_DIR) {
       await fs.mkdir(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,{recursive:true});
@@ -183,7 +183,7 @@ async function main() {
     assert.equal(await page.locator("#activeProfile").textContent(),path.basename(profile));
     assert.equal(await page.locator("#recentWorkspaces button").count(),3);
     assert.equal(await app.evaluate(({nativeTheme})=>nativeTheme.themeSource),"light");
-    assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(247, 249, 250)");
+    assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(251, 252, 252)");
     for (const [tab,width] of [["#sideFiles",240],["#sideBrowser",296]]) {
       await page.locator(tab).click();
       assert.equal(await page.locator("#workspaceSidebar").evaluate(node=>node.getBoundingClientRect().width),width);
@@ -238,7 +238,7 @@ async function main() {
     const preview = await openReview(app, () => send(page,"propose new.txt"));
     await preview.getByText("Create file", {exact:true}).waitFor();
     await preview.waitForFunction(expected=>document.querySelector("pre")?.textContent===expected,sampleText);
-    assert.equal(await preview.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(23, 27, 32)");
+    assert.equal(await preview.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(24, 29, 33)");
     assert.equal(await fs.access(path.join(one,"new.txt")).then(()=>true,()=>false),false);
     await preview.getByRole("button", {name:"Apply change"}).click();
     await waitIdle(page);

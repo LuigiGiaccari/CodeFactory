@@ -30,4 +30,18 @@ module.exports = async function verifyUsageExport(app,panel,home,calls) {
       delete globalThis.usageTestActions;
     });
   }
+  const page=panel.page(), trigger=page.locator("#openInsights");
+  const close=panel.getByRole("button",{name:"Close conversation usage"});
+  await panel.locator(".insights-body").evaluate(body=>{body.scrollTop=body.scrollHeight;});
+  assert.ok(await close.evaluate(button=>{
+    const rect=button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+  }),"Usage close button remains reachable after scrolling");
+  await close.click();
+  assert.ok(await trigger.evaluate(button=>button===document.activeElement));
+  await trigger.press("Enter");
+  assert.equal(await panel.locator(".usage-section[open]").count(),0);
+  await close.press("Escape");
+  assert.ok(await trigger.evaluate(button=>button===document.activeElement));
+  await trigger.press("Enter");
 };

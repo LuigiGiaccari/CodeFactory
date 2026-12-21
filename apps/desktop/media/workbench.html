@@ -1,7 +1,7 @@
 <header>
   <div class="conversation-heading">
     <button id="workspaceMenuToggle" class="workspace-picker" type="button" popovertarget="workspaceMenu" aria-label="Choose workspace" aria-describedby="location" title="Choose workspace">
-      <span class="side-nav-icon icon-files" aria-hidden="true"></span><span id="activeProjectName" hidden></span><span id="location">Choose workspace</span><span class="disclosure-arrow" aria-hidden="true"></span>
+      <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg><span id="activeProjectName" hidden></span><span id="location">Choose workspace</span><span class="disclosure-arrow" aria-hidden="true"></span>
     </button>
     <div id="workspaceMenu" class="workbench-menu" popover="auto" role="group" aria-label="Choose workspace">
       <div id="recentWorkspaces" aria-label="Recent workspaces"></div>
@@ -9,7 +9,6 @@
     </div>
     <div class="conversation-title-row">
       <h1 id="conversationTitle">New conversation</h1>
-      <button id="troubleshoot" class="troubleshoot-button" type="button" aria-label="Troubleshoot conversation" aria-haspopup="dialog" aria-controls="reportDialog" title="Troubleshoot conversation"><span aria-hidden="true">🐞</span></button>
       <button id="jobMonitorToggle" type="button" aria-controls="jobMonitorPanel" aria-expanded="false" title="Background jobs" hidden></button>
     </div>
     <nav id="restartLinks" aria-label="Related conversations" hidden>
@@ -17,6 +16,7 @@
       <button id="returnToRestart" type="button" hidden></button>
     </nav>
   </div>
+  <button id="troubleshoot" type="button" aria-label="Troubleshoot conversation" aria-haspopup="dialog" aria-controls="reportDialog" title="Troubleshoot conversation"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-bug"/></svg></button>
   <button id="toolsToggle" type="button" popovertarget="toolsMenu">Tools<span class="disclosure-arrow" aria-hidden="true"></span></button>
   <div id="toolsMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="toolsToggle">
     <button id="openCommandPalette" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+P">Find an action…</button>
@@ -46,14 +46,8 @@
       <output id="cost" aria-label="Conversation cost"></output>
     </div>
   </div>
-  <div class="desktop-release" role="group" aria-label="CodeFactory version and updates">
-    <span id="desktop-version" title="Running CodeFactory version"></span>
-    <button id="desktop-update" type="button" aria-describedby="desktop-version">Check for updates</button>
-  </div>
-  <div class="desktop-release-feedback">
-    <span id="desktop-update-status" role="status"></span>
-    <button id="desktop-install" type="button" hidden>Restart to update</button>
-  </div>
+  <button id="desktop-install" type="button" hidden>Restart to update</button>
+  <button id="desktop-update-notice" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" hidden>Update available</button>
 </header>
 <dialog id="commandPalette" aria-labelledby="commandHeading">
   <div class="side-heading"><h2 id="commandHeading">Find an action</h2>
@@ -110,21 +104,22 @@
     </div>
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
     <section class="usage-strip" aria-label="Conversation usage">
-      <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage by model">Usage <span aria-hidden="true">›</span></button>
+      <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage by model" disabled>Usage <span aria-hidden="true">›</span></button>
       <span class="usage-scope" role="group" aria-labelledby="usageNextHeading"><strong id="usageNextHeading">Next request</strong><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated share of usable input capacity" hidden></meter><span id="usageContextLabel">Input estimate unavailable</span></span>
-      <span class="usage-scope" role="group" aria-labelledby="usageTotalsHeading"><strong id="usageTotalsHeading">This conversation</strong><span id="usageTokens">0 tokens</span><span id="usageCost">No charges recorded</span><span id="usageCalls">0 calls</span><span id="usageHits">Cache hits unavailable</span></span>
+    </section>
+    <div id="desktopUsageDetails" hidden>
       <span id="providerBudgetInline" hidden><span id="providerBudgetText"></span> <button type="button" id="refreshProviderBudget" aria-label="Refresh Pliny budget">Refresh</button></span>
-      <details class="usage-mix" id="usageMix">
-        <summary>Token mix <span id="usageMixBar" class="usage-mix-bar" role="img" aria-label="No token data"><i class="mix-read" id="mixReadBar"></i><i class="mix-write" id="mixWriteBar"></i><i class="mix-input" id="mixInputBar"></i><i class="mix-output" id="mixOutputBar"></i><i class="mix-unknown" id="mixUnknownBar"></i></span></summary>
+      <section class="usage-mix" id="usageMix" aria-labelledby="usageMixHeading">
+        <h3 id="usageMixHeading">Token mix</h3><span id="usageMixBar" class="usage-mix-bar" role="img" aria-label="No token data"><i class="mix-read" id="mixReadBar"></i><i class="mix-write" id="mixWriteBar"></i><i class="mix-input" id="mixInputBar"></i><i class="mix-output" id="mixOutputBar"></i><i class="mix-unknown" id="mixUnknownBar"></i></span>
         <div class="usage-mix-detail"><select id="usageMixModel" aria-label="Token mix model"><option value="">All models</option></select>
           <ul class="usage-legend" aria-label="Token mix legend">
             <li><i class="mix-read"></i>Cache read <b id="mixReadCount"></b></li><li><i class="mix-write"></i>Cache write <b id="mixWriteCount"></b></li>
             <li><i class="mix-input"></i>Uncached input <b id="mixInputCount"></b></li><li><i class="mix-output"></i>Output <b id="mixOutputCount"></b></li>
             <li id="mixUnknownLegend"><i class="mix-unknown"></i>Unclassified <b id="mixUnknownCount"></b></li>
-          </ul><span id="usageMixNote"></span>
+          </ul><span id="usageHits">Cache hits unavailable</span><span id="usageMixNote"></span>
         </div>
-      </details>
-    </section>
+      </section>
+    </div>
     <form id="composer" aria-label="Compose a message">
       <div class="prompt-editor">
         <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate promptHint" rows="3" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
@@ -202,14 +197,28 @@
 </dialog>
 <dialog id="settingsDialog" aria-labelledby="settingsHeading">
   <h2 id="settingsHeading">Settings</h2>
-  <div class="settings-row"><span>Provider profile <strong id="activeProfile">None selected</strong></span><button id="setup" type="button">Choose profile</button></div>
-  <div class="settings-row"><button id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers</button></div>
-  <label class="settings-row">Routing profile
-    <select id="presets" aria-label="Routing profile"><option value="">Default routing profile</option></select>
-  </label>
-  <div class="settings-row"><button id="routerSettings" type="button" aria-haspopup="dialog" aria-controls="routerDialog" disabled>Router settings</button></div>
-  <label id="theme-label" class="settings-row">Theme
-    <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select>
-  </label>
+  <section class="settings-group" aria-labelledby="settingsModelHeading">
+    <h3 id="settingsModelHeading">Models and tools</h3>
+    <div class="settings-row"><span>Provider profile <strong id="activeProfile">None selected</strong></span><button id="setup" type="button">Choose profile</button></div>
+    <button class="settings-row settings-link" id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers<span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <label class="settings-row">Routing profile
+      <select id="presets" aria-label="Routing profile"><option value="">Default routing profile</option></select>
+    </label>
+    <button class="settings-row settings-link" id="routerSettings" type="button" aria-haspopup="dialog" aria-controls="routerDialog" disabled>Router settings<span class="disclosure-arrow" aria-hidden="true"></span></button>
+  </section>
+  <section class="settings-group" aria-labelledby="settingsAppearanceHeading">
+    <h3 id="settingsAppearanceHeading">Appearance</h3>
+    <label class="settings-row">Theme
+      <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select>
+    </label>
+  </section>
+  <section class="settings-group" aria-labelledby="settingsUpdatesHeading">
+    <h3 id="settingsUpdatesHeading">Updates</h3>
+    <div class="settings-row"><span>Installed version <strong id="desktop-version"></strong></span>
+      <button id="desktop-update" type="button" aria-describedby="desktop-version">Check for updates</button>
+      <button id="settings-install" type="button" hidden>Restart to update</button>
+    </div>
+    <p id="desktop-update-status" role="status"></p>
+  </section>
   <form method="dialog"><button id="closeSettings" type="submit">Done</button></form>
 </dialog>
