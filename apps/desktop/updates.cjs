@@ -38,6 +38,54 @@ async function hasUpdateWorker(destination) {
   return stdout.trim() === "active";
 }
 
+// This function runs in the chat renderer. Only the dialog's visible name crosses into the main process.
+function openDialogName() {
+  const dialog = document.activeElement?.closest("dialog[open]") || document.querySelector("dialog[open]");
+  if (!dialog) return null;
+  return dialog.getAttribute("aria-label") || dialog.querySelector("h1, h2")?.textContent.trim() || "";
+}
+
+function pendingActionMessage(type) {
+  if (["run", "executePlan", "takeScheduled"].includes(type))
+    return "A conversation is running. Wait for the reply or select Stop, then retry the update.";
+  if (typeof type !== "string" || !/^[a-z][a-zA-Z0-9]{0,60}$/.test(type))
+    return "CodeFactory is processing a conversation request. Retry the update when it finishes.";
+  const names = {ready: "Load conversation", resume: "Open conversation", suggest: "Generate prompt suggestion",
+    compact: "Summarize conversation", jobList: "Refresh background jobs", inbox: "Refresh inbox"};
+  const words = type.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  const name = Object.hasOwn(names, type) ? names[type] : words.charAt(0).toUpperCase() + words.slice(1);
+  return `“${name}” is in progress. Retry the update when it finishes.`;
+}
+
+async function checkRestartBlocker(conversations, pendingActions, checkWorker) {
+  const chat = [...conversations.values()].find(item => !item.secondary);
+  function windowBlocker() {
+    if (!chat || chat.win.isDestroyed())
+      return "The main conversation window is closed. Close the remaining Desktop windows to install on exit.";
+    const others = conversations.size - 1;
+    if (others) {
+      const windows = others === 1 ? "the other conversation window" : `the ${others} other conversation windows`;
+      return `Close ${windows}, then retry the update in the main window.`;
+    }
+    const [child] = chat.win.getChildWindows();
+    if (child) return `Finish or close the “${child.getTitle()}” window, then retry the update.`;
+    if (!chat.win.isEnabled()) return "A system dialog is open in CodeFactory. Complete or cancel it, then retry the update.";
+    if (pendingActions.size) return pendingActionMessage(pendingActions.values().next().value);
+  }
+  let blocker = windowBlocker();
+  if (blocker) return blocker;
+  if (await checkWorker())
+    return "A background job is running. Wait for it to finish or cancel it in Background jobs, then retry the update.";
+  // Both the worker probe and the renderer round trip can race with opening a window or starting a turn.
+  blocker = windowBlocker();
+  if (blocker) return blocker;
+  const name = await chat.win.webContents.executeJavaScript(`(${openDialogName})()`);
+  blocker = windowBlocker();
+  if (blocker) return blocker;
+  if (name !== null) return `Close ${name ? `the “${name}” dialog` : "the open dialog in the conversation window"}, then retry the update.`;
+  chat.win.webContents.session.flushStorageData();
+}
+
 function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, downloadUpdate, publish,
   restartBlocker, quit, schedule = prepareInstaller }) {
   const resultFile = path.join(data, "update-result.json");
@@ -77,7 +125,12 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
       const result = JSON.parse((await fs.readFile(resultFile, "utf8")).replace(/^\uFEFF/, ""));
       await fs.unlink(resultFile);
       if (result.deferred) return check(true);
-      if (!result.ok || result.version !== currentVersion) throw Error(result.message || "The last installation did not finish.");
+      if (!result.ok) {
+        const detail = result.message || "Check for updates to try again.";
+        const target = result.version ? `CodeFactory ${result.version}` : "CodeFactory";
+        return set("error", `The ${target} update reported a problem. ${detail}`);
+      }
+      if (result.version !== currentVersion) throw Error(`The installer reported CodeFactory ${result.version}, but this copy is running ${currentVersion}.`);
       set("current", `Updated to CodeFactory ${currentVersion}.`);
       return;
     } catch (error) {
@@ -103,4 +156,4 @@ function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, 
   }
   return { start, check, act, getState: () => state, exiting: () => onExit?.(restarting) };
 }
-module.exports = { createDesktopUpdater, prepareInstaller, hasUpdateWorker };
+module.exports = { createDesktopUpdater, prepareInstaller, hasUpdateWorker, checkRestartBlocker };
