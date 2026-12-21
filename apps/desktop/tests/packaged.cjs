@@ -27,6 +27,21 @@ async function checkComposerLayout(app, page) {
   try {
     for (const size of [[1180,720], [1024,768], [900,650], [460,440]]) {
       await resize(size);
+      if (size[0] === 1180) {
+        const labels = await page.locator(".side-nav-label").evaluateAll(nodes => nodes.map(label => {
+          const button = label.closest("button").getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(label);
+          const text = range.getBoundingClientRect();
+          return {label:label.textContent, fits:getComputedStyle(label).clipPath === "none" &&
+            text.width > 0 && text.left >= button.left && text.right <= button.right && text.bottom <= button.bottom};
+        }));
+        assert.deepEqual(labels.map(item => item.label), ["Projects","Chats","Inbox","Files","Browser","Settings"]);
+        assert.ok(labels.every(item => item.fits), "Rail labels must be readable inside their buttons");
+      } else if (size[0] === 1024) {
+        assert.ok(await page.locator("#sideViewPicker").isVisible());
+        assert.ok(await page.locator(".side-nav").isHidden());
+      }
       const checkHeaderControl = async id => {
         const control = page.locator("#"+id);
         const hit = await control.evaluate(element => {

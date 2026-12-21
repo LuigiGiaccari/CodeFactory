@@ -129,11 +129,19 @@ body.side-collapsed #workspaceSidebar { display:none }
 #commandPalette { width:min(32rem,calc(100vw - 32px)); padding:16px }
 #commandPalette .side-heading { margin-bottom:12px }
 #commandInput { width:100% }
-#commandList { max-height:48vh; overflow:auto; list-style:none; margin:8px 0 0; padding:0 }
-#commandList li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; padding:6px 10px; cursor:pointer }
-#commandList li[aria-selected="true"] { background:var(--side-selected); box-shadow:inset 2px 0 var(--accent) }
-#commandList small, #commandList li[aria-disabled="true"] { color:var(--secondary) }
-#commandList li[aria-disabled="true"] { cursor:default }
+#commandList { max-height:48vh; overflow:auto; margin:8px 0 0 }
+#commandList [role="group"] + [role="group"] { margin-top:6px; border-top:1px solid var(--side-edge) }
+#commandList h3 { margin:0; padding:8px 10px 4px; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
+#commandList [role="option"] {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:2px 10px;
+  border-inline-start:2px solid transparent; padding:6px 10px 6px 8px; cursor:pointer;
+  font:500 var(--type-control) var(--ui); overflow-wrap:anywhere;
+}
+#commandList [aria-selected="true"] { border-inline-start-color:var(--accent); background:var(--side-selected) }
+#commandList [aria-disabled="true"] { color:var(--secondary); cursor:default }
+#commandList kbd { grid-column:2; justify-self:end; color:var(--secondary); font:400 var(--type-meta) var(--mono) }
+#commandList small { grid-column:1 / -1; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+@media (forced-colors:active) { #commandList [aria-selected="true"] { border-inline-start-color:Highlight } }
 #commandStatus:empty { display:none }
 #matchNavigation:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center }
 #fileTextSkipped:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
@@ -336,10 +344,10 @@ body.side-collapsed #workspaceSidebar { display:none }
   #sideDivider::before { left:10px }
 }
 @media (min-width:1100px) {
-  body { --side-width:clamp(268px,calc(19vw + 52px),304px) }
-  body[data-side-view="files"] { --side-width:clamp(390px,calc(30vw + 52px),520px) }
-  body[data-side-view="browser"] { --side-width:clamp(356px,calc(38vw + 52px),662px) }
-  #workspaceSidebar { display:grid; grid-template-columns:52px minmax(0,1fr); grid-template-rows:64px minmax(0,1fr) 48px }
+  body { --rail-width:52px; --side-width:calc(clamp(216px,19vw,252px) + var(--rail-width)) }
+  body[data-side-view="files"] { --side-width:calc(clamp(338px,30vw,468px) + var(--rail-width)) }
+  body[data-side-view="browser"] { --side-width:calc(clamp(304px,38vw,610px) + var(--rail-width)) }
+  #workspaceSidebar { display:grid; grid-template-columns:var(--rail-width) minmax(0,1fr); grid-template-rows:64px minmax(0,1fr) 48px }
   .side-brand { grid-area:1/1/2/3 }
   .side-pane { grid-area:2/2/4/3; padding-inline:14px }
   .side-nav,#sideSettingsSlot { background:var(--side-rail); border-right:1px solid var(--side-edge) }
@@ -349,9 +357,25 @@ body.side-collapsed #workspaceSidebar { display:none }
   #workspaceSidebar :is(.side-nav button,#settingsToggle):hover { background:var(--hover) }
   #workspaceSidebar .side-nav [aria-current="page"] { color:var(--accent); background:var(--side-selected) }
   #workspaceSidebar .side-nav [aria-current="page"]::before { content:""; position:absolute; left:-7px; width:3px; height:18px; border-radius:0 3px 3px 0; background:currentColor }
-  .side-nav-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
   #sideViewPicker { display:none }
-  #attentionPending { position:absolute; top:-4px; right:-4px; padding:0 3px; min-width:14px; border:1px solid var(--side-bg); background:var(--accent); color:var(--on-accent); font:600 10px/13px var(--ui); text-align:center }
+  .side-inbox-icon { display:inline-flex; align-items:center; justify-content:center; gap:1px }
+  #attentionPending { margin:0; padding:0 2px; min-width:14px; border:1px solid var(--side-bg); background:var(--accent); color:var(--on-accent); font:600 10px/13px var(--ui); text-align:center }
+}
+@media (min-width:1100px) and (min-height:480px) {
+  body { --rail-width:max(52px,3.25rem) }
+  #workspaceSidebar { grid-template-rows:64px minmax(0,1fr) 60px }
+  .side-nav { gap:4px; padding-block:8px }
+  #sideSettingsSlot { display:grid; place-items:center; padding:0 }
+  #workspaceSidebar .side-nav button,#workspaceSidebar #settingsToggle {
+    display:flex; flex-direction:column; justify-content:center; align-items:center;
+    gap:2px; width:calc(100% - 6px); height:50px;
+  }
+  .side-nav-label { font:500 .6875rem/.9375rem var(--ui); white-space:nowrap }
+  #workspaceSidebar .side-nav [aria-current="page"]::before { left:-3px; height:24px }
+}
+@media (min-width:1100px) and (height < 480px) {
+  #workspaceSidebar #sideAttention:has(#attentionPending:not([hidden])) { width:calc(100% - 6px) }
+  .side-nav-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 }
 @media (max-width:1099px) {
   .side-brand { min-height:52px }

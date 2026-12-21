@@ -8,7 +8,17 @@ module.exports = async function searchNavigationPalette(page,workspace) {
     await page.keyboard.press("Control+Shift+p");
     await commands.fill(query);
   }
-  await findAction("Control + P");
+  await findAction("");
+  const list = page.getByRole("listbox",{name:"Matching actions"});
+  const groups = list.getByRole("group");
+  assert.deepEqual(await groups.getByRole("heading").allTextContents(),["Workspace","Conversation","Settings"]);
+  const workspaceCommands = groups.filter({has:page.getByRole("heading",{name:"Workspace",exact:true})}).getByRole("option");
+  for (let i=0; i<await workspaceCommands.count(); i++) await commands.press("ArrowDown");
+  assert.equal(await commands.getAttribute("aria-activedescendant"),"command-new");
+  await commands.press("ArrowUp");
+  assert.equal(await commands.getAttribute("aria-activedescendant"),"command-rules");
+  await commands.fill("Control + P");
+  assert.equal(await groups.count(),1);
   assert.equal(await page.locator("#command-sideFindFile kbd").textContent(),"Ctrl+P");
   await commands.press("Enter");
   await page.locator("#quickOpenInput").press("Escape");
@@ -39,7 +49,11 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await commands.fill("saved plan");
   const plan = page.locator("#command-showPlan");
   assert.equal(await plan.getAttribute("aria-disabled"),"true");
-  assert.match(await plan.textContent(),/Save a plan/);
+  const reason = plan.locator("small");
+  assert.match(await reason.textContent(),/Save a plan/);
+  assert.equal(await plan.getAttribute("aria-describedby"),await reason.getAttribute("id"));
+  const nameBox = await plan.locator("span").boundingBox(), reasonBox = await reason.boundingBox();
+  assert.ok(reasonBox.y >= nameBox.y + nameBox.height - 1,"Unavailable reason is below the command name");
   await commands.press("ArrowDown");
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-executePlan");
   await commands.press("Enter");

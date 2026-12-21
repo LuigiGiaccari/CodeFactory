@@ -62,7 +62,7 @@
     <form method="dialog"><button class="side-small" aria-label="Close action search">×</button></form>
   </div>
   <input id="commandInput" role="combobox" aria-label="Search actions" aria-autocomplete="list" aria-expanded="true" aria-controls="commandList" placeholder="Search actions" autocomplete="off" spellcheck="false">
-  <ul id="commandList" role="listbox" aria-label="Matching actions"></ul>
+  <div id="commandList" role="listbox" aria-label="Matching actions"></div>
   <p id="commandStatus" role="status"></p>
 </dialog>
 <main>
@@ -129,8 +129,16 @@
       </section>
     </div>
     <form id="composer" aria-label="Compose a message">
+      <div id="suggestionRow" role="group" aria-label="Prompt suggestions">
+        <div class="suggestion-copy">
+          <div class="suggestion-caption"><strong>Suggested follow-up</strong><span id="promptHint" role="status"></span></div>
+          <span id="suggestionText"></span>
+        </div>
+        <button id="useFollowup" type="button" aria-label="Use suggested follow-up in draft" title="Use in draft (Tab)" hidden>Use <kbd>Tab</kbd></button>
+        <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg><span>Regenerate</span></button>
+      </div>
       <div class="prompt-editor">
-        <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate promptHint" aria-autocomplete="list" aria-controls="mentionOptions" rows="3" maxlength="200000" placeholder="Message or @mention a file or symbol"></textarea>
+        <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate suggestionText promptHint" aria-autocomplete="list" aria-controls="mentionOptions" rows="3" maxlength="200000" placeholder="Message or @mention a file or symbol"></textarea>
         <button id="expandPrompt" type="button" aria-label="Expand editor" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
       </div>
       <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
@@ -150,9 +158,6 @@
         <span class="side-question-indicator">Side question</span>
         <span id="modelPreview" hidden><button id="expectedModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog" hidden></button>
           <span id="contextEstimate"></span></span>
-        <span id="promptHint" role="status"></span>
-        <button id="useFollowup" type="button" hidden>Use in draft</button>
-        <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden>Regenerate</button>
       </div>
       <div id="draftModelNotice" role="status" hidden></div>
       <div id="routingPresetNotice" role="status" hidden></div>

@@ -83,6 +83,16 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   assert.equal(await rows.count(),chat);
   const useFollowup=frame.locator("#useFollowup");
   const regenerate=frame.locator("#regenerateFollowup");
+  const desktopPreview=frame.locator("#suggestionText");
+  const isDesktop=await desktopPreview.count() > 0;
+  const readSuggestion=()=>isDesktop ? desktopPreview.textContent() : draft.getAttribute("placeholder");
+  async function waitForGenerated() {
+    await frame.waitForFunction(text=>{
+      const preview=document.getElementById("suggestionText");
+      return (preview ? preview.textContent : document.getElementById("prompt").placeholder)===text;
+    },quality.followup);
+    await useFollowup.waitFor();
+  }
   const meteredCalls=async()=>JSON.parse(await fs.readFile(file,"utf8")).ledger.length;
   async function reopen() {
     await frame.locator("#new").click();
@@ -103,34 +113,34 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     }
     await draft.fill(quality.progress);
     await frame.locator("#send").click();
-    await useFollowup.waitFor({state:"visible"});
-    const preview=await draft.getAttribute("placeholder");
+    await waitForGenerated();
+    const preview=await readSuggestion();
     assert.equal(preview,quality.followup);
     assert.equal(await draft.inputValue(),"");
     if (action==="type") {
       const before=await meteredCalls(),providerBefore=followupCount?.();
       await reopen();
       await useFollowup.waitFor();
-      assert.equal(await draft.getAttribute("placeholder"),preview);
+      assert.equal(await readSuggestion(),preview);
       await draft.press("Escape");
       await useFollowup.waitFor({state:"hidden"});
       await reopen();
       assert.equal(await useFollowup.isVisible(),false);
-      assert.notEqual(await draft.getAttribute("placeholder"),preview);
+      assert.notEqual(await readSuggestion(),preview);
       // Wait past the automatic follow-up debounce to catch accidental calls on reopen.
       await new Promise(resolve=>setTimeout(resolve,900));
       assert.equal(await meteredCalls(),before);
       if (followupCount) assert.equal(followupCount(),providerBefore);
       await regenerate.click();
-      await useFollowup.waitFor();
-      assert.equal(await draft.getAttribute("placeholder"),preview);
+      await waitForGenerated();
+      assert.equal(await readSuggestion(),preview);
       assert.equal(await meteredCalls(),before+1);
       if (followupCount) assert.equal(followupCount(),providerBefore+1);
     }
     const beforeAction=await rows.count();
     if (action==="type") {
       await draft.fill("Use my own prompt instead.");
-      assert.notEqual(await draft.getAttribute("placeholder"),preview);
+      assert.notEqual(await readSuggestion(),preview);
     } else {
       if (action==="tab") await draft.press("Tab");
       else await useFollowup.click();
@@ -160,11 +170,20 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   await issue.locator("#cancelIssue").click();
   await draft.fill("");
   await frame.locator("#new").click();
-  await frame.waitForFunction(()=>document.querySelector("#promptHint").textContent==="Tab to accept");
-  assert.equal(await useFollowup.isVisible(),false);
+  await frame.waitForFunction(()=>{
+    const preview=document.getElementById("suggestionText");
+    return document.getElementById("sessions").value==="" &&
+      (preview ? !!preview.textContent : document.getElementById("promptHint").textContent==="Tab to accept");
+  });
+  assert.equal(await useFollowup.isVisible(),isDesktop);
   assert.equal(await draft.inputValue(),"");
-  const starter=await draft.getAttribute("placeholder");
-  await draft.press("Tab");
+  const starter=await readSuggestion();
+  if (isDesktop) {
+    assert.equal(await draft.getAttribute("placeholder"),"Ask a question or describe a change");
+    await useFollowup.click();
+    assert.ok(await draft.evaluate(node=>node===document.activeElement));
+    assert.equal(await desktopPreview.isVisible(),false);
+  } else await draft.press("Tab");
   assert.equal(await draft.inputValue(),starter);
   await draft.fill("");
   if (restartDesktop) {
@@ -173,7 +192,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     const before=followupCount();
     const restored=await restartDesktop();
     await restored.locator("#useFollowup").waitFor();
-    assert.equal(await restored.locator("#prompt").getAttribute("placeholder"),quality.followup);
+    assert.equal(await restored.locator("#suggestionText").textContent(),quality.followup);
     await new Promise(resolve=>setTimeout(resolve,900));
     assert.equal(followupCount(),before);
     await restored.locator("#prompt").press("Escape");

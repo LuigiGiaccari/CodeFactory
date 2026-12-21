@@ -127,7 +127,7 @@
   function showPendingCount(count) {
     const badge = by("attentionPending");
     badge.hidden = !count;
-    badge.textContent = count ? String(count) : "";
+    badge.textContent = count > 99 ? "99+" : count ? String(count) : "";
     const label = count ? "Attention inbox · " + count + (count === 1 ? " conversation needs" : " conversations need") + " your input" : "Attention inbox";
     by("sideAttention").setAttribute("aria-label",label);
     by("sideAttention").title = label;
