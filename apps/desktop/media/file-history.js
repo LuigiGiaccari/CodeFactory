@@ -32,7 +32,7 @@ function createFileHistory(back,forward,restore) {
   function scope(key,id) {
     if (workspace !== key) {
       workspace = key;
-      trail = workspaces.get(key) || {entries:[],index:-1};
+      trail = workspaces.get(key) || {entries:[],index:-1,recent:[]};
       trail.visible = false;
       workspaces.delete(key);
       if (key) workspaces.set(key,trail);
@@ -43,6 +43,9 @@ function createFileHistory(back,forward,restore) {
   }
   function visit(location) {
     if (!trail || !workspace) return;
+    if (!location.file) {
+      trail.recent = [location,...trail.recent.filter(item => item.path !== location.path)].slice(0,10);
+    }
     const current = trail.entries[trail.index];
     if (location !== current) {
       trail.entries.splice(trail.index+1);
@@ -60,7 +63,7 @@ function createFileHistory(back,forward,restore) {
     if (trail) trail.visible = false;
     update();
   }
-  return {scope,visit,hide};
+  return {scope,visit,hide,recent:()=>trail?.recent || []};
 }
 
 if (typeof module !== "undefined") module.exports = {createFileHistory};

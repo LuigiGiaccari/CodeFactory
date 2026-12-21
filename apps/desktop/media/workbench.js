@@ -89,7 +89,7 @@ function createAttachmentChips(by, post, review) {
     chip.querySelector(".attachment-name").textContent=missing ? item.name+" · Missing · Reattach" : item.name;
     if (item.kind==="selection") chip.querySelector(".attachment-range").textContent=item.label.slice(item.name.length);
   }
-  function add(item) {
+  function add(item,before) {
     const chip = document.createElement("li");
     chip.className = "attachment-chip";
     chip.dataset.id = item.id;
@@ -111,10 +111,18 @@ function createAttachmentChips(by, post, review) {
     const remove = button("attachment-remove", () => post("removeAttachment", {id:item.id}));
     chip.append(open, remove);
     labelChip(chip,item);
-    list.append(chip);
+    list.insertBefore(chip,before);
     if (item.kind === "image") post("attachmentThumbnail", {id:item.id});
   }
-  function update(items) {
+  let removal;
+  by("undoAttachmentRemoval").onclick = () => {
+    if (removal) post("undoAttachmentRemoval",removal);
+  };
+  function update(items,undo,draftKey) {
+    const undoFocused = document.activeElement===by("undoAttachmentRemoval");
+    removal=undo && {id:undo.id,draftKey};
+    by("removedAttachmentName").textContent=undo ? "Removed "+undo.label+"." : "";
+    by("removedAttachment").hidden=!undo;
     const pending = new Map(items.map(item => [item.id,item]));
     const previous = [...list.children];
     const focused = previous.findIndex(chip => chip.contains(document.activeElement));
@@ -123,12 +131,15 @@ function createAttachmentChips(by, post, review) {
       if (item) {labelChip(chip,item);pending.delete(item.id);}
       else chip.remove();
     }
-    for (const item of pending.values()) add(item);
+    items.forEach((item,index)=>{
+      if (pending.has(item.id)) add(item,list.children[index] || null);
+    });
     by("attachmentChips").hidden = !items.length;
     if (focused >= 0 && !previous[focused].isConnected) {
       const next = list.children[Math.min(focused, list.children.length - 1)];
       (next?.querySelector(".attachment-open") || by("prompt")).focus();
     }
+    if (undoFocused && !undo) by("prompt").focus({preventScroll:true});
   }
   async function thumbnail({id,image,width,height}) {
     const chip = [...list.children].find(node => node.dataset.id === id);
@@ -242,6 +253,7 @@ function createAttachmentChips(by, post, review) {
     send.hidden = running;
     stop.hidden = !running;
     attach.disabled = running;
+    by("undoAttachmentRemoval").disabled = running;
     workspaceMenu.disabled = running;
     if (running && workspaceMenu.popoverTargetElement.matches(":popover-open"))
       workspaceMenu.popoverTargetElement.hidePopover();

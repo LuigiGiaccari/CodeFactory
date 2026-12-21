@@ -1065,7 +1065,7 @@ export function createChatHost(api) {
       return context.addFiles(files);
     });
   }
-  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, activeWorkspace:()=>workspace, activeSession:()=>sessionId, cancel: () => {
+  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, activeWorkspace:()=>workspace, activeTree:()=>tree, activeSession:()=>sessionId, cancel: () => {
     estimation?.abort();
     suggestionRequest?.controller.abort();
     connectionTest?.controller.abort();

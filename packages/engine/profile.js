@@ -3,6 +3,7 @@ import { validateDecisionRouter } from "./decision-router.js";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { withRouterPresets } from "./router-presets.js";
+import { modelInputCapacity } from "./router.js";
 
 function requireValue(condition, message) {
   if (!condition) throw new Error("Invalid profile: " + message);
@@ -260,10 +261,14 @@ function briefDescription(model) {
 }
 
 export function modelCatalog(profile) {
-  return profile.models.map(model => ({
-    id: model.id,
-    displayName: (typeof model.displayName === "string" && model.displayName.trim()) || model.id,
-    description: briefDescription(model),
-    priceTier: priceTier(model)
-  }));
+  return profile.models.map(model => {
+    const capacity = modelInputCapacity(model);
+    return {
+      id: model.id,
+      displayName: (typeof model.displayName === "string" && model.displayName.trim()) || model.id,
+      description: briefDescription(model),
+      priceTier: priceTier(model),
+      ...(Number.isFinite(capacity) && {inputCapacity:capacity})
+    };
+  });
 }

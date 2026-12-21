@@ -364,7 +364,7 @@ function conversationCitation(label,target) {
   let pendingModelClick;
   function activateExpectedModel() {
     if (!imageEstimate) { pendingModelClick=ticket; return; }
-    if (!imageEstimate.modelDirectiveRange) return by("models").click();
+    if (!imageEstimate.modelDirectiveRange) return imageEstimate.overBudget ? models.openFits() : by("models").click();
     const full=composerText(), offset=full.length-full.trimStart().length;
     const [start,end]=imageEstimate.modelDirectiveRange;
     prompt.focus();
@@ -391,12 +391,14 @@ function conversationCitation(label,target) {
     clearTimeout(estimateTimer);
     pendingModelClick=imageEstimate=undefined;
     checkedImageDraft=false;
+    models.setDraft(undefined);
     showDraftEstimate(false);
     insights.estimate(undefined);
   }
   function estimateDraft() {
     const current = ++ticket;
     pendingModelClick=imageEstimate=undefined;
+    models.setDraft(undefined);
     updateSend();
     if (estimateTimer) clearTimeout(estimateTimer);
     const contextOnly = !draftText().trim() && !imageNames.length;
@@ -434,13 +436,34 @@ function conversationCitation(label,target) {
     estimateDraft();
     post("setRoutingPreset",{conversationKey:reportingKey,preset:by("presets").value,previousPreset:selectedPreset});
   };
-  function showMetrics(metrics, firstShownMs) {
+  function showMetrics(metrics, firstShownMs, userIndex) {
     const seconds = ms => (ms/1000).toFixed(2)+" s";
-    const outcome = {complete:"Completed",failed:"Failed",cancelled:"Cancelled"}[metrics.outcome];
+    const outcome = {complete:"Completed",failed:editor ? "Failed" : "Last reply failed",cancelled:"Cancelled"}[metrics.outcome];
     const first = firstShownMs != null ? "first text shown in "+seconds(firstShownMs)
       : metrics.firstTextMs != null ? "first output in "+seconds(metrics.firstTextMs) : "";
     by("insightLastTurn").textContent = [outcome,metrics.model,seconds(metrics.elapsedMs)+" total",first,
       metrics.toolCalls+" tool call"+(metrics.toolCalls===1?"":"s")].filter(Boolean).join(" · ");
+    const activity = by("turnActivity");
+    activity.textContent = metrics.outcome === "failed" ? outcome : "";
+    if (editor || metrics.outcome !== "failed" || (!Number.isSafeInteger(userIndex) && !failedMessage)) return;
+    const jump = document.createElement("button");
+    jump.type = "button";
+    jump.textContent = outcome;
+    jump.title = "Go to the failed turn";
+    jump.setAttribute("aria-controls","chat");
+    jump.onclick = () => {
+      if (by("expandPrompt").getAttribute("aria-expanded") === "true") by("expandPrompt").click();
+      const article = Number.isSafeInteger(userIndex) && chat.querySelector('article[data-message-index="'+userIndex+'"]');
+      if (article && !article.contains(retryButton)) {
+        focusHistoryMessage(userIndex,undefined,by("sessions").value);
+      } else if (Number.isSafeInteger(userIndex) && !article && by("sessions").value) {
+        post("resume",{workspaceKey,sessionId:by("sessions").value,focusIndex:userIndex});
+      } else if (!retryButton.hidden) {
+        retryButton.focus();
+        retryButton.scrollIntoView({block:"center"});
+      }
+    };
+    activity.replaceChildren(jump);
   }
   function showPhase(event) {
     const tools = {search_workspace:"Searching files",web_search:"Searching the web",read_file:"Reading a file",
@@ -543,7 +566,7 @@ function conversationCitation(label,target) {
     actions.receive(m);
     suggestions.receive(m);
     if (m.type === "ready") awaitingDraftReady = false;
-    models(m, !editor && draftKey && m.type === "ready" ? readDraft(draftKey+".model") : undefined);
+    models.receive(m, !editor && draftKey && m.type === "ready" ? readDraft(draftKey+".model") : undefined);
     if (m.type === "attached" || m.type === "clear") {
       if (m.type === "clear") imageRoutes = undefined;
       const items = m.items || [];
@@ -557,6 +580,7 @@ function conversationCitation(label,target) {
       insights.estimate(m);
       estimateText.setAttribute("aria-busy","false");
       if (expectedModel && !expectedModel.hidden) {
+        models.setDraft(m,imageNames.length > 0);
         expectedModel.setAttribute("aria-busy","false");
         expectedModel.textContent=m.unavailable ? "Model estimate unavailable" : m.overBudget ? "Model context exceeded" :
           m.model ? "Expected model · "+m.model : "No eligible model";
@@ -577,7 +601,8 @@ function conversationCitation(label,target) {
           ". Includes "+m.toolTokens+" tool-definition tokens and "+m.imageTokens+" image tokens." : "");
       }
     }
-    if (m.type === "workflowState" && !locked && m.state?.lastTurn) showMetrics(m.state.lastTurn);
+    if (m.type === "workflowState" && !locked && m.state?.lastTurn)
+      showMetrics(m.state.lastTurn,undefined,m.state.lastFailedTurnIndex);
     if (m.type === "newDraftSettled" && !editor) {
       prompt.readOnly = false;
       updateSend();
@@ -679,7 +704,7 @@ function conversationCitation(label,target) {
       }
       lock(false);
       status.textContent = "";
-      if (turn) showMetrics({...turn,...m.metrics,outcome:m.outcome,elapsedMs:clock()-turn.start},turn.firstShownMs);
+      if (turn) showMetrics({...turn,...m.metrics,outcome:m.outcome,elapsedMs:clock()-turn.start},turn.firstShownMs,m.userMessageIndex);
       turn = undefined;
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");

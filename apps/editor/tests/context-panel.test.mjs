@@ -52,6 +52,33 @@ test("duplicate attachment labels retain only the distinguishing workspace suffi
   assert.equal(items()[0].label,"config.json");
 });
 
+test("attachment removal can only be undone on its originating draft and before its next attachment change",async()=>{
+  let state;
+  const panel=contextPanel({imageDrafts:true},async()=>{},(type,message)=>{if(type==="attached") state=message;});
+  await panel.selectDraft("ws.new");
+  await panel.add({name:"output",text:"saved excerpt"});
+  const id=state.items[0].id;
+  const undo={type:"undoAttachmentRemoval",id,draftKey:"ws.new"};
+  await panel.handle({type:"removeAttachment",id});
+  assert.equal(state.undoRemoval.id,id);
+  await panel.handle({...undo,draftKey:"ws.other"});
+  assert.deepEqual(panel.values(),[]);
+  await panel.handle(undo);
+  assert.equal(panel.values()[0].text,"saved excerpt");
+  await panel.handle({type:"removeAttachment",id});
+  await panel.selectDraft("ws.other");
+  await panel.handle(undo);
+  await panel.selectDraft("ws.new");
+  await panel.handle(undo);
+  assert.deepEqual(panel.values(),[]);
+  await panel.add({name:"new output",text:"current excerpt"});
+  await panel.handle({type:"removeAttachment",id:state.items[0].id});
+  const previous=state.undoRemoval.id;
+  await panel.sent();
+  await panel.handle({...undo,id:previous});
+  assert.deepEqual(panel.values(),[]);
+});
+
 test("durable drafts adopt New once, preserve selected code across chats and erase sent snapshots",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-context-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true}));

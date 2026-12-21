@@ -8,7 +8,7 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
   const panel = page.locator("#jobMonitorPanel");
   const output = panel.locator("#jobMonitorOutput");
   if (failed) {
-    await toggle.filter({hasText:"Failed · exit 3"}).waitFor();
+    await toggle.filter({hasText:"Background job failed · exit 3"}).waitFor();
     await toggle.click();
     await output.filter({hasText:"Background check failed"}).waitFor();
     await page.locator("#prompt").fill("What failed on this line?");
@@ -37,12 +37,12 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
     return;
   }
   const sessionId = await page.locator("#sessions").inputValue();
-  await toggle.filter({hasText:/Job running · \d/}).waitFor();
+  await toggle.filter({hasText:/Background job running · \d/}).waitFor();
   // Returning to a saved conversation discovers its worker from disk.
   await page.locator("#new").click();
   await toggle.waitFor({state:"hidden"});
   await page.locator('[data-session-id="'+sessionId+'"]').click();
-  await toggle.filter({hasText:/Job running · \d/}).waitFor();
+  await toggle.filter({hasText:/Background job running · \d/}).waitFor();
   const prompt=page.locator("#prompt"),expand=page.locator("#expandPrompt");
   await prompt.fill("Review the current job output.");
   await expand.click();

@@ -77,6 +77,21 @@ module.exports = async function verifyQuickOpen(page,workspace) {
   const back = page.getByRole("button",{name:"Back in Files"});
   const forward = page.getByRole("button",{name:"Forward in Files"});
   await visit("src/example.js:1");
+  await page.keyboard.press("Control+p");
+  await page.getByText("Recently opened files",{exact:true}).waitFor();
+  const recent = await options.evaluateAll(nodes => nodes.map(n => n.dataset.path));
+  assert.equal(recent[0],"src/example.js");
+  assert.equal(recent[1],contentFile);
+  assert.equal(new Set(recent).size,recent.length);
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await page.waitForFunction(({start,end,top,left})=>{
+    const field = document.getElementById("sideFilePreview");
+    return document.activeElement===field && field.selectionStart===start && field.selectionEnd===end &&
+      field.scrollTop===top && field.scrollLeft===left;
+  },saved);
+  assert.equal(await page.locator("#sideFileTitle").innerText(),contentFile);
+  await visit("src/example.js:1");
   await back.press("Enter");
   await page.waitForFunction(({start,end,top,left})=>{
     const field = document.getElementById("sideFilePreview");

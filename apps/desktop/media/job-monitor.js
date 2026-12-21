@@ -88,8 +88,9 @@
     const seconds = Math.max(0, Math.floor((end - Date.parse(item.startedAt)) / 1000));
     return seconds >= 60 ? Math.floor(seconds/60) + "m " + seconds%60 + "s" : seconds + "s";
   }
-  function status(item) {
+  function status(item, subject = "") {
     let text = labels[item.state] || item.state;
+    if (subject) text = subject + " " + text.toLowerCase();
     if (item.exitCode!=null) text += " · exit " + item.exitCode;
     else if (item.signal) text += " · " + item.signal;
     return text;
@@ -143,12 +144,12 @@
     const item = latestJob();
     toggle.hidden = !item;
     if (!item) return;
-    const label = running.length > 1 ? running.length + " jobs running" :
-      active(item) ? "Job " + item.state : status(item);
+    const label = running.length > 1 ? running.length + " background jobs running" :
+      status(item,"Background job");
     toggle.textContent = label + (active(item) ? " · " + duration(item) : "");
     toggle.dataset.state = item.state;
     toggle.title = "Background jobs · " + formatJobCommand(item);
-    toggle.setAttribute("aria-label","Background jobs · " + label);
+    toggle.setAttribute("aria-label",label);
   }
   function closePanel() {
     jobLink=undefined;

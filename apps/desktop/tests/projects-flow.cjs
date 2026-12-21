@@ -55,6 +55,10 @@ module.exports = async function verifyProjects(app,page,home) {
   await folders.getByTitle(first,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
   await page.waitForFunction(() => !document.querySelector("#chat article"));
+  await page.keyboard.press("Control+p");
+  await page.locator("#quickOpenDialog[open]").waitFor();
+  assert.equal(await page.locator("#quickOpenResults [data-path='results.txt']").count(),0);
+  await page.locator("#quickOpenInput").press("Escape");
   await send("Review the calibration");
   assert.equal(await chats.locator("button").count(),2);
   const {withSession} = await import("../../../packages/engine/sessions.js");
@@ -122,6 +126,10 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#sideAttention").click();
   const inbox = page.locator("#attentionList");
   const reviewed = inbox.locator("li").filter({hasText:"Compare the drawing specification"});
+  const scoped = inbox.locator("li").filter({hasText:"Maintenance record"});
+  await scoped.getByText("measurements · maintenance",{exact:true}).waitFor();
+  assert.equal(await reviewed.locator("small").innerText(),"measurements");
+  assert.equal(await page.locator("#attentionPending").isHidden(),true);
   await reviewed.getByRole("button",{name:"Mark reviewed"}).click();
   await reviewed.waitFor({state:"detached"});
   const openSaved = app.waitForEvent("window");
@@ -133,6 +141,8 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.getByText("pending",{exact:true}).waitFor();
   await peer.locator("#sideAttention").click();
   const active = peer.locator("#attentionList li").filter({hasText:"Running"});
+  assert.equal(await active.locator("small").innerText(),"measurements");
+  assert.equal(await peer.locator("#attentionPending").isHidden(),true);
   await active.getByRole("button",{name:"Compare the drawing specification",exact:true}).click();
   await page.locator("#sideConversationPane").waitFor();
   await page.locator("#cancel").click();

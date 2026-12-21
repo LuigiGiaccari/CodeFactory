@@ -166,9 +166,11 @@
     <button type="button" data-filter="free" aria-pressed="false">Free</button>
     <button type="button" data-filter="paid" aria-pressed="false">Paid</button>
     <button type="button" data-filter="favorites" aria-pressed="false">Favorites</button>
+    <button id="modelFitFilter" type="button" data-filter="fit" aria-pressed="false" hidden>Fits this draft</button>
   </div>
   <input id="modelSearch" type="search" aria-label="Find a model" placeholder="Find a model" aria-controls="modelList" autofocus>
-  <ul id="modelList" aria-label="Models"></ul>
+  <p id="modelDraftEstimate" hidden></p>
+  <ul id="modelList" aria-label="Models" aria-describedby="modelDraftEstimate"></ul>
   <p id="modelEmpty">No models are configured.</p><p id="modelStatus" role="status"></p>
 </dialog>
 <dialog id="selectionDialog"><h2>Attach selected lines</h2><p id="selectionSource"></p><div class="tools"><label>First line <input id="selectionStart" type="number" min="1" value="1"></label><label>Last line <input id="selectionEnd" type="number" min="1" value="1"></label></div><p role="status"></p><button id="addLines">Add lines</button> <button id="closeLines">Cancel</button></dialog>

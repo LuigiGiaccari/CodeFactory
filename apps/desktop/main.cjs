@@ -69,6 +69,10 @@ async function reviewProposal(parent, title, proposal, signal) {
   try {
     await window.loadFile(reviewPage);
     if (window.isDestroyed()) return false;
+    if (title === "Review file change") window.on("close", event => {
+      event.preventDefault();
+      window.webContents.send("codefactory:review-close");
+    });
     window.webContents.send("codefactory:proposal", proposal);
     await closed;
     return signal?.aborted || parent.isDestroyed() ? false : outcome;
@@ -404,18 +408,24 @@ async function initialize() {
   }
   ipcMain.handle("codefactory:attention",async (event,request) => {
     const origin = fromChat(event), workspace = publishedWorkspace(origin);
-    if (!origin || !workspace) return [];
+    if (!origin || !workspace) return request?.action === "pending" ? 0 : [];
     const projectId = origin.projectId(), home = origin.sessionHome();
     const sameScope = chat => chat.projectId() === projectId && (projectId || chat.host.activeWorkspace() === workspace);
     const peers = [...conversations.values()].filter(sameScope);
+    if (request?.action === "pending") return peers.filter(chat =>
+      ["Approval needed","Answer needed"].includes(chat.attention?.status)).length;
+    function location(chat) {
+      const tree = chat.host.activeTree();
+      return {folder:chat.workspace(),...(tree && {treeId:tree.id,treeLabel:tree.branch || tree.title || path.basename(tree.workspace)})};
+    }
     const list = (h,w) => listSessions(h,w,undefined,true);
     const saved = projectId ? await projectSessions(projectById(settings,projectId),home,list,worktreeActions({home}).worktrees) :
-      (await list(home,workspace)).map(row => ({...row,folder:workspace}));
+      (await list(home,workspace)).map(row => ({...row,...location(origin)}));
     if (origin.projectId() !== projectId || publishedWorkspace(origin) !== workspace) return [];
     const live = peers.filter(chat => chat.attention && sameScope(chat)).map(chat => {
       const sessionId = chat.host.activeSession();
       const title = saved.find(row => row.sessionId === sessionId)?.title || chat.attention.title || "New conversation";
-      return {windowId:chat.win.id,sessionId,title,folder:chat.workspace(),...chat.attention};
+      return {windowId:chat.win.id,sessionId,title,...location(chat),...chat.attention};
     });
     const rows = attentionItems(saved,live);
     if (request?.action === "list") return rows;
