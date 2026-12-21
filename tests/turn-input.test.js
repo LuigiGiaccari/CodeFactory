@@ -77,6 +77,24 @@ test("tool commentary and the final reply keep separate live and saved message b
     [[0,"Check note.txt",false],[1,"Checking the file.",true],[3,"The file is ready.",false]]);
 });
 
+test("a stopped read-only turn keeps its terminal marker after tool commentary when reopened",async t => {
+  const {engine,workspace} = await fixture(t,()=>({
+    content:"Checking the file.",tool_calls:[toolCall("read","read_file",{path:"note.txt"})]
+  }));
+  await fs.writeFile(path.join(workspace,"note.txt"),"Found.");
+  const controller = new AbortController();
+  let rounds = 0, sessionId;
+  await assert.rejects(engine.run({workspace,prompt:"Check note.txt",signal:controller.signal,
+    onActivity:event=>{if (event.phase === "generation" && ++rounds === 2) controller.abort();}}),error=>{
+    sessionId = error.sessionId;
+    return error.name === "AbortError";
+  });
+  const {entries} = await engine.conversationPage({workspace,sessionId});
+  assert.deepEqual(entries.map(row=>row.text),["Check note.txt","Checking the file.","Turn stopped."]);
+  assert.deepEqual(entries.map(row=>row.turnEnd?.outcome),[undefined,undefined,"cancelled"]);
+  assert.equal(entries.at(-1).work,undefined);
+});
+
 test("Act continues a progress-only reply through an approved tool call and reports the result",async t=>{
   const progress="I’m pulling the current full snapshot—timestamp, all recent jobs, pending queue positions, and dependency blockers.";
   const {engine,workspace,home,calls}=await fixture(t,(request,n)=>{

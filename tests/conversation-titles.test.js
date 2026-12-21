@@ -31,7 +31,10 @@ async function setup(t, respond) {
 test("the configured title model gets only the scrubbed opening draft and is billed once",async t => {
   const {engine,home,workspace,requests} = await setup(t,() => '"Printer queue retries"');
   const prompt = "Fix printer queue retries using api_key=fixture-credential";
-  const result = await engine.run({workspace,prompt});
+  const activity = [];
+  const result = await engine.run({workspace,prompt,onActivity:event=>activity.push(event)});
+  assert.equal(activity.at(-1).phase,"naming");
+  assert.equal(result.lastTurn.model,"sample");
   const sessionId = result.sessionId;
   assert.equal(result.text,"The answer.");
   assert.deepEqual(requests.map(call=>call.model),["sample","namer"]);
