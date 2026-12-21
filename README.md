@@ -360,7 +360,9 @@ If a project folder moves, select **Locate folder…** beside its missing path a
 
 To work in a standalone folder, use **File → Open Folder…** or choose a recent workspace from the header. On first use, choose a provider profile beside the message box. **File → Settings…** shows the active profile. The **Edit** menu provides clipboard and undo commands, **View** controls the sidebar and zoom, and **Help** shows the installed version and checks for updates.
 
-**Conversations** lists the current workspace’s chats. Open a conversation’s row menu to rename it or pin it above **Recent**. Unpinning returns it to **Recent**. Search finds titles and saved messages in both lists, including older pages of a conversation. Select a highlighted snippet to jump to that message, or a matching title to resume at the latest reply. **Open parallel conversation** opens another window. Completed conversations appear in other windows for the same workspace.
+In **Conversations**, select a chat under **Active conversations** to focus its window. Below it, expand **Without a project** or a named project to find a saved chat. Opening a chat restores its folder and worktree. The icon beside each title shows its state. Hover over the row or focus it with a screen reader for the status label.
+
+Use the pencil beside a project or conversation to rename it. For chats in the current folder, the row menu offers **Rename** and **Pin**. Search covers titles and saved messages in the current workspace, including older pages. Select a highlighted snippet to jump to that message, or select a matching title to resume at the latest reply. **Open parallel conversation** opens another window.
 
 Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choose a result and **Enter** to open it. For a message match, Desktop scrolls to the matching words in the transcript.
 
@@ -396,7 +398,7 @@ In Desktop, select multiple files from the attachment picker or drag text files 
 
 To share a screenshot, paste it into the message box with **Ctrl+V**. Select the thumbnail to preview it or remove it from the draft. You can send the image on its own or add a question. If the current model or routing profile cannot accept images, use **Choose image-capable model** beside the composer. The image reaches the model when you send the message.
 
-Drag the right edge of **Files** or **Browser** to resize it. You can also focus the divider and use the Left and Right arrow keys, Home, or End. Desktop remembers the width of each pane separately. Use the icon rail to switch sidebar views in a wide window. In a smaller window, choose a view using the labeled picker at the top of the sidebar. The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
+Drag the right edge of the sidebar to resize it. You can also focus the divider and use the Left and Right arrow keys, Home, or End. Desktop remembers the width of each sidebar view separately. Use the icon rail to switch views in a wide window. In a smaller window, choose a view using the labeled picker at the top of the sidebar. The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
 
 The message box stays visible while you read the conversation. In Desktop, press **Enter** for a new line or **Ctrl+Enter** to send. Scroll up during a response to pause automatic scrolling, then choose **Jump to latest** to follow it again. Formatted replies support headings, lists, and **Copy** on fenced code blocks. Open **Tools** in Desktop or **Conversation actions** in VS Code for background jobs, messages, instructions, memory, worktrees, restart, context compaction, and reports. When Desktop proposes a file edit, **Apply change** and **Decline** appear in the review window.
 

@@ -346,7 +346,7 @@ export function createChatHost(api) {
         await activateWorkspace();
       } else if (message.type === "addProjectFolder") {
         await api.addProjectFolder?.(message.id);
-      } else if (["chooseWorkspace","openProject","createProject","reconnectProjectFolder"].includes(message.type)) {
+      } else if (["chooseWorkspace","openProject","openSidebarConversation","createProject","reconnectProjectFolder"].includes(message.type)) {
         const firstWorkspace = !baseWorkspace;
         const setupKey = firstWorkspace && locationKey();
         const changed = message.type === "chooseWorkspace" ? await api.chooseWorkspace(message.recent) :
@@ -870,7 +870,8 @@ export function createChatHost(api) {
           eligibleTurn = undefined;
           conversationKey = randomUUID();
           acceptsSteering = !message.sideQuestion;
-          post("running",{conversationKey,sideQuestion:message.sideQuestion === true,...(scheduledPrompt && {scheduledPrompt})});
+          const activeTitle = !sessionId && (scheduledPrompt || message.prompt)?.trim().slice(0,100);
+          post("running",{conversationKey,sideQuestion:message.sideQuestion === true,...(activeTitle && {activeTitle}),...(scheduledPrompt && {scheduledPrompt})});
         }
         if (!scheduledId) start();
         let lastTurn, work, replyIndex, userMessageIndex, outcome = "cancelled";
@@ -1141,7 +1142,7 @@ export function createChatHost(api) {
     }
     const foreground = !["ready","historyPage","jobList","inbox",...usageReads].includes(message.type);
     const changesContext = startsRun ||
-      ["new","resume","fork","openRestartOrigin","returnToRestart","chooseWorkspace","openProject","createProject","reconnectProjectFolder","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
+      ["new","resume","fork","openRestartOrigin","returnToRestart","chooseWorkspace","openProject","openSidebarConversation","createProject","reconnectProjectFolder","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
     if (changesContext || (foreground && suggestionRequest?.automatic)) suggestionRequest?.controller.abort();
     if (changesContext || ["saveMcpServer","setMcpServerEnabled"].includes(message.type)) connectionTest?.controller.abort();
     // Keep reports, previews and workspace changes in arrival order, including

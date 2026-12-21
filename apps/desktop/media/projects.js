@@ -1,4 +1,4 @@
-function createProjectsPane(by, api, showProjects, openChat) {
+function createProjectsPane(by, api, showProjects, openChat, renameButton) {
   const projectList = by("projectList"), folders = by("projectFolders"), chats = by("projectChats");
   const dialog = by("newProjectDialog"), name = by("newProjectName");
   const status = by("projectChatStatus");
@@ -103,7 +103,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
         missing = new Set(result.missing);
         renderFolders();
       }
-      const focused = chats.contains(document.activeElement) && document.activeElement.dataset.key;
+      const focused = chats.contains(document.activeElement) && document.activeElement.dataset;
       chats.replaceChildren();
       for (const chat of sessions) {
         const title = chat.title || "Untitled conversation";
@@ -118,6 +118,11 @@ function createProjectsPane(by, api, showProjects, openChat) {
         folder.textContent = locationLabel(chat);
         button.title = title + "\n" + chat.folder;
         button.append(folder);
+        if (!query) {
+          const edit = renameButton({projectId:project.id,folder:chat.folder,treeId:chat.treeId,sessionId:chat.sessionId},title);
+          button.parentElement.append(edit);
+          if (edit.dataset.renameKey === focused?.renameKey) edit.focus({preventScroll:true});
+        }
         if (chat.snippet) {
           if (chat.index === undefined) snippetText(button.firstChild,chat.snippet);
           else {
@@ -127,7 +132,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
             button.append(snippet);
           }
         }
-        if (button.dataset.key === focused) button.focus({preventScroll:true});
+        if (button.dataset.key === focused?.key) button.focus({preventScroll:true});
       }
       if (!sessions.length && (scope ? missing.has(scope.folder) : missing.size)) status.textContent = "Reconnect an unavailable folder to see its conversations.";
       else if (!query) status.textContent = sessions.length ? "" : scope ? "No conversations in this location." : "No conversations in this project yet.";
@@ -175,14 +180,16 @@ function createProjectsPane(by, api, showProjects, openChat) {
     const previousId = project?.id;
     project = items.find(item => item.id === message.projectId);
     workspace = message.workspace;
-    const focus = [...projectList.querySelectorAll("button")]
-      .find(button => button === document.activeElement)?.dataset.key;
+    const focus = projectList.contains(document.activeElement) && document.activeElement.dataset;
     projectList.replaceChildren();
     for (const item of items) {
       const button = row(projectList,item.name,() => api.postMessage({type:"openProject",id:item.id}),item.id === project?.id);
       button.dataset.key = item.id;
       button.title = item.name;
-      if (focus === item.id) button.focus({preventScroll:true});
+      const edit = renameButton({projectId:item.id},item.name);
+      button.parentElement.append(edit);
+      if (focus?.renameKey === edit.dataset.renameKey) edit.focus({preventScroll:true});
+      if (focus?.key === item.id) button.focus({preventScroll:true});
     }
     by("projectEmpty").hidden = items.length > 0;
     by("projectContents").hidden = !project;

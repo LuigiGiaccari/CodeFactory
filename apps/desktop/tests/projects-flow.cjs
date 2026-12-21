@@ -40,7 +40,16 @@ module.exports = async function verifyProjects(app,page,home) {
   }
   const design = "Cold bench", other = "Field review";
   await page.locator("#sideProjects").click();
-  await createProject(design,[first,second]);
+  await createProject("Draft bench",[first,second]);
+  await projects.getByRole("button",{name:"Rename project Draft bench",exact:true}).press("Enter");
+  const rename = page.locator("#sideNameDialog");
+  await rename.getByLabel("Project name").fill(" ");
+  assert.ok(await rename.getByRole("button",{name:"Save"}).isDisabled());
+  await rename.getByLabel("Project name").fill(design);
+  await rename.getByLabel("Project name").press("Enter");
+  await page.waitForFunction(title => document.querySelector("#activeProjectName").textContent === title,design);
+  await page.waitForFunction(title => document.activeElement?.getAttribute("aria-label") === "Rename project "+title,design);
+  assert.equal(JSON.parse(await fs.readFile(path.join(home,"desktop","settings.json"),"utf8")).projects[0].name,design);
   assert.equal(await folders.locator("button").count(),2);
   await folders.getByTitle(second,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"measurements"}).waitFor();
@@ -60,7 +69,20 @@ module.exports = async function verifyProjects(app,page,home) {
   assert.equal(await page.locator("#quickOpenResults [data-path='results.txt']").count(),0);
   await page.locator("#quickOpenInput").press("Escape");
   await send("Review the calibration");
-  assert.equal(await chats.locator("button").count(),2);
+  assert.equal(await chats.locator("button[data-chat]").count(),2);
+  const calibrationId = await chats.locator("button[data-chat]").filter({hasText:"Review the calibration"}).getAttribute("data-chat");
+  const measurements = chats.getByRole("button",{name:"Rename conversation Review the measurements",exact:true});
+  await measurements.press("Enter");
+  await rename.getByLabel("Conversation title").fill("Review the measurements log");
+  await rename.getByLabel("Conversation title").press("Enter");
+  const renamed = chats.getByRole("button",{name:"Rename conversation Review the measurements log",exact:true});
+  await renamed.waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Rename conversation Review the measurements log");
+  await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
+  await renamed.press("Enter");
+  await rename.getByLabel("Conversation title").fill("Review the measurements");
+  await rename.getByLabel("Conversation title").press("Enter");
+  await measurements.waitFor();
   const {withSession} = await import("../../../packages/engine/sessions.js");
   const {projectHome} = require("../projects.cjs");
   const id = await projects.locator('[aria-current="true"]').getAttribute("data-key");
@@ -104,8 +126,23 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#sideProjects").click();
   await createProject(other,[first]);
   await page.getByText("No conversations in this project yet.",{exact:true}).waitFor();
-  assert.equal(await chats.locator("button").count(),0);
+  assert.equal(await chats.locator("button[data-chat]").count(),0);
+  const otherId = await projects.locator('[aria-current="true"]').getAttribute("data-key");
+  await assert.rejects(page.evaluate(request => window.codefactory.organizeConversation(request),
+    {projectId:otherId,folder:first,sessionId:calibrationId,action:"rename",title:"Foreign conversation"}),/Session not found/);
   await page.waitForFunction(() => !document.querySelector("#prompt").value && document.querySelector("#mode").value === "act");
+  await page.locator("#sideConversations").click();
+  const hierarchy = page.locator("#sideGroups");
+  const standalone = hierarchy.locator('[data-project=""]');
+  const projectGroup = hierarchy.locator('[data-project="'+id+'"]');
+  await projectGroup.getByRole("button",{name:"Review the calibration",exact:true}).waitFor();
+  await standalone.getByRole("button",{name:"Archived design discussion",exact:true}).click();
+  await page.locator("#conversationTitle").filter({hasText:"Archived design discussion"}).waitFor();
+  await projectGroup.getByRole("button",{name:"Review the measurements",exact:true}).click();
+  await page.locator('#chat article[data-role="user"]').getByText("Review the measurements",{exact:true}).waitFor();
+  await page.locator("#sideProjects").click();
+  await folders.getByTitle(first,{exact:true}).click();
+  await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
   await projects.getByRole("button",{name:design,exact:true}).click();
   await page.waitForFunction(text => document.querySelector("#prompt").value === text && document.querySelector("#mode").value === "ask",draft);
   await chats.getByText("Review the measurements",{exact:true}).click();
@@ -141,6 +178,12 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#prompt").fill("wait");
   await page.locator("#send").click();
   await page.getByText("pending",{exact:true}).waitFor();
+  await peer.locator("#sideConversations").click();
+  const live = peer.locator("#sideActiveList").getByRole("button",{name:"Show active conversation: Compare the drawing specification",exact:true});
+  await live.locator('[data-status="running"]').waitFor();
+  assert.equal(await live.getAttribute("aria-description"),"Running");
+  await live.click();
+  await page.waitForFunction(()=>document.hasFocus());
   await peer.locator("#sideAttention").click();
   const active = peer.locator("#attentionList li").filter({hasText:"Running"});
   assert.equal(await active.locator("small").innerText(),"measurements");
@@ -149,6 +192,8 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#sideConversationPane").waitFor();
   await page.locator("#cancel").click();
   await page.waitForFunction(() => document.querySelector("#cancel").disabled);
+  await page.locator("#sideConversationPane [data-session-id]").filter({hasText:"Compare the drawing specification"})
+    .locator('[data-status="stopped"]').waitFor();
   const stopped = peer.locator("#attentionList li").filter({hasText:"Stopped"});
   await stopped.getByRole("button",{name:"Compare the drawing specification",exact:true}).waitFor();
   await peer.close();
@@ -176,6 +221,6 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#sideProjects").click();
   await projects.getByRole("button",{name:other,exact:true}).click();
   await locate.waitFor();
-  assert.equal(await chats.locator("button").count(),0);
+  assert.equal(await chats.locator("button[data-chat]").count(),0);
   console.log("Locate folder restored the draft, mode and saved chat at the moved path, and kept the other project's missing folder separate.");
 };
