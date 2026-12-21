@@ -36,8 +36,26 @@ module.exports = async function setupRecents({app,page,home,one,profile,settings
   await selectPath(app,page,"#attach",note);
   const previewNote = page.getByRole("button",{name:"Preview intro.txt",exact:true});
   await previewNote.waitFor();
+  if (process.platform === "win32") {
+    await app.evaluate((_,settings) => {
+      const files = process.getBuiltinModule("node:fs/promises");
+      const rename = files.rename;
+      // Model one settings reader that briefly denies Windows delete sharing.
+      files.rename = async (from,to) => {
+        if (to !== settings) return rename(from,to);
+        files.rename = rename;
+        throw Object.assign(new Error("Settings file is briefly in use."),{code:"EPERM",syscall:"rename"});
+      };
+    },settings);
+  }
   await selectPath(app,page,"#welcomeWorkspace",one);
-  await welcome.waitFor({state:"hidden"});
+  try {
+    await welcome.waitFor({state:"hidden"});
+  } catch (error) {
+    const status = await page.locator("#status").textContent({timeout:1000}).catch(() => "(unavailable)");
+    throw new Error(error.message + "\nDesktop status: " + (status || "(empty)"),{cause:error});
+  }
+  assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).workspace,one);
   // Selecting the folder dismisses setup before the host restores the draft's model.
   await page.locator("#send:enabled").waitFor();
   assert.equal(await prompt.inputValue(),"Review the test workspace");
