@@ -46,6 +46,29 @@ test("mention choices are scoped to a draft and attach reviewable local snapshot
   assert.deepEqual(panel.values(),[]);
 });
 
+test("a failed VS Code symbol lookup leaves matching filename mentions available",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-mention-provider-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const filename=path.join(root,"widget.ts");
+  await fs.writeFile(filename,"saved contents");
+  const vscode={workspace:{isTrusted:true,openTextDocument:async()=>({getText:()=>"unsaved contents"})},
+    Uri:{file:fsPath=>({scheme:"file",fsPath})},
+    commands:{executeCommand:async()=>{throw Error("Symbol index unavailable");}}};
+  const editorContext=language.createEditorContext(vscode,targetFile,()=>undefined,selection);
+  const posts=[];
+  const panel=contextPanel({workspaceMentions,editorContext,canManageProfile:()=>true},()=>assert.fail(),
+    (type,data)=>posts.push({type,...data}));
+  await panel.selectDraft("ws.new",undefined,false,root);
+  const find=query=>panel.findMentions({query,request:1,draftKey:"ws.new"},root);
+  await find("widget");
+  const found=posts.at(-1);
+  assert.deepEqual(found.items,[{kind:"file",path:"widget.ts"}]);
+  await panel.handle({type:"attachMention",index:0,token:found.token},root);
+  assert.deepEqual(panel.values(),[{name:"widget.ts",text:"unsaved contents"}]);
+  await find("unmatched");
+  assert.match(posts.at(-1).error,/Symbol index unavailable/);
+});
+
 test("VS Code file and language-symbol mentions snapshot the current unsaved buffer",async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-editor-mentions-"));
   t.after(()=>fs.rm(root,{recursive:true,force:true}));

@@ -25,10 +25,16 @@ export async function searchMentions(workspace, query, editorContext, signal) {
       return [];
     }).slice(0,12);
   };
-  const [files, locations] = await Promise.all([
+  const [files, locations] = await Promise.allSettled([
     searchWorkspace({query,mode:"path"},root,signal,{previewLocations:true}),symbols(),
   ]);
-  return [...JSON.parse(files).matches.slice(0,12).map(({path})=>({kind:"file",path})),...locations];
+  signal?.throwIfAborted();
+  if (files.status==="rejected") throw files.reason;
+  const matches=JSON.parse(files.value).matches.slice(0,12).map(({path})=>({kind:"file",path}));
+  if (locations.status==="fulfilled") return [...matches,...locations.value];
+  // Filename matches are usable even while the editor's symbol provider is unavailable.
+  if (editorContext && matches.length) return matches;
+  throw locations.reason;
 }
 
 export async function snapshotMention(workspace, item, editorContext) {
