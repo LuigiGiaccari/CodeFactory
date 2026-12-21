@@ -99,7 +99,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.getByRole("button",{name:"Review the calibration",exact:true}).click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
   await page.locator("#sideDrafts").click();
-  await page.getByRole("button",{name:"New conversation · Draft",exact:true}).click();
+  await page.getByRole("button",{name:"New conversation · Unsent",exact:true}).click();
   await page.waitForFunction(text => document.querySelector("#prompt").value === text && document.querySelector("#mode").value === "ask",draft);
   await page.locator("#sideProjects").click();
   await createProject(other,[first]);
