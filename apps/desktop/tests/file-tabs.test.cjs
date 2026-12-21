@@ -8,13 +8,15 @@ const source = fs.readFileSync(require.resolve("../media/file-tabs.js"),"utf8");
 function openWindow(storage) {
   const document = {createElement:()=>({
     dataset:{}, children:[], setAttribute(name,value) { this[name]=value; },
+    append(child) { this.children.push(child); this.textContent=(this.textContent || "")+(child.textContent || ""); },
     replaceChildren(...children) { this.children=children; },
     contains(node) { return this.children.includes(node); },
     focus() { document.activeElement=this; }
   })};
   const strip=document.createElement(), pin=document.createElement(), opened=[];
+  const controls={sideFileTabs:strip,sidePinFile:pin,sideTabPin:{content:{cloneNode:()=>({})}}};
   const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout});
-  const tabs=createFileTabs(id=>id==="sideFileTabs" ? strip : pin,{
+  const tabs=createFileTabs(id=>controls[id],{
     getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)
   },location=>opened.push(location));
   return {tabs,strip,pin,opened};

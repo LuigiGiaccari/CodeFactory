@@ -46,11 +46,15 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   assert.ok(await model.evaluate(node => node === document.activeElement));
   await checkHelp(model, /model/i);
 
-  await hover(page.locator("#usageHits"), /cache/i);
   await page.locator("#openInsights").click();
-  const detail = page.locator("#insightsDialog #insightHitsHelp");
+  const usage = page.locator("#insightsDialog[open]");
+  const tokens = usage.locator("#usageTokenDetails");
+  if (await tokens.getAttribute("open") === null) await tokens.locator(":scope > summary").click();
+  const cache = usage.locator("#usageHits");
+  await hover(cache, /cache/i);
+  const detail = usage.locator("#insightHitsHelp");
   await detail.waitFor();
-  assert.equal(await detail.innerText(), await page.locator("#usageHits").getAttribute("aria-description"));
+  assert.equal(await detail.innerText(), await cache.getAttribute("aria-description"));
   await page.locator("#closeInsights").click();
 
   const file = path.join(workspace, "context-help.txt");

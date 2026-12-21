@@ -125,6 +125,8 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     for (const [frame,count] of [[sender,0],[recipient,1]]) {
       assert.equal(await frame.locator("#turnActivity").textContent(),"");
       await frame.locator("#openInsights").click();
+      const history=frame.locator("#usageInferenceDetails");
+      if (await history.getAttribute("open")===null) await history.locator(":scope > summary").click();
       const completed=frame.locator("#insightLastTurn").filter({hasText:/completed/i});
       await completed.waitFor();
       const summary=await completed.innerText();

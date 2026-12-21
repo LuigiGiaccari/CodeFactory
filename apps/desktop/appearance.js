@@ -41,6 +41,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const updateButton = document.getElementById("desktop-update");
   const installButton = document.getElementById("desktop-install");
+  const settingsInstall = document.getElementById("settings-install");
+  const notice = document.getElementById("desktop-update-notice");
+  const settings = document.getElementById("settingsDialog");
   const version = document.getElementById("desktop-version");
   version.textContent = "v" + window.codefactory.currentVersion;
   const updateStatus = document.getElementById("desktop-update-status");
@@ -48,24 +51,44 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!state) return;
     updateButton.disabled = ["checking", "downloading", "staged", "restarting"].includes(state.phase);
     installButton.hidden = !state.canInstall || state.phase !== "staged";
+    settingsInstall.hidden = installButton.hidden;
+    updateButton.hidden = !settingsInstall.hidden;
+    notice.hidden = state.phase !== "available" && state.phase !== "error";
+    notice.textContent = state.phase === "error" ? "Update issue" : "Update available";
     updateStatus.textContent = state.message;
   }
   function showUpdateError() {
     updateStatus.textContent = "Could not read the update status. Retry or contact your administrator.";
     updateButton.disabled = false;
+    updateButton.hidden = false;
     installButton.hidden = true;
+    settingsInstall.hidden = true;
+    notice.textContent = "Update issue";
+    notice.hidden = false;
   }
   async function runUpdate(action) {
     updateButton.disabled = true;
     installButton.disabled = true;
+    settingsInstall.disabled = true;
     try {
       await action();
       renderUpdate(await window.codefactory.updateState());
     } catch { showUpdateError(); }
-    finally { installButton.disabled = false; }
+    finally { installButton.disabled = false; settingsInstall.disabled = false; }
   }
   window.codefactory.onUpdateState(renderUpdate);
   void window.codefactory.updateState().then(renderUpdate).catch(showUpdateError);
-  updateButton.addEventListener("click", () => runUpdate(window.codefactory.checkForUpdates));
-  installButton.addEventListener("click", () => runUpdate(window.codefactory.installUpdate));
+  function showUpdateSettings() {
+    if (!settings.open) settings.showModal();
+    (settingsInstall.hidden ? updateButton : settingsInstall).focus();
+  }
+  notice.addEventListener("click", showUpdateSettings);
+  updateButton.addEventListener("click", () => {
+    showUpdateSettings();
+    void runUpdate(window.codefactory.checkForUpdates);
+  });
+  for (const button of [installButton, settingsInstall]) button.addEventListener("click", () => {
+    showUpdateSettings();
+    void runUpdate(window.codefactory.installUpdate);
+  });
 });

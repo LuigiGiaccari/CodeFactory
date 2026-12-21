@@ -7,30 +7,61 @@ body > header {
   grid-area: top;
   min-width: 0;
   max-width: none;
-  min-height: 68px;
+  min-height: 64px;
   margin: 0;
   padding: 8px var(--workbench-gutter) 8px 14px;
   justify-content: flex-start;
+  align-content: center;
+  gap: 8px;
   border-bottom: 1px solid var(--side-edge);
 }
 .conversation-heading { min-width: 0; flex: 1 1 10rem }
 .conversation-title-row { display:flex; flex-wrap:wrap; gap:3px 9px; align-items:center }
 .conversation-title-row h1 { min-width:0 }
-#restartDialog { max-width:min(44rem,94vw) }
+#restartDialog {
+  --restore-added:#91dfae; --restore-removed:#ffaba9;
+  width:min(680px,calc(100vw - 32px)); max-width:calc(100vw - 32px); padding:clamp(12px,3vw,20px); border-radius:12px;
+}
+:root[data-theme="light"] #restartDialog { --restore-added:#216535; --restore-removed:#993b3b }
+#restartDialog h2 { margin:0; font:600 var(--type-heading) var(--ui) }
+#restartDialog > p { color:var(--secondary); font:400 var(--type-control) var(--ui) }
+#restartDialog > label { display:grid; gap:4px; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#restartTurn { min-width:0; min-height:34px; padding:6px 10px; border-radius:6px; font:400 var(--type-control) var(--ui) }
 #restartDialog > [role="status"]:empty { display:none }
 #restoreSelection { min-width:0; margin:.9rem 0 0; padding:.45rem .7rem .6rem; border:1px solid var(--side-edge); border-radius:7px }
-#restoreSelection legend { padding:0 .25rem; font-weight:600 }
+#restoreSelection legend { padding:0 .25rem; font:600 var(--type-control) var(--ui) }
 .restore-toolbar,#restoreFiles > div { display:flex; align-items:center; gap:8px }
-.restore-toolbar { justify-content:space-between; margin-bottom:.35rem; font-size:.8rem; color:var(--secondary) }
-.restore-toolbar button { padding:2px 6px; font-size:.78rem }
+.restore-toolbar { flex-wrap:wrap; justify-content:space-between; margin-bottom:.35rem; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+.restore-toolbar button { padding:4px 8px; font:500 var(--type-meta) var(--ui) }
 #restoreFiles { max-height:23vh; overflow:auto }
-#restoreFiles > div { padding:3px 0 }
+#restoreFiles > div { min-height:30px; padding:3px 4px; border-radius:4px }
+#restoreFiles > div:has([aria-pressed="true"]) { background:var(--side-selected) }
 #restoreFiles input { flex:none; accent-color:var(--accent) }
-#restoreFiles button { min-width:0; border:0; background:transparent; color:var(--text); font:inherit; font-size:.87rem; text-align:start; overflow-wrap:anywhere; padding:2px 3px }
-#restoreFiles button[aria-pressed="true"] { color:var(--accent); text-decoration:underline; text-underline-offset:3px }
-#restoreFiles span { flex:none; margin-inline-start:auto; color:var(--secondary); font-size:.76rem }
-#restoreUnavailable { overflow-wrap:anywhere; font-size:.8rem }
-#restoreSelection:not([hidden]) ~ #restoreDiff { padding:.65rem; background:var(--field); border-radius:5px; max-height:23vh; overflow:auto }
+#restoreFiles button { min-width:0; border:0; background:transparent; color:var(--text); font:400 var(--type-control) var(--ui); text-align:start; overflow-wrap:anywhere; padding:2px 3px }
+#restoreFiles button[aria-pressed="true"] { color:var(--accent); font-weight:600 }
+#restoreFiles span { max-width:42%; margin-inline-start:auto; color:var(--secondary); font:500 var(--type-meta) var(--ui); text-align:end }
+#restoreFiles input[data-action="remove"]:enabled ~ span { color:var(--restore-removed) }
+#restoreUnavailable { overflow-wrap:anywhere; font:400 var(--type-meta) var(--ui) }
+#restoreSelection:not([hidden]) ~ #restoreDiff {
+  margin:12px 0; padding:4px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:6px;
+  max-height:23vh; overflow:auto; font:400 var(--type-code) var(--mono); tab-size:4;
+}
+.restore-diff-path { display:block; padding:4px 10px; color:var(--text); font-weight:600; border-bottom:1px solid var(--side-edge) }
+.restore-diff-line { display:block; min-height:1lh; padding:0 10px 0 calc(10px + 2ch); text-indent:-2ch }
+.restore-diff-sign { display:inline-block; width:2ch; text-indent:0; font-weight:600 }
+.restore-diff-note { padding-inline-start:10px; text-indent:0; color:var(--secondary) }
+.restore-addition { background:color-mix(in srgb,var(--restore-added) 12%,var(--field)) }
+.restore-removal { background:color-mix(in srgb,var(--restore-removed) 12%,var(--field)) }
+.restore-addition .restore-diff-sign { color:var(--restore-added) }
+.restore-removal .restore-diff-sign { color:var(--restore-removed) }
+#restartDialog > .tools { margin:14px 0 0; padding-top:12px; border-top:1px solid var(--side-edge); gap:8px }
+#restartDialog > .tools button { min-height:34px; padding:6px 10px; border-radius:6px; font:500 var(--type-control) var(--ui) }
+#restartDialog > .tools:has(#forkRestore:disabled) #forkKeep:enabled,
+#restartDialog #forkRestore:enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
+#closeRestart { margin-inline-start:auto }
+@media (forced-colors:active) {
+  #restoreFiles button[aria-pressed="true"] { text-decoration:underline }
+}
 #followupQueueHeader { display:flex; align-items:center; gap:7px; margin-top:.4rem; border-block-start:1px solid var(--side-edge); padding-top:5px }
 #followupQueueCount { color:var(--secondary); font-variant-numeric:tabular-nums }
 #followupQueueState { margin-inline-start:auto; color:var(--secondary); font-size:.75rem }
@@ -66,10 +97,8 @@ body > header {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 1.32rem;
-  font-weight: 650;
-  line-height: 1.25;
-  letter-spacing: -.025em;
+  font: 600 var(--type-title) var(--ui);
+  letter-spacing: -.02em;
 }
 .workspace-picker {
   display: flex;
@@ -81,9 +110,9 @@ body > header {
   background: transparent;
   border: 0;
   color: var(--secondary);
-  font-size: .79rem;
+  font: 400 var(--type-meta) var(--ui);
 }
-.workspace-picker .icon-files { width: 14px; height: 9px }
+.workspace-picker .ui-icon { width:15px; height:15px }
 #activeProjectName { flex:0 1 auto; max-width:42%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-weight:600 }
 #activeProjectName:not([hidden]) + #location::before { content:"/"; margin-right:6px; color:var(--secondary) }
 #workspaceMenuToggle { anchor-name: --workspace-trigger }
@@ -96,7 +125,8 @@ body > header {
 #setupActions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px }
 #setupActions button { font-size: .85rem }
 .composer-dock #send:disabled { opacity: .55 }
-#activeProfile { display: block; font-size: .85rem; overflow-wrap: anywhere }
+#activeProfile, #desktop-version { display:block; font:400 var(--type-meta) var(--ui); color:var(--secondary); overflow-wrap:anywhere }
+#desktop-version { font-variant-numeric:tabular-nums }
 #location { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 #toolsToggle, #attachToggle, #send, #cancel {
   display: inline-flex;
@@ -104,11 +134,13 @@ body > header {
   justify-content: center;
   gap: 7px;
   padding: 6px 12px;
-  font-size: .84rem;
-  line-height: 1.4;
+  font: 500 var(--type-control) var(--ui);
   border-radius: 7px;
 }
-#toolsToggle { anchor-name: --tools-trigger; border-color: var(--side-edge) }
+#toolsToggle { height:32px; anchor-name:--tools-trigger; border-color:var(--side-edge) }
+#troubleshoot { display:grid; place-items:center; flex:none; width:32px; height:32px; padding:0; border:0; border-radius:6px; color:var(--secondary); background:transparent }
+#troubleshoot:hover:enabled { color:var(--text); background:var(--hover) }
+#desktop-install, #desktop-update-notice { color:var(--accent); border:1px solid currentColor; padding:5px 9px; font:600 var(--type-control) var(--ui) }
 .disclosure-arrow {
   width: 6px; height: 6px;
   border: solid currentColor;
@@ -154,7 +186,7 @@ body > main {
 #jobLogExcerpt[data-before]:not(:empty)::before,#jobLogExcerpt[data-after]:not(:empty)::after { content:"…"; color:var(--secondary) }
 #jobMonitorOutput,#jobLogExcerpt {
   flex:1 0 3em; min-height:0; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; margin:0;
-  padding:9px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); font:.77rem/1.5 Consolas,monospace;
+  padding:9px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); font:400 var(--type-code) var(--mono);
 }
 @container (max-width:640px) {
   .conversation-content { flex-direction:column }
@@ -202,17 +234,52 @@ body > main {
   max-height: 12vh;
   overflow: auto;
   margin: 0 4px 7px;
-  font-size: .8rem;
-  line-height: 1.4;
+  font: 400 var(--type-meta) var(--ui);
 }
 #status:empty, .attachment-summary:not(:has(> :not([hidden]))) { display: none }
 #turnActivity, #contextEstimate {
   color: var(--secondary);
-  font-size: .79rem;
-  line-height: 1.4;
+  font: 400 var(--type-meta) var(--ui);
   overflow-wrap: anywhere;
 }
 #turnActivity:not(:empty) { margin: 0 4px 7px; max-height: 14vh; overflow: auto }
+.usage-strip { gap:10px; padding:4px 0 6px; border:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+.usage-strip #openInsights { padding:2px 6px; border-color:var(--side-edge); border-radius:5px }
+#insightsDialog[open] {
+  display:flex; flex-direction:column; width:min(720px,calc(100vw - 32px)); max-width:calc(100vw - 32px);
+  max-height:calc(100dvh - 32px); padding:0; overflow:hidden; border:1px solid var(--side-edge); border-radius:12px;
+  font:400 var(--type-control) var(--ui);
+}
+#insightsDialog .insights-titlebar {
+  flex:none; padding:12px 16px; border-bottom:1px solid var(--side-edge); background:var(--surface);
+}
+.insights-titlebar #insightsHeading { font:600 var(--type-heading) var(--ui) }
+#closeInsights { display:grid; place-items:center; width:34px; height:34px; padding:0; border:0; color:var(--secondary); background:transparent }
+#closeInsights:hover { color:var(--text); background:var(--hover) }
+#closeInsights svg { display:block }
+#closeInsights span { display:none }
+#insightsDialog .insights-body { padding:0 16px 8px; overflow:auto; overscroll-behavior:contain }
+#insightsDialog .usage-scope-heading { margin:12px 0 4px; font:600 var(--type-control) var(--ui) }
+#insightsDialog dl.usage-overview { margin:4px 0 12px; gap:8px 16px }
+#insightsDialog .usage-overview dt { color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#insightsDialog .usage-overview dd { margin-top:3px; font:600 var(--type-control) var(--ui) }
+#insightsDialog #providerBudgetInline:not([hidden]) { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; background:var(--field); border-radius:6px }
+#insightsDialog #refreshProviderBudget, #insightsDialog .usage-exports button { padding:4px 8px; font:500 var(--type-meta) var(--ui) }
+#insightsDialog .usage-exports { margin:10px 0 14px; gap:8px }
+#insightsDialog .usage-section { border-top:1px solid var(--side-edge) }
+#insightsDialog .usage-section > summary { padding:10px 2px; font:600 var(--type-control) var(--ui) }
+#insightsDialog .usage-section > summary::marker { color:var(--secondary) }
+#insightsDialog .usage-section > summary:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; border-radius:4px }
+#insightBudget { margin-inline-start:.5rem }
+#insightsDialog .usage-section > dl { margin:.4rem 0 .85rem; gap:.3rem 1rem }
+#insightsDialog .inference-section { margin:0 0 12px; padding:0; border:0 }
+#usageMix { margin:4px 0 12px }
+#usageMixHeading { display:inline; margin-inline-end:8px; font:600 var(--type-control) var(--ui) }
+#usageMixBar { width:min(15rem,45vw) }
+#usageMix .usage-mix-detail { position:static; max-height:none; margin:4px 0; padding:4px 0; border:0; background:transparent }
+#usageMix .usage-legend { flex-basis:100% }
+#requestSearch { min-width:0; max-width:100% }
+#usageRequestDetails #requestPreviews { margin:8px 0 }
 #turnActivity button { background:transparent; color:var(--text); border:0; padding:0; font:inherit; text-decoration:underline; text-underline-offset:2px; cursor:pointer }
 #contextEstimate { display: block }
 #imageCompatibility { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .35rem; font-size: .88rem }
@@ -244,9 +311,9 @@ body > main {
   border: 0;
   border-radius: 3px;
   background: transparent;
-  font-size: .96rem;
-  line-height: 1.5;
+  font: 400 var(--type-body) var(--ui);
 }
+#prompt::placeholder { opacity:1; color:var(--secondary) }
 #prompt:focus-visible { outline: none }
 main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:none }
 .composer-dock:has(#expandPrompt[aria-expanded="true"]) {
@@ -257,6 +324,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #composer:has(#expandPrompt[aria-expanded="true"]) #prompt { field-sizing:fixed; height:100%; min-height:0; max-height:none }
 #composer .prompt-tools { justify-content:flex-start; gap:3px 9px; margin:4px 0; min-width:0; min-height:1.45rem }
 #composer .prompt-tools :is(#contextEstimate,#promptHint):empty { display:none }
+#promptHint { font:400 var(--type-meta) var(--ui) }
 #modelPreview { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); align-items:center; gap:9px; flex:1 1 19rem; max-width:32rem; min-width:0 }
 #composer .prompt-tools #contextEstimate { min-width:0; font-size:.75rem }
 #composer .prompt-tools button { padding:2px 3px; font-size:.76rem }
@@ -303,6 +371,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 .composer-actions { gap: 8px; margin-top: 7px; border-top:1px solid var(--side-edge); padding-top:7px }
 .composer-options {
   flex: 1;
+  flex-wrap: wrap;
   gap: 6px;
   padding-left: 7px;
   border-left: 1px solid var(--side-edge);
@@ -313,20 +382,20 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   border: 1px solid transparent;
 }
 .composer-options select, .composer-options #models, .composer-options #actPermissions {
-  max-width: 100%; min-width: 0; font-size: .82rem;
-  text-overflow: ellipsis; padding: 4px 2px;
+  max-width: 100%; min-width:0; min-height:30px; padding:4px;
+  font:500 var(--type-control) var(--ui); overflow-wrap:anywhere;
 }
 .composer-options option { color: var(--text); background: var(--surface) }
 #mode { flex-shrink: 0 }
-#attachToggle { anchor-name: --attach-trigger; padding-inline: 5px }
+#attachToggle { anchor-name: --attach-trigger; min-height:30px; padding:4px 5px }
 #writingTools { display:inline-flex; gap:7px; align-items:center; anchor-name:--writing-trigger;
-  font-size:.82rem; padding:4px; color:var(--secondary); border:0; background:transparent }
+  min-height:30px; font:500 var(--type-control) var(--ui); padding:4px; color:var(--secondary); border:0; background:transparent }
 #writingMenu { position-anchor:--writing-trigger; right:anchor(right); bottom:calc(anchor(top) + 6px) }
 #writingMenu label { display:flex; align-items:center; gap:7px; padding:6px 9px; font-size:.85rem }
 #writingMenu .detail-option { justify-content:space-between; border-top:1px solid var(--side-edge); margin-top:4px; padding-top:8px }
-#send, #cancel { flex: none; min-width: 69px; font-weight: 600 }
+#send, #cancel { flex: none; min-width:69px; min-height:34px; font-weight:600 }
 #cancel { border-color: var(--side-edge) }
-#send kbd { font: 500 .72rem system-ui; white-space: nowrap }
+#send kbd { font: 500 var(--type-meta) var(--ui); white-space:nowrap; opacity:.85 }
 .attachment-icon {
   position: relative; width: 8px; height: 14px;
   border: 1.5px solid currentColor; border-radius: 5px; transform: rotate(38deg);
@@ -350,7 +419,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   border: 1px solid var(--side-edge);
   border-radius: 9px;
   box-shadow: 0 8px 26px rgb(0 0 0 / 22%);
-  font: .85rem/1.35 system-ui, sans-serif;
+  font: 400 var(--type-control) var(--ui);
 }
 #toolsMenu { position-anchor: --tools-trigger; right: anchor(right); top: calc(anchor(bottom) + 6px) }
 #attachMenu { position-anchor: --attach-trigger; left: anchor(left); bottom: calc(anchor(top) + 6px) }
@@ -361,7 +430,10 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 .menu-section:not(:has(button:not([hidden]), #cost:not(:empty), #workflowState:not(:empty))) { display: none }
 #workflowState, #cost { display: block; margin: 5px 9px; color: var(--secondary); font-size: .79rem; overflow-wrap: anywhere }
 #workflowState:empty, #cost:empty { display: none }
-#settingsDialog h2 { margin-bottom: 12px }
+#settingsDialog { width:min(30rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); padding:20px; overflow:auto }
+#settingsDialog h2 { margin:0 0 14px; font:600 var(--type-heading) var(--ui) }
+#settingsDialog h3 { margin:0 0 4px; font:600 var(--type-meta) var(--ui); color:var(--secondary) }
+.settings-group + .settings-group { margin-top:10px; border-top:1px solid var(--side-edge); padding-top:12px }
 #aboutDialog dl { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; margin:14px 0 }
 #aboutDialog dt { color:var(--secondary) }
 #aboutDialog dd { margin:0; overflow-wrap:anywhere }
@@ -370,15 +442,20 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #buildCopyStatus:empty { display:none }
 #settingsDialog .settings-row {
   display: flex; justify-content: space-between; align-items: center; gap: 12px;
-  padding: 9px 0; color: var(--text); font-size: .92rem;
+  min-height:44px; margin:0; padding:4px 0; color:var(--text); font:400 var(--type-control) var(--ui);
 }
-#settingsDialog .settings-row select { min-width: 0; max-width: 65%; text-overflow: ellipsis }
-#settingsDialog form { display: flex; justify-content: flex-end; border-top: 1px solid var(--side-edge); padding-top: 12px }
+#settingsDialog .settings-row select { min-width:0; max-width:62%; text-overflow:ellipsis }
+#settingsDialog .settings-row > :is(select,button) { min-height:32px; font:500 var(--type-control) var(--ui) }
+#settingsDialog .settings-link { width:100%; text-align:start; border:0; border-radius:4px; background:transparent }
+#settingsDialog .settings-link:hover:enabled { background:var(--hover) }
+.settings-link .disclosure-arrow { margin-right:6px; transform:rotate(-45deg); color:var(--secondary) }
+#desktop-update-status { margin:4px 0; color:var(--secondary); font:400 var(--type-control) var(--ui); overflow-wrap:anywhere }
+#desktop-update-status:empty { display:none }
+#settingsDialog form { display:flex; justify-content:flex-end; margin-top:12px; border-top:1px solid var(--side-edge); padding-top:12px }
 @media (max-width: 520px) {
   body > header { gap: 7px; padding-left: 7px }
   #conversationTitle { font-size: 1.12rem }
   #composer { padding-inline: 9px }
-  body:has(#expandPrompt[aria-expanded="true"]) header .desktop-release { display:none }
   #expandPrompt { font-size:0; gap:0; padding:4px 5px }
   #expandPrompt::before { font-size:1.2rem }
 }
@@ -386,10 +463,9 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   .composer-dock:has(#expandPrompt[aria-expanded="true"]) { padding-block:4px }
   #composer:has(#expandPrompt[aria-expanded="true"]) { padding-block:6px }
 }
-@container (max-width:620px) {
+@container (max-width:760px) {
   .composer-actions { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:3px 8px }
   .composer-options { grid-column:1/-1; grid-row:1; border:0; padding-left:0; gap:8px }
-  .composer-options #actPermissions,.composer-options #models { flex:0 1 auto; overflow:hidden; white-space:nowrap }
   #attachToggle,#writingTools { justify-self:start }
   #send,#cancel { grid-column:3; justify-self:end }
 }
@@ -402,8 +478,6 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   #composer { padding-block:6px }
   #prompt { min-height:2em; max-height:3em }
   .prompt-tools #contextEstimate:empty { display:none }
-  .composer-options { flex:1 1 8rem; flex-wrap:nowrap }
-  .composer-options #actPermissions,.composer-options #models { overflow:hidden; white-space:nowrap }
   #send kbd { display:none }
 }
 @media (forced-colors: active) {

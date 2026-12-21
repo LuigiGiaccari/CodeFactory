@@ -1,5 +1,6 @@
 function createFileTabs(by,storage,open) {
   const strip=by("sideFileTabs"), pin=by("sidePinFile");
+  const pinGlyph=by("sideTabPin");
   const keyOf=location=>JSON.stringify([location.repository || "",location.path]);
   const basename=path=>path.split(/[\\/]/).at(-1);
   let workspace, pins=new Map(), transient, current, roots=new Set(), timer;
@@ -34,7 +35,10 @@ function createFileTabs(by,storage,open) {
       const sameName=list.filter(other=>basename(other.path)===basename(location.path));
       const sameRepository=sameName.some(other=>other!==location && other.repository===location.repository);
       const name=sameRepository ? location.path : basename(location.path);
-      node.textContent=sameName.length>1 && location.repositoryLabel ? location.repositoryLabel+" / "+name : name;
+      const label=document.createElement("span");
+      label.textContent=sameName.length>1 && location.repositoryLabel ? location.repositoryLabel+" / "+name : name;
+      if (isPin) node.append(pinGlyph.content.cloneNode(true));
+      node.append(label);
       node.type="button"; node.setAttribute("role","tab"); node.setAttribute("aria-controls","sidePreviewPane");
       const qualified=location.repositoryLabel ? location.repositoryLabel+" / "+location.path : location.path;
       node.setAttribute("aria-label",(isPin ? "Pinned" : "Preview")+" · "+qualified);
@@ -47,7 +51,13 @@ function createFileTabs(by,storage,open) {
     });
     strip.replaceChildren(...nodes);
     strip.hidden=!nodes.length;
-    if (focused && focusKey) nodes.find(node=>node.dataset.key===focusKey)?.focus({preventScroll:true});
+    const visibleTab=nodes.find(node=>node.dataset.key===focusKey);
+    if (focused) visibleTab?.focus({preventScroll:true});
+    if (visibleTab && strip.scrollWidth > strip.clientWidth) {
+      const tabBounds=visibleTab.getBoundingClientRect(), stripBounds=strip.getBoundingClientRect();
+      if (tabBounds.right > stripBounds.right) strip.scrollLeft+=tabBounds.right-stripBounds.right;
+      else if (tabBounds.left < stripBounds.left) strip.scrollLeft+=tabBounds.left-stripBounds.left;
+    }
     const pinned=!!current && pins.has(active);
     pin.textContent=pinned ? "Unpin" : "Pin";
     pin.title=pinned ? "Unpin this file preview" : "Pin this file preview";
