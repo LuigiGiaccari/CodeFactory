@@ -69,7 +69,7 @@ async function native(phase,action,file) {
 }
 
 async function report(frame) {
-  await click(frame,"Troubleshoot conversation");
+  await click(frame,"Report a bug");
   const form=frame.locator("#reportDialog[open]");
   await form.locator("#diagnosticSummary").filter({hasText:/Latest turn/}).waitFor();
   assert.equal(await form.locator("#includeTranscript").isChecked(),false);
