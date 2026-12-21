@@ -29,6 +29,30 @@ const prompt = { model: "fixture-model", messages: [{ role: "user", content: "He
 const packet = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
 const event = data => "data: " + JSON.stringify(data) + "\r\n\r\n";
 
+test("JSON and streamed replies expose only the answer after a leading reasoning block", async t => {
+  let content, stream;
+  const {baseURL} = await fixture(t, res => {
+    if (stream) {
+      res.setHeader("content-type","text/event-stream");
+      res.end([...content].map(char => event(packet({content:char}))).join("") + "data: [DONE]\n\n");
+    } else res.end(JSON.stringify({choices:[{message:{content}}]}));
+  });
+  for (stream of [false,true]) {
+    for (const [source,expected] of [
+      [" \n<THINK>internal</THINK>\r\n<thinking>more</thinking>\nDone.","Done."],
+      ["<think>unfinished",""], ["<","<"], ["  indented","  indented"],
+      ["Example: <think>x</think>","Example: <think>x</think>"],
+      ["```xml\n<think>literal</think>\n```","```xml\n<think>literal</think>\n```"],
+    ]) {
+      content=source;
+      const chunks=[];
+      const result=await complete({...prompt,connection:{baseURL,stream},onText:text=>chunks.push(text)});
+      assert.equal(chunks.join(""),expected);
+      assert.equal(result.text,expected);
+    }
+  }
+});
+
 test("streams split UTF-8, mixed newlines and interleaved function calls by index", async t => {
   const reply = ": heartbeat\r\n\r\nevent: message\r\n" +
     event(packet({ content: "hi 🌲" })) +
@@ -311,6 +335,24 @@ test("extracts JSON usage from a successful call or a dispatched provider failur
     assert.doesNotMatch(e.message,/private fixture/);
     return true;
   });
+});
+
+test("keeps billed usage from provider error envelopes in JSON and streams", async t => {
+  const failure={error:{code:"server_error",usage:{cost_usd:0.02,completion_tokens:2}}};
+  const {baseURL}=await fixture(t,res=>{
+    const streaming=res.req.headers.accept.includes("text/event-stream");
+    res.setHeader("content-type",streaming ? "text/event-stream" : "application/json");
+    const partial={...packet({}),usage:{prompt_tokens:7}};
+    res.end(streaming ? event(partial)+event(failure) : JSON.stringify(failure));
+  });
+  for (const streaming of [false,true]) {
+    await assert.rejects(complete({...prompt,connection:{baseURL,stream:streaming}}),error=>{
+      assert.equal(error.requestStarted,true);
+      assert.equal(error.retryable,true);
+      assert.deepEqual(error.usage,{...(streaming && {inputTokens:7}),outputTokens:2,actualCost:0.02,currency:"USD"});
+      return true;
+    });
+  }
 });
 
 test("preserves observed usage if the caller cancels an active stream", async t => {

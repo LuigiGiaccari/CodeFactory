@@ -474,7 +474,7 @@ async function initialize() {
         if (!tree) throw Error("The worktree is unavailable.");
         root = tree.workspace;
       }
-      await acknowledgeAttention(home,root,{sessionId:row.sessionId,updatedAt:request.updatedAt});
+      await withWorktreeRun(home,root,() => acknowledgeAttention(home,root,{sessionId:row.sessionId,updatedAt:request.updatedAt}));
       attentionChanged();
       return;
     }
@@ -813,6 +813,7 @@ async function initialize() {
       chooseSelectionFile: () => pick("Select source file",["openFile"]),
       showReport: async (filename) => shell.showItemInFolder(filename),
       openIssue: (url) => shell.openExternal(url),
+      copyIssueBody: text => clipboard.writeText(text),
       canAutoAct: (_proposal, signal) => !win.isDestroyed() && !signal?.aborted,
       approveTool: (title,proposal,signal) => reviewProposal(win,title,{kind:"tool",title,proposal},signal),
       approveCommand: (proposal, signal) => reviewProposal(win, "Review command", {...proposal, kind:"command"}, signal),

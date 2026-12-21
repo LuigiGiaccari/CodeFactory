@@ -303,15 +303,19 @@
   let menuFor, renaming;
 
   function actionsButton(session) {
+    const {sessionId} = session, scope = workspaceKey;
     const trigger = button("⋯",() => {
-      if (rowMenu.matches(":popover-open") && menuFor === session.sessionId) {
+      if (scope !== workspaceKey) return;
+      const current = sessionItems.find(item => item.sessionId === sessionId);
+      if (!current) return;
+      if (rowMenu.matches(":popover-open") && menuFor === sessionId) {
         rowMenu.hidePopover();
         return;
       }
       if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();
-      menuFor = session.sessionId;
+      menuFor = sessionId;
       trigger.setAttribute("aria-expanded","true");
-      by("sidePinAction").textContent = session.pinned ? "Unpin" : "Pin";
+      by("sidePinAction").textContent = current.pinned ? "Unpin" : "Pin";
       by("sideOrganizeStatus").textContent = "";
       rowMenu.showPopover({source:trigger});
       by("sideNameAction").focus();
@@ -584,68 +588,101 @@
     if ((changed || draftsOnly) && filter.value.trim()) updateSearch();
     else renderSessions();
   }
-  function renderSessions() {
-    const title = sessionItems.find(item => item.sessionId === activeId)?.title;
-    heading.textContent = title || (activeId ? "Conversation" : "New conversation");
-    heading.title = heading.textContent;
-    const list = by("sideSessionList");
-    const oldFocus = document.activeElement?.dataset.sessionId;
-    const oldAction = document.activeElement?.dataset.actionsFor;
-    const query = filter.value.trim();
-    const fragment = document.createDocumentFragment();
-    const pinned = document.createDocumentFragment();
-    let refocus;
+  function renderSavedSessions(list,pinnedList) {
+    const existing = new Map(), recent = [], pinned = [];
+    for (const parent of [list,pinnedList]) for (const item of Array.from(parent.children)) {
+      const id = item.firstElementChild.dataset.sessionId;
+      if (id) existing.set(id,item);
+      else item.remove(); // A search result from the previous view.
+    }
     const hasDraft = id => {
       const key = id === "new" && newDraftSessionId ? newDraftSessionId : id;
       return textDrafts.has(key) || attachmentDrafts.has(key);
     };
     const items = hasDraft("new") ? [{sessionId:"new",title:"New conversation"},...sessionItems] : sessionItems;
-    if (query) refocus = renderSearch(fragment,document.activeElement?.dataset.searchKey);
-    else for (const session of items) {
+    for (const session of items) {
       const draft = hasDraft(session.sessionId);
       if (draftsOnly && !draft) continue;
-      const isNew = session.sessionId === "new";
+      const id = session.sessionId, isNew = id === "new";
       const name = session.title || "Untitled conversation";
-      const item = document.createElement("li");
-      item.className = "side-session-row";
-      const row = button("", () => {
-        if (!isNew) return resumeSession(session.sessionId);
-        by("new").click();
-      });
+      let item = existing.get(id);
+      if (!item) {
+        const scope = workspaceKey;
+        item = document.createElement("li");
+        item.className = "side-session-row";
+        const row = button("", () => {
+          if (scope !== workspaceKey) return;
+          if (isNew) by("new").click();
+          else resumeSession(id);
+        });
+        row.dataset.sessionId = id;
+        const text = document.createElement("span");
+        text.className = "side-title";
+        row.append(text);
+        item.append(row);
+        if (!isNew) item.append(actionsButton(session));
+      }
+      existing.delete(id);
+      const row = item.firstElementChild;
       label(row, draft ? name+" · Draft" : name);
-      row.dataset.sessionId = session.sessionId;
       row.disabled = locked;
-      if (session.sessionId === (activeId || "new")) row.setAttribute("aria-current", "true");
-      if (session.sessionId === oldFocus) refocus = row;
-      const text = document.createElement("span");
-      text.className = "side-title";
-      text.textContent = name;
-      row.append(text);
-      if (draft) {
+      if (id === (activeId || "new")) row.setAttribute("aria-current","true");
+      else row.removeAttribute("aria-current");
+      if (row.firstElementChild.textContent !== name) row.firstElementChild.textContent = name;
+      const oldMarker = row.querySelector(".side-draft-marker");
+      if (draft && !oldMarker) {
         const marker = document.createElement("span");
         marker.className = "side-draft-marker";
         marker.textContent = "Draft";
-        row.append(marker);
-      }
+        row.firstElementChild.after(marker);
+      } else if (!draft) oldMarker?.remove();
       const date = new Date(session.updatedAt);
+      const oldTime = row.querySelector("time");
       if (Number.isFinite(date.getTime())) {
-        const time = document.createElement("time");
-        time.dateTime = date.toISOString();
-        time.textContent = dateFormat.format(date);
-        time.title = date.toLocaleString();
-        row.append(time);
+        const time = oldTime || document.createElement("time");
+        if (time.dateTime !== date.toISOString()) {
+          time.dateTime = date.toISOString();
+          time.textContent = dateFormat.format(date);
+          time.title = date.toLocaleString();
+        }
+        if (!oldTime) row.append(time);
+      } else oldTime?.remove();
+      if (!isNew) {
+        label(item.lastElementChild,"Actions for "+name);
+        if (id === menuFor && rowMenu.matches(":popover-open")) by("sidePinAction").textContent = session.pinned ? "Unpin" : "Pin";
       }
-      item.append(row);
-      if (!isNew) item.append(actionsButton(session));
-      (session.pinned && !draftsOnly ? pinned : fragment).append(item);
+      (session.pinned && !draftsOnly ? pinned : recent).push(item);
     }
-    const hasPins = !!pinned.childElementCount;
-    by("sidePinnedList").hidden = !hasPins;
-    by("sidePinnedList").replaceChildren(pinned);
+    for (const item of existing.values()) item.remove();
+    // Keep an unchanged button connected between pointer-down and pointer-up.
+    for (const [parent,rows] of [[list,recent],[pinnedList,pinned]]) {
+      for (const [index,item] of rows.entries()) {
+        const next = parent.children[index] || null;
+        if (item === next) continue;
+        if (item.isConnected) parent.moveBefore(item,next);
+        else parent.insertBefore(item,next);
+      }
+    }
+  }
+  function renderSessions() {
+    const title = sessionItems.find(item => item.sessionId === activeId)?.title;
+    heading.textContent = title || (activeId ? "Conversation" : "New conversation");
+    heading.title = heading.textContent;
+    const list = by("sideSessionList"), pinnedList = by("sidePinnedList");
+    const oldAction = document.activeElement?.dataset.actionsFor;
+    const query = filter.value.trim();
+    let refocus;
+    if (query) {
+      const fragment = document.createDocumentFragment();
+      refocus = renderSearch(fragment,document.activeElement?.dataset.searchKey);
+      list.replaceChildren(fragment);
+      pinnedList.replaceChildren();
+    } else renderSavedSessions(list,pinnedList);
+    const hasPins = !!pinnedList.childElementCount;
+    pinnedList.hidden = !hasPins;
     by("sideHistoryHeading").textContent = draftsOnly ? "Drafts" : query ? "Search results" : hasPins ? "Pinned" : "Recent";
-    by("sideRecentHeading").hidden = !hasPins || !fragment.childElementCount;
+    by("sideRecentHeading").hidden = !hasPins || !list.childElementCount;
     list.setAttribute("aria-label",query ? "Matching conversations" : draftsOnly ? "Draft conversations" : "Recent conversations");
-    list.replaceChildren(fragment);
     if (rowMenu.matches(":popover-open") && !triggerFor(menuFor)) rowMenu.hidePopover();
     const notice = query ? searchNotice : list.childElementCount || hasPins ? "" :
       draftsOnly ? "No unfinished drafts in this workspace." : "No conversations yet.";

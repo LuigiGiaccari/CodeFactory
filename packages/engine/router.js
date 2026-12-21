@@ -20,6 +20,15 @@ function canonicalId(profile, id) {
   return matches.size ? matches.values().next().value : id;
 }
 
+// Utility models may live outside the candidate pool. Apply the same alias
+// resolution before either routing service makes a provider request.
+export function isModelExcluded(profile,request,model) {
+  const excluded = [...(request.disabledModels ?? []),...(request.failedModels ?? [])];
+  if (!excluded.length) return false;
+  const selected = canonicalId(profile,model);
+  return excluded.some(id => canonicalId(profile,id) === selected);
+}
+
 function admits(rule, request, classified) {
   const match = rule.match ?? {};
   const tokens = request.estimatedTokens ?? 0;

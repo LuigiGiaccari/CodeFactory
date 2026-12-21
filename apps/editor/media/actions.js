@@ -227,6 +227,8 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     act:"Review this workspace and suggest a small improvement I can test.",
   };
   let key, ticket=0, request, ghost="", timer, eligible, sessionId, lastTurn, cached, rewrite;
+  let catalog=new Map(), ghostModel, generated=false;
+  let visibleReply="", streamingReply, replyLocation;
   let mode="act", enabled=true, blocked=true, dismissed=false, modelFollowup=false;
   function draw() {
     prompt.placeholder=ghost || defaultHint;
@@ -236,7 +238,15 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     improve.disabled=blocked || !key || (request && !request.followup) || !(ghost || prompt.value.trim());
     toggle.setAttribute("aria-pressed",String(enabled));
     toggle.textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
-    if (ghost) hint.textContent="Tab to accept";
+    if (ghost) {
+      const label=catalog.get(ghostModel) || ghostModel;
+      hint.textContent=label ? "Tab to accept · " + label : "Tab to accept";
+      hint.title=label ? "Suggested by " + ghostModel : generated ? "Model not recorded for this suggestion" : "Built-in suggestion";
+      hint.setAttribute("aria-label",hint.textContent+". "+hint.title);
+    } else {
+      hint.title="";
+      hint.removeAttribute?.("aria-label");
+    }
   }
   function invalidate() {
     clearTimeout(timer);
@@ -246,6 +256,8 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     rewrite=undefined;
     if (review.open) review.close();
     ghost="";
+    generated=false;
+    ghostModel=undefined;
     modelFollowup=false;
     hint.textContent="";
     dismissed=true;
@@ -258,6 +270,17 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       ...(followup && {replyIndex:eligible,regenerate}),model:by("models").value,profile:by("presets").value});
     draw();
   }
+  function localFollowup() {
+    // Use only an unresolved point the assistant actually displayed. Preserve
+    // a neutral fallback for completed topics, code blocks and other languages.
+    const lines=visibleReply.split(/\r?\n/);
+    const fenced=lines.some(line=>/^ {0,3}(?:`{3,}|~{3,})/.test(line));
+    const line=!fenced && lines.filter(line=>!/^(?: {4}|\t)/.test(line)).map(line=>line.trim()).findLast(line=>
+      line.length>=16 && line.length<=180 && /\b(?:still need|remaining|remains|pending|blocked|unresolved|next step)\b/i.test(line) &&
+      !/[<>{}]/.test(line));
+    if (!line) return "Review the latest result and suggest how I can verify it.";
+    return "How can I verify the remaining work you identified in “"+line.replace(/^(?:[-*]\s+|#+\s+)/,"")+"”?";
+  }
   function offer() {
     if (blocked || !enabled || !key || dismissed || prompt.value || request) return;
     if (!sessionId) {
@@ -265,8 +288,8 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       draw(); return;
     }
     if (cached?.dismissed) return;
-    if (!ghost && cached?.text) { ghost=cached.text; modelFollowup=true; }
-    ghost ||= "Review the latest result and suggest how I can verify it.";
+    if (!ghost && cached?.text) { ghost=cached.text; modelFollowup=generated=true; ghostModel=cached.model; }
+    ghost ||= localFollowup();
     draw();
     if (!Number.isSafeInteger(eligible) || lastTurn===eligible || timer) return;
     timer=setTimeout(()=>{
@@ -341,12 +364,26 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       draw(); offer();
     },
     receive(m) {
+      if (m.type==="clear") visibleReply="";
+      if (m.type==="location" && replyLocation!==m.conversationKey) {
+        visibleReply="";
+        replyLocation=m.conversationKey;
+      }
+      if (m.type==="running") { streamingReply=m.sideQuestion ? undefined : ""; if (!m.sideQuestion) visibleReply=""; }
+      if (m.type==="delta" && streamingReply!==undefined) streamingReply=streamingReply.length+m.text.length<=4096 ? streamingReply+m.text : undefined;
+      if (m.type==="finished" && m.outcome==="complete" && streamingReply) visibleReply=streamingReply;
+      if (m.type==="finished" || m.type==="clear") streamingReply=undefined;
+      if (m.type==="resumed") {
+        const reply=m.history?.findLast(entry=>entry.role==="assistant" && !entry.sideQuestion);
+        visibleReply=reply?.text?.length<=4096 ? reply.text : "";
+      }
       if (m.type==="clear" || m.type==="running" || (m.type==="location" && key!==m.conversationKey)) {
         invalidate();
         key=undefined;
         eligible=lastTurn=sessionId=cached=undefined;
         mode="act";
       } else if (m.type==="ready") {
+        catalog=new Map((m.modelCatalog || []).map(model=>[model.id,model.displayName]));
         const revisiting=key!==m.conversationKey || eligible!==m.suggestionReplyIndex;
         if (revisiting) dismissed=false;
         key=m.conversationKey;
@@ -358,6 +395,8 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
           if (revisiting || m.savedFollowup) {
             cached=m.savedFollowup;
             ghost="";
+            generated=false;
+            ghostModel=undefined;
             modelFollowup=false;
             dismissed=!!cached?.dismissed;
             hint.textContent="";
@@ -386,18 +425,22 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
           rewrite={original,text:m.text,key,start:prompt.selectionStart,end:prompt.selectionEnd,direction:prompt.selectionDirection};
           by("originalPrompt").textContent=original;
           by("rewrittenPrompt").textContent=m.text;
+          const attribution=by("rewriteModel");
+          attribution.hidden=!m.model;
+          attribution.textContent=m.model ? "Rewritten by " + (catalog.get(m.model) || m.model) : "";
+          attribution.title=m.model || "";
           hint.textContent="";
           draw();
           review.showModal();
           return;
         }
         if (followup && !m.error) {
-          cached={text:m.text,dismissed:m.dismissed===true};
+          cached={text:m.text,model:m.model,dismissed:m.dismissed===true};
           dismissed=cached.dismissed;
           if (dismissed) {invalidate();return;}
-          if (!m.text) {ghost="";offer();}
+          if (!m.text) {ghost="";generated=false;ghostModel=undefined;offer();}
         }
-        if (m.text) {ghost=m.text; modelFollowup=followup;}
+        if (m.text) {ghost=m.text; modelFollowup=followup; generated=true; ghostModel=m.model;}
         draw();
         if (m.error && (!followup || !ghost)) hint.textContent=m.error;
         else if (!ghost) hint.textContent="";

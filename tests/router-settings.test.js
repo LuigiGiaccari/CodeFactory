@@ -24,6 +24,38 @@ async function setup(t) {
   return {workspace,open,profilePath,bytes,raw,first:await open(),second:await open()};
 }
 
+test("suggestion model preferences survive restart, retain the chat model, and preserve the true source on reopen",async t=>{
+  const {workspace,open,profilePath,raw}=await setup(t);
+  raw.models.push({id:"outside-preset"});
+  raw.suggestions={model:"other"};
+  await fs.writeFile(profilePath,JSON.stringify(raw));
+  const first=await open(),second=await open(),calls=[];
+  t.mock.method(globalThis,"fetch",async(_url,{body})=>{
+    const request=JSON.parse(body);
+    calls.push(request.model);
+    const content=request.messages[0].content.startsWith("Suggest a single short next message") ?
+      JSON.stringify({suggestion:"Check the second sample row."}) : "The second row still needs validation.";
+    return Response.json({choices:[{message:{content}}],usage:{prompt_tokens:20,completion_tokens:10}});
+  });
+  const chat={workspace,model:"fast"}, turn=await first.run({...chat,prompt:"Validate the rows."});
+  const input={...chat,sessionId:turn.sessionId,followup:true,expectedReplyIndex:turn.replyIndex};
+  assert.equal((await first.suggestPrompt(input)).model,"other");
+  await first.suggestionModel({workspace,model:"outside-preset",previousModel:""});
+  assert.equal(await (await open()).suggestionModel({workspace}),"outside-preset");
+  assert.equal((await second.suggestPrompt(input)).model,"other");
+  assert.equal(calls.length,2,"Reopening must not charge again or relabel an old suggestion");
+  const result=await second.suggestPrompt({...input,regenerate:true});
+  assert.equal(result.model,"outside-preset");
+  assert.equal(result.cost.calls,3);
+  assert.equal((await first.savedFollowup({...input,replyIndex:turn.replyIndex})).model,"outside-preset");
+  await first.run({...chat,sessionId:turn.sessionId,prompt:"Continue validating."});
+  assert.deepEqual(calls,["fast","other","outside-preset","fast"]);
+  await assert.rejects(first.suggestionModel({workspace,model:"other",previousModel:""}),/changed/);
+  await assert.rejects(first.suggestionModel({workspace,model:"missing",previousModel:"outside-preset"}),/available/);
+  await first.suggestionModel({workspace,model:"",previousModel:"outside-preset"});
+  assert.equal(await second.suggestionModel({workspace}),"");
+});
+
 test("the selected routing preset survives restart, stays with its provider, and can be replaced after removal",async t=>{
   const {workspace,open,profilePath,raw,first,second} = await setup(t);
   assert.equal(await first.routingPreset({workspace}),"");

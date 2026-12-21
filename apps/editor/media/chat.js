@@ -209,7 +209,7 @@ function conversationCitation(label,target) {
     draftKey,
     locked = false;
   let setupIncomplete = !editor && !!by("setupActions");
-  let imageRoutes, imageEstimate, imageNames = [], hasMissingAttachments = false;
+  let imageRoutes, imageEstimate, checkedImageDraft = false, imageNames = [], hasMissingAttachments = false;
   const imagePastePending = editor ? undefined : window.createImagePaste?.(by,updateSend);
   function draftText() {
     return by("retryDialog").open ? by("retryText").value : composerText();
@@ -234,7 +234,10 @@ function conversationCitation(label,target) {
     const incompatible = imageNames.length && imageRoutes && !checking && !unknown &&
       !(model ? imageRoutes.models.includes(model) : imageRoutes.profiles.includes(by("presets").value));
     const warning = by("imageCompatibility");
-    if (warning) {
+    if (!needsEstimate) checkedImageDraft=false;
+    else if (imageEstimate) checkedImageDraft=true;
+    warning?.setAttribute("aria-busy",String(!!checking));
+    if (warning && !(checking && checkedImageDraft)) {
       warning.hidden = !(incompatible || unknown || checking);
       if (!warning.hidden) {
         by("imageCompatibilityHint").textContent = checking ? "Checking image compatibility…"
@@ -287,6 +290,7 @@ function conversationCitation(label,target) {
   }
   function selectDraft(location) {
     workspaceKey = location.workspaceKey;
+    if (currentLocation !== location.conversationKey) clearDraftEstimate();
     if (!editor && currentLocation !== location.conversationKey) awaitingDraftReady = true;
     currentLocation = location.conversationKey;
     updateSend();
@@ -354,18 +358,57 @@ function conversationCitation(label,target) {
     showLatest();
     chat.focus({preventScroll:true});
   };
-  let estimateTimer, ticket = 0, submittedAt, turn, progressTimer;
+  let estimateTimer, ticket = 0, submittedAt, turn;
   const clock = () => performance.now();
+  const expectedModel = editor ? null : by("expectedModel");
+  const estimateText = by("contextEstimate");
+  let pendingModelClick;
+  function activateExpectedModel() {
+    if (!imageEstimate) { pendingModelClick=ticket; return; }
+    if (!imageEstimate.modelDirectiveRange) return imageEstimate.overBudget ? models.openFits() : by("models").click();
+    const full=composerText(), offset=full.length-full.trimStart().length;
+    const [start,end]=imageEstimate.modelDirectiveRange;
+    prompt.focus();
+    selectDraftRange(start+offset,end+offset);
+  }
+  if (expectedModel) expectedModel.onclick=activateExpectedModel;
+  function showDraftEstimate(visible) {
+    if (expectedModel) {
+      expectedModel.hidden=!visible;
+      by("modelPreview").hidden=!visible;
+      if (visible && !expectedModel.textContent) {
+        expectedModel.textContent="Estimating model…";
+        expectedModel.title="Checking which model can handle this draft";
+        expectedModel.setAttribute("aria-haspopup","dialog");
+        expectedModel.setAttribute("aria-controls","modelDialog");
+      }
+      if (!visible) expectedModel.textContent="";
+    }
+    if (!visible) { estimateText.textContent=""; estimateText.title=""; }
+    else if (!estimateText.textContent) estimateText.textContent="Estimating input…";
+  }
+  function clearDraftEstimate() {
+    ++ticket;
+    clearTimeout(estimateTimer);
+    pendingModelClick=imageEstimate=undefined;
+    checkedImageDraft=false;
+    models.setDraft(undefined);
+    showDraftEstimate(false);
+    insights.estimate(undefined);
+  }
   function estimateDraft() {
     const current = ++ticket;
-    imageEstimate = undefined;
+    pendingModelClick=imageEstimate=undefined;
     models.setDraft(undefined);
     updateSend();
     if (estimateTimer) clearTimeout(estimateTimer);
-    by("contextEstimate").textContent = "";
-    if (!editor) by("expectedModel").hidden = true;
     const contextOnly = !draftText().trim() && !imageNames.length;
-    if (missingPreset || savingPreset || !draftKey || hasMissingAttachments) { insights.estimate(undefined); return; }
+    const blocked = missingPreset || savingPreset || !draftKey || hasMissingAttachments;
+    const visible = !blocked && !locked && !contextOnly && !by("retryDialog").open;
+    showDraftEstimate(visible);
+    estimateText.setAttribute("aria-busy",String(visible));
+    expectedModel?.setAttribute("aria-busy",String(visible));
+    if (blocked) { insights.estimate(undefined); return; }
     if (locked) return;
     estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:draftText(),sideQuestion:by("sideQuestion").checked,
       model:by("models").value,profile:by("presets").value,contextOnly}),300);
@@ -391,7 +434,7 @@ function conversationCitation(label,target) {
   by("presets").onchange = () => {
     savingPreset = true;
     by("presets").disabled = true;
-    updateSend();
+    estimateDraft();
     post("setRoutingPreset",{conversationKey:reportingKey,preset:by("presets").value,previousPreset:selectedPreset});
   };
   function showMetrics(metrics, firstShownMs, userIndex) {
@@ -399,10 +442,10 @@ function conversationCitation(label,target) {
     const outcome = {complete:"Completed",failed:editor ? "Failed" : "Last reply failed",cancelled:"Cancelled"}[metrics.outcome];
     const first = firstShownMs != null ? "first text shown in "+seconds(firstShownMs)
       : metrics.firstTextMs != null ? "first output in "+seconds(metrics.firstTextMs) : "";
-    const details = [metrics.model,seconds(metrics.elapsedMs)+" total",first,
+    by("insightLastTurn").textContent = [outcome,metrics.model,seconds(metrics.elapsedMs)+" total",first,
       metrics.toolCalls+" tool call"+(metrics.toolCalls===1?"":"s")].filter(Boolean).join(" · ");
     const activity = by("turnActivity");
-    activity.textContent = [outcome,details].filter(Boolean).join(" · ");
+    activity.textContent = metrics.outcome === "complete" ? "" : outcome || "";
     if (editor || metrics.outcome !== "failed" || (!Number.isSafeInteger(userIndex) && !failedMessage)) return;
     const jump = document.createElement("button");
     jump.type = "button";
@@ -421,20 +464,17 @@ function conversationCitation(label,target) {
         retryButton.scrollIntoView({block:"center"});
       }
     };
-    activity.replaceChildren(jump," · "+details);
+    activity.replaceChildren(jump);
   }
   function showPhase(event) {
     const tools = {search_workspace:"Searching files",web_search:"Searching the web",read_file:"Reading a file",
       write_file:"Writing a file",replace_text:"Editing a file",run_command:"Running a command",
       editor_context:"Checking editor context",recall_memory:"Reading memory",save_memory:"Saving memory"};
     const labels = {preparing:"Preparing context",classification:"Choosing a model",compaction:"Compacting context",
-      approval:"Waiting for approval",generation:event.retry?"Retrying with the model":"Thinking…",writing:"Writing response",
+      approval:"Waiting for approval",generation:event.retry?"Retrying with the model":"Thinking…",
       tool:tools[event.tool] || "Running a tool"};
-    by("turnActivity").textContent = [event.model,labels[event.phase]].filter(Boolean).join(" · ");
-  }
-  function stopProgress() {
-    window.clearInterval?.(progressTimer);
-    by("turnActivity").setAttribute("data-elapsed","");
+    const label = labels[event.phase] || "";
+    if (by("turnActivity").textContent !== label) by("turnActivity").textContent = label;
   }
   function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments}={}) {
     if (transcript) {
@@ -519,8 +559,13 @@ function conversationCitation(label,target) {
       budgetText.title = "";
       budgetRefresh.disabled = Boolean(m.hasProviderBudget);
     } else if (m.type === "providerBudget") showProviderBudget(m.budget);
-    if (m.conversationKey && ["location","ready","running"].includes(m.type)) reportingKey = m.conversationKey;
-    if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !runningKey && !draftBlocked() && !by("rewriteDialog").open) {
+    if (m.conversationKey && ["location","ready","running"].includes(m.type)) {
+      const firstLocation = !reportingKey && m.type === "location";
+      reportingKey = m.conversationKey;
+      if (firstLocation && by("reportDialog").open) loadDiagnostics();
+    }
+    if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !runningKey && !draftBlocked() &&
+        !by("rewriteDialog").open && !by("reportDialog").open && !by("issueDialog").open) {
       reservedSchedule = {key:m.conversationKey,id:m.id};
       lock(true);
       post("takeScheduled",{conversationKey:m.conversationKey,id:m.id});
@@ -552,34 +597,28 @@ function conversationCitation(label,target) {
       imageEstimate = m;
       updateSend();
       insights.estimate(m);
-      const estimate = by("contextEstimate");
-      if (!editor) {
-        const model=by("expectedModel");
-        model.hidden=by("retryDialog").open || (!prompt.value.trim() && !imageNames.length);
-        if (!model.hidden) models.setDraft(m, imageNames.length > 0);
-        model.textContent=m.unavailable ? "Model estimate unavailable" : m.overBudget ? "Model context exceeded" :
+      estimateText.setAttribute("aria-busy","false");
+      if (expectedModel && !expectedModel.hidden) {
+        models.setDraft(m,imageNames.length > 0);
+        expectedModel.setAttribute("aria-busy","false");
+        expectedModel.textContent=m.unavailable ? "Model estimate unavailable" : m.overBudget ? "Model context exceeded" :
           m.model ? "Expected model · "+m.model : "No eligible model";
-        if (m.modelDirectiveRange) {
-          model.setAttribute("aria-haspopup","false");
-          model.setAttribute("aria-controls","prompt");
-          model.title="Edit the model requested in your prompt";
-          model.onclick=()=>{
-            const full=composerText(), offset=full.length-full.trimStart().length;
-            prompt.focus();
-            const [start,end]=m.modelDirectiveRange.map(index=>index+offset);
-            selectDraftRange(start,end);
-          };
-        } else {
-          model.setAttribute("aria-haspopup","dialog");
-          model.setAttribute("aria-controls","modelDialog");
-          model.title=m.overBudget ? "Choose a model with more input capacity" :
-            "Choose a model. The expected model is a local estimate and routing can change.";
-          model.onclick=m.overBudget ? models.openFits : ()=>by("models").click();
+        expectedModel.setAttribute("aria-haspopup",m.modelDirectiveRange ? "false" : "dialog");
+        expectedModel.setAttribute("aria-controls",m.modelDirectiveRange ? "prompt" : "modelDialog");
+        const action=m.modelDirectiveRange ? "Edit the model requested in your prompt" :
+          m.overBudget ? "Choose a model with more input capacity" : "Choose a model";
+        expectedModel.title=[m.model,action].filter(Boolean).join(" · ");
+        if (pendingModelClick===ticket && document.activeElement===expectedModel) {
+          pendingModelClick=undefined;
+          activateExpectedModel();
         }
       }
-      estimate.textContent = !prompt.value.trim() && !imageNames.length ? "" : m.unavailable ? "Context estimate unavailable" :
-        m.estimatedTokens.toLocaleString()+" estimated input tokens"+(m.overBudget?" · exceeds available model context":"");
-      estimate.title = m.unavailable ? "" : "Includes "+m.toolTokens+" tool-definition tokens and "+m.imageTokens+" image tokens.";
+      if (estimateText.textContent) {
+        estimateText.textContent=m.unavailable ? "Context estimate unavailable" : m.estimatedTokens.toLocaleString()+" estimated input tokens"+
+          (m.overBudget?" · exceeds available model context":"");
+        estimateText.title=estimateText.textContent+(Number.isFinite(m.toolTokens) && Number.isFinite(m.imageTokens) ?
+          ". Includes "+m.toolTokens+" tool-definition tokens and "+m.imageTokens+" image tokens." : "");
+      }
     }
     if (m.type === "workflowState" && !locked && m.state?.lastTurn)
       showMetrics(m.state.lastTurn,undefined,m.state.lastFailedTurnIndex);
@@ -627,10 +666,6 @@ function conversationCitation(label,target) {
       lock(true);
       estimateDraft();
       turn = {start:submittedAt ?? clock(),toolCalls:0};
-      stopProgress();
-      const elapsed = () => by("turnActivity").setAttribute("data-elapsed",Math.floor((clock()-turn.start)/1000)+" s");
-      elapsed();
-      progressTimer = window.setInterval?.(elapsed,1000);
       submittedAt = undefined;
       const follow = !awayFromLatest();
       reply = row("CodeFactory", "",false,undefined,undefined,{sideQuestion:activeSide});
@@ -667,6 +702,7 @@ function conversationCitation(label,target) {
       for (const item of waiting) item.kind = "queue";
       writeWaiting();
       startNext(false);
+      if (by("reportDialog").open) loadDiagnostics();
     } else if (m.type === "delta") {
       if (m.text) replyHasText = true;
       const follow = !awayFromLatest();
@@ -678,7 +714,7 @@ function conversationCitation(label,target) {
         showPhase({phase:"writing",model:turn.model});
       }
     } else if (m.type === "finished") {
-      stopProgress();
+      by("turnActivity").textContent = m.outcome === "cancelled" ? "Cancelled" : "";
       by("reportFailure").hidden = m.outcome !== "failed" || !by("sessions").value;
       finishReply(m.work,m.replyIndex);
       if (outgoingRow?.isConnected && Number.isSafeInteger(m.userMessageIndex)) {
@@ -699,7 +735,7 @@ function conversationCitation(label,target) {
       runningKey=undefined; savedSession=false; by("sideQuestion").checked=false;
       activeFollowup = undefined;
       if (desktopQueue) { awaitingDraftReady = true; drawWaiting(); }
-      stopProgress();
+      by("insightLastTurn").textContent = "None recorded";
       lastProblem = lastIssueUrl = reportingKey = "";
       by("reportFailure").hidden = true;
       outgoingRow=undefined;
@@ -712,7 +748,8 @@ function conversationCitation(label,target) {
       reply = undefined;
       turn = submittedAt = undefined;
       by("turnActivity").textContent = "";
-      estimateDraft();
+      clearDraftEstimate();
+      updateSend();
       for (const id of ["reportDialog","issueDialog","retryDialog"]) if (by(id).open) by(id).close();
       status.textContent = "";
       by("attachment").textContent = "";
@@ -776,6 +813,8 @@ function conversationCitation(label,target) {
       by("showReport").hidden = false;
       by("previewIssue").hidden = false;
       by("openIssue").hidden = true;
+    } else if (m.type === "troubleshooting" && m.conversationKey === reportingKey && by("reportDialog").open) {
+      showDiagnostics(m);
     } else if (m.type === "issueReporting" && m.conversationKey === reportingKey) {
       const checkbox = by("automaticIssues");
       if (m.error) {
@@ -797,12 +836,28 @@ function conversationCitation(label,target) {
         by("openIssue").hidden = false;
         status.textContent = "Filed automatically on GitHub: " + m.url;
       } else status.textContent = m.error;
-    } else if (m.type === "issuePreview") {
+    } else if (m.type === "issuePreview" && m.conversationKey === reportingKey) {
       by("issueTitle").value = m.title;
       by("issueBody").value = m.body;
       by("issueDestination").textContent = "Repository: " + m.repository;
+      issueButtons(false,m.uncertain);
+      by("issuePublishStatus").textContent = m.uncertain ? "Check the repository for this diagnostic ID before submitting another issue." :
+        "Create the issue here, or copy the reviewed body and paste it into GitHub’s issue form.";
       by("issueDialog").showModal();
+    } else if (m.type === "issuePublishError" && m.conversationKey === reportingKey) {
+      issueButtons(false,m.uncertain);
+      by("issuePublishStatus").textContent = m.message;
+    } else if (m.type === "issueFormStatus" && m.conversationKey === reportingKey) {
+      by("issuePublishStatus").textContent = m.message;
     } else if (m.type === "issuePublished") {
+      if (by("issueDialog").open && m.conversationKey === reportingKey) {
+        publishedPreview = m.url;
+        by("issuePublishStatus").textContent = "Created "+m.url;
+        by("publishIssue").disabled = true;
+        by("cancelIssue").disabled = by("browserIssue").disabled = false;
+        by("cancelIssue").textContent = "Close";
+        by("browserIssue").textContent = "Open created issue";
+      }
       lastIssueUrl = m.url;
       status.textContent = m.url;
       by("openIssue").hidden = false;
@@ -857,29 +912,84 @@ function conversationCitation(label,target) {
     updateSend();
     post("new",{workspaceKey});
   };
-  by("issueDialog").oncancel = () => post("cancelIssue");
+  function issueButtons(busy,uncertain) {
+    publishedPreview = undefined;
+    by("cancelIssue").textContent = "Cancel";
+    by("cancelIssue").disabled = by("browserIssue").disabled = busy;
+    by("publishIssue").disabled = busy || !!uncertain;
+    by("browserIssue").textContent = uncertain ? "Check issues on GitHub" : "Copy body and open GitHub form";
+  }
+  by("issueDialog").oncancel = event => {
+    if (by("cancelIssue").disabled) event.preventDefault();
+    else post("cancelIssue");
+  };
   by("cancelIssue").onclick = () => {
     by("issueDialog").close();
     post("cancelIssue");
   };
   by("publishIssue").onclick = () => {
-    by("issueDialog").close();
-    post("publishIssue", { confirmed: true });
+    issueButtons(true,false);
+    by("issuePublishStatus").textContent = "Creating GitHub issue…";
+    post("publishIssue", { confirmed: true, conversationKey:reportingKey });
   };
-  let reportingKey = "", lastProblem = "", lastIssueUrl = "", reportingEnabled = false;
+  by("browserIssue").onclick = () => publishedPreview ? post("openIssue",{expectedUrl:publishedPreview}) : post("openReviewedIssueForm",{conversationKey:reportingKey});
+  let reportingKey = "", lastProblem = "", lastIssueUrl = "", reportingEnabled = false, draftRepository, publishedPreview;
+  function reportOptions(saved) {
+    for (const id of ["savedReportOptions","reviewReportIssue","saveLocalReport"]) by(id).hidden = !saved;
+  }
+  function showDiagnostics({diagnostics,workspaceSelected,providerReady,repository,error}) {
+    reportOptions(!!diagnostics);
+    draftRepository = !diagnostics && repository;
+    by("openDraftIssueForm").hidden = !draftRepository;
+    if (draftRepository) by("openDraftIssueForm").textContent = "Open blank issue on "+repository;
+    const summary = by("diagnosticSummary"), guidance = by("diagnosticGuidance");
+    if (error) { summary.textContent = "Diagnostics unavailable"; guidance.textContent = error; return; }
+    if (!diagnostics) {
+      summary.textContent = !providerReady ? "Provider profile unavailable" : !workspaceSelected ? "No workspace selected" : "Unsent conversation";
+      guidance.textContent = !providerReady ? "Choose a provider profile to start the chat." : !workspaceSelected ? "Choose a workspace to start the chat." : "Send the first message to record turn diagnostics.";
+      if (draftRepository) guidance.textContent += " The blank GitHub form opens without your draft or diagnostics.";
+      return;
+    }
+    const {outcome,mode,failure,elapsedMs,toolCalls} = diagnostics;
+    const label = {complete:"Latest turn completed",failed:"Latest turn failed",cancelled:"Latest turn cancelled",
+      in_progress:"Latest recorded turn is unfinished",unrecorded:"No turn outcome recorded"}[outcome];
+    summary.textContent = [label,mode && "Mode: "+mode,failure?.httpStatus && "HTTP "+failure.httpStatus,
+      elapsedMs != null && (elapsedMs/1000).toFixed(1)+" s",toolCalls != null && toolCalls+" tool call"+(toolCalls===1 ? "" : "s")].filter(Boolean).join(" · ");
+    const code = failure?.httpStatus;
+    guidance.textContent = code === 401 || code === 403 ? "Check the account and credentials for the selected provider profile." :
+      code === 429 ? "Check the provider’s rate or usage limit before retrying." :
+      code >= 500 ? "The provider returned a server error. Retry the request or select another configured model." :
+      outcome === "cancelled" ? "Review any completed tool actions before sending the next message." :
+      outcome === "in_progress" ? "Check for an active turn in another window before retrying." :
+      "Describe what you expected and what happened. Conversation text is optional.";
+    if (outcome === "failed" && !by("description").value.trim())
+      by("description").value = (failure?.type === "provider" ? "Provider request failed" : "Conversation turn failed")+(code ? " (HTTP "+code+")" : "")+".";
+    post("issueReporting",{conversationKey:reportingKey});
+  }
+  function loadDiagnostics() {
+    draftRepository = undefined;
+    reportOptions(false);
+    by("openDraftIssueForm").hidden = true;
+    by("draftFix").disabled = locked;
+    by("diagnosticSummary").textContent = locked ? "Turn in progress" : "Loading conversation diagnostics…";
+    by("diagnosticGuidance").textContent = locked ? "Close this panel to follow or stop the turn. Diagnostics update when it finishes." : "";
+    if (!locked && reportingKey) post("troubleshooting",{conversationKey:reportingKey});
+  }
   if (by("exportChat")) by("exportChat").onclick=()=>post("exportChat",{conversationKey:reportingKey,title:by("conversationTitle").textContent});
-  by("reportFailure").onclick = () => by("report").click();
-  by("report").onclick = () => {
-    if (!by("sessions").value) {status.textContent = "Select a conversation to report."; return;}
+  by("openDraftIssueForm").onclick = () => post("openDraftIssueForm",{conversationKey:reportingKey,repository:draftRepository});
+  by("reportFailure").onclick = by("report").onclick = by("troubleshoot").onclick = () => {
     by("reportForm").reset();
-    by("description").value = lastProblem;
+    by("description").value = "";
+    by("localErrorDetails").hidden = !lastProblem;
+    by("localErrorDetails").open = false;
+    by("localErrorText").textContent = lastProblem;
     by("automaticIssues").disabled = true;
     delete by("automaticIssues").dataset.repository;
     by("lastAutomaticIssue").hidden = true;
     by("saveIssueReporting").disabled = true;
     by("issueReportingScope").textContent = "Loading GitHub reporting settings…";
-    post("issueReporting",{conversationKey:reportingKey});
     by("reportDialog").showModal();
+    loadDiagnostics();
     by("description").focus();
   };
   by("dismissReport").onclick = () => by("reportDialog").close();
@@ -900,7 +1010,7 @@ function conversationCitation(label,target) {
       "\nIdentify the cause. If the affected source is in this workspace, implement the fix and run a test that verifies it.";
     const draft = [composerText(),request].filter(Boolean).join("\n\n");
     if (draft.length > 200000) {
-      by("issueReportingScope").textContent = "Shorten the current draft before adding a fix request."; return;
+      by("diagnosticGuidance").textContent = "Shorten the current draft before adding a fix request."; return;
     }
     by("reportDialog").close();
     setComposer(draft);
@@ -910,7 +1020,7 @@ function conversationCitation(label,target) {
   by("reportForm").onsubmit = (e) => {
     e.preventDefault();
     const description = by("description").value.trim();
-    if (!description) return;
+    if (!description || by("reviewReportIssue").hidden) return;
     post("report", { description, includeTranscript: by("includeTranscript").checked,
       conversationKey:reportingKey, reviewIssue:e.submitter?.id === "reviewReportIssue" });
     by("reportDialog").close();

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
+import { acknowledgeAttention, listSessions } from "../packages/engine/sessions.js";
 import { createChatHost } from "../apps/editor/host.mjs";
 
 async function fixture(t, responder) {
@@ -24,18 +25,21 @@ async function fixture(t, responder) {
   const engine = await open();
   const {sessionId} = await engine.run({workspace,prompt:"Watch this build",mode:"ask"});
   const scope = {workspace,sessionId};
-  return {open,engine,scope,calls};
+  return {open,engine,scope,calls,home};
 }
 
 test("overdue schedules survive reopening, claim at most once and keep their interval", async t=>{
   const entered = Promise.withResolvers(), proceed = Promise.withResolvers();
-  const {open,engine,scope,calls} = await fixture(t,async (_,n)=>{
+  const {open,engine,scope,calls,home} = await fixture(t,async (_,n)=>{
     if (n===2) { entered.resolve(); await proceed.promise; }
     return {content:"Running."};
   });
   let now = Date.now();
   t.mock.method(Date,"now",()=>now);
   const fields = {...scope,prompt:"Check the build",nextAt:now+60000,remaining:3,intervalMinutes:20,model:"sample"};
+  const inbox = async () => (await listSessions(home,scope.workspace,undefined,true))[0];
+  const first = await inbox();
+  await acknowledgeAttention(home,scope.workspace,first);
   for (const bad of [{remaining:11},{remaining:0},{intervalMinutes:0},{nextAt:now},{prompt:" "}])
     await assert.rejects(engine.scheduleFollowup({...fields,...bad}));
   const {id} = await engine.scheduleFollowup(fields);
@@ -44,6 +48,7 @@ test("overdue schedules survive reopening, claim at most once and keep their int
   await assert.rejects(reopened.scheduleFollowup(fields),/Cancel the existing/);
   const run = () => reopened.run({...scope,scheduledId:id});
   assert.equal((await run()).skippedSchedule,true);
+  assert.equal((await inbox()).reviewed,true);
   now += 10*86400000;
   const pending = run();
   await entered.promise;
@@ -52,6 +57,8 @@ test("overdue schedules survive reopening, claim at most once and keep their int
     assert.equal((await engine.scheduledFollowup(scope)).remaining,2);
   } finally { proceed.resolve(); }
   await pending;
+  assert.equal((await inbox()).reviewed,false);
+  await assert.rejects(acknowledgeAttention(home,scope.workspace,first),/changed/);
   assert.equal((await run()).skippedSchedule,true);
   assert.equal((await engine.scheduledFollowup(scope)).nextAt,now+20*60000);
   assert.equal(calls.length,2);

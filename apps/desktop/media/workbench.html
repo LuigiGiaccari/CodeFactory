@@ -9,6 +9,7 @@
     </div>
     <div class="conversation-title-row">
       <h1 id="conversationTitle">New conversation</h1>
+      <button id="troubleshoot" class="troubleshoot-button" type="button" aria-label="Troubleshoot conversation" aria-haspopup="dialog" aria-controls="reportDialog" title="Troubleshoot conversation"><span aria-hidden="true">🐞</span></button>
       <button id="jobMonitorToggle" type="button" aria-controls="jobMonitorPanel" aria-expanded="false" title="Background jobs" hidden></button>
     </div>
     <nav id="restartLinks" aria-label="Related conversations" hidden>
@@ -22,7 +23,7 @@
     <div class="menu-section">
       <button id="rules" type="button">Instructions</button>
       <button id="memory" type="button">Memory</button>
-      <button id="toggleSuggestions" type="button" aria-pressed="true" title="Use the selected model for follow-up suggestions in this conversation">Inline suggestions: on</button>
+      <button id="toggleSuggestions" type="button" aria-pressed="true" title="Generate follow-ups for this conversation using the model in Router settings">Inline suggestions: on</button>
       <button id="trees" type="button">Worktrees</button>
       <button id="gitReview" type="button">Review Git changes</button>
     </div>
@@ -142,8 +143,8 @@
       </div>
       <div class="prompt-tools">
         <span class="side-question-indicator">Side question</span>
-        <button id="expectedModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog" hidden></button>
-        <span id="contextEstimate"></span>
+        <span id="modelPreview" hidden><button id="expectedModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog" hidden></button>
+          <span id="contextEstimate"></span></span>
         <span id="promptHint" role="status"></span>
         <button id="useFollowup" type="button" hidden>Use in draft</button>
         <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden>Regenerate</button>
@@ -178,12 +179,12 @@
         </div>
         <button id="writingTools" type="button" popovertarget="writingMenu">Options<span class="disclosure-arrow" aria-hidden="true"></span></button>
         <div id="writingMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="writingTools">
-          <button id="improve" type="button" title="Improve the draft or inline suggestion with the selected model" disabled>Improve prompt</button>
+          <button id="improve" type="button" title="Improve this prompt using the suggestion model in Router settings" disabled>Improve prompt</button>
           <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
             <input type="checkbox" id="sideQuestion"> Side question
           </label>
           <label for="responseDetail" class="detail-option">Response detail
-            <select id="responseDetail"><option value="compact">Compact</option><option value="default" selected>Default</option><option value="detailed">Detailed</option></select>
+            <select id="responseDetail"><option value="compact" selected>Compact</option><option value="default">Model default</option><option value="detailed">Detailed</option></select>
           </label>
           <button id="usageFromWritingTools" type="button" aria-haspopup="dialog" aria-controls="insightsDialog">Usage</button>
         </div>

@@ -144,6 +144,7 @@ exports.activate = (context) => {
         if (document.getText(range)!==expected) throw Error("The current editor line differs from the reviewed line.");
         await vscode.window.showTextDocument(document,{viewColumn:vscode.ViewColumn.Beside,preserveFocus:true,selection:range});
       },
+      copyIssueBody: text => vscode.env.clipboard.writeText(text),
       canAutoAct: canAct,
       canAutoEdit: canEdit,
       approveTool: async (title, proposal, signal) => {

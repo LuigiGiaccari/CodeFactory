@@ -54,21 +54,23 @@ if env.get('CODEFACTORY_PLAYWRIGHT'):
         port=sock.getsockname()[1]
     env['CODEFACTORY_QA_PORT']=str(port)
     args.extend(['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+str(port)])
-with (run/'app.log').open('w',encoding='utf8') as log:
-    # VS Code suppresses all native confirmation dialogs in --extensionTestsPath
-    # mode. A separate disposable driver activates the normally installed VSIX.
-    driver=run/'driver'
-    driver.mkdir()
-    (driver/'package.json').write_text(json.dumps({'name':'local-editor-test-driver','publisher':'fixture','version':'0.0.1',
-        'engines':{'vscode':'^1.95.0'},'activationEvents':['onStartupFinished'],'main':'./main.cjs'}))
-    (driver/'main.cjs').write_text('''const vscode=require("vscode");
+# VS Code suppresses all native confirmation dialogs in --extensionTestsPath
+# mode. A separate disposable driver activates the normally installed VSIX.
+driver=run/'driver'
+driver.mkdir()
+(driver/'package.json').write_text(json.dumps({'name':'local-editor-test-driver','publisher':'fixture','version':'0.0.1',
+    'engines':{'vscode':'^1.95.0'},'activationEvents':['onStartupFinished'],'main':'./main.cjs'}))
+(driver/'main.cjs').write_text('''const vscode=require("vscode");
 exports.activate=()=>{setTimeout(async()=>{
   try {await require(process.env.CODEFACTORY_QA_TEST_MODULE).run(vscode);}
   catch(error) {require("fs").writeFileSync(process.env.CODEFACTORY_QA_RECEIPT+".driver-error",String(error.message));}
   finally {await vscode.commands.executeCommand("workbench.action.quit");}
 },0);};''')
-    env['CODEFACTORY_QA_TEST_MODULE']=str(tests)
-    subprocess.run([*args,'--new-window','--extensionDevelopmentPath='+str(driver),str(workspace)],env=env,check=True,timeout=540,stdout=log,stderr=log)
+env['CODEFACTORY_QA_TEST_MODULE']=str(tests)
+# The checker captures both output streams in its persistent vscode.log. A log
+# inside this profile stays locked on Windows if an editor helper outlives the window.
+subprocess.run([*args,'--new-window','--extensionDevelopmentPath='+str(driver),str(workspace)],
+               env=env,check=True,timeout=540,stdout=sys.stdout,stderr=sys.stderr)
 import time
 for attempt in range(60):
     if any((run/name).is_file() for name in ('verified.txt','verified.txt.error','verified.txt.driver-error')): break

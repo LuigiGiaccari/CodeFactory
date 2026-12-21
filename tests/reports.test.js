@@ -20,8 +20,9 @@ test("private reports omit messages and tool output by default, redact explicit 
   t.after(() => fs.rm(home,{recursive:true,force:true}));
   const config = {connection:{baseURL:"https://service.example.invalid/v1",headers:{"X-Deployment":"fixture-tenant"}},models:[{id:"synthetic-private-model"}],
     reporting:{githubRepository:"example/project"}};
-  const session = {sessionId:"test-session",outcome:"failed",failure:{type:"provider",httpStatus:503},
-    messages:[{role:"user",content:"private prompt, api_key=synthetic-secret"},{role:"tool",content:"private file contents"}]};
+  const session = {sessionId:"test-session",outcome:"failed",failure:{type:"provider",httpStatus:503,raw:"private service response"},
+    messages:[{role:"user",content:"<thinking>user example</thinking> private prompt, api_key=synthetic-secret"},
+      {role:"assistant",content:"<think>internal provider prefix</think>\nVisible answer."},{role:"tool",content:"private file contents"}]};
   const params = {home,config,session,cost:{calls:1},description:"synthetic-private-model errored at service.example.invalid fixture-tenant "+home};
   const saved = await writeReport(params);
   const text = await fs.readFile(saved.path,"utf8");
@@ -29,7 +30,10 @@ test("private reports omit messages and tool output by default, redact explicit 
   assert.equal(JSON.parse(text).failure.httpStatus,503);
   const explicit = await writeReport({...params,includeTranscript:true});
   const withText = await fs.readFile(explicit.path,"utf8");
-  assert.ok(withText.includes("private prompt"));
+  const transcript = JSON.parse(withText).transcript;
+  assert.match(transcript[0].text, /^<thinking>user example<\/thinking> private prompt/);
+  assert.equal(transcript[1].text,"Visible answer.");
+  assert.ok(!withText.includes("internal provider prefix") && !withText.includes("private service response"));
   assert.ok(!withText.includes("synthetic-secret") && !withText.includes("private file contents"));
   const preview = await prepareIssue(home,config,saved.reportId);
   let submissions = 0;
