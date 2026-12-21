@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const {setTimeout:delay} = require("node:timers/promises");
 const { clickTool } = require("./conversation-tools.cjs");
+const { afterRestore } = require("../../../tests/restart-fixture.cjs");
 
 const first="Hold the build conversation open.";
 const second="Check the tests while the build conversation is working.";
@@ -25,7 +26,7 @@ exports.provider=function provider() {
         return completion("Test conversation finished.");
       if (last.role!=="user") return;
       if ([steer,revised+pastedLog,queued].includes(last.content)) followups.push(last.content);
-      if (last.content===first) {
+      if (last.content===first || last.content===afterRestore(first)) {
         await new Promise((resolve,reject)=>{
           const timer=setTimeout(()=>{release=null;reject(Error("The second conversation never reached the provider."));},25000);
           release=()=>{clearTimeout(timer);release=null;resolve();};
