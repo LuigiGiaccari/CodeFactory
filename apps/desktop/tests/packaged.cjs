@@ -117,7 +117,11 @@ async function main() {
       JSON.stringify({
         version: 1,
         connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true, budgetProvider:"pliny" },
-        models: modelPicker.models.map(model=>model.id==="unpriced" ? {...model,contextWindow:8192} : model),
+        models: modelPicker.models.map(model=>{
+          if (model.id==="unpriced") return {...model,contextWindow:8192};
+          if (model.id==="quick-edit") return {...model,contextWindow:32768,maxOutputTokens:4096};
+          return model;
+        }),
         profiles: [{ id: "default", pool: ["sample"], rules: [] }, routerSettings.preset],
         defaultProfile: "default",
       }),

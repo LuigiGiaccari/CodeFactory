@@ -106,15 +106,31 @@
     by("prompt").focus();
   });
   let attentionTicket = 0;
+  function showPendingCount(count) {
+    const badge = by("attentionPending");
+    badge.hidden = !count;
+    badge.textContent = count ? String(count) : "";
+    const label = count ? "Attention inbox · " + count + (count === 1 ? " conversation needs" : " conversations need") + " your input" : "Attention inbox";
+    by("sideAttention").setAttribute("aria-label",label);
+    by("sideAttention").title = label;
+  }
   async function refreshAttention() {
     const ticket = ++attentionTicket;
-    if (!expanded || view !== "attention") return;
     const list = by("attentionList"), status = by("attentionStatus");
     try {
+      if (!expanded || view !== "attention") {
+        const count = await api.attention({action:"pending"});
+        if (ticket === attentionTicket) showPendingCount(count);
+        return;
+      }
       const rows = await api.attention({action:"list"});
-      if (ticket !== attentionTicket || view !== "attention" || !expanded) return;
+      if (ticket !== attentionTicket) return;
+      showPendingCount(rows.filter(row => ["Approval needed","Answer needed"].includes(row.status)).length);
+      if (view !== "attention" || !expanded) return;
       const fragment = document.createDocumentFragment();
-      for (const row of rows) {
+      const folders = [...new Set(rows.map(row => row.folder))];
+      const basename = path => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+      for (const [index,row] of rows.entries()) {
         const item = document.createElement("li"), heading = document.createElement("strong");
         heading.textContent = row.status;
         const act = async action => {
@@ -124,7 +140,14 @@
         };
         const open = button(row.title || "Untitled conversation",() => void act("open"));
         open.title = row.folder;
-        item.append(heading,open);
+        const location = document.createElement("small");
+        const name = basename(row.folder);
+        const folder = folders.some(path => path !== row.folder && basename(path) === name) ? row.folder : name;
+        location.textContent = row.treeLabel ? folder + " · " + row.treeLabel : folder;
+        location.id = "attentionLocation" + index;
+        location.title = row.folder;
+        open.setAttribute("aria-describedby",location.id);
+        item.append(heading,open,location);
         if (!row.windowId) item.append(button("Mark reviewed",() => void act("reviewed")));
         fragment.append(item);
       }
@@ -145,10 +168,10 @@
       by("prompt").focus();
     }
   });
-  function openWorkspaceFile(path,line,column,repository,repositoryLabel) {
+  function openWorkspaceFile(path,line,column,options) {
     expanded = true;
     views.files[0].click();
-    void preview(path,{line,column,repository,repositoryLabel,focus:true});
+    void preview(path,{line,column,...options,focus:true});
   }
   function searchScope(repository) {
     return repository === "*" ? {allRepositories:true,sessionId:activeId} :
@@ -164,7 +187,9 @@
       picker.parentElement.hidden = folders.length < 2;
       picker.replaceChildren();
       if (folders.length > 1) {
-        picker.add(new Option(folders[0].repositoryLabel+" (primary)",""));
+        const primary=new Option(folders[0].repositoryLabel+" (primary)","");
+        primary.dataset.repositoryLabel=folders[0].repositoryLabel;
+        picker.add(primary);
         picker.add(new Option("All chat folders","*"));
         for (const entry of folders.slice(1)) picker.add(new Option(entry.repositoryLabel,entry.repository));
       }
@@ -173,7 +198,10 @@
     textSearch.changeWorkspace(!!workspaceKey);
   }
   const openQuickFile = createQuickOpen(by,
-    (query,repo) => api.files({action:"find",query,workspaceKey,...searchScope(repo)}), openWorkspaceFile);
+    (query,repo) => api.files({action:"find",query,workspaceKey,...searchScope(repo)}),
+    (path,line,saved,repository,repositoryLabel) => openWorkspaceFile(path,line,undefined,{
+      saved:saved && {...saved,changed:false},repository,repositoryLabel}),
+    fileHistory.recent);
   by("chat").addEventListener("open-workspace-file", event => {
     if (workspaceKey) openWorkspaceFile(event.detail.path,event.detail.line);
   });

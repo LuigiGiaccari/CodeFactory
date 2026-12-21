@@ -94,7 +94,7 @@ function attachmentControls(by,post) {
     } else if (m.type==="linesAdded" && by("selectionDialog").open) by("selectionDialog").close();
     else if (m.type==="attached") {
       items=m.items||[];
-      if (chips) chips.update(items);
+      if (chips) chips.update(items,m.undoRemoval,m.draftKey);
       else {
         by("attachment").textContent=m.name || "";
         by("reviewAttachments").hidden=!items.length;

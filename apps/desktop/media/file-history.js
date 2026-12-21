@@ -2,14 +2,18 @@
 // conversation; live file locations stay available across chats in the folder.
 function createFileHistory(back,forward,restore) {
   const workspaces = new Map();
+  const recentLimit = 10;
   let workspace, session, trail;
   let roots=new Set();
+  const allowed = location => !location.repository || roots.has(location.repository);
+  const repository = location => location.repository || "";
+  const sameFile = (a,b) => a.path === b.path && repository(a) === repository(b);
   function target(step) {
     if (!trail) return;
     let i = trail.index + (step < 0 && !trail.visible ? 0 : step);
     for (; i >= 0 && i < trail.entries.length; i += step) {
       const location = trail.entries[i];
-      if ((!location.file || location.session === session) && (!location.repository || roots.has(location.repository))) return i;
+      if ((!location.file || location.session === session) && allowed(location)) return i;
     }
   }
   function update() {
@@ -31,9 +35,10 @@ function createFileHistory(back,forward,restore) {
   back.onclick = () => move(-1);
   forward.onclick = () => move(1);
   function scope(key,id) {
+    if (workspace !== key || session !== id) roots.clear();
     if (workspace !== key) {
       workspace = key;
-      trail = workspaces.get(key) || {entries:[],index:-1};
+      trail = workspaces.get(key) || {entries:[],index:-1,recent:[]};
       trail.visible = false;
       workspaces.delete(key);
       if (key) workspaces.set(key,trail);
@@ -44,10 +49,17 @@ function createFileHistory(back,forward,restore) {
   }
   function visit(location) {
     if (!trail || !workspace) return;
+    if (!location.file) {
+      const recent = [location,...trail.recent.filter(item => !sameFile(item,location))];
+      // Browsing in one repository should leave other folders' recent files reachable.
+      const oldest = recent.filter(item => repository(item) === repository(location))[recentLimit];
+      if (oldest) recent.splice(recent.indexOf(oldest),1);
+      trail.recent = recent.slice(0,50);
+    }
     const current = trail.entries[trail.index];
     if (location !== current) {
       trail.entries.splice(trail.index+1);
-      if (current && current.path === location.path && (current.repository || "") === (location.repository || "") && current.file === location.file &&
+      if (current && sameFile(current,location) && current.file === location.file &&
           current.atLine === location.atLine && current.start === location.start && current.end === location.end &&
           current.turn === location.turn && current.session === location.session) trail.entries.pop();
       trail.entries.push(location);
@@ -61,7 +73,12 @@ function createFileHistory(back,forward,restore) {
     if (trail) trail.visible = false;
     update();
   }
-  return {scope,visit,hide,repositories(values) { roots=new Set(values); update(); }};
+  function recent(scope = "*") {
+    return (trail?.recent || []).filter(item =>
+      allowed(item) && (scope === "*" || repository(item) === scope)).slice(0,recentLimit);
+  }
+  return {scope,visit,hide,recent,
+    repositories(values) { roots=new Set(values); update(); }};
 }
 
 if (typeof module !== "undefined") module.exports = {createFileHistory};

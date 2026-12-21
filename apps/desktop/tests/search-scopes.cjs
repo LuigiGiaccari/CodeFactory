@@ -52,12 +52,29 @@ exports.chatFiles = async function chatFiles(page,{primary,secondary,excluded}) 
     await chip.waitFor({state:"detached"});
     if (name===primaryName) await page.locator("#closeAttachments").click();
   }
+  await page.locator("#sideFindFile").click();
+  await page.getByText("Recently opened files",{exact:true}).waitFor();
+  const recent = page.locator('#quickOpenResults [data-path="common/currency.ts"]');
+  assert.deepEqual(await recent.locator("span").allTextContents(),[secondaryName+" · common/",primaryName+" · common/"]);
+  const picker = page.locator("#quickOpenRepository");
+  await picker.selectOption("");
+  assert.deepEqual(await recent.locator("span").allTextContents(),[primaryName+" · common/"]);
+  await recent.click();
+  await page.waitForFunction(name=>document.getElementById("sideFilePreview").value.startsWith("// "+name),primaryName);
+  await page.locator("#sideFindFile").click();
+  await picker.selectOption(secondary);
+  assert.deepEqual(await recent.locator("span").allTextContents(),[secondaryName+" · common/"]);
+  await quick.press("Enter");
+  await page.waitForFunction(name=>document.getElementById("sideFilePreview").value.startsWith("// "+name),secondaryName);
   await page.locator("#sideProjects").click();
   await page.locator("#projectChats").getByText("Review the measurements",{exact:true}).click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the measurements",{exact:true}).waitFor();
   await page.locator("#sideFiles").click();
   assert.equal(await page.getByRole("tab",{name:"Pinned · "+secondaryName+" / "+file,exact:true}).count(),0);
   assert.equal(await preview.evaluate((node,name)=>node.value.startsWith("// "+name),secondaryName),false);
+  await page.locator("#sideFindFile").click();
+  assert.equal(await recent.filter({hasText:secondaryName}).count(),0);
+  await quick.press("Escape");
   await page.locator("#sideFindText").click();
   assert.equal(await page.locator("#fileTextRepository").isVisible(),false);
   await page.locator("#fileTextInput").fill(word);
@@ -113,6 +130,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   for (const [dir,title,count] of [[first,"Batch observations",70],[second,"Intake",1],[root,"Maintenance record",1]]) {
     await withSession(home,dir,undefined,async(session,_root,save) => {
       session.title = title;
+      session.outcome = "complete";
       session.messages = Array.from({length:count},(_,i) => ({role:"user",content:term+" "+i}));
       await save();
     });
