@@ -60,6 +60,13 @@ for (const client of ["desktop","editor"]) test(client+" clears sent prompts and
   const type=text=>{prompt.value=text;prompt.oninput();};
   const send=()=>prompt.form.onsubmit({preventDefault(){}});
   ui.receive(location("new")); ui.receive(ready("new"));
+  // A restored draft can exceed the textarea's native typing limit.
+  const oversized="x".repeat(200001);
+  type(oversized);
+  send();
+  assert.equal(prompt.value,oversized);
+  assert.match(ui.get("status").textContent,/200,000/);
+  assert.equal(ui.sent.some(message=>message.type==="run"),false);
   type("Check the build");
   send();
   assert.equal(ui.sent.at(-1).prompt,"Check the build");

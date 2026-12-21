@@ -62,6 +62,11 @@ function conversationCitation(label,target) {
     const text=composerText();
     return pastes?.hasPastes() ? text : text.trim();
   }
+  function exceedsMessageLimit(text) {
+    if (text.length<=200000) return false;
+    status.textContent="Shorten the message to 200,000 characters before sending.";
+    return true;
+  }
   function setComposer(text,ranges) {
     if (pastes) pastes.restore(text,ranges);
     else prompt.value=text;
@@ -170,7 +175,7 @@ function conversationCitation(label,target) {
   }
   function enqueueInput(kind) {
     const text = outgoingText();
-    if (!runningKey || !text.trim() || waiting.length>=20 || kind==="steer" && activeSide) return;
+    if (!runningKey || !text.trim() || waiting.length>=20 || kind==="steer" && activeSide || exceedsMessageLimit(text)) return;
     const item = {id:crypto.randomUUID(),kind,text,turnKey:runningKey};
     waiting.push(item);
     if (waiting.length===1) held = false;
@@ -1091,7 +1096,7 @@ function conversationCitation(label,target) {
     estimateDraft();
   };
   function submit(text,clearComposer,{queued=false}={}) {
-    if ((!text.trim() && (editor || !imageNames.length)) || missingPreset || savingPreset ||
+    if ((!text.trim() && (editor || !imageNames.length)) || exceedsMessageLimit(text) || missingPreset || savingPreset ||
         (queued ? draftBlocked() : by("send").disabled)) return false;
     const sideQuestion = !queued && savedSession && by("sideQuestion").checked;
     if (sideQuestion) by("sideQuestion").checked=false;

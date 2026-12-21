@@ -857,13 +857,11 @@ export function createChatHost(api) {
       } else if (message.type === "run" || message.type==="executePlan") {
         const scheduledId = message[scheduledTrigger];
         if (scheduledId && (message.conversationKey !== conversationKey || lifetime.signal.aborted)) return;
-        if (
-          message.type==="run" && (
-          typeof message.prompt !== "string" ||
-          (!message.prompt.trim() && !(api.imageDrafts && context.hasImage())) ||
-          message.prompt.length > 200000)
-        )
+        if (message.type==="run" && typeof message.prompt !== "string") return;
+        if (message.type==="run" && message.prompt.length>200000) {
+          post("error",{message:"Shorten the message to 200,000 characters before sending."});
           return;
+        }
         const controller = busy;
         issueUrl = undefined;
         let started = false;
@@ -889,6 +887,8 @@ export function createChatHost(api) {
         }
         const toolApproval = (title, proposal) => approval(() => api.approveTool(title,proposal,controller.signal));
         try {
+          if (message.type==="run" && !message.prompt.trim() && !(api.imageDrafts && context.hasImage()))
+            throw Error("Enter a message or attach an image before sending.");
           const instance = await getEngine();
           controller.signal.throwIfAborted();
           if (!workspace) throw Error("Choose a workspace before starting a conversation.");
