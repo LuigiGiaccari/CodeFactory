@@ -275,9 +275,12 @@ test("CLI from the extracted portable ZIP", async t => {
     assert.doesNotMatch(saved.preview.body,/synthetic-private-diagnostic|provider failure/);
     assert.equal(saved.preview.repository,"example/fixture-reports");
     assert.deepEqual(await json(["issue-preview","--report",saved.reportId]),saved.preview);
+    const files = await json(["issue-preview","--report",saved.reportId,"--attachment-files"]);
+    assert.deepEqual(files.attachments.map(file=>file.name),["diagnostics.json"]);
+    assert.deepEqual(JSON.parse(await fs.readFile(files.attachments[0].path,"utf8")),report);
     await fail(["issue-create","--report",saved.reportId,"--confirm","incorrect"],/Review the current issue/);
-    const files = await fs.readdir(path.dirname(saved.path));
-    assert.ok(!files.some(name => name.endsWith(".submission.json")));
+    const entries = await fs.readdir(path.dirname(saved.path));
+    assert.ok(!entries.some(name => name.endsWith(".submission.json")));
     const explicit = await json([...fields,"--include-transcript"]);
     const withTranscript = JSON.parse(await fs.readFile(explicit.path,"utf8"));
     assert.deepEqual(withTranscript.transcript,[{role:"user",text:"provider failure"}]);
