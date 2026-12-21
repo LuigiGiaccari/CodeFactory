@@ -514,8 +514,16 @@ async function runTurn(config, home, session, root, save, request, input, permis
           clean:text => redact(clean(text)), signal});
       }
       if (input.outputFormat && !input.steering?.pending().length) {
+        const selectRepairModel = experiment && (messages => {
+          const estimatedTokens = estimateTokens(messages);
+          const request = {...routing,estimatedTokens,hasImages:false,diagnostic:true};
+          const route = applyWorkerBudget(selection,selectRoute(config,request),messages);
+          const fits = id => estimatedTokens <= budget(config,id,selection.group.contextMultiplier);
+          if (route.candidates.includes(respondingModel) && fits(respondingModel)) return respondingModel;
+          return route.candidates.find(id => !attempted.includes(id) && fits(id));
+        });
         answer = await formatAnswer({config, model:respondingModel, answer, format:input.outputFormat,
-          clean:text => redact(clean(text)), trackedCall, signal});
+          selectRepairModel, clean:text => redact(clean(text)), trackedCall, signal});
         fullText = answer;
       } else if (diffReview) {
         const note = "\n\n" + diffReview.text;

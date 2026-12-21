@@ -64,7 +64,7 @@ test("the alternate selector is opt-in, metered separately, and receives only th
   assert.equal(requests.length,4);
   assert.equal(requests.at(-1).model,"small");
   fail=true;
-  assert.equal((await engine.run({...options,prompt:"Implement the next part."})).model,"code");
+  assert.equal((await engine.run({...options,prompt:"What should we do about the next part?"})).model,"code");
   const {ledger}=await readSession(home,workspace,sessionId);
   assert.deepEqual(ledger.filter(row=>row.kind==="routing-decision").map(row=>[row.status,row.usage?.inputTokens]),
     [["success",7],["failed",3]]);
@@ -163,4 +163,19 @@ test("oversized automatic summaries stay local, and an explicitly requested summ
   assert.equal(manual.compaction.strategy,"summary");
   assert.equal(requests.at(-1).model,"small");
   assert.ok(Buffer.byteLength(JSON.stringify(requests.at(-1)))>100000);
+});
+
+test("schema repair rechecks its draft budget and honors an explicit turn model",async t=>{
+  const {engine,workspace,requests}=await setup(t,request=>{
+    if (request.questions) return answer("smallWorker");
+    const repair=request.messages[0]?.content.startsWith("Reformat the supplied draft");
+    return {content:repair ? "true" : "漢".repeat(35000)};
+  });
+  const outputFormat={instruction:"Return true.",validationError:text=>text==="true" ? undefined : "Expected true."};
+  const options={workspace,profile:"trial",prompt:"Return the result.",outputFormat,toolsEnabled:false};
+  assert.equal((await engine.run(options)).text,"true");
+  assert.deepEqual(requests.map(r=>r.model),["selector","small","code"]);
+  assert.ok(Buffer.byteLength(JSON.stringify(requests.at(-1)))>100000);
+  assert.equal((await engine.run({...options,prompt:"/model small Return the result."})).text,"true");
+  assert.deepEqual(requests.slice(3).map(r=>r.model),["small","small"]);
 });
