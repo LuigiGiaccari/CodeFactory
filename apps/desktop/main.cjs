@@ -307,11 +307,17 @@ async function initialize() {
   }
   async function permittedRepositories(chat,workspace,request,allowPrimaryOnly=false) {
     const id = request.sessionId;
-    if (!id || id !== chat.host.activeSession()) throw Error("Choose a repository from the active conversation.");
+    if (id !== chat.host.activeSession()) throw Error("Choose a repository from the active conversation.");
     const home = chat.sessionHome();
-    const manifest = await readManifest(home,workspace,id);
-    const roots = projectRootPaths(home,manifest.projectRoots || []);
-    if (chat.host.activeSession() !== id || publishedWorkspace(chat) !== workspace || (!allowPrimaryOnly && !roots.length))
+    const manifest = id && await readManifest(home,workspace,id);
+    const scope = chat.fileScope;
+    let roots = projectRootPaths(home,manifest?.projectRoots);
+    if ((!manifest || manifest.promptDraft && !manifest.projectRoots) && chat.projectId() &&
+        scope?.workspace === workspace && scope.sessionId === id && scope.home === home) {
+      const current = projectById(settings,chat.projectId());
+      roots = scope.roots.filter(folder => current.folders.includes(folder));
+    }
+    if (chat.host.activeSession() !== id || chat.sessionHome() !== home || publishedWorkspace(chat) !== workspace || (!allowPrimaryOnly && !roots.length))
       throw Error("This conversation has no additional read folders.");
     return searchRepositories(workspace,roots).map(entry => ({...entry,root:entry.repository || workspace}));
   }
@@ -482,7 +488,7 @@ async function initialize() {
     if (msg?.type === "ready") chat.crashMonitor.ready();
     if (msg?.type === "parallel") {
       void trackAction("openConversationWindow", openConversation(chat.workspace(),true,chat.projectId())).catch(error=>chat.win.webContents.send("codefactory:response",{type:"error",message:error.message}));
-    } else if (msg?.type === "new") {
+    } else if (msg?.type === "new" || (msg?.type === "openProject" && msg.newChat)) {
       // Restore editing even when the host declines a stale request or setup is incomplete.
       void trackAction("newConversation", chat.host.handle(msg)).finally(() => chat.send({type:"newDraftSettled"}));
     } else void trackAction(msg?.type, chat.host.handle(msg));
@@ -499,7 +505,7 @@ async function initialize() {
   const {readTextPage} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
   const {dataHome,listSessions,searchSessions,organizeSession,readManifest,acknowledgeAttention} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
-  const {createProjectConversation} = await import(pathToFileURL(path.join(__dirname,"engine/project-context.js")).href);
+  const {createProjectConversation,selectedProjectRoots} = await import(pathToFileURL(path.join(__dirname,"engine/project-context.js")).href);
   const {setWorkspaceStorageAliases,projectRootPaths} = await import(pathToFileURL(path.join(__dirname,"engine/workspace-storage.js")).href);
   const {outsideWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/private-directory.js")).href);
   function bindFolderIdentities(project) {
@@ -902,6 +908,16 @@ async function initialize() {
       } finally { await fs.rm(temporary,{force:true}); }
       return path.basename(filePath);
     }
+    function createScopedEngine(profilePath,scope) {
+      const projectId = currentProjectId;
+      return engineMod.createEngine({profilePath,home:scope,preferencesHome:dataHome(),
+        ...(projectId && {projectMemory:true,defaultProjectRoots:async workspace => {
+          const project = projectById(settings,projectId);
+          const missing = await unavailableFolders(project);
+          const folders = project.folders.filter(folder => !missing.includes(folder));
+          return selectedProjectRoots({home:scope,preferencesHome:dataHome(),workspace,folders});
+        }})});
+    }
     const host = createChatHost({
       workspaceMentions,
       promptDrafts:parallel ? undefined : settings.promptDrafts,
@@ -914,16 +930,19 @@ async function initialize() {
       getWorkspaceIdentity: locationIdentity,
       createEngine: async ({profilePath,scope}) => {
         const file = profilePath || process.env.CODEFACTORY_PROFILE || defaultProfilePath();
-        const instance = await engineMod.createEngine({profilePath:file,home:scope,preferencesHome:dataHome()});
+        const instance = await createScopedEngine(file,scope);
         activeProfile = file;
         reportSetup();
         return instance;
       },
       post: (msg) => {
-        if (msg.type === "workflowState" && msg.state?.projectRoots?.length)
-          msg.fileRepositories = searchRepositories(host.activeWorkspace(),msg.state.projectRoots);
+        if (msg.type === "workflowState") {
+          chat.fileScope = {workspace:host.activeWorkspace(),sessionId:msg.sessionId,home:sessionHome(),roots:msg.state?.projectRoots || []};
+          if (chat.fileScope.roots.length) msg.fileRepositories = searchRepositories(chat.fileScope.workspace,chat.fileScope.roots);
+        }
         if (msg.type === "resumed" || msg.type === "clear") {
           chat.fileSearch?.abort();
+          chat.fileScope = undefined;
           if (chat.preview?.repository) chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
         if (msg.type === "running") {
@@ -1022,7 +1041,7 @@ async function initialize() {
           [{ name: "Configuration", extensions: ["json"] }],
         );
         if (!file) return false;
-        const engine = await engineMod.createEngine({profilePath:file,home:sessionHome(),preferencesHome:dataHome()});
+        const engine = await createScopedEngine(file,sessionHome());
         await save({profile:file});
         activeProfile = file;
         for (const other of conversations.values()) {
@@ -1032,6 +1051,21 @@ async function initialize() {
       },
       getWorkspace: () => currentWorkspace,
       chooseProject,
+      startStandalone:async () => {
+        if (!currentProjectId) return false;
+        const folder = currentWorkspace;
+        await save(s => ({...(!parallel && {projectId:null,workspace:folder,
+          ...(folder && {taskTrees:{...s.taskTrees,[folder]:null},selectedSessions:{...s.selectedSessions,[folder]:null}})}),
+          ...(folder && {standaloneWorkspaces:[...new Set([...(s.standaloneWorkspaces || []),folder])],
+            recentWorkspaces:recentFolders(s,folder)})}));
+        currentProjectId = undefined;
+        if (folder) {
+          trees.set(folder,null);
+          selectedSessions.set(folder,null);
+        }
+        for (const other of conversations.values()) other.reportSetup();
+        return true;
+      },
       addProjectFolder,
       chooseWorkspace: async (recent,standaloneProjectId) => {
         const choices = recentFolders(settings,currentWorkspace);
@@ -1070,7 +1104,7 @@ async function initialize() {
         };
         const primary=relativeTo(workspace);
         if (primary) return {path:primary,conversationKey:key};
-        const repositories=sessionId ? await permittedRepositories(chat,workspace,{sessionId},true) : [];
+        const repositories=await permittedRepositories(chat,workspace,{sessionId},true);
         for (const entry of repositories) {
           const name=relativeTo(entry.root);
           if (name && host.selectionTarget()===key) return {path:name,repository:entry.repository,

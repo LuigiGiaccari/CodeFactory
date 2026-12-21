@@ -59,7 +59,9 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#sideProjects").click();
   await pickFolders([extra],() => page.locator("#projectAddFolder").click());
   await folders.getByTitle(extra,{exact:true}).waitFor();
-  await page.locator("#projectNewChat").click();
+  await projects.getByRole("button",{name:"New conversation in "+design,exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector("#prompt").readOnly);
+  await page.getByText("This chat can also read " + [first,extra].join(", "),{exact:true}).waitFor();
   await send("Review the measurements");
   await folders.getByTitle(first,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
@@ -143,6 +145,10 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.getByRole("button",{name:"Review the calibration",exact:true}).click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
   await page.locator("#new").click();
+  await page.locator("#activeProjectName").waitFor({state:"hidden"});
+  await page.waitForFunction(()=>!document.querySelector("#prompt").readOnly && !document.querySelector("#prompt").value);
+  assert.equal(await page.locator("#projectChatScope").isHidden(),true);
+  await page.locator("#sideGroups").getByRole("button",{name:"New conversation in "+design,exact:true}).click();
   await page.waitForFunction(text => document.querySelector("#prompt").value === text && document.querySelector("#mode").value === "ask",draft);
   await page.locator("#sideProjects").click();
   await createProject(other,[first]);
@@ -267,7 +273,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await stopped.getByRole("button",{name:"Compare the drawing specification",exact:true}).waitFor();
   await peer.close();
   console.log("Multi-folder chat read a selected secondary repository. Attention inbox opened saved and live conversations and resurfaced a changed result.");
-  console.log("Projects isolate conversations and New draft modes in shared folders, restore a draft with New and reopen chats across folders.");
+  console.log("Projects isolate conversations and New draft modes in shared folders, restore a project draft with its + control and reopen chats across folders.");
   const moved = path.join(home,"calibration-renamed");
   await fs.rename(first,moved);
   await page.locator("#sideProjects").click();
@@ -288,6 +294,13 @@ module.exports = async function verifyProjects(app,page,home) {
   await chats.getByText("Review the calibration",{exact:true}).click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
   await page.locator("#sideProjects").click();
+  const retained = "Keep editing this calibration draft";
+  await page.locator("#prompt").fill(retained);
+  await projects.getByRole("button",{name:"New conversation in "+other,exact:true}).click();
+  await page.waitForFunction(() => document.getElementById("status").textContent.includes("Reconnect this project folder") &&
+    !document.getElementById("prompt").readOnly && !document.getElementById("send").disabled);
+  assert.equal(await page.locator("#sessions").inputValue(),calibrationId);
+  assert.equal(await page.locator("#prompt").inputValue(),retained);
   await projects.getByRole("button",{name:other,exact:true}).click();
   await locate.waitFor();
   assert.equal(await chats.locator("button[data-chat]").count(),0);
