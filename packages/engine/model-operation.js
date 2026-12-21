@@ -102,6 +102,17 @@ export function workerRoute(config, routing, {draft,requested,task,tokens}) {
   return {request,route:{...choice,candidates,model:candidates[0]}};
 }
 
+// Reuse the already filtered route, so a failed worker cannot escape a pin or budget.
+export async function tryWorkerModels(candidates, signal, request) {
+  for (const [index,id] of candidates.entries()) {
+    try { return await request(id); }
+    catch (error) {
+      signal?.throwIfAborted();
+      if ((!error.retryable && !error.contextOverflow) || index===candidates.length-1) throw error;
+    }
+  }
+}
+
 export async function consultModel(config, args, {select,trackedCall,clean,signal}) {
   if (typeof args?.task !== "string" || !args.task.trim() || Buffer.byteLength(args.task) > 1024*1024)
     throw Error("Provide a nonempty worker task of at most 1 MiB.");
@@ -109,16 +120,11 @@ export async function consultModel(config, args, {select,trackedCall,clean,signa
   const messages = [{role:"system",content:"Answer the delegated task using only the supplied information."},
     {role:"user",content:task}];
   const choice = await select(task,args.model,messages);
-  for (const [index,id] of choice.candidates.entries()) {
-    try {
-      const answer = await trackedCall("consultation",{model:id,connection:config.connection,messages,
-        options:completionOptions(config,choice,id),signal});
-      if (!answer.text?.trim() || answer.toolCalls?.length)
-        throw Object.assign(Error("The consulted model did not return a text response."),{retryable:true});
-      return JSON.stringify({model:id,text:clean(answer.text)});
-    } catch (error) {
-      signal?.throwIfAborted();
-      if (!error.retryable || index === choice.candidates.length - 1) throw error;
-    }
-  }
+  return tryWorkerModels(choice.candidates,signal,async id=>{
+    const answer = await trackedCall("consultation",{model:id,connection:config.connection,messages,
+      options:completionOptions(config,choice,id),signal});
+    if (!answer.text?.trim() || answer.toolCalls?.length)
+      throw Object.assign(Error("The consulted model did not return a text response."),{retryable:true});
+    return JSON.stringify({model:id,text:clean(answer.text)});
+  });
 }
