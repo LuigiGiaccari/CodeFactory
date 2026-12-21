@@ -499,6 +499,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #writingTools::before { content:"⋯" / ""; font:600 1.1rem/1 var(--ui) }
   #send, #cancel { min-width:48px; padding-inline:7px }
 }
+@container composer-toolbar (max-width:26rem) {
+  #models[data-automatic="true"]::before { content:"Auto" / "" }
+  #actPermissions .ui-icon { display:none }
+}
 @media (max-width:620px) and (max-height:520px) {
   .conversation-heading { flex-basis:4rem }
   #chat { padding-block:8px }
