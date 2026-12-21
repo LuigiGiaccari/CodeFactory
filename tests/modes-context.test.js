@@ -492,6 +492,34 @@ test("an automatic turn can use the next model when the first model rejects the 
   assert.deepEqual(calls.slice(5).map(body=>body.model),["small"]);
 });
 
+test("a failed provider turn saves its structured rejection in troubleshooting and private reports", async t => {
+  const prompt = "Private conversation about tomorrow's build.";
+  const providerMessage = "The tool_use.id does not match the required format at /private/logs/build.log.";
+  const {workspace,home,engine} = await setup(t,() => ({status:400,error:{
+    type:"invalid_request_error",code:"invalid_value",param:"messages.1.content.0.tool_use.id",message:providerMessage,
+  }}));
+  let sessionId;
+  await assert.rejects(engine.run({workspace,prompt}), error => {
+    sessionId = error.sessionId;
+    return error.status === 400;
+  });
+  const scope = {workspace,sessionId};
+  const manifest = await readManifest(home,workspace,sessionId);
+  const {providerDetails} = manifest.failure;
+  assert.equal(providerDetails.code,"invalid_value");
+  assert.equal(providerDetails.param,"messages.1.content.0.tool_use.id");
+  assert.equal(providerDetails.type,"invalid_request_error");
+  assert.ok(!JSON.stringify(manifest).includes(providerMessage));
+  const {diagnostics} = await engine.troubleshooting(scope);
+  assert.deepEqual(diagnostics.failure.providerDetails,providerDetails);
+  const report = await engine.reportConversation({...scope,description:"Provider rejected the turn."});
+  const text = await fs.readFile(report.path,"utf8");
+  const record = JSON.parse(text);
+  assert.deepEqual(record.failure,diagnostics.failure);
+  assert.ok(!("transcript" in record));
+  for (const secret of [prompt,providerMessage]) assert.ok(!text.includes(secret));
+});
+
 test("context overflow retries once with a smaller projection; failed summaries use basic compaction",async t => {
   let overflow = 0;
   const {workspace,engine} = await setup(t,body => {

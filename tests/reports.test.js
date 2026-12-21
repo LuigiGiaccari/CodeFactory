@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { productVersion, writeReport } from "../packages/engine/reports.js";
+import { productVersion, turnDiagnostics, writeReport } from "../packages/engine/reports.js";
 import { secondaryText } from "../packages/engine/suggestions.js";
 import { fileTurnFailure, issueReporting, prepareIssue, publishIssue } from "../packages/engine/issues.js";
 import { withSession } from "../packages/engine/sessions.js";
@@ -51,6 +51,17 @@ test("private reports omit messages and tool output by default, redact explicit 
   assert.equal(submissions,1);
   const other = { ...config, reporting:{githubRepository:"example/elsewhere"} };
   await assert.rejects(publishIssue(home,other,saved.reportId,preview.previewId,submit),/Review/);
+});
+
+test("imported failure metadata only exposes recognized provider fields", () => {
+  const failure = {type:"provider",httpStatus:400,retryable:false};
+  const session = {outcome:"failed",failure};
+  assert.deepEqual(turnDiagnostics(session).failure,failure);
+  const providerDetails = {code:"invalid_value",type:"synthetic-private-model",
+    param:"/private/home/.config/profile.json",reason:"prompt ".repeat(12000),raw:"private response"};
+  assert.deepEqual(turnDiagnostics({...session,failure:{...failure,providerDetails}}).failure,
+    {...failure,providerDetails:{code:"invalid_value"}});
+  assert.deepEqual(turnDiagnostics({...session,failure:{...failure,providerDetails:["private response"]}}).failure,failure);
 });
 
 test("large report previews keep the issue small and bind consented local files to the review", async t => {

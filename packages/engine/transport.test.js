@@ -111,6 +111,29 @@ test("cache markers preserve multimodal input and leave one-off payloads reusabl
   assert.equal(JSON.stringify(messages).includes("cache_control"),false);
 });
 
+test("foreign tool ID mappings respect parallel calls, reused IDs and native ID collisions", async t => {
+  const {baseURL,received} = await fixture(t, res => res.end(JSON.stringify({choices:[{message:{content:"ok"}}]})));
+  const call = id => ({id,type:"function",function:{name:"lookup",arguments:"{}"}});
+  const batch = (...ids) => ({role:"assistant",content:null,toolCallModel:"first",tool_calls:ids.map(call)});
+  const result = id => ({role:"tool",tool_call_id:id,content:"result"});
+  const long = "x".repeat(65), foreign = "functions.lookup:0";
+  const messages = [batch(foreign, long),result(long),result(foreign),batch(foreign,"cf_call_1"),result(foreign),result("cf_call_1")];
+  const original = structuredClone(messages);
+  const request = {connection:{baseURL,stream:false},messages};
+  await complete({...request,model:"second",promptCache:"content-blocks"});
+  await complete({...request,model:"first"});
+  assert.deepEqual(messages,original);
+  const wire = received[0].payload.messages;
+  const ids = [...wire[0].tool_calls,...wire[3].tool_calls].map(c=>c.id);
+  assert.ok(ids.every(id => /^[A-Za-z0-9_-]{1,64}$/.test(id)));
+  assert.equal(new Set(ids).size,4);
+  assert.equal(ids[3],"cf_call_1");
+  assert.deepEqual(wire.filter(m => m.role==="tool").map(m=>m.tool_call_id),[ids[1],ids[0],ids[2],ids[3]]);
+  assert.deepEqual(received[1].payload.messages.map(m=>m.tool_calls?.map(c=>c.id) ?? m.tool_call_id),
+    [[foreign,long],long,foreign,[foreign,"cf_call_1"],foreign,"cf_call_1"]);
+  for (const {payload} of received) assert.ok(payload.messages.every(m=>!Object.hasOwn(m,"toolCallModel")));
+});
+
 test("uses a runtime credential and supports JSON, custom request paths and full endpoint URLs", async t => {
   const keyName = "CODEFACTORY_TRANSPORT_TEST_KEY";
   const prior = process.env[keyName];
@@ -215,6 +238,82 @@ test("recognizes in-stream errors and refuses incomplete or unsupported tool req
   ]) {
     data = bad;
     await assert.rejects(complete({ ...prompt, connection: { baseURL } }), e => !e.retryable && /tool call/.test(e.message));
+  }
+});
+
+test("HTTP and in-band validation errors retain the rejected field and constraint without copying request data", async t => {
+  let mode;
+  const failure = {error:{type:"invalid_request_error", metadata:{raw:"private provider payload"},
+    error:{code:"invalid_value", message:"messages[2].content[1].tool_use.id: String should match pattern. Input: private echoed value."}}};
+  const {baseURL} = await fixture(t, res => {
+    res.writeHead(mode === "http" ? 400 : 200, {"content-type":mode === "stream" ? "text/event-stream" : "application/json"});
+    res.end(mode === "stream" ? event(failure) : JSON.stringify(failure));
+  });
+  for (mode of ["http", "json", "stream"]) {
+    await assert.rejects(complete({...prompt, connection:{baseURL}}), error => {
+      assert.deepEqual(error.providerDetails, {type:"invalid_request_error", code:"invalid_value",
+        param:"messages.2.content.1.tool_use.id", reason:"The tool call ID does not match the provider's required format."});
+      assert.equal(error.retryable, false);
+      assert.doesNotMatch(JSON.stringify(error) + error.message, /private|Input:/);
+      return true;
+    });
+  }
+});
+
+test("Bedrock's gateway rejection identifies the tool use field and the allowed ID characters", async t => {
+  const message = "aws-bedrock error: The model returned the following errors: messages.1.content.0.tool_use.id: String should match pattern '^[a-zA-Z0-9_-]+$'";
+  const {baseURL} = await fixture(t, res => {
+    res.writeHead(400, {"content-type":"application/json"});
+    res.end(JSON.stringify({status:"failure", message, error:{message, type:"APIError", code:"400"},
+      error_origin_level:"api_error", provider:"aws-bedrock"}));
+  });
+  await assert.rejects(complete({...prompt, connection:{baseURL}}), error => {
+    assert.deepEqual(error.providerDetails, {type:"APIError", code:"400", param:"messages.1.content.0.tool_use.id",
+      reason:"The tool call ID must contain only letters, digits, underscores or hyphens."});
+    return true;
+  });
+});
+
+test("plain text and top-level gateway details pass through the same bounded diagnostic filter", async t => {
+  const detail = "messages[2].tool_calls[0].id: String should match pattern. Input: private value.";
+  let contentType, body;
+  const {baseURL} = await fixture(t, res => {
+    res.writeHead(400, {"content-type":contentType});
+    res.end(body);
+  });
+  const constraint = {param:"messages.2.tool_calls.0.id", reason:"The tool call ID does not match the provider's required format."};
+  for (const [mime, response, expected] of [
+    ["text/plain; charset=UTF-8", detail, constraint],
+    ["application/json", JSON.stringify({detail, error:{type:"APIError"}}), {...constraint, type:"APIError"}],
+    ["text/plain", "private value", undefined],
+    ["text/plain", detail + "x".repeat(65536), undefined],
+    ["text/html", detail, undefined],
+  ]) {
+    contentType = mime;
+    body = response;
+    await assert.rejects(complete({...prompt, connection:{baseURL}}), error => {
+      assert.deepEqual(error.providerDetails, expected);
+      assert.doesNotMatch(JSON.stringify(error) + error.message, /private value/);
+      return true;
+    });
+  }
+});
+
+test("unrecognized or oversized error details never copy private fields into failures", async t => {
+  let failure;
+  const {baseURL} = await fixture(t, res => {
+    res.writeHead(400, {"content-type":"application/json"});
+    res.end(JSON.stringify({error:failure}));
+  });
+  for (failure of [
+    {code:"private_code", type:"private_type", param:"tools[1].private_field", message:"private message"},
+    {code:"invalid_value", message:"x".repeat(65536)},
+  ]) {
+    await assert.rejects(complete({...prompt, connection:{baseURL}}), error => {
+      assert.equal(error.providerDetails, undefined);
+      assert.equal(error.status, 400);
+      return true;
+    });
   }
 });
 
