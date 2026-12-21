@@ -1,0 +1,119 @@
+function createFileTabs(by,storage,open) {
+  const strip=by("sideFileTabs"), pin=by("sidePinFile");
+  const keyOf=location=>JSON.stringify([location.repository || "",location.path]);
+  const basename=path=>path.split(/[\\/]/).at(-1);
+  let workspace, pins=new Map(), transient, current, roots=new Set(), timer;
+  const allowed=location=>!location.repository || roots.has(location.repository);
+  const entries=()=>[...pins.values(),...(transient ? [transient] : [])].filter(allowed);
+  const storageKey=()=> "codefactory.pinnedFiles."+workspace;
+  function flush() {
+    clearTimeout(timer);
+    if (!workspace) return;
+    try {
+      if (!pins.size) storage.removeItem(storageKey());
+      else storage.setItem(storageKey(),JSON.stringify([...pins.values()].map(item=>({
+        path:item.path,repository:item.repository,repositoryLabel:item.repositoryLabel,
+        atLine:item.atLine,page:item.page,revision:item.revision,status:item.status,
+        start:item.start,end:item.end,direction:item.direction,top:item.top,left:item.left,
+        pagePositions:[...(item.pagePositions || [])]
+      }))));
+    } catch { /* The current window retains its pins if storage is unavailable. */ }
+  }
+  function savePosition() {
+    if (!current || !pins.has(keyOf(current))) return;
+    clearTimeout(timer);
+    timer=setTimeout(flush,200);
+  }
+  function render() {
+    const list=entries(), active=current && keyOf(current);
+    const focused=strip.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+    const focusKey=list.some(item=>keyOf(item)===focused) ? focused :
+      active && list.some(item=>keyOf(item)===active) ? active : list.length ? keyOf(list[0]) : undefined;
+    const nodes=list.map(location=>{
+      const key=keyOf(location), isPin=pins.has(key), node=document.createElement("button");
+      const sameName=list.filter(other=>basename(other.path)===basename(location.path));
+      const sameRepository=sameName.some(other=>other!==location && other.repository===location.repository);
+      const name=sameRepository ? location.path : basename(location.path);
+      node.textContent=sameName.length>1 && location.repositoryLabel ? location.repositoryLabel+" / "+name : name;
+      node.type="button"; node.setAttribute("role","tab"); node.setAttribute("aria-controls","sidePreviewPane");
+      const qualified=location.repositoryLabel ? location.repositoryLabel+" / "+location.path : location.path;
+      node.setAttribute("aria-label",(isPin ? "Pinned" : "Preview")+" · "+qualified);
+      node.title=qualified+(isPin ? " (pinned)" : " (preview)");
+      node.setAttribute("aria-selected",String(key===active));
+      node.dataset.path=location.path; node.dataset.key=key; node.dataset.pinned=String(isPin);
+      node.tabIndex=key===focusKey ? 0 : -1;
+      node.onclick=()=>open(location);
+      return node;
+    });
+    strip.replaceChildren(...nodes);
+    strip.hidden=!nodes.length;
+    if (focused && focusKey) nodes.find(node=>node.dataset.key===focusKey)?.focus({preventScroll:true});
+    const pinned=!!current && pins.has(active);
+    pin.textContent=pinned ? "Unpin" : "Pin";
+    pin.title=pinned ? "Unpin this file preview" : "Pin this file preview";
+    pin.setAttribute("aria-pressed",String(pinned));
+    pin.disabled=!current || (!pinned && !current.revision);
+  }
+  function unpin(key) {
+    if (!pins.delete(key)) return;
+    if (current && keyOf(current)===key) transient=current;
+    flush(); render();
+  }
+  pin.onclick=()=>{
+    if (!current || pin.disabled) return;
+    const key=keyOf(current);
+    if (pins.has(key)) return unpin(key);
+    pins.set(key,current);
+    if (transient && keyOf(transient)===key) transient=undefined;
+    flush(); render();
+  };
+  strip.onkeydown=event=>{
+    const nodes=[...strip.children], index=nodes.indexOf(event.target);
+    if (index<0 || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key==="Delete" && pins.has(event.target.dataset.key)) {
+      event.preventDefault(); unpin(event.target.dataset.key); return;
+    }
+    const positions={ArrowLeft:(index-1+nodes.length)%nodes.length,ArrowRight:(index+1)%nodes.length,
+      Home:0,End:nodes.length-1};
+    if (!Object.hasOwn(positions,event.key)) return;
+    event.preventDefault();
+    nodes.forEach(node=>{node.tabIndex=-1;});
+    const target=nodes[positions[event.key]];
+    target.tabIndex=0; target.focus();
+  };
+  function scope(key) {
+    if (key===workspace) return;
+    flush();
+    workspace=key; pins=new Map(); current=transient=undefined; roots=new Set();
+    try {
+      const list=key && JSON.parse(storage.getItem(storageKey()) || "[]");
+      if (Array.isArray(list)) for (const item of list) {
+        if (typeof item?.path!=="string" || !item.path || (item.repository && typeof item.repository!=="string")) continue;
+        item.pagePositions=new Map(item.pagePositions || []);
+        pins.set(keyOf(item),item);
+      }
+    } catch { /* A damaged saved entry cannot prevent browsing files. */ }
+    render();
+  }
+  function show(location) {
+    current=location;
+    if (location) {
+      const key=keyOf(location);
+      if (pins.has(key)) { pins.set(key,location); savePosition(); }
+      else transient=location;
+    }
+    render();
+  }
+  function close() {
+    if (!current) return;
+    const key=keyOf(current), list=entries(), index=list.findIndex(item=>keyOf(item)===key);
+    if (pins.delete(key)) flush();
+    else if (transient && keyOf(transient)===key) transient=undefined;
+    current=undefined; render();
+    const remaining=entries();
+    return remaining[Math.min(index,remaining.length-1)];
+  }
+  return {scope,show,close,savePosition,flush,
+    roots(values) { roots=new Set(values); if (transient && !allowed(transient)) transient=undefined; render(); },
+    pinned(path,repository) { return pins.get(keyOf({path,repository})); }};
+}

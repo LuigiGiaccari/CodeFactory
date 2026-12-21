@@ -214,9 +214,9 @@ In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Co
 
 ### Restart and review file changes
 
-Choose **Restart from a message** in Desktop or VS Code, select a user turn, and review the proposed file changes. **Restart and keep files** opens a new conversation with the earlier history and an editable draft. **Restart and restore reviewed files** also restores the recorded file contents and removes files that the conversation created during those turns. Changes made by shell commands are outside these checkpoints. A conflicting file or a turn without checkpoints still allows a conversation-only restart. Costs already incurred stay with the original session.
+Choose **Restart from a message** in Desktop or VS Code, select a user turn, and review the proposed file changes. **Restart and keep files** opens a new conversation with the earlier history and an editable draft. In VS Code, **Restart and restore reviewed files** also restores the recorded file contents and removes files that the conversation created during those turns. Changes made by shell commands are outside these checkpoints. A conflicting file or a turn without checkpoints still allows a conversation-only restart. Costs already incurred stay with the original session.
 
-In Desktop, choose **Restart from here** on the saved prompt that started a main conversation turn. To restart work that you later steered, choose that turn’s opening prompt. Side questions retain their place in the transcript. **Restart and keep files** is the default choice. You can inspect the recorded file changes before choosing whether to restore them.
+In Desktop, choose **Restart from here** on the saved prompt that started a main conversation turn. To restart work that you later steered, choose that turn’s opening prompt. Side questions retain their place in the transcript. **Restart and keep files** is the default. To undo individual edits, select a filename to inspect its checkpoint diff, check the files you want to restore or remove, then choose **Restart with selected files**. Files changed since the edit are marked in the list and stay untouched.
 
 In the restarted chat, select the link beneath its title to open the original conversation at the chosen prompt. Use the return link to go back to the restarted chat. Each conversation keeps its own draft.
 
@@ -342,7 +342,11 @@ Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. With t
 
 Use **Back in Files** and **Forward in Files** to revisit file selections, reading positions, or recorded turn diffs. Opening a new location after going back starts a new forward history for that workspace.
 
+Choose **Pin** on a file preview to keep it open while you read other files. Switch between tabs to return to each file’s selection and scroll position. Other files open in one reusable preview tab. Desktop remembers pinned files for each workspace.
+
 Choose **Find in files** to search for case-sensitive text. Set **Folder** to a workspace-relative directory such as `src` and **Filename pattern** to a name or wildcard such as `*.ts`. Leave either field empty to broaden the search. Results are grouped by path and show the matching line. Press **Enter** to preview a match, **F3** to advance within those results, or **Back to results** to return to the list. Choose **Ask about these lines** or **Add selected lines to message** to use the selection in a conversation.
+
+In a multi-folder chat, choose **All chat folders** in **Quick Open** or **Find in files** to search across the repositories selected for that conversation. Results identify the repository, so you can distinguish files with the same relative path. You can preview and quote lines from a secondary repository with read-only access.
 
 Use **F3** and **Shift+F3** to step through the matches across files. **Back to results** returns to the selected row in the same search.
 

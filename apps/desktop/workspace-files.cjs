@@ -161,6 +161,69 @@ async function findText(workspace, query, searchWorkspace, signal, selectedPath,
   return {...result,matches:result.matches.filter(match => allowed.has(match.path))};
 }
 
+// Only the primary and the conversation's saved read roots are passed here.
+// Paths sent by the renderer must match an entry before any filesystem access.
+function searchRepositories(workspace,secondary = []) {
+  const roots = [workspace,...secondary];
+  const parts = roots.map(root => {
+    const segments = root.replaceAll("\\","/").split("/").filter(Boolean).map(part => {
+      if (/^[A-Za-z]:$/.test(part)) return "Drive " + part[0].toUpperCase();
+      return part.replace(/[:\p{Cc}]/gu,"_").replace(/^\.git$/i,"git directory");
+    });
+    return segments.length ? segments : ["Filesystem root"];
+  });
+  const labels = new Set();
+  return roots.map((root,i) => {
+    let depth = 1;
+    while (depth < parts[i].length && parts.some((other,j) =>
+      i !== j && other.slice(-depth).join("/").toLowerCase() === parts[i].slice(-depth).join("/").toLowerCase())) depth++;
+    const base = parts[i].slice(-depth).join("/");
+    let repositoryLabel = base;
+    for (let suffix=2; labels.has(repositoryLabel.toLowerCase()); suffix++) repositoryLabel = base+" ("+suffix+")";
+    labels.add(repositoryLabel.toLowerCase());
+    return {repository:i ? root : "",repositoryLabel};
+  });
+}
+
+async function findInRepositories(request,folders,searchWorkspace,signal,checkRoot) {
+  const text = request.action === "findText", all = request.allRepositories === true;
+  const selected = all ? folders : folders.filter(item => item.repository === (request.repository || ""));
+  if (!selected.length || (all && (request.repository || request.selectedPath)))
+    throw Error("Choose a search folder from this conversation.");
+  const combined = {matches:[],files:[],skippedFiles:[],skippedCount:0,truncated:false,unavailable:[]};
+  for (const {root,repository,repositoryLabel} of selected) {
+    signal.throwIfAborted();
+    const tag = {repository,repositoryLabel};
+    try {
+      if (repository) await checkRoot(root);
+    } catch (error) {
+      if (!all) throw error;
+      combined.unavailable.push(repositoryLabel);
+      continue;
+    }
+    let found;
+    try {
+      found = text ? await findText(root,request.query,searchWorkspace,signal,request.selectedPath,request) :
+        await findFiles(root,request.query,searchWorkspace,signal);
+    } catch (error) {
+      if (all && (error.code === "ENOENT" || error.message === "Search folder not found in this workspace.")) continue;
+      throw error;
+    }
+    if (repository) await checkRoot(root);
+    if (text) {
+      combined.matches.push(...found.matches.map(match => ({...match,...tag})));
+      combined.skippedFiles.push(...(found.skippedPaths || []).map(path => ({path,...tag})));
+      combined.skippedCount += found.skippedCount || 0;
+      if (!all) Object.assign(combined,{throughLine:found.throughLine,byteLimited:found.byteLimited,limitReason:found.limitReason});
+    } else {
+      combined.files.push(...found.paths.map(path => ({path,...tag})));
+      combined.line = found.line;
+    }
+    combined.truncated ||= found.truncated;
+  }
+  return combined;
+}
+
 async function resolveLocations(workspace, paths) {
   if (!Array.isArray(paths) || paths.length > 128) throw Error("Invalid source locations.");
   const resolved = [];
@@ -254,4 +317,4 @@ async function previewFile(workspace, ref, atLine, readTextPage, page) {
   } catch (error) { throw readableError(error, "This file no longer exists in the workspace."); }
 }
 
-module.exports = {listDirectory, previewFile, findFiles, findText, resolveLocations};
+module.exports = {listDirectory, previewFile, findFiles, findText, resolveLocations, searchRepositories,findInRepositories};

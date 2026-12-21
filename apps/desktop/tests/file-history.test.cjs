@@ -33,3 +33,33 @@ test("Files history separates workspaces and only restores a recorded diff to it
   assert.equal(opened.at(-1),source);
   assert.ok(back.disabled);
 });
+
+test("Files history distinguishes identical paths and skips repositories outside the current chat",()=>{
+  const back={getAttribute:()=>"Back"},forward={getAttribute:()=>"Forward"}, opened=[];
+  const history=createFileHistory(back,forward,location=>opened.push(location));
+  const local={path:"README.md"},secondary={path:"README.md",repository:"second"},index={path:"index.js"};
+  history.scope("workspace","multi");
+  history.repositories(["second"]);
+  history.visit(local); history.visit(secondary); history.visit(index);
+  assert.deepEqual(history.recent(),[index,secondary,local]);
+  history.scope("workspace","single");
+  assert.deepEqual(history.recent(),[index,local]);
+  history.repositories([]);
+  back.onclick();
+  assert.equal(opened.at(-1),local);
+  history.scope("workspace","multi"); history.repositories(["second"]);
+  forward.onclick();
+  assert.equal(opened.at(-1),secondary);
+  assert.deepEqual(history.recent(),[index,secondary,local]);
+  const newer={...secondary,atLine:17};
+  history.visit(newer);
+  assert.deepEqual(history.recent(),[newer,index,local]);
+  assert.deepEqual(history.recent(""),[index,local]);
+  assert.deepEqual(history.recent("second"),[newer]);
+  for (let i=0;i<60;i++) history.visit({path:"src/"+i+".js"});
+  assert.equal(history.recent("*").length,10);
+  assert.equal(history.recent("")[0].path,"src/59.js");
+  assert.deepEqual(history.recent("second"),[newer]);
+  history.repositories([]);
+  assert.deepEqual(history.recent("second"),[]);
+});
