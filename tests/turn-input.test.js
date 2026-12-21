@@ -48,6 +48,59 @@ test("the last approved tool round is reported and saved, including with a longe
   });
 });
 
+test("turn-specific output instructions follow the reusable system prefix, including the final tool-free round",async t=>{
+  for (const promptCache of [undefined,"content-blocks"]) await t.test(promptCache ?? "ordinary",async t=>{
+    const {engine,workspace,calls}=await fixture(t,(_request,n)=>n===1
+      ? {tool_calls:[{id:"read",type:"function",function:{name:"read_file",arguments:'{"path":"note.txt"}'}}]}
+      : {content:"Done."},{maxToolRounds:1,models:[{id:"sample",promptCache}]});
+    await fs.writeFile(path.join(workspace,"AGENTS.md"),"Keep the default return type.");
+    await fs.writeFile(path.join(workspace,"note.txt"),"Observation");
+    const run=(responseDetail,instruction,sessionId)=>engine.run({workspace,sessionId,mode:"ask",prompt:"Read the note.",
+      responseDetail,outputFormat:{instruction,validationError:()=>undefined}});
+    const {sessionId}=await run("compact","Output format A");
+    await run("detailed","Output format B",sessionId);
+    assert.deepEqual(calls.map(call=>!!call.tools),[true,false,true]);
+    assert.deepEqual(calls[0].tools,calls[2].tools);
+    for (const call of calls) {
+      assert.equal(call.messages[0].role,"system");
+      assert.equal(call.messages.filter(m=>m.role==="system").length,1);
+      assert.ok(!("systemSuffix" in call));
+    }
+    const [opening,final,other]=calls.map(call=>call.messages[0].content);
+    assert.deepEqual(opening,final);
+    if (promptCache) {
+      assert.deepEqual(opening[0],other[0]);
+      assert.match(opening[0].text,/read-only inspection/);
+      assert.match(opening[0].text,/Keep the default return type/);
+      assert.deepEqual(opening[0].cache_control,{type:"ephemeral"});
+      assert.match(opening[1].text,/Answer concisely[\s\S]*Output format A/);
+      assert.match(other[1].text,/detailed answer[\s\S]*Output format B/);
+      assert.ok(!opening[1].cache_control);
+      for (const call of calls) assert.ok(JSON.stringify(call).split('"cache_control"').length-1<=3);
+    } else {
+      const stable=opening.split("\n\nAnswer concisely.")[0];
+      assert.match(stable,/read-only inspection/);
+      assert.match(stable,/Keep the default return type/);
+      assert.ok(other.startsWith(stable+"\n\nGive a detailed answer"));
+      assert.ok(opening.endsWith("Output format A") && other.endsWith("Output format B"));
+    }
+  });
+});
+
+test("a tool-free turn with only output instructions marks the user history and leaves those instructions unmarked",async t=>{
+  const {engine,workspace,calls}=await fixture(t,()=>({content:"Done."}),{models:[{id:"sample",promptCache:"content-blocks"}]});
+  const options={workspace,mode:"act",toolsEnabled:false,responseDetail:"compact"};
+  const {sessionId}=await engine.run({...options,prompt:"First question."});
+  await engine.run({...options,sessionId,prompt:"Second question."});
+  const marked=text=>[{type:"text",text,cache_control:{type:"ephemeral"}}];
+  for (const {messages} of calls) {
+    assert.equal(messages[0].role,"system");
+    assert.match(messages[0].content,/^Answer concisely/);
+    assert.deepEqual(messages[1].content,marked("First question."));
+  }
+  assert.deepEqual(calls[1].messages.at(-1).content,marked("Second question."));
+});
+
 test("steering during the final report stays tool-free and a later user turn gets a fresh allowance",async t=>{
   let pending=[];
   const {engine,workspace,calls}=await fixture(t,(request,n)=>{

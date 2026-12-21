@@ -132,7 +132,7 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
     const onRequest=body=>inspector.capture(root,session.sessionId,kind,body,previewFilter());
     try {
       response = kind === "routing-decision" ? await decisionCompletion({...options,onRequest}) :
-        await complete({ ...options, onRequest, promptCache, cacheHistory: kind === "completion" });
+        await complete({ ...options, onRequest, promptCache, cacheHistory: kind === "completion" || kind === "investigation" });
     }
     catch (error) {
       if (error.requestStarted) {
@@ -150,6 +150,16 @@ function imageRoute(config, request) {
   const routing={...request,hasImages:true,diagnostic:true};
   return applyWorkerBudget(resolveSelection(config,routing),selectRoute(config,routing),[],[],true);
 }
+
+// Keep a working model for this operation. Let a newly eligible higher
+// priority candidate or a required context-overflow recovery follow the router.
+function continueRoute(route, active, priorCandidates) {
+  const index = route.candidates.indexOf(active);
+  if (index <= 0 || route.excluded.context.includes(active) ||
+      route.candidates.slice(0,index).some(id=>!priorCandidates.includes(id))) return route;
+  return {...route,model:active,candidates:[active,...route.candidates.filter(id=>id!==active)]};
+}
+
 // Tool IDs belong to one assistant message. Some providers reuse them in later turns.
 function interruptedToolResults(messages, end = messages.length) {
   const answered = new Set();
@@ -188,6 +198,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const approveCommand = approvalFor(permissions?.commands,input.approveCommand,input.allowAutoCommand);
   const attachment=input.prepared;
   const workspaceImages=[];
+  const imageMessagesByCallGroup=new Map();
   let viewedTokens=0;
   const selectionPaths = toolsEnabled ? attachment.selectionPaths : [];
   let paths = input.paths == null
@@ -268,9 +279,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
     return message;
   };
   let remainingToolRounds = config.maxToolRounds ?? 12;
+  const toolLimitInstruction = tools.length && "Without tools, report findings and unfinished work.";
+  const turnInstructions = [detailInstruction(input.responseDetail),input.outputFormat?.instruction].filter(Boolean).join("\n\n");
   const systemMessages = () => {
-    const handoff = remainingToolRounds===0 && "The tool rounds for this turn are complete. Report the observed results and any unfinished work using the available evidence.";
-    const instructions = [modeInstruction(session.mode),detailInstruction(input.responseDetail),notes,visible.prompt,project.prompt,handoff,input.outputFormat?.instruction].filter(Boolean).join("\n\n");
+    // Keep the reusable instructions ahead of turn-specific output requirements.
+    // Refresh scoped rules on each round. The final round enforces its limit by omitting tools.
+    const instructions = [modeInstruction(session.mode),toolLimitInstruction,notes,project.prompt,visible.prompt,turnInstructions].filter(Boolean).join("\n\n");
     return instructions ? [{role:"system",content:instructions}] : [];
   };
   const providerMessages = (includeImages=false) => {
@@ -287,14 +301,21 @@ async function runTurn(config, home, session, root, save, request, input, permis
       if ((message.tool_calls || message.role === "tool") && history[index+1]?.role !== "tool")
         result.push(...interruptedToolResults(history,index+1));
     }
-    if (includeImages && workspaceImages.length) {
-      // Chat Completions accepts image parts on user messages. Keep all tool replies
-      // together, then supply their labeled images only in the live provider view.
-      const lastTool=result.findLastIndex(message=>message.role==="tool");
-      result.splice(lastTool<0 ? result.length : lastTool+1,0,{role:"user",content:workspaceImages.flatMap(image=>[
-        {type:"text",text:"Workspace image returned by view_image: "+image.label},
-        {type:"image_url",image_url:{url:image.url}}
-      ])});
+    if (includeImages && imageMessagesByCallGroup.size) {
+      const compactedImages=[];
+      for (const [assistant, imageMessage] of imageMessagesByCallGroup) {
+        const owner=result.indexOf(assistant);
+        if (owner<0) {
+          compactedImages.push(imageMessage);
+          continue;
+        }
+        let next=owner+1;
+        while (result[next]?.role==="tool") next++;
+        result.splice(next,0,imageMessage);
+      }
+      // Compaction can remove an entire tool cycle. Keep its live images with
+      // the summary while later tool cycles continue to append to the prefix.
+      if (compactedImages.length) result.splice(result.indexOf(history[0])+1,0,...compactedImages);
     }
     return result;
   };
@@ -306,6 +327,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   // Resolve aliases and the candidate pool against the actual draft before spending its memory budget.
   // If only context size excludes a model, compacting the request can still make that model eligible.
   const selection = resolveSelection(config,routing);
+  const inputLimitFor = id => projectionLimit(selection,config.models.find(entry=>entry.id===id));
   const experiment = selection.group.decisionRouter;
   const selectMain = diagnostic => {
     const route = selectRoute(config,{...routing,diagnostic});
@@ -356,16 +378,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
     let candidates = route.candidates;
     if (investigation) candidates = candidates.filter(id=>tokens <= budget(config,id));
     if (!candidates.length) throw Error("The investigation reached the selected model's context limit.");
-    if (experiment && previous) {
-      // Reuse the chosen worker while eligible. When new evidence crosses a
-      // budget, the current worker rules decide which model takes over.
-      if (candidates.includes(previous.model)) candidates = [previous.model,...candidates.filter(id=>id!==previous.model)];
-      return {...route,candidates,model:candidates[0]};
-    }
+    const eligible = {...route,candidates,model:candidates[0]};
+    if (previous) return continueRoute(eligible,previous.model,previous.candidates);
     // The full consultation can include a source excerpt. The chooser sees a
     // short task label, and the worker still receives its original task.
     const label = task.trim().slice(0,240).split(/[\r\n]/,1)[0];
-    return choose(request,{...route,candidates,model:candidates[0]},label);
+    return choose(request,eligible,label);
   }
   async function applySteering() {
     const waiting = input.steering?.pending() ?? [];
@@ -469,7 +487,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const compact = (reason, selected) => {
     activity.phase("compaction",{model:selected});
     return compactContext({config, model:selected, session, reason, trackedCall, save, signal,
-      routeInputLimit:projectionLimit(selection,config.models.find(entry=>entry.id===selected)),
+      routeInputLimit:inputLimitFor(selected),
       allowSummary:(id,messages)=>estimateTokens(messages)<=automaticInputLimit(selection,id) &&
         withinWorkerBudget({...selection,fixed:selection.fixed===id},id,messages),
       resolve:liveMessage,reservedTokens:extraInputTokens()+estimateTokens(systemMessages()),clean:secondaryText(config,privateLines)});
@@ -518,7 +536,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       if (!next.candidates.length) throw Error("The image exceeds the available image-capable route's input limit.");
       workspaceImages.push(image);
       viewedTokens+=image.tokens;
-      nextImageRoute=next;
+      openedImage=true;
       return {content:"Opened workspace image "+image.label+" for this turn."};
     }
     if (known && permissions && (call.name === "investigate" || jobTools.some(tool=>tool.function.name===call.name))) {
@@ -547,14 +565,19 @@ async function runTurn(config, home, session, root, save, request, input, permis
     activity.phase("classification",{model:opts.model});
     return trackedCall("classification",opts);
   }, signal });
-  const probe = selectMain(true);
-  if (!probe.candidates.length && compactableModel(probe)) {
-    await compact("threshold", compactableModel(probe));
-    routing.estimatedTokens = estimateInput();
+  async function eligibleMainRoute() {
+    const probe = selectMain(true);
+    if (probe.candidates.length) return probe;
+    if (compactableModel(probe)) {
+      await compact("threshold", compactableModel(probe));
+      routing.estimatedTokens = estimateInput();
+    }
+    const eligible = selectMain(false);
+    if (!eligible.candidates.length) throw Error("This request exceeds the automatic worker input budget.");
+    return eligible;
   }
-  const eligible = selectMain(false);
-  if (!eligible.candidates.length) throw Error("This request exceeds the automatic worker input budget.");
-  let choice = await choose(routing,eligible,input.prompt ?? ""), nextImageRoute;
+  let choice = await choose(routing,await eligibleMainRoute(),input.prompt ?? "");
+  let openedImage = false;
   const attempted = [];
   let current = 0;
   let fullText = "";
@@ -583,12 +606,23 @@ async function runTurn(config, home, session, root, save, request, input, permis
         current++;
         continue;
       }
-      let emitted = false;
       const messagesToSend = providerMessages(true);
       if (!withinWorkerBudget(selection,selected,messagesToSend,roundTools,routing.hasImages)) {
         current++;
         continue;
       }
+      if (inputTokens > inputLimitFor(selected)) {
+        // Compaction can only shorten history. New scoped rules or tool-call
+        // arguments can still put the next request beyond the working model.
+        const allowOverflow = !selection.fixed && selection.group.allowContextOverflow &&
+          !choice.candidates.some(id=>inputTokens <= inputLimitFor(id) &&
+            withinWorkerBudget(selection,id,messagesToSend,roundTools,routing.hasImages));
+        if (!allowOverflow) {
+          current++;
+          continue;
+        }
+      }
+      let emitted = false;
       const switchingModel = attempted.length > 0 && attempted.at(-1) !== selected;
       if (attempted.at(-1) !== selected) attempted.push(selected);
       activity.phase("generation",{model:selected,retry:retryingSmallerRequest || switchingModel});
@@ -596,7 +630,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       try {
         result = await trackedCall("completion", {
           connection: config.connection, model: selected, messages:messagesToSend, options: completionOptions(config, choice, selected,input.responseDetail),
-          tools:roundTools, signal,
+          tools:roundTools, systemSuffix:turnInstructions, signal,
           onText(text) { if (text) { activity.text(); emitted = true; fullText += text; onText?.(text); } },
         });
         if (!result.text?.trim() && !result.toolCalls?.length) {
@@ -617,7 +651,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         current++;
       }
     }
-    if (!result) throw new Error("The selected route has no available provider.");
+    if (!result) throw new Error("The request exceeds the input limit of the available models in this route.");
     const respondingModel = choice.candidates[current];
     if (!directive) session.lastModel = respondingModel;
     if (!result.toolCalls?.length) {
@@ -670,6 +704,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     })};
     messages.push(stored);
     live.set(stored, assistant);
+    const firstNewImage=workspaceImages.length;
     for (const call of result.toolCalls) {
       signal?.throwIfAborted();
       if (input.steering?.pending().length) {
@@ -688,11 +723,20 @@ async function runTurn(config, home, session, root, save, request, input, permis
       messages.push(record);
       if (record.content !== content) live.set(record, {...record,content});
     }
-    if (nextImageRoute) {
-      choice=nextImageRoute;
-      nextImageRoute=undefined;
+    if (workspaceImages.length>firstNewImage) {
+      // Supply pixels only in the live provider view, after every sibling tool reply.
+      imageMessagesByCallGroup.set(assistant,{role:"user",content:workspaceImages.slice(firstNewImage).flatMap(image=>[
+        {type:"text",text:"Workspace image returned by view_image: "+image.label},
+        {type:"image_url",image_url:{url:image.url}}
+      ])});
+    }
+    if (openedImage) {
+      // Later tools in the same batch can add evidence beyond the image's initial estimate.
       current=0;
       routing.hasImages=true;
+      routing.estimatedTokens=estimateInput();
+      choice=continueRoute(await eligibleMainRoute(),respondingModel,choice.candidates);
+      openedImage=false;
     }
     await save();
   }

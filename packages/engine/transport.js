@@ -280,31 +280,43 @@ function contentText(content) {
   throw new ProviderError("The model provider returned invalid message content.");
 }
 
-function cachePrefix(messages, cacheHistory) {
+function cachePrefix(messages, cacheHistory, systemSuffix) {
   const result = messages.slice();
-  const mark = index => {
-    const message = result[index];
-    if (!message) return;
-    const parts = typeof message.content === "string" ? [{type:"text", text:message.content}] : message.content;
-    if (!Array.isArray(parts)) return;
-    const lastText = parts.findLastIndex(part => part?.type === "text" && part.text?.trim());
-    if (lastText < 0) return;
-    const content = parts.slice();
-    content[lastText] = { ...parts[lastText], cache_control: { type:"ephemeral" } };
-    result[index] = { ...message, content };
-  };
-  mark(messages.findLastIndex(message => message.role === "system"));
+  const system = messages.findLastIndex(message => message.role === "system");
+  const positions = new Set([system]);
   if (cacheHistory) {
     // Repeat the previous request's breakpoint even after a batch of tool
     // results has pushed that prefix beyond the provider's short lookback.
     const lastReply = messages.findLastIndex(message => message.role === "assistant");
-    mark(lastReply - 1);
-    mark(messages.length - 1);
+    positions.add(lastReply - 1);
+    positions.add(messages.length - 1);
+  }
+  for (const index of positions) {
+    const message = messages[index];
+    if (!message) continue;
+    if (index === system && systemSuffix && message.content === systemSuffix) continue;
+    if (index === system && systemSuffix && typeof message.content === "string" && message.content.endsWith("\n\n"+systemSuffix)) {
+      // The changing output requirements must keep their system authority. Mark
+      // the stable block, keeping the complete instruction in one leading message.
+      const end = message.content.length - systemSuffix.length - 2;
+      result[index] = {...message,content:[
+        {type:"text",text:message.content.slice(0,end),cache_control:{type:"ephemeral"}},
+        {type:"text",text:message.content.slice(end)},
+      ]};
+      continue;
+    }
+    const parts = typeof message.content === "string" ? [{type:"text", text:message.content}] : message.content;
+    if (!Array.isArray(parts)) continue;
+    const lastText = parts.findLastIndex(part => part?.type === "text" && part.text?.trim());
+    if (lastText < 0) continue;
+    const content = parts.slice();
+    content[lastText] = { ...parts[lastText], cache_control: { type:"ephemeral" } };
+    result[index] = { ...message, content };
   }
   return result;
 }
 
-export async function complete({ connection, model, messages, tools, options, promptCache, cacheHistory = true, signal, onText, onRequest }) {
+export async function complete({ connection, model, messages, tools, options, promptCache, cacheHistory = true, systemSuffix, signal, onText, onRequest }) {
   if (!connection || typeof model !== "string" || !model || !Array.isArray(messages)) {
     throw new ProviderError("A provider connection, model name and message list are required.");
   }
@@ -318,7 +330,7 @@ export async function complete({ connection, model, messages, tools, options, pr
   const timeout = AbortSignal.timeout(timeoutMs);
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const history = toolHistoryForModel(messages, model);
-  const body = { model, messages:promptCache === "content-blocks" ? cachePrefix(history, cacheHistory) : history, stream: streaming };
+  const body = { model, messages:promptCache === "content-blocks" ? cachePrefix(history, cacheHistory, systemSuffix) : history, stream: streaming };
   if (streaming && connection.includeUsage !== false) body.stream_options = { include_usage: true };
   if (tools?.length) body.tools = tools;
   addModelOptions(body, options);
