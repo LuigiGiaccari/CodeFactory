@@ -88,6 +88,28 @@ Select **frontier** in the routing profile picker or pass `--profile frontier` i
 
 Existing named presets take precedence. To upgrade the coder in an existing `balance` preset, add `"previousBalancedCoders": ["lab/old-coder"]` inside `routerModels`. CodeFactory replaces those references in that preset when loading the profile. A fresh profile can omit `profiles` and choose `"defaultProfile": "balance"` or `"defaultProfile": "frontier"`.
 
+#### Use a decision model for ambiguous Frontier tasks
+
+Add `frontierDecision` to the private provider profile to offer a separate `frontier-decision` routing preset. The example uses the five roles already mapped by `routerModels`. If you maintain a custom named `frontier` preset, you can instead supply those same five role mappings inside `frontierDecision.roles`. The selector is a decision endpoint on the configured gateway and can be separate from the catalog of chat models.
+
+```json
+{
+  "frontierDecision": {
+    "model": "lab/decision-model",
+    "path": "v1/decisions",
+    "displayName": "Frontier with decision routing"
+  }
+}
+```
+
+Choose the new preset in Desktop or VS Code, or pass `--profile frontier-decision` to CLI `run` or `chat`. The regular Frontier preset and the configured default keep their original behavior. The endpoint path is relative to the connection base URL. It must accept a named `choice` question and return a selected choice and its probability.
+
+An explicit model assignment wins for that operation. The engine can handle clear tasks locally when their intent agrees with the existing route. For ambiguous work, it filters candidates by capability and input size, then offers the selector a short task description and the eligible roles. Tool rounds reuse the operation’s choice while it remains eligible. Identical decisions share one call within a turn, with a maximum of four new decision calls per turn. The ordinary rules handle large-context workers, low-confidence replies and gateway outages. A rate-limited decision service observes its retry delay or a one-minute cooldown in the running engine.
+
+The small worker has a ceiling of 100,000 estimated input tokens. Actual automatic dispatch also checks the serialized text and tool schemas with a conservative byte allowance, and excludes uncounted images. Requests can therefore move to another model below the estimated ceiling. Explicit assignments retain the target model’s own context limit.
+
+The usage ledger records decision requests separately from completions. The selector receives a bounded task excerpt and coarse context size. Completion prompts retain their usual cacheable prefixes. The CLI’s `route` command and draft previews inspect the deterministic candidates locally. Use `run` or `chat` to exercise the live selector.
+
 ## Search and run a project test
 
 Ask any client to find the code behind a failing test, reproduce the failure, fix it, and rerun the test. The shared engine searches for literal text or filenames. Text matches include the relative path and line number. Search skips hidden paths, symlinks, common build and dependency directories, and binary or oversized text files. In Git checkouts, Git must be on PATH so search can enumerate tracked and unignored files.

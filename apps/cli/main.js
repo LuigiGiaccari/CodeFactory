@@ -163,7 +163,7 @@ async function main() {
     values.workspace=tree.workspace;
   }
   if (management.has(command)) {
-    const result=await manage(engine,command,positionals[1],values);
+    const result=await manage(engine,command,positionals[1],values,controller.signal);
     if (values.json) output(result);
     else console.log(typeof result==="string"?result:JSON.stringify(result,null,2));
     return;
@@ -331,7 +331,7 @@ async function main() {
         } else if (!sessionId && ["/compact","/cost","/report"].includes(prompt)) {
           console.log("Start a conversation first.");
         } else if (prompt === "/compact") {
-          console.log(JSON.stringify(await engine.compact({workspace:values.workspace,sessionId,model:values.model,signal:controller.signal}),null,2));
+          console.log(JSON.stringify(await engine.compact({workspace:values.workspace,sessionId,profile:values.profile,model:values.model,signal:controller.signal}),null,2));
         } else if (prompt.startsWith("/remember ")) {
           const note=prompt.slice(10).trim(), local=note.startsWith("--workspace ");
           await engine.addMemory({workspace:values.workspace,scope:local?"workspace":"user",text:local?note.slice(12):note});

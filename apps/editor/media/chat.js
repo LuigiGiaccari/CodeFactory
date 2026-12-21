@@ -60,6 +60,7 @@ function conversationCitation(label,target) {
     chat = by("chat"),
     status = by("status");
   let selectedPreset = "", missingPreset = false, savingPreset = false;
+  let presetLabels = new Map();
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
   let schedule, reservedSchedule;
   function drawSchedule(item) {
@@ -326,7 +327,7 @@ function conversationCitation(label,target) {
     missingPreset = !!selected && !presets.includes(selected);
     const picker = by("presets"), notice = by("routingPresetNotice");
     picker.replaceChildren(new Option("Default routing profile",""));
-    for (const id of presets) picker.add(new Option(id,id));
+    for (const id of presets) picker.add(new Option(presetLabels.get(id) || id,id));
     if (missingPreset) {
       const option = new Option(selected+" (unavailable)",selected);
       option.disabled = true;
@@ -500,6 +501,7 @@ function conversationCitation(label,target) {
       by("manageSchedule").hidden = !savedSession;
       // Resuming can render user messages before the restart scope is ready.
       transcript?.syncRestart();
+      presetLabels = new Map(Object.entries(m.presetLabels ?? {}));
       showPresets(m.presets,m.selectedPreset ?? "");
       imageRoutes = m.imageRoutes;
       by("sessions").replaceChildren(new Option("Conversations", ""));
@@ -875,7 +877,7 @@ function workflowUI(by,post) {
   const click=(id,fn)=>{by(id).onclick=fn;};
   let conversationKey;
   by("mode").onchange=()=>post("setMode",{mode:by("mode").value,conversationKey});
-  click("compact",()=>post("compact",{model:by("models").value}));
+  click("compact",()=>post("compact",{model:by("models").value,profile:by("presets").value}));
   click("importChat",()=>post("importChat"));
   const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
   click("trees",()=>{
