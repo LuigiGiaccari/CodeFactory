@@ -16,14 +16,28 @@ export function excerpt(text, max) {
 const longLabelHash = text => text.length>220 ? createHash("sha256").update(text).digest("hex") : undefined;
 const taskKey = (text,hash) => hash ? "long:"+hash : "label:"+text;
 
+function matchingTask(tasks, label) {
+  const exact = tasks.get(taskKey(label,longLabelHash(label)));
+  if (exact) return exact;
+  // A worker or summarizer may cite the message that introduced a task.
+  // Keep literal labels unless both the underlying text and its citation match.
+  const cited = /^(.+?)\s+\[m([1-9]\d*)\]$/.exec(label);
+  if (!cited) return;
+  const task = tasks.get(taskKey(cited[1],longLabelHash(cited[1])));
+  const source = Number(cited[2]);
+  if (task && (task.number===source || task.firstNumber===source)) return task;
+}
+
 // Keep the latest explicit state of a task. Completed items give up their
 // slots first so a long sequence of completions cannot bury unfinished work.
-function recordTask(tasks, text, done, number, overflow, labelHash) {
+function recordTask(tasks, {text,done,number,labelHash,firstNumber}, overflow) {
   if (!text) return;
   labelHash ??= longLabelHash(text);
   const key = taskKey(text,labelHash);
+  const previous = tasks.get(key);
+  firstNumber ??= previous?.firstNumber ?? previous?.number ?? number;
   tasks.delete(key);
-  tasks.set(key,{text:excerpt(text,220),done,number,...(labelHash && {labelHash})});
+  tasks.set(key,{text:excerpt(text,220),done,number,...(firstNumber!==number && {firstNumber}),...(labelHash && {labelHash})});
   if (tasks.size > 64) {
     const [oldKey,dropped] = Array.from(tasks).find(([,item])=>item.done) ?? tasks.entries().next().value;
     tasks.delete(oldKey);
@@ -50,9 +64,9 @@ function mapTaskLines(body, visit) {
 
 export function reconcileChecklist(summary, tasks) {
   if (!tasks?.length) return summary;
-  const states = new Map(tasks.map(task=>[taskKey(task.text,task.labelHash),task.done]));
+  const states = new Map(tasks.map(task=>[taskKey(task.text,task.labelHash),task]));
   return mapTaskLines(summary,(line,label,checked)=>{
-    const done = states.get(taskKey(label,longLabelHash(label)));
+    const done = matchingTask(states,label)?.done;
     if (done===undefined || done===checked) return line;
     return line.replace(/\[[ xX]\]/,done ? "[x]" : "[ ]");
   });
@@ -79,7 +93,7 @@ export function continuityNotes(previous, messages, start, end, clean=text=>text
   const notes = Object.fromEntries(groups.map(name=>[name,[]]));
   const tasks = new Map();
   const overflow = {...previous?.checklistOverflow};
-  for (const task of previous?.Checklist ?? []) recordTask(tasks,clean(task.text),task.done,task.number,overflow,task.labelHash);
+  for (const task of previous?.Checklist ?? []) recordTask(tasks,{...task,text:clean(task.text)},overflow);
   function remember(group, number, value) {
     if (!value) return;
     const text = excerpt(clean(value.trim()),220);
@@ -98,7 +112,9 @@ export function continuityNotes(previous, messages, start, end, clean=text=>text
     if (message.sideQuestion) continue;
     const dialogue = message.role === "user" || message.role === "assistant";
     const body = dialogue && typeof message.content === "string" ? mapTaskLines(message.content,(_line,label,done)=>{
-      recordTask(tasks,clean(label),done,number,overflow);
+      const text = clean(label);
+      const known = message.role==="assistant" ? matchingTask(tasks,text) : undefined;
+      recordTask(tasks,{...known,text:known?.text ?? text,done,number},overflow);
       return null;
     }) : message.content;
     if (message.role !== "tool") callNames.clear();

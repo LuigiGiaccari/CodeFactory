@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { withSession } from "../packages/engine/sessions.js";
-import { continuityNotes, renderNotes } from "../packages/engine/continuity.js";
+import { continuityNotes, reconcileChecklist, renderNotes } from "../packages/engine/continuity.js";
 
 for (const strategy of ["basic","summary"]) test("reopening a conversation preserves Markdown task states after repeated "+strategy+" compactions", async t => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-checklist-"));
@@ -75,4 +75,20 @@ test("a large checklist prioritizes unfinished tasks, keeps transcript reference
   assert.match(summary,/\[ \] Check the parser/);
   assert.match(summary,/More task entries in transcript m1–m503/);
   assert.ok(summary.length<=190);
+});
+
+test("a worker repeating a task with its message citation keeps one status across compactions", () => {
+  const first=continuityNotes(null,[
+    {role:"user",content:"- [ ] Correct the fallback\n- [ ] Document syntax\n- [ ] Document syntax [m1]"},
+    {role:"assistant",content:"- [ ] Correct the fallback [m1]"},
+  ],0,2);
+  const next=continuityNotes(first,[{role:"assistant",content:
+    "- [x] Correct the fallback\n- [x] Document syntax [m1]\n- [ ] Correct the fallback [Linux]\n- [ ] Correct the fallback [m99]"}],0,1,undefined,402);
+  assert.deepEqual(next.Checklist.map(({text,done})=>[text,done]),[
+    ["Document syntax",false],["Correct the fallback",true],["Document syntax [m1]",true],
+    ["Correct the fallback [Linux]",false],["Correct the fallback [m99]",false],
+  ]);
+  const summary="- [ ] Correct the fallback [m1]\n- [ ] Document syntax\n- [ ] Document syntax [m1]\n- [x] Correct fallback [m1]\n- [x] Correct the fallback [m10]";
+  assert.equal(reconcileChecklist(summary,next.Checklist),
+    "- [x] Correct the fallback [m1]\n- [ ] Document syntax\n- [x] Document syntax [m1]\n- [x] Correct fallback [m1]\n- [x] Correct the fallback [m10]");
 });
