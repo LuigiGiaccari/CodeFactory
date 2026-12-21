@@ -39,7 +39,7 @@ function requestTarget(connection) {
   }
 }
 
-function requestHeaders(connection, streaming) {
+export function requestHeaders(connection, streaming) {
   try {
     const headers = new Headers(connection.headers);
     headers.set("Content-Type", "application/json");

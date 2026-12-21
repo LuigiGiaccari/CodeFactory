@@ -1,130 +1,316 @@
-// Build transcript markup exclusively from DOM nodes and text. Commit complete
-// lines as they arrive so streaming never redraws previously readable blocks.
-function markdownReply(body) {
-  let list, fence, paragraph, preview;
+// Append model output through DOM APIs. The current line is provisional until
+// its newline arrives; completed blocks and their keyboard focus stay intact.
+function markdownReply(body, { fileReference, openLink, codeBlock = editorCodeBlock, headingOffset = 0 } = {}) {
+  const element = name => document.createElement(name);
+  // Match whole destinations, including unsupported links and images. A file-like
+  // substring within a rejected destination must never turn into a separate control.
+  const tokens = new RegExp([
+    /\\(?<escaped>[!-/:-@[-`{-~])/.source,
+    /(?<!`)(?<ticks>`+)(?!`)(?<literal>.+?)(?<!`)\k<ticks>(?!`)/.source,
+    /(?<image>!?)\[(?<label>[^\[\]\n]+)\]\((?<destination><[^<>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:[ \t]+["'][^"']*["'])?\)/.source,
+    /(?<angle><[^<>\n]+>)/.source,
+    /(?<![\p{L}\d_])(?<bare>https?:\/\/[^\s<>"'`[\]]+)/u.source,
+    /(?<marks>\*{1,3}|~~|(?<![\p{L}\d_])_{1,3})(?!\s)(?<content>.+?)(?<!\s)\k<marks>(?![\p{L}\d_])/u.source,
+    /(?<![^\s("'“‘])(?<path>(?:\.[/\\])?[\p{L}\p{N}_.-]+(?:[/\\][\p{L}\p{N}_.-]+)*:[1-9]\d*)(?=$|[\s.,!?;)"'’”])/u.source,
+  ].join("|"), "giu");
 
-  function appendText(node,text) {
-    let start = 0;
-    for (const match of text.matchAll(/`[^`\n]*`|!?\[([^\[\]\n]+)\]\((codefactory:\/\/chat\/[^()\s]+)\)/gi)) {
-      if (!match[1] || match[0][0] === "!") continue;
-      const citation = conversationCitation(match[1],match[2]);
-      if (!citation) continue;
-      node.append(text.slice(start,match.index),citation);
-      start = match.index+match[0].length;
-    }
-    node.append(text.slice(start));
-  }
-
-  function codeBlock(language) {
-    const block = document.createElement("div");
-    block.className = "reply-code";
-    const bar = document.createElement("div");
-    const caption = document.createElement("span");
-    caption.textContent = language || "Code";
-    const copy = document.createElement("button");
-    copy.type = "button";
-    copy.textContent = "Copy";
-    copy.setAttribute("aria-label", "Copy code");
-    const pre = document.createElement("pre");
-    const code = document.createElement("code");
-    pre.append(code);
-    bar.append(caption, copy);
-    block.append(bar, pre);
-    body.append(block);
-    copy.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(code.textContent);
-        copy.textContent = "Copied";
-      } catch {
-        // Embedded webviews can restrict the asynchronous clipboard API.
-        const range = document.createRange();
-        range.selectNodeContents(code);
-        const selection = window.getSelection();
-        selection.removeAllRanges();
-        selection.addRange(range);
-        copy.textContent = document.execCommand("copy") ? "Copied" : "Code selected";
-      }
-      setTimeout(() => { copy.textContent = "Copy"; }, 1800);
+  function webLink(destination) {
+    if (!/^https?:\/\//i.test(destination) || destination.length > 8192 || /[\\\s\p{Cc}]/u.test(destination)) return;
+    let url;
+    try { url = new URL(destination); } catch { return; }
+    if (!url.hostname || url.username || url.password) return;
+    const link = element("a");
+    link.href = url.href;
+    link.title = url.href;
+    link.rel = "noopener noreferrer";
+    if (openLink) link.onclick = event => {
+      event.preventDefault();
+      openLink(url.href);
     };
-    return code;
+    return link;
   }
 
-  function line(text, ending) {
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text);
-    if (fence) {
-      if (marker && marker[1][0] === fence.marker[0] &&
-          marker[1].length >= fence.marker.length && !marker[2].trim()) {
-        fence = undefined;
-      } else {
-        fence.code.append(document.createTextNode(text + ending));
-      }
-      return;
+  function inline(parent, text, depth = 0, links = true) {
+    if (depth >= 8) { parent.append(text); return; }
+    let start = 0;
+    for (const match of text.matchAll(tokens)) {
+      parent.append(text.slice(start, match.index));
+      const {escaped, ticks, literal, image, label, destination, angle, bare, marks, content, path} = match.groups;
+      const raw = match[0];
+      if (escaped) parent.append(escaped);
+      else if (ticks) {
+        const code = element("code");
+        const value = /^ .+ $/.test(literal) && literal.trim() ? literal.slice(1, -1) : literal;
+        code.append((links && fileReference?.(value, value, true)) || value);
+        parent.append(code);
+      } else if (label !== undefined) {
+        const target = destination.replace(/^<|>$/g, "");
+        const anchor = links && !image && webLink(target);
+        if (anchor) { inline(anchor, label, depth + 1, false); parent.append(anchor); }
+        else if (links && !image) {
+          parent.append(conversationCitation(label, target) || fileReference?.(label, target, false) || raw);
+        } else parent.append(raw);
+      } else if (angle || bare) {
+        let target = angle ? angle.slice(1, -1) : bare;
+        if (bare) {
+          target = target.replace(/[.,!?;:]+$/, "");
+          const extraClosers = target.split(")").length - target.split("(").length;
+          if (extraClosers > 0) {
+            const trailing = /\)+$/.exec(target);
+            if (trailing) target = target.slice(0, -Math.min(extraClosers, trailing[0].length));
+          }
+        }
+        const anchor = links && webLink(target);
+        if (anchor) {
+          anchor.textContent = target;
+          parent.append(anchor, bare ? bare.slice(target.length) : "");
+        } else parent.append(raw);
+      } else if (marks) {
+        const node = element(marks === "~~" ? "del" : marks.length === 1 ? "em" : "strong");
+        if (marks.length === 3) {
+          const italic = element("em");
+          inline(italic, content, depth + 1, links);
+          node.append(italic);
+        } else inline(node, content, depth + 1, links);
+        parent.append(node);
+      } else parent.append((links && fileReference?.(path, path, true)) || raw);
+      start = match.index + raw.length;
     }
-    if (marker && !(marker[1][0] === "`" && marker[2].includes("`"))) {
-      list = paragraph = undefined;
-      fence = { marker: marker[1], code: codeBlock(marker[2].trim().split(/\s+/, 1)[0]) };
-      return;
+    parent.append(text.slice(start));
+  }
+
+  function cells(text) {
+    const row = text.trim();
+    const values = [];
+    let field = "";
+    for (let index = row.startsWith("|") ? 1 : 0; index < row.length; index++) {
+      const character = row[index];
+      if (character === "\\" && index + 1 < row.length) {
+        const next = row[++index];
+        field += next === "|" ? "|" : "\\" + next;
+      } else if (character === "|") {
+        values.push(field.trim());
+        field = "";
+        if (index === row.length - 1) return values;
+      } else field += character;
     }
-    const heading = /^ {0,3}(#{1,6})(?:\s+|$)(.*)$/.exec(text);
-    const item = /^ {0,3}(?:([-+*])|(\d{1,9})[.)])[ \t]+(.*)$/.exec(text);
-    if (item) {
-      paragraph = undefined;
-      const kind = item[1] ? "ul" : "ol";
-      if (!list || list.localName !== kind) {
-        list = document.createElement(kind);
-        if (kind === "ol") list.start = Number(item[2]);
-        body.append(list);
-      }
-      const entry = document.createElement("li");
-      appendText(entry,item[3]);
-      list.append(entry);
-    } else if (heading) {
-      paragraph = list = undefined;
-      const title = document.createElement("h" + heading[1].length);
-      appendText(title,heading[2].replace(/\s+#+\s*$/, ""));
-      body.append(title);
-    } else if (!text.trim()) {
-      paragraph = list = undefined;
-    } else {
-      list = undefined;
+    values.push(field.trim());
+    return values;
+  }
+
+  function tableRow(container, tag, values, alignments) {
+    const row = element("tr");
+    container.append(row);
+    for (const [index, alignment] of alignments.entries()) {
+      const cell = element(tag);
+      if (tag === "th") cell.scope = "col";
+      if (alignment) cell.className = "align-" + alignment;
+      inline(cell, values[index] || "");
+      row.append(cell);
+    }
+  }
+
+  function blocks(container, depth = 0) {
+    let paragraph, headerCandidate, table, quote, fence, indentedCode, hardBreak;
+    const lists = [];
+
+    function paragraphLine(text) {
       if (!paragraph) {
-        paragraph = document.createElement("span");
-        paragraph.className = "reply-paragraph";
-        body.append(paragraph);
+        paragraph = element("p");
+        container.append(paragraph);
+        headerCandidate = text.includes("|") ? cells(text) : undefined;
       } else {
-        paragraph.append("\n");
+        paragraph.append(hardBreak ? element("br") : " ");
+        headerCandidate = undefined;
       }
-      appendText(paragraph,text);
+      hardBreak = /(?: {2,}|(?<!\\)\\)$/.test(text);
+      inline(paragraph, hardBreak ? text.replace(/(?: {2,}|\\)$/, "") : text);
     }
-  }
 
-  return {
-    append(chunk, finished = false) {
-      // The final line may be a partial fence or heading. Keep it visible
-      // while it streams, then classify it when the end of the line is known.
-      if (preview && !finished && !chunk.includes("\n")) {
-        preview.firstChild.appendData(chunk);
+    function line(text, ending) {
+      const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text);
+      if (fence) {
+        if (marker && marker[1][0] === fence.marker[0] && marker[1].length >= fence.marker.length && !marker[2].trim()) fence = undefined;
+        else fence.code.append(text + ending);
         return;
       }
-      if (preview) {
-        chunk = preview.textContent + chunk;
-        preview.remove();
+      const quoted = /^ {0,3}>[ \t]?(.*)$/.exec(text);
+      if (quoted && depth < 8) {
+        if (!quote) {
+          const block = element("blockquote");
+          container.append(block);
+          quote = blocks(block, depth + 1);
+        }
+        quote.line(quoted[1], ending);
+        paragraph = headerCandidate = table = indentedCode = undefined;
+        lists.length = 0;
+        return;
+      }
+      quote = undefined;
+      if (table) {
+        if (text.includes("|") && !marker) {
+          tableRow(table.body, "td", cells(text), table.alignments);
+          return;
+        }
+        table = undefined;
+      }
+      if (headerCandidate && text.includes("-") && /^\s*[:|\s-]+\s*$/.test(text)) {
+        const dividers = cells(text);
+        if (dividers.length === headerCandidate.length && dividers.every(value => /^:?-{1,}:?$/.test(value))) {
+          const wrapper = element("div"), grid = element("table"), head = element("thead");
+          wrapper.className = "reply-table";
+          wrapper.tabIndex = 0;
+          wrapper.setAttribute("role", "region");
+          wrapper.setAttribute("aria-label", "Table");
+          table = {body:element("tbody"), alignments:dividers.map(value => value.endsWith(":") ? (value.startsWith(":") ? "center" : "right") : "")};
+          tableRow(head, "th", headerCandidate, table.alignments);
+          grid.append(head, table.body);
+          wrapper.append(grid);
+          paragraph.replaceWith(wrapper);
+          paragraph = headerCandidate = undefined;
+          return;
+        }
+      }
+      headerCandidate = undefined;
+      const underline = paragraph && /^ {0,3}(=+|-+)[ \t]*$/.exec(text);
+      if (underline) {
+        const level = underline[1][0] === "=" ? 1 : 2;
+        const title = element("h" + Math.min(level + headingOffset, 6));
+        while (paragraph.firstChild) title.append(paragraph.firstChild);
+        paragraph.replaceWith(title);
+        paragraph = undefined;
+        return;
+      }
+      if (marker && !(marker[1][0] === "`" && marker[2].includes("`"))) {
+        paragraph = indentedCode = undefined;
+        lists.length = 0;
+        fence = {marker:marker[1], code:codeBlock(container, marker[2].trim().split(/\s+/, 1)[0])};
+        return;
+      }
+      if (!text.trim()) {
+        paragraph = indentedCode = undefined;
+        return;
+      }
+      if (/^( {4}|\t)/.test(text) && !lists.length && !paragraph) {
+        indentedCode ||= codeBlock(container, "");
+        indentedCode.append(text.replace(/^( {4}|\t)/, "") + ending);
+        return;
+      }
+      indentedCode = undefined;
+      const heading = /^ {0,3}(#{1,6})(?:[ \t]+|$)(.*)$/.exec(text);
+      const divider = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(text);
+      if (heading || divider) {
+        paragraph = undefined;
+        lists.length = 0;
+        if (divider) container.append(element("hr"));
+        else {
+          const title = element("h" + Math.min(heading[1].length + headingOffset, 6));
+          inline(title, heading[2].replace(/\s+#+\s*$/, ""));
+          container.append(title);
+        }
+        return;
+      }
+      const item = /^( *)(?:([-+*])|(\d{1,9})[.)])[ \t]+(.+)$/.exec(text);
+      if (item) {
+        paragraph = undefined;
+        const indent = item[1].length, kind = item[2] ? "ul" : "ol";
+        while (lists.length && lists.at(-1).indent > indent) lists.pop();
+        if (lists.at(-1)?.indent === indent && lists.at(-1).kind !== kind) lists.pop();
+        if (lists.at(-1)?.indent !== indent) {
+          const list = element(kind);
+          if (kind === "ol" && item[3] !== "1") list.start = Number(item[3]);
+          (lists.at(-1)?.entry || container).append(list);
+          lists.push({indent, kind, list});
+        }
+        const level = lists.at(-1), entry = element("li");
+        level.entry = entry;
+        level.list.append(entry);
+        const task = /^\[([ xX])\]\s+(.*)$/.exec(item[4]);
+        if (task) {
+          const check = element("input");
+          check.type = "checkbox";
+          check.disabled = true;
+          check.checked = task[1] !== " ";
+          check.setAttribute("aria-label", task[2]);
+          entry.className = "reply-task";
+          entry.append(check, " ");
+        }
+        inline(entry, task ? task[2] : item[4]);
+        return;
+      }
+      if (lists.length && text.length - text.trimStart().length > lists.at(-1).indent) {
+        lists.at(-1).entry.append(" ");
+        inline(lists.at(-1).entry, text.trimStart());
+        return;
+      }
+      lists.length = 0;
+      paragraphLine(text);
+    }
+    return {line, previewTarget:() => fence?.code || indentedCode || paragraph || container};
+  }
+
+  const root = blocks(body);
+  let pending = "", preview;
+  return {
+    append(chunk, finished = false) {
+      let start = 0;
+      for (let end = chunk.indexOf("\n"); end !== -1; end = chunk.indexOf("\n", start)) {
+        preview?.remove();
         preview = undefined;
+        pending += chunk.slice(start, end);
+        const crlf = pending.endsWith("\r");
+        root.line(crlf ? pending.slice(0, -1) : pending, crlf ? "\r\n" : "\n");
+        pending = "";
+        start = end + 1;
       }
-      const lines = chunk.split("\n");
-      const partial = lines.pop();
-      for (const raw of lines) {
-        if (raw.endsWith("\r")) line(raw.slice(0, -1), "\r\n");
-        else line(raw, "\n");
-      }
-      if (!partial) return;
+      const tail = chunk.slice(start);
+      pending += tail;
       if (finished) {
-        line(partial, "");
-      } else {
-        preview = document.createElement("span");
-        preview.textContent = partial;
-        (fence?.code || body).append(preview);
+        preview?.remove();
+        preview = undefined;
+        if (pending) root.line(pending, "");
+        pending = "";
+      } else if (tail) {
+        if (!preview) {
+          preview = document.createTextNode("");
+          root.previewTarget().append(preview);
+        }
+        preview.appendData(tail);
       }
     },
   };
+}
+
+function editorCodeBlock(container, language) {
+  const block = document.createElement("div");
+  block.className = "reply-code";
+  const bar = document.createElement("div");
+  const caption = document.createElement("span");
+  caption.textContent = language || "Code";
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.textContent = "Copy";
+  copy.setAttribute("aria-label", "Copy code");
+  const pre = document.createElement("pre");
+  const code = document.createElement("code");
+  pre.append(code);
+  bar.append(caption, copy);
+  block.append(bar, pre);
+  container.append(block);
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      copy.textContent = "Copied";
+    } catch {
+      // Embedded webviews can restrict the asynchronous clipboard API.
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      copy.textContent = document.execCommand("copy") ? "Copied" : "Code selected";
+    }
+    setTimeout(() => { copy.textContent = "Copy"; }, 1800);
+  };
+  return code;
 }

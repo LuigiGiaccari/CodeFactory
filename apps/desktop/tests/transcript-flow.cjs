@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 
 module.exports = async function verifyTranscript(app, page) {
+  await require("../../editor/tests/markdown-ui.cjs")(page,true);
   const contentsId = await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith("/index.html")).webContents.id);
   const emit = (...messages) => app.evaluate(({ webContents }, { contentsId, messages }) => {
