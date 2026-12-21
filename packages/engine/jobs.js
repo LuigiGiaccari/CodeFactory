@@ -24,6 +24,7 @@ async function location(home, root, sessionId) {
 function metadata(request,state) {
   return {
     id:request.id,command:request.command,args:request.args,startedAt:request.startedAt,
+    ...(Number.isSafeInteger(request.turnStart) && {turnStart:request.turnStart}),
     ...(request.folder && {folder:request.folder}),
     state:state.state,updatedAt:state.updatedAt,
     ...(state.exitCode != null && {exitCode:state.exitCode}),
@@ -63,7 +64,8 @@ export function jobActions(home, activeTurn) {
         const executable = await findExecutable(proposal.command,cwd);
         input.signal?.throwIfAborted();
         const id=randomUUID(), dir=path.join(parent,id);
-        const request={...proposal,workspace:root,...(folder && {folder}),id,executable,startedAt:new Date().toISOString()};
+        const request={...proposal,workspace:root,...(folder && {folder}),id,executable,startedAt:new Date().toISOString(),
+          ...(Number.isSafeInteger(activeTurn?.start) && {turnStart:activeTurn.start})};
         await fs.mkdir(parent,{recursive:true,mode:0o700});
         await fs.mkdir(dir,{mode:0o700});
         const draft=path.join(dir,"request.tmp");

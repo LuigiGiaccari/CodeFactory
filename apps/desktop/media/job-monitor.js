@@ -6,6 +6,8 @@
   const reuse = by("jobMonitorReuse");
   const search = by("jobLogSearch"), query = by("jobLogQuery"), excerpt = by("jobLogExcerpt");
   const ask = by("jobAskOutput"), selectionStatus = by("jobSelectionStatus");
+  const chat = by("chat");
+  let jobLink;
   let selection, conversationKey, busy = false, attaching = false;
   let savedLog, matchIndex = 0, matchCount = 0;
   const active = item => item && (item.state === "running" || item.state === "starting");
@@ -92,6 +94,46 @@
     else if (item.signal) text += " · " + item.signal;
     return text;
   }
+  function showTurnJobs() {
+    for (const job of [...items].reverse()) {
+      if (!Number.isSafeInteger(job.turnStart)) continue;
+      const prompt=chat.querySelector('article[data-role="user"][data-message-index="'+job.turnStart+'"]');
+      // The reply may be outside the current history page or separated by steering.
+      const next=prompt?.nextElementSibling;
+      const owner=chat.querySelector('article[data-job-turn="'+job.turnStart+'"]') ||
+        (next?.dataset.role==="assistant" ? next : prompt);
+      if (!owner) continue;
+      let card=chat.querySelector('.turn-job[data-job="'+CSS.escape(job.id)+'"]');
+      if (!card) {
+        card=document.createElement("section");
+        card.className="turn-job"; card.dataset.job=job.id;
+        const label=document.createElement("strong"), badge=document.createElement("span");
+        label.textContent="Background job"; badge.className="turn-job-state";
+        const command=document.createElement("code");
+        command.textContent=formatJobCommand(job);
+        const open=document.createElement("button");
+        open.type="button"; open.className="work-path";
+        open.dataset.openJob=job.id; open.setAttribute("aria-controls","jobMonitorPanel");
+        open.textContent="Open output";
+        card.append(label,badge,command,open);
+      }
+      if (card.parentNode!==owner)
+        owner.insertBefore(card,owner.dataset.role==="assistant" ? owner.querySelector(".turn-body") : null);
+      if (card.dataset.state!==job.state || card.querySelector(".turn-job-state").textContent!==status(job)) {
+        card.dataset.state=job.state;
+        card.querySelector(".turn-job-state").textContent=status(job);
+      }
+    }
+  }
+  // History paging and steering can replace the visible rows while a job runs.
+  new MutationObserver(changes=>{
+    if (changes.some(change=>change.target===chat || change.type==="attributes")) showTurnJobs();
+  }).observe(chat,{childList:true,subtree:true,attributes:true,attributeFilter:["data-message-index","data-job-turn"]});
+  chat.addEventListener("click",event=>{
+    const link=event.target.closest("[data-open-job]");
+    if (!link || !sessionId) return;
+    openPanel(link.dataset.openJob,false,link);
+  });
   function latestJob() {
     // A long-running build may finish after a job that started more recently.
     return items.find(active) || items.reduce((last,item)=>!last || item.updatedAt>last.updatedAt ? item : last,undefined);
@@ -109,6 +151,7 @@
     toggle.setAttribute("aria-label","Background jobs · " + label);
   }
   function closePanel() {
+    jobLink=undefined;
     clearSearch();
     panel.hidden = true;
     toggle.setAttribute("aria-expanded","false");
@@ -133,7 +176,7 @@
     clearTimeout(timer);
     if (!workspaceKey || !sessionId) return;
     api.postMessage({type:action,monitorTicket:++ticket,workspaceKey,sessionId,
-      id:selectedId,includeOutput:!panel.hidden,includeRetainedLog:!search.hidden && !savedLog});
+      id:selectedId,exactJob:!!jobLink,includeOutput:!panel.hidden,includeRetainedLog:!search.hidden && !savedLog});
   }
   function clearSearch() {
     clearSelection();
@@ -242,12 +285,19 @@
     }
   }
   function close() {
+    const origin=jobLink;
     closePanel();
-    toggle.focus();
+    (origin?.isConnected ? origin : toggle).focus();
     request();
   }
-  function openPanel(id,searchLog=false) {
+  function openPanel(id,searchLog=false,link) {
     clearSearch();
+    jobLink=link;
+    if (output.dataset.job!==id) {
+      output.textContent=by("jobMonitorCommand").textContent="";
+      delete output.dataset.job;
+      reuse.hidden=true;
+    }
     selectedId = id;
     if (selectedId) by("jobs").dataset.inspectedJob = selectedId;
     panel.hidden = false;
@@ -290,6 +340,14 @@
   api.onMessage(message=>{
     if (message.type === "clear") { conversationKey=undefined; busy=false; reset(); }
     if (message.type === "running") { busy=true; conversationKey=message.conversationKey; clearSelection(); }
+    if (message.type === "agentJobStarted" && message.conversationKey===conversationKey && message.workspaceKey===workspaceKey) {
+      if (sessionId && sessionId!==message.sessionId) return;
+      sessionId=message.sessionId;
+      items=[message.job,...items.filter(item=>item.id!==message.job.id)];
+      updateToggle();
+      showTurnJobs();
+      if (!cancelling) request();
+    }
     if (message.type === "finished" || (message.type === "error" && !message.background)) busy=false;
     if (message.type === "location" && workspaceKey !== message.workspaceKey) {
       reset();
@@ -311,7 +369,13 @@
     } else {
       items = message.items;
       updateToggle();
-      if (!items.length) closePanel();
+      showTurnJobs();
+      if (jobLink && !items.some(item=>item.id===selectedId)) {
+        const link=jobLink;
+        closePanel();
+        link.textContent="Output unavailable in this conversation";
+        link.disabled=true;
+      } else if (!items.length) closePanel();
       if (!panel.hidden) renderPanel(message);
     }
     if (items.some(active) || (!panel.hidden && message.error))

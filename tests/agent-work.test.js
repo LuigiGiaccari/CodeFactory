@@ -94,7 +94,7 @@ test("cancelling the parent stops both active investigators and releases the ses
 
 test("an agent starts a job once, reads its observed exit, and cannot access it in another chat",async t=>{
   const args=["-e","setTimeout(()=>{console.log('finished-test');process.exitCode=7;},100)"];
-  const approvals=[];
+  const approvals=[], starts=[];
   let jobId;
   const {workspace,engine}=await setup(t,async ({messages,tools:available})=>{
     const request=messages.findLast(message=>message.role==="user").content, last=messages.at(-1);
@@ -118,7 +118,7 @@ test("an agent starts a job once, reads its observed exit, and cannot access it 
     assert.match(report.output,/finished-test/);
     return {content:"Observed failed check."};
   });
-  const result=await engine.run({workspace,prompt:"Run a long test",approveCommand:proposal=>{
+  const result=await engine.run({workspace,prompt:"Run a long test",onJobStarted:event=>starts.push(event),approveCommand:proposal=>{
     approvals.push(proposal);
     return proposal.command===process.execPath && JSON.stringify(proposal.args)===JSON.stringify(args);
   }});
@@ -126,6 +126,12 @@ test("an agent starts a job once, reads its observed exit, and cannot access it 
   assert.equal(approvals.length,1);
   assert.equal(result.work.commands.length,1);
   assert.equal(result.work.commands[0].jobId,jobId);
+  assert.equal(starts.length,1);
+  assert.equal(starts[0].sessionId,result.sessionId);
+  assert.equal(starts[0].job.id,jobId);
+  assert.deepEqual(starts[0].job.args,args);
+  const [savedJob]=await engine.jobs({workspace,sessionId:result.sessionId});
+  assert.equal(savedJob.turnStart,result.userMessageIndex);
   assert.deepEqual(result.work.commands[0].args,args);
   assert.equal(result.work.commands[0].exitCode,7);
   assert.match(result.work.commands[0].stdout,/finished-test/);
