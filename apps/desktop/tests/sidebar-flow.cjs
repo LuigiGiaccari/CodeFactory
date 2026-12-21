@@ -17,6 +17,15 @@ async function eventually(check) {
 module.exports = async function verifySidebar(app,page,workspace) {
   const history=page.locator("[data-session-id]");
   assert.equal(await history.count(),1);
+  // Hold a real click while New clears the active chat and refreshes its history.
+  const saved = await history.getAttribute("data-session-id");
+  await history.hover();
+  await page.mouse.down();
+  try {
+    await page.evaluate(()=>document.getElementById("new").click());
+    await page.waitForFunction(()=>!document.getElementById("sessions").value && !document.getElementById("prompt").readOnly);
+  } finally { await page.mouse.up(); }
+  await page.waitForFunction(id=>document.getElementById("sessions").value===id,saved);
   const recent = page.getByRole("heading", { name:"Recent", exact:true });
   const create = page.getByRole("button", { name:"New conversation", exact:true });
   const recentBox = await recent.boundingBox(), createBox = await create.boundingBox();

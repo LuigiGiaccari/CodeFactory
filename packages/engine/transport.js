@@ -343,7 +343,7 @@ export async function complete({ connection, model, messages, tools, options, pr
     }
   }
   async function accept(packet, streamingPacket) {
-    const snapshot = readProviderUsage(packet?.usage, connection.usageCurrency);
+    const snapshot = readProviderUsage(packet?.usage ?? packet?.error?.usage, connection.usageCurrency);
     if (snapshot) {
       // Counters on repeated stream frames are cumulative, never additive.
       usage = { ...usage, ...snapshot };

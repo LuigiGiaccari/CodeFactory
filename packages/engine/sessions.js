@@ -6,7 +6,7 @@ import { publishFile as publishJournal, readJson, updateFile, withFileLock } fro
 import { outsideWorkspace } from "./private-directory.js";
 import { workspaceStorageKey } from "./workspace-storage.js";
 import { readActDefaults } from "./act-permissions.js";
-import { expandJournal, historyPage, packJournal, visibleMessages } from "./history.js";
+import { expandJournal, historyPage, lastMessageIndex, packJournal, visibleMessages } from "./history.js";
 
 export function dataHome() {
   const native = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
@@ -22,8 +22,8 @@ async function location(home, workspace) {
 
 // Keep the sidebar fields together on the first line of the same atomic JSON
 // manifest, so even a cold sidebar can list chats without loading transcripts.
-function serializeManifest({sessionId,title,updatedAt,outcome,promptDraft,attentionHeader,...body}) {
-  const header = JSON.stringify({sessionId,title,updatedAt,...(outcome && {outcome}),attentionHeader:true,
+function serializeManifest({sessionId,title,updatedAt,outcome,promptDraft,attentionAt,attentionHeader,...body}) {
+  const header = JSON.stringify({sessionId,title,updatedAt,...(outcome && {outcome}),attentionHeader:true,...(attentionAt && {attentionAt}),
     ...(promptDraft && {promptDraft:true})});
   return header.slice(0,-1) + ",\n" + JSON.stringify(body).slice(1);
 }
@@ -55,7 +55,9 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   const items = [];
   const entries = new Set(names);
   async function readItem(name) {
-    const { sessionId, title, updatedAt, outcome, promptDraft } = await readSessionHeader(path.join(dir,name),needOutcome);
+    const header = await readSessionHeader(path.join(dir,name),needOutcome);
+    const { sessionId, title, outcome, promptDraft } = header;
+    const updatedAt = needOutcome ? header.attentionAt ?? header.updatedAt : header.updatedAt;
     if (promptDraft && sessionId!==includeDraftId) return null;
     const stem = name.slice(0,-5);
     const displayTitle = entries.has(stem+".title") ? await fs.readFile(path.join(dir,stem+".title"),"utf8") : title;
@@ -176,14 +178,17 @@ export { publishJournal };
 
 export async function acknowledgeAttention(home,workspace,{sessionId,updatedAt}) {
   const stem = await preferenceStem(home,workspace,sessionId);
-  const current = await readSessionHeader(stem+".json",true);
-  if (!["complete","failed","cancelled"].includes(current.outcome) || current.updatedAt !== updatedAt)
-    throw Error("This conversation changed. Review the latest result.");
-  const tmp = stem + "." + randomUUID() + ".tmp";
-  try {
-    await fs.writeFile(tmp,updatedAt,{flag:"wx",mode:0o600});
-    await publishJournal(tmp,stem+".reviewed");
-  } finally { await fs.rm(tmp,{force:true}); }
+  const marker = stem+".reviewed";
+  await withFileLock(marker,"Conversation review",async () => {
+    const current = await readSessionHeader(stem+".json",true);
+    if (!["complete","failed","cancelled"].includes(current.outcome) || (current.attentionAt ?? current.updatedAt) !== updatedAt)
+      throw Error("This conversation changed. Review the latest result.");
+    const tmp = marker + "." + randomUUID() + ".tmp";
+    try {
+      await fs.writeFile(tmp,updatedAt,{flag:"wx",mode:0o600});
+      await publishJournal(tmp,marker);
+    } finally { await fs.rm(tmp,{force:true}); }
+  },3000);
 }
 
 export async function readManifest(home, workspace, id) {
@@ -269,14 +274,27 @@ export async function withSession(home, workspace, requested, callback, active=f
       }
       catch (error) { if (error.code === "ENOENT") throw new Error("Session not found in this workspace."); throw error; }
     } else session.actPermissions = await readActDefaults(preferencesHome,root);
+    let lastIndex = lastMessageIndex(session), lastOutcome = session.outcome;
+    let attentionAt = session.attentionAt ?? session.updatedAt;
     const save = async () => {
-      session.updatedAt = new Date().toISOString();
+      const now = Date.now();
+      session.updatedAt = new Date(now).toISOString();
+      const index = lastMessageIndex(session);
+      // Accounting and chat settings change the journal, but only a new
+      // transcript entry or outcome gives the attention inbox a new result.
+      if (!attentionAt || index !== lastIndex || session.outcome !== lastOutcome) {
+        const previous = Date.parse(attentionAt);
+        attentionAt = previous >= now ? new Date(previous + 1).toISOString() : session.updatedAt;
+      }
       const tmp = file + "." + randomUUID() + ".tmp";
       try {
         const next = await packJournal(home,root,session,manifest);
+        if (session.outcome) next.attentionAt = attentionAt;
         await fs.writeFile(tmp, serializeManifest(next), { mode: 0o600, flag: "wx" });
         await publishJournal(tmp,file);
         manifest = next;
+        lastIndex = index;
+        lastOutcome = session.outcome;
       } finally { await fs.rm(tmp, { force: true }); }
     };
     return await callback(session, root, save);
