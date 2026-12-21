@@ -6,6 +6,27 @@ import test from "node:test";
 import {setup} from "./package-fixture.js";
 import repair from "../../../tests/repair-fixture.cjs";
 
+test("a missing model or profile ID cannot silently select a different route", async t => {
+  const {workspace, run, json, requests} = await setup(t);
+  const root = await workspace("explicit routing");
+  for (const selector of ["model","profile"]) {
+    for (const value of ["","   "]) {
+      const option = ["--" + selector, value];
+      const preview = await run(["route","--stdin","--json",...option], {input:'{"model":"standard"}'});
+      assert.equal(preview.code,1,preview.out);
+      assert.match(preview.err,new RegExp("--" + selector));
+      const result = await run(["run","--stream","--workspace",root,"--prompt","resume",...option]);
+      assert.equal(result.code,1,result.out);
+      const failure = JSON.parse(result.out);
+      assert.equal(failure.status,"failed");
+      assert.match(failure.error,new RegExp("--" + selector));
+      assert.equal(failure.sessionId,undefined);
+    }
+  }
+  assert.equal(requests.length,0);
+  assert.deepEqual(await json(["sessions","--workspace",root]),[]);
+});
+
 test("CLI from the extracted portable ZIP", async t => {
   const {run,json,fail,workspace,requests,stream,profile,home,version,extracted} = await setup(t);
 

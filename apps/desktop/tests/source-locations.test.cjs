@@ -4,6 +4,7 @@ const path = require("node:path");
 const os = require("node:os");
 const fs = require("node:fs/promises");
 const {pathToFileURL} = require("node:url");
+const {spawnSync} = require("node:child_process");
 const {outputLocations} = require("../media/source-locations.js");
 const {resolveLocations} = require("../workspace-files.cjs");
 
@@ -51,4 +52,24 @@ test("output resolves only known files inside the exact active workspace",async 
   const valid = [relative,"./"+relative,absolute,pathToFileURL(absolute).href];
   const invalid = [other,"../outside.cjs","src/../"+relative,"alias.cjs","missing.ts","src"];
   assert.deepEqual(await resolveLocations(workspace,[...valid,...invalid]),valid.map(name => [name,relative]));
+});
+
+test("V8 stack frames retain the entire absolute path when a folder contains spaces and apostrophes",async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(),"cf-stack-"));
+  t.after(() => fs.rm(root,{recursive:true,force:true}));
+  const relative = "O'Brien Labs/entry.cjs", decoy = "Labs/entry.cjs";
+  for (const name of [relative,decoy]) await fs.mkdir(path.dirname(path.join(root,name)),{recursive:true});
+  const file = path.join(root,relative);
+  await fs.writeFile(file,"function check() { throw new Error('test'); }\ncheck();\n");
+  await fs.writeFile(path.join(root,decoy),"// Different file\n");
+  const result = spawnSync(process.execPath,[file],{encoding:"utf8"});
+  assert.equal(result.status,1);
+  const frame = result.stderr.split(/\r?\n/).find(line=>line.startsWith("    at check ("));
+  assert.ok(frame);
+  for (const text of [frame,"    at "+file+":1:26","    at async "+pathToFileURL(file).href+":1:26"]) {
+    const [location] = outputLocations(text);
+    assert.ok(location,text);
+    assert.equal(text.slice(location.start,location.end),location.path+":1:26");
+    assert.deepEqual(await resolveLocations(root,[location.path]),[[location.path,relative]],text);
+  }
 });

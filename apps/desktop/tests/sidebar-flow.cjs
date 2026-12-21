@@ -66,13 +66,27 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await page.locator("[data-session-id]").filter({hasText:"A second workspace conversation"}).waitFor();
     assert.equal(await page.locator("#chat article").first().locator(".turn-body").textContent(),"hello");
     const actions = page.getByRole("button",{name:"Actions for A second workspace conversation",exact:true});
+    const peerSession = await actions.getAttribute("data-actions-for");
     await actions.press("Enter");
     await page.getByRole("menuitem",{name:"Rename"}).press("Enter");
     await page.locator("#sideNameInput").fill("Invoice audit");
+    // Reopen the row menu as soon as the rename dialog stops being modal.
+    // Chromium dispatches its native close event after this interaction.
+    const nextMenu = await page.locator("#sideNameDialog").evaluateHandle((dialog,id)=>{
+      const observer=new MutationObserver(()=>{
+        if (dialog.open) return;
+        observer.disconnect();
+        document.querySelector('[data-actions-for="'+CSS.escape(id)+'"]').click();
+        document.getElementById("sideNameAction").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true,cancelable:true}));
+      });
+      observer.observe(dialog,{attributes:true,attributeFilter:["open"]});
+      return {closed:new Promise(resolve=>dialog.addEventListener("close",()=>queueMicrotask(resolve),{once:true}))};
+    },peerSession);
     await page.locator("#sideNameInput").press("Enter");
     await peer.getByRole("heading",{name:"Invoice audit",exact:true}).waitFor();
-    await page.getByRole("button",{name:"Actions for Invoice audit"}).press("Enter");
-    await page.getByRole("menuitem",{name:"Rename"}).press("ArrowDown");
+    await nextMenu.evaluate(menu=>menu.closed);
+    await nextMenu.dispose();
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"sidePinAction");
     await page.keyboard.press("Enter");
     await peer.locator("#sidePinnedList").getByRole("button",{name:"Invoice audit",exact:true}).waitFor();
     await page.locator("#sideFilterToggle").click();

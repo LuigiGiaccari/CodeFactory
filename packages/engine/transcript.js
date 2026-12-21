@@ -66,8 +66,12 @@ function fromMarkdown(raw,aliases) {
   for (const line of raw.split(/\r?\n/)) {
     const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (marker) {
-      if (!fence) fence=marker[1];
-      else if (marker[1][0] === fence[0] && marker[1].length>=fence.length && !marker[2].trim()) fence=undefined;
+      if (fence) {
+        if (marker[1][0] === fence[0] && marker[1].length>=fence.length && !marker[2].trim()) fence=undefined;
+      } else if (marker[1][0] === "~" || !marker[2].includes("`")) {
+        // A backtick fence cannot have backticks in its info string.
+        fence=marker[1];
+      }
     }
     const heading = !fence && /^##\s+(.+?)\s*$/.exec(line);
     if (heading && sections.has(heading[1].toLowerCase())) {
@@ -192,7 +196,19 @@ export async function importConversation(home,config,{workspace,file,task,speake
   const {data,key}=await load(file,config,speaker);
   const tasks=Array.isArray(data?.tasks) ? data.tasks : [data];
   if (!tasks.length || tasks.length>10000) throw new Error("Choose a file containing conversations.");
-  const choices=tasks.map((item,i)=>({id:String(item?.id ?? i),title:String(item?.title || "Conversation "+(i+1)).slice(0,160)}));
+  // Keep explicit IDs addressable even when another task's positional fallback
+  // or repeated ID matches. Generated IDs also appear in the CLI's --list.
+  const explicitIds=new Set(tasks.filter(item=>item?.id!=null).map(item=>String(item.id)));
+  const assigned=new Set();
+  let nextId=tasks.length;
+  const choices=tasks.map((item,i)=>{
+    let id=String(item?.id ?? i);
+    if (assigned.has(id) || (item?.id==null && explicitIds.has(id))) {
+      do { id=String(nextId++); } while (explicitIds.has(id));
+    }
+    assigned.add(id);
+    return {id,title:String(item?.title || "Conversation "+(i+1)).slice(0,160)};
+  });
   if (preview) return {choices,possibleSpeakers:data?.possibleSpeakers || []};
   if (data?.possibleSpeakers?.length && !speaker)
     throw new Error("Choose the assistant heading with --speaker or configure importing.assistantHeadings.");

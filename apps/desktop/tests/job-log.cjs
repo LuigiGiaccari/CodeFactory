@@ -7,6 +7,7 @@ exports.script = [
   "console.log('build-diagnostic.cjs:2:3 missing-file.cjs:1:1');",
   "console.log('compiler ERROR CF123 first occurrence');",
   "console.log('progress line\\n'.repeat(8000));",
+  "console.log('    at '+require('node:path').resolve(\"O'Brien Labs/stack-entry.cjs\")+':2:3');",
   "console.log('compiler ERROR CF123 second occurrence');",
   "console.log(JSON.stringify(process.argv.slice(1)));",
   "process.exitCode=2;",
@@ -32,6 +33,14 @@ exports.afterRestart = async function afterRestart(page) {
   assert.equal(await query.inputValue(),"diagnostic.cjs");
   assert.equal(await panel.locator("#jobLogCount").textContent(),"Match 1 of 1");
   assert.equal(await link.locator("mark").textContent(),"diagnostic.cjs");
+  await page.locator("#sideConversations").click();
+  await query.fill("stack-entry.cjs");
+  await panel.locator("#jobLogExcerpt").getByRole("button",{name:/O'Brien Labs[\\/]stack-entry\.cjs:2:3$/}).press("Enter");
+  await page.waitForFunction(()=>{
+    const preview=document.getElementById("sideFilePreview");
+    return document.activeElement===preview && preview.value.startsWith("// Stack source\n") &&
+      preview.selectionStart==="// Stack source\n  ".length;
+  });
   await page.locator("#sideConversations").click();
   await panel.getByLabel("Find in saved output").fill("error CF123");
   await panel.getByText("Match 1 of 2",{exact:true}).waitFor();

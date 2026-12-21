@@ -9,14 +9,18 @@ function outputLocations(text) {
   // Keep balanced route groups and dynamic segments inside an unquoted filename.
   const barePath = String.raw`(?:[^\s:;=<>()\[\]{}"',]|\([^():\s]*\)|\[[^\[\]:\s]*\])+`;
   const token = String.raw`((?:file:\/\/\/?)?(?:[a-z]:[\\/])?${barePath})`;
-  const pattern = new RegExp(String.raw`(?:^|[\s(\[{=])(?:${quoted}|${frame}|${token}):(\d+)(?::(\d+))?(?=$|[\s:;)\]},"'\x60]|\.(?:\s|$))`,"gi");
+  // V8 emits unquoted absolute paths, including spaces, in named and anonymous frames.
+  const stack = String.raw`^[\t ]*at (?:[^\r\n]*? \(|(?:async )?)((?:file:\/\/|[a-z]:[\\/]|[\\/])[^\r\n]+?)(?=:\d+:\d+\)?[\t ]*\r?$)`;
+  const diagnostic = String.raw`(?:^|[\s(\[{=])(?:${quoted}|${frame}|${token})`;
+  const pattern = new RegExp(String.raw`(?:${diagnostic}|${stack}):(\d+)(?::(\d+))?(?=$|[\s:;)\]},"'\x60]|\.(?:\s|$))`,"gim");
   for (const match of text.matchAll(pattern)) {
-    const path = match[1] ?? match[2] ?? match[3] ?? match[4];
-    const line = Number(match[5]), column = match[6] === undefined ? undefined : Number(match[6]);
+    const [,doubleQuoted,singleQuoted,framed,bare,absolute,lineText,columnText] = match;
+    const path = doubleQuoted ?? singleQuoted ?? framed ?? bare ?? absolute;
+    const line = Number(lineText), column = columnText === undefined ? undefined : Number(columnText);
     if (path.length > 4096 || !Number.isSafeInteger(line) || line < 1 ||
         (column !== undefined && (!Number.isSafeInteger(column) || column < 1))) continue;
     const end = match.index + match[0].length;
-    const length = path.length + (match[1] || match[2] ? 2 : 0) + 1 + match[5].length + (match[6] ? match[6].length+1 : 0);
+    const length = path.length + (doubleQuoted || singleQuoted ? 2 : 0) + 1 + lineText.length + (columnText ? columnText.length+1 : 0);
     locations.push({start:end-length,end,path,line,column});
   }
   return locations;
