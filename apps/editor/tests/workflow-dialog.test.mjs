@@ -883,6 +883,7 @@ for (const client of ["editor","desktop"]) {
     assert.match(ui.get("insightHitsHelp").textContent,/Cache-read counts are unavailable for individual calls/);
     ui.click("closeInsights");
     assert.equal(ui.active(),undefined);
+    Object.defineProperty(ui.get("chat"),"lastElementChild",{get(){return this.children.at(-1);}});
     ui.receive({type:"running",conversationKey:"active"});
     ui.receive({type:"skillsLoaded",conversationKey:"earlier-turn",skills:[{name:"Stale",tokens:1}]});
     assert.equal(ui.get("loadedSkills").hidden,true);
@@ -894,9 +895,15 @@ for (const client of ["editor","desktop"]) {
     ui.receive({type:"turnActivity",phase:"generation",model:"fixture",toolCalls:0});
     assert.equal(ui.get("turnActivity").textContent,"Thinking…");
     ui.receive({type:"delta",text:"Ready."});
+    assert.equal(ui.get("turnActivity").textContent,"Writing reply…");
+    assert.equal(ui.get("turnActivity").dataset.running,"true");
+    const endedAt = "2026-03-01T10:11:12.000Z";
+    ui.receive({type:"finished",outcome:"complete",endedAt});
     assert.equal(ui.get("turnActivity").textContent,"");
-    ui.receive({type:"finished",outcome:"complete"});
-    assert.equal(ui.get("turnActivity").textContent,"");
+    assert.equal(ui.get("turnActivity").dataset.running,undefined);
+    const stamp = ui.get("chat").lastElementChild.children.at(-1);
+    assert.equal(stamp.dateTime,endedAt);
+    assert.match(stamp.textContent,/^Finished · /);
     assert.match(ui.get("insightLastTurn").textContent,/Completed.*fixture.*total/);
     assert.equal(ui.get("loadedSkills").hidden,false);
     ui.receive({type:"clear"});

@@ -7,20 +7,20 @@ import { defaultProfilePath, loadProfile, listModels, modelCatalog, priceTier } 
 import { budgetPause, checkedBudget, DEFAULT_CONVERSATION_BUDGET, requestInspector } from "./request-insights.js";
 import { turnDiagnostics, writeReport } from "./reports.js";
 import { safeProviderDetails } from "./provider-details.js";
-import { automaticInputLimit, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
+import { automaticInputLimit, isModelExcluded, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
 import { agentTools, customizationCatalog, selectedInstructions, setCustomizationEnabled } from "./customizations.js";
-import { announcesToolAction, formatAnswer, reviewEdits } from "./finish-turn.js";
+import { announcesToolAction, formatAnswer, generateConversationTitle, reviewEdits } from "./finish-turn.js";
 import { reviewChanges } from "./git-review.js";
 import { routerPreferences } from "./router-settings.js";
-import { dataHome, deleteSession, followupPreference, listSessions, organizeSession, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
+import { dataHome, deleteSession, followupPreference, hasConversationRename, listSessions, organizeSession, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { complete } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, draftTokenBreakdown, estimateTokens, projected } from "./context.js";
 import { listWorkflows, expandWorkflow } from "./workflows.js";
 import { applyWorkerBudget, withinWorkerBudget } from "./worker-budget.js";
 import { suggest, secondaryText } from "./suggestions.js";
-import { memoryCall, memoryEnabled, memoryPrompt, memoryTools, privateActions } from "./private-state.js";
+import { memoryCall, memoryEnabled, memoryPrompt, memoryToolsFor, privateActions } from "./private-state.js";
 import { withWorktreeRun, worktreeActions } from "./worktrees.js";
 import { jobActions } from "./jobs.js";
 import { projectActions } from "./project-actions.js";
@@ -240,6 +240,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (storedRequest.content.startsWith(savedPrefix)) storedRequest.modelDirectiveLength = savedPrefix.length;
   }
   const start = (session.messageOffset ?? 0) + session.messages.length;
+  let titleModel = start === 0 && !session.title && !input.sideQuestion && input.prompt?.trim()
+    ? config.conversationTitle?.model : undefined;
   const messages = session.messages;
   if (!input.contextOnly || save || request.content) messages.push(storedRequest);
   if (save) {
@@ -257,7 +259,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (layout) input.onAttachmentReceipt?.({index:start,text:storedRequest.content,attachments:layout});
   }
 
-  const scope = {home:input.preferencesHome, workspace:root, config};
+  const scope = {home:input.preferencesHome,projectMemoryHome:input.projectMemoryHome, workspace:root, config};
   let notes = "";
   const memoryAllowed = toolsEnabled && await memoryEnabled(scope);
   const editor = toolsEnabled && input.editorTools;
@@ -265,6 +267,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const editorDefinition=editor?.definitions?.find(tool=>tool.type==="function" && tool.function?.name==="editor_context");
   const renameDefinition = permissions && !input.sideQuestion && editor?.prepareRename &&
     editor.definitions.find(tool=>tool.function?.name==="rename_symbol");
+  const memoryTools = memoryToolsFor(scope.projectMemoryHome);
   const permittedMemory = input.sideQuestion ? memoryTools.filter(tool => tool.function.name === "recall_memory") : memoryTools;
   const availableTools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? [...permittedMemory,chatEvidenceTool] : []),
     investigationTool, consultModelTool,
@@ -757,9 +760,23 @@ async function runTurn(config, home, session, root, save, request, input, permis
         onText?.(note);
       }
       messages.push({ role: "assistant", content: clean(answer) });
+      if (titleModel && !input.steering?.pending().length) {
+        const entry = config.models.find(item => item.id === titleModel);
+        const overBudget = session.spendingBudget && priceTier(entry) !== "free" &&
+          budgetPause(session.spendingBudget,conversationCost(session));
+        if (!overBudget && !isModelExcluded(config,routing,titleModel) && !await hasConversationRename(home,root,session.sessionId)) {
+          activity.phase("naming");
+          const title = await generateConversationTitle({config,model:titleModel,prompt:input.prompt.slice(directive?.prefix ?? 0),
+            trackedCall,clean:text=>redact(clean(text)),signal});
+          if (title) session.title = title;
+        }
+        titleModel = undefined;
+      }
       if (await applySteering()) continue;
       session.outcome = "complete";
-      session.restartTurns.at(-1).metrics = activity.finish("complete");
+      const completedTurn = session.restartTurns.at(-1);
+      completedTurn.metrics = activity.finish("complete");
+      completedTurn.endIndex = lastMessageIndex(session);
       const review=await saveTurnWork(home,root,session,input.work);
       await save();
       return { text: fullText, model: respondingModel, sessionId: session.sessionId, userMessageIndex:start, attempted, loadedSkills:custom.loadedSkills,
@@ -836,9 +853,14 @@ async function runTurn(config, home, session, root, save, request, input, permis
 }
 
 export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFILE || defaultProfilePath(),
-  home = dataHome(), preferencesHome = home } = {}) {
+  home = dataHome(), preferencesHome = home, projectMemory = false, defaultProjectRoots } = {}) {
   const file = await fs.realpath(profilePath);
   const config = await loadProfile(file);
+  const projectMemoryHome = projectMemory ? home : undefined;
+  async function inheritProjectRoots(session,root,sessionId) {
+    if (defaultProjectRoots && (!sessionId || session.promptDraft) && !session.projectRoots)
+      session.projectRoots = await defaultProjectRoots(root);
+  }
   const inspector = requestInspector();
   const fileFingerprints = new Map();
   const mcpSettings = mcpProfileSettings(file,config);
@@ -963,7 +985,9 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         return {name:action.name,sessionId:session.sessionId,job};
       },preferencesHome));
     },
-    ...privateActions({home:preferencesHome, sessionHome:home, config}),
+    ...privateActions({home:preferencesHome, sessionHome:home,projectMemoryHome, config}),
+    draftProjectState:defaultProjectRoots && (async workspace =>
+      stateOf(home,workspace,{projectRoots:await defaultProjectRoots(workspace)})),
     ...modelFavorites(preferencesHome, config.models),
     ...mailActions(home),
     async actPermissions({workspace,sessionId} = {}) {
@@ -999,7 +1023,10 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       return {sources,truncated};
     },
     async sessionState({ workspace, sessionId }) {
-      return stateOf(home, await fs.realpath(workspace || process.cwd()), await readManifest(home, workspace, sessionId));
+      const root = await fs.realpath(workspace || process.cwd());
+      const session = await readManifest(home,workspace,sessionId);
+      await inheritProjectRoots(session,root,sessionId);
+      return stateOf(home,root,session);
     },
     async readPlan({ workspace, sessionId }) {
       return planContents(home, await fs.realpath(workspace || process.cwd()), await readManifest(home, workspace, sessionId));
@@ -1111,8 +1138,9 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         ? {role:"user",content:prepared.sections.join("\n\n")} : userMessage(input.prompt,prepared);
       const root = await fs.realpath(input.workspace || process.cwd());
       const session = input.sessionId ? await readActiveSession(home,root,input.sessionId) : {messages:[]};
+      await inheritProjectRoots(session,root,input.sessionId);
       session.mode = input.sideQuestion ? "ask" : validMode(input.mode ?? session.mode ?? "act");
-      return runConversation(await routingConfig(root),home,session,root,undefined,request,{...input,prepared,preferencesHome,fileFingerprints});
+      return runConversation(await routingConfig(root),home,session,root,undefined,request,{...input,prepared,preferencesHome,projectMemoryHome,fileFingerprints});
     },
     sessions: (workspace,includeDraftId) => listSessions(home,workspace,undefined,false,includeDraftId),
     originalPrompt: async ({workspace,sessionId}) => openingPrompt(home,await readManifest(home,workspace,sessionId)),
@@ -1151,6 +1179,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       input.signal?.throwIfAborted();
       const activity = trackTurn(input.onActivity);
       return withWorktreeRun(home, input.workspace, () => withActiveSession(home, input.workspace, input.sessionId, async (session, root, save) => {
+        await inheritProjectRoots(session,root,input.sessionId);
         if (input.scheduledId) {
           input.signal?.throwIfAborted();
           const item = await claimScheduledFollowup(home,input,input.scheduledId);
@@ -1165,8 +1194,9 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           const routeConfig = await routingConfig(root);
           return runSideQuestion(session,save,(scratch,saveExchange,userIndex) =>
             runConversation(routeConfig,home,scratch,root,saveExchange,request,
-              {...input,prepared,activity,inspector,work:{files:[],commands:[]},preferencesHome,steering:undefined,
-                onAttachmentReceipt:receipt => input.onAttachmentReceipt?.({...receipt,index:userIndex})}));
+              {...input,prepared,activity,inspector,work:{files:[],commands:[]},preferencesHome,projectMemoryHome,steering:undefined,
+                onAttachmentReceipt:receipt => input.onAttachmentReceipt?.({...receipt,index:userIndex})}),
+            error => activity.finish(input.signal?.aborted || error.code === "BUDGET_REACHED" ? "cancelled" : "failed"));
         }
         applyDraftPermissions(session,input);
         if (input.executePlan === true) {
@@ -1177,12 +1207,12 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         } else session.mode = validMode(input.mode ?? session.mode ?? "act");
         const previousTurn = session.restartTurns?.at(-1);
         const work={files:[],commands:[]};
-        try { return await runConversation(await routingConfig(root), home, session, root, save, request, {...input,prepared,activity,work,preferencesHome,inspector,fileFingerprints}); }
+        try { return await runConversation(await routingConfig(root), home, session, root, save, request, {...input,prepared,activity,work,preferencesHome,projectMemoryHome,inspector,fileFingerprints}); }
         catch (error) {
           session.outcome = input.signal?.aborted || error.code==="BUDGET_REACHED" ? "cancelled" : "failed";
           const turn = session.restartTurns?.at(-1);
           if (turn && turn !== previousTurn) {
-            turn.metrics = activity.finish(session.outcome);
+            error.lastTurn = turn.metrics = activity.finish(session.outcome);
             error.userMessageIndex = turn.start;
           }
           const provider = error.name === "ProviderError";
@@ -1191,7 +1221,10 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
             ...(Number.isInteger(error.status) && { httpStatus: error.status }), retryable: Boolean(error.retryable),
             ...(providerDetails && {providerDetails}) };
           session.messages.push(...interruptedToolResults(session.messages));
-          if (turn && turn !== previousTurn) Object.assign(error,await saveTurnWork(home,root,session,work));
+          if (turn && turn !== previousTurn) {
+            turn.endIndex = lastMessageIndex(session);
+            Object.assign(error,await saveTurnWork(home,root,session,work));
+          }
           await save();
           error.sessionId = session.sessionId;
           throw error;

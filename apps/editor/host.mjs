@@ -265,10 +265,11 @@ export function createChatHost(api) {
     await refresh(adoptNewDraft);
   }
   async function postState(instance) {
-    const state = sessionId && instance.sessionState ? await instance.sessionState({workspace,sessionId}) : {mode,planPath:null,compactionCount:0};
+    const state = sessionId && instance.sessionState ? await instance.sessionState({workspace,sessionId}) :
+      {...(workspace && await instance.draftProjectState?.(workspace)),mode,planPath:null,compactionCount:0};
     mode = state.mode;
     restartOrigin = state.forkedFrom;
-    post("workflowState",{conversationKey,state,tree:tree?.branch,returnToRestart:restartTrail.at(-1)});
+    post("workflowState",{conversationKey,sessionId,state,tree:tree?.branch,returnToRestart:restartTrail.at(-1)});
   }
   async function resume(instance,id,focusIndex,focusText,lineage) {
     const page=instance.conversationPage ? await instance.conversationPage({workspace,sessionId:id})
@@ -360,6 +361,7 @@ export function createChatHost(api) {
       } else if (["chooseWorkspace","openProject","openSidebarConversation","createProject","reconnectProjectFolder"].includes(message.type)) {
         const firstWorkspace = !baseWorkspace;
         const setupKey = firstWorkspace && locationKey();
+        if (message.workspaceKey && message.workspaceKey !== locationKey()) return;
         const changed = message.type === "chooseWorkspace" ? await api.chooseWorkspace(message.recent,message.standaloneProjectId) :
           await api.chooseProject?.(message);
         if (!changed) return;
@@ -712,7 +714,7 @@ export function createChatHost(api) {
         if (message.type==="memorySave") await (message.id?instance.updateMemory:instance.addMemory)(fields);
         if (message.type==="memoryRemove") await instance.removeMemory(fields);
         if (message.type==="memorySetting") await instance.memorySettings({workspace,enabled:message.enabled});
-        post("memories",{ticket:message.ticket,entries:await instance.listMemory({workspace}),settings:await instance.memorySettings({workspace})});
+        post("memories",{ticket:message.ticket,scopes:instance.memoryScopes,entries:await instance.listMemory({workspace}),settings:await instance.memorySettings({workspace})});
       } else if (message.type === "reloadConversationList" && workspace) {
         const sessions = (await (await getEngine()).sessions(workspace)).filter(item=>!item.promptDraft);
         post("conversationList",{sessions,sessionId,conversationKey});
@@ -928,7 +930,8 @@ export function createChatHost(api) {
         if (issueUrl && (!message.expectedUrl || issueUrl === message.expectedUrl)) await api.openIssue(issueUrl);
       } else if (message.type === "new") {
         if (message.workspaceKey && message.workspaceKey !== locationKey()) return;
-        await api.setSelectedSession?.(workspace,undefined);
+        if (await api.startStandalone?.()) tree = undefined;
+        else await api.setSelectedSession?.(workspace,undefined);
         changeConversation(undefined);
         await activateWorkspace();
       } else if (message.type === "resume") {
@@ -1057,6 +1060,7 @@ export function createChatHost(api) {
             await refreshSession(error.sessionId).catch(() => {});
           }
           if (outcome !== "complete") {
+            lastTurn = error.lastTurn;
             work = error.work;
             replyIndex = error.replyIndex;
             if (message.type==="run") userMessageIndex = error.userMessageIndex;
@@ -1074,6 +1078,7 @@ export function createChatHost(api) {
             settledOutcome = outcome;
             eligibleTurn = outcome==="complete" && !message.sideQuestion ? replyIndex : undefined;
             post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,
+              endedAt:lastTurn?.endedAt ?? new Date().toISOString(),
               userMessageIndex,...(work && {replyIndex,work})});
           }
           if (scheduledId && !lifetime.signal.aborted) await showSchedule(await getEngine(),5000);

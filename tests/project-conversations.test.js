@@ -74,6 +74,40 @@ test("selected repositories survive resume with scoped guidance, read approvals 
   assert.deepEqual(state.forkedFrom,{sessionId,turn:2,index:point.index});
 });
 
+test("project defaults share notes across primary folders, freeze saved roots, and isolate standalone chats", async t => {
+  const temp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-project-defaults-")));
+  t.after(() => fs.rm(temp,{recursive:true,force:true,maxRetries:3}));
+  const home = path.join(temp,"settings"), a = path.join(temp,"a"), b = path.join(temp,"b");
+  await Promise.all([fs.mkdir(a),fs.mkdir(b)]);
+  const profilePath = path.join(temp,"profile.json");
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    models:[{id:"sample"}],defaultProfile:"main",profiles:[{id:"main",pool:["sample"],rules:[]}]}));
+  const requests = [];
+  t.mock.method(globalThis,"fetch",async (_,options) => {
+    requests.push(JSON.parse(options.body));
+    return Response.json({choices:[{message:{content:"Done"}}],usage:{prompt_tokens:2,completion_tokens:2}});
+  });
+  const settings = {profilePath,preferencesHome:home,home:path.join(home,"project-one"),projectMemory:true};
+  const project = await createEngine({...settings,defaultProjectRoots:async root => [root===a ? b : a]});
+  await project.addMemory({workspace:a,scope:"project",text:"The spindle tolerance is 11 mm."});
+  assert.deepEqual((await project.listMemory({workspace:b})).map(note=>note.scope),["project"]);
+  const first = await project.run({workspace:b,prompt:"Report the tolerance."});
+  const body = () => requests.at(-1);
+  assert.match(JSON.stringify(body().messages),/spindle tolerance/);
+  assert.ok(body().tools.some(tool=>tool.function.name==="project_read"));
+  assert.deepEqual((await project.sessionState({workspace:b,sessionId:first.sessionId})).projectRoots,[a]);
+  const reopened = await createEngine({...settings,defaultProjectRoots:async () => []});
+  await reopened.run({workspace:b,sessionId:first.sessionId,prompt:"Review again."});
+  assert.ok(body().tools.some(tool=>tool.function.name==="project_read"));
+  for (const options of [{...settings,home:path.join(home,"project-two")},{profilePath,home}]) {
+    const independent = await createEngine(options);
+    assert.deepEqual(await independent.listMemory({workspace:b}),[]);
+    await independent.run({workspace:b,prompt:"Report the tolerance."});
+    assert.doesNotMatch(JSON.stringify(body().messages),/spindle tolerance/);
+    assert.ok(!body().tools.some(tool=>tool.function.name==="project_read"));
+  }
+});
+
 test("legacy reviews survive metadata saves and later results stay distinct when the clock repeats or moves back", async t => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-version-"));
   t.after(() => fs.rm(tmp,{recursive:true,force:true}));

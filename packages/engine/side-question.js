@@ -3,7 +3,7 @@ import { projected } from "./context.js";
 // Use a disposable Ask session. Only its visible exchange and metered requests
 // join the parent's journal. Its tool results, memory capture, compaction and
 // routing state belong exclusively to the side question.
-export async function runSideQuestion(parent, save, answer) {
+export async function runSideQuestion(parent, save, answer, finishFailure) {
   if (!parent.messages.some(message => message.role === "user" && !message.sideQuestion) && !parent.messageOffset)
     throw Error("Start a conversation before asking a side question.");
   const messages = projected(parent).slice();
@@ -23,7 +23,8 @@ export async function runSideQuestion(parent, save, answer) {
       stored = true;
     }
     if (!answered && scratch.outcome === "complete" && messages.at(-1)?.role === "assistant") {
-      parent.messages.push({role:"assistant", content:messages.at(-1).content, sideQuestion:true});
+      const {endedAt,outcome} = scratch.restartTurns.at(-1).metrics;
+      parent.messages.push({role:"assistant", content:messages.at(-1).content, sideQuestion:true, turnEnd:{endedAt,outcome}});
       answered = true;
     }
     await save();
@@ -35,7 +36,16 @@ export async function runSideQuestion(parent, save, answer) {
     return {...result, mode:parent.mode, userMessageIndex:parentStart, replyIndex:(parent.messageOffset ?? 0)+parent.messages.length-1};
   } catch (error) {
     error.sessionId = parent.sessionId;
-    if (stored) error.userMessageIndex = parentStart;
+    if (stored) {
+      error.userMessageIndex = parentStart;
+      if (!answered) {
+        error.lastTurn = finishFailure(error);
+        const {endedAt,outcome} = error.lastTurn;
+        parent.messages.push({role:"assistant",content:outcome === "cancelled" ? "Turn stopped." : "Turn failed.",
+          sideQuestion:true,turnEnd:{endedAt,outcome}});
+        await save();
+      }
+    }
     throw error;
   }
 }
