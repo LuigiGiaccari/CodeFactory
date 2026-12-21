@@ -31,7 +31,10 @@ function modelPicker(by, post, onSelect) {
     }
     const label = selected?.displayName || trigger.value || "Automatic model";
     trigger.textContent = label;
-    trigger.title = "Choose model · " + (selected?.id || label);
+    const help = missing ? "The saved model "+trigger.value+" is unavailable. Choose a model before sending." :
+      selected ? "You selected "+selected.id+". Open to change models or return to automatic routing." :
+      "Your routing profile chooses a model for each request. Open to choose one yourself.";
+    trigger.setAttribute("aria-description",help);
     trigger.setAttribute("aria-label", "Choose model, current selection: " + label);
     automatic.setAttribute("aria-pressed", String(!trigger.value));
   }

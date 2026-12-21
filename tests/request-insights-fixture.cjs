@@ -31,6 +31,16 @@ async function verify(frame,verifyFiles) {
   await frame.locator("#keepOriginal").click();
   await frame.locator("#models").click();
   await frame.locator('[data-model="quick-edit"] .model-choice').click();
+  const cache=frame.locator("#usageHits");
+  const cacheInDialog=await dialog.locator("#usageHits").count()>0;
+  async function checkCacheHelp() {
+    await cache.focus();
+    assert.ok(await cache.evaluate(node=>node.tabIndex===0 && node===node.ownerDocument.activeElement));
+    const help=await cache.getAttribute("aria-description");
+    assert.match(help,/1 of \d+ calls reported cache reads\. 1 reused cached input/);
+    assert.match(help,/30 of 100 input tokens were cached \(30%\)/);
+  }
+  if (!cacheInDialog) await checkCacheHelp();
   await openUsage();
   await dialog.getByRole("heading",{name:"This conversation",exact:true}).waitFor();
   await expand("usageInferenceDetails");
@@ -41,6 +51,8 @@ async function verify(frame,verifyFiles) {
   assert.match(await dialog.locator("#insightStart").innerText(),/\d/);
   assert.equal(await dialog.locator("#insightBudget").innerText(),"USD 5");
   await expand("usageTokenDetails");
+  if (cacheInDialog) await checkCacheHelp();
+  assert.equal(await dialog.locator("#insightHitsHelp").innerText(),await cache.getAttribute("aria-description"));
   await dialog.getByRole("heading",{name:"Next request",exact:true}).waitFor();
   await dialog.locator("#insightWindow").filter({hasText:/32\D?768 tokens/}).waitFor();
   assert.match(await dialog.locator("#insightThreshold").innerText(),/\d.*tokens/);

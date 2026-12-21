@@ -157,6 +157,7 @@ async function main() {
       await require("./usage-export.cjs")(app,dialog,home,calls);
     });
     await actPermissions.verify(page, id => page.locator('[data-session-id="'+id+'"]').click());
+    await require("./context-help.cjs")(app,page,workspace,requests);
     await page.waitForFunction(() => document.querySelector("#sessions").options.length === 2);
     await page.waitForFunction(() =>
       document.querySelector("#cost").textContent.startsWith("Conversation cost: "),

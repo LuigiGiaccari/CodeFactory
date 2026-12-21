@@ -122,9 +122,16 @@ function conversationInsights(by,post,estimateDraft) {
       by("usageCost").title = costText(cost,true);
       by("usageCalls").textContent = callCount;
     }
-    const coverage = cost?.tokenCoverage?.cachedInputTokens || 0;
-    by("usageHits").textContent = coverage && Number.isFinite(cost.cacheHitCalls) ? format(cost.cacheHitCalls)+"/"+format(coverage)+" cache hits" : "Cache hits unavailable";
-    by("usageHits").title = "Calls with a cache read out of calls reporting cache reads";
+    const coverage = cost?.tokenCoverage?.cachedInputTokens || 0, sample = cost?.cacheSample;
+    const knownHits = coverage>0 && Number.isFinite(cost.cacheHitCalls);
+    const stripHits = by("usageHits");
+    stripHits.textContent = knownHits ? format(cost.cacheHitCalls)+"/"+format(coverage)+" cache hits" : "Cache hits unavailable";
+    const callHelp = knownHits ? format(coverage)+" of "+calls(cost.calls)+" reported cache reads. "+format(cost.cacheHitCalls)+" reused cached input." :
+      "Cache-read counts are unavailable for individual calls.";
+    const tokenHelp = sample?.input>0 ? "Across "+calls(sample.calls)+" reporting both counts, "+format(sample.hits)+" of "+format(sample.input)+
+      " input tokens were cached ("+percent(sample.hits/sample.input)+")." : "A token rate requires both input and cache-read counts, with at least one input token.";
+    const cacheHelp = !cost?.calls && !cost?.importedTotals && !cost?.partialHistory ? "No provider calls recorded." : callHelp+" "+tokenHelp;
+    stripHits.setAttribute("aria-description",cacheHelp);
     renderMix();
     contextMeter();
     if (!dialog.open) return;
@@ -134,10 +141,10 @@ function conversationInsights(by,post,estimateDraft) {
     by("insightOutput").textContent = tokenCount("outputTokens");
     by("insightTotal").textContent = tokenCount("totalTokens");
     by("insightCache").textContent = tokenCount("cachedInputTokens") + " / " + tokenCount("cacheWriteTokens");
-    const sample = cost?.cacheSample;
     by("insightHits").textContent = sample?.input > 0
       ? percent(sample.hits/sample.input)+" · "+sample.calls+"/"+cost.calls+" calls"
       : "Unavailable";
+    by("insightHitsHelp").textContent = cacheHelp;
     by("insightContext").textContent = by("usageContextLabel").textContent;
     by("insightWindow").textContent = estimate?.contextWindow != null ? format(estimate.contextWindow)+" tokens"+(estimate.model ? " · "+estimate.model : "") : "Unspecified";
     by("insightWindow").title = estimate?.model || "";

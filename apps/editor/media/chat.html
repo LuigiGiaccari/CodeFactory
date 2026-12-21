@@ -9,18 +9,18 @@
 <button id="moreActions" popovertarget="conversationActions">Conversation actions</button>
 <div id="conversationActions" popover="auto" role="group" aria-label="Conversation actions">
   <button id="toggleSuggestions" type="button" aria-pressed="true" title="Generate follow-ups for this conversation using the model in Router settings">Inline suggestions: on</button>
-  <button id="manageSchedule" type="button" aria-haspopup="dialog" aria-controls="scheduleDialog" hidden>Scheduled follow-up</button>
+  <button id="manageSchedule" type="button" aria-haspopup="dialog" aria-controls="scheduleDialog" aria-description="Schedule a text follow-up for this conversation. Attachments stay in your draft." hidden>Scheduled follow-up</button>
   <button id="jobs" hidden>Background jobs</button><button id="mail" hidden>Conversation messages</button><button id="restart" hidden>Restart or summarize from a message</button>
   <button id="rules">Instructions</button><button id="memory">Memory</button><button id="trees">Worktrees</button>
   <button id="gitReview" type="button">Review Git changes</button>
-  <button id="compact" hidden>Compact context</button><button id="report" hidden>Report conversation</button>
+  <button id="compact" aria-description="Summarize older messages for the model’s next request. You can still read the full conversation." hidden>Compact context</button><button id="report" hidden>Report conversation</button>
 </div></div>
 <div class="transcript-pane"><button id="earlier" hidden>Load earlier messages</button><section id="chat" aria-label="Conversation" role="log" tabindex="0"></section><button id="jumpLatest" type="button" hidden>Jump to latest</button></div>
 <div class="conversation-feedback"><output id="cost" aria-label="Conversation cost"></output><button type="button" id="showReport" hidden>Show report file</button><button type="button" id="previewIssue" hidden>Preview GitHub issue</button><button type="button" id="openIssue" hidden>Open GitHub issue</button><div id="turnActivity" role="status"></div><div id="status" role="status"></div></div>
 <section class="usage-strip" aria-label="Conversation usage">
   <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage by model">Usage <span aria-hidden="true">›</span></button>
   <span class="usage-scope" role="group" aria-labelledby="usageNextHeading"><strong id="usageNextHeading">Next request</strong><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated share of usable input capacity" hidden></meter><span id="usageContextLabel">Input estimate unavailable</span></span>
-  <span class="usage-scope" role="group" aria-labelledby="usageTotalsHeading"><strong id="usageTotalsHeading">This conversation</strong><span id="usageTokens">0 tokens</span><span id="usageCost">No charges recorded</span><span id="usageCalls">0 calls</span><span id="usageHits">Cache hits unavailable</span></span>
+  <span class="usage-scope" role="group" aria-labelledby="usageTotalsHeading"><strong id="usageTotalsHeading">This conversation</strong><span id="usageTokens">0 tokens</span><span id="usageCost">No charges recorded</span><span id="usageCalls">0 calls</span><span id="usageHits" tabindex="0">Cache hits unavailable</span></span>
   <span id="providerBudgetInline" hidden><span id="providerBudgetText"></span> <button type="button" id="refreshProviderBudget" aria-label="Refresh Pliny budget">Refresh</button></span>
   <details class="usage-mix" id="usageMix">
     <summary>Token mix <span id="usageMixBar" class="usage-mix-bar" role="img" aria-label="No token data"><i class="mix-read" id="mixReadBar"></i><i class="mix-write" id="mixWriteBar"></i><i class="mix-input" id="mixInputBar"></i><i class="mix-output" id="mixOutputBar"></i><i class="mix-unknown" id="mixUnknownBar"></i></span></summary>
@@ -99,7 +99,7 @@
     <dt>Input tokens</dt><dd id="insightInput"></dd>
     <dt>Output tokens</dt><dd id="insightOutput"></dd>
     <dt>Cache reads / writes</dt><dd id="insightCache"></dd>
-    <dt>Cache hit rate</dt><dd id="insightHits"></dd>
+    <dt>Cache hit rate</dt><dd><span id="insightHits"></span><p class="usage-note" id="insightHitsHelp"></p></dd>
     <dt>Last compaction</dt><dd id="insightCompact"></dd>
   </dl>
   <div class="usage-table" role="region" aria-label="Usage by model" tabindex="0">
@@ -107,7 +107,7 @@
       <th scope="col">Model</th><th scope="col">Calls</th><th scope="col">Input</th><th scope="col">Cache read</th><th scope="col">Cache write</th><th scope="col">Output</th><th scope="col">Cost</th>
     </tr></thead><tbody id="insightModels"></tbody></table>
   </div>
-  <p class="usage-note">Input includes cached tokens. Cache hit rate uses calls that report both input and cache reads.</p>
+  <p class="usage-note">Input includes cached tokens.</p>
   <h3 id="insightNextHeading" class="usage-scope-heading">Next request</h3>
   <dl aria-labelledby="insightNextHeading">
     <dt>Estimated input</dt><dd id="insightContext"></dd>
@@ -186,7 +186,7 @@
 <dialog id="actPermissionsDialog" aria-labelledby="permissionHeading">
   <h2 id="permissionHeading">Act permissions</h2>
   <label for="permissionScope">Apply to</label>
-  <select id="permissionScope"><option value="conversation">Only this conversation</option><option id="permissionDefaults" value="defaults">Defaults for new conversations</option></select>
+  <select id="permissionScope" aria-describedby="permissionScopeHint"><option value="conversation">Only this conversation</option><option id="permissionDefaults" value="defaults">Defaults for new conversations</option></select>
   <p id="permissionScopeHint"></p>
   <fieldset id="permissionFields">
     <legend>Allow without asking</legend>
@@ -236,7 +236,8 @@
     <label>First run (local time) <input id="scheduleAt" type="datetime-local" step="1" required></label>
     <div class="tools"><label>Runs <input id="scheduleCount" type="number" min="1" max="10" value="1" required></label>
       <label>Minutes between runs <input id="scheduleInterval" type="number" min="1" max="43200" value="20" required></label></div>
-    <button id="saveSchedule" type="submit">Schedule</button>
+    <p id="scheduleAttachmentNote" role="status" hidden></p>
+    <button id="saveSchedule" type="submit" aria-description="Schedule only the message text shown here. Attachments stay in your draft.">Schedule</button>
   </form>
   <p id="scheduledDetails"></p><p id="scheduleStatus" role="status"></p>
   <button type="button" id="cancelSchedule" hidden>Cancel remaining runs</button>
@@ -296,4 +297,4 @@
 <label>Project action <select id="projectActionName"></select></label>
 <button id="runProjectAction" type="button">Review and run action</button></fieldset><p role="status"></p></dialog>
 <dialog id="importDialog"><h2>Choose a conversation</h2><select id="importList" aria-label="Conversation to import"></select><label id="speakerLabel" hidden>Assistant heading <select id="importSpeaker"></select></label><button id="importChoice">Import selected</button> <button id="cancelImport">Cancel</button></dialog>
-<script src="{{context}}"></script><script src="{{actions}}"></script><script src="{{transcript}}"></script><script src="{{modelPicker}}"></script><script src="{{actPermissions}}"></script><script src="{{mcpSettings}}"></script><script src="{{routerSettings}}"></script><script src="{{insights}}"></script><script src="{{js}}"></script></body></html>
+<script src="{{contextHelp}}"></script><script src="{{context}}"></script><script src="{{actions}}"></script><script src="{{transcript}}"></script><script src="{{modelPicker}}"></script><script src="{{actPermissions}}"></script><script src="{{mcpSettings}}"></script><script src="{{routerSettings}}"></script><script src="{{insights}}"></script><script src="{{js}}"></script></body></html>

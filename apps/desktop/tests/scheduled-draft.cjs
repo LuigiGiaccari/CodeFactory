@@ -1,8 +1,15 @@
 const assert = require("node:assert/strict");
 const {clickTool} = require("../../editor/tests/conversation-tools.cjs");
 
-module.exports = async function verifyScheduledDraft(page) {
+module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   const prompt = page.locator("#prompt"), message = page.locator("#schedulePrompt");
+  const note=page.locator("#scheduleAttachmentNote");
+  const schedule=page.locator("#saveSchedule"), regularHelp=await schedule.getAttribute("aria-description");
+  assert.match(regularHelp,/only the message text/);
+  assert.equal(await note.evaluate(element=>element.hidden),true);
+  await stageAttachment();
+  const chip=page.getByRole("button",{name:"Preview input.txt",exact:true});
+  await chip.waitFor();
   const raw = "log ".repeat(2248)+"ENDMARK!";
   // A long paste uses a compact label in the composer but the scheduler needs the full text.
   await prompt.fill("");
@@ -14,6 +21,10 @@ module.exports = async function verifyScheduledDraft(page) {
   await page.locator("#pastedText summary").waitFor();
   const compact = await prompt.inputValue();
   await clickTool(page,"#manageSchedule");
+  assert.match(await page.locator("#manageSchedule").getAttribute("aria-description"),/Attachments stay in your draft/);
+  assert.equal(await note.innerText(),"This follow-up sends only the message text. Your draft keeps input.txt.");
+  assert.match(await message.getAttribute("aria-describedby"),/scheduleAttachmentNote/);
+  assert.equal(await schedule.getAttribute("aria-description"),await note.innerText());
   assert.equal(await message.inputValue(),raw);
   assert.match(await page.locator("#scheduleLength").textContent(),/1,000 characters/);
   assert.equal(await page.locator("#saveSchedule").isDisabled(),true);
@@ -26,10 +37,16 @@ module.exports = async function verifyScheduledDraft(page) {
   assert.ok((await page.locator("#scheduledDetails").textContent()).startsWith(shortened+" — "));
   await page.locator("#closeSchedule").click();
   assert.equal(await prompt.inputValue(),compact);
+  assert.equal(await chip.isVisible(),true);
   await clickTool(page,"#manageSchedule");
   await page.locator("#cancelSchedule").click();
   await page.locator("#schedulePrompt").waitFor();
   assert.equal(await message.inputValue(),raw);
   await page.locator("#closeSchedule").click();
+  await page.getByRole("button",{name:"Remove input.txt",exact:true}).click();
+  await chip.waitFor({state:"detached"});
+  assert.equal(await note.evaluate(element=>element.hidden),true);
+  assert.equal(await message.getAttribute("aria-describedby"),"scheduleLength");
+  assert.equal(await schedule.getAttribute("aria-description"),regularHelp);
   await prompt.fill("");
 };
