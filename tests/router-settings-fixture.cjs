@@ -18,6 +18,10 @@ async function verify(frame, {desktop=false, profile, observedModels, reply}) {
   await rows.nth(1).waitFor();
   assert.equal(await dialog.locator("#routerPreset").inputValue(), preset.id);
   assert.deepEqual(await order(), ["sample","quick-edit"]);
+  const suggestion = dialog.getByRole("combobox",{name:"Suggestion model",exact:true});
+  const originalSuggestion = await suggestion.inputValue();
+  await suggestion.selectOption("sample");
+  await dialog.locator("#routerStatus").filter({hasText:"next prompt suggestion"}).waitFor();
   await dialog.getByRole("button",{name:"Move Quick edit up",exact:true}).click();
   assert.deepEqual(await order(), ["quick-edit","sample"]);
   await dialog.locator("#routerSave").click();
@@ -37,6 +41,12 @@ async function verify(frame, {desktop=false, profile, observedModels, reply}) {
   assert.deepEqual(await fs.readFile(profile), providerProfile);
 
   if (desktop) await frame.locator("#settingsToggle").click();
+  await frame.locator("#routerSettings").click();
+  await dialog.locator("#suggestionModel:enabled").waitFor();
+  assert.equal(await suggestion.inputValue(),"sample");
+  await suggestion.selectOption(originalSuggestion);
+  await dialog.locator("#routerStatus").filter({hasText:"next prompt suggestion"}).waitFor();
+  await dialog.locator("#routerClose").click();
   await frame.locator("#presets").selectOption(original);
   if (desktop) await frame.locator("#closeSettings").click();
 }

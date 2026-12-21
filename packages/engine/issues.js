@@ -15,7 +15,7 @@ function paths(home, id) {
   return { dir, report: path.join(dir, id + ".json"), receipt: path.join(dir, id + ".submission.json") };
 }
 
-function issueRepository(config) {
+export function issueRepository(config) {
   const repository = config.reporting?.githubRepository ?? defaultRepository;
   if (typeof repository !== "string" || !/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(repository)) {
     throw new Error("Invalid GitHub issue repository in the selected profile.");

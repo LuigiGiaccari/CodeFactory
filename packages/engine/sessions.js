@@ -152,6 +152,8 @@ export async function replyFollowup(home,{workspace,sessionId,replyIndex},change
     state.revision=randomUUID();
     state.dismissed=change.dismissed===true;
     state.text=state.dismissed ? "" : change.text;
+    if (state.text && change.model) state.model=change.model;
+    else delete state.model;
     return state;
   },"Follow-up suggestion",3000);
 }

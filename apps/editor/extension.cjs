@@ -137,6 +137,7 @@ exports.activate = (context) => {
       showReport: async (filename) =>
         vscode.window.showTextDocument(await vscode.workspace.openTextDocument(filename)),
       openIssue: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+      copyIssueBody: text => vscode.env.clipboard.writeText(text),
       canAutoAct: canAct,
       canAutoEdit: canEdit,
       approveTool: async (title, proposal, signal) => {

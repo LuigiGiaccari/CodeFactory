@@ -152,7 +152,7 @@ function conversationInsights(by,post,estimateDraft) {
       if (message.type === "cost") cost=message.cost;
       if (message.type === "workflowState") compact=message.state?.compaction;
       if (message.type === "ready" || message.type === "responseDetail") {
-        detail.value=message.responseDetail ?? message.value ?? "default";
+        detail.value=message.responseDetail ?? message.value ?? "compact";
         if (message.type === "responseDetail") estimateDraft();
       }
       if (["clear","cost","workflowState"].includes(message.type)) render();

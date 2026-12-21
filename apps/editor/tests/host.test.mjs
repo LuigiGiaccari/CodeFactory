@@ -184,6 +184,7 @@ test("saved follow-ups survive a host restart and another window can dismiss a p
   await reopened.handle({type:"ready"});
   const ready=events.findLast(m=>m.type==="ready");
   assert.equal(ready.savedFollowup.text,"Validate the catalog.");
+  assert.equal(ready.savedFollowup.model,"sample");
   assert.equal((await other.suggestPrompt(input)).suggestion,ready.savedFollowup.text);
   assert.equal(requests,1);
   const pending=engine.suggestPrompt({...input,regenerate:true});

@@ -11,12 +11,12 @@ export function createChatHost(api) {
   // Keep that draft reachable when another conversation becomes selected.
   let promptDrafts = {...api.promptDrafts};
   let draftPermissions, displayedDraftPermissions;
-  let responseDetail = "default";
+  let responseDetail = "compact";
   let followups = true, eligibleTurn, suggestionRequest;
   let connectionTest;
   let conversationKey=randomUUID();
   let baseWorkspace, tree, mode = "act", importFile;
-  let reportPath, reportId, issuePreview, issueUrl;
+  let reportPath, reportId, issuePreview, issueUrl, draftIssueRepository, uncertainSubmission;
   let pending = Promise.resolve();
   let runRequested = false;
   let steering = [], settledOutcome, acceptsSteering = false;
@@ -61,9 +61,9 @@ export function createChatHost(api) {
     if (!lifetime.signal.aborted && engine === instance) post("providerBudget",{budget});
   }
   async function showIssuePreview(instance) {
-    issuePreview = await instance.prepareIssue({reportId});
+    issuePreview = {...await instance.prepareIssue({reportId}),conversationKey};
     const {repository,title,body} = issuePreview;
-    post("issuePreview",{repository,title,body});
+    post("issuePreview",{repository,title,body,conversationKey,uncertain:uncertainSubmission});
   }
   async function reportFailedTurn(instance, error, id, key) {
     try {
@@ -116,7 +116,7 @@ export function createChatHost(api) {
     restartOrigin = undefined;
     restartTrail = [];
     context.invalidateSelection();
-    reportPath = reportId = issuePreview = issueUrl = undefined;
+    reportPath = reportId = issuePreview = issueUrl = draftIssueRepository = uncertainSubmission = undefined;
     post("clear");
   }
   async function getEngine() {
@@ -204,7 +204,7 @@ export function createChatHost(api) {
       routingEngine = instance;
     }
     if (sessionId) followups = await instance.followupPreference?.({workspace,sessionId}) !== false;
-    responseDetail = await instance.responseDetail?.({workspace}) ?? "default";
+    responseDetail = await instance.responseDetail?.({workspace}) ?? "compact";
     post("ready", {
       hasProviderBudget: Boolean(instance.providerBudget),
       models, imageRoutes, responseDetail,
@@ -376,14 +376,18 @@ export function createChatHost(api) {
           preset = await instance.routingPreset({workspace}).catch(()=>preset);
         }
         post("routingPreset",{conversationKey,preset,presets:instance.presets(),error});
-      } else if (message.type === "getRouterSettings" || message.type === "saveRouterSettings") {
+      } else if (["getRouterSettings","saveRouterSettings","setSuggestionModel"].includes(message.type)) {
         if (message.conversationKey !== conversationKey) throw Error("Reopen router settings in the current conversation.");
         const instance = await getEngine();
         if (lifetime.signal.aborted || api.canManageProfile?.() !== true) throw Error("Open a trusted CodeFactory window to manage router settings.");
         const {profile,priority,previousPriority,ticket} = message;
-        const settings = message.type === "getRouterSettings" ? await instance.routerSettings({workspace}) :
-          await instance.saveRouterPriority({workspace,profile,priority,previousPriority});
-        post("routerSettings",{conversationKey,ticket,...settings});
+        if (message.type === "setSuggestionModel")
+          await instance.suggestionModel({workspace,model:message.model,previousModel:message.previousModel});
+        const settings = message.type === "saveRouterSettings" ? await instance.saveRouterPriority({workspace,profile,priority,previousPriority}) :
+          await instance.routerSettings({workspace});
+        post("routerSettings",{conversationKey,ticket,...settings,
+          ...(instance.suggestionModel && {suggestionModel:await instance.suggestionModel({workspace}),
+            profileSuggestionModel:instance.profileSuggestionModel?.()})});
       } else if (["getMcpSettings","saveMcpServer","setMcpServerEnabled"].includes(message.type)) {
         if (message.conversationKey !== conversationKey) throw Error("Reopen MCP servers in the current conversation.");
         const instance = await getEngine();
@@ -634,6 +638,26 @@ export function createChatHost(api) {
           notice=(await instance.publishWorktree({...fields,title:message.title,body:message.body,previewRevision:preview.revision,confirmed:true})).url;
         }
         post("worktrees",{items:await instance.worktrees({workspace:baseWorkspace}),active:tree?.id,notice});
+      } else if (message.type === "troubleshooting") {
+        if (message.conversationKey !== conversationKey) return;
+        draftIssueRepository = undefined;
+        let instance;
+        try { instance = await getEngine(); }
+        catch {
+          if (!sessionId) draftIssueRepository = "LuigiGiaccari/CodeFactory";
+          post("troubleshooting",{conversationKey,workspaceSelected:!!workspace,providerReady:false,repository:draftIssueRepository});
+          return;
+        }
+        try {
+          const detail = await instance.troubleshooting({workspace,sessionId});
+          if (!detail.diagnostics) draftIssueRepository = detail.repository;
+          post("troubleshooting",{conversationKey,workspaceSelected:!!workspace,providerReady:true,...detail});
+        } catch {
+          post("troubleshooting",{conversationKey,error:"Could not read conversation diagnostics. Reopen the conversation and check the provider profile."});
+        }
+      } else if (message.type === "openDraftIssueForm") {
+        if (message.conversationKey === conversationKey && draftIssueRepository && message.repository === draftIssueRepository)
+          await api.openIssue("https://github.com/"+draftIssueRepository+"/issues/new");
       } else if (message.type === "issueReporting") {
         if (!sessionId || message.conversationKey !== conversationKey) return;
         try {
@@ -659,6 +683,7 @@ export function createChatHost(api) {
         reportId = report.reportId;
         issuePreview = undefined;
         issueUrl = undefined;
+        uncertainSubmission = undefined;
         post("reported", { path: report.path });
         if (message.reviewIssue === true) await showIssuePreview(instance);
       } else if (message.type === "showReport") {
@@ -666,31 +691,42 @@ export function createChatHost(api) {
       } else if (message.type === "previewIssue") {
         if (!reportId) throw Error("Save a local report first.");
         await showIssuePreview(await getEngine());
+      } else if (message.type === "openReviewedIssueForm") {
+        if (message.conversationKey !== conversationKey || issuePreview?.conversationKey !== conversationKey) return;
+        let copied = false;
+        if (!uncertainSubmission) {
+          try { await api.copyIssueBody(issuePreview.body); copied = true; }
+          catch { /* The reviewed body remains selectable if the clipboard is unavailable. */ }
+        }
+        try {
+          const opened = await api.openIssue("https://github.com/"+issuePreview.repository+"/issues"+(uncertainSubmission ? "" : "/new"));
+          if (opened === false) throw Error();
+          const status = uncertainSubmission ? "Search the repository for this diagnostic ID." : copied ?
+            "Paste the copied body into the GitHub form and use the title shown above." : "Copy the title and body shown here into the GitHub form.";
+          post("issueFormStatus",{conversationKey,message:status});
+        } catch { post("issueFormStatus",{conversationKey,message:"Could not open GitHub. The title and body remain available here."}); }
       } else if (message.type === "cancelIssue") {
         issuePreview = undefined;
       } else if (message.type === "publishIssue") {
         const preview = issuePreview;
-        issuePreview = undefined;
-        if (!preview || !reportId || message.confirmed !== true)
+        if (preview?.conversationKey !== conversationKey || !reportId || message.confirmed !== true || uncertainSubmission ||
+            (message.conversationKey !== undefined && message.conversationKey !== conversationKey))
           throw Error("Preview the issue before publishing it.");
-        const result = await (await getEngine()).publishIssue({
-          reportId,
-          previewId: preview.previewId,
-        });
-        const published = new URL(result.url);
-        if (
-          published.protocol !== "https:" ||
-          published.hostname !== "github.com" ||
-          published.port ||
-          published.username ||
-          published.password ||
-          !/^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/issues\/\d+$/.test(published.pathname)
-        )
-          throw Error("The returned GitHub issue address is invalid.");
-        issueUrl = published.href;
-        post("issuePublished", { url: issueUrl });
+        try {
+          const result = await (await getEngine()).publishIssue({reportId,previewId:preview.previewId});
+          const prefix = "https://github.com/"+preview.repository+"/issues/";
+          if (typeof result.url !== "string" || !result.url.toLowerCase().startsWith(prefix.toLowerCase()) ||
+              !/^\d+$/.test(result.url.slice(prefix.length))) throw Error("The returned GitHub issue address is invalid.");
+          issueUrl = result.url;
+        } catch (error) {
+          uncertainSubmission = error.definitelyUnsent !== true;
+          post("issuePublishError",{conversationKey,message:error.message,uncertain:uncertainSubmission});
+          return;
+        }
+        issuePreview = undefined;
+        post("issuePublished", { url: issueUrl, conversationKey });
       } else if (message.type === "openIssue") {
-        if (issueUrl) await api.openIssue(issueUrl);
+        if (issueUrl && (!message.expectedUrl || issueUrl === message.expectedUrl)) await api.openIssue(issueUrl);
       } else if (message.type === "new") {
         if (message.workspaceKey && message.workspaceKey !== locationKey()) return;
         await api.setSelectedSession?.(workspace,undefined);
@@ -884,7 +920,8 @@ export function createChatHost(api) {
         if (!sessionId) await refreshSession(result.sessionId);
         else if (result.cost) post("cost",{cost:result.cost});
         if (!signal.aborted && key === conversationKey)
-          post("suggestion",{conversationKey:key,ticket,draft:message.draft,text:result.suggestion,...(result.dismissed && {dismissed:true})});
+          post("suggestion",{conversationKey:key,ticket,draft:message.draft,text:result.suggestion,
+            ...(result.model && {model:result.model}),...(result.dismissed && {dismissed:true})});
       } catch (error) {
         if (!lifetime.signal.aborted && key === conversationKey && error.sessionId)
           await refreshSession(error.sessionId).catch(()=>{});

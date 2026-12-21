@@ -41,6 +41,16 @@ export function routerPreferences(home, profilePath, config) {
     catch (error) { if (error.code === "ENOENT") return {}; throw error; }
     return checkedOrders(await readJson(await outsideWorkspace(file,workspace),{}));
   }
+  async function suggestionModel({workspace,model,previousModel} = {}) {
+    const target = await outsideWorkspace(selectionFile,workspace);
+    if (model === undefined) return (await readJson(target,{})).suggestionModel ?? "";
+    if (model !== "" && !config.models.some(entry=>entry.id===model)) throw Error("Choose an available suggestion model.");
+    return updateFile(target,{preset:""},data=>{
+      if ((data.suggestionModel ?? "") !== previousModel) throw Error("The suggestion model changed. Reload router settings.");
+      data.suggestionModel = model;
+      return model;
+    },"Suggestion model",2000);
+  }
   return {
     read,
     // Keep the existing synchronous engine.route() contract for local previews and the CLI.
@@ -49,6 +59,7 @@ export function routerPreferences(home, profilePath, config) {
       catch (error) { if (error.code === "ENOENT") return {}; throw error; }
     },
     actions:{
+      suggestionModel,
       async routingPreset({workspace,preset,previousPreset} = {}) {
         const target = await outsideWorkspace(selectionFile,workspace);
         if (preset === undefined) return selected(await readJson(target,{preset:""}));

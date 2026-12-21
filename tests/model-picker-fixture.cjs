@@ -1,9 +1,11 @@
 const assert = require("node:assert/strict");
 
+const longModel = "provider/organization-long-project-large-context-instruction-model-version-2026-12-01-production";
 const models = [
   {id:"sample", images:true, pricing:{currency:"USD", inputPerMillion:1, outputPerMillion:2}},
   {id:"quick-edit", displayName:"Quick edit", priceTier:"free", description:"For short changes to text and code."},
   {id:"unpriced"},
+  {id:longModel},
 ];
 
 async function verify(frame, reply) {
@@ -15,7 +17,7 @@ async function verify(frame, reply) {
 
   await trigger.click();
   await free.waitFor();
-  assert.deepEqual(await ids(), ["sample", "quick-edit", "unpriced"]);
+  assert.deepEqual(await ids(), models.map(model=>model.id));
   assert.equal(await list.locator('[data-model="unpriced"] .model-price').textContent(), "Price unknown");
   assert.equal(await free.locator(".model-description").textContent(), models[1].description);
   const search = frame.getByRole("searchbox", {name:"Find a model"});
@@ -54,4 +56,4 @@ async function verify(frame, reply) {
   assert.equal(await trigger.textContent(), "Automatic model");
 }
 
-module.exports = {models, verify};
+module.exports = {models, longModel, verify};
