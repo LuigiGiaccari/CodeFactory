@@ -14,7 +14,7 @@ async function setup(t) {
   const raw = {version:1,connection:{baseURL:"http://localhost",stream:false},defaultProfile:"main",
     models:[{id:"fast",maxInputTokens:5000},{id:"vision",images:true},{id:"other"}],
     profiles:[
-      {id:"main",modelId:"auto/main",sticky:true,pool:["vision","fast","other"],rules:[
+      {id:"main",displayName:"Task review",modelId:"auto/main",sticky:true,pool:["vision","fast","other"],rules:[
         {name:"plan",match:{mode:"plan"},prefer:["vision"]},{name:"default",prefer:["fast","fast"]}]},
       {id:"alternate",pool:["vision","other"],rules:[]},
     ]};
@@ -27,6 +27,8 @@ async function setup(t) {
 test("router priorities are scoped by preset and provider profile, merge concurrent updates, and reset to rules",async t=>{
   const {workspace,open,profilePath,bytes,raw,first,second} = await setup(t);
   const initial = await first.routerSettings({workspace});
+  assert.deepEqual(first.presets(),["main","alternate"]);
+  assert.deepEqual(first.presetLabels(),{main:"Task review"});
   assert.equal(initial.profiles[0].modelId,"auto/main");
   assert.deepEqual(initial.profiles.map(p => [p.defaultOrder,p.priority]),[[["fast"],[]],[["vision","other"],[]]]);
   const edit = {profile:"main",workspace,priority:["other","fast"],previousPriority:[]};

@@ -196,6 +196,7 @@ export function createChatHost(api) {
       favoriteModels: await instance.favoriteModels({workspace}).catch(() => []),
       actPermissions: await permissionsFor(instance),
       presets,
+      presetLabels: instance.presetLabels?.(),
       sessions,
       sessionId:hidden ? undefined : sessionId,
       conversationKey,
@@ -521,7 +522,8 @@ export function createChatHost(api) {
         finally { post("responseDetail",{value:responseDetail}); }
       } else if (message.type === "compact") {
         const instance=await getEngine();
-        const result=await instance.compact({workspace,sessionId,model:message.model || undefined,approveBudget});
+        const result=await instance.compact({workspace,sessionId,profile:message.profile || undefined,
+          model:message.model || undefined,approveBudget});
         await refresh();
         post("notice",{text:result.compacted?"Context compacted.":"No earlier turns to compact."});
       } else if (["memory","memorySave","memoryRemove","memorySetting"].includes(message.type)) {

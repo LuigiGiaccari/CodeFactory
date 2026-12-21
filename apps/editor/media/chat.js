@@ -470,8 +470,9 @@ function conversationCitation(label,target) {
       // Resuming can render user messages before the restart scope is ready.
       transcript?.syncRestart();
       const preset = by("presets").value;
+      const presetLabels = new Map(Object.entries(m.presetLabels ?? {}));
       by("presets").replaceChildren(new Option("Default routing profile", ""));
-      for (const id of m.presets) by("presets").add(new Option(id, id));
+      for (const id of m.presets) by("presets").add(new Option(presetLabels.get(id) || id, id));
       if (m.presets.includes(preset)) by("presets").value = preset;
       imageRoutes = m.imageRoutes;
       by("sessions").replaceChildren(new Option("Conversations", ""));
@@ -845,7 +846,7 @@ function workflowUI(by,post) {
   const click=(id,fn)=>{by(id).onclick=fn;};
   let conversationKey;
   by("mode").onchange=()=>post("setMode",{mode:by("mode").value,conversationKey});
-  click("compact",()=>post("compact",{model:by("models").value}));
+  click("compact",()=>post("compact",{model:by("models").value,profile:by("presets").value}));
   click("importChat",()=>post("importChat"));
   const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
   click("trees",()=>{

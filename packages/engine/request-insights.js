@@ -23,14 +23,19 @@ export function requestInspector() {
       sections.push({label:safeLabel,text:prefix(safe,length),truncated:length<safe.length});
       remaining=Math.max(0,remaining-length-safeLabel.length);
     }
+    const messages=body.messages ?? [];
+    if (kind==="routing-decision") {
+      add("Decision input",body.input);
+      add("Routing questions",JSON.stringify(body.questions));
+    }
     const namedTools=new WeakMap();
     let batch=new Map();
-    for (const message of body.messages) {
+    for (const message of messages) {
       if (message.role==="tool") namedTools.set(message,batch.get(message.tool_call_id));
       else batch=new Map((message.tool_calls ?? []).map(call=>[call.id,call.function?.name]));
     }
-    const recent=body.messages.filter(m=>m.role!=="system");
-    const systems=body.messages.filter(m=>m.role==="system");
+    const recent=messages.filter(m=>m.role!=="system");
+    const systems=messages.filter(m=>m.role==="system");
     truncated ||= recent.length>48 || systems.length>4;
     const show = message => {
       const tool=namedTools.get(message);

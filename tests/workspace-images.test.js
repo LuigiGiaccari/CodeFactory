@@ -8,15 +8,17 @@ import { readSession } from "../packages/engine/sessions.js";
 import { createProjectConversation } from "../packages/engine/project-context.js";
 import fixture from "./attachment-fixture.cjs";
 
-async function setup(t,respond,{visionInputLimit}={}) {
+async function setup(t,respond,{visionInputLimit,configure}={}) {
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-view-image-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
   const home=path.join(tmp,"state"), workspace=path.join(tmp,"project"), profilePath=path.join(tmp,"profile.json");
   await fs.mkdir(workspace);
-  await fs.writeFile(profilePath,JSON.stringify({version:1,
+  const config={version:1,
     connection:{baseURL:"http://127.0.0.1:9999/v1",stream:false},
     models:[{id:"text"},{id:"sight",images:true,maxInputTokens:visionInputLimit},{id:"backup",images:true,maxInputTokens:visionInputLimit}],
-    profiles:[{id:"auto",pool:["text","sight","backup"],rules:[]}],defaultProfile:"auto"}));
+    profiles:[{id:"auto",pool:["text","sight","backup"],rules:[]}],defaultProfile:"auto"};
+  configure?.(config);
+  await fs.writeFile(profilePath,JSON.stringify(config));
   const requests=[];
   t.mock.method(globalThis,"fetch",async(_url,{body})=>{
     const request=JSON.parse(body);
@@ -50,6 +52,9 @@ test("a run inspects its generated screenshot, falls back only to vision models,
     actPermissions:{read:false,edit:false,commands:false,mcp:false,web:false},
     approveCommand:proposal=>proposal.command===process.execPath,
     approveRead:proposal=>{approvals.push([proposal.tool,proposal.arguments.path]);return true;}});
+  const renderReceipt=requests[1].messages.find(message=>message.tool_call_id==="render").content;
+  assert.match(renderReceipt,/"exitCode":0/,renderReceipt);
+  assert.deepEqual(await fs.readFile(path.join(workspace,"rendered.png")),fixture.png);
   assert.deepEqual(approvals,[["view_image","rendered.png"],["read_file","note.txt"],["read_file","note.txt"]]);
   assert.deepEqual(requests.map(r=>r.model),["text","text","sight","backup","backup"]);
   for (const request of requests.slice(2,4)) {
@@ -134,4 +139,41 @@ test("an explicitly selected text model cannot request or receive screenshot byt
   assert.ok(requests.every(r=>!r.tools.some(tool=>tool.function.name==="view_image")));
   assert.match(requests[1].messages.at(-1).content,/No eligible image-capable model/);
   assert.ok(!JSON.stringify(requests).includes(fixture.png.toString("base64")));
+});
+
+test("Frontier decisions and model directives preserve screenshot eligibility on every dispatch",async t=>{
+  for (const smallOnly of [false,true]) await t.test(smallOnly ? "only the small worker supports images" : "two eligible vision models",async t=>{
+    const encoded=fixture.png.toString("base64");
+    const {workspace,engine,requests}=await setup(t,request=>{
+      if (request.questions) return Response.json({answers:[{name:"route",type:"choice",choice:"planner",
+        probabilities:[{value:"planner",probability:.92}]}]});
+      const last=request.messages.at(-1);
+      if (last.role==="user" && typeof last.content==="string") return ask(view("rendered.png"));
+      if (request.model==="sight") return Response.json({error:{message:"busy"}},{status:503});
+      return {content:"Done."};
+    },{configure:config=>{
+      config.models.push({id:"planner"},{id:"small",images:true});
+      if (smallOnly) for (const model of config.models) model.images=model.id==="small";
+      const group=config.profiles[0];
+      group.pool=["text","planner","small","sight","backup"];
+      group.decisionRouter={model:"selector",path:"decisions",roles:{
+        planner:"planner",coder:"text",smallWorker:"small",largeWorker:"backup",longContext:"sight"}};
+    }});
+    await fs.writeFile(path.join(workspace,"rendered.png"),fixture.png);
+    await engine.run({workspace,prompt:"What should we do about the next part?"});
+    assert.deepEqual(requests.map(r=>r.model),smallOnly ? ["selector","planner","planner"] : ["selector","planner","sight","backup"]);
+    assert.equal(requests[1].tools.some(tool=>tool.function.name==="view_image"),!smallOnly);
+    for (const r of requests) assert.equal(JSON.stringify(r).includes(encoded),["sight","backup"].includes(r.model));
+
+    requests.length=0;
+    await engine.run({workspace,model:"small",prompt:"/model text Inspect the screenshot."});
+    assert.deepEqual(requests.map(r=>r.model),["text","text"]);
+    assert.ok(!JSON.stringify(requests).includes(encoded));
+    assert.ok(!requests[0].tools.some(tool=>tool.function.name==="view_image"));
+
+    requests.length=0;
+    await engine.run({workspace,model:"text",prompt:"/model small Inspect the screenshot."});
+    assert.deepEqual(requests.map(r=>r.model),["small","small"]);
+    assert.ok(JSON.stringify(requests[1].messages.at(-1)).includes(encoded));
+  });
 });
