@@ -243,7 +243,7 @@ export { publishJournal };
 export async function acknowledgeAttention(home,workspace,{sessionId,updatedAt}) {
   const stem = await preferenceStem(home,workspace,sessionId);
   const marker = stem+".reviewed";
-  await withSessionMetadata(home,workspace,sessionId,()=>withFileLock(marker,"Conversation review",async () => {
+  await withFileLock(marker,"Conversation review",()=>withSessionMetadata(home,workspace,sessionId,async () => {
     const current = await readSessionHeader(stem+".json",true);
     if (!["complete","failed","cancelled"].includes(current.outcome) || (current.attentionAt ?? current.updatedAt) !== updatedAt)
       throw Error("This conversation changed. Review the latest result.");
@@ -252,7 +252,7 @@ export async function acknowledgeAttention(home,workspace,{sessionId,updatedAt})
       await fs.writeFile(tmp,updatedAt,{flag:"wx",mode:0o600});
       await publishJournal(tmp,marker);
     } finally { await fs.rm(tmp,{force:true}); }
-  },3000));
+  }),3000);
 }
 
 export async function readManifest(home, workspace, id) {
