@@ -325,7 +325,10 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await page.locator("#quickOpenInput").fill("src/example.js:1");
     await page.locator("#quickOpenInput").press("Enter");
     await page.locator("#sidePreviewStatus").getByText("Line 1",{exact:true}).waitFor();
-    assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"true");
+    assert.ok(await page.locator("#fileReader").isVisible());
+    assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"false");
+    await page.locator("#backToChat").click();
+    await page.locator("#sideToggle").click();
     await picker.selectOption("conversations");
     const settings = page.getByRole("button", {name:"Settings",exact:true});
     await settings.press("Space");
