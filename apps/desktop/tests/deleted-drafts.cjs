@@ -23,6 +23,7 @@ module.exports = async function deletedDrafts({app,page,file,openReview,selectPa
       await deleter.locator(row).click();
       await select(deleter,sessionId);
       await queueApproval(app,["Confirm"]);
+      await deleter.locator("#conversationActionsToggle").click();
       await deleter.locator("#deleteChat").click();
       await select(deleter,"");
       await owner.locator(row).waitFor({state:"detached"});

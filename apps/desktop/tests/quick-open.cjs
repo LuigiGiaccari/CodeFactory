@@ -59,7 +59,7 @@ module.exports = async function verifyQuickOpen(page,workspace) {
   await page.keyboard.press("Enter");
   await page.waitForFunction(({query,contentFile}) => {
     const field = document.getElementById("sideFilePreview");
-    return document.getElementById("sideFileTitle").textContent === contentFile &&
+    return document.getElementById("sideFileTitle")?.dataset.path === contentFile &&
       document.getElementById("sidePreviewStatus").textContent.startsWith("Line 8000 ·") &&
       document.activeElement === field && field.value.slice(field.selectionStart,field.selectionEnd) === query;
   },{query,contentFile});
@@ -72,7 +72,7 @@ module.exports = async function verifyQuickOpen(page,workspace) {
     await page.locator("#sideFindFile").click();
     await input.fill(ref);
     await input.press("Enter");
-    await page.locator("#sideFileTitle").filter({hasText:ref.split(":")[0]}).waitFor();
+    await page.locator(`#sideFileTitle[data-path="${ref.split(":")[0]}"]`).waitFor();
     await page.waitForFunction(()=>document.activeElement===document.getElementById("sideFilePreview"));
   }
   const back = page.getByRole("button",{name:"Back in Files"});
@@ -91,7 +91,7 @@ module.exports = async function verifyQuickOpen(page,workspace) {
     return document.activeElement===field && field.selectionStart===start && field.selectionEnd===end &&
       field.scrollTop===top && field.scrollLeft===left;
   },saved);
-  assert.equal(await page.locator("#sideFileTitle").innerText(),contentFile);
+  assert.equal(await page.locator("#sideFileTitle").getAttribute("data-path"),contentFile);
   await visit("src/example.js:1");
   await back.press("Enter");
   await page.waitForFunction(({start,end,top,left})=>{
@@ -99,9 +99,9 @@ module.exports = async function verifyQuickOpen(page,workspace) {
     return document.activeElement===field && field.selectionStart===start && field.selectionEnd===end &&
       field.scrollTop===top && field.scrollLeft===left;
   },saved);
-  assert.equal(await page.locator("#sideFileTitle").innerText(),contentFile);
+  assert.equal(await page.locator("#sideFileTitle").getAttribute("data-path"),contentFile);
   await forward.click();
-  await page.locator("#sideFileTitle").filter({hasText:"src/example.js"}).waitFor();
+  await page.locator('#sideFileTitle[data-path="src/example.js"]').waitFor();
   await page.waitForFunction(()=>document.activeElement===document.getElementById("sideFilePreview"));
   const pathOnDisk = path.join(workspace,contentFile), original = await fs.readFile(pathOnDisk);
   try {

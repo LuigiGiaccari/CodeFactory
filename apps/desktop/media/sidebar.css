@@ -273,8 +273,14 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideFindFile .ui-icon,#sideFindText .ui-icon,.side-browser-tools .ui-icon,.file-history-button .ui-icon { width:15px; height:15px }
 #sideFilesPane:has(#sidePreviewPane:not([hidden])) #sideTree { flex:0 1 auto; min-height:84px; max-height:34% }
 #sidePreviewPane { flex:none; min-width:0; min-height:0 }
-#sideFileTitle { min-width:0; font:600 var(--type-control) var(--ui); overflow-wrap:anywhere }
-#sideFileTabs { display:flex; flex:none; min-width:0; max-width:100%; margin-top:4px; overflow-x:auto; scrollbar-width:thin; border-bottom:1px solid var(--side-edge) }
+#sidePreviewHeader { display:flex; flex:none; align-items:center; min-width:0; gap:4px; margin-top:4px; border-bottom:1px solid var(--side-edge) }
+#sidePreviewHeader:has(#sideFileTabs[hidden]), #sidePreviewHeader:has(+ #sidePreviewPane[hidden]) #sidePreviewActions { display:none }
+#sideFileTabs { display:flex; flex:1; min-width:0; align-self:stretch; overflow-x:auto; scrollbar-width:thin }
+#sidePreviewActions { display:flex; flex:none; gap:2px }
+#workspaceSidebar #sidePreviewActions button { display:grid; place-items:center; width:28px; height:28px; padding:0; background:transparent; color:var(--secondary) }
+#workspaceSidebar #sidePreviewActions button:hover:not(:disabled) { background:var(--hover); color:var(--text) }
+#sidePreviewActions .ui-icon { width:16px; height:16px }
+#workspaceSidebar #sidePreviewActions #sidePinFile[aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
 #workspaceSidebar #sideFileTabs button { flex:none; display:inline-flex; align-items:center; justify-content:center; gap:5px; height:34px;
   min-width:min(76px,100%); max-width:min(156px,100%); padding:0 9px; border:0; border-radius:0; background:transparent; color:var(--secondary); font:500 var(--type-code) var(--ui) }
 #sideFileTabs button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
@@ -282,15 +288,13 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar #sideFileTabs button[aria-selected="true"] { box-shadow:inset 0 -2px var(--accent); color:var(--text); background:var(--side-selected) }
 #workspaceSidebar #sideFileTabs button[data-pinned="false"] { font-style:italic }
 #sideFileTabs button:focus-visible { outline-offset:-3px }
-#sidePinFile[aria-pressed="true"] { color:var(--accent) }
-#sideCloseFile { padding:3px 6px; background:transparent }
 .side-code-preview { --gutter-width:4ch; position:relative; padding-left:var(--gutter-width); margin:5px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:7px; font:400 var(--type-code) var(--mono) }
 .side-code-preview:focus-within { outline:2px solid var(--focus); outline-offset:1px }
 #sideLineNumbers { position:absolute; inset:0 auto 0 0; width:var(--gutter-width); margin:0; padding:8px 1ch 28px 0; overflow:hidden; border-right:1px solid var(--side-edge); color:color-mix(in srgb,var(--secondary) 84%,var(--field)); font:inherit; text-align:right; user-select:none; pointer-events:none }
 #sidePreviewInk { position:absolute; inset:0 0 0 var(--gutter-width); overflow:hidden; pointer-events:none; user-select:none }
 #sidePreviewInk::before { content:""; position:absolute; inset-inline:0; top:calc(8px + var(--selection-row,0)*1lh - var(--scroll-y,0px)); height:calc(var(--selection-lines,0)*1lh); background:color-mix(in srgb,var(--accent) 15%,transparent) }
 #sideSyntax { position:relative; margin:0; padding:8px 10px; white-space:pre; tab-size:4; font:inherit; unicode-bidi:plaintext }
-#sideFilePreview { position:relative; display:block; width:100%; field-sizing:content; resize:none; white-space:pre; tab-size:4; margin:0; padding:8px 10px; min-height:min(155px,26vh); max-height:32vh; overflow:auto; background:transparent; border:0; font:inherit }
+#sideFilePreview { position:relative; display:block; width:100%; field-sizing:content; resize:none; white-space:pre; tab-size:4; margin:0; padding:8px 10px; min-height:min(155px,26vh); max-height:calc(32vh + 3lh); overflow:auto; background:transparent; border:0; font:inherit }
 #sideFilePreview:focus-visible { outline:none }
 @media (forced-colors:none) {
   #sideFilePreview.syntax-visible { color:transparent; caret-color:var(--text) }

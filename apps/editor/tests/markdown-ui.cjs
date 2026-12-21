@@ -72,7 +72,8 @@ module.exports = async function verifyMarkdown(frame, desktop) {
       code:Array.from(body.querySelectorAll("pre code"), node => node.textContent),
       literal:body.textContent.includes("<img alt='literal'>"),
       images:body.querySelectorAll("img").length,
-      file:body.querySelector(".reply-file")?.textContent,
+      file:body.querySelector("[data-reply-path]")?.textContent,
+      uncheckedFileActions:body.querySelectorAll(".reply-file").length,
       links, opened,
     };
   }, desktop);
@@ -96,5 +97,6 @@ module.exports = async function verifyMarkdown(frame, desktop) {
   if (desktop) {
     assert.equal(result.opened,"https://example.test/guide");
     assert.equal(result.file,"src/lib.js:9");
+    assert.equal(result.uncheckedFileActions,0);
   }
 };

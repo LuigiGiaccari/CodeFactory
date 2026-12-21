@@ -164,12 +164,11 @@ function createAttachmentChips(by, post, review) {
 (() => {
   const by = id => document.getElementById(id);
   const settings = by("settingsDialog");
-  const exportChat = by("exportChat"), menuExportChat = by("menuExportChat");
-  menuExportChat.onclick = () => exportChat.click();
-  new MutationObserver(() => {
-    menuExportChat.hidden = exportChat.hidden;
-    menuExportChat.disabled = exportChat.disabled;
-  }).observe(exportChat,{attributes:true,attributeFilter:["hidden","disabled"]});
+  const titleButton = by("conversationTitle"), rename = by("renameChat");
+  titleButton.onclick = () => rename.click();
+  const syncTitle = () => { titleButton.disabled = rename.hidden || rename.disabled; };
+  syncTitle();
+  new MutationObserver(syncTitle).observe(rename,{attributes:true,attributeFilter:["hidden","disabled"]});
   const usageDetails = by("desktopUsageDetails");
   const usageDialog = by("insightsDialog");
   usageDialog.querySelector(".usage-overview").after(by("providerBudgetInline"));
@@ -218,11 +217,11 @@ function createAttachmentChips(by, post, review) {
 
   // Return focus to the disclosure before the action opens a dialog or native
   // file picker. Its own close action can then restore focus to a visible button.
-  for (const id of ["toolsToggle", "attachToggle", "workspaceMenuToggle", "writingTools"]) {
+  for (const id of ["conversationActionsToggle", "toolsToggle", "attachToggle", "workspaceMenuToggle", "writingTools"]) {
     const trigger = by(id);
     const panel = trigger.popoverTargetElement;
     panel.addEventListener("click", event => {
-      if (!event.target.closest("button")) return;
+      if (!panel.matches(":popover-open") || !event.target.closest("button")) return;
       panel.hidePopover();
       trigger.focus({ preventScroll: true });
     }, { capture: true });

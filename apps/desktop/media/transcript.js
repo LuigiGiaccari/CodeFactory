@@ -8,6 +8,54 @@ function createDesktopTranscript(chat, openRestart) {
     return node;
   }
 
+  let workspace = {};
+  const pendingReferences = new Set();
+  function queueReference(ref) {
+    if (!pendingReferences.size) queueMicrotask(resolveReferences);
+    pendingReferences.add(ref);
+  }
+  async function resolveReferences() {
+    const scope = workspace;
+    const byPath = new Map();
+    for (const ref of pendingReferences) {
+      if (!chat.contains(ref)) continue;
+      const path = ref.dataset.replyPath;
+      if (!byPath.has(path)) byPath.set(path, []);
+      byPath.get(path).push(ref);
+    }
+    pendingReferences.clear();
+    if (!scope.key) return;
+    const paths = [...byPath.keys()];
+    // The host checks a batch of up to 128 distinct paths against the active workspace.
+    for (let start = 0; start < paths.length; start += 128) {
+      let found;
+      try {
+        found = await window.codefactory.files({action:"resolveLocations", workspaceKey:scope.key, paths:paths.slice(start, start + 128)});
+      } catch { return; }
+      if (workspace !== scope) return;
+      for (const [raw, path] of found) {
+        for (const ref of byPath.get(raw)) {
+          if (!chat.contains(ref)) continue;
+          const line = ref.dataset.line ? Number(ref.dataset.line) : undefined;
+          const control = element("button","reply-file",ref.textContent);
+          control.type = "button";
+          control.title = "Open " + path + (line ? " at line " + line : "") + " in Files";
+          control.setAttribute("aria-controls","sidePreviewPane");
+          control.onclick = () => control.dispatchEvent(new CustomEvent("open-workspace-file",{bubbles:true,detail:{path,line}}));
+          ref.replaceChildren(control);
+        }
+      }
+    }
+  }
+  function setWorkspace(key) {
+    if (workspace.key === key) return;
+    workspace = {key};
+    for (const ref of chat.querySelectorAll("[data-reply-path]")) {
+      if (ref.firstElementChild) ref.textContent = ref.textContent;
+      queueReference(ref);
+    }
+  }
+
   function fileReference(label, target, requireLine) {
     let ref = target;
     if (!requireLine) {
@@ -23,12 +71,11 @@ function createDesktopTranscript(chat, openRestart) {
     if (!path || path.length > 32768 || /[\\:<>"|?*#\p{Cc}]/u.test(path) ||
         path.split("/").some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".git"))
       return;
-    const control = element("button","reply-file",label);
-    control.type = "button";
-    control.title = "Open " + path + (line ? " at line " + line : "") + " in Files";
-    control.setAttribute("aria-controls","sidePreviewPane");
-    control.onclick = () => control.dispatchEvent(new CustomEvent("open-workspace-file",{bubbles:true,detail:{path,line}}));
-    return control;
+    const refNode = element("span","",label);
+    refNode.dataset.replyPath = path;
+    if (line) refNode.dataset.line = String(line);
+    queueReference(refNode);
+    return refNode;
   }
 
   function copyControl(label, description, readText) {
@@ -260,5 +307,5 @@ function createDesktopTranscript(chat, openRestart) {
     else chat.append(article);
     return writer;
   }
-  return {row,setUserIndex,syncRestart,showUserTurn};
+  return {row,setUserIndex,syncRestart,showUserTurn,setWorkspace};
 }
