@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { privateRuleFilter } from "./rules.js";
-import { safeProviderDetails } from "./provider-details.js";
+import { maxReportedFinishReasons, safeFinishReason, safeProviderDetails } from "./provider-details.js";
 import { visibleReplyText } from "./visible-reply.js";
 
-export const productVersion = "0.1.37";
+export const productVersion = "0.1.38";
 
 // Environment values can reach free text through tools, user messages, or a
 // provider response. Keep profile-supplied credentials out of secondary uses.
@@ -47,7 +47,9 @@ function reportSanitizer(config, workspace, home, privateLines) {
 export function turnDiagnostics(session) {
   const outcome = ["complete","failed","cancelled","in_progress"].includes(session.outcome) ? session.outcome : "unrecorded";
   const mode = ["ask","plan","act"].includes(session.mode) ? session.mode : undefined;
-  const metrics = session.restartTurns?.at(-1)?.metrics;
+  const turn = session.restartTurns?.at(-1);
+  const metrics = turn?.metrics;
+  const reasons = turn?.providerFinishReasons;
   const failure = session.failure;
   const providerDetails = failure?.type === "provider" && safeProviderDetails(failure.providerDetails);
   const detail = outcome === "failed" || outcome === "cancelled" ? {
@@ -57,6 +59,10 @@ export function turnDiagnostics(session) {
     ...(providerDetails && {providerDetails}),
   } : undefined;
   return {outcome,mode,...(detail && {failure:detail}),
+    ...(Array.isArray(reasons) && reasons.length > 0 && {
+      providerFinishReasons:reasons.slice(-maxReportedFinishReasons).map(reason => safeFinishReason(reason) ?? null),
+      ...((turn.earlierFinishReasonsOmitted === true || reasons.length > maxReportedFinishReasons) && {earlierFinishReasonsOmitted:true}),
+    }),
     ...(metrics?.outcome === outcome && Number.isSafeInteger(metrics.elapsedMs) && metrics.elapsedMs >= 0 && {elapsedMs:metrics.elapsedMs}),
     ...(metrics?.outcome === outcome && Number.isSafeInteger(metrics.toolCalls) && metrics.toolCalls >= 0 && {toolCalls:metrics.toolCalls})};
 }
@@ -76,6 +82,8 @@ export async function writeReport({ home, config, workspace, session, cost, desc
     description: clean(description.trim()), platform: process.platform, architecture: process.arch,
     messagesByRole: roles, lastOutcome: diagnostics.outcome, lastUpdated: session.updatedAt,
     ...(diagnostics.failure && {failure:diagnostics.failure}), mode:diagnostics.mode,
+    ...(diagnostics.providerFinishReasons && {providerFinishReasons:diagnostics.providerFinishReasons}),
+    ...(diagnostics.earlierFinishReasonsOmitted && {earlierFinishReasonsOmitted:true}),
     elapsedMs:diagnostics.elapsedMs, toolCalls:diagnostics.toolCalls, cost,
   };
   if (includeTranscript) {

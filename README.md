@@ -159,7 +159,9 @@ The picker accepts `.md` and `.mdc` files, and agent files named `.yaml` or `.ym
 
 An agent can restrict its tools using an inline list such as `tools: [read, search, edit, execute]` or a YAML list with one tool per line. Use a family name or an exact CodeFactory tool name. The picker shows which tools the current mode makes available. Unknown tools are skipped. Tool-enabled conversations can always consult a model or delegate a scoped investigation. Investigators receive only the parent's permitted inspection tools, so an agent with `tools: []` can delegate text reasoning. Omitting `tools` keeps the conversation's usual tool set.
 
-A turn can run 12 rounds of tools by default. After the last round, CodeFactory asks the model to report the results and any unfinished work. Each new user turn starts with a fresh allowance. For longer coding turns, set `"maxToolRounds": 32` at the top level of the external profile. The supported range is 1 to 64.
+A turn can run 12 rounds of tools by default. After the last round, CodeFactory asks the model to report the results and any unfinished work. Each new user turn starts with a fresh allowance. For longer coding turns, set `"maxToolRounds": 32` at the top level of the external profile. The supported range is 1 to 64. In Act mode the model gets a reminder while it can still use the remaining rounds to finish requested work.
+
+When the provider explicitly stops a text answer at its output limit, CodeFactory makes at most one tool-free continuation with the same model. The continuation counts as a provider call and uses the conversation's spending budget. If it also stops early, the partial answer is saved with the failed turn.
 
 Put reusable prompts in `.codefactory/workflows/<name>.md`. For example, the included `release-check.md` uses `$ARGUMENTS` for the release tag. Type `/workflows` in interactive chat to list procedures or `/release-check v1.2.3` to expand one. CLI, Desktop, and VS Code let you edit the expanded request before sending it. Only the invoked procedure enters the prompt.
 
@@ -508,7 +510,7 @@ node apps/cli/main.js report --session <id> --description "The reply stopped mid
 node apps/cli/main.js report --session <id> --description "The reply stopped midway" --github
 ```
 
-In chat, use `/cost` or `/report`. The desktop and editor also provide conversation totals and a report dialog. Reports are saved in the external user data directory. They include the description, outcome, aggregate usage and diagnostic counts. Including user and assistant messages requires opting in. Review free text for sensitive information before sharing.
+In chat, use `/cost` or `/report`. The desktop and editor also provide conversation totals and a report dialog. Reports are saved in the external user data directory. They include the description, outcome, aggregate usage and diagnostic counts. In new sessions, the report's `providerFinishReasons` lists the latest turn's main completion calls in order. A value of `null` means the provider supplied no finish reason. An unrecognized value appears as `other`. Including user and assistant messages requires opting in. Review free text for sensitive information before sharing.
 
 In Desktop, choose **Actions → Report a bug**. In VS Code, choose **Report a bug** in the chat header. For a saved chat it shows the latest recorded turn outcome, mode, and any available timing, tool count, or HTTP status. It offers guidance for authentication errors, rate limits, and provider outages. The local error details can help you describe an unexpected result. **Add fix request to draft** appends an editable request to investigate and test a fix in the current workspace. For a new chat, the button shows setup guidance and can open a blank GitHub issue without sharing the unsent draft.
 

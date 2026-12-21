@@ -1,5 +1,15 @@
 // Provider validation errors often quote the rejected value, which may be an
 // entire message, a credential or tool output. Only copy known protocol terms.
+const finishReasons = new Set(["stop","length","tool_calls","content_filter","function_call",
+  "end_turn","max_tokens","stop_sequence","tool_use","pause_turn","refusal","model_context_window_exceeded"]);
+
+export function safeFinishReason(value) {
+  if (typeof value !== "string") return undefined;
+  return finishReasons.has(value) ? value : "other";
+}
+
+export const maxReportedFinishReasons = 128;
+
 const errorNames = new Set([
   "invalid_request_error", "invalid_request", "invalid_value", "invalid_parameter", "unsupported_parameter",
   "invalid_type", "missing_required_parameter", "validation_error", "ValidationException", "BadRequestError", "APIError",

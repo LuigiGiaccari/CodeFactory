@@ -7,7 +7,7 @@ import zlib from "node:zlib";
 import { readProviderUsage } from "./accounting.js";
 import { replyTextReader } from "./visible-reply.js";
 import { toolHistoryForModel, toolHistoryWithoutTools } from "./tool-history.js";
-import { contextOverflow, providerErrorDetails } from "./provider-details.js";
+import { contextOverflow, providerErrorDetails, safeFinishReason } from "./provider-details.js";
 
 class ProviderError extends Error {
   constructor(message, retryable = false, status, providerError) {
@@ -418,17 +418,24 @@ export async function complete({ connection, model, messages, tools, options, pr
     if (!sawChoice) throw new ProviderError("The model provider returned no completion.");
     await emit(visible("", true),calls.size > 0);
     const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
+    // Some compatible gateways pass the underlying model's stop labels through.
+    // Normalize control flow while retaining the provider's label for diagnostics.
+    let completionReason = finishReason;
+    if (finishReason === "max_tokens") completionReason = "length";
+    if (finishReason === "end_turn" || finishReason === "stop_sequence") completionReason = "stop";
     if (toolCalls.some(call => !call.id || !call.name) ||
-        (toolCalls.length && ["length", "content_filter"].includes(finishReason))) {
+        (toolCalls.length && ["length", "content_filter"].includes(completionReason))) {
       throw new ProviderError("The provider did not finish its tool call.");
     }
-    return { text: pieces.join(""), toolCalls, finishReason: finishReason ?? (toolCalls.length ? "tool_calls" : "stop"),
+    return { text: pieces.join(""), toolCalls, finishReason: completionReason ?? (toolCalls.length ? "tool_calls" : "stop"),
+      ...(finishReason !== undefined && {providerFinishReason:safeFinishReason(finishReason)}),
       ...(usage && { usage }) };
   } catch (error) {
     if (signal?.aborted) {
       const cancelled = new ProviderError("The model request was cancelled.");
       cancelled.name = "AbortError";
       cancelled.requestStarted = requestStarted;
+      if (finishReason !== undefined) cancelled.providerFinishReason = safeFinishReason(finishReason);
       if (usage) cancelled.usage = usage;
       throw cancelled;
     }
@@ -437,6 +444,7 @@ export async function complete({ connection, model, messages, tools, options, pr
     // A replay on another model would duplicate text already shown to the user.
     if (delivered) safe.retryable = false;
     safe.requestStarted = requestStarted;
+    if (finishReason !== undefined) safe.providerFinishReason = safeFinishReason(finishReason);
     if (usage) safe.usage = usage;
     throw safe;
   }

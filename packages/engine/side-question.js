@@ -43,7 +43,10 @@ export async function runSideQuestion(parent, save, answer, finishFailure) {
       if (!answered) {
         error.lastTurn = finishFailure(error);
         const {endedAt,outcome} = error.lastTurn;
-        parent.messages.push({role:"assistant",content:outcome === "cancelled" ? "Turn stopped." : "Turn failed.",
+        const last = messages.at(-1);
+        const partial = messages.length > start+1 && last.role === "assistant" && !last.tool_calls && last.content;
+        if (partial) error.replyIndex = parentStart+1;
+        parent.messages.push({role:"assistant",content:partial || (outcome === "cancelled" ? "Turn stopped." : "Turn failed."),
           sideQuestion:true,turnEnd:{endedAt,outcome}});
         await save();
       }
