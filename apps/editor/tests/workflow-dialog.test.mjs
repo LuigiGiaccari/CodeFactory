@@ -15,7 +15,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   const elements = new Map(), sent = [];
   let active, receive;
   const get = id => {
-    if (client==="editor" && id==="pastedText") return null;
+    if (client==="editor" && (id==="pastedText" || id==="suggestionText")) return null;
     if (!elements.has(id)) elements.set(id,{
       value:"",open:false,disabled:false,children:[],style:{},dataset:{},getBoundingClientRect:()=>({top:0,bottom:0}),
       focus(){}, reset(){}, setAttribute(name,value) { this[name]=value; }, removeAttribute(name) { delete this[name]; },
@@ -50,7 +50,8 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   vm.runInNewContext(client==="desktop" ? desktopPaste+"\n"+script : script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage,CustomEvent,crypto:{randomUUID},
     markdownReply:()=>({append(){}}),...(client==="editor" && {acquireVsCodeApi:()=>transport})});
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
-  return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
+  const suggestion=()=>client==="desktop" ? get("suggestionText").textContent : get("prompt").placeholder;
+  return {get,sent,receive,suggestion,active:()=>active,click:id=>get(id).onclick()};
 }
 
 test("editor shows only the current context query error and clears it on retry",()=>{
@@ -1062,13 +1063,17 @@ for (const client of ["editor","desktop"]) {
     const deliver=(request,text,conversationKey=key)=>ui.receive({type:"suggestion",ticket:request.ticket,conversationKey,text});
     ui.receive(ready);
     assert.equal(input.value,"");
-    assert.match(input.placeholder,/workspace/);
+    assert.match(ui.suggestion(),/workspace/);
+    if (client==="desktop") {
+      assert.equal(input.placeholder,"Ask a question or describe a change");
+      assert.equal(ui.get("useFollowup").hidden,false);
+    }
     assert.ok(!ui.sent.some(message=>message.type==="suggest"));
     ui.click("improve");
     const first=ui.sent.at(-1);
-    assert.equal(first.draft,input.placeholder);
+    assert.equal(first.draft,ui.suggestion());
     deliver(first,"Explain the build.");
-    assert.equal(input.placeholder,"Explain the build.");
+    assert.equal(ui.suggestion(),"Explain the build.");
     let prevented=false;
     const tab={key:"Tab",preventDefault(){prevented=true;}};
     input.onkeydown({...tab,shiftKey:true});
@@ -1109,13 +1114,13 @@ for (const client of ["editor","desktop"]) {
     assert.equal(auto.followup,true);
     deliver(auto,"Verify the result.");
     assert.equal(input.value,"");
-    assert.equal(input.placeholder,"Verify the result.");
+    assert.equal(ui.suggestion(),"Verify the result.");
     assert.equal(ui.get("useFollowup").hidden,false);
     input.value="My own next step.";input.oninput();
     assert.equal(ui.get("useFollowup").hidden,true);
     ui.click("useFollowup");
     assert.equal(input.value,"My own next step.");
-    assert.notEqual(input.placeholder,"Verify the result.");
+    assert.notEqual(ui.suggestion(),"Verify the result.");
     assert.ok(ui.sent.every(m=>m.type!=="run"));
   });
   test(client+" restores a follow-up or its dismissal and regenerates only on request",t=>{
@@ -1128,10 +1133,10 @@ for (const client of ["editor","desktop"]) {
       ui.receive({...ready,savedFollowup});
       t.mock.timers.tick(5000);
       assert.equal(ui.sent.filter(m=>m.type==="suggest").length,0);
-      assert.equal(ui.get("useFollowup").hidden,!savedFollowup?.text);
+      assert.equal(ui.get("useFollowup").hidden,client==="desktop" ? !!savedFollowup?.dismissed : !savedFollowup?.text);
       assert.equal(ui.get("regenerateFollowup").hidden,false);
       if (savedFollowup?.text) {
-        assert.equal(input.placeholder,savedFollowup.text);
+        assert.equal(ui.suggestion(),savedFollowup.text);
         input.onkeydown({key:"Escape",preventDefault(){}});
         assert.equal(ui.sent.at(-1).type,"dismissFollowup");
         assert.equal(ui.sent.at(-1).replyIndex,5);
@@ -1141,7 +1146,7 @@ for (const client of ["editor","desktop"]) {
     const request=ui.sent.at(-1);
     assert.equal(request.regenerate,true);
     ui.receive({type:"suggestion",conversationKey:"saved",ticket:request.ticket,text:"Run the build."});
-    assert.equal(input.placeholder,"Run the build.");
+    assert.equal(ui.suggestion(),"Run the build.");
   });
   test(client+" keeps a local follow-up when the model is unavailable or has no proposal",t=>{
     t.mock.timers.enable({apis:["setTimeout"]});
@@ -1150,7 +1155,7 @@ for (const client of ["editor","desktop"]) {
       sessionId:"saved",conversationKey:"chat",followups:true};
     ui.receive({type:"resumed",history:[{role:"assistant",text:"The staging row remains unchecked."}]});
     ui.receive(ready);
-    const fallback=input.placeholder;
+    const fallback=ui.suggestion();
     assert.match(fallback,/verify/);
     assert.match(fallback,/staging row remains unchecked/);
     assert.match(ui.get("promptHint").title,/Built-in/);
@@ -1161,14 +1166,14 @@ for (const client of ["editor","desktop"]) {
       const request=ui.sent.at(-1);
       assert.equal(request.followup,true);
       ui.receive({type:"suggestion",conversationKey:"chat",ticket:request.ticket,...response});
-      assert.equal(input.placeholder,fallback);
+      assert.equal(ui.suggestion(),fallback);
       const count=ui.sent.length;
       ui.receive({...ready,suggestionReplyIndex:index});
       t.mock.timers.tick(5000);
       assert.equal(ui.sent.length,count);
     }
     ui.receive({type:"followupSetting",conversationKey:"chat",enabled:false});
-    assert.notEqual(input.placeholder,fallback);
+    assert.notEqual(ui.suggestion(),fallback);
     assert.equal(ui.get("promptHint").textContent,"");
     assert.equal(input.value,"");
   });
