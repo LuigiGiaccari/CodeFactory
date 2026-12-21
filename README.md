@@ -522,6 +522,18 @@ The command tests an archive of the commit and uses disposable settings, convers
 
 The publishing mode verifies that the commit is the open PR head and contains its current base. A new push needs a fresh run. Maintainers can require the four `local/*` statuses listed in the PR template in the default branch's protection settings.
 
+## GitHub Copilot for contributors
+
+Select [Desktop Workflow Engineer](.github/agents/desktop-workflow-engineer.agent.md) to implement a Desktop change, or [Cross-client Regression Reviewer](.github/agents/cross-client-reviewer.agent.md) to trace how a diff affects the CLI, Desktop and VS Code. For example, ask the engineer to fix a sidebar refresh that steals focus, or ask the reviewer whether a change to turn events also reaches CLI streaming output.
+
+Copilot can load these repository skills when a request matches their descriptions.
+
+| Skill | Example request |
+| --- | --- |
+| [Diagnose conversation recovery](.github/skills/diagnose-conversation-recovery/SKILL.md) | Find out why a resumed conversation repeats a completed edit. |
+| [Verify Desktop interactions](.github/skills/verify-desktop-interactions/SKILL.md) | Check that switching conversations preserves the intended draft in the installed app. |
+| [Verify a packaged PR](.github/skills/verify-packaged-pr/SKILL.md) | Run the four acceptance checks for this PR and report the tested commit. |
+
 ## Structured CLI answers
 
 `codefactory run --prompt "Count the failing tests" --output-schema result.schema.json` writes one validated JSON value to stdout. Supply a local JSON Schema up to 64 KiB. Draft-07 is the default. A schema can select 2020-12 with `$schema` and reuse definitions with local `$ref` pointers. Validation runs locally, including in the portable CLI.
