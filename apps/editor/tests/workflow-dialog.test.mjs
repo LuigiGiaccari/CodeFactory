@@ -326,6 +326,8 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   ui.get("inferenceChart").children[0].onclick();
   assert.equal(JSON.parse(ui.get("inferenceJson").textContent).index,3);
   assert.match(ui.get("inferenceDetails").textContent,/Cache read 2/);
+  ui.get("budgetAmount").value="123.45";
+  ui.get("budgetCurrency").value="EUR";
   ui.get("inferenceModel").value="model:large";
   ui.get("inferenceModel").onchange();
   assert.equal(ui.sent.at(-1).model,"large");
@@ -339,6 +341,8 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   assert.equal(ui.get("inferenceChart").childElementCount,0);
   page([3],null);
   assert.equal(ui.get("inferenceChart").childElementCount,1);
+  assert.equal(ui.get("budgetAmount").value,"123.45");
+  assert.equal(ui.get("budgetCurrency").value,"EUR");
   assert.equal(ui.get("inferenceDebug").open,true);
   assert.equal(JSON.parse(ui.get("inferenceJson").textContent).index,3);
   assert.match(ui.get("inferencePage").textContent,/1 of 1 matching call/);
@@ -1113,6 +1117,29 @@ for (const client of ["editor","desktop"]) {
     ui.receive({type:"routerSettings",conversationKey,ticket:ui.sent.at(-1).ticket,profiles,defaultProfile:"fast"});
     assert.equal(ui.get("routerPreset").value,"smart");
     assert.equal(ui.get("routerPreset").children[1].text,"FreeAuto Smart · smart");
+  });
+  test(client+" preserves a dirty router order across a background turn and waits until it finishes to save",()=>{
+    const ui=view(client), conversationKey="scheduled-chat";
+    ui.receive({type:"ready",sessions:[],modelCatalog:[{id:"a"},{id:"b"}],presets:["default"],favoriteModels:[],conversationKey});
+    ui.click("routerSettings");
+    const request=ui.sent.at(-1);
+    ui.receive({type:"routerSettings",conversationKey,ticket:request.ticket,defaultProfile:"default",
+      profiles:[{id:"default",pool:["a","b"],priority:[],defaultOrder:["a","b"]}]});
+    ui.get("routerOrder").children[1].children[0].children[1].children[1].onclick();
+    ui.receive({type:"running",conversationKey});
+    assert.ok(ui.get("routerDialog").open);
+    assert.equal(ui.get("routerUnsaved").hidden,false);
+    assert.equal(ui.get("routerTurnLock").hidden,false);
+    assert.ok(ui.get("routerEditor").inert && ui.get("routerSave").disabled);
+    ui.click("routerSave");
+    assert.ok(!ui.sent.some(message=>message.type==="saveRouterSettings"));
+    ui.receive({type:"finished",conversationKey,outcome:"complete"});
+    assert.equal(ui.get("routerTurnLock").hidden,true);
+    assert.equal(ui.get("routerEditor").inert,false);
+    assert.equal(ui.get("routerSave").disabled,false);
+    ui.click("routerSave");
+    const save=ui.sent.at(-1);
+    assert.deepEqual([save.type,save.conversationKey,...save.priority],["saveRouterSettings",conversationKey,"b","a"]);
   });
   test(client+" tests a saved disabled MCP server and shows its tools",()=>{
     const ui=view(client), conversationKey="scope";

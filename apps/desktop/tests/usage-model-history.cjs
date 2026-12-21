@@ -25,10 +25,16 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await bars.count(),100);
   assert.equal(await section.locator('#inferenceChart [aria-label*=" · early · "]').count(),0);
   const model=section.locator("#inferenceModel"), earlier=section.locator("#olderInferences"), newer=section.locator("#newerInferences");
+  const budget=page.locator("#usageBudgetDetails");
+  if (await budget.getAttribute("open")===null) await budget.locator(":scope > summary").click();
+  await budget.locator("#budgetCurrency").fill("EUR");
+  await budget.locator("#budgetAmount").fill("123.45");
   await model.selectOption({label:"early"});
   const waitSelected=index=>section.locator('#inferenceChart [data-index="'+index+'"][aria-pressed="true"]').waitFor();
   await waitSelected(209);
   assert.equal(await bars.count(),100);
+  assert.equal(await budget.locator("#budgetCurrency").inputValue(),"EUR");
+  assert.equal(await budget.locator("#budgetAmount").inputValue(),"123.45");
   assert.ok(await section.locator('#inferenceChart [aria-pressed="true"]').evaluate(bar=>{
     const bounds=bar.parentElement.getBoundingClientRect(),selected=bar.getBoundingClientRect();
     return selected.left>=bounds.left-1 && selected.right<=bounds.right+1;

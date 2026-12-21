@@ -14,14 +14,16 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
       priority.some((id, i) => selected.priority[i] !== id));
   }
   function updateButtons() {
-    preset.disabled = !!pending || !selected || dirty();
+    const locked = running || !!pending;
+    preset.disabled = locked || !selected || dirty();
     suggestion.disabled = preset.disabled;
     by("routerEditor").hidden = !selected;
-    by("routerEditor").inert = !!pending;
-    save.disabled = !!pending || !dirty();
+    by("routerEditor").inert = locked;
+    save.disabled = locked || !dirty();
     close.disabled = pending?.write === true;
     by("routerUnsaved").hidden = !dirty();
-    reload.disabled = !!pending;
+    by("routerTurnLock").hidden = !running;
+    reload.disabled = locked;
   }
   function render(focusId, focusAction) {
     const order = visibleOrder();
@@ -108,7 +110,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
     status.textContent = "";
   };
   function request(write, changeSuggestion = false) {
-    if (pending || (write && !changeSuggestion && !dirty())) return;
+    if (running || pending || (write && !changeSuggestion && !dirty())) return;
     const ticket = "router-settings-" + ++sequence;
     pending = {write, ticket, changeSuggestion};
     updateButtons();
@@ -145,7 +147,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
   suggestion.onchange = () => request(true,true);
   return message => {
     if (["location","ready","running","clear"].includes(message.type) && (message.type === "clear" ||
-        message.type === "running" || conversationKey !== message.conversationKey)) {
+        conversationKey !== message.conversationKey || (message.type === "running" && !dirty()))) {
       if (dialog.open) dialog.close();
       pending = undefined;
       conversationKey = message.conversationKey;
@@ -156,8 +158,10 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
       catalog = new Map((message.modelCatalog || []).map(model => [model.id, model]));
       presetLabels = new Map(Object.entries(message.presetLabels ?? {}));
     }
-    if (message.type === "running") running = true;
-    if (message.type === "finished") running = false;
+    if (message.type === "running" || message.type === "finished") {
+      running = message.type === "running";
+      if (dialog.open) updateButtons();
+    }
     trigger.disabled = !ready || running;
     if (typeof message.ticket !== "string" || !message.ticket.startsWith("router-settings-")) return false;
     if (!dialog.open || pending?.ticket !== message.ticket ||

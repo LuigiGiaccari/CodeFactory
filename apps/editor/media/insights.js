@@ -543,7 +543,14 @@ function requestUsage(by,post,history,displayedEstimate) {
     if (m.cost) cost=m.cost;
     if (navigation==="totals") history.setCost(cost);
     else history.show(m,navigation);
-    if (navigation==="older" || navigation==="newer") { updateLive();return m.cost; }
+    // Navigating the chart must leave edits and search results elsewhere in
+    // the dialog intact. A filter chosen during the initial load still needs
+    // the first complete snapshot to populate the remaining sections.
+    if (navigation==="older" || navigation==="newer" || (navigation==="filter" && loaded)) {
+      refreshBudget();
+      updateLive();
+      return m.cost;
+    }
     requests=m.requests; budget=m.budget; loaded=true;
     by("copySummary").disabled=by("saveSummary").disabled=false;
     const start=Date.parse(m.startedAt);
