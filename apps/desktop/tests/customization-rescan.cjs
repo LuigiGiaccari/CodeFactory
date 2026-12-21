@@ -1,6 +1,7 @@
 const assert=require("node:assert/strict");
 const fs=require("node:fs/promises");
 const path=require("node:path");
+const {openWritingTools}=require("../../editor/tests/conversation-tools.cjs");
 
 module.exports=async function verifyCustomizationRescan(page,workspace) {
   const skills=path.join(workspace,".codefactory","skills"), agents=path.join(workspace,".codefactory","agents");
@@ -16,7 +17,10 @@ module.exports=async function verifyCustomizationRescan(page,workspace) {
     const apply=dialog.getByRole("button",{name:"Apply to chat",exact:true});
     const showSkills=()=>dialog.getByRole("button",{name:"Skills",exact:true}).click();
     const showAgents=()=>dialog.getByRole("button",{name:"Agents",exact:true}).click();
-    const open=()=>page.locator("#customizations").click();
+    const open=async()=>{
+      if (await page.locator("#writingMenu > #customizations").count()) await openWritingTools(page);
+      await page.locator("#customizations").click();
+    };
     const rescan=()=>dialog.getByRole("button",{name:"Rescan files"}).click();
     await open();
     await showSkills();
