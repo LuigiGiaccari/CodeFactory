@@ -1462,6 +1462,7 @@
       updateDraft(attachmentDrafts,m.draftKey,false);
     } else if (m.type === "location" && (m.workspaceChanged || workspaceKey !== m.workspaceKey)) {
       workspaceKey = m.workspaceKey;
+      hierarchy.setWorkspace(workspaceKey,m.projectId);
       setSearchRepositories();
       textDrafts.clear();
       attachmentDrafts.clear();

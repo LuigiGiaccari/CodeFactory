@@ -566,14 +566,16 @@ async function initialize() {
   ipcMain.handle("codefactory:sidebar-conversations",async event => {
     const origin = fromChat(event);
     if (!origin) throw Error("Open a Desktop window to view conversations.");
+    const workspaceKey = origin.workspaceKey, projectId = origin.publishedProject ?? null;
     // Multiple visible windows receive the same history notifications.
     sidebarRead ??= Promise.all([null,...(settings.projects || [])].map(sidebarGroup)).finally(() => { sidebarRead = undefined; });
     const peers = [...conversations.values()];
-    const [groups,roots] = await Promise.all([sidebarRead,Promise.all(peers.map(chat => physicalWorkspace(publishedWorkspace(chat))))]);
+    const [groups,roots] = await Promise.all([sidebarRead,Promise.all(peers.map(chat =>
+      physicalWorkspace(chat === origin ? origin.publishedRoot : publishedWorkspace(chat))))]);
     const saved = new Map();
     const current = roots[peers.indexOf(origin)];
     const [standalone,...projects] = groups.map(group => ({...group,sessions:group.sessions.map(({physical,...session}) => {
-      const row = {...session,projectId:group.id,currentWorkspace:group.id === (origin.projectId() ?? null) &&
+      const row = {...session,projectId:group.id,currentWorkspace:group.id === projectId &&
         current === physical};
       saved.set(rowKey(group.id,physical,row.sessionId),row);
       return row;
@@ -593,7 +595,7 @@ async function initialize() {
       active.set(activeKey,{...location,...row,sessionId:row?.sessionId,windowId:chat.win.id,currentWindow:chat === origin,
         title:row?.title || chat.attention?.title || "New conversation",status:chat.attention?.status || "Open"});
     }
-    return {unassigned:standalone.sessions,projects,active:[...active.values()]};
+    return {workspaceKey,unassigned:standalone.sessions,projects,active:[...active.values()]};
   });
   function focusChat(chat) {
     if (chat.win.isMinimized()) chat.win.restore();
@@ -928,6 +930,7 @@ async function initialize() {
         if (msg.type === "finished") { chat.attention = undefined; attentionChanged(); }
         if (msg.type === "clear") chat.changeRequest?.abort();
         if (msg.type === "location") {
+          msg.projectId = currentProjectId || null;
           if (currentProjectId !== chat.publishedProject) chat.projectSearch?.abort();
           locationRevision = revision;
           if (chat.publishedRoot !== host.activeWorkspace()) msg.workspaceChanged = true;
