@@ -35,6 +35,17 @@ test("literal text yields relative paths, line numbers and snippets; path search
   assert.deepEqual(await search(root, "totally absent"), { matches: [], truncated: false });
 });
 
+test("path search accepts native relative paths while text search keeps separators literal", async t => {
+  const { root } = await fixture(t);
+  const native = path.join("lib","widget.ts");
+  await write(root,"lib/widget.ts","export const widget = 1;");
+  await write(root,"notes.txt",String.raw`lib\widget.ts`);
+  for (const query of [native,"."+path.sep+native,"./lib/widget.ts"])
+    assert.deepEqual((await search(root,query,"path")).matches,[{path:"lib/widget.ts"}]);
+  assert.deepEqual((await search(root,String.raw`lib\widget.ts`,"text")).matches.map(hit=>hit.path),["notes.txt"]);
+  assert.deepEqual((await search(root,"lib/widget.ts","text")).matches,[]);
+});
+
 test("search skips hidden data, dependencies, nested checkouts, binary and oversized content, and external links", async t => {
   const { tmp, root } = await fixture(t);
   const privateDir = path.join(tmp, "private-settings");

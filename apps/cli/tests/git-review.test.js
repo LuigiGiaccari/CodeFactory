@@ -13,19 +13,24 @@ test("packaged Git reviews verify anchored findings for committed, branch and wo
   const git=async (...args)=>(await exec("git",["--no-optional-locks","-C",root,"-c","user.name=CI","-c","user.email=ci@example.invalid",...args])).stdout.trim();
   const write=(name,content)=>fs.writeFile(path.join(root,name),content);
   await git("init","-b","trunk");
+  await git("config","diff.suppressBlankEmpty","true");
   await write("base.txt","base only\n");
+  await fs.mkdir(path.join(root,"obsolete"));
+  await write("obsolete/helper.js","export const obsolete=true;\n");
   await git("add",".");await git("commit","-m","base");
   const base=await git("rev-parse","HEAD");
   await git("switch","-c","feature");
-  await write("tracked.js","export const price=1;\n");
+  const price=n=>"// Price\n\nexport const price="+n+";\n";
+  await write("tracked.js",price(1));
   await git("add",".");await git("commit","-m","introduce price");
   const head=await git("rev-parse","HEAD");
-  await write("tracked.js","export const price=2;\n");
+  await write("tracked.js",price(2));
   await git("add","tracked.js");
-  await write("tracked.js","export const price=3;\n");
+  await write("tracked.js",price(3));
   await write("fresh.txt","password=superSensitiveValue\n");
   await write(".env","do not send fixture\n");
   await write("pixel.bin",Buffer.from([0,5,0]));
+  await fs.rm(path.join(root,"obsolete"),{recursive:true});
   const state=()=>git("status","--porcelain=v1");
   const before=await state(),index=await fs.readFile(path.join(root,".git","index"));
   let observed, bad=false;
@@ -35,7 +40,7 @@ test("packaged Git reviews verify anchored findings for committed, branch and wo
     const reviewing=body.messages[0].content.startsWith("Review the supplied Git diff excerpts");
     const evidence=JSON.parse(body.messages[1].content);
     if (reviewing) observed=evidence;
-    const data=reviewing ? {findings:[{hunk:0,line:bad ? -1 : evidence[0].first,message:"Verified behavior on this line."},
+    const data=reviewing ? {findings:[{hunk:0,line:bad ? -1 : evidence[0].last,message:"Verified behavior on this line."},
       {hunk:0,line:evidence[0].first,message:"Speculative."}]} : {confirmed:[0]};
     return {choices:[{message:{role:"assistant",content:JSON.stringify(data)},finish_reason:"stop"}],usage:{prompt_tokens:100,completion_tokens:10}};
   };
@@ -43,9 +48,13 @@ test("packaged Git reviews verify anchored findings for committed, branch and wo
   // A full review starts several Git processes and makes two provider calls.
   const reviewOptions={...options,timeout:45000};
   const dirty=await json([...args,"--uncommitted"],reviewOptions);
-  assert.deepEqual(observed.map(item=>item.scope),["staged","unstaged","untracked"]);
+  assert.deepEqual(observed.map(item=>[item.scope,item.path]),[["staged","tracked.js"],["unstaged","obsolete/helper.js"],
+    ["unstaged","tracked.js"],["untracked","fresh.txt"]]);
+  assert.equal(observed[1].side,"before");
+  assert.match(observed[1].diff,/-export const obsolete=true;/);
   assert.equal(dirty.findings.length,1);
-  assert.deepEqual([dirty.findings[0].path,dirty.findings[0].line],["tracked.js",1]);
+  assert.deepEqual([dirty.findings[0].path,dirty.findings[0].line,dirty.findings[0].sourceLine],
+    ["tracked.js",3,"export const price=2;"]);
   assert.match(dirty.findings[0].diff,/price=2/);
   assert.match(JSON.stringify(observed),/\[redacted\]/);
   assert.equal(dirty.coverage.skipped,2);
@@ -56,7 +65,7 @@ test("packaged Git reviews verify anchored findings for committed, branch and wo
   assert.doesNotMatch(observed[0].diff,/price=[23]/);
   const commit=await json([...args,"--commit",base],reviewOptions);
   assert.equal(commit.head,base);
-  assert.deepEqual(observed.map(item=>item.path),["base.txt"]);
+  assert.deepEqual(observed.map(item=>item.path),["base.txt","obsolete/helper.js"]);
   assert.equal(await state(),before);
   assert.deepEqual(await fs.readFile(path.join(root,".git","index")),index);
   const ctx=["--workspace",root,"--session",dirty.sessionId],sent=requests.length;
