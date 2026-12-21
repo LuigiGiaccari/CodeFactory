@@ -329,6 +329,8 @@ export function restartActions(home,preferencesHome=home) {
             fork.forkedFrom={sessionId,turn,index:point.start};
             if (source.projectRoots) fork.projectRoots = [...source.projectRoots];
             fork.restartTurns=(source.restartTurns || []).filter(mark=>mark.start<point.start);
+            if (source.subagentTurns) fork.subagentTurns=Object.fromEntries(
+              Object.entries(source.subagentTurns).filter(([start])=>Number(start)<point.start));
             fork.checkpointEdits=(source.checkpointEdits || []).filter(edit=>edit.start<point.start);
             // Ledger, plans, model projection and later private memory captures
             // belong to the original conversation. The fork starts new accounting.

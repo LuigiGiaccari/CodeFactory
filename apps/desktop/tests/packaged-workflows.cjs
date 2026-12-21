@@ -26,6 +26,7 @@ function provider() {
   const calls = [];
   let followupCalls=0;
   const probe = parallel.provider();
+  const subagents = require("./subagent-tree.cjs")();
   let failed = false;
   const server = http.createServer(async (req, res) => {
     try {
@@ -35,7 +36,7 @@ function provider() {
       // Attachment tests count the requests that can carry the draft's attachments.
       if (quality.isFollowup(body)) followupCalls++;
       else calls.push(body);
-      const completion = require("../../editor/tests/git-review-ui.cjs").reply(body) || require("./agent-job-links.cjs").reply(body) || require("./attachment-origins.cjs").reply(body) ||
+      const completion = await subagents.reply(body) || require("../../editor/tests/git-review-ui.cjs").reply(body) || require("./agent-job-links.cjs").reply(body) || require("./attachment-origins.cjs").reply(body) ||
         require("./attachment-batch-and-revision.cjs").reply(body) || attachments.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
         catalog.reply(body) || conversation.reply(body) || repair.reply(body);
       if (completion) {
@@ -75,7 +76,7 @@ function provider() {
       res.destroy(error);
     }
   });
-  return {server,calls,probe,followupCount:()=>followupCalls};
+  return {server,calls,probe,subagents,followupCount:()=>followupCalls};
 }
 
 async function queueApproval(app, choices) {
@@ -137,7 +138,7 @@ async function main() {
   const exe=path.resolve(process.argv[2]);
   const home=await fs.mkdtemp(path.join(os.tmpdir(),"codefactory-ui-"));
   const one=path.join(home,"alpha"), two=path.join(home,"beta");
-  const {server,calls,probe,followupCount}=provider();
+  const {server,calls,probe,subagents,followupCount}=provider();
   let app;
   const passed=[];
   const pass=name=>{passed.push(name);console.log("PASS "+name);};
@@ -527,6 +528,8 @@ async function main() {
       if (enabled) assert.equal(JSON.parse(calls.at(-1).messages.at(-1).content).tools[0].name, "echo");
     }});
     pass("MCP panel tests a disabled server, shows both tool pages, and Act honors the saved enabled state");
+    await subagents.verify(page,{send,waitIdle,model});
+    pass("Parallel sub-agents show their running count and model, and each transcript reopens under its caller");
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
   } finally {
     if(app) await app.close();

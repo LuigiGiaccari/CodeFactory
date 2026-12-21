@@ -121,6 +121,7 @@ export function privateActions({home,config,sessionHome=home,projectMemoryHome})
     });
   };
   return {
+    memoryFilePath: ({workspace,scope}) => memoryFile(home,workspace,scope,config,projectMemoryHome),
     memoryScopes,listMemory:list, addMemory:({workspace,scope,text})=>save({workspace,scope,text}), updateMemory:args=>{
       if (!args.id) throw new Error("Select the note to edit.");
       return save(args);
@@ -175,7 +176,7 @@ function fittingNotes(notes,budget) {
   return selected;
 }
 
-export async function memoryPrompt({home,workspace,config,projectMemoryHome,prompt,session,save,model,matchesOnly=false}) {
+export async function memoryPrompt({home,workspace,config,projectMemoryHome,prompt,session,save,model,matchesOnly=false,onNotes}) {
   const api=privateActions({home,config,projectMemoryHome});
   const settings=await api.memorySettings({workspace});
   const budget=promptBudget(config,model);
@@ -213,6 +214,7 @@ export async function memoryPrompt({home,workspace,config,projectMemoryHome,prom
       }
     }
   } else notes=fittingNotes(notes,budget);
+  if (notes.length) onNotes?.(notes);
   return notes.length ? header+notes.map(noteLine).join("") : "";
 }
 
@@ -225,12 +227,12 @@ export const memoryToolsFor = projectMemoryHome => [
 
 export const memoryTools = memoryToolsFor();
 
-export async function memoryCall({home,config,workspace,projectMemoryHome,call,approveMemory,signal,model}) {
+export async function memoryCall({home,config,workspace,projectMemoryHome,call,approveMemory,signal,model,onNotes}) {
   signal?.throwIfAborted();
   if (!(await memoryEnabled({home,config,workspace}))) throw new Error("Memory is disabled.");
   const api = privateActions({home,config,projectMemoryHome}), args = JSON.parse(call.arguments);
   if (call.name === "recall_memory") {
-    const result = await memoryPrompt({home,workspace,config,projectMemoryHome,prompt:checkedText(args.query),model,matchesOnly:true});
+    const result = await memoryPrompt({home,workspace,config,projectMemoryHome,prompt:checkedText(args.query),model,matchesOnly:true,onNotes});
     return {content:result || "No notes found.",persisted:"Private memory lookup completed."};
   }
   if (call.name !== "save_memory") throw new Error("Unknown memory tool.");

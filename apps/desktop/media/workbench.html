@@ -119,6 +119,7 @@
       <button id="welcomeProfile" type="button">Choose provider profile</button>
       <button id="welcomeWorkspace" type="button">Choose workspace</button>
     </div>
+    <button id="subagentCount" type="button" aria-live="polite" hidden></button>
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
     <details id="loadedSkills" hidden><summary><span id="loadedSkillsSummary" role="status"></span></summary><ul id="loadedSkillsList"></ul></details>
     <div id="desktopUsageDetails" hidden>
@@ -235,6 +236,13 @@
     </label>
     <button class="settings-row settings-link" id="routerSettings" type="button" aria-haspopup="dialog" aria-controls="routerDialog" disabled>Router settings<span class="disclosure-arrow" aria-hidden="true"></span></button>
   </section>
+  <section class="settings-group" aria-labelledby="settingsFilesHeading">
+    <h3 id="settingsFilesHeading">Files</h3>
+    <button class="settings-row settings-link" data-settings-file="profile" type="button" aria-haspopup="dialog">Provider profile file<span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" data-settings-file="user" type="button" aria-haspopup="dialog">Global memory file<span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" data-settings-file="project" type="button" aria-haspopup="dialog" hidden><span>Project memory file<small id="memoryProject"></small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" data-settings-file="workspace" type="button" aria-haspopup="dialog" disabled><span>Workspace memory file<small id="memoryWorkspace">Choose a workspace</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
+  </section>
   <section class="settings-group" aria-labelledby="settingsAppearanceHeading">
     <h3 id="settingsAppearanceHeading">Appearance</h3>
     <label class="settings-row">Theme
@@ -250,4 +258,14 @@
     <p id="desktop-update-status" role="status"></p>
   </section>
   <form method="dialog"><button id="closeSettings" type="submit">Done</button></form>
+</dialog>
+<dialog id="settingsFileDialog" aria-labelledby="settingsFileHeading">
+  <h2 id="settingsFileHeading"></h2>
+  <p id="settingsFilePath"></p>
+  <pre id="settingsFileContents" tabindex="0" aria-label="File contents"></pre>
+  <p id="settingsFileStatus" role="status"></p>
+  <form method="dialog">
+    <button id="openSettingsFileExternally" type="button" hidden>Open in default app</button>
+    <button type="submit" autofocus>Done</button>
+  </form>
 </dialog>

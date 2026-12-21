@@ -31,7 +31,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     return project.folders.some(other => other !== path && folderName(other) === short) ? path : short;
   }
   function openProject(fields) {
-    if (!running && project) api.postMessage({type:"openProject",id:project.id,...fields});
+    if (project && (!running || fields.sessionId)) api.postMessage({type:"openProject",id:project.id,...fields});
   }
   function locationLabel(location) {
     const folder = folderLabel(location.folder);
@@ -134,6 +134,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
             focusIndex:chat.index,focusText:chat.snippet?.match});
           openChat();
         },chat.sessionId === sessionId && chat.folder === workspace);
+        button.disabled = false;
         button.dataset.chat = chat.sessionId;
         button.dataset.key = JSON.stringify([chat.folder,chat.treeId,chat.sessionId,chat.index]);
         const folder = document.createElement("small");
@@ -294,7 +295,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     }
     if (message.type === "running" || message.type === "finished" || (message.type === "error" && !message.background)) {
       running = message.type === "running";
-      for (const button of by("sideProjectsPane").querySelectorAll("button")) button.disabled = running;
+      for (const button of by("sideProjectsPane").querySelectorAll("button:not([data-chat])")) button.disabled = running;
       updateNewChatControls();
     }
   });

@@ -293,6 +293,8 @@ function conversationCitation(label,target) {
   let selectedPreset = "", missingPreset = false, savingPreset = false;
   let presetLabels = new Map();
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
+  const agents = subagentInspector(chat,by("subagentCount"),(start,id)=>
+    post("subagentConversation",{conversationKey:reportingKey,start,id}));
   let schedule, reservedSchedule;
   let scheduleDraft = "", editingSchedule, savingScheduleEdit=false;
   const defaultScheduleHelp=by("saveSchedule").ariaDescription;
@@ -845,10 +847,11 @@ function conversationCitation(label,target) {
     time.textContent = label+" · "+endTime.format(date);
     article.append(time);
   }
-  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,thinking,turnEnd}={}) {
+  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,thinking,turnEnd,subagents}={}) {
     if (transcript) {
       const result = transcript.row(label, text, prepend, thinking ? undefined : index, work, attachments,!sideQuestion && !steering);
       const article = prepend ? chat.firstElementChild : chat.lastElementChild;
+      for (const agent of subagents || []) agents.show(article,agent,index);
       if (thinking) markThinking(article,index);
       if (sideQuestion) article?.querySelector(".turn-author")?.append(" · Side question");
       showTurnEnd(article,turnEnd);
@@ -867,6 +870,7 @@ function conversationCitation(label,target) {
       if (text) renderer.append(text, true);
     }
     article.append(title, body);
+    for (const agent of subagents || []) agents.show(article,agent,index);
     showTurnEnd(article,turnEnd);
     if (thinking) markThinking(article,index);
     if (prepend) chat.prepend(article);
@@ -1074,8 +1078,8 @@ function conversationCitation(label,target) {
       estimateDraft();
     } else if (m.type === "running") {
       reservedSchedule = undefined;
-      if (m.scheduledPrompt) {
-        row("You",m.scheduledPrompt);
+      if (m.scheduledPrompt || m.executingPlan) {
+        row("You",m.scheduledPrompt || "Execute the reviewed plan.");
         outgoingRow = chat.lastElementChild;
       }
       runningKey = m.conversationKey;
@@ -1094,6 +1098,10 @@ function conversationCitation(label,target) {
       if (follow) showLatest();
       status.textContent = "";
       showPhase({phase:"preparing"});
+    } else if (m.type === "subagentUpdate" && m.conversationKey === runningKey && outgoingRow?.isConnected) {
+      agents.show(outgoingRow,m.agent,undefined,true);
+    } else if (m.type === "subagentConversation" && m.conversationKey === reportingKey) {
+      agents.receive(m);
     } else if (m.type === "agentJobStarted" && m.conversationKey === runningKey && transcript) {
       if (outgoingRow?.isConnected && !outgoingRow.hasAttribute("data-message-index"))
         outgoingRow.dataset.messageIndex=String(m.job.turnStart);
@@ -1160,6 +1168,7 @@ function conversationCitation(label,target) {
         showPhase({phase:"writing",model:turn.model});
       }
     } else if (m.type === "finished") {
+      agents.reset();
       submittedDraft=undefined;
       by("turnActivity").textContent = m.outcome === "cancelled" ? "Cancelled" : "";
       by("reportFailure").hidden = m.outcome !== "failed" || !by("sessions").value;
@@ -1181,6 +1190,7 @@ function conversationCitation(label,target) {
       }
     } else if (m.type === "clear") {
       transcript?.search.close(false);
+      agents.reset();
       submittedDraft=undefined;
       if (reservedSchedule) { reservedSchedule = undefined; lock(false); }
       editingSchedule=undefined;

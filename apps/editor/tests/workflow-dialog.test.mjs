@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { summarizeCosts } from "../../../packages/engine/accounting.js";
 import { usageMarkdown } from "../usage-summary.mjs";
 
-const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","insights.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
+const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","insights.js","subagents.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
 const desktopPaste = await fs.readFile(new URL("../../desktop/media/compact-paste.js",import.meta.url),"utf8");
 const queueScript = await fs.readFile(new URL("../../desktop/media/followup-queue.js",import.meta.url),"utf8");
 

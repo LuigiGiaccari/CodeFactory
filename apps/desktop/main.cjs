@@ -166,6 +166,27 @@ async function initialize() {
     if (!fromChat(event) || typeof text !== "string") throw Error("Invalid clipboard request.");
     clipboard.writeText(text);
   });
+  ipcMain.handle("codefactory:settings-file", async (event,kind,openFile) => {
+    const chat = fromChat(event);
+    if (!chat) throw Error("Open Settings in a conversation window.");
+    const target = await chat.settingsFile(kind);
+    try {
+      const file = await fs.realpath(target);
+      if (!(await fs.stat(file)).isFile()) throw Error("Choose a settings file.");
+      const canOpen = path.extname(file).toLowerCase() === ".json";
+      if (openFile !== undefined) {
+        if (!canOpen || openFile !== file) throw Error("The file selection changed. Open the file again.");
+        const error = await shell.openPath(file);
+        if (error) throw Error("Could not open the default JSON app. "+error);
+        return;
+      }
+      return {file,text:await fs.readFile(file,"utf8"),canOpen};
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      if (openFile !== undefined) throw Error("This file is no longer available.");
+      return {file:target,missing:true};
+    }
+  });
   function publishedWorkspace(chat) {
     const root=chat?.host.activeWorkspace();
     return chat && root===chat.publishedRoot && chat.projectId()===chat.publishedProject ? root : undefined;
@@ -486,9 +507,15 @@ async function initialize() {
   ipcMain.on("codefactory:request", (event,msg) => {
     const chat = fromChat(event);
     if (!chat) return;
-    if (msg?.type === "ready") chat.crashMonitor.ready();
+    if (msg?.type === "ready") {
+      chat.crashMonitor.ready();
+      if (chat.initialSession) msg = {...msg,focusIndex:chat.initialSession.focusIndex,focusText:chat.initialSession.focusText};
+    }
     if (msg?.type === "parallel") {
       void trackAction("openConversationWindow", openConversation(chat.workspace(),true,chat.projectId())).catch(error=>chat.win.webContents.send("codefactory:response",{type:"error",message:error.message}));
+    } else if (msg?.sessionId && ["resume","openProject","openSidebarConversation"].includes(msg.type)) {
+      void trackAction("openConversation",navigateSavedConversation(chat,msg)).catch(error =>
+        chat.send({type:"error",background:true,message:error.message}));
     } else if (msg?.type === "new" || (msg?.type === "openProject" && msg.newChat)) {
       // Restore editing even when the host declines a stale request or setup is incomplete.
       void trackAction("newConversation", chat.host.handle(msg)).finally(() => chat.send({type:"newDraftSettled"}));
@@ -501,6 +528,7 @@ async function initialize() {
   const {jobActions} = await import(pathToFileURL(path.join(__dirname, "engine/jobs.js")).href);
   const {formatJobCommand} = require("./media/actions.js");
   const {defaultProfilePath} = await import(pathToFileURL(path.join(__dirname, "engine/profile.js")).href);
+  const {privateActions} = await import(pathToFileURL(path.join(__dirname,"engine/private-state.js")).href);
   const {withWorktreeRun,worktreeActions} = await import(pathToFileURL(path.join(__dirname, "engine/worktrees.js")).href);
   const {selectionFromPreview,reviewImage,readImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readTextPage} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
@@ -599,7 +627,7 @@ async function initialize() {
     const active = new Map();
     for (const [index,chat] of peers.entries()) {
       if (chat.win.isDestroyed()) continue;
-      const location = {...chatLocation(chat),projectId:chat.projectId() ?? null,sessionId:chat.host.activeSession()};
+      const location = {...chatLocation(chat),projectId:chat.projectId() ?? null,sessionId:chat.host.activeSession({includeRunning:true})};
       const key = rowKey(location.projectId,roots[index],location.sessionId), row = saved.get(key);
       if (!row && !chat.attention) continue;
       if (row && chat.attention) row.status = chat.attention.status;
@@ -617,6 +645,43 @@ async function initialize() {
     if (chat.win.isMinimized()) chat.win.restore();
     chat.win.show();
     (chat.win.getChildWindows().find(child => child.isVisible()) || chat.win).focus();
+  }
+  const openingConversations = new Map();
+  async function navigateSavedConversation(origin,request) {
+    if (request.workspaceKey && request.workspaceKey !== origin.workspaceKey) return;
+    const local = request.type === "resume";
+    const projectId = local ? origin.projectId() : request.type === "openProject" ? request.id : undefined;
+    const {folder,treeId} = local ? chatLocation(origin) : request;
+    const {sessionId,focusIndex,focusText} = request;
+    if (!folder || typeof folder !== "string") throw Error("Choose a folder shown in the sidebar.");
+    const busy = origin.host.isRunning();
+    // Each Desktop window owns its streaming host, Stop control and approval dialogs.
+    // Return to that window when selecting a live chat from elsewhere.
+    const matches = [...conversations.values()].filter(chat =>
+      !chat.win.isDestroyed() && chat.workspace() && sameFolder(chat.workspace(),folder) &&
+      chat.projectId() === projectId && (chat.host.activeTree()?.id ?? chat.initialSession?.treeId) === treeId &&
+      (chat.host.activeSession({includeRunning:true}) ?? chat.initialSession?.sessionId) === sessionId);
+    const peer = matches.find(chat => chat.host.isRunning()) || (busy && matches[0]);
+    if (peer) {
+      peer.send({type:"showAttentionConversation"});
+      focusChat(peer);
+      if (Number.isSafeInteger(focusIndex) && !peer.host.isRunning())
+        await peer.host.handle({type:"resume",sessionId,focusIndex,focusText});
+      return;
+    }
+    if (!busy) return origin.host.handle(request);
+    const target = {projectId,folder,treeId,sessionId,focusIndex,focusText};
+    const key = JSON.stringify([projectId,folder,treeId,sessionId]);
+    if (openingConversations.has(key)) return openingConversations.get(key);
+    const open = async () => {
+      const {home,workspace} = await sidebarConversationLocation(target);
+      if (!(await listSessions(home,workspace)).some(row => row.sessionId === sessionId))
+        throw Error("This conversation is no longer available in the selected folder.");
+      await openConversation(folder,true,projectId,target);
+    };
+    const pending = open().finally(() => openingConversations.delete(key));
+    openingConversations.set(key,pending);
+    return pending;
   }
   ipcMain.handle("codefactory:focus-sidebar-conversation",(event,windowId) => {
     if (!fromChat(event)) throw Error("Open a Desktop window to select a conversation.");
@@ -669,7 +734,7 @@ async function initialize() {
       (await list(home,workspace)).map(row => ({...row,...chatLocation(origin)}));
     if (origin.projectId() !== projectId || publishedWorkspace(origin) !== workspace) return [];
     const live = peers.filter(chat => chat.attention && sameScope(chat)).map(chat => {
-      const sessionId = chat.host.activeSession();
+      const sessionId = chat.host.activeSession({includeRunning:true});
       const title = saved.find(row => row.sessionId === sessionId)?.title || chat.attention.title || "New conversation";
       return {windowId:chat.win.id,sessionId,...chatLocation(chat),...chat.attention,title};
     });
@@ -894,7 +959,8 @@ async function initialize() {
       return recent.slice(0,8);
     }
     function reportSetup() {
-      send({type:"desktopSetup", profileName:activeProfile ? path.basename(activeProfile) : "",
+      send({type:"desktopSetup", profileName:activeProfile ? path.basename(activeProfile.file) : "",
+        projectMemoryAvailable:!!currentProjectId && activeProfile?.scope === sessionHome(),
         workspace:currentWorkspace, activePath:host.activeWorkspace(),
         projects:settings.projects || [], projectId:currentProjectId || null,
         recentWorkspaces:recentFolders(settings,currentWorkspace).map(dir => ({
@@ -954,7 +1020,7 @@ async function initialize() {
       createEngine: async ({profilePath,scope}) => {
         const file = profilePath || process.env.CODEFACTORY_PROFILE || defaultProfilePath();
         const instance = await createScopedEngine(file,scope);
-        activeProfile = file;
+        activeProfile = {file,engine:instance,scope};
         reportSetup();
         return instance;
       },
@@ -996,6 +1062,7 @@ async function initialize() {
           chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
         if (msg.type === "ready") {
+          chat.initialSession = undefined;
           announceProjectHistory(currentProjectId);
           // A peer may have renamed or pinned a conversation while this host
           // was preparing its ready snapshot. Read back the newer metadata.
@@ -1064,9 +1131,10 @@ async function initialize() {
           [{ name: "Configuration", extensions: ["json"] }],
         );
         if (!file) return false;
-        const engine = await createScopedEngine(file,sessionHome());
+        const scope = sessionHome();
+        const engine = await createScopedEngine(file,scope);
         await save({profile:file});
-        activeProfile = file;
+        activeProfile = {file,engine,scope};
         for (const other of conversations.values()) {
           if (other !== chat && !other.hasProfile()) void other.host.handle({type:"ready"});
         }
@@ -1150,8 +1218,17 @@ async function initialize() {
     });
     const contents=win.webContents;
     const crashMonitor = monitorChatWindow(win, crashStore);
-    const chat = {win,host,browser,crashMonitor,secondary:parallel,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
-      hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined};
+    const chat = {win,host,browser,crashMonitor,initialSession,secondary:parallel,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
+      hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined,
+      settingsFile(kind) {
+        if (kind === "profile") return path.resolve(activeProfile?.file || settings.profile || process.env.CODEFACTORY_PROFILE || defaultProfilePath());
+        const workspace = publishedWorkspace(chat);
+        if (kind === "workspace" && !(workspace && activeProfile)) throw Error("Choose a workspace and provider profile to open workspace memory.");
+        if (kind === "project" && !(workspace && currentProjectId && activeProfile?.scope === sessionHome()))
+          throw Error("Choose a project and provider profile to open project memory.");
+        const files = activeProfile?.engine || privateActions({home:dataHome(),config:{}});
+        return files.memoryFilePath({workspace,scope:kind});
+      }};
     conversations.set(contents,chat);
     win.on("focus",refreshHistory);
     win.once("closed", () => {
