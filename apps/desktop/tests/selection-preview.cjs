@@ -18,12 +18,35 @@ module.exports=async function verifySelectionPreview(page,selected) {
   await field.press("Shift+ArrowRight");
   assert.equal(await field.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),"copper'");
   assert.equal(await add.isEnabled(),true);
-  const word=await field.evaluate(node=>{
-    const box=node.getBoundingClientRect(), style=getComputedStyle(node);
-    return {x:box.x+parseFloat(style.paddingLeft)+8,y:box.y+parseFloat(style.paddingTop)+parseFloat(style.lineHeight)*1.5};
+  await field.scrollIntoViewIfNeeded();
+  const drag=await field.evaluate(node=>{
+    // Keep the start of this short line in view when Find scrolled to its end.
+    // Leave the preview horizontally scrolled whenever the file overflows.
+    node.scrollLeft=Math.min(node.scrollWidth-node.clientWidth,parseFloat(getComputedStyle(node).fontSize));
+    const start=node.value.indexOf("swatch"), end=start+6, box=node.getBoundingClientRect();
+    const rows=[];
+    // Measure the native textarea's actual hit regions in viewport coordinates.
+    // Their centers stay within the intended caret positions at fractional zoom.
+    for (let y=Math.ceil(Math.max(0,box.top));y<Math.min(innerHeight,box.bottom);y+=3) {
+      const left=[],right=[];
+      for (let x=Math.ceil(Math.max(0,box.left));x<Math.min(innerWidth,box.right);x+=2) {
+        const caret=document.caretPositionFromPoint(x,y);
+        if (caret?.offsetNode!==node) continue;
+        if (caret.offset===start) left.push(x);
+        if (caret.offset===end) right.push(x);
+      }
+      if (left.length && right.length)
+        rows.push({x1:left[Math.floor(left.length/2)],x2:right[Math.floor(right.length/2)],y});
+    }
+    if (start<0 || !rows.length) throw Error("The excerpt has no visible native caret positions.");
+    return {...rows[Math.floor(rows.length/2)],start,end,width:node.clientWidth,scrollLeft:node.scrollLeft};
   });
-  await page.mouse.dblclick(word.x,word.y);
-  assert.match(await field.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),/^const ?$/);
+  await page.mouse.move(drag.x1,drag.y);
+  await page.mouse.down();
+  await page.mouse.move(drag.x2,drag.y,{steps:5});
+  await page.mouse.up();
+  assert.deepEqual(await field.evaluate(node=>[node.selectionStart,node.selectionEnd,
+    node.value.slice(node.selectionStart,node.selectionEnd)]),[drag.start,drag.end,"swatch"]);
   await page.locator("#sideRange summary").click();
   await page.locator("#sideRangeStart").fill("2");
   const end=page.locator("#sideRangeEnd"), show=page.getByRole("button",{name:"Highlight lines"});
@@ -40,5 +63,5 @@ module.exports=async function verifySelectionPreview(page,selected) {
   await page.getByRole("button",{name:"Preview swatch.js · lines 2–2",exact:true}).click();
   assert.equal(await page.locator("#attachmentText").textContent(),selected+"\r\n");
   await page.locator("#closeAttachments").click();
-  console.log("The composer opened its numbered file preview, searched inside a small source file and validated selection bounds before attaching the exact CRLF excerpt.");
+  console.log("The "+drag.width+"px preview (horizontal scroll "+drag.scrollLeft+"px) found copper, extended it with Shift+Right, selected exactly 'swatch' by mouse drag and attached the validated CRLF line range.");
 };
