@@ -2,10 +2,10 @@ import { accountCall, formatCostSummary, inferenceUsage, summarizeCosts } from "
 import { accountBudgetReader } from "./provider-budget.js";
 import { classifyRequest, completionOptions } from "./classify.js";
 import { decideRoute, decisionCompletion } from "./decision-router.js";
-import { fileTurnFailure, issueReporting, prepareIssue, publishIssue } from "./issues.js";
+import { fileTurnFailure, issueReporting, issueRepository, prepareIssue, publishIssue } from "./issues.js";
 import { defaultProfilePath, loadProfile, listModels, modelCatalog, priceTier } from "./profile.js";
 import { budgetPause, checkedBudget, DEFAULT_CONVERSATION_BUDGET, requestInspector } from "./request-insights.js";
-import { writeReport } from "./reports.js";
+import { turnDiagnostics, writeReport } from "./reports.js";
 import { automaticInputLimit, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
 import { formatAnswer, reviewEdits } from "./finish-turn.js";
@@ -666,6 +666,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
   }
   return {
     readSelection, readImage,
+    profileSuggestionModel: () => config.suggestions?.model,
     async requestInsights({workspace,sessionId,before}) {
       if (!sessionId) return {requests:[],budget:{...DEFAULT_CONVERSATION_BUDGET},startedAt:null,inferences:[],before:null,
         cost:conversationCost({ledger:[],spendingBudget:DEFAULT_CONVERSATION_BUDGET},true)};
@@ -789,7 +790,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           reply={workspace:root,sessionId:session.sessionId,replyIndex:input.expectedReplyIndex};
           previous=await replyFollowup(home,reply);
           if (previous && !input.regenerate)
-            return {sessionId:session.sessionId,suggestion:previous.text,dismissed:previous.dismissed};
+            return {sessionId:session.sessionId,suggestion:previous.text,model:previous.model,dismissed:previous.dismissed};
         }
         applyDraftPermissions(session,input);
         if (!input.sessionId && input.hideUntilFirstTurn) session.promptDraft=true;
@@ -797,13 +798,15 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         session.mode = validMode(session.mode ?? input.mode ?? "act");
         const {privateLines} = await collectRules({config,root,includeProject:false});
         try {
-          const result = await suggest({config,session,input,trackedCall:meteredProvider(config,session,save,{
+          const preferredModel = await router.actions.suggestionModel({workspace:root});
+          const result = await suggest({config,session,input,preferredModel,trackedCall:meteredProvider(config,session,save,{
             inspector,root,previewFilter:()=>secondaryText(config,privateLines),approveBudget:input.approveBudget,onUsageChanged:input.onUsageChanged}),
             clean:secondaryText(config,privateLines)});
           if (reply) {
             input.signal?.throwIfAborted();
-            const state=await replyFollowup(home,reply,{previousRevision:previous?.revision,text:result.suggestion});
+            const state=await replyFollowup(home,reply,{previousRevision:previous?.revision,text:result.suggestion,model:result.model});
             result.suggestion=state.text;
+            result.model=state.model;
             result.dismissed=state.dismissed;
           }
           return {...result,sessionId:session.sessionId,cost:conversationCost(session,input.includeModels)};
@@ -857,6 +860,10 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         .map(m => ({role:m.role, text:m.content,...(m.sideQuestion && {sideQuestion:true})}));
     },
     conversationCost: async ({ workspace, sessionId, includeModels }) => conversationCost(await readAccounting(home, workspace, sessionId),includeModels),
+    async troubleshooting({workspace,sessionId}) {
+      const session = sessionId && await readManifest(home,workspace,sessionId);
+      return {repository:issueRepository(config),diagnostics:session && !session.promptDraft ? turnDiagnostics(session) : undefined};
+    },
     async reportConversation({ workspace, sessionId, description, includeTranscript }) {
       const session = await readSession(home, workspace, sessionId);
       const root = await fs.realpath(workspace || process.cwd());

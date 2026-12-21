@@ -94,8 +94,9 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
       assert.ok(during.startedAt);
       assert.equal(during.cost.calls,1);
       assert.deepEqual(during.inferences.map(call=>call.index),[1]);
-      await host.handle({type:"copyUsageSummary",conversationKey:runningKey});
+      await host.handle({type:"copyUsageSummary",conversationKey:runningKey,context:{model:"sample",estimatedTokens:42,contextWindow:32000,compactAt:26000}});
       assert.match(copiedUsage,/Provider calls: 1/);
+      assert.match(copiedUsage,/Estimated context tokens: 42/);
       copiedUsage=undefined;
     } finally { dismissEdit.resolve();await firstRun; }
     assert.equal(approvals,1);assert.equal(await fs.readFile(original,"utf8"),"original");

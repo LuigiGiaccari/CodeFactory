@@ -19,7 +19,9 @@ test("response detail persists, applies to the actual model and preserves defaul
     calls.push(JSON.parse(body));
     return Response.json({choices:[{message:{content:"Ready."}}]});
   });
-  assert.equal(await engine.responseDetail({workspace}),"default");
+  assert.equal(await engine.responseDetail({workspace}),"compact");
+  await engine.responseDetail({workspace,value:"default"});
+  assert.equal(await (await createEngine(options)).responseDetail({workspace}),"default");
   await engine.responseDetail({workspace,value:"compact"});
   assert.equal(await (await createEngine(options)).responseDetail({workspace}),"compact");
   await assert.rejects(engine.responseDetail({workspace,value:"invalid"}),/Choose Compact/);

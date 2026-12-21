@@ -33,10 +33,10 @@ export function usageMarkdown({startedAt,budget,cost,inferences},context={}) {
     "Known uncached input: "+(tokenMix?.inputReported ? count(tokenMix.input) : "Unreported"),
     "Output: "+tokenCount(cost,"outputTokens"),
     "Cache hit rate: "+rate(cost.cacheSample),"",
-    "Context model: "+field(context.model ?? "Unavailable"),
-    "Estimated context tokens: "+count(context.estimatedTokens),
-    "Model context window: "+count(context.contextWindow),
-    "Auto-compact threshold: "+count(context.compactAt)].map((line,i)=>i>1 && line ? "- "+line : line);
+    "Context model: "+field(typeof context?.model==="string" ? context.model : "Unavailable"),
+    "Estimated context tokens: "+count(context?.estimatedTokens),
+    "Model context window: "+count(context?.contextWindow),
+    "Auto-compact threshold: "+count(context?.compactAt)].map((line,i)=>i>1 && line ? "- "+line : line);
   if (cost.partialHistory || cost.importedTotals)
     lines.push("Earlier aggregate usage can include calls without per-inference records.");
   lines.push("","## Models","","| Model | Calls | Total tokens | Cache hit rate | Cost |","| --- | ---: | ---: | --- | --- |");

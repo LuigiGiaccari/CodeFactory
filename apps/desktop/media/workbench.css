@@ -234,11 +234,12 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #composer:has(#expandPrompt[aria-expanded="true"]) { display:flex; flex-direction:column; flex:1; min-height:0 }
 #composer:has(#expandPrompt[aria-expanded="true"]) .prompt-editor { flex:1; min-height:4.5em; overflow:hidden }
 #composer:has(#expandPrompt[aria-expanded="true"]) #prompt { field-sizing:fixed; height:100%; min-height:0; max-height:none }
-#composer .prompt-tools { justify-content:flex-start; gap:3px 9px; margin:4px 0; min-width:0 }
+#composer .prompt-tools { justify-content:flex-start; gap:3px 9px; margin:4px 0; min-width:0; min-height:1.45rem }
 #composer .prompt-tools :is(#contextEstimate,#promptHint):empty { display:none }
-#composer .prompt-tools #contextEstimate { flex:0 1 auto; min-width:0; font-size:.75rem }
+#modelPreview { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); align-items:center; gap:9px; flex:1 1 19rem; max-width:32rem; min-width:0 }
+#composer .prompt-tools #contextEstimate { min-width:0; font-size:.75rem }
 #composer .prompt-tools button { padding:2px 3px; font-size:.76rem }
-#expectedModel { max-width:100%; overflow-wrap:anywhere; text-align:left; color:var(--text) }
+#expectedModel { width:100%; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; color:var(--text) }
 #composer .side-question-indicator { display:none; color:var(--accent); font-size:.78rem }
 #composer:has(#sideQuestion:checked) .side-question-indicator { display:inline }
 #composer .pending-input:not(:has(> :not([hidden]))) { display:none }

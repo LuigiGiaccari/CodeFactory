@@ -1,9 +1,11 @@
 function routerSettingsControls(by, post, estimateDraft) {
   const trigger = by("routerSettings"), dialog = by("routerDialog"), preset = by("routerPreset");
   const list = by("routerOrder"), candidate = by("routerCandidate"), status = by("routerStatus");
+  const suggestion = by("suggestionModel");
   const close = by("routerClose"), save = by("routerSave"), reload = by("routerReload"), reset = by("routerReset");
   let conversationKey, ready = false, running = false, sequence = 0, pending;
   let catalog = new Map(), presetLabels = new Map(), profiles = [], selected, priority = [];
+  let savedSuggestionModel = "";
 
   const displayName = id => catalog.get(id)?.displayName || id;
   const visibleOrder = () => priority.length ? priority : selected.defaultOrder;
@@ -13,6 +15,7 @@ function routerSettingsControls(by, post, estimateDraft) {
   }
   function updateButtons() {
     preset.disabled = !!pending || !selected || dirty();
+    suggestion.disabled = preset.disabled;
     by("routerEditor").hidden = !selected;
     by("routerEditor").inert = !!pending;
     save.disabled = !!pending || !dirty();
@@ -104,12 +107,17 @@ function routerSettingsControls(by, post, estimateDraft) {
     select(profiles.find(profile => profile.id === preset.value));
     status.textContent = "";
   };
-  function request(write) {
-    if (pending || (write && !dirty())) return;
+  function request(write, changeSuggestion = false) {
+    if (pending || (write && !changeSuggestion && !dirty())) return;
     const ticket = "router-settings-" + ++sequence;
-    pending = {write, ticket};
+    pending = {write, ticket, changeSuggestion};
     updateButtons();
     reload.hidden = true;
+    if (changeSuggestion) {
+      status.textContent = "Saving suggestion model…";
+      post("setSuggestionModel",{ticket,conversationKey,model:suggestion.value,previousModel:savedSuggestionModel});
+      return;
+    }
     status.textContent = write ? "Saving order…" : "Loading routers…";
     post(write ? "saveRouterSettings" : "getRouterSettings", {ticket, conversationKey,
       ...(write && {profile:selected.id, priority:[...priority], previousPriority:[...selected.priority]})});
@@ -126,6 +134,7 @@ function routerSettingsControls(by, post, estimateDraft) {
   close.onclick = () => { if (!pending?.write) dialog.close(); };
   dialog.oncancel = event => { if (pending?.write) event.preventDefault(); };
   save.onclick = () => request(true);
+  suggestion.onchange = () => request(true,true);
   return message => {
     if (["location","ready","running","clear"].includes(message.type) && (message.type === "clear" ||
         message.type === "running" || conversationKey !== message.conversationKey)) {
@@ -145,10 +154,16 @@ function routerSettingsControls(by, post, estimateDraft) {
     if (typeof message.ticket !== "string" || !message.ticket.startsWith("router-settings-")) return false;
     if (!dialog.open || pending?.ticket !== message.ticket ||
         (message.conversationKey !== undefined && message.conversationKey !== conversationKey)) return true;
-    const write = pending.write;
+    const {write, changeSuggestion} = pending;
     pending = undefined;
     if (message.type === "routerSettings" && message.conversationKey === conversationKey) {
       profiles = message.profiles;
+      savedSuggestionModel = message.suggestionModel || "";
+      const automatic = message.profileSuggestionModel ? "Auto · " + displayName(message.profileSuggestionModel) : "Auto · use routing profile";
+      const choices = [new Option(automatic, ""), ...Array.from(catalog, ([id])=>new Option(displayName(id),id))];
+      if (savedSuggestionModel && !catalog.has(savedSuggestionModel)) choices.push(new Option(savedSuggestionModel+" (unavailable)",savedSuggestionModel));
+      suggestion.replaceChildren(...choices);
+      suggestion.value = savedSuggestionModel;
       preset.replaceChildren(...profiles.map(profile => {
         const label = presetLabels.get(profile.id) || catalog.get(profile.modelId)?.displayName || catalog.get(profile.id)?.displayName;
         return new Option(label && label !== profile.id ? label + " · " + profile.id : profile.id, profile.id);
@@ -157,10 +172,11 @@ function routerSettingsControls(by, post, estimateDraft) {
       const activeRouter = activeModel && profiles.find(profile => profile.id === activeModel || profile.modelId === activeModel);
       const id = selected?.id || activeRouter?.id || by("presets").value || message.defaultProfile;
       select(profiles.find(profile => profile.id === id) || profiles[0]);
-      status.textContent = write ? "Saved. The next routed request uses these settings." : "";
+      status.textContent = changeSuggestion ? "Saved. The next prompt suggestion uses this setting." : write ? "Saved. The next routed request uses these settings." : "";
       if (write) estimateDraft();
-      preset.focus();
+      (changeSuggestion ? suggestion : preset).focus();
     } else {
+      if (changeSuggestion) suggestion.value = savedSuggestionModel;
       status.textContent = message.message || "Could not load router settings. Try again.";
       reload.textContent = dirty() ? "Discard edits and reload" : "Reload settings";
       reload.hidden = false;

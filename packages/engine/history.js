@@ -4,6 +4,7 @@ import path from "node:path";
 import { setImmediate as yieldToIO } from "node:timers/promises";
 import { outsideWorkspace } from "./private-directory.js";
 import { accumulateCosts, inferenceUsage } from "./accounting.js";
+import { visibleReplyText } from "./visible-reply.js";
 
 // Seal append-only prefixes before replacing the small journal manifest.
 // Linked manifests in another workspace retain access through the private home.
@@ -134,6 +135,7 @@ function visibleText(row) {
 export async function suggestionEntries(session,followup,signal,home) {
   const parts=descriptors(session,"messages");
   const recent=[], dialogue=new Map();
+  let openingRows;
   let end=(session.messageOffset ?? 0)+partCount(parts)+session.messages.length;
   for (let i=parts.length;i>=0;i--) {
     signal?.throwIfAborted();
@@ -145,6 +147,7 @@ export async function suggestionEntries(session,followup,signal,home) {
     if (enough && (dialogue.has("user") || part?.hasUser===false) &&
         (dialogue.has("assistant") || part?.hasAssistantText===false)) continue;
     const rows=part ? await readPart(home,part) : session.messages;
+    if (i===0) openingRows=rows;
     for (let j=rows.length-1;j>=0;j--) {
       if (signal && rows.length>recordsPerPart && j%512===0) { await yieldToIO(); signal.throwIfAborted(); }
       if (rows[j].sideQuestion) continue;
@@ -152,7 +155,9 @@ export async function suggestionEntries(session,followup,signal,home) {
       if (typeof content!=="string" || !content) continue;
       const visible=role==="user" || role==="assistant";
       if (followup && !visible) continue;
-      const entry={message:start+j+1,role,content};
+      const text = role === "assistant" ? visibleReplyText(content) : content;
+      if (!text) continue;
+      const entry={message:start+j+1,role,content:text};
       if (recent.length<16) recent.push(entry);
       if (visible && !dialogue.has(role)) dialogue.set(role,entry);
       if (recent.length===16 && dialogue.size===2) break;
@@ -160,7 +165,14 @@ export async function suggestionEntries(session,followup,signal,home) {
   }
   if (!dialogue.has("user") && session.earlierUser && Number.isSafeInteger(session.earlierUserIndex))
     dialogue.set("user",{message:session.earlierUserIndex+1,role:"user",content:session.earlierUser.content});
-  return {dialogue,recent};
+  let firstUser;
+  if (followup && !session.compaction?.evidence?.Goal?.length) {
+    // At most one extra segment recovers the opening goal of an uncompacted chat.
+    if (!openingRows && parts[0] && parts[0].hasUser!==false) openingRows=await readPart(home,parts[0]);
+    const index=openingRows?.findIndex(row=>row.role==="user" && !row.sideQuestion && typeof row.content==="string" && row.content.trim());
+    if (index>=0) firstUser={message:(session.messageOffset ?? 0)+index+1,role:"user",content:openingRows[index].content};
+  }
+  return {dialogue,recent,firstUser};
 }
 
 // Yield only the records shown in chat. Both paging and search use the raw
@@ -186,8 +198,9 @@ export async function* visibleMessages(home,manifest,before,signal,workTurns,fir
           signal.throwIfAborted();
         }
         const row = rows[index-start];
-        if (visibleText(row))
-          yield {index,role:row.role,text:row.content,...(row.sideQuestion && {sideQuestion:true}),
+        const text = visibleText(row) && (row.role === "assistant" ? visibleReplyText(row.content) : row.content);
+        if (text)
+          yield {index,role:row.role,text,...(row.sideQuestion && {sideQuestion:true}),
             ...(row.steering && {steering:true}),
             ...(row.sideQuestion && row.attachments && {attachments:row.attachments})};
         else if (workTurns?.has(index)) {

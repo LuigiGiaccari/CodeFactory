@@ -17,7 +17,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   const get = id => {
     if (client==="editor" && id==="pastedText") return null;
     if (!elements.has(id)) elements.set(id,{
-      value:"",open:false,disabled:false,children:[],style:{},
+      value:"",open:false,disabled:false,children:[],style:{},dataset:{},
       focus(){}, reset(){}, setAttribute(name,value) { this[name]=value; },
       addEventListener(name,fn){ this["on"+name]=fn; },
       showModal() { this.open=true; active=id; },
@@ -369,6 +369,41 @@ test("Desktop retries a failed queued follow-up without consuming an attachment-
 });
 
 for (const client of ["editor","desktop"]) {
+  test(client+" keeps its current draft preview during estimation and ignores superseded replies",t=>{
+    t.mock.timers.enable({apis:["setTimeout"]});
+    const ui=view(client), prompt=ui.get("prompt"), count=ui.get("contextEstimate"), expected=ui.get("expectedModel");
+    const location=id=>ui.receive({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id});
+    location("first");
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey:"first"});
+    const edit=text=>{prompt.value=text;prompt.oninput();t.mock.timers.tick(300);return ui.sent.at(-1).ticket;};
+    const report=(ticket,model,estimatedTokens)=>ui.receive({type:"contextEstimate",ticket,model,estimatedTokens});
+    ui.click("openInsights");
+    ui.receive({type:"requestInsights",conversationKey:"first",requests:[],inferences:[]});
+    const first=edit("Review this draft.");
+    report(first,"original",120);
+    const second=edit("Review this draft and its tests.");
+    const third=edit("Review and summarize.");
+    report(second,"obsolete",950);
+    ui.click("copySummary");
+    assert.equal(ui.sent.at(-1).context.model,"original");
+    assert.equal(ui.sent.at(-1).context.estimatedTokens,120);
+    assert.equal(count.textContent,"120 estimated input tokens");
+    assert.equal(count["aria-busy"],"true");
+    if (client==="desktop") {
+      assert.equal(expected.hidden,false);
+      assert.equal(expected.textContent,"Expected model · original");
+    }
+    report(third,"new-model",140);
+    assert.equal(count.textContent,"140 estimated input tokens");
+    assert.equal(count["aria-busy"],"false");
+    if (client==="desktop") assert.equal(expected.textContent,"Expected model · new-model");
+    const pending=edit("Continue.");
+    ui.receive({type:"clear"});
+    report(pending,"prior-conversation",1500);
+    location("second");
+    assert.equal(count.textContent,"");
+    if (client==="desktop") assert.equal(expected.hidden,true);
+  });
   test(client+" checks the model named in an image draft and ignores stale estimates",async t=>{
     t.mock.timers.enable({apis:["setTimeout"]});
     const ui=view(client), prompt=ui.get("prompt");
@@ -440,13 +475,14 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.active(),undefined);
     ui.receive({type:"running",conversationKey:"active"});
     ui.receive({type:"turnActivity",phase:"generation",model:"fixture",toolCalls:0});
-    assert.match(ui.get("turnActivity").textContent,/fixture · Thinking…/);
-    assert.equal(ui.get("turnActivity")["data-elapsed"],"0 s");
+    assert.equal(ui.get("turnActivity").textContent,"Thinking…");
     ui.receive({type:"delta",text:"Ready."});
-    assert.match(ui.get("turnActivity").textContent,/Writing response/);
+    assert.equal(ui.get("turnActivity").textContent,"");
     ui.receive({type:"finished",outcome:"complete"});
-    assert.equal(ui.get("turnActivity")["data-elapsed"],"");
+    assert.equal(ui.get("turnActivity").textContent,"");
+    assert.match(ui.get("insightLastTurn").textContent,/Completed.*fixture.*total/);
     ui.receive({type:"clear"});
+    assert.equal(ui.get("insightLastTurn").textContent,"None recorded");
     assert.equal(ui.get("usageTokens").textContent,"0 tokens");
     assert.equal(ui.get("usageContextMeter").hidden,true);
   });
@@ -468,6 +504,29 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.sent.some(message=>message.type==="run"),false);
     item.children[1].onclick();
     assert.ok(ui.sent.some(message=>message.type==="run" && message.queued && message.prompt==="Wait for my next build."));
+  });
+  test(client+" changes the suggestion model independently and shows the saved provider's provenance",()=>{
+    const ui=view(client),conversationKey="one";
+    const ready={type:"ready",sessions:[],modelCatalog:[{id:"chat",displayName:"Chat"},{id:"expert",displayName:"Expert"}],
+      presets:["active"],favoriteModels:[],conversationKey,sessionId:"thread",suggestionReplyIndex:4};
+    ui.receive({...ready,savedFollowup:{text:"Check the remaining row.",model:"chat"}});
+    assert.match(ui.get("promptHint").textContent,/Chat/);
+    assert.match(ui.get("promptHint").title,/chat/);
+    ui.get("models").value="chat";
+    ui.click("routerSettings");
+    const payload={type:"routerSettings",conversationKey,defaultProfile:"active",profileSuggestionModel:"chat",
+      profiles:[{id:"active",pool:["chat"],defaultOrder:["chat"],priority:[]}]};
+    ui.receive({...payload,ticket:ui.sent.at(-1).ticket,suggestionModel:""});
+    const selector=ui.get("suggestionModel");
+    assert.deepEqual(selector.children.map(option=>option.value),["","chat","expert"]);
+    selector.value="expert";
+    selector.onchange();
+    const save=ui.sent.at(-1);
+    assert.deepEqual({...save},{type:"setSuggestionModel",conversationKey,ticket:save.ticket,model:"expert",previousModel:""});
+    ui.receive({...payload,ticket:save.ticket,suggestionModel:"expert"});
+    assert.equal(selector.value,"expert");
+    assert.equal(ui.get("models").value,"chat");
+    assert.match(ui.get("promptHint").textContent,/Chat/);
   });
   test(client+" edits one router's preferred models and preserves drafts on a concurrent change",()=>{
     const ui=view(client), conversationKey="scope";
@@ -760,9 +819,12 @@ for (const client of ["editor","desktop"]) {
     const ui=view(client), input=ui.get("prompt");
     const ready={type:"ready",sessions:[],presets:[],modelCatalog:[],favoriteModels:[],
       sessionId:"saved",conversationKey:"chat",followups:true};
+    ui.receive({type:"resumed",history:[{role:"assistant",text:"The staging row remains unchecked."}]});
     ui.receive(ready);
     const fallback=input.placeholder;
     assert.match(fallback,/verify/);
+    assert.match(fallback,/staging row remains unchecked/);
+    assert.match(ui.get("promptHint").title,/Built-in/);
     assert.equal(ui.get("improve").disabled,false);
     for (const [index,response] of [[2,{text:""}],[4,{error:"Provider offline."}]]) {
       ui.receive({type:"finished",conversationKey:"chat",outcome:"complete",suggestionReplyIndex:index});
@@ -808,6 +870,47 @@ for (const client of ["editor","desktop"]) {
     ui.get("permissionFull").onchange();
     ui.click("savePermissions");
     assert.equal(ui.sent.at(-1).scope,"defaults");
+  });
+  test(client+" opens troubleshooting from the chat, explains saved failures and keeps a refused issue available for browser review",()=>{
+    const ui=view(client), conversationKey="sample";
+    ui.receive({type:"ready",sessions:[],conversationKey,presets:[],modelCatalog:[],favoriteModels:[]});
+    ui.click("troubleshoot");
+    assert.equal(ui.active(),"reportDialog");
+    assert.equal(ui.sent.at(-1).type,"troubleshooting");
+    ui.receive({type:"troubleshooting",conversationKey,workspaceSelected:true,providerReady:true,repository:"example/help"});
+    assert.equal(ui.get("diagnosticSummary").textContent,"Unsent conversation");
+    assert.equal(ui.get("reviewReportIssue").hidden,true);
+    ui.click("openDraftIssueForm");
+    assert.deepEqual({...ui.sent.at(-1)},{type:"openDraftIssueForm",conversationKey,repository:"example/help"});
+    ui.click("dismissReport");
+    ui.click("troubleshoot");
+    const diagnostics={outcome:"failed",mode:"act",failure:{type:"provider",httpStatus:429},toolCalls:0,elapsedMs:240};
+    ui.receive({type:"troubleshooting",conversationKey,workspaceSelected:true,providerReady:true,repository:"example/help",diagnostics});
+    assert.match(ui.get("diagnosticSummary").textContent,/HTTP 429.*0 tool calls/);
+    assert.match(ui.get("diagnosticGuidance").textContent,/rate or usage limit/);
+    assert.equal(ui.get("description").value,"Provider request failed (HTTP 429).");
+    assert.equal(ui.get("reviewReportIssue").hidden,false);
+    ui.get("reportForm").onsubmit({preventDefault(){},submitter:{id:"reviewReportIssue"}});
+    assert.equal(ui.sent.at(-1).reviewIssue,true);
+    assert.equal(ui.sent.some(message=>message.type==="publishIssue"),false);
+    ui.receive({type:"issuePreview",conversationKey,repository:"example/help",title:"Failed request",body:"Reviewed diagnostics"});
+    ui.click("publishIssue");
+    assert.equal(ui.get("issueDialog").open,true);
+    assert.equal(ui.get("cancelIssue").disabled,true);
+    ui.receive({type:"issuePublishError",conversationKey,message:"Sign in to GitHub.",uncertain:false});
+    assert.match(ui.get("issuePublishStatus").textContent,/Sign in/);
+    ui.click("browserIssue");
+    assert.deepEqual({...ui.sent.at(-1)},{type:"openReviewedIssueForm",conversationKey});
+    ui.receive({type:"issuePublishError",conversationKey,message:"Check the repository.",uncertain:true});
+    assert.equal(ui.get("publishIssue").disabled,true);
+    assert.equal(ui.get("browserIssue").textContent,"Check issues on GitHub");
+    ui.click("cancelIssue");
+    ui.receive({type:"running",conversationKey:"running"});
+    ui.click("troubleshoot");
+    assert.equal(ui.get("diagnosticSummary").textContent,"Turn in progress");
+    ui.receive({type:"finished",conversationKey:"running",outcome:"cancelled"});
+    ui.receive({type:"runSettled",conversationKey:"running",outcome:"cancelled"});
+    assert.deepEqual({...ui.sent.at(-1)},{type:"troubleshooting",conversationKey:"running"});
   });
   test(client+" applies Act permissions to the selected scope and discards cancelled edits",()=>{
     const ui=view(client), conversationKey="task-one";

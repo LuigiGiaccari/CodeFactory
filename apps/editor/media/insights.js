@@ -8,7 +8,7 @@ function conversationInsights(by,post,estimateDraft) {
   }
   let cost, compact, estimate;
   const history=inferenceHistory(by);
-  const requests=requestUsage(by,post,history);
+  const requests=requestUsage(by,post,history,()=>estimate);
   const mixModel = by("usageMixModel");
   let mixModels;
   const classes = [
@@ -154,7 +154,7 @@ function conversationInsights(by,post,estimateDraft) {
       if (message.type === "cost") cost=message.cost;
       if (message.type === "workflowState") compact=message.state?.compaction;
       if (message.type === "ready" || message.type === "responseDetail") {
-        detail.value=message.responseDetail ?? message.value ?? "default";
+        detail.value=message.responseDetail ?? message.value ?? "compact";
         if (message.type === "responseDetail") estimateDraft();
       }
       if (["clear","cost","workflowState"].includes(message.type)) render();
@@ -262,7 +262,7 @@ function inferenceHistory(by) {
   };
 }
 
-function requestUsage(by,post,history) {
+function requestUsage(by,post,history,displayedEstimate) {
   const dialog=by("insightsDialog"), output=by("requestPreviews"), search=by("requestSearch");
   let conversationKey, budget=null, requests=[], running=false, loaded=false, cost, ticket=0, direction, pending=false, changed=false;
   function refreshBudget() {
@@ -285,7 +285,11 @@ function requestUsage(by,post,history) {
   for (const [id,type] of [["copySummary","copyUsageSummary"],["saveSummary","saveUsageSummary"]]) {
     by(id).onclick=()=>{ if (loaded && conversationKey) {
       by("summaryStatus").textContent=id==="copySummary" ? "Copying…" : "Exporting…";
-      post(type,{conversationKey});
+      // Copy the same estimate the dialog displays while a new estimate is pending.
+      const estimate=displayedEstimate();
+      const context=estimate && {model:estimate.model,estimatedTokens:estimate.estimatedTokens,
+        contextWindow:estimate.contextWindow,compactAt:estimate.compactAt};
+      post(type,{conversationKey,...(context && {context})});
     }};
   }
   function draw() {

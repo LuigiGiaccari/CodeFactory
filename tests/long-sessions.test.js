@@ -58,6 +58,14 @@ test("usage insights page archived calls and export full accounting without tran
   assert.equal((await engine.requestInsights(scope)).startedAt,null);
 });
 
+test("reopening a legacy chat hides provider reasoning and preserves user text and citation indices",async()=>{
+  const literal="<think>Explain this markup.</think>";
+  const session={messages:[{role:"user",content:literal},{role:"assistant",content:"<thinking>unfinished"},
+    {role:"assistant",content:"<think>discarded</think>\nChecked the export."}]};
+  assert.deepEqual((await historyPage("",session,{})).entries,[
+    {index:0,role:"user",text:literal},{index:2,role:"assistant",text:"Checked the export."}]);
+});
+
 test("the sidebar reads bounded headers across large sessions and recognizes legacy manifests and aliases",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-sidebar-scale-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
