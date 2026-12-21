@@ -21,6 +21,29 @@ module.exports = async function checkApplicationMenu(app, page) {
   await click("settingsToggle");
   const settings = page.locator("#settingsDialog[open]");
   await settings.waitFor();
+  assert.ok(await settings.locator("#settingsModels").isVisible());
+  assert.ok(await settings.locator("#settingsUpdates").isHidden());
+  const updatesCategory = settings.getByRole("button",{name:"Updates",exact:true});
+  await updatesCategory.press("Enter");
+  assert.equal(await updatesCategory.getAttribute("aria-current"),"true");
+  const bounds = await app.evaluate(({BrowserWindow}) => {
+    const window = BrowserWindow.getAllWindows()[0], previous = window.getBounds();
+    window.setContentSize(560,480);
+    return previous;
+  });
+  try {
+    const picker = settings.getByRole("combobox",{name:"Settings category"});
+    await picker.waitFor();
+    assert.equal(await picker.inputValue(),"settingsUpdates");
+    await picker.selectOption("settingsAppearance");
+    assert.ok(await settings.locator("#theme").isVisible());
+    await picker.selectOption("settingsUpdates");
+    const close = await settings.getByRole("button",{name:"Close settings"}).boundingBox();
+    assert.ok(close && close.y >= 0 && close.y + close.height <= 480);
+  } finally {
+    await app.evaluate(({BrowserWindow},bounds)=>BrowserWindow.getAllWindows()[0].setBounds(bounds),bounds);
+    await updatesCategory.waitFor();
+  }
   assert.equal(await settings.locator("#desktop-version").innerText(), "v"+require("../package.json").version);
   assert.ok(await settings.getByRole("button",{name:"Check for updates"}).isVisible());
   await page.locator("#closeSettings").click();
@@ -35,6 +58,7 @@ module.exports = async function checkApplicationMenu(app, page) {
     await setUpdate({phase:"staged",message:"Ready to restart.",canInstall:true});
     await page.locator("header #desktop-install").waitFor();
     await click("settingsToggle");
+    await updatesCategory.click();
     const blocker = "Wait for the file attachment to finish, then select Restart to update.";
     await app.evaluate(({BrowserWindow}, blocker) => {
       const contents = BrowserWindow.getAllWindows()[0].webContents;

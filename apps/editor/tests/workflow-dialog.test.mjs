@@ -902,7 +902,8 @@ for (const client of ["editor","desktop"]) {
     const first=estimate("Please use camera to review.");
     reply(first,"camera");
     assert.equal(ui.get("send").disabled,false);
-    if (client==="editor") assert.equal(ui.get("usageContextMeter").value,.25);
+    assert.equal(ui.get("usageContextMeter").value,.25);
+    if (client==="desktop") assert.equal(ui.get("usageContextShare").textContent,"~25% of context");
     assert.equal(ui.get("usageContextLabel").textContent,client==="desktop" ? "~25% of context" : "200 estimated input tokens of 800 usable");
     ui.get("models").value="camera";
     const second=estimate("/model text review.");
@@ -1007,7 +1008,11 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("usageTokens").textContent,"0 tokens");
     assert.equal(ui.get("usageHits")["aria-description"],"No provider calls recorded.");
     if (client==="editor") assert.equal(ui.get("usageContextMeter").hidden,true);
-    else assert.equal(ui.get("usageContextLabel").textContent,"Unavailable");
+    else {
+      assert.equal(ui.get("usageContextLabel").textContent,"Unavailable");
+      assert.equal(ui.get("usageContextTrack").hidden,true);
+      assert.equal(ui.get("usageContextShare").hidden,true);
+    }
   });
 
   test(client+" updates the open next-request breakdown when the draft estimate changes", t => {

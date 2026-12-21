@@ -118,6 +118,25 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.waitForFunction(()=>document.querySelector('#sideTree [data-path="rail notes.txt"]')?.dataset.change==="Edited");
   assert.match(await changedRow.getAttribute("aria-description"),/staged, unstaged/);
   assert.equal(await page.locator('#sideTree [data-path="rail draft.txt"]').getAttribute("data-change"),"New");
+  await page.locator("#backToChat").click();
+  const originalSize = await app.evaluate(({BrowserWindow})=>{
+    const window=BrowserWindow.getAllWindows()[0], previous=window.getContentSize();
+    window.setContentSize(960,720);
+    return previous;
+  });
+  try {
+    await page.waitForFunction(()=>matchMedia("(min-width:761px) and (max-width:1199px)").matches &&
+      document.body.classList.contains("side-rail-only"));
+    const send = await page.locator("#send").boundingBox(), tools = await drawer.boundingBox();
+    assert.ok(send && tools && send.x+send.width <= tools.x);
+    await page.locator("#closeProjectTool").click();
+    assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"true");
+    await page.locator("#railFiles").click();
+    await changedRow.click();
+    await page.locator("#sideFilePreview:focus").waitFor();
+  } finally {
+    await app.evaluate(({BrowserWindow},previous)=>BrowserWindow.getAllWindows()[0].setContentSize(...previous),originalSize);
+  }
   const size=await app.evaluate(({BrowserWindow})=>{
     const window=BrowserWindow.getAllWindows()[0], previous=window.getContentSize();
     window.setContentSize(660,500);

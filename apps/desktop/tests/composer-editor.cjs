@@ -80,6 +80,8 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     const usage = page.getByRole("button",{name:"Next request · Over context limit. View conversation usage"});
     await usage.press("Enter");
     await page.locator("#insightsDialog[open] #insightContext").filter({hasText:/estimated input tokens of .+ usable/}).waitFor();
+    assert.match(await page.locator("#usageContextShare").innerText(),/of context · Over context limit/);
+    assert.equal(await page.locator("#usageContextMeter").evaluate(el=>el.value),1);
     await page.locator("#closeInsights").click();
     assert.ok(await usage.evaluate(button=>button===document.activeElement));
     await expected.click();
@@ -89,7 +91,8 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.deepEqual(await choices.evaluateAll(rows=>rows.map(row=>row.dataset.model)),["quick-edit"]);
     const capacity = await page.evaluate(()=>new Intl.NumberFormat().format(28672));
     assert.equal(await choices.locator(".model-limit").innerText(),capacity+" tokens");
-    assert.equal(await choices.locator(".model-fit").innerText(),"Fits draft");
+    assert.equal(await choices.locator(".model-fit").count(),0);
+    assert.deepEqual(await page.locator("#modelColumns span").allTextContents(),["Model","Tier","Context"]);
     const choice = choices.locator(".model-choice");
     assert.equal(await choice.getAttribute("aria-description"),"quick-edit");
     assert.equal(await choice.getAttribute("title"),"quick-edit");
@@ -100,14 +103,19 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.match(await page.locator("#modelDraftEstimate").innerText(),/Estimated input for this draft: .+ tokens/);
     await page.locator("#modelFilters").getByRole("button",{name:"All",exact:true}).click();
     await page.locator('[data-model="sample"] .model-limit').filter({hasText:"Limit unknown"}).waitFor();
-    await page.locator('[data-model="unpriced"] .model-fit').filter({hasText:"Too small"}).waitFor();
+    await page.locator('[data-model="unpriced"] .model-fit').filter({hasText:"Draft too large"}).waitFor();
     for (const size of [[460,480],[1180,720]]) {
       await resize(size);
-      const positions = await choices.evaluateAll(rows=>rows.map(row=>{
-        const bounds = selector => row.querySelector(selector).getBoundingClientRect();
-        return [bounds(".model-price").right,bounds(".model-limit").right,bounds(".model-star").left];
-      }));
-      for (const position of positions) assert.deepEqual(position,positions[0],"Model comparison columns must align at "+size.join("×"));
+      if (size[0] < 520) {
+        assert.ok(await page.locator("#modelColumns").isHidden());
+        assert.ok(await choices.first().evaluate(row=>row.querySelector(".model-price").getBoundingClientRect().top >=
+          row.querySelector(".model-identity").getBoundingClientRect().bottom));
+      } else {
+        const edges = await page.locator("#modelColumns span").evaluateAll(cells=>cells.slice(1).map(cell=>cell.getBoundingClientRect().right));
+        const positions = await choices.evaluateAll(rows=>rows.map(row=>
+          [".model-price",".model-capacity"].map(selector=>row.querySelector(selector).getBoundingClientRect().right)));
+        for (const columns of positions) columns.forEach((value,i)=>assert.ok(Math.abs(value-edges[i])<=1,"Model columns must align with their headings"));
+      }
     }
     await fit.click();
     await choose("quick-edit");
