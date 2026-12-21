@@ -942,7 +942,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       const {privateLines} = await collectRules({config,root,includeProject:false});
       return writeReport({ home, config, workspace, session, description, includeTranscript, privateLines,cost: conversationCost(session) });
     },
-    prepareIssue: ({ reportId }) => prepareIssue(home, config, reportId),
+    prepareIssue: ({ reportId,attachmentMode }) => prepareIssue(home, config, reportId,attachmentMode),
     issueReporting: input => input.enabled === undefined ? issueReporting(home,config,input)
       : withWorktreeRun(home,input.workspace,() => issueReporting(home,config,input)),
     fileTurnFailure: input => withWorktreeRun(home,input.workspace,() => fileTurnFailure(home,config,input)),
