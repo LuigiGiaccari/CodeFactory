@@ -1,4 +1,5 @@
 import { excerpt } from "./continuity.js";
+import { tryWorkerModels } from "./model-operation.js";
 
 const maxTasks = 3;
 const rounds = 4;
@@ -39,14 +40,18 @@ export function turnInvestigations({tools,read,callModel,rules,select,signal}) {
         signal?.throwIfAborted();
         const definitions = turn+1 < rounds ? allowed : [];
         const messages = [{role:"system",content:[instruction,await rules()].filter(Boolean).join("\n\n")},...history];
-        const selected = await select(question,requestedModel,messages,definitions,priorRoute);
-        priorRoute = selected.route;
-        calls++;
-        const response = await callModel(messages,definitions,selected);
+        const route = await select(question,requestedModel,messages,definitions,priorRoute);
+        const {id,response} = await tryWorkerModels(route.candidates,signal,async id=>{
+          calls++;
+          const response = await callModel(messages,definitions,{id,route});
+          if (!response.text?.trim() && !response.toolCalls?.length)
+            throw Object.assign(Error("The investigator returned no answer."),{retryable:true});
+          return {id,response};
+        });
+        priorRoute = {...route,model:id};
         const requested = response.toolCalls ?? [];
         if (!requested.length) {
-          if (!response.text?.trim()) throw Error("The investigator returned no answer.");
-          return {question,status:"completed",model:selected.id,answer:excerpt(response.text.trim(),4000),calls,inspections};
+          return {question,status:"completed",model:id,answer:excerpt(response.text.trim(),4000),calls,inspections};
         }
         if (!definitions.length || requested.length>3 || requested.some(tool=>tool.arguments.length>5000))
           throw Error("The investigation exceeded its inspection limit.");

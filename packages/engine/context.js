@@ -1,4 +1,4 @@
-import { continuityNotes, excerpt, renderNotes } from "./continuity.js";
+import { continuityNotes, excerpt, reconcileChecklist, renderNotes } from "./continuity.js";
 import { modelInputCapacity } from "./router.js";
 
 // The projection is a cursor into the original journal. The journal and its
@@ -14,7 +14,7 @@ export function estimateTokens(messages) {
 
 export function budget(config, model, multiplier=1) {
   const entry = config.models.find(candidate => candidate.id === model);
-  const capacity = Math.floor(modelInputCapacity(entry ?? {})/multiplier);
+  const capacity = Math.floor(modelInputCapacity(entry ?? {})/Math.max(1,multiplier));
   const limit = Math.min(config.compaction?.inputTokens ?? Infinity, capacity);
   return Number.isFinite(limit) ? Math.max(1, limit) : 128000;
 }
@@ -44,6 +44,14 @@ function fitText(text, bytes, marker="…") {
   return clip(low);
 }
 
+function precedingRequest(session, boundary) {
+  for (let i=boundary-1;i>=0;i--) {
+    const message=session.messages[i];
+    if (message.role==="user" && !message.sideQuestion) return message;
+  }
+  return session.earlierUser;
+}
+
 export function projected(session, projection = session.compaction, resolve = identity) {
   const onWire = stored => {
     const message = resolve(stored);
@@ -64,10 +72,7 @@ export function projected(session, projection = session.compaction, resolve = id
   if (first && first.role !== "user") {
     // Cutting between tool cycles can land inside one user turn. Preserve its
     // exact request and the newest complete tool cycle in the active context.
-    let user = session.earlierUser;
-    for (let i=boundary-1;i>=0;i--) {
-      if (session.messages[i].role === "user" && !session.messages[i].sideQuestion) { user = session.messages[i]; break; }
-    }
+    const user = precedingRequest(session,boundary);
     if (user) result.push(onWire(user));
   }
   const excerpt = projection.toolExcerpt;
@@ -80,35 +85,43 @@ export function projected(session, projection = session.compaction, resolve = id
   }).filter(Boolean));
 }
 
-function boundary(session, tailBudget) {
+function boundary(session, tailBudget, resolve) {
   const first = (session.compaction?.covered ?? 0) - (session.messageOffset ?? 0);
-  let retained = 0, split = null;
+  let retained = 0, split = null, splitTokens = 0, nextRequest = null;
   for (let i = session.messages.length - 1; i > first; i--) {
     const message = session.messages[i];
     if (message.sideQuestion) continue;
+    retained += estimateTokens(resolve(message));
     if (message.role === "user" || message.role === "assistant" && message.tool_calls?.length) {
       if (retained > tailBudget && split !== null) break;
       split = i;
+      splitTokens = retained;
+      if (message.role === "user") nextRequest = i;
     }
-    retained += estimateTokens(message);
+  }
+  // Splitting inside a completed tool turn also replays that turn's user request.
+  // Prefer the following turn when replay would exceed the retained tail budget.
+  if (nextRequest !== null && split < nextRequest) {
+    const request = precedingRequest(session,split);
+    if (request && splitTokens + estimateTokens(resolve(request)) > tailBudget) return nextRequest;
   }
   return split;
 }
 
 export async function compactContext({config, model, requestedSummaryModel, session, reason, trackedCall, save, signal,clean=text=>text,
-  resolve=identity,reservedTokens=0,allowSummary}) {
+  resolve=identity,reservedTokens=0,routeInputLimit=Infinity,allowSummary}) {
   signal?.throwIfAborted();
   const previous = session.compaction;
   const before = projected(session,previous,resolve);
   const beforeTokens = estimateTokens(before);
-  const inputBudget = budget(config, model);
+  const inputBudget = Math.min(routeInputLimit,budget(config, model));
   const tailBudget = Math.min(inputBudget * 0.3, beforeTokens * 0.4, 20000);
   const offset = session.messageOffset ?? 0;
   const entry = config.models.find(candidate=>candidate.id===model);
-  const hardLimit = modelInputCapacity(entry ?? {});
+  const hardLimit = Math.min(routeInputLimit,modelInputCapacity(entry ?? {}));
   const target = reason==="overflow" ? Math.min(inputBudget-reservedTokens,Math.floor(beforeTokens/2)) : hardLimit-reservedTokens;
   const needsToolExcerpts = beforeTokens>target && before.some(message=>message.role==="tool" && typeof message.content==="string");
-  let split = boundary(session, tailBudget);
+  let split = boundary(session, tailBudget, resolve);
   if (split === null) {
     if (!needsToolExcerpts || !previous) return false;
     split = previous.covered-offset;
@@ -154,7 +167,8 @@ export async function compactContext({config, model, requestedSummaryModel, sess
       if (answer?.text?.trim() && !answer.toolCalls?.length) {
         strategy = "summary";
         const facts = renderNotes(evidence,Math.floor(limit/2));
-        summary = [excerpt(clean(answer.text.trim()),limit-facts.length-1),facts].filter(Boolean).join("\n");
+        const handoff = reconcileChecklist(clean(answer.text.trim()),evidence.Checklist);
+        summary = [excerpt(handoff,limit-facts.length-1),facts].filter(Boolean).join("\n");
       }
     } catch (error) {
       signal?.throwIfAborted();

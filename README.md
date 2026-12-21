@@ -141,6 +141,8 @@ The model can read up to 256 lines at a time using 1-based inclusive line number
 
 ## Conversation workflows
 
+A turn can run 12 rounds of tools by default. After the last round, CodeFactory asks the model to report the results and any unfinished work. Each new user turn starts with a fresh allowance. For longer coding turns, set `"maxToolRounds": 32` at the top level of the external profile. The supported range is 1 to 64.
+
 With memory enabled, the assistant can search for a phrase in earlier conversations in the same workspace and read the exchange around a match. Side questions, tool output, and unsent drafts are excluded. Open a cited message directly in Desktop or VS Code, or pass its link to `codefactory history --source <conversation-link> --workspace <dir>`.
 
 When a targeted edit misses, CodeFactory suggests a nearby line range and identifies the first difference if it finds a similar passage. With automatic reads enabled, the feedback includes short excerpts of the expected and current lines. A write still requires a unique exact match.
@@ -211,6 +213,8 @@ codefactory compact --workspace . --session <id>
 ```
 
 In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Compact context** shortens the history sent to the model. It retains conversation evidence by message number, including goals, constraints, decisions, tool actions, results and open work. When a large tool result would crowd out the conversation, the model can receive a marked excerpt with the beginning and end of the output. The saved journal keeps the full original record and cost ledger. Automatic compaction budgets for instructions, tools and images, and can retry a context overflow. The external profile accepts `compaction.strategy` (`summary` or `basic`), `threshold` (a fraction), `inputTokens`, and an optional `summaryModel`. Provider-generated summaries are metered. Basic compaction and the fallback for a summary request too large for its model run locally.
+
+To track tasks across compactions, use Markdown checkboxes in chat, such as `- [ ] Verify the parser`. Mark the same label `[x]` when you finish, or `[ ]` to reopen it. The handoff tracks up to 64 task states, prioritizes unfinished tasks, and points back to the original messages when the list exceeds the available space. It also retains short findings from recent investigators and model consultations.
 
 ### Restart and review file changes
 

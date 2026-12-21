@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
-import { readSession, withSession } from "../packages/engine/sessions.js";
+import { readManifest, readSession, withSession } from "../packages/engine/sessions.js";
 import { compactContext, estimateTokens, projected } from "../packages/engine/context.js";
 import { excerpt } from "../packages/engine/continuity.js";
 
@@ -46,6 +46,111 @@ test("automatic routing moves to the next model when tool output crosses an inpu
   const result = await engine.run({workspace,prompt:"Read data.txt"});
   assert.deepEqual(calls.map(call=>call.model),["small","large"]);
   assert.deepEqual(result.attempted,["small","large"]);
+});
+
+test("short follow-ups resume on a smaller model after an oversized previous user turn", async t => {
+  const {workspace,home,engine,calls} = await setup(t,()=>({content:"Ready."}),{strategy:"basic"},
+    {models:[{id:"sample",maxInputTokens:4096}]});
+  const previous = "Review these observations. "+"sample row\n".repeat(4000);
+  const next = "Verify the remaining row.";
+  for (const withTool of [false,true]) {
+    const id = await withSession(home,workspace,undefined,async(session,_root,save)=>{
+      session.messages = Array.from({length:300},(_,i)=>({role:i%2?"assistant":"user",content:"Observation "+i}));
+      session.messages.push({role:"user",content:previous});
+      if (withTool) session.messages.push({role:"assistant",tool_calls:[{id:"r",type:"function",
+        function:{name:"read_file",arguments:'{"path":"sample.txt"}'}}]},
+        {role:"tool",tool_call_id:"r",content:"sample row"});
+      session.messages.push({role:"assistant",content:"Recorded."});
+      await save();
+      return session.sessionId;
+    });
+    const result = await engine.run({workspace,sessionId:id,prompt:next,model:"sample",toolsEnabled:false});
+    assert.equal(result.text,"Ready.");
+    assert.equal(calls.at(-1).messages.at(-1).content,next);
+    assert.ok(estimateTokens(calls.at(-1).messages)<=4096);
+    assert.ok((await readSession(home,workspace,id)).messages.some(message=>message.content===previous));
+  }
+});
+
+test("separate tool cycles can each recover from an unreported context limit", async t => {
+  const read = index => ({tool_calls:[{id:"file-"+index,type:"function",
+    function:{name:"read_file",arguments:JSON.stringify({path:index+".txt"})}}]});
+  let rejections=0;
+  const {workspace,home,engine,calls}=await setup(t,body=>{
+    const last=body.messages.at(-1);
+    if (last.role==="user") return read(0);
+    if (estimateTokens(body.messages)+estimateTokens(body.tools)>8192) {
+      rejections++;
+      return {error:{code:"context_length_exceeded",message:"test limit"}};
+    }
+    return last.tool_call_id==="file-0" ? read(1) : {content:"Verified both endings."};
+  },{strategy:"basic"});
+  const contents=["first","second"].map(label=>label+"\n"+"data ".repeat(12000)+"\nend "+label);
+  for (const [i,content] of contents.entries()) await fs.writeFile(path.join(workspace,i+".txt"),content);
+  const result=await engine.run({workspace,prompt:"Inspect both files and verify their endings."});
+  assert.equal(result.text,"Verified both endings.");
+  assert.equal(result.compactionCount,2);
+  assert.equal(rejections,2);
+  assert.equal(calls.length,5);
+  assert.match(calls.at(-1).messages.at(-1).content,/end second$/);
+  const full=await readSession(home,workspace,result.sessionId);
+  assert.deepEqual(full.messages.filter(message=>message.role==="tool").map(message=>message.content),contents);
+});
+
+test("a capped automatic route resumes a long journal and compacts new tool results within its cap", async t => {
+  const cap=4096;
+  const {workspace,home,engine,calls}=await setup(t,body=>body.messages.at(-1).role==="tool" ? {content:"Done."} :
+    {tool_calls:[{id:"latest",type:"function",function:{name:"read_file",arguments:'{"path":"latest.txt"}'}}]},
+    {strategy:"basic"},{profiles:[{id:"main",pool:["sample"],rules:[],automaticInputLimits:{sample:cap}}]});
+  const id=await withSession(home,workspace,undefined,async(session,_root,save)=>{
+    session.messages=Array.from({length:1200},(_,i)=>({role:i%2?"assistant":"user",content:"Observation "+i}));
+    await save();
+    return session.sessionId;
+  });
+  const content="row data\n".repeat(9000)+"END";
+  await fs.writeFile(path.join(workspace,"latest.txt"),content);
+  const fields={workspace,sessionId:id,prompt:"Read the latest file."};
+  const preview=await engine.estimateContext(fields);
+  assert.equal(preview.model,"sample");
+  assert.equal(preview.inputLimit,cap);
+  assert.equal(preview.overBudget,true);
+  assert.equal(calls.length,0);
+  const result=await engine.run(fields);
+  assert.equal(result.text,"Done.");
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(call=>estimateTokens(call.messages)+estimateTokens(call.tools)<=cap));
+  assert.match(calls.at(-1).messages.at(-1).content,/END$/);
+  const full=await readSession(home,workspace,id);
+  assert.equal(full.messages.findLast(message=>message.role==="tool").content,content);
+});
+
+test("resuming dense history respects the routing preset's token estimate multiplier", async t=>{
+  const {workspace,home,engine,calls}=await setup(t,()=>({content:"Ready."}),{strategy:"basic"},
+    {models:[{id:"sample",maxInputTokens:8192}],profiles:[{id:"main",pool:["sample"],contextMultiplier:4,rules:[]}]});
+  const id=await withSession(home,workspace,undefined,async(session,_root,save)=>{
+    session.messages=Array.from({length:400},(_,i)=>({role:i%2?"assistant":"user",content:"測試".repeat(60)}));
+    await save();
+    return session.sessionId;
+  });
+  const result=await engine.run({workspace,sessionId:id,prompt:"Continue.",toolsEnabled:false});
+  assert.equal(result.text,"Ready.");
+  assert.ok(estimateTokens(calls[0].messages)*4<=8192);
+});
+
+test("an optimistic routing estimate still compacts tool output at the provider's declared window",async t=>{
+  const capacity=8192;
+  const {workspace,engine,calls}=await setup(t,body=>{
+    if (body.messages.at(-1).role==="user")
+      return {tool_calls:[{id:"r",type:"function",function:{name:"read_file",arguments:'{"path":"rows.txt"}'}}]};
+    if (estimateTokens(body.messages)+estimateTokens(body.tools)>capacity)
+      return {error:{code:"context_length_exceeded",message:"test limit"}};
+    return {content:"Read all rows."};
+  },{strategy:"basic"},{models:[{id:"sample",maxInputTokens:capacity}],
+    profiles:[{id:"main",pool:["sample"],contextMultiplier:0.5,rules:[]}]});
+  await fs.writeFile(path.join(workspace,"rows.txt"),"x".repeat(35000));
+  assert.equal((await engine.run({workspace,prompt:"Read the rows."})).text,"Read all rows.");
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(call=>estimateTokens(call.messages)+estimateTokens(call.tools)<=capacity));
 });
 
 test("Act permissions snapshot defaults for new tasks and keep previous tasks' own settings",async t => {
@@ -283,6 +388,45 @@ test("modes guard tool dispatch, persist the private plan, and execute only an e
   const result = await engine.run({...input,sessionId,executePlan:true});
   assert.match(result.text,/# Reviewed changes/);
   assert.doesNotMatch(result.text,/Initial proposal/);
+});
+
+test("editing a plan and switching mode in a compacted chat leave archived history and costs intact",async t => {
+  const {workspace,home,engine}=await setup(t,body=>{
+    const last=body.messages.at(-1);
+    if (last.role==="tool") return {content:"Plan saved."};
+    if (last.content.startsWith("Execute the following reviewed plan")) return {content:last.content};
+    return {tool_calls:[{id:"plan",type:"function",function:{name:"write_file",
+      arguments:JSON.stringify({path:"PLAN.md",content:"- [ ] Verify the parser"})}}]};
+  }, {strategy:"basic",inputTokens:2048});
+  const {sessionId}=await engine.run({workspace,prompt:"Plan the work",mode:"plan",approveEdit:()=>true});
+  const scope={workspace,sessionId};
+  await withSession(home,workspace,sessionId,async(session,_root,save)=>{
+    for (let i=0;i<1536;i++) session.messages.push({role:"user",content:"Inspect row "+i},{role:"assistant",content:"Checked."});
+    for (let i=0;i<384;i++) session.ledger.push({model:"sample",kind:"completion",usage:{inputTokens:4,outputTokens:2}});
+    await save();
+  });
+  assert.ok((await engine.compact(scope)).compacted);
+  const before=await readManifest(home,workspace,sessionId);
+  const original=fs.readFile.bind(fs);
+  let archiveReads=0;
+  t.mock.method(fs,"readFile",async(file,...args)=>{
+    if (String(file).includes("history-parts")) archiveReads++;
+    return original(file,...args);
+  });
+  const saved=await engine.savePlan({...scope,text:"- [x] Verify the parser",previousText:"- [ ] Verify the parser"});
+  const planReads=archiveReads;
+  archiveReads=0;
+  await engine.setMode({...scope,mode:"act"});
+  t.diagnostic(`Archive reads: plan edit ${planReads}, mode switch ${archiveReads}.`);
+  assert.ok(planReads<5 && archiveReads<5,`Plan edit read ${planReads} archive parts and mode switch read ${archiveReads}`);
+  assert.equal(await engine.readPlan(scope),saved);
+  const after=await readManifest(home,workspace,sessionId);
+  assert.equal(after.mode,"act");
+  for (const key of ["historyParts","ledgerCheckpoint","messages","ledger","compaction","restartTurns","attentionAt"])
+    assert.deepEqual(after[key],before[key],key);
+  const executed=await engine.run({...scope,executePlan:true});
+  assert.match(executed.text,/\[x\] Verify the parser/);
+  assert.doesNotMatch(executed.text,/\[ \] Verify the parser/);
 });
 
 test("automatic summaries are counted, survive restart, and leave the full history available", async t => {
