@@ -105,6 +105,16 @@ exports.activate = (context) => {
         if (files.some(file=>vscode.workspace.textDocuments.some(doc=>doc.isDirty && doc.uri.scheme==="file" &&
             path.relative(path.resolve(root,file.path),doc.uri.fsPath)===""))) throw Error("Save or discard unsaved editor changes before restoring these files.");
       },
+      copyUsageSummary: text => vscode.env.clipboard.writeText(text),
+      saveUsageSummary: async text => {
+        const uri = await vscode.window.showSaveDialog({
+          defaultUri:vscode.Uri.file(path.join(workspace || "", "conversation-usage.md")),
+          title:"Export conversation summary", filters:{Markdown:["md"]},
+        });
+        if (!uri) return;
+        await vscode.workspace.fs.writeFile(uri,Buffer.from(text,"utf8"));
+        return path.basename(uri.fsPath);
+      },
       chooseTranscript: async () => (await vscode.window.showOpenDialog({canSelectMany:false,canSelectFolders:false,
         openLabel:"Import conversation",filters:{Conversation:["json","jsonl","md","markdown"]}}))?.[0]?.fsPath,
       confirmAction: async (message,detail) => (await vscode.window.showWarningMessage(message,{modal:true,detail},"Confirm"))==="Confirm",

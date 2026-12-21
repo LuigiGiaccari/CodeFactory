@@ -13,5 +13,9 @@ export async function costCommand(engine, values) {
     cost = await engine.conversationCost(context);
   }
   if (values.json) return JSON.stringify(cost);
-  return cost.display + (cost.budget ? "\nConversation budget: " + cost.budget.currency + " " + cost.budget.amount : "");
+  const limit = cost.budget;
+  if (!limit) return cost.display + "\nConversation budget: unlimited";
+  const spent = cost.currencies.find(group => group.currency === limit.currency)?.total;
+  return cost.display + "\nConversation budget: " + limit.currency + " " + limit.amount +
+    (spent !== undefined ? " (" + limit.currency + " " + spent + " recorded)" : " (no charges recorded in " + limit.currency + ")");
 }

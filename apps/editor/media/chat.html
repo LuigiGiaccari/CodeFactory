@@ -61,11 +61,34 @@
   <div class="tools"><button id="keepOriginal" type="button" autofocus>Keep original</button><button id="useRewrite" type="button">Use rewrite</button></div>
 </dialog>
 <dialog id="insightsDialog" aria-labelledby="insightsHeading">
-  <h2 id="insightsHeading">Conversation usage</h2>
+  <div class="summary-header"><h2 id="insightsHeading">Conversation usage</h2>
+    <div class="tools"><button id="copySummary" type="button" disabled>Copy summary</button><button id="saveSummary" type="button" disabled>Export Markdown</button></div>
+  </div>
+  <p id="summaryStatus" role="status"></p>
   <dl>
+    <dt>Started</dt><dd id="insightStart"></dd>
     <dt>Provider calls</dt><dd id="insightCalls"></dd>
     <dt>Last finished turn</dt><dd id="insightLastTurn">None recorded</dd>
     <dt>Conversation cost</dt><dd id="insightCost"></dd>
+    <dt>Spending threshold</dt><dd id="insightBudget"></dd>
+  </dl>
+  <section class="inference-section" aria-labelledby="inferenceHeading">
+    <div class="summary-header"><h3 id="inferenceHeading">Tokens per inference</h3>
+      <select id="inferenceModel" aria-label="Filter inferences by model"><option value="">All models</option></select>
+    </div>
+    <p id="inferenceTotals"></p><p id="inferenceMix"></p>
+    <div id="inferenceChart" role="group" aria-label="Inferences in chronological order"></div>
+    <ul class="usage-legend" aria-label="Inference token categories">
+      <li><i class="mix-read"></i>Cache read</li><li><i class="mix-write"></i>Cache write</li>
+      <li><i class="mix-input"></i>Uncached input</li><li><i class="mix-output"></i>Output</li>
+      <li><i class="mix-unknown"></i>Unclassified</li>
+    </ul>
+    <p id="inferenceDetails" aria-live="polite"></p>
+    <div class="tools"><button id="olderInferences" type="button" hidden>Earlier calls</button><button id="newerInferences" type="button" hidden>Newer calls</button><span id="inferencePage"></span></div>
+    <details id="inferenceDebug"><summary>Debug selected inference</summary><pre id="inferenceJson"></pre></details>
+  </section>
+  <h3>Tokens and context</h3>
+  <dl>
     <dt>Input tokens</dt><dd id="insightInput"></dd>
     <dt>Output tokens</dt><dd id="insightOutput"></dd>
     <dt>Total tokens</dt><dd id="insightTotal"></dd>

@@ -328,7 +328,7 @@
   }
 
   let searchTicket = 0, searchTimer, pendingSearch, searchResult, searchNotice = "";
-  let openFirstTicket, selectedMatch;
+  let openFirst, selectedMatch;
   const searchResults = by("sideSessionList");
   const rowMenu = by("sideRowMenu");
   const renameDialog = by("sideNameDialog");
@@ -608,8 +608,10 @@
         if (pendingSearch === request) pendingSearch = undefined;
       }
       renderSessions();
-      if (openFirstTicket === ticket && document.activeElement === filter)
+      if (openFirst && openFirst.workspaceKey === workspaceKey && openFirst.query === query && document.activeElement === filter) {
+        openFirst = undefined;
         searchResults.querySelector("button[data-search-key]:enabled")?.click();
+      }
     },140);
   }
   function refreshSessions(items) {
@@ -723,8 +725,9 @@
     by("sideSessionEmpty").textContent = notice;
     (oldAction ? triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
   }
-  filter.oninput = () => { clearSearchHit(); updateSearch(); };
+  filter.oninput = () => { openFirst = undefined; clearSearchHit(); updateSearch(); };
   function closeFilter() {
+    openFirst = undefined;
     clearSearchHit();
     search.hidden = true;
     filterToggle.setAttribute("aria-expanded", "false");
@@ -769,7 +772,7 @@
     }
     openFilter();
   });
-  filter.addEventListener("blur",() => { openFirstTicket = undefined; });
+  filter.addEventListener("blur",() => { openFirst = undefined; });
   by("sideConversationPane").addEventListener("keydown",event => {
     if (search.hidden || event.isComposing) return;
     if (!event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
@@ -778,7 +781,7 @@
       if (event.key === "Enter" && event.target === filter) {
         event.preventDefault();
         if (items.length) items[0].click();
-        else if (!locked && filter.value.trim() && !searchResult) openFirstTicket = searchTicket;
+        else if (!locked && filter.value.trim() && !searchResult) openFirst = {workspaceKey,query:filter.value.trim()};
         return;
       }
       if (items.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {

@@ -1,3 +1,4 @@
+import { usageMarkdown } from "./usage-summary.mjs";
 import { contextPanel } from "./context-panel.mjs";
 import { basename, relative } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -6,7 +7,7 @@ export function createChatHost(api) {
   let engine, engineScope;
   let workspace;
   let busy;
-  let sessionId, activeJobSession;
+  let sessionId, activeJobSession, activeUsageSession;
   let gitReviewEvidence;
   // Improving a New draft can create a metered session before its first turn.
   // Keep that draft reachable when another conversation becomes selected.
@@ -26,8 +27,14 @@ export function createChatHost(api) {
   const scheduledTrigger = Symbol("scheduled occurrence");
   let restartReview, restartOrigin, restartTrail = [];
   const lifetime=new AbortController();
-  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","getRequestInsights"]);
+  const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights"]);
+  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule"]);
   const post = (type, data = {}) => api.post({ type, ...data });
+  function onUsageChanged({sessionId:owner}) {
+    if (lifetime.signal.aborted) return;
+    activeUsageSession=owner;
+    post("usageChanged",{conversationKey});
+  }
   const approveBudget = pause => api.confirmAction("Raise the conversation budget and continue?",
     pause.display+"\n\nCurrent threshold: "+pause.currency+" "+pause.amount+
     "\nNew threshold: "+pause.currency+" "+pause.next+"\nConfirm to resume this request.");
@@ -94,7 +101,9 @@ export function createChatHost(api) {
         responseDetail,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
         model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(),
         editorTools:api.editorContext?.tools,signal:controller.signal});
-      if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,...estimate});
+      if (key === conversationKey && !controller.signal.aborted) {
+        post("contextEstimate",{ticket:message.ticket,...estimate});
+      }
     } catch (error) {
       if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,unavailable:true,
         ...(error.modelDirectiveRange && {modelDirectiveRange:error.modelDirectiveRange})});
@@ -560,6 +569,26 @@ export function createChatHost(api) {
         const text = message.type === "readPlan" ? await instance.readPlan({workspace,sessionId})
           : await instance.savePlan({workspace,sessionId,text:message.text,previousText:message.previousText});
         post("plan",{ticket:message.ticket,text});
+      } else if (message.type==="copyUsageSummary" || message.type==="saveUsageSummary") {
+        const key=message.conversationKey;
+        if (!workspace || key!==conversationKey) return;
+        try {
+          const instance=await getEngine();
+          const snapshot=await instance.conversationUsageSummary({workspace,sessionId:activeUsageSession || sessionId});
+          if (key!==conversationKey || lifetime.signal.aborted) return;
+          const text=usageMarkdown(snapshot,message.context);
+          let status;
+          if (message.type==="copyUsageSummary") {
+            await api.copyUsageSummary(text);
+            status="Summary copied.";
+          } else {
+            const file=await api.saveUsageSummary(text);
+            status=file ? "Summary saved to "+file+"." : "";
+          }
+          if (key===conversationKey) post("usageSummaryStatus",{conversationKey:key,text:status});
+        } catch (error) {
+          if (key===conversationKey) post("usageSummaryStatus",{conversationKey:key,text:error.message});
+        }
       } else if (message.type==="getRequestInsights" || message.type==="setConversationBudget") {
         const key=message.conversationKey;
         if (key!==conversationKey || !workspace) return;
@@ -570,10 +599,10 @@ export function createChatHost(api) {
               ...(!sessionId && {mode,actPermissions:await permissionsForNewTurn(instance)})});
             if (!sessionId) await refreshSession(result.sessionId);
           }
-          const state=await instance.requestInsights({workspace,sessionId});
-          if (key===conversationKey) post("requestInsights",{conversationKey:key,...state});
+          const state=await instance.requestInsights({workspace,sessionId:activeUsageSession || sessionId,before:message.before});
+          if (key===conversationKey) post("requestInsights",{conversationKey:key,requestedBefore:message.before,ticket:message.ticket,...state});
         } catch (error) {
-          if (key===conversationKey) post("requestInsightsError",{conversationKey:key,message:error.message});
+          if (key===conversationKey) post("requestInsightsError",{conversationKey:key,ticket:message.ticket,message:error.message});
         }
       } else if (message.type==="gitReview") {
         const key=conversationKey;
@@ -585,14 +614,14 @@ export function createChatHost(api) {
           const result=await instance.reviewGit({workspace,sessionId,target:message.target,ref:message.ref,
             mode,actPermissions:await permissionsForNewTurn(instance),model:message.model || undefined,profile:message.profile || undefined,
             approveRead:proposal=>api.confirmAction("Allow reading this Git change set?",[workspace,proposal.arguments.target,proposal.arguments.ref].filter(Boolean).join("\n")),
-            approveBudget,signal:lifetime.signal});
+            approveBudget,onUsageChanged,signal:lifetime.signal});
           if (!sessionId) await refreshSession(result.sessionId);
           gitReviewEvidence={key:conversationKey,ticket:message.ticket,findings:result.findings};
           post("gitReviewResult",{ticket:message.ticket,...result});
         } catch (error) {
           if (!sessionId && error.sessionId) await refreshSession(error.sessionId);
           post("gitReviewResult",{ticket:message.ticket,error:error.message});
-        }
+        } finally { activeUsageSession=undefined; }
       } else if (message.type==="openGitReviewLine") {
         const evidence=gitReviewEvidence;
         if (!evidence || evidence.key!==conversationKey || evidence.ticket!==message.ticket || !Number.isSafeInteger(message.index)) return;
@@ -612,8 +641,11 @@ export function createChatHost(api) {
       } else if (message.type === "compact") {
         if (message.throughTurn!==undefined && (!sessionId || message.conversationKey!==conversationKey)) return;
         const instance=await getEngine();
-        const result=await instance.compact({workspace,sessionId,profile:message.profile || undefined,
-          model:message.model || undefined,includeModels:true,approveBudget,throughTurn:message.throughTurn});
+        let result;
+        try {
+          result=await instance.compact({workspace,sessionId,profile:message.profile || undefined,
+            model:message.model || undefined,includeModels:true,approveBudget,onUsageChanged,throughTurn:message.throughTurn});
+        } finally { activeUsageSession=undefined; }
         await refresh();
         post("notice",{text:result.compacted ? (message.throughTurn ? "Summarized through turn "+message.throughTurn+"." : "Context compacted.") : "No earlier turns to compact."});
       } else if (message.type === "expandWorkflow") {
@@ -868,6 +900,7 @@ export function createChatHost(api) {
             profile: message.profile || undefined,
             signal: controller.signal,
             onActivity(event) { activity = event; post("turnActivity",event); },
+            onUsageChanged,
             onJobStarted({sessionId:owner,job}) {
               activeJobSession = owner;
               post("agentJobStarted",{conversationKey,workspaceKey:locationKey(),sessionId:owner,job});
@@ -980,7 +1013,10 @@ export function createChatHost(api) {
           return;
         }
         if (!sessionId) await refreshSession(result.sessionId);
-        else if (result.cost) post("cost",{cost:result.cost});
+        else if (result.cost) {
+          post("cost",{cost:result.cost});
+          post("usageChanged",{conversationKey});
+        }
         if (!signal.aborted && key === conversationKey)
           post("suggestion",{conversationKey:key,ticket,draft:message.draft,text:result.suggestion,
             ...(result.model && {model:result.model}),...(result.dismissed && {dismissed:true})});
@@ -1069,6 +1105,7 @@ export function createChatHost(api) {
       return Promise.resolve();
     }
     if (message.type==="suggest" && (!runRequested || (message.followup && !busy))) return suggest(message);
+    if ((runRequested || activeUsageSession) && usageReads.has(message.type)) return dispatch(message);
     // A reloaded renderer needs the committed transcript when the active run settles.
     if (runRequested && message.type !== "ready") {
       const scoped = sessionId || (activeJobSession && message.monitorTicket!==undefined && ["jobList","jobCancel"].includes(message.type));
@@ -1082,7 +1119,7 @@ export function createChatHost(api) {
       runRequested = true;
       busy = new AbortController();
     }
-    const foreground = !["ready","historyPage","jobList","inbox","getRequestInsights"].includes(message.type);
+    const foreground = !["ready","historyPage","jobList","inbox",...usageReads].includes(message.type);
     const changesContext = startsRun ||
       ["new","resume","fork","openRestartOrigin","returnToRestart","chooseWorkspace","openProject","createProject","reconnectProjectFolder","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
     if (changesContext || (foreground && suggestionRequest?.automatic)) suggestionRequest?.controller.abort();
@@ -1092,6 +1129,7 @@ export function createChatHost(api) {
     const result = enqueue(() => dispatch(message));
     if (startsRun) return result.finally(() => {
       runRequested = false;
+      activeUsageSession = undefined;
       activeJobSession = undefined;
       busy = undefined;
       acceptsSteering = false;

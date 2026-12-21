@@ -6,6 +6,7 @@ const repair = require("../../../tests/repair-fixture.cjs");
 const workflow = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
 const modelPicker = require("../../../tests/model-picker-fixture.cjs");
+const insights = require("../../../tests/request-insights-fixture.cjs");
 const routerSettings = require("../../../tests/router-settings-fixture.cjs");
 const actPermissions = require("../../../tests/act-permissions-fixture.cjs");
 const installedUI = require("./installed-ui.cjs");
@@ -48,7 +49,8 @@ exports.run = async function run(vscode = require("vscode")) {
         requests.push(messages.at(-1)?.role+"/"+messages.length);
         let completion;
         try {
-          completion=require("./git-review-ui.cjs").reply(body) || attachments.reply(body) || language.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
+          completion=require("./git-review-ui.cjs").reply(body) || insights.reply(body) || attachments.reply(body) ||
+            language.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
             catalog.reply(body) || workflow.reply(body) || repair.reply(body);
         } catch (error) {
           fixtureError=error;
@@ -81,7 +83,7 @@ exports.run = async function run(vscode = require("vscode")) {
         JSON.stringify({
           version: 1,
           connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true, budgetProvider:"pliny" },
-          models: modelPicker.models,
+          models: modelPicker.models.map(model => model.id === "quick-edit" ? {...model,contextWindow:32768} : model),
           profiles: [{ id: "standard", pool: ["sample"], rules: [] }, routerSettings.preset],
           defaultProfile: "standard",
           rules:{userFiles:[guide]},
@@ -100,7 +102,7 @@ exports.run = async function run(vscode = require("vscode")) {
       const frame=await installedUI.chatFrame(browser);
       await budget.verify(frame);
       await modelPicker.verify(frame, "editor result");
-      await require("../../../tests/request-insights-fixture.cjs")(frame);
+      await insights.verify(frame);
       await actPermissions.verify(frame, id => frame.locator("#sessions").selectOption(id));
       await require("../../../tests/mcp-settings-fixture.cjs").verify(frame, process.env.CODEFACTORY_PROFILE);
       assert.equal(greetingModel, "quick-edit");
