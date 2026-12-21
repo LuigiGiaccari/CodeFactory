@@ -273,14 +273,21 @@ export function createChatHost(api) {
   }
   async function activateWorkspace(firstWorkspace=false, searchHit) {
     const root=await api.getWorkspace();
+    const previousWorkspace=workspace;
     workspace=tree?.workspace || root;
     const treeId=!tree && root && await api.getTree?.(root);
+    // VS Code keeps the open selection in this host for the panel's lifetime.
+    const selectedSession=()=>{
+      if (!workspace) return;
+      if (api.getSelectedSession) return api.getSelectedSession(workspace);
+      if (workspace===previousWorkspace) return sessionId;
+    };
     let instance;
-    if (treeId || (workspace && (api.getSelectedSession?.(workspace) || promptDrafts[locationKey()]))) {
+    if (treeId || selectedSession() || (workspace && promptDrafts[locationKey()])) {
       try { instance=await getEngine(); }
       catch (error) {
         // Keep the draft and profile picker available while the provider is offline or missing.
-        changeConversation(workspace && (api.getSelectedSession?.(workspace) || promptDrafts[locationKey()]));
+        changeConversation(selectedSession() || (workspace && promptDrafts[locationKey()]));
         await showLocation(false,firstWorkspace);
         throw error;
       }
@@ -290,11 +297,8 @@ export function createChatHost(api) {
       if (!tree) await api.setTree(root,null);
     }
     workspace=tree?.workspace || root;
-    const selected=workspace && api.getSelectedSession?.(workspace);
+    const selected=selectedSession();
     const draftId = workspace && promptDrafts[locationKey()];
-    // VS Code keeps the open selection in this host for the panel's lifetime.
-    // A renderer refresh must leave an open conversation on its own draft.
-    if (!selected && sessionId) return refresh(false,firstWorkspace);
     for (const candidate of new Set([selected,draftId])) {
       if (!candidate) continue;
       const record=(await instance.sessions(workspace,candidate)).find(item=>item.sessionId===candidate);
@@ -304,12 +308,11 @@ export function createChatHost(api) {
         return refresh(false,firstWorkspace);
       }
       if (candidate===draftId) await rememberPromptDraft(undefined);
-      if (record && candidate===selected) return resume(instance,selected,searchHit?.focusIndex,searchHit?.focusText);
+      if (record && candidate===selected) return resume(instance,selected,searchHit?.focusIndex,searchHit?.focusText,
+        selected===sessionId ? {trail:restartTrail} : undefined);
     }
-    if (selected) {
-      await api.setSelectedSession(workspace,undefined);
-      if (sessionId) changeConversation(undefined);
-    }
+    if (selected) await api.setSelectedSession?.(workspace,undefined);
+    if (sessionId) changeConversation(undefined);
     await refresh(false,firstWorkspace);
   }
   async function selectTree(next) {
@@ -970,7 +973,8 @@ export function createChatHost(api) {
       return Promise.resolve();
     }
     if (message.type==="suggest" && (!runRequested || (message.followup && !busy))) return suggest(message);
-    if (runRequested) {
+    // A reloaded renderer needs the committed transcript when the active run settles.
+    if (runRequested && message.type !== "ready") {
       const scoped = sessionId || (activeJobSession && message.monitorTicket!==undefined && ["jobList","jobCancel"].includes(message.type));
       return scoped && concurrentActions.has(message.type) ? dispatch(message) : Promise.resolve();
     }

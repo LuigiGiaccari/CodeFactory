@@ -477,7 +477,7 @@ async function initialize() {
         if (!tree) throw Error("The worktree is unavailable.");
         root = tree.workspace;
       }
-      await acknowledgeAttention(home,root,{sessionId:row.sessionId,updatedAt:request.updatedAt});
+      await withWorktreeRun(home,root,() => acknowledgeAttention(home,root,{sessionId:row.sessionId,updatedAt:request.updatedAt}));
       attentionChanged();
       return;
     }

@@ -313,6 +313,24 @@ test("extracts JSON usage from a successful call or a dispatched provider failur
   });
 });
 
+test("keeps billed usage from provider error envelopes in JSON and streams", async t => {
+  const failure={error:{code:"server_error",usage:{cost_usd:0.02,completion_tokens:2}}};
+  const {baseURL}=await fixture(t,res=>{
+    const streaming=res.req.headers.accept.includes("text/event-stream");
+    res.setHeader("content-type",streaming ? "text/event-stream" : "application/json");
+    const partial={...packet({}),usage:{prompt_tokens:7}};
+    res.end(streaming ? event(partial)+event(failure) : JSON.stringify(failure));
+  });
+  for (const streaming of [false,true]) {
+    await assert.rejects(complete({...prompt,connection:{baseURL,stream:streaming}}),error=>{
+      assert.equal(error.requestStarted,true);
+      assert.equal(error.retryable,true);
+      assert.deepEqual(error.usage,{...(streaming && {inputTokens:7}),outputTokens:2,actualCost:0.02,currency:"USD"});
+      return true;
+    });
+  }
+});
+
 test("preserves observed usage if the caller cancels an active stream", async t => {
   const control = new AbortController();
   const {baseURL} = await fixture(t, res => {

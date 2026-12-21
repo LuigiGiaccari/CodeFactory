@@ -79,10 +79,13 @@ test("requests reasoning off for classification only when the utility model supp
 });
 
 test("skips disabled, excluded, explicit, worker, out-of-mode and preclassified calls",async () => {
-  const profile=normalizeProfile(rawProfile());
+  const raw=rawProfile();
+  raw.aliases={exact:{LegacyPicker:"picker"},prefixes:[{from:"previous-p",to:"p"}]};
+  const profile=normalizeProfile(raw);
   let calls=0;
   const complete=async () => { calls++; };
   for (const extra of [{disabledModels:["picker"]},{failedModels:["picker"]},{model:"ordinary"},
+    {disabledModels:["legacypicker"]},{failedModels:["previous-picker"]},
     {isSubAgent:true},{mode:"view"},{prompt:"  "}]) {
     assert.equal(await classifyRequest(profile,{...features,...extra},{complete}),undefined);
   }

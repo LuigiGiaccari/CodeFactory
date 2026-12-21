@@ -1,4 +1,4 @@
-import { resolveSelection } from "./router.js";
+import { isModelExcluded, resolveSelection } from "./router.js";
 
 function decode(text, categories) {
   if (typeof text !== "string" || text.length > 4096) return undefined;
@@ -21,7 +21,7 @@ export async function classifyRequest(profile, request, {complete,signal}) {
   const config=group.classifier;
   if (!config?.enabled || fixed || request.isSubAgent || typeof request.prompt !== "string" || !request.prompt.trim()) return undefined;
   if (config.modes && !config.modes.includes(request.mode)) return undefined;
-  if ([...(request.failedModels ?? []),...(request.disabledModels ?? [])].includes(config.model)) return undefined;
+  if (isModelExcluded(profile,request,config.model)) return undefined;
   const timeoutMs=Math.min(config.timeoutMs,profile.connection.timeoutMs);
   const timeout=AbortSignal.timeout(timeoutMs);
   const requestSignal=signal ? AbortSignal.any([timeout,signal]) : timeout;

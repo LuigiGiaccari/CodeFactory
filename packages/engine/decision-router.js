@@ -1,4 +1,4 @@
-import { hasRoutingPreference, resolveSelection } from "./router.js";
+import { hasRoutingPreference, isModelExcluded, resolveSelection } from "./router.js";
 import { clearDecisionRole } from "./decision-intent.js";
 import { decisionCompletion } from "./transport.js";
 export { decisionCompletion };
@@ -48,7 +48,7 @@ export async function decideRoute(config,request,route,{complete = decisionCompl
   const tokens = request.estimatedTokens;
   if (!settings || fixed || route.candidates.length < 2 || request.hasImages ||
       !Number.isFinite(tokens) || tokens < 0 || tokens >= 180000 || (request.isSubAgent && tokens > 100000) ||
-      request.disabledModels?.includes(settings.model) || request.failedModels?.includes(settings.model) ||
+      isModelExcluded(config,request,settings.model) ||
       hasRoutingPreference(config,group,request,route.candidates)) return route;
   const task = request.decisionPrompt?.trim().split(/\r?\n\s*\r?\n/,1)[0].slice(0,600).trim();
   if (!task) return route;

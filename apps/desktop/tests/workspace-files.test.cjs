@@ -51,6 +51,9 @@ test("Quick Open ranks filenames, accepts scoped paths and line numbers, and ski
   assert.deepEqual(result.paths.slice(0,2).sort(),["src/total.js","tests/total.js"]);
   assert.deepEqual(result.paths.slice(2),["tests/total.js.old"]);
   assert.deepEqual((await find("src\\total.js:8")).paths,["src/total.js"]);
+  for (const relative of ["./src/total.js:8",".\\src\\total.js:8"]) {
+    assert.deepEqual(await find(relative),{paths:["src/total.js"],line:8,truncated:false});
+  }
   assert.deepEqual((await find("src/")).paths,["src/total.js"]);
   for (const query of ["../","/absolute",".git/config","total.js:0","total.js:-2","total.js:2:3"]) await assert.rejects(find(query));
 });

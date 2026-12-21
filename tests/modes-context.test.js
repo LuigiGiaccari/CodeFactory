@@ -327,6 +327,27 @@ test("manual summary uses the requested model for that operation and reports a f
   assert.deepEqual(ledger.filter(entry=>entry.kind==="compaction").map(entry=>entry.status),["failed","success"]);
 });
 
+test("an automatic turn can use the next model when the first model rejects the context", async t => {
+  const firstReply="Earlier observations. ".repeat(120);
+  const {workspace,calls,engine}=await setup(t,body=>body.model==="small"
+    ? {status:400,error:{code:"context_length_exceeded"}}
+    : {content:body.messages.at(-1).content==="Start a new conversation." ? firstReply : "Finished."},
+    {strategy:"basic"},{models:[{id:"small"},{id:"large"}],profiles:[{id:"main",pool:["small","large"],rules:[]}]});
+  const result=await engine.run({workspace,prompt:"Start a new conversation."});
+  assert.equal(result.text,firstReply);
+  assert.deepEqual(result.attempted,["small","large"]);
+  assert.equal(result.cost.calls,2);
+  assert.deepEqual(calls.map(body=>body.model),["small","large"]);
+
+  const resumed=await engine.run({workspace,sessionId:result.sessionId,prompt:"Continue."});
+  assert.equal(resumed.text,"Finished.");
+  assert.equal(resumed.compaction.reason,"overflow");
+  assert.deepEqual(calls.slice(2).map(body=>body.model),["small","small","large"]);
+
+  await assert.rejects(engine.run({workspace,prompt:"Use the selected model only.",model:"small"}),/HTTP 400/);
+  assert.deepEqual(calls.slice(5).map(body=>body.model),["small"]);
+});
+
 test("context overflow retries once with a smaller projection; failed summaries use basic compaction",async t => {
   let overflow = 0;
   const {workspace,engine} = await setup(t,body => {
