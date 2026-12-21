@@ -74,7 +74,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     !document.querySelector("#send").disabled && document.querySelector("#chat > article:last-child > :is(.turn-body,.reply-markdown)")?.textContent===value,text);
   try {
     await sender.locator("#prompt").fill(first);
-    const estimate=sender.locator("#contextEstimate").filter({hasText:/estimated input tokens/i});
+    const estimate=sender.locator("#contextEstimate, #composer #usageContextLabel").filter({hasText:/\d/});
     await estimate.waitFor();
     assert.match(await estimate.innerText(),/\d/);
     await sender.locator("#send").click();

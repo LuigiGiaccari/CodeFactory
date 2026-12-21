@@ -3,7 +3,7 @@
   "license": "Apache-2.0",
   "productName": "CodeFactory",
   "description": "CodeFactory desktop conversations",
-  "version": "0.1.29",
+  "version": "0.1.30",
   "main": "main.cjs",
   "private": true,
   "devDependencies": { "electron": "45.4.1" }

@@ -113,11 +113,8 @@
     </div>
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
     <details id="loadedSkills" hidden><summary><span id="loadedSkillsSummary" role="status"></span></summary><ul id="loadedSkillsList"></ul></details>
-    <section class="usage-strip" aria-label="Conversation usage">
-      <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage by model" disabled>Usage <span aria-hidden="true">›</span></button>
-      <span class="usage-scope" role="group" aria-labelledby="usageNextHeading"><strong id="usageNextHeading">Next request</strong><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated share of usable input capacity" hidden></meter><span id="usageContextLabel">Input estimate unavailable</span></span>
-    </section>
     <div id="desktopUsageDetails" hidden>
+      <dl id="nextRequestOverview"><dt>Next request</dt></dl>
       <span id="providerBudgetInline" hidden><span id="providerBudgetText"></span> <button type="button" id="refreshProviderBudget" aria-label="Refresh Pliny budget">Refresh</button></span>
       <section class="usage-mix" id="usageMix" aria-labelledby="usageMixHeading">
         <h3 id="usageMixHeading">Token mix</h3><span id="usageMixBar" class="usage-mix-bar" role="img" aria-label="No token data"><i class="mix-read" id="mixReadBar"></i><i class="mix-write" id="mixWriteBar"></i><i class="mix-input" id="mixInputBar"></i><i class="mix-output" id="mixOutputBar"></i><i class="mix-unknown" id="mixUnknownBar"></i></span>
@@ -133,7 +130,7 @@
     <form id="composer" aria-label="Compose a message">
       <div id="suggestionRow" role="group" aria-label="Prompt suggestions">
         <div class="suggestion-copy">
-          <div class="suggestion-caption"><strong>Suggested follow-up</strong><span id="promptHint" role="status"></span></div>
+          <div class="suggestion-caption"><strong id="suggestionCaption">Suggested first message</strong><span id="promptHint" role="status"></span></div>
           <span id="suggestionText"></span>
           <span id="suggestionKeys" hidden></span>
         </div>
@@ -141,7 +138,7 @@
         <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg><span>Regenerate</span></button>
       </div>
       <div class="prompt-editor">
-        <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate suggestionText suggestionKeys promptHint" aria-autocomplete="list" aria-controls="mentionOptions" rows="3" maxlength="200000" placeholder="Message or @mention a file or symbol"></textarea>
+        <textarea id="prompt" aria-label="Message" aria-describedby="suggestionText suggestionKeys promptHint" aria-autocomplete="list" aria-controls="mentionOptions" rows="3" maxlength="200000" placeholder="Message or @mention a file or symbol"></textarea>
         <button id="expandPrompt" type="button" aria-label="Expand editor" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
       </div>
       <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
@@ -160,8 +157,7 @@
       </div>
       <div class="prompt-tools">
         <span class="side-question-indicator">Side question</span>
-        <span id="modelPreview" hidden><button id="expectedModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog" hidden></button>
-          <span id="contextEstimate"></span></span>
+        <button id="expectedModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog" hidden></button>
       </div>
       <div id="draftModelNotice" role="status" hidden></div>
       <div id="routingPresetNotice" role="status" hidden></div>
@@ -194,6 +190,7 @@
             <span class="permission-summary">Permissions</span>
           </button>
           <button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog">Automatic model</button>
+          <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage" disabled><span class="context-prefix">Next request · </span><span id="usageContextLabel">Unavailable</span></button>
         </div>
         <button type="button" id="customizations" aria-haspopup="dialog" aria-controls="customizationsDialog" disabled>Skills &amp; agents</button>
         <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><span class="toolbar-label">Options</span><span class="disclosure-arrow" aria-hidden="true"></span></button>

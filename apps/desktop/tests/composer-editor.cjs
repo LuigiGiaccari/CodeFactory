@@ -45,7 +45,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     const text="/model sample review "+"word ".repeat(35);
     await prompt.fill(text);
     await page.waitForFunction(()=>document.querySelector("#expectedModel").getAttribute("aria-controls")==="prompt");
-    const layout=()=>page.evaluate(()=>["#prompt","#expectedModel","#contextEstimate","#send"].map(id=>{
+    const layout=()=>page.evaluate(()=>["#prompt","#expectedModel","#send"].map(id=>{
       const {x,y,width,height}=document.querySelector(id).getBoundingClientRect();
       return [x,y,width,height];
     }));
@@ -77,6 +77,11 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     const overBudgetDraft = "Review the draft. ".repeat(4000);
     await prompt.fill(overBudgetDraft);
     await expected.filter({hasText:"Model context exceeded"}).waitFor();
+    const usage = page.getByRole("button",{name:"Next request · Over context limit. View conversation usage"});
+    await usage.press("Enter");
+    await page.locator("#insightsDialog[open] #insightContext").filter({hasText:/estimated input tokens of .+ usable/}).waitFor();
+    await page.locator("#closeInsights").click();
+    assert.ok(await usage.evaluate(button=>button===document.activeElement));
     await expected.click();
     const fit = page.getByRole("button",{name:"Fits this draft",exact:true});
     assert.equal(await fit.getAttribute("aria-pressed"),"true");
