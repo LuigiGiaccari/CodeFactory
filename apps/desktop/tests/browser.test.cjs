@@ -1,6 +1,34 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {pageSelection, webAddress, viewportBounds} = require("../browser.cjs");
+const {pageSelection, webAddress, viewportBounds, localPreview, annotationRegion} = require("../browser.cjs");
+
+test("annotations capture only loopback pages and integer rectangles inside the frozen preview", () => {
+  for (const host of ["localhost","127.0.0.1","127.2.3.4","[::1]"])
+    assert.equal(localPreview("http://"+host+":4321/demo"),true);
+  for (const url of ["https://example.test","http://localhost.example","file:///tmp/site","http://user@localhost",undefined])
+    assert.equal(localPreview(url),false);
+  const size={width:10,height:20}, rect={x:3,y:9,width:7,height:11};
+  assert.deepEqual(annotationRegion(rect,size),rect);
+  for (const patch of [{x:-1},{width:0},{x:NaN},{y:0.5},{width:8},{height:12}])
+    assert.throws(()=>annotationRegion({...rect,...patch},size),/area/);
+});
+
+test("a reviewed crop and caption survive draft reload and travel in one image section", async t => {
+  const fs=require("node:fs/promises"), os=require("node:os"), path=require("node:path");
+  const {reviewImage,turnAttachments}=await import("../../../packages/engine/attachments.js");
+  const {draftAttachmentStore}=await import("../../../packages/engine/draft-attachments.js");
+  const {png}=require("../../../tests/attachment-fixture.cjs");
+  const home=await fs.mkdtemp(path.join(os.tmpdir(),"cf-region-"));
+  t.after(()=>fs.rm(home,{recursive:true,force:true}));
+  const store=draftAttachmentStore(home), caption="Viewport 400 × 900 CSS pixels at 125% zoom\nRegion (10, 4), 2 × 1 CSS pixels\nTooltip hides the label.";
+  await store.save("region",undefined,new Map([[require("node:crypto").randomUUID(),reviewImage("Preview region.png",png,caption)]]),new Map());
+  const items=Array.from((await store.load("region")).values());
+  assert.equal(items.length,1);
+  const turn=turnAttachments(items);
+  assert.deepEqual(turn.sections,["Image: Preview region.png (2×1)\n"+caption]);
+  assert.deepEqual(turnAttachments(items,{estimateOnly:true}).sections,turn.sections);
+  assert.equal(turn.images[0].base64,png.toString("base64"));
+});
 
 test("the browser stages literal selected page text without editable values or page metadata", () => {
   const text = "  selected\n\t🪴 excerpt  ";

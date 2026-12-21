@@ -89,8 +89,16 @@ function imageAttachment(name,bytes) {
   return {kind:"image",name,bytes:data,mimeType,width,height};
 }
 
-export function reviewImage(name, bytes) {
+function imageCaption(value) {
+  if (value === undefined) return "";
+  if (typeof value !== "string" || value.length > 1400 || !validText(value))
+    throw Error("Choose an image caption of up to 1400 readable characters.");
+  return value;
+}
+
+export function reviewImage(name, bytes, caption) {
   const image = imageAttachment(name, bytes);
+  if (caption !== undefined) image.caption = imageCaption(caption);
   reviewedImages.set(image,{name,width:image.width,height:image.height,size:bytes.length});
   return image;
 }
@@ -183,7 +191,8 @@ export function turnAttachments(items, {estimateOnly=false} = {}) {
       if (estimateOnly) images.push({width:image.width,height:image.height});
       else images.push(encodeImage(image));
       tokens+=imageTokens(image);
-      sections.push("Image: "+image.name+" ("+image.width+"×"+image.height+")");
+      const caption = imageCaption(item.caption);
+      sections.push("Image: "+image.name+" ("+image.width+"×"+image.height+")"+(caption ? "\n"+caption : ""));
     } else if (item.kind==="selection") {
       const {name,startLine,endLine,text}=selection(item.name,item.startLine,item.endLine,item.text);
       if (!selectionPaths.includes(name)) selectionPaths.push(name);

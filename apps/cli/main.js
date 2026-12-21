@@ -23,7 +23,7 @@ const help = `CodeFactory CLI ${version}
   codefactory models --star <id> | --unstar <id>
   codefactory profiles [--json]
   codefactory route [--profile <lane> | --model <id>] [--mode ask|plan|act] [--prompt <text>] [--stdin] [--json]
-  codefactory run --prompt <text> [--workspace <dir>] [--session <id>] [--json | --stream]
+  codefactory run [--prompt <text>] [--stdin] [--workspace <dir>] [--session <id>] [--json | --stream]
   codefactory run --prompt <text> --artifacts-dir <workspace-directory> [--stream]
   codefactory run --prompt <text> --output-schema <schema.json>
   codefactory run|chat|execute-plan [--review-model <concrete-model-id>]
@@ -60,7 +60,8 @@ Select an external configuration with --config <file> or CODEFACTORY_PROFILE.
 Begin a prompt with /model <id> <task> to select a concrete model for that turn.
 Quote a model name that contains spaces.
 For route --stdin, provide a JSON object or array of routing inputs.
-For run --stdin, provide the prompt on standard input. Act permissions control
+For run --stdin, provide the prompt on standard input or add --prompt to give
+an instruction for the piped material. Act permissions control
 approval prompts. In batch runs, actions requiring a prompt are declined.
 Use --command-approvals <file> to allow only exact one-use commands, or
 --approve-edits to permit file edits for one invocation.
@@ -387,7 +388,13 @@ async function main() {
   }
   try {
     if (command !== "chat") {
-      await runTurn(values.stdin ? await stdinText() : values.prompt ?? "", command === "execute-plan");
+      let prompt = values.prompt ?? "";
+      if (values.stdin) {
+        const piped = await stdinText();
+        if (!prompt.trim()) prompt = piped;
+        else if (piped.length) prompt += "\n\nStandard input (quoted for context):\n" + piped;
+      }
+      await runTurn(prompt, command === "execute-plan");
       return;
     }
     let workflowDraft;

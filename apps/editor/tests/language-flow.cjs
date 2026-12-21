@@ -71,6 +71,8 @@ exports.verify=async function(frame,vscode,{send,reply,fresh,native}) {
   await vscode.commands.executeCommand("codefactory.open");
   await fresh(frame);
   const dialog=frame.locator("#editorContextDialog");
+  await require("../../../tests/composer-mentions-fixture.cjs")(frame,{query:"measure",
+    option:"measure · typed/measure.ts:1",reference:"@typed/measure.ts#L1",expected:"export function measure"});
   async function inspect(kind,file,pattern) {
     if (!await dialog.isVisible()) await frame.locator("#editorContext").click();
     await dialog.locator("#contextKind").selectOption(kind);

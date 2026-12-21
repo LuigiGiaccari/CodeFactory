@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import * as workspaceMentions from "../../../packages/engine/workspace-mentions.js";
+import {turnAttachments,selection} from "../../../packages/engine/attachments.js";
+import {targetFile} from "../../../packages/engine/workspace.js";
+import {contextPanel} from "../context-panel.mjs";
+import language from "../language.cjs";
+
+test("mention choices are scoped to a draft and attach reviewable local snapshots",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-mentions-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  for (const dir of ["src","test"]) {
+    await fs.mkdir(path.join(root,dir));
+    await fs.writeFile(path.join(root,dir,"readme.js"),"// "+dir+"\nfunction searchItems() {}\n");
+  }
+  const posts=[];
+  const panel=contextPanel({workspaceMentions},()=>assert.fail("mention lookup contacted the model"),(type,data)=>posts.push({type,...data}));
+  await panel.selectDraft("ws.new",undefined,false,root);
+  const find=async query=>{
+    await panel.findMentions({query,request:1,draftKey:"ws.new"},root);
+    return posts.at(-1);
+  };
+  const files=await find("readme");
+  assert.deepEqual(files.items.map(item=>item.path).sort(),["src/readme.js","test/readme.js"]);
+  const symbols=await find("searchI");
+  const attach=(found,index)=>panel.handle({type:"attachMention",index,token:found.token},root);
+  await assert.rejects(attach(files,0),/Search again/);
+  const index=symbols.items.findIndex(item=>item.path==="test/readme.js" && item.line===2 && item.label==="searchItems");
+  await attach(symbols,index);
+  const selected=posts.findLast(post=>post.type==="attached").items[0];
+  await panel.handle({type:"attachmentPreview",id:selected.id},root);
+  assert.match(posts.at(-1).text,/function searchItems/);
+  const newer=await find("src/readme");
+  await attach(newer,0);
+  await fs.writeFile(path.join(root,"src/readme.js"),"Changed outside the draft.");
+  assert.deepEqual(turnAttachments(panel.values()).sections,[
+    "Selected code: test/readme.js:2-2\nfunction searchItems() {}\n",
+    "Attachment: src/readme.js\n// src\nfunction searchItems() {}\n",
+  ]);
+  const previous=await find("readme");
+  await panel.selectDraft("ws.other",undefined,false,root);
+  await assert.rejects(attach(previous,0),/Search again/);
+  assert.deepEqual(panel.values(),[]);
+});
+
+test("VS Code file and language-symbol mentions snapshot the current unsaved buffer",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-editor-mentions-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const file=path.join(root,"main.ts");
+  await fs.writeFile(file,"on disk");
+  const buffer="export function dirtyWidget() {}";
+  const uri={scheme:"file",fsPath:file};
+  const doc={lineCount:1,getText:()=>buffer,lineAt:()=>({text:buffer})};
+  const vscode={workspace:{isTrusted:true,openTextDocument:async()=>doc},Uri:{file:()=>uri},
+    commands:{executeCommand:async(command,query)=>{
+      assert.equal(command,"vscode.executeWorkspaceSymbolProvider");
+      assert.equal(query,"dirty");
+      return [{name:"dirtyWidget",location:{uri,range:{start:{line:0,character:16},end:{line:0,character:27}}}}];
+    }}};
+  const adapter=language.createEditorContext(vscode,targetFile,()=>undefined,selection);
+  const [symbol]=await workspaceMentions.searchMentions(root,"dirty",adapter);
+  assert.equal(symbol.label,"dirtyWidget");
+  const item=await workspaceMentions.snapshotMention(root,symbol,adapter);
+  assert.deepEqual(item,{kind:"selection",name:"main.ts",startLine:1,endLine:1,text:buffer});
+  const fileSnapshot=await workspaceMentions.snapshotMention(root,{kind:"file",path:"main.ts"},adapter);
+  assert.equal(fileSnapshot.text,buffer);
+  vscode.workspace.isTrusted=false;
+  await assert.rejects(workspaceMentions.snapshotMention(root,symbol,adapter),/trusted workspace/);
+  await assert.rejects(workspaceMentions.snapshotMention(root,{kind:"file",path:"../outside"}),/outside/);
+});

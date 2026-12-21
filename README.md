@@ -32,6 +32,8 @@ node apps/cli/main.js chat
 
 `route` displays the ordered candidates without sending a model request. Pass `--profile <lane>` to choose a routing profile or `--model <id>` to pin one model. In a terminal, chat streams the response and asks before writing a file by default. Pipeline callers can use `run --stdin --json` and explicitly allow edits with `--approve-edits`. Use `--no-tools` for conversation without workspace tools. Saved sessions are under the user data directory, keyed by workspace. Use `sessions` to list them and `--session <id>` to continue one.
 
+Use `git diff | codefactory run --stdin --prompt "Find missing tests"` to send an instruction along with piped material. With `--stdin` alone, the pipe supplies the entire prompt.
+
 Use `codefactory run --stdin --stream` to follow a batch run from CI. Each stdout line is a JSON object. `activity` events name the phase, model and current tool when applicable. `text` events carry answer fragments. The last event has `type: "result"` and a status of `succeeded`, `failed` or `cancelled`. A successful result includes the session ID, answer and cost. Errors also go to stderr and set a nonzero exit code. With `--output-schema`, the stream omits draft text and returns the validated JSON in the terminal event's `value` field.
 
 A minimal external profile for a local service can use this shape. Replace the sample model ID with one the service accepts.
@@ -134,6 +136,8 @@ A command approval file limits the run to its listed commands even when automati
 Workspace search accepts a workspace-relative `folder` and a filename pattern such as `*.cpp` in `fileGlob`. Patterns apply recursively under the selected folder. Filename searches rank exact names and stems first. Text searches prioritize whole identifiers and qualified names within the scan limit.
 
 ### Project instructions and precise edits
+
+CodeFactory runs up to four adjacent, automatically approved file reads or searches at once. Results stay in request order. Edits and operations requiring approval run in sequence. With automatic reads enabled, the next turn also tells the model which previously edited paths changed or disappeared on disk, including after a conversation resumes.
 
 Put project instructions in `AGENTS.md` at the workspace root. Put directory-specific guidance in a nested `AGENTS.md`. The engine loads applicable guides as it works on a path. You can also give the CLI a relative path with `run --path src/parser.js`. For personal instructions, set `rules.userFiles` to an array of absolute paths outside the workspace in your private profile. Applicable instruction text is sent to the configured model. Set `rules.enabled` to `false` to disable instruction files, or change `rules.maxTokens` from its default of 4,000. With `--no-tools`, only configured personal instructions can load.
 
@@ -426,6 +430,10 @@ An unsent **New conversation** also remembers its mode and chosen model. If the 
 
 ### Selected code, images and editor diagnostics
 
+In the Desktop or VS Code composer, type `@` followed by part of a filename or symbol. Choose a result by its workspace-relative path and inspect it in **Review attachments**. VS Code uses language-service symbols and includes unsaved editor text. Desktop lists matching identifier locations with their source lines.
+
+To mark a visual issue, open a local page in Desktop’s **Browser**, choose **Annotate**, select a region, and add a comment. **Add to message** stages the crop, comment, viewport dimensions, and zoom together for review before sending.
+
 The CLI accepts workspace-relative, inclusive line ranges and image files. Repeat either flag to attach more than one item.
 
 ```sh
@@ -445,6 +453,8 @@ After an approved edit, VS Code compares diagnostics from before and after the w
 In Act mode, ask the assistant to rename a symbol and its references. The editor uses the installed language provider to find occurrences, then shows the path, position, original text, and replacement for each occurrence in a single preview. Choose **Apply** to commit the reviewed rename. Save dirty documents first. Renames support text edits in up to sixteen existing workspace files. **Restart from a message** can restore the affected files together.
 
 ### Draft context and turn activity
+
+Open **Usage → Next request → Estimated tokens by source** to see a local estimate for the current draft. It ranks the draft, individual attachments, earlier messages, tool output, instruction files, memory and tool definitions by their contribution. Adding or removing an attachment updates the list.
 
 The **Response detail** dropdown controls subsequent replies. New installations start on **Compact**, which requests concise answers and reduces reasoning effort when the model supports it. **Model default** uses the profile's normal behavior. **Detailed** requests a fuller explanation. An existing saved choice still applies after upgrading.
 

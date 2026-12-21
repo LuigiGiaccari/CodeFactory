@@ -148,6 +148,18 @@ exports.createEditorContext = function(vscode,targetFile,lastEditor,makeSelectio
     const endLine=range.end.character===0 && range.end.line>range.start.line?range.end.line:range.end.line+1;
     return makeSelection(name,range.start.line+1,endLine,text);
   }
+  async function mention(workspace,item) {
+    const file=await fileFor(await rootOf(workspace),item.path);
+    const doc=await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+    if (item.kind==="symbol") {
+      if (item.line<1 || item.line>doc.lineCount) throw Error("The symbol moved. Search again.");
+      return makeSelection(item.path,item.line,item.line,doc.lineAt(item.line-1).text);
+    }
+    const text=doc.getText();
+    if (Buffer.byteLength(text)>64000 || !text.isWellFormed() || /[\x00-\x08\x0e-\x1f\x7f]/u.test(text))
+      throw Error("Choose a UTF-8 text file of 64 KB or less.");
+    return {name:item.path,text};
+  }
   async function open(workspace,item) {
     const file=await fileFor(await rootOf(workspace),item.path);
     const doc=await vscode.workspace.openTextDocument(vscode.Uri.file(file));
@@ -157,6 +169,6 @@ exports.createEditorContext = function(vscode,targetFile,lastEditor,makeSelectio
   const {beforeEdit,afterEdit}=require("./edit-diagnostics.cjs").editDiagnostics(vscode,{rootOf,fileFor,relative,bounded,severities});
   const {renameTool,renamePlanner}=require("./rename.cjs");
   const prepareRename=renamePlanner(vscode,{rootOf,fileFor,relative,pos,providerResult});
-  return {query,open,selection,tools:{definitions:[tool,renameTool],beforeEdit,afterEdit,prepareRename,
+  return {query,open,selection,mention,tools:{definitions:[tool,renameTool],beforeEdit,afterEdit,prepareRename,
     invoke:async(call,{workspace,signal})=>JSON.stringify(await query(workspace,JSON.parse(call.arguments),signal))}};
 };

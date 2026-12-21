@@ -64,6 +64,27 @@ export function contextPanel(api,getEngine,post) {
   const store=api.draftAttachments;
   let draftKey, draftWorkspace, source, result, setupAttachments;
   let removedAttachment;
+  let mentionSearch, mentionResults;
+  function clearMentions() {
+    mentionSearch?.abort();
+    mentionResults=undefined;
+  }
+  async function findMentions(message,workspace) {
+    if (!draftKey || message.draftKey!==draftKey) return;
+    clearMentions();
+    if (!workspace || !message.query) return;
+    const controller=new AbortController();
+    mentionSearch=controller;
+    try {
+      if (api.editorContext && !api.canManageProfile()) throw Error("Open a trusted workspace to search for mentions.");
+      const items=await api.workspaceMentions.searchMentions(workspace,message.query,api.editorContext,controller.signal);
+      if (controller.signal.aborted) return;
+      mentionResults={items,workspace,draftKey,token:randomUUID()};
+      post("mentionResults",{items,draftKey,token:mentionResults.token,request:message.request});
+    } catch (error) {
+      if (!controller.signal.aborted) post("mentionResults",{items:[],error:error.message,draftKey,request:message.request});
+    }
+  }
   function report() {
     const names=attachmentNames(attachments);
     const items=Array.from(attachments,([id,a],i)=>({
@@ -119,7 +140,7 @@ export function contextPanel(api,getEngine,post) {
     else {removedAttachment=undefined; report();}
   }
   return {
-    add,addAll,addFiles,
+    add,addAll,addFiles,findMentions,clearMentions,
     reset,
     async attachmentDrafts(sessions,newDraftSessionId) {
       if (!api.imageDrafts || !draftKey) return;
@@ -129,9 +150,10 @@ export function contextPanel(api,getEngine,post) {
       if (store) return store.withAttachments(prefix,ids,draftWorkspace);
       return ids.filter(id=>(prefix+id === draftKey ? attachments : parkedAttachments.get(prefix+id))?.size);
     },
-    invalidateSelection() {source=result=undefined;},
+    invalidateSelection() {source=result=undefined;clearMentions();},
     async selectDraft(key,adoptFrom,firstWorkspace,workspace) {
       if (key===draftKey) {draftWorkspace=workspace;return;}
+      clearMentions();
       removedAttachment=undefined;
       setupAttachments=firstWorkspace && attachments.size ? {from:draftKey,fromWorkspace:draftWorkspace,to:key} : undefined;
       if (draftKey && draftKey===adoptFrom) {
@@ -169,6 +191,17 @@ export function contextPanel(api,getEngine,post) {
     sent:reset,
     async handle(message,workspace) {
       switch (message.type) {
+        case "attachMention": {
+          const found=mentionResults;
+          if (!found || found.workspace!==workspace || found.draftKey!==draftKey || found.token!==message.token ||
+              !Number.isSafeInteger(message.index) || !found.items[message.index])
+            throw Error("Search again before attaching this mention.");
+          const item=found.items[message.index];
+          clearMentions();
+          await add(await api.workspaceMentions.snapshotMention(workspace,item,api.editorContext));
+          post("mentionAttached",{token:found.token,draftKey});
+          break;
+        }
         case "adoptSetupAttachments":
           if (setupAttachments && setupAttachments.to===message.draftKey && draftKey===message.draftKey && !attachments.size) {
             if (store) {
@@ -254,7 +287,7 @@ export function contextPanel(api,getEngine,post) {
           const name=attachmentNames(attachments)[Array.from(attachments.keys()).indexOf(message.id)];
           if (item.kind==="image") {
             if (!["image/png","image/jpeg","image/webp"].includes(item.mimeType)) throw Error("Unsupported image format.");
-            post(message.type,{id:message.id,name,image:"data:"+item.mimeType+";base64,"+Buffer.from(item.bytes).toString("base64"),width:item.width,height:item.height});
+            post(message.type,{id:message.id,name,image:"data:"+item.mimeType+";base64,"+Buffer.from(item.bytes).toString("base64"),width:item.width,height:item.height,caption:item.caption});
           } else post("attachmentPreview",{id:message.id,name,
             text:item.kind==="missing" ? "This saved attachment is unavailable. Reattach it from the composer or remove it." : item.text});
           break;

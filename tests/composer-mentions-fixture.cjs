@@ -1,0 +1,24 @@
+const assert=require("node:assert/strict");
+
+// Runs against both the packaged Electron composer and the installed VS Code
+// webview. Review and remove the staged snapshot without submitting a turn.
+module.exports=async function verifyMention(page,{query,option,reference,expected,desktop}) {
+  const prompt=page.locator("#prompt"), initial=await prompt.inputValue();
+  const rows=page.locator("#mentionOptions [role=option]");
+  const draft="Inspect @"+query;
+  await prompt.fill(draft);
+  await rows.filter({hasText:option}).first().waitFor();
+  await prompt.press("Escape");
+  await page.locator("#mentionPicker").waitFor({state:"hidden"});
+  assert.equal(await prompt.inputValue(),draft);
+  await prompt.fill("");
+  await prompt.fill(draft);
+  const result=rows.filter({hasText:option}).first();
+  await result.click();
+  await page.waitForFunction(text=>document.getElementById("prompt").value===text,"Inspect "+reference+" ");
+  await page.locator(desktop ? "#attachment .attachment-open" : "#reviewAttachments").last().click();
+  await page.waitForFunction(text=>document.getElementById("attachmentText").textContent.includes(text),expected);
+  await page.locator("#removeAttachment").click();
+  await page.locator("#attachmentsDialog").waitFor({state:"hidden"});
+  await prompt.fill(initial);
+};

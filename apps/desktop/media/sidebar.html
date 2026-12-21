@@ -129,6 +129,7 @@
       <button id="sideBack" type="button" aria-label="Back" title="Back" disabled>←</button>
       <button id="sideForward" type="button" aria-label="Forward" title="Forward" disabled>→</button>
       <button id="sideReload" type="button" aria-label="Reload" title="Reload" disabled>↻</button>
+      <button id="annotatePreview" type="button" title="Comment on an area of the local preview" disabled>Annotate</button>
       <span id="sidePageTitle"></span>
     </div>
     <p id="sideBrowserStatus" class="side-muted" role="status"></p>
@@ -178,6 +179,19 @@
     <button id="fileTextSearchFile" type="button" class="side-small">Search this file</button>
   </div>
   <button id="fileTextWorkspace" type="button" class="side-small" hidden>Back to workspace results</button>
+</dialog>
+<dialog id="annotationDialog" aria-labelledby="annotationHeading">
+  <h2 id="annotationHeading">Comment on preview</h2>
+  <p id="annotationHelp">Drag over the area to attach. With the keyboard, use arrow keys to move the box and Shift + arrows to resize it.</p>
+  <canvas id="annotationCanvas" tabindex="0" aria-label="Select preview region" aria-describedby="annotationHelp"></canvas>
+  <p id="annotationRegion" aria-live="polite"></p>
+  <form id="annotationForm">
+    <label for="annotationComment">Comment</label>
+    <textarea id="annotationComment" maxlength="1000" required></textarea>
+    <p id="annotationError" role="alert"></p>
+    <button id="stageAnnotation" type="submit" disabled>Add to message</button>
+    <button id="cancelAnnotation" type="button">Cancel</button>
+  </form>
 </dialog>
 <dialog id="quickOpenDialog" aria-labelledby="quickOpenHeading">
   <div class="side-heading"><h2 id="quickOpenHeading">Quick Open</h2>

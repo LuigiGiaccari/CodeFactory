@@ -65,6 +65,18 @@ test("the read-only draft estimate includes the context used to route and send e
   const input = {workspace,prompt:"Explain this function.",mode:"ask",
     attachments:[await engine.readSelection(workspace,"src/sum.js",1,1)]};
   const preview = await engine.estimateContext(input);
+  const rows = new Map(preview.breakdown.map(row => [row.label,row.tokens]));
+  assert.ok(rows.get("Instruction files") > 0);
+  assert.ok(rows.get("Memory") > 0);
+  assert.equal(rows.get("Tool definitions"),preview.toolTokens);
+  assert.ok(rows.get("Attachment · src/sum.js") > 0);
+  const large = {kind:"text",name:"diagnostics.log",text:"error\t404\r\n".repeat(3000)};
+  const expanded = await engine.estimateContext({...input,attachments:[...input.attachments,large]});
+  assert.equal(expanded.breakdown[0].label,"Attachment · diagnostics.log");
+  assert.equal(expanded.breakdown.reduce((sum,row) => sum + row.tokens,0),expanded.estimatedTokens);
+  assert.equal(expanded.overBudget,true);
+  assert.deepEqual((await engine.estimateContext(input)).breakdown,preview.breakdown);
+  assert.equal(calls.length,0);
   const imageInput = {...input,features:{hasImages:true}};
   const incompatible = await engine.estimateContext({...imageInput,model:"large",prompt:"/model small Describe the image."});
   assert.equal(incompatible.model,undefined);
@@ -90,6 +102,7 @@ test("the read-only draft estimate includes the context used to route and send e
   const followup = {workspace,sessionId:first.sessionId,mode:"act",prompt:"Give an example."};
   const before = await readManifest(home,workspace,first.sessionId);
   const estimate = await engine.estimateContext(followup);
+  assert.ok(estimate.breakdown.some(row => row.label === "Conversation history" && row.tokens > 0));
   assert.deepEqual(await readManifest(home,workspace,first.sessionId),before);
   assert.equal(calls.length,1);
   await engine.run(followup);
