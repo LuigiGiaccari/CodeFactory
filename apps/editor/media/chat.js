@@ -6,6 +6,7 @@ function customizationControls(by,post,estimateDraft) {
   function summarize(selection) {
     const count=Number(!!selection?.agent)+(selection?.skills?.length || 0);
     button.textContent=count ? "Skills & agents ("+count+")" : "Skills & agents";
+    button.dataset.active=String(count>0);
   }
   function request() {
     loaded=false;

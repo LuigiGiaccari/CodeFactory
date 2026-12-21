@@ -149,7 +149,7 @@ The model can read up to 256 lines at a time using 1-based inclusive line number
 
 ## Conversation workflows
 
-In the Desktop or VS Code composer, open **Skills & agents** to choose a conversation agent and the skills to apply on each turn. The picker shows each definition's source. Select **Generic agent** and clear the skill checkboxes to restore the defaults. Saved conversations keep their selections when reopened.
+In the Desktop or VS Code composer, open **Skills & agents** to choose a conversation agent and the skills to apply on each turn. In a narrow Desktop composer, open **Options → Skills & agents**. The picker shows each definition's source. Select **Generic agent** and clear the skill checkboxes to restore the defaults. Saved conversations keep their selections when reopened.
 
 Put agent instructions in `.codefactory/agents/reviewer.md` and skill instructions in `.codefactory/skills/review/SKILL.md`, or use the corresponding directories under `.agents`, `.github`, `.cline`, `.clinerules`, `.claude`, `.cursor`, or `.ai`. CodeFactory checks both the workspace and your home folder. Markdown definitions can start with frontmatter containing `name`, `description`, or `disabled: true`. The chosen bodies enter the conversation's model instructions, with its current mode, model, and permissions.
 

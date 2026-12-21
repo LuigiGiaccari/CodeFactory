@@ -228,6 +228,19 @@ function createAttachmentChips(by, post, review) {
     }, { capture: true });
   }
 
+  // Move the existing control so its selection, enabled state and dialog handler
+  // follow it when the sidebar or window changes the available writing space.
+  const toolbar = document.querySelector(".composer-actions");
+  const skills = by("customizations"), options = by("writingTools"), menu = by("writingMenu");
+  new ResizeObserver(([entry]) => {
+    const compact = entry.contentRect.width < 760;
+    const parent = compact ? menu : toolbar;
+    if (skills.parentElement === parent) return;
+    const focused = document.activeElement === skills;
+    parent.moveBefore(skills, compact ? menu.firstElementChild : options);
+    if (focused && compact && !menu.matches(":popover-open")) options.focus({preventScroll:true});
+  }).observe(toolbar);
+
   const send = by("send");
   by("usageFromWritingTools").onclick = () => by("openInsights").click();
   const stop = by("cancel");

@@ -31,6 +31,7 @@ function modelPicker(by, post, onSelect) {
     }
     const label = selected?.displayName || trigger.value || "Automatic model";
     trigger.textContent = label;
+    trigger.dataset.automatic = String(!trigger.value);
     const help = missing ? "The saved model "+trigger.value+" is unavailable. Choose a model before sending." :
       selected ? "You selected "+selected.id+". Open to change models or return to automatic routing." :
       "Your routing profile chooses a model for each request. Open to choose one yourself.";
