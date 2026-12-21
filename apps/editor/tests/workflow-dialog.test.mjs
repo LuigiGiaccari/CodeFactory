@@ -86,6 +86,20 @@ for (const client of ["desktop","editor"]) test(client+" targets toolbar actions
   assert.ok(controls.every(name=>ui.get(name).hidden));
 });
 
+for (const client of ["desktop","editor"]) test(client+" forgets a deleted conversation's parked drafts independently of its current chat",()=>{
+  const saved=new Map(), ui=view(client,{saved});
+  const select=id=>ui.receive({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id});
+  const type=text=>{ui.get("prompt").value=text;ui.get("prompt").oninput();};
+  select("old");type("Parked in another window");
+  select("current");type("Keep this draft");
+  ui.receive({type:"deletedChatDraft",draftKey:"project.old"});
+  assert.equal(ui.get("prompt").value,"Keep this draft");
+  select("old");
+  assert.equal(ui.get("prompt").value,"");
+  select("current");
+  assert.equal(ui.get("prompt").value,"Keep this draft");
+});
+
 for (const client of ["desktop","editor"]) test(client+" clears sent prompts and recovers only unsubmitted drafts",()=>{
   const saved=new Map(), ui=view(client,{saved}), prompt=ui.get("prompt");
   const location=(id,adoptFrom)=>({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id,adoptFrom});

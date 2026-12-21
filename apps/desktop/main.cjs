@@ -456,6 +456,7 @@ async function initialize() {
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   const workspaceMentions = await import(pathToFileURL(path.join(__dirname,"engine/workspace-mentions.js")).href);
   const {draftAttachmentStore} = await import(pathToFileURL(path.join(__dirname,"engine/draft-attachments.js")).href);
+  const primaryAttachments = draftAttachmentStore(data);
   ipcMain.handle("codefactory:project-sessions", async (event, id) => {
     if (!fromChat(event)) throw Error("Open a Desktop window to view project conversations.");
     const project = projectById(settings,id);
@@ -736,7 +737,7 @@ async function initialize() {
       savePromptDrafts:parallel ? undefined : promptDrafts => save({promptDrafts}),
       getSetupPermissions:parallel ? undefined : key => settings.setupActPermissions?.[key],
       setSetupPermissions:parallel ? undefined : (key,value) => save(s=>({setupActPermissions:{...s.setupActPermissions,[key]:value}})),
-      draftAttachments: parallel ? undefined : draftAttachmentStore(data),
+      draftAttachments: parallel ? undefined : primaryAttachments,
       imageDrafts: true,
       getEngineScope: sessionHome,
       getWorkspaceIdentity: locationIdentity,
@@ -824,6 +825,14 @@ async function initialize() {
       chooseTranscript: () => pick("Import conversation",["openFile"],[{name:"Conversation",extensions:["json","jsonl","md","markdown"]}]),
       saveTranscript: markdown => saveMarkdown(markdown,"Save conversation as Markdown","Conversation.md"),
       copyPrompt: text => clipboard.writeText(text),
+      deleteConversationDraft: async (draftKey,workspace) => {
+        for (const other of conversations.values()) {
+          if (other === chat) continue;
+          other.host.discardAttachmentDraft(draftKey);
+          other.send({type:"deletedChatDraft",draftKey});
+        }
+        await primaryAttachments.save(draftKey,workspace,new Map());
+      },
       checkDeleteConversation: ({workspace,sessionId}) => {
         for (const other of conversations.values()) {
           if (other !== chat && other.host.activeSession() === sessionId && other.sessionHome() === sessionHome() &&

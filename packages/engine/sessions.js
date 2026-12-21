@@ -99,7 +99,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     signal?.throwIfAborted();
     if (sessionId === evidenceFor) continue;
     const manifest = await readManifest(home,workspace,sessionId).catch(error=>{
-      if (error.code !== "SESSION_NOT_FOUND") throw error;
+      if (error.cause?.code !== "ENOENT") throw error;
     });
     if (!manifest) continue;
     const titleMatch = !evidenceFor && match(title || "");
@@ -260,7 +260,7 @@ export async function readManifest(home, workspace, id) {
   const { dir } = await location(home, workspace);
   try { return JSON.parse(await fs.readFile(path.join(dir, id + ".json"), "utf8")); }
   catch (error) {
-    if (error.code === "ENOENT") throw Object.assign(new Error("Session not found in this workspace."),{code:"SESSION_NOT_FOUND"});
+    if (error.code === "ENOENT") throw new Error("Session not found in this workspace.",{cause:error});
     throw error;
   }
 }

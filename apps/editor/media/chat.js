@@ -760,9 +760,11 @@ function conversationCitation(label,target) {
       turn = undefined;
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
-    } else if (m.type === "deletedChatDraft" && m.draftKey === draftKey) {
-      for (const suffix of ["",".failed",".failedSide",".failedIndex",".plan",".pastes",".model",".pending",".queuePaused",".queueEdit"])
-        saveDraft(draftKey+suffix,"");
+    } else if (m.type === "deletedChatDraft") {
+      for (const suffix of ["",".failed",".failedSide",".failedIndex",".plan",".pastes",".model",".pending",".queuePaused",".queueEdit"]) {
+        saveDraft(m.draftKey+suffix,"");
+        if (!editor && transport.secondary) localStorage.removeItem("codefactory.draft."+m.draftKey+suffix);
+      }
     } else if (m.type === "clear") {
       submittedDraft=undefined;
       if (reservedSchedule) { reservedSchedule = undefined; lock(false); }
@@ -1161,7 +1163,7 @@ function conversationCitation(label,target) {
       submittedDraft=draft;
     }
     lock(true);
-    post("run", { prompt: text, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}) });
+    post("run", { prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}) });
     return true;
   }
   prompt.form.onsubmit = (e) => {
@@ -1232,7 +1234,7 @@ function workflowUI(by,post) {
   });
   click("lookupRules",loadRules);
   click("closeRules",()=>by("rulesDialog").close());
-  click("executePlan",()=>post("executePlan",{model:by("models").value,profile:by("presets").value}));
+  click("executePlan",()=>post("executePlan",{conversationKey,model:by("models").value,profile:by("presets").value}));
   click("closeTrees",()=>by("treesDialog").close());
   click("runProjectAction",()=>{
     by("runProjectAction").disabled=true;

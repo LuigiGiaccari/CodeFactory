@@ -58,6 +58,43 @@ test("conversation actions use the selected session and require confirmation bef
   assert.ok(last("deletedChatDraft").draftKey.endsWith("."+first.sessionId));
 });
 
+test("a run queued during deletion stays with its original conversation",async t=>{
+  let records=[{sessionId:"original",title:"Original chat"}],confirm,remove;
+  const runs=[], events=[],permissions={current:{},defaults:{}};
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>records,actPermissions:async()=>permissions,
+    conversationHistory:async()=>[],deleteConversation:async()=>{await remove();records=[];},
+    run:async({sessionId,prompt})=>{runs.push({sessionId,prompt});return {sessionId,text:"Done."};},
+  };
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>"/workspace",getProfile:()=>"",
+    confirmAction:()=>confirm(),post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  await host.handle({type:"resume",sessionId:"original"});
+  const key=()=>events.findLast(m=>m.type==="ready").conversationKey;
+  const showing=Promise.withResolvers(),choice=Promise.withResolvers();
+  confirm=()=>{showing.resolve();return choice.promise;};
+  const deleting=host.handle({type:"deleteChat",conversationKey:key()});
+  await showing.promise;
+  const queued=host.handle({type:"run",queued:true,prompt:"Start in original",conversationKey:key()});
+  choice.resolve(true);
+  await Promise.all([deleting,queued]);
+  assert.deepEqual(runs,[{sessionId:"original",prompt:"Start in original"}]);
+  assert.equal(host.activeSession(),"original");
+  const removing=Promise.withResolvers(),removed=Promise.withResolvers();
+  confirm=()=>true;
+  remove=()=>{removing.resolve();return removed.promise;};
+  const origin=key(), deletingAgain=host.handle({type:"deleteChat",conversationKey:origin});
+  await removing.promise;
+  const delayed=host.handle({type:"run",queued:true,prompt:"Do not send elsewhere",conversationKey:origin});
+  removed.resolve();
+  await Promise.all([deletingAgain,delayed]);
+  assert.equal(runs.length,1);
+  assert.equal(host.activeSession(),undefined);
+  assert.deepEqual(records,[]);
+  assert.match(events.findLast(m=>m.type==="error").message,/conversation changed/);
+});
+
 test("Act defaults survive restart and a private draft keeps its override through its first send",async t=>{
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-permissions-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));

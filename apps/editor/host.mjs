@@ -689,11 +689,17 @@ export function createChatHost(api) {
           if (!record) throw Error("This conversation is unavailable in the current workspace.");
           const detail = (record.title || sessionId)+"\n\nThis permanently removes the saved conversation and its draft.";
           if (!await api.confirmAction("Delete this conversation?",detail) || lifetime.signal.aborted) return;
+          if (runRequested) {
+            post("notice",{text:"A turn is starting in this conversation. Finish it before deleting."});
+            return;
+          }
           api.checkDeleteConversation?.(target);
           await instance.deleteConversation(target);
           api.conversationListChanged?.(workspace);
-          post("deletedChatDraft",{draftKey:locationKey()+"."+sessionId});
+          const draftKey=locationKey()+"."+sessionId;
+          post("deletedChatDraft",{draftKey});
           try {
+            await api.deleteConversationDraft?.(draftKey,workspace,sessionId);
             await context.reset();
             await api.setSelectedSession?.(workspace,undefined);
           } finally {
@@ -1164,6 +1170,7 @@ export function createChatHost(api) {
       return scoped && concurrentActions.has(message.type) ? dispatch(message) : Promise.resolve();
     }
     const startsRun = message.type === "run" || message.type === "executePlan";
+    const origin = startsRun && (message.conversationKey ?? conversationKey);
     if (startsRun) {
       context.clearMentions();
       estimation?.abort();
@@ -1179,7 +1186,13 @@ export function createChatHost(api) {
     if (changesContext || ["saveMcpServer","setMcpServerEnabled"].includes(message.type)) connectionTest?.controller.abort();
     // Keep reports, previews and workspace changes in arrival order, including
     // while a native dialog is open. Stop remains available outside this queue.
-    const result = enqueue(() => dispatch(message));
+    const result = enqueue(() => {
+      if (startsRun && origin!==conversationKey) {
+        post("error",{message:"The selected conversation changed before the turn started."});
+        return;
+      }
+      return dispatch(message);
+    });
     if (startsRun) return result.finally(() => {
       runRequested = false;
       activeUsageSession = undefined;
@@ -1222,7 +1235,8 @@ export function createChatHost(api) {
       return context.addFiles(files);
     });
   }
-  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, activeWorkspace:()=>workspace, activeTree:()=>tree, activeSession:()=>sessionId, cancel: () => {
+  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, discardAttachmentDraft:context.discardParked,
+    activeWorkspace:()=>workspace, activeTree:()=>tree, activeSession:()=>sessionId, cancel: () => {
     context.clearMentions();
     estimation?.abort();
     suggestionRequest?.controller.abort();

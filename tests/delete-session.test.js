@@ -34,7 +34,7 @@ test("deletion removes only this workspace's conversation records, including det
     await fs.writeFile(path.join(folder(kind),"record"),"old");
   }
   await deleteSession(home,workspace,sessionId);
-  await assert.rejects(readSession(home,workspace,sessionId),{code:"SESSION_NOT_FOUND"});
+  await assert.rejects(readSession(home,workspace,sessionId),/not found in this workspace/);
   assert.deepEqual((await listSessions(home,workspace)).map(row=>row.sessionId),[retained]);
   assert.deepEqual((await readSession(home,other,sessionId)).messages,record.messages);
   assert.deepEqual((await readSession(home,workspace,retained)).messages,record.messages);

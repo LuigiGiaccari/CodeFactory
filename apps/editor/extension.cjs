@@ -118,6 +118,13 @@ exports.activate = (context) => {
       copyPrompt: text => vscode.env.clipboard.writeText(text),
       saveUsageSummary: text => saveMarkdown(text,"Export conversation summary","conversation-usage.md"),
       saveTranscript: text => saveMarkdown(text,"Export conversation as Markdown","Conversation.md"),
+      deleteConversationDraft: async draftKey => {
+        for (const [panel,host] of panels) {
+          if (!host || host === panelHost) continue;
+          host.discardAttachmentDraft(draftKey);
+          await panel.webview.postMessage({type:"deletedChatDraft",draftKey});
+        }
+      },
       conversationListChanged: root => {
         for (const host of panels.values()) {
           if (host && host!==panelHost && host.activeWorkspace() && path.relative(root,host.activeWorkspace())==="")
