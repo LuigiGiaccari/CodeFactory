@@ -582,6 +582,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #actPermissions .ui-icon { display:none }
 }
 @container composer-toolbar (max-width:26rem) {
+  .composer-options #actPermissions { justify-content:center; width:30px }
+  .composer-options #actPermissions .ui-icon { display:block }
+  #actPermissions .permission-summary { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
   .composer-options #openInsights { max-width:10ch; white-space:normal; line-height:1.1 }
 }
 @media (max-width:620px) and (max-height:520px) {

@@ -61,6 +61,31 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     return response;
   }
   await choose(project);
+  const railFile = path.join(project,"rail notes.txt");
+  await fs.writeFile(railFile,"index version\n");
+  await git("add","rail notes.txt");
+  await fs.writeFile(railFile,"working version\n");
+  await fs.writeFile(path.join(project,"rail draft.txt"),"untracked version\n");
+  await page.locator("#railDiffs").click();
+  const diffList = page.locator("#projectDiffList");
+  for (const [file,kind,addition] of [
+    ["rail notes.txt","staged","index version"], ["rail notes.txt","unstaged","working version"],
+    ["rail draft.txt","untracked","untracked version"],
+  ]) {
+    await diffList.locator(`[data-path="${file}"][data-kind="${kind}"]`).click();
+    await page.locator("#projectDiffPatch .diff-add").filter({hasText:addition}).waitFor();
+  }
+  await page.locator("#railFiles").click();
+  const drawer = page.locator("#projectToolDrawer");
+  await drawer.locator('#sideTree [data-path="rail notes.txt"]').click();
+  await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value.includes("working version"));
+  await page.locator("#railFiles").click();
+  await drawer.waitFor({state:"hidden"});
+  await git("rm","-q","--cached","-f","--","rail notes.txt");
+  await fs.unlink(railFile);
+  await fs.unlink(path.join(project,"rail draft.txt"));
+  pass("Right rail opens staged, unstaged and untracked diffs and previews the current workspace file");
+
   await page.locator("#mode").selectOption("ask");
   await complete(fixture.prompts.ask,"Tool failed: Ask mode is read-only.");
   await assert.rejects(fs.stat(path.join(project,"workflow.txt")),{code:"ENOENT"});

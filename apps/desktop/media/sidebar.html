@@ -1,6 +1,8 @@
 <svg class="side-symbols" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
   <symbol id="cf-icon-projects" viewBox="0 0 20 20"><path d="M3 6V3.5h5.2l1.6 2h6.7v2 M2.5 7.5h5l1.7 2h8.3v7h-15z"/></symbol>
   <symbol id="cf-icon-file-tree" viewBox="0 0 20 20"><path d="M4 3v11.5h5 M4 6h5"/><rect x="10" y="3.5" width="6.5" height="5" rx="1"/><rect x="10" y="12" width="6.5" height="5" rx="1"/></symbol>
+  <symbol id="cf-icon-diff" viewBox="0 0 20 20"><path d="M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 9h5 M9.5 6.5v5 M7 14h5"/></symbol>
+  <symbol id="cf-icon-terminal" viewBox="0 0 20 20"><rect x="2" y="3.5" width="16" height="13" rx="2"/><path d="m5.5 7 3 3-3 3 M11 13h3"/></symbol>
   <symbol id="cf-icon-conversations" viewBox="0 0 20 20"><path d="M3 3.5h12.5v8H8l-3.5 3v-3H3z M9 14h3l3.5 2.5V14h2V7"/></symbol>
   <symbol id="cf-icon-attention" viewBox="0 0 20 20"><path d="M2.5 11 5.2 4.4h9.6l2.7 6.6v4.7H2.5z M3 11h4l1.2 2h3.6l1.2-2h4"/></symbol>
   <symbol id="cf-icon-folder" viewBox="0 0 20 20"><path d="M2.5 5h5.3l1.7 2H17v8.5H2.5z"/></symbol>
@@ -51,13 +53,13 @@
     <ul id="projectList" aria-label="Saved projects"></ul>
     <p id="projectEmpty" class="side-muted">Create a project to group folders and conversations.</p>
     <div id="projectContents" hidden>
-      <div class="side-heading"><h3>Folders</h3><button id="projectAddFolder" class="project-action" type="button">Add folders…</button></div>
+      <div class="side-heading"><h3>Folders</h3><button id="projectAddFolder" class="project-action" type="button">Add foldersâ€¦</button></div>
       <template id="projectFolderGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg></template>
       <ul id="projectFolders" aria-label="Project folders"></ul>
       <p class="side-muted" id="projectFolderStatus" role="status"></p>
       <button class="project-action" type="button" id="undoProjectFolder" hidden>Undo removal</button>
       <div class="side-heading"><h3>Conversations</h3><button id="projectNewChat" class="project-action" type="button" aria-label="New project conversation">+ New chat</button></div>
-      <button id="projectMultiChat" type="button" aria-haspopup="dialog" hidden>New multi-folder chat…</button>
+      <button id="projectMultiChat" type="button" aria-haspopup="dialog" hidden>New multi-folder chatâ€¦</button>
       <p class="side-muted" id="projectChatScope" hidden></p>
       <label class="side-muted" for="projectSearchScope">Search location</label>
       <select id="projectSearchScope"><option value="">All project folders</option></select>
@@ -209,6 +211,24 @@
     <button id="settingsToggle" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" title="Settings"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-settings"/></svg><span class="side-nav-label">Settings</span></button>
   </div>
 </aside>
+<nav id="projectToolRail" aria-label="Project tools">
+  <button id="railDiffs" type="button" aria-label="File diffs" title="File diffs" aria-controls="projectDiffPane" aria-expanded="false" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-diff"/></svg></button>
+  <button id="railFiles" type="button" aria-label="File browser" title="File browser" aria-controls="sideFilesPane" aria-expanded="false" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg></button>
+  <button id="railBrowser" type="button" aria-label="Web browser" title="Web browser" aria-controls="sideBrowserPane" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-globe"/></svg></button>
+  <button id="railTerminal" type="button" aria-label="Open terminal in project root" title="Open terminal in project root" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-terminal"/></svg></button>
+</nav>
+<aside id="projectToolDrawer" aria-label="Project tool" hidden>
+  <button id="closeProjectTool" type="button" aria-label="Close project tool" title="Close project tool"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+  <section id="projectDiffPane" class="side-pane" aria-labelledby="projectDiffHeading" hidden>
+    <div class="side-heading">
+      <h2 id="projectDiffHeading">File diffs</h2>
+      <button id="projectDiffRefresh" type="button" class="side-small" aria-label="Refresh file diffs" title="Refresh file diffs"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
+    </div>
+    <ul id="projectDiffList" aria-label="Changed files"></ul>
+    <p id="projectDiffStatus" class="side-muted" role="status"></p>
+    <pre id="projectDiffPatch" aria-label="Selected file diff" tabindex="0" hidden></pre>
+  </section>
+</aside>
 <section id="fileReader" aria-label="Expanded file preview" hidden></section>
 <dialog id="multiFolderDialog" aria-labelledby="multiFolderTitle"><form method="dialog">
   <h2 id="multiFolderTitle">New multi-folder chat</h2>
@@ -223,12 +243,12 @@
     <label for="newProjectName">Project name</label>
     <input id="newProjectName" type="text" maxlength="100" required autocomplete="off" autofocus>
     <p class="side-muted">Choose one or more folders in the next step.</p>
-    <div><button id="newProjectCancel" type="button">Cancel</button><button id="newProjectChoose" type="submit" disabled>Choose folders…</button></div>
+    <div><button id="newProjectCancel" type="button">Cancel</button><button id="newProjectChoose" type="submit" disabled>Choose foldersâ€¦</button></div>
   </form>
 </dialog>
 <dialog id="fileTextDialog" aria-labelledby="fileTextHeading">
   <div class="side-heading"><h2 id="fileTextHeading">Find in files</h2>
-    <form method="dialog"><button class="side-small" aria-label="Close Find in files" title="Close">×</button></form>
+    <form method="dialog"><button class="side-small" aria-label="Close Find in files" title="Close">Ã—</button></form>
   </div>
   <div class="file-text-query">
     <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search for exact text in this workspace" maxlength="256" autocomplete="off" spellcheck="false">
@@ -266,7 +286,7 @@
 </dialog>
 <dialog id="quickOpenDialog" aria-labelledby="quickOpenHeading">
   <div class="side-heading"><h2 id="quickOpenHeading">Quick Open</h2>
-    <form method="dialog"><button class="side-small" aria-label="Close Quick Open" title="Close">×</button></form>
+    <form method="dialog"><button class="side-small" aria-label="Close Quick Open" title="Close">Ã—</button></form>
   </div>
   <input id="quickOpenInput" role="combobox" aria-label="Filename or path with optional line and column" aria-autocomplete="list" aria-expanded="false" aria-controls="quickOpenResults" placeholder="Filename or path:line:column" maxlength="256" autocomplete="off" spellcheck="false">
   <label class="file-repository" hidden>Search in<select id="quickOpenRepository"></select></label>

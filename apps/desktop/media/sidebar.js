@@ -21,6 +21,11 @@
   }
   viewPicker.onchange = () => views[viewPicker.value][0].click();
   let view = "conversations";
+  const drawer = by("projectToolDrawer");
+  const railButtons = {diffs:by("railDiffs"), files:by("railFiles"), browser:by("railBrowser")};
+  const panes = {diffs:by("projectDiffPane"), files:views.files[1], browser:views.browser[1]};
+  const projectDiffs = createProjectDiffs(by, api.files, errorText);
+  let projectTool;
   let expanded = !narrow.matches;
   let workspaceKey, activeId, fileSessionId, sessionItems = [], locked = false;
   let restartOrigin, returnToRestart;
@@ -90,7 +95,7 @@
   });
   let selectedRepository="", selectedRepositoryLabel="", previewRoots=new Set();
   const changedFiles = createChangedFiles(by,request=>api.files(request),closePreview,showRecordedFile,
-    ()=>expanded && view === "files");
+    ()=>isPaneVisible("files"));
   let recordedFile, previewAtLine;
   let shownLocation, selectionCleared = false;
   let filePage, largeFile = false, pagePositions = new Map();
@@ -246,9 +251,17 @@
     }
   });
   window.addEventListener("focus",() => void hierarchy.refresh());
-  function openWorkspaceFile(path,line,column,options) {
+  function showWorkspaceFiles() {
+    if (projectTool === "files") return;
     expanded = true;
     views.files[0].click();
+  }
+  function returnToChat() {
+    if (projectTool === "files") closeProjectTool();
+    else collapse();
+  }
+  function openWorkspaceFile(path,line,column,options) {
+    showWorkspaceFiles();
     void preview(path,{line,column,...options,focus:true});
   }
   function searchScope(repository) {
@@ -307,10 +320,60 @@
     element.title = text;
   }
   function errorText(error) {
-    return error?.message || "The request could not be completed.";
+    return error?.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") || "The request could not be completed.";
   }
+  function isPaneVisible(name) {
+    return projectTool === name || (expanded && view === name);
+  }
+  function setProjectTool(name) {
+    // Files and Browser share their live controls with the workspace sidebar.
+    if (projectTool && projectTool !== "diffs") {
+      by("workspaceSidebar").moveBefore(panes[projectTool], by("sideSettingsSlot"));
+    }
+    projectTool = name;
+    drawer.hidden = !name;
+    panes.diffs.hidden = name !== "diffs";
+    if (name) {
+      if (view === "files" || view === "browser") view = "conversations";
+      if (narrow.matches) expanded = false;
+      if (name !== "diffs") drawer.moveBefore(panes[name], null);
+      drawer.setAttribute("aria-labelledby", panes[name].getAttribute("aria-labelledby"));
+    }
+    for (const [tool, button] of Object.entries(railButtons)) {
+      button.setAttribute("aria-expanded", String(tool === name));
+    }
+  }
+  function closeProjectTool(restoreFocus = false) {
+    const trigger = railButtons[projectTool];
+    setProjectTool(undefined);
+    updateLayout();
+    if (restoreFocus) trigger?.focus();
+  }
+  for (const [tool, button] of Object.entries(railButtons)) {
+    button.onclick = () => {
+      if (projectTool === tool) return closeProjectTool(true);
+      setProjectTool(tool);
+      if (tool === "files") changedFiles.all();
+      updateLayout();
+      if (tool === "browser") {
+        api.browser({action:"state"});
+        by("sideAddress").focus();
+      } else {
+        by("closeProjectTool").focus();
+      }
+    };
+  }
+  by("closeProjectTool").onclick = () => closeProjectTool(true);
+  by("railTerminal").onclick = async () => {
+    const target = workspaceKey;
+    try { await api.openTerminal(target); }
+    catch (error) {
+      if (target === workspaceKey) by("status").textContent = errorText(error);
+    }
+  };
   function updateLayout() {
-    if ((!expanded || view !== "files") && !fileReader.hidden) setReader(false);
+    if (projectTool && expanded && narrow.matches) setProjectTool(undefined);
+    if (!isPaneVisible("files") && !fileReader.hidden) setReader(false);
     const paneHeading = views[view][1].querySelector(".side-heading");
     if (viewPicker.parentElement !== paneHeading) {
       const wasFocused = viewPicker === document.activeElement;
@@ -325,19 +388,22 @@
     label(toggle, expanded ? "Hide sidebar" : "Show sidebar");
     by("sideScrim").hidden = !expanded || !narrow.matches;
     header.inert = expanded && narrow.matches;
-    document.querySelector("main").inert = !fileReader.hidden || header.inert;
+    document.querySelector("main").inert = !fileReader.hidden || header.inert || (!!projectTool && narrow.matches);
+    drawer.inert = !fileReader.hidden && narrow.matches;
     by("workspaceSidebar").inert = !fileReader.hidden && narrow.matches;
+    by("projectToolRail").inert = header.inert || (!fileReader.hidden && narrow.matches);
     for (const [name, [tab, pane]] of Object.entries(views)) {
-      pane.hidden = name !== view;
+      pane.hidden = name !== view && name !== projectTool;
       if (name === view) tab.setAttribute("aria-current", "page");
       else tab.removeAttribute("aria-current");
     }
-    if (expanded && view === "files" && !treeRequested && workspaceKey) reloadTree();
-    if (!expanded || view !== "files") {
+    if (isPaneVisible("files") && !treeRequested && workspaceKey) reloadTree();
+    if (!isPaneVisible("files")) {
       pickerOrigin=undefined;
       clearHighlight();
     }
     selectResizablePane(expanded && !narrow.matches ? view : null, views[view][0]);
+    projectDiffs.setVisible(projectTool === "diffs");
     setProjectsVisible(expanded && view === "projects");
     hierarchy.setVisible(expanded && view === "conversations");
     if (view === "attention") {
@@ -364,10 +430,14 @@
     if (!fileReader.hidden) {
       event.preventDefault();
       setReader(false,true);
+    } else if (projectTool) {
+      event.preventDefault();
+      closeProjectTool(true);
     } else if (narrow.matches && expanded) collapse();
   });
   for (const [name, [tab]] of Object.entries(views)) {
     tab.onclick = () => {
+      if (projectTool && (name === "files" || name === "browser")) setProjectTool(undefined);
       view = name;
       if (view !== "conversations") clearSearchHit();
       updateLayout();
@@ -868,7 +938,7 @@
     previewInk.style.setProperty("--selection-lines",selectedRows);
     by("sidePreviewPane").toggleAttribute("data-selection",selectedRows>0);
     by("sideSelectionCount").textContent=message;
-    addSelection.disabled = !expanded || view !== "files" || !previewId || !conversationKey ||
+    addSelection.disabled = !isPaneVisible("files") || !previewId || !conversationKey ||
       locked || addingSelection || !valid;
     askSelection.disabled = addSelection.disabled;
   }
@@ -980,7 +1050,7 @@
           pickerOrigin=undefined;
           expanded=origin.expanded;
           views[origin.view][0].click();
-        } else if (ask && narrow.matches) collapse();
+        } else if (ask && narrow.matches) returnToChat();
         if (ask || origin) {
           const prompt = by("prompt");
           if (ask && !prompt.value.trim()) {
@@ -1057,8 +1127,7 @@
     fileHistory.visit(shownLocation);
   }
   by("chat").addEventListener("open-turn-file", event => {
-    expanded = true;
-    views.files[0].click();
+    showWorkspaceFiles();
     changedFiles.all();
     showRecordedFile(event.detail);
   });
@@ -1106,7 +1175,7 @@
     alignPreviewInk();
     if (focus) {
       if (open) filePreview.focus({preventScroll:true});
-      else if (narrow.matches) { collapse(); by("prompt").focus({preventScroll:true}); }
+      else if (narrow.matches) { returnToChat(); by("prompt").focus({preventScroll:true}); }
       else expandPreview.focus({preventScroll:true});
     }
     movingPreview = false;
@@ -1275,7 +1344,7 @@
             status.textContent = "Line " + line + " is outside this " + (result.truncated ? "preview." : "file.");
           }
         }
-        if (expanded && view === "files") filePreview.focus();
+        if (isPaneVisible("files")) filePreview.focus();
         if (range) {
           filePreview.setSelectionRange(range.start,range.end);
           highlighted = range.end > range.start;
@@ -1293,7 +1362,7 @@
       }
       if (filePage) status.textContent += " · Lines " + filePage.startLine + "–" + filePage.endLine;
       if (result.rangeNotice) status.textContent += " " + result.rangeNotice;
-      if (paging && expanded && view === "files") {
+      if (paging && isPaneVisible("files")) {
         const position = pagePositions.get(result.firstLine);
         filePreview.focus();
         if (position && position.revision === result.revision) {
@@ -1304,7 +1373,7 @@
         }
       }
       if (saved) {
-        if (!fromTab && expanded && view === "files") filePreview.focus();
+        if (!fromTab && isPaneVisible("files")) filePreview.focus();
         if (saved.revision === result.revision) {
           filePreview.setSelectionRange(saved.start,saved.end,saved.direction);
           highlighted = saved.end > saved.start;
@@ -1333,12 +1402,12 @@
       updateSelection();
     } catch (error) {
       if (request !== previewRequest) return;
-      const message = errorText(error).replace(/^Error invoking remote method 'codefactory:files': Error: /, "");
+      const message = errorText(error);
       if (historical) {
         shownLocation = previous;
         by("sideOpenCurrent").disabled = false;
         by("sideTurnStatus").textContent = message;
-        if (expanded && view === "files") by("sideOpenCurrent").focus();
+        if (isPaneVisible("files")) by("sideOpenCurrent").focus();
       } else if (paging && previousPage) {
         shownLocation = previous;
         filePage = previousPage;
@@ -1452,7 +1521,7 @@
   };
 
   function updateBrowserBounds() {
-    if (!expanded || view !== "browser" || document.body.classList.contains("side-resizing") ||
+    if (!isPaneVisible("browser") || document.body.classList.contains("side-resizing") ||
         document.querySelector("dialog[open], :popover-open")) {
       if (nativeBounds) api.browser({ action:"hide" });
       nativeBounds = "";
@@ -1493,8 +1562,10 @@
     api.browser({ action:"navigate", url });
   };
   by("chat").addEventListener("open-chat-link", event => {
-    expanded = true;
-    views.browser[0].click();
+    if (!isPaneVisible("browser")) {
+      expanded = true;
+      views.browser[0].click();
+    }
     navigating = true;
     api.browser({action:"navigate", url:event.detail});
     address.focus();
@@ -1560,6 +1631,9 @@
       updateDraft(attachmentDrafts,m.draftKey,false);
     } else if (m.type === "location" && (m.workspaceChanged || workspaceKey !== m.workspaceKey)) {
       workspaceKey = m.workspaceKey;
+      projectDiffs.setWorkspace(m.hasWorkspace ? workspaceKey : undefined);
+      for (const button of [railButtons.diffs, railButtons.files, by("railTerminal")]) button.disabled = !m.hasWorkspace;
+      if (!m.hasWorkspace && (projectTool === "files" || projectTool === "diffs")) closeProjectTool();
       hierarchy.setWorkspace(workspaceKey,m.projectId);
       fileSessionId = undefined;
       setSearchRepositories();
@@ -1586,7 +1660,7 @@
       fileTree.replaceChildren();
       delete fileTree.dataset.pages;
       treeRequested = false;
-      if (expanded && view === "files" && workspaceKey) reloadTree();
+      if (isPaneVisible("files") && workspaceKey) reloadTree();
     } else if (m.type === "resumed" || m.type === "clear") {
       pickerOrigin=undefined;
       fileSessionId = undefined;

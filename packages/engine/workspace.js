@@ -29,10 +29,12 @@ function isWithin(root, target) {
 
 export class NonRegularWorkspacePath extends Error {}
 
-export async function targetFile(root, ref) {
-  if (typeof ref !== "string" || !ref.trim() || path.isAbsolute(ref) || /[:\0]/.test(ref) ||
-      (path.sep === "/" && ref.includes("\\"))) throw new Error("Use a relative workspace file path.");
-  const parts = ref.split(/[\\/]/);
+export async function targetFile(root, ref, {literalGitPath=false}={}) {
+  const posixName = literalGitPath && path.sep === "/";
+  if (typeof ref !== "string" || (!posixName && !ref.trim()) || !ref || path.isAbsolute(ref) || ref.includes("\0") ||
+      (!posixName && (ref.includes(":") || (path.sep === "/" && ref.includes("\\")))))
+    throw new Error("Use a relative workspace file path.");
+  const parts = posixName ? ref.split("/") : ref.split(/[\\/]/);
   if (parts.some(part => part === ".." || part.toLowerCase() === ".git")) throw new Error("File path is outside the editable workspace.");
   const target = path.resolve(root, ref);
   const parent = await fs.realpath(path.dirname(target));

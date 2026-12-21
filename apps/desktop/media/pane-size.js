@@ -9,7 +9,11 @@ function createPaneResizer(updateBrowserBounds) {
   };
   const chatMinimum = 400;
   const key = () => "codefactory.paneWidth." + view;
-  const maximum = () => innerWidth - chatMinimum;
+  const maximum = () => {
+    const drawer = document.getElementById("projectToolDrawer");
+    const dockedWidth = getComputedStyle(drawer).gridColumnStart === "drawer" ? drawer.offsetWidth : 0;
+    return innerWidth - chatMinimum - document.getElementById("projectToolRail").offsetWidth - dockedWidth;
+  };
   let view, drag;
 
   function apply(width) {

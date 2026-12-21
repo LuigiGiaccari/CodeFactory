@@ -28,8 +28,8 @@ async function scopes(run,target,ref) {
   return [{name:"commit",head:sha,base:parent,args:parent ? ["diff",parent,sha] : ["diff-tree","--root","--no-commit-id","-r",sha]}];
 }
 
-async function untrackedDiff(root,path,signal) {
-  const {file,stat}=await targetFile(root,path);
+async function untrackedDiff(root,path,signal,options) {
+  const {file,stat}=await targetFile(root,path,options);
   if (!stat || stat.nlink!==1) throw Error("Choose a regular file without aliases.");
   const text=await readText(file,stat,{},signal,64*1024);
   if (!text) return "";
@@ -37,8 +37,8 @@ async function untrackedDiff(root,path,signal) {
   return "@@ -0,0 +1,"+lines.length+" @@\n"+lines.map(line=>"+"+line).join("\n");
 }
 
-async function unstagedFlags(root,path) {
-  const {stat}=await targetFile(root,path).catch(error=>{
+async function unstagedFlags(root,path,options) {
+  const {stat}=await targetFile(root,path,options).catch(error=>{
     // A deleted file's parent may also be gone, or replaced by a file.
     if (error.code==="ENOENT" || error.code==="ENOTDIR") return {};
     throw error;
@@ -46,6 +46,68 @@ async function unstagedFlags(root,path) {
   if (!stat) return ["--diff-filter=D"];
   if (stat.nlink!==1) throw Error("The changed file has aliases.");
   return [];
+}
+
+function diffRunner(root, signal) {
+  return (args,maxBuffer=4*1024*1024)=>git(root,["--literal-pathspecs","-c","diff.suppressBlankEmpty=false",...args],{maxBuffer,signal});
+}
+
+function listPaths(run,set,path=".") {
+  return run(set.args ? [...set.args,...flags,"--name-only","-z","--",path] :
+    ["ls-files","--others","--exclude-standard","-z","--",path]).then(splitNames);
+}
+
+async function filePatch(run,root,set,path,signal,options) {
+  if (!set.args) return untrackedDiff(root,path,signal,options);
+  const filter=set.name==="unstaged" ? await unstagedFlags(root,path,options) : [];
+  return run([...set.args,...flags,...filter,"--patch","--unified=3","--",path],256*1024);
+}
+
+export async function listProjectDiffs(root,signal) {
+  const run=diffRunner(root,signal);
+  try {
+    if ((await run(["rev-parse","--is-inside-work-tree"])).trim()!=="true")
+      throw Error("Open a Git working tree to view file diffs.");
+  } catch (error) {
+    if (error.code===128 && /not a git repository/i.test(error.message))
+      throw Error("Open a Git working tree to view file diffs.");
+    throw error;
+  }
+  const sets=await scopes(run,"uncommitted");
+  const groups=await Promise.all(sets.map(set=>listPaths(run,set)));
+  const files=[],limit=2000;
+  for (const [index,paths] of groups.entries()) {
+    for (const path of paths) {
+      if (files.length===limit) return {files,truncated:true};
+      files.push({path,kind:sets[index].name});
+    }
+  }
+  return {files,truncated:false};
+}
+
+export async function readProjectDiff(root,kind,path,signal) {
+  if (typeof path!=="string" || !path || path.length>32767 || path.includes("\0") ||
+      (process.platform==="win32" && /[:\\]/u.test(path)) ||
+      path.split("/").some(part=>!part || part==="." || part===".." || part.toLowerCase()===".git"))
+    throw Error("Choose a relative file in the project.");
+  const run=diffRunner(root,signal);
+  const set=(await scopes(run,"uncommitted")).find(item=>item.name===kind);
+  if (!set || !(await listPaths(run,set,path)).includes(path))
+    throw Error("This change is no longer available. Refresh the file list.");
+  let diff;
+  try { diff=await filePatch(run,root,set,path,signal,{literalGitPath:true}); }
+  catch (error) {
+    signal?.throwIfAborted();
+    if (error.code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
+      return {diff:"",notice:"This diff exceeds the 256 KiB preview limit."};
+    if (kind==="untracked")
+      return {diff:"",notice:"Untracked previews support regular UTF-8 files up to 64 KiB."};
+    throw error;
+  }
+  if (!diff) return {diff:"",notice:kind==="untracked" ? "Empty file." : "This change no longer has a diff. Refresh the file list."};
+  if (!validText(diff)) return {diff:"",notice:"A text diff is unavailable for this file."};
+  const rows=diff.split("\n",2001);
+  return rows.length>2000 ? {diff:rows.slice(0,2000).join("\n"),truncated:true} : {diff};
 }
 
 function sourceAt(hunk,line) {
@@ -62,13 +124,12 @@ function sourceAt(hunk,line) {
 export async function reviewChanges({root,target,ref,config,model,clean,trackedCall,signal}) {
   checkedTarget(target,ref);
   // Line anchors depend on the context marker even on empty source lines.
-  const run=(args,maxBuffer=4*1024*1024)=>git(root,["--literal-pathspecs","-c","diff.suppressBlankEmpty=false",...args],{maxBuffer,signal});
+  const run=diffRunner(root,signal);
   const sets=await scopes(run,target,ref);
   const hunks=[],skips=[],limit=Math.min(8192,budget(config,model));
   let total=0,reviewed=0,partial=0;
   for (const set of sets) {
-    const paths=splitNames(await run(set.args ? [...set.args,...flags,"--name-only","-z","--","."] :
-      ["ls-files","--others","--exclude-standard","-z","--","."]));
+    const paths=await listPaths(run,set);
     for (const path of paths) {
       signal?.throwIfAborted();
       total++;
@@ -79,8 +140,7 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
           /(?:^|\/)(?:\.env(?:$|\.)|id_(?:rsa|ed25519)$)|\.(?:p12|pfx|key|pem)$/i.test(path)) {skip("private or unsupported path");continue;}
       let diff;
       try {
-        const filter=set.name==="unstaged" ? await unstagedFlags(root,path) : [];
-        diff=set.args ? await run([...set.args,...flags,...filter,"--patch","--unified=3","--",path],256*1024) : await untrackedDiff(root,path,signal);
+        diff=await filePatch(run,root,set,path,signal);
       } catch (error) {
         signal?.throwIfAborted();
         skip(error.code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "file diff exceeds the limit" : "file unavailable for text review");continue;

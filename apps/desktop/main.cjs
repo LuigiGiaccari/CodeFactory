@@ -6,6 +6,7 @@ const { homedir } = require("node:os");
 const {randomUUID} = require("node:crypto");
 const {createCrashStore} = require("./crash-records.cjs");
 const {monitorChatWindow, reviewPendingCrashes} = require("./crash-monitor.cjs");
+const {openProjectTerminal} = require("./terminal.cjs");
 
 app.setName("CodeFactory");
 const dataRoot = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
@@ -191,6 +192,12 @@ async function initialize() {
     const root=chat?.host.activeWorkspace();
     return chat && root===chat.publishedRoot && chat.projectId()===chat.publishedProject ? root : undefined;
   }
+  ipcMain.handle("codefactory:open-terminal", (event, workspaceKey) => {
+    const chat = fromChat(event), workspace = publishedWorkspace(chat);
+    if (!workspace || !workspaceKey || workspaceKey !== chat.workspaceKey)
+      throw Error("Choose a project to open a terminal.");
+    return openProjectTerminal(workspace);
+  });
   ipcMain.handle("codefactory:pick-job-folder", async event => {
     const chat=fromChat(event), workspace=publishedWorkspace(chat), sessionId=chat?.host.activeSession();
     if (!workspace || !sessionId) throw Error("Open a saved conversation to choose a working folder.");
@@ -348,6 +355,21 @@ async function initialize() {
     const workspace = publishedWorkspace(chat);
     if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
       throw Error("Choose a workspace to browse its files.");
+    if (request.action === "projectDiffs" || request.action === "projectDiff") {
+      chat.projectDiffRequest?.abort();
+      const controller = new AbortController();
+      chat.projectDiffRequest = controller;
+      try {
+        const result = request.action === "projectDiffs" ? await listProjectDiffs(workspace,controller.signal) :
+          await readProjectDiff(workspace,request.kind,request.path,controller.signal);
+        controller.signal.throwIfAborted();
+        if (workspace !== publishedWorkspace(chat) || request.workspaceKey !== chat.workspaceKey)
+          throw Error("The project changed. Open the diff again.");
+        return result;
+      } finally {
+        if (chat.projectDiffRequest === controller) chat.projectDiffRequest = undefined;
+      }
+    }
     if (request.action === "chatChanges" || request.action === "turnFile") {
       if (!request.sessionId || request.sessionId !== chat.host.activeSession())
         throw Error("Open this conversation again to review its changes.");
@@ -544,6 +566,7 @@ async function initialize() {
     setWorkspaceStorageAliases(projectHome(dataHome(),project),project.folderIdentities);
   }
   for (const project of settings.projects || []) bindFolderIdentities(project);
+  const {listProjectDiffs,readProjectDiff} = await import(pathToFileURL(path.join(__dirname,"engine/git-review.js")).href);
   const {changedFilesInChat,recordedFileAtTurn} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   const workspaceMentions = await import(pathToFileURL(path.join(__dirname,"engine/workspace-mentions.js")).href);
@@ -1056,11 +1079,13 @@ async function initialize() {
           locationRevision = revision;
           if (chat.publishedRoot !== host.activeWorkspace()) msg.workspaceChanged = true;
           chat.publishedRoot=host.activeWorkspace();
+          msg.hasWorkspace = !!chat.publishedRoot;
           chat.publishedProject=currentProjectId;
         }
         if (msg.type === "location" && (msg.workspaceChanged || msg.workspaceKey!==chat.workspaceKey)) {
           chat.searchController?.abort();
           chat.fileSearch?.abort();
+          chat.projectDiffRequest?.abort();
           chat.workspaceKey = msg.workspaceKey;
           chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
@@ -1237,6 +1262,7 @@ async function initialize() {
     win.once("closed", () => {
       chat.projectSearch?.abort();
       chat.changeRequest?.abort();
+      chat.projectDiffRequest?.abort();
       chat.searchController?.abort();
       chat.fileSearch?.abort();
       conversations.delete(contents);

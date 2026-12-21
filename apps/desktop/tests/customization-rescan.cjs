@@ -1,7 +1,6 @@
 const assert=require("node:assert/strict");
 const fs=require("node:fs/promises");
 const path=require("node:path");
-
 const {openWritingTools}=require("../../editor/tests/conversation-tools.cjs");
 
 module.exports=async function verifyCustomizationRescan(page,workspace) {
