@@ -192,7 +192,8 @@ body > main {
 }
 @container (max-width:640px) {
   .conversation-content { flex-direction:column }
-  #jobMonitorPanel { flex:0 0 60%; border:0; border-top:1px solid var(--side-edge); padding:7px 12px; gap:4px }
+  #jobMonitorPanel { flex:0 0 60%; border:0; border-top:1px solid var(--side-edge); padding:7px 12px; gap:4px; scroll-padding-block:7px }
+  #jobMonitorPanel > * { flex-shrink:0 }
   .conversation-content:has(> #jobMonitorPanel:not([hidden])) + .composer-dock {
     display:flex; flex-direction:column; max-height:68%; overflow:auto
   }

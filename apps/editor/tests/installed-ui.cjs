@@ -184,7 +184,7 @@ async function exercise(phase,frame,workspace,vscode) {
   if (phase==="Report") {
     await report(frame);
   } else if (phase==="Deny" || phase==="Approve") {
-    await send(frame,"propose an edit");
+    await send(frame,phase==="Deny" ? "Propose an edit to decline." : "Propose an edit to approve.");
     await native(phase,phase==="Deny"?"DeclineEdit":"ApproveEdit");
     await reply(frame,"editor result");
   } else if (phase==="DenyCommand" || phase==="Repair") {

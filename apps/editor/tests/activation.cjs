@@ -63,7 +63,7 @@ exports.run = async function run(vscode = require("vscode")) {
           return;
         }
         const last=messages.at(-1);
-        if (last.role === "user" && last.content === "propose an edit") {
+        if (last.role === "user" && ["Propose an edit to decline.","Propose an edit to approve."].includes(last.content)) {
           res.writeHead(200,{"content-type":"application/json"});
           res.end(JSON.stringify({choices:[{message:{role:"assistant",tool_calls:[{id:"native-"+messages.length,type:"function",
             function:{name:"write_file",arguments:JSON.stringify({path:"native.txt",content:"approved fixture"})}}]}}]}));
