@@ -14,7 +14,11 @@ async function verify(frame,verifyFiles) {
   const dialog=frame.locator("#insightsDialog");
   async function openUsage() {
     await frame.locator("#openInsights").click();
-    await dialog.locator("#saveBudget:enabled").waitFor();
+    await dialog.locator("#saveBudget:enabled").waitFor({state:"attached"});
+  }
+  async function expand(id) {
+    const section=dialog.locator("#"+id);
+    if (await section.getAttribute("open")===null) await section.locator(":scope > summary").click();
   }
   // The greeting uses quick-edit. A metered rewrite adds a second model without
   // changing the saved transcript used by the remaining installed-client tests.
@@ -28,21 +32,28 @@ async function verify(frame,verifyFiles) {
   await frame.locator("#models").click();
   await frame.locator('[data-model="quick-edit"] .model-choice').click();
   const cache=frame.locator("#usageHits");
-  await cache.focus();
-  assert.ok(await cache.evaluate(node=>node.tabIndex===0 && node===node.ownerDocument.activeElement));
-  const cacheHelp=await cache.getAttribute("aria-description");
-  assert.match(cacheHelp,/1 of \d+ calls reported cache reads\. 1 reused cached input/);
-  assert.match(cacheHelp,/30 of 100 input tokens were cached \(30%\)/);
+  const cacheInDialog=await dialog.locator("#usageHits").count()>0;
+  async function checkCacheHelp() {
+    await cache.focus();
+    assert.ok(await cache.evaluate(node=>node.tabIndex===0 && node===node.ownerDocument.activeElement));
+    const help=await cache.getAttribute("aria-description");
+    assert.match(help,/1 of \d+ calls reported cache reads\. 1 reused cached input/);
+    assert.match(help,/30 of 100 input tokens were cached \(30%\)/);
+  }
+  if (!cacheInDialog) await checkCacheHelp();
   await openUsage();
-  assert.equal(await dialog.locator("#insightHitsHelp").innerText(),cacheHelp);
-  await dialog.getByRole("heading",{name:"Next request",exact:true}).waitFor();
   await dialog.getByRole("heading",{name:"This conversation",exact:true}).waitFor();
+  await expand("usageInferenceDetails");
   const bars=dialog.locator("#inferenceChart button");
   const calls=Number.parseInt(await dialog.locator("#insightCalls").innerText(),10);
   assert.ok(calls>=2);
   assert.equal(await bars.count(),calls);
   assert.match(await dialog.locator("#insightStart").innerText(),/\d/);
   assert.equal(await dialog.locator("#insightBudget").innerText(),"USD 5");
+  await expand("usageTokenDetails");
+  if (cacheInDialog) await checkCacheHelp();
+  assert.equal(await dialog.locator("#insightHitsHelp").innerText(),await cache.getAttribute("aria-description"));
+  await dialog.getByRole("heading",{name:"Next request",exact:true}).waitFor();
   await dialog.locator("#insightWindow").filter({hasText:/32\D?768 tokens/}).waitFor();
   assert.match(await dialog.locator("#insightThreshold").innerText(),/\d.*tokens/);
   const filter=dialog.getByLabel("Filter inferences by model");
@@ -65,6 +76,7 @@ async function verify(frame,verifyFiles) {
   await filter.selectOption({label:"All models"});
   assert.equal(await bars.count(),calls);
   if (verifyFiles) await verifyFiles(dialog,calls);
+  await expand("usageRequestDetails");
   const search=dialog.getByRole("searchbox",{name:"Search request previews"});
   const matches=dialog.locator("#requestPreviews mark:visible"), current=dialog.locator("#requestPreviews mark[aria-current=true]");
   const counter=dialog.locator("#requestMatchCount");
@@ -90,12 +102,14 @@ async function verify(frame,verifyFiles) {
   assert.ok(await dialog.getByRole("button",{name:"Next request match"}).isDisabled());
   await search.fill("");
   assert.equal(await matches.count(),0);
+  await expand("usageBudgetDetails");
   await dialog.locator("#budgetCurrency").fill("USD");
   await dialog.locator("#budgetAmount").fill("5.25");
   await dialog.getByRole("button",{name:"Save threshold"}).click();
   await dialog.locator("#budgetStatus").filter({hasText:"USD 5.25"}).waitFor();
   await dialog.locator("#closeInsights").click();
   await openUsage();
+  await expand("usageBudgetDetails");
   if (await dialog.locator("#budgetAmount").inputValue()!=="5.25") throw Error("Saved spending threshold was not restored.");
   await dialog.locator("#budgetAmount").fill("");
   await dialog.getByRole("button",{name:"Save threshold"}).click();

@@ -1,9 +1,11 @@
 :root {
   --side-width:clamp(204px,19vw,240px);
-  --side-bg:color-mix(in srgb,var(--field) 67%,var(--canvas));
-  --side-edge:color-mix(in srgb,var(--text) 13%,var(--side-bg));
+  --side-bg:#1e252a;
+  --side-edge:#374047;
+  --side-rail:#172025;
   --side-selected:color-mix(in srgb,var(--accent) 11%,var(--side-bg));
 }
+:root[data-theme="light"] { --side-bg:#f3f6f6; --side-edge:#d6dfe0; --side-rail:#eaf0ef }
 body {
   height:100dvh; min-height:0; overflow:hidden;
   display:grid; grid-template-columns:var(--side-width) minmax(0,1fr);
@@ -15,36 +17,24 @@ body[data-side-view="files"] { --side-width:clamp(270px,30vw,460px) }
 body.side-collapsed { grid-template-columns:0 minmax(0,1fr) }
 body.side-collapsed #workspaceSidebar { display:none }
 #sideToggle { flex:none; width:32px; height:32px; display:grid; place-items:center; padding:0; border:0; color:var(--secondary); background:transparent }
-.side-toggle-icon { width:17px; height:14px; border:1.6px solid currentColor; border-radius:3px; position:relative }
-.side-toggle-icon::before { content:""; position:absolute; inset:0 auto 0 4px; border-left:1.5px solid currentColor }
+.side-symbols { position:absolute; width:0; height:0; overflow:hidden; pointer-events:none }
+.ui-icon { width:18px; height:18px; flex:none; vertical-align:middle; fill:none; stroke:currentColor; stroke-width:1.55; stroke-linecap:round; stroke-linejoin:round }
 #workspaceSidebar {
   grid-area:sidebar; display:flex; flex-direction:column; gap:0; min-width:0; min-height:0;
   border-right:1px solid var(--side-edge); background:var(--side-bg); color:var(--text); overflow:hidden;
 }
-.side-brand { min-height:64px; display:flex; align-items:center; gap:10px; padding:0 20px; font-size:1.18rem; font-weight:650; letter-spacing:-.04em }
-#sideClose { display:none; margin-left:auto; background:transparent; padding:2px 6px }
+.side-brand { min-height:64px; display:flex; align-items:center; gap:12px; padding:0 16px; border-bottom:1px solid var(--side-edge); font:650 1.1875rem/1.5rem var(--ui); letter-spacing:-.035em }
+#sideClose { display:none; margin-left:auto; background:transparent; padding:4px }
 .side-brandmark { flex:none }
 .side-brandmark svg { display:block; width:22px; height:22px; fill:var(--accent) }
-.side-nav { display:flex; flex-direction:column; gap:3px; padding:0 12px 8px }
+.side-nav { display:none }
 #workspaceSidebar button { border:1px solid transparent; border-radius:6px; color:inherit; font:inherit }
-#workspaceSidebar .side-nav button { display:flex; align-items:center; gap:10px; min-height:33px; width:100%; text-align:left; padding:6px 9px; background:transparent; font-size:.85rem }
 #workspaceSidebar button:not(:disabled):hover,#sideToggle:hover { background:var(--hover) }
-#workspaceSidebar .side-nav [aria-current="page"] { color:var(--accent); background:var(--side-selected); font-weight:600 }
-.side-nav-icon { width:16px; height:14px; position:relative; display:inline-block; flex:none; color:inherit }
-.icon-conversations::before,.icon-conversations::after { content:""; position:absolute; height:7px; width:10px; border:1.5px solid currentColor; border-radius:3px }
-.icon-conversations::before { left:0; top:0 } .icon-conversations::after { right:0; bottom:0; border-top:0; border-left:0 }
-.icon-files { height:11px; border:1.5px solid currentColor; border-radius:2px; margin-top:2px }
-.icon-files::before { content:""; position:absolute; left:-1.5px; top:-4px; width:7px; height:3px; border:1.5px solid currentColor; border-bottom:0; border-radius:2px 2px 0 0 }
-.icon-browser { width:15px; height:15px; border:1.5px solid currentColor; border-radius:50% }
-.icon-browser::before { content:""; position:absolute; inset:-1px 3px; border:1px solid currentColor; border-radius:50% }
-.icon-browser::after { content:""; position:absolute; left:0; right:0; top:5px; border-top:1px solid currentColor }
-.icon-projects { width:16px; height:15px; border:1.5px solid currentColor; border-radius:3px }
-.icon-projects::before { content:""; position:absolute; inset:0 7px 0 0; border-right:1.5px solid currentColor }
-.icon-projects::after { content:""; position:absolute; inset:0 0 6px 6px; border-bottom:1.5px solid currentColor }
+#sideViewPicker { field-sizing:content; flex:0 1 auto; min-width:0; max-width:100%; min-height:32px; border:1px solid var(--side-edge); border-radius:6px; padding:3px 4px; background:var(--surface); color:var(--text); font:600 var(--type-control) var(--ui) }
 #sideProjectsPane { gap:8px }
 #sideProjectsPane ul { list-style:none; margin:0; padding:0 }
 #sideProjectsPane li { min-width:0 }
-#sideProjectsPane li button { display:flex; align-items:center; gap:9px; width:100%; min-width:0; padding:6px 8px; text-align:left; background:transparent; font-size:.83rem }
+#sideProjectsPane li button { display:flex; align-items:center; gap:9px; width:100%; min-width:0; padding:6px 8px; text-align:left; background:transparent; font:400 var(--type-control) var(--ui) }
 #sideProjectsPane li button[aria-current="true"] { color:var(--accent); background:var(--side-selected); font-weight:600 }
 #sideProjectsPane li button > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #projectList button::before { content:""; flex:none; width:6px; height:6px; border:1.5px solid currentColor; border-radius:2px }
@@ -52,7 +42,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideProjectsPane .project-action { flex:none; padding:4px 6px; background:transparent; font-size:.77rem; color:var(--accent); font-weight:600 }
 #projectContents { border-top:1px solid var(--side-edge) }
 #projectContents .side-heading { margin-top:12px }
-#projectContents h3 { margin:0; color:var(--secondary); font-size:.78rem; font-weight:600 }
+#projectContents h3 { margin:0; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
 #projectChatStatus { margin:4px 8px }
 #attentionList, #prWatchList { padding:0; list-style:none }
 #prWatchList li, #prWatchForm { display:grid; gap:4px; padding:6px 0 }
@@ -82,30 +72,38 @@ body.side-collapsed #workspaceSidebar { display:none }
 #newProjectForm { display:grid; gap:8px }
 #newProjectForm input { width:100% }
 #newProjectForm div { display:flex; justify-content:flex-end; gap:8px; margin-top:10px }
-.side-pane { display:flex; flex-direction:column; gap:10px; min-height:0; flex:1; padding:15px 12px 10px; overflow:auto }
+.side-pane { display:flex; flex-direction:column; gap:10px; min-height:0; flex:1; min-width:0; padding:14px 12px 10px; overflow:auto }
 .side-heading { display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:22px }
-.side-heading h2 { margin:0; font-size:.93rem; font-weight:650; letter-spacing:-.015em }
-.side-muted { color:var(--secondary); margin:0; font-size:.79rem; line-height:1.45; overflow-wrap:anywhere }
+.side-heading h2 { margin:0; font:600 var(--type-heading) var(--ui); letter-spacing:-.015em }
+.side-pane > .side-heading { flex-shrink:0; flex-wrap:wrap }
+.side-muted { color:var(--secondary); margin:0; font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
 .side-muted:empty,.side-path:empty { display:none }
-.side-path { color:var(--secondary); font-size:.79rem; overflow-wrap:anywhere }
+.side-path { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
 .side-history-heading { padding-left:8px }
-.side-history-heading h2,#sideRecentHeading { font-size:.77rem; color:var(--secondary); font-weight:600 }
+.side-history-heading h2,#sideRecentHeading { font:600 var(--type-control) var(--ui); color:var(--secondary) }
 #sideRecentHeading { margin:10px 0 1px 8px }
 #sideConversationPane { gap:4px }
 .side-actions { display:flex; align-items:center; gap:3px }
 #workspaceSidebar .file-history-button { min-width:28px; min-height:28px; padding:2px 6px; font-size:1rem }
-#quickOpenDialog { width:min(32rem,calc(100vw - 32px)); padding:16px; max-height:80vh }
-#quickOpenDialog h2 { font-size:1.04rem }
-#quickOpenDialog .side-heading { margin-bottom:12px }
-#quickOpenDialog .side-heading button { background:transparent; color:var(--secondary); padding:3px 8px }
-#quickOpenInput { width:100%; margin:0 }
+#quickOpenDialog, #fileTextDialog {
+  width:min(620px,calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px);
+  padding:clamp(12px,3vw,20px); border:1px solid var(--side-edge); border-radius:12px; box-shadow:0 12px 36px #0003;
+}
+:is(#quickOpenDialog,#fileTextDialog) h2 { font:600 var(--type-heading) var(--ui); overflow-wrap:anywhere }
+:is(#quickOpenDialog,#fileTextDialog) .side-heading { margin-bottom:10px }
+:is(#quickOpenDialog,#fileTextDialog) .side-heading button { background:transparent; color:var(--secondary); padding:3px 8px }
+:is(#quickOpenDialog,#fileTextDialog) :is(input,select) {
+  min-width:0; min-height:34px; padding:6px 10px; border:1px solid var(--border); border-radius:6px;
+  background:var(--field); color:var(--text); font:400 var(--type-control) var(--ui);
+}
+#quickOpenInput, #fileTextInput { display:block; width:100%; margin:0 }
 #quickOpenResults { padding:0; margin:8px 0 0; list-style:none; max-height:45vh; overflow:auto }
 #quickOpenResults:empty { display:none }
-#quickOpenResults li { padding:6px 10px; border-radius:5px; cursor:pointer; display:grid; gap:2px; overflow-wrap:anywhere }
-#quickOpenResults li[aria-selected="true"] { background:var(--side-selected); box-shadow:inset 2px 0 var(--accent) }
+#quickOpenResults li { padding:6px 10px; border-inline-start:2px solid transparent; cursor:pointer; display:grid; gap:2px; overflow-wrap:anywhere }
 #quickOpenResults li:hover { background:var(--hover) }
-#quickOpenResults strong { font-size:.86rem }
-#quickOpenResults span { font-size:.76rem; color:var(--secondary) }
+#quickOpenResults li[aria-selected="true"] { border-color:var(--accent); background:var(--side-selected) }
+#quickOpenResults strong { font:600 var(--type-control) var(--ui) }
+#quickOpenResults span { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #quickOpenStatus:not(:empty) { margin-top:10px }
 #commandPalette { width:min(32rem,calc(100vw - 32px)); padding:16px }
 #commandPalette .side-heading { margin-bottom:12px }
@@ -117,20 +115,13 @@ body.side-collapsed #workspaceSidebar { display:none }
 #commandList li[aria-disabled="true"] { cursor:default }
 #commandStatus:empty { display:none }
 #matchNavigation:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center }
-#fileTextDialog { width:min(38rem,calc(100vw - 32px)); padding:16px; max-height:80vh }
-#fileTextDialog .side-heading { margin-bottom:12px }
 #fileTextSkipped:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
-#fileTextFile { min-width:0; max-width:100% }
-#fileTextDialog h2 { font-size:1.04rem; overflow-wrap:anywhere }
-#fileTextDialog .side-heading button { background:transparent; color:var(--secondary); padding:3px 8px }
-#fileTextInput { display:block; width:100%; padding:8px 10px }
 #fileTextScope:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr)); gap:8px; margin:8px 0 }
-#fileTextScope label { display:grid; gap:3px; font-size:.82rem; color:var(--secondary) }
-#fileTextScope input { width:100%; min-width:0; padding:5px 8px }
+#fileTextScope label, #quickOpenDialog .file-repository:not([hidden]) { display:grid; gap:4px; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#fileTextScope input, .file-repository select { width:100% }
 #fileTextScope .file-repository { grid-column:1 / -1 }
 #fileTextScope .file-repository[hidden] { display:none }
-.file-repository select { width:100%; min-width:0; padding:5px 8px; color:var(--text); background:var(--field); border:1px solid var(--border); border-radius:4px }
-#quickOpenDialog .file-repository:not([hidden]) { display:grid; gap:3px; margin:.6rem 0; font-size:.82rem; color:var(--secondary) }
+#quickOpenDialog .file-repository:not([hidden]) { margin:8px 0 }
 #fileTextResults { max-height:48vh; overflow:auto }
 .file-text-group { padding:8px 0 }
 .file-text-group + .file-text-group { border-top:1px solid var(--side-edge) }
@@ -141,22 +132,31 @@ body.side-collapsed #workspaceSidebar { display:none }
 .file-text-group small { flex:none; min-width:3ch; text-align:right; color:var(--secondary); font-variant-numeric:tabular-nums }
 .file-text-group code { white-space:pre-wrap; overflow-wrap:anywhere; font:.8rem/1.45 Consolas, monospace }
 .file-text-group mark { background:color-mix(in srgb,var(--accent) 23%,transparent); color:inherit; border-radius:2px }
+#fileTextResults .file-text-group { padding:6px 0 }
+#fileTextResults h3 { margin:5px 6px; font:600 var(--type-control) var(--ui) }
+#fileTextResults button { min-height:28px; gap:8px; padding:4px 6px; border:0; border-radius:4px }
+#fileTextResults button:is([aria-current="true"],:focus-visible) { background:var(--side-selected) }
+#fileTextResults small { min-width:5ch; font:400 var(--type-meta) var(--mono) }
+#fileTextResults code { font:400 var(--type-code) var(--mono) }
+#fileTextResults mark { color:var(--text); font-weight:600 }
+#fileTextStatus, #quickOpenStatus { font:500 var(--type-meta) var(--ui) }
 #fileTextStatus:not(:empty) { margin:6px 0 0 }
+@media (forced-colors:active) {
+  #quickOpenResults li[aria-selected="true"], #fileTextResults [aria-current="true"] { outline:2px solid Highlight; outline-offset:-2px }
+}
 #workspaceSidebar :is(#new,#sideFilterToggle,#sideDrafts) { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
 #new::before { content:"+"; font-weight:400; margin-right:4px }
 #workspaceSidebar #sideFilterToggle { display:grid; place-items:center; width:28px; color:var(--secondary) }
 #workspaceSidebar :is(#new,#sideFilterToggle,#sideDrafts):not(:disabled):hover,
 #workspaceSidebar #sideFilterToggle[aria-expanded="true"] { background:var(--hover) }
 .side-search { display:flex; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); padding:0 6px; margin:2px 0 }
-.side-search-icon { display:block; width:11px; height:11px; border:1.5px solid currentColor; border-radius:50%; position:relative }
-.side-search-icon::after { content:""; position:absolute; width:5px; bottom:-2px; right:-4px; border-top:1.5px solid currentColor; transform:rotate(45deg) }
 .side-search input { font:inherit; font-size:.79rem; flex:1; min-width:0; border:0; background:transparent; padding:7px 3px }
 .side-session-list,#sideTree,#sideTree ul { padding:0; margin:0; list-style:none }
 .side-session-list,#sideTree { min-height:0; overflow:auto }
 .side-session-list { flex:0 1 auto }
 .side-session-row { position:relative }
-#workspaceSidebar .side-session-list button { display:flex; align-items:baseline; gap:6px; width:100%; padding:6px 8px 6px 12px; text-align:left; background:transparent; color:var(--secondary); font-size:.83rem }
-#workspaceSidebar .side-session-list button[aria-current="true"] { border-radius:2px; box-shadow:inset 2px 0 var(--accent); color:var(--text); font-weight:600 }
+#workspaceSidebar .side-session-list button { display:flex; align-items:baseline; gap:6px; width:100%; padding:6px 8px 6px 12px; text-align:left; background:transparent; color:var(--secondary); font:400 var(--type-control) var(--ui) }
+#workspaceSidebar .side-session-list button[aria-current="true"] { border-radius:4px; box-shadow:inset 2px 0 var(--accent); background:var(--side-selected); color:var(--text); font-weight:600 }
 #workspaceSidebar .side-session-list button:focus-visible { outline-offset:-2px }
 #workspaceSidebar .side-session-list button:not(:disabled):hover { background:var(--hover) }
 #workspaceSidebar .side-session-list .side-row-actions {
@@ -183,7 +183,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-match-group .side-session-row { padding-inline-end:29px }
 #workspaceSidebar #sideSessionList .side-match { display:block; padding:5px 8px; font-weight:400 }
 .side-match-role,.side-snippet { display:block }
-.side-match-role { font-size:.68rem; font-weight:600; color:var(--secondary); margin-bottom:2px }
+.side-match-role { font:400 var(--type-meta) var(--ui); font-weight:600; color:var(--secondary); margin-bottom:2px }
 .side-snippet { line-height:1.35; color:var(--text); overflow-wrap:anywhere }
 #sideSessionList mark { background:color-mix(in srgb,var(--accent) 18%,transparent); color:inherit; border-radius:2px }
 #chat article.search-hit { position:relative; outline:0 }
@@ -193,11 +193,11 @@ body.side-collapsed #workspaceSidebar { display:none }
 #chat .history-gap { display:block; margin:10px auto; font-size:.79rem; color:var(--accent); background:var(--field) }
 #sideTree button[aria-current="true"] { box-shadow:inset 2px 0 var(--accent); background:var(--side-selected) }
 .side-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.side-session-list time { font-size:.68rem; color:var(--secondary); white-space:nowrap }
-.side-draft-marker { font-size:.72rem; color:var(--accent); white-space:nowrap }
+.side-session-list time { font:400 var(--type-meta) var(--ui); color:var(--secondary); white-space:nowrap }
+.side-draft-marker { font:500 var(--type-meta) var(--ui); color:var(--accent); white-space:nowrap }
 #workspaceSidebar #sideDrafts[aria-pressed="true"] { color:var(--text); background:var(--side-selected) }
 .side-footer { flex:none; display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; padding-top:8px }
-#workspaceSidebar .side-footer button,#workspaceSidebar .side-small { padding:4px 6px; color:var(--secondary); background:transparent; font-size:.75rem }
+#workspaceSidebar .side-footer button,#workspaceSidebar .side-small { min-height:28px; padding:4px 6px; color:var(--secondary); background:transparent; font:500 var(--type-meta) var(--ui) }
 #sideSettingsSlot { flex:none; padding:8px 12px; border-top:1px solid var(--side-edge) }
 #workspaceSidebar #settingsToggle { display:flex; align-items:center; gap:10px; min-height:32px; width:100%; padding:5px 9px; color:var(--secondary); background:transparent; font-size:.83rem; text-align:left }
 #workspaceSidebar #settingsToggle:hover { background:var(--hover) }
@@ -205,9 +205,9 @@ body.side-collapsed #workspaceSidebar { display:none }
    short the Files pane scrolls, while the tree and file keep their own scroll. */
 #sideFilesPane > :not(#sideTree):not(#sideChangedList) { flex-shrink:0 }
 #sideTree { flex:1 0 4.75rem }
-#sideFileFilter { display:flex; flex:none; gap:2px; padding:2px; background:var(--field); border:1px solid var(--side-edge); border-radius:6px; align-self:flex-start }
-#workspaceSidebar #sideFileFilter button { padding:4px 7px; color:var(--secondary); background:transparent; font-size:.75rem }
-#workspaceSidebar #sideFileFilter button[aria-pressed="true"] { color:var(--accent); background:var(--side-selected); font-weight:600 }
+#sideFileFilter { display:flex; max-width:100%; flex:none; gap:2px; padding:3px; background:color-mix(in srgb,var(--side-edge) 38%,var(--side-bg)); border-radius:6px; align-self:flex-start }
+#workspaceSidebar #sideFileFilter button { padding:4px 7px; color:var(--secondary); background:transparent; font:500 var(--type-meta) var(--ui) }
+#workspaceSidebar #sideFileFilter button[aria-pressed="true"] { color:var(--text); background:var(--surface); box-shadow:0 1px 3px #0002; font-weight:600 }
 #sideFilesPane[data-filter="changed"] #sideTree { display:none }
 #sideChangedStatus { margin:2px 0 }
 #sideChangedList { list-style:none; padding:0; margin:0; flex:0 1 auto; overflow:auto }
@@ -219,32 +219,40 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar #sideChangedList button { padding:2px 6px; font-size:.72rem; color:var(--secondary); background:var(--field); border:1px solid var(--side-edge) }
 #workspaceSidebar #sideChangedList button[aria-current="true"] { color:var(--accent); border-color:currentColor }
 #sideTurnReview { border-top:1px solid var(--side-edge); padding-top:10px; min-height:0 }
-#sideTurnPath { margin:2px 0 10px; overflow-wrap:anywhere; font:600 .89rem system-ui }
+#sideTurnPath { margin:2px 0 10px; overflow-wrap:anywhere; font:600 var(--type-control) var(--ui) }
 #sideTurnDiff { max-height:46vh; overflow:auto; background:var(--field); border:1px solid var(--side-edge); border-radius:6px; padding:6px 0 }
-#sideTurnDiff .work-diff { margin:0; width:max-content; min-width:100%; font:12px/1.6 Consolas, monospace; white-space:pre }
+#sideTurnDiff .work-diff { margin:0; width:max-content; min-width:100%; font:400 var(--type-code) var(--mono); white-space:pre }
 #sideTurnDiff .work-diff + .work-diff { border-top:1px solid var(--side-edge); margin-top:6px; padding-top:6px }
-#sideTurnDiff .work-diff span { display:block; padding:0 6px; height:1.6em }
+#sideTurnDiff .work-diff span { display:block; padding:0 6px; min-height:1lh }
 #sideTurnDiff .work-add { background:color-mix(in srgb,#48a868 18%,transparent) }
 #sideTurnDiff .work-remove { background:color-mix(in srgb,#cd6365 18%,transparent) }
 #workspaceSidebar #sideOpenCurrent { margin:9px 0 3px; padding:5px 9px; font-size:.8rem; color:var(--accent); background:var(--side-selected) }
 #sideTree ul { margin-left:9px; padding-left:6px; border-left:1px solid var(--side-edge) }
-#sideTree button { width:100%; display:flex; align-items:center; gap:7px; padding:4px 6px; background:transparent; text-align:left; font:inherit; font-size:.8rem; overflow-wrap:anywhere }
+#workspaceSidebar #sideTree button { width:100%; min-height:29px; display:flex; align-items:center; gap:9px; padding:4px 8px; background:transparent; text-align:left; font:400 var(--type-control) var(--ui); overflow-wrap:anywhere }
+#workspaceSidebar #sideTree button[aria-current="true"] { background:var(--side-selected) }
 #sideTree .side-muted { padding:3px 6px }
-.file-glyph { display:inline-block; flex:none; width:9px; height:12px; border:1px solid var(--secondary); border-radius:1px }
-[aria-expanded] > .file-glyph { width:0; height:0; border:4px solid transparent; border-left:6px solid var(--secondary); border-right:0; margin-right:3px }
-[aria-expanded="true"] > .file-glyph { transform:rotate(90deg) }
-#sidePreviewPane { flex:none; border-top:1px solid var(--side-edge); padding:9px 0 0; min-height:0 }
-#sideFileTitle { font:600 .8rem system-ui; overflow-wrap:anywhere }
-#sideFileTabs { display:flex; flex:none; gap:3px; overflow-x:auto; padding:2px 0 4px; scrollbar-width:thin }
-#workspaceSidebar #sideFileTabs button { flex:0 0 auto; max-width:85%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-  padding:4px 8px; border:1px solid var(--side-edge); border-radius:5px; background:var(--field); color:var(--secondary); font-size:.76rem }
-#workspaceSidebar #sideFileTabs button[aria-selected="true"] { border-color:var(--accent); color:var(--text); background:var(--side-selected) }
-#sideFileTabs [data-pinned="false"] { font-style:italic }
+#sideTree .ui-icon { width:15px; height:15px; color:var(--secondary) }
+#sideTree [aria-expanded="false"] .tree-disclosure { transform:rotate(-90deg) }
+#sideFindFile,#sideFindText { display:inline-flex; align-items:center; gap:5px }
+#sideFindFile .ui-icon,#sideFindText .ui-icon,.side-browser-tools .ui-icon,.file-history-button .ui-icon { width:15px; height:15px }
+#sideFilesPane:has(#sidePreviewPane:not([hidden])) #sideTree { flex:0 1 auto; min-height:84px; max-height:34% }
+#sidePreviewPane { flex:none; min-width:0; min-height:0 }
+#sideFileTitle { min-width:0; font:600 var(--type-control) var(--ui); overflow-wrap:anywhere }
+#sideFileTabs { display:flex; flex:none; min-width:0; max-width:100%; margin-top:4px; overflow-x:auto; scrollbar-width:thin; border-bottom:1px solid var(--side-edge) }
+#workspaceSidebar #sideFileTabs button { flex:none; display:inline-flex; align-items:center; justify-content:center; gap:5px; height:34px;
+  min-width:min(76px,100%); max-width:min(156px,100%); padding:0 9px; border:0; border-radius:0; background:transparent; color:var(--secondary); font:500 var(--type-code) var(--ui) }
+#sideFileTabs button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#sideFileTabs .ui-icon { width:13px; height:13px }
+#workspaceSidebar #sideFileTabs button[aria-selected="true"] { box-shadow:inset 0 -2px var(--accent); color:var(--text); background:var(--side-selected) }
+#workspaceSidebar #sideFileTabs button[data-pinned="false"] { font-style:italic }
+#sideFileTabs button:focus-visible { outline-offset:-3px }
 #sidePinFile[aria-pressed="true"] { color:var(--accent) }
-#sideCloseFile { padding:2px 8px; background:transparent }
-.side-code-preview { position:relative; padding-left:6.5ch; margin:5px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:5px; font:12px/1.6 Consolas,monospace }
-#sideLineNumbers { position:absolute; inset:0 auto 0 0; width:6.5ch; margin:0; padding:8px .6ch 28px 0; overflow:hidden; border-right:1px solid var(--side-edge); color:var(--secondary); font:inherit; text-align:right; user-select:none; pointer-events:none }
-#sideFilePreview { display:block; width:100%; field-sizing:content; resize:none; white-space:pre; tab-size:4; margin:0; padding:8px; max-height:32vh; overflow:auto; background:transparent; border:0; font:inherit }
+#sideCloseFile { padding:3px 6px; background:transparent }
+.side-code-preview { --gutter-width:4ch; position:relative; padding-left:var(--gutter-width); margin:5px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:7px; font:400 var(--type-code) var(--mono) }
+.side-code-preview:focus-within { outline:2px solid var(--focus); outline-offset:1px }
+#sideLineNumbers { position:absolute; inset:0 auto 0 0; width:var(--gutter-width); margin:0; padding:8px 1ch 28px 0; overflow:hidden; border-right:1px solid var(--side-edge); color:var(--secondary); font:inherit; text-align:right; user-select:none; pointer-events:none }
+#sideFilePreview { display:block; width:100%; field-sizing:content; resize:none; white-space:pre; tab-size:4; margin:0; padding:8px 10px; min-height:min(155px,26vh); max-height:32vh; overflow:auto; background:transparent; border:0; font:inherit }
+#sideFilePreview:focus-visible { outline:none }
 .file-column-measure { position:absolute; inset:0 auto auto 0; visibility:hidden; pointer-events:none; white-space:pre; tab-size:4 }
 #sideRange { font-size:.8rem; margin:.4rem 0 }
 #sideRange summary { cursor:pointer }
@@ -275,10 +283,39 @@ body.side-collapsed #workspaceSidebar { display:none }
   #sideDivider { width:24px }
   #sideDivider::before { left:10px }
 }
+@media (min-width:1100px) {
+  body { --side-width:clamp(268px,calc(19vw + 52px),304px) }
+  body[data-side-view="files"] { --side-width:clamp(390px,calc(30vw + 52px),520px) }
+  body[data-side-view="browser"] { --side-width:clamp(356px,calc(38vw + 52px),662px) }
+  #workspaceSidebar { display:grid; grid-template-columns:52px minmax(0,1fr); grid-template-rows:64px minmax(0,1fr) 48px }
+  .side-brand { grid-area:1/1/2/3 }
+  .side-pane { grid-area:2/2/4/3; padding-inline:14px }
+  .side-nav,#sideSettingsSlot { background:var(--side-rail); border-right:1px solid var(--side-edge) }
+  .side-nav { grid-area:2/1/3/2; display:flex; flex-direction:column; align-items:center; gap:6px; padding:12px 0; overflow-y:auto; scrollbar-width:thin }
+  #sideSettingsSlot { grid-area:3/1/4/2; padding:5px 7px; border-top:0 }
+  #workspaceSidebar .side-nav button,#workspaceSidebar #settingsToggle { position:relative; display:grid; place-items:center; flex:none; width:36px; height:36px; min-height:36px; padding:0; background:transparent; color:var(--secondary); border-radius:8px }
+  #workspaceSidebar :is(.side-nav button,#settingsToggle):hover { background:var(--hover) }
+  #workspaceSidebar .side-nav [aria-current="page"] { color:var(--accent); background:var(--side-selected) }
+  #workspaceSidebar .side-nav [aria-current="page"]::before { content:""; position:absolute; left:-7px; width:3px; height:18px; border-radius:0 3px 3px 0; background:currentColor }
+  .side-nav-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+  #sideViewPicker { display:none }
+  #attentionPending { position:absolute; top:-4px; right:-4px; padding:0 3px; min-width:14px; border:1px solid var(--side-bg); background:var(--accent); color:var(--on-accent); font:600 10px/13px var(--ui); text-align:center }
+}
+@media (max-width:1099px) {
+  .side-brand { min-height:52px }
+  .side-pane > .side-heading:has(#sideViewPicker) > h2:not(#sideHistoryHeading) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .side-history-heading { padding-left:0; display:grid; grid-template-columns:minmax(0,1fr) auto }
+  .side-history-heading #sideViewPicker { grid-column:1 / -1; justify-self:start; margin-bottom:2px }
+  #sideFilePreview { min-height:min(100px,24vh) }
+}
+@media (forced-colors:active) {
+  #workspaceSidebar #sideFileTabs button[aria-selected="true"] { border-bottom:2px solid Highlight }
+  #workspaceSidebar :is(.side-nav button,.side-session-list button,#sideTree button)[aria-current] { outline:1px solid Highlight; outline-offset:-1px }
+}
 @media (max-width:760px) {
   #sideClose { display:block }
   body { grid-template-columns:0 minmax(0,1fr) }
   #workspaceSidebar { position:fixed; z-index:4; inset:0 auto 0 0; width:min(340px,calc(100vw - 52px)); box-shadow:8px 0 32px rgb(0 0 0/.24) }
   body[data-side-view="browser"] #workspaceSidebar { width:calc(100vw - 52px) }
-  #sideScrim:not([hidden]) { display:block; z-index:3; position:fixed; inset:0; width:100%; height:100%; background:rgb(0 0 0/.5); border:0; border-radius:0 }
+  #sideScrim:not([hidden]) { display:block; z-index:3; position:fixed; inset:0; width:100%; height:100%; background:var(--modal-backdrop); border:0; border-radius:0 }
 }
