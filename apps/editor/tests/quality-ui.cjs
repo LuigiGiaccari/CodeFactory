@@ -142,6 +142,20 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   const completed=JSON.parse(await fs.readFile(file,"utf8"));
   assert.equal(completed.messages.length+completed.historyParts.messages.reduce((n,part)=>n+part.count,0),quality.count+6);
   assert.ok(completed.ledger.filter(row=>row.kind==="suggestion" && row.status==="success").length>=4);
+  // This real archived conversation is too large to embed in an issue.
+  await frame.locator("#troubleshoot").click();
+  await frame.locator("#includeTranscript").check();
+  await frame.locator("#description").fill("Report the catalog comparison.");
+  await frame.locator("#reviewReportIssue").click();
+  const issue=frame.locator("#issueDialog[open]");
+  const files=issue.locator("#issueAttachmentFiles li");
+  await files.filter({hasText:"diagnostics.json"}).waitFor();
+  await files.filter({hasText:"conversation.txt"}).waitFor();
+  assert.equal(await files.count(),2);
+  const body=await issue.locator("#issueBody").inputValue();
+  assert.ok(body.includes("Report the catalog comparison."));
+  assert.ok(body.length<2000 && !body.includes(quality.constraint));
+  await issue.locator("#cancelIssue").click();
   await draft.fill("");
   await frame.locator("#new").click();
   await frame.waitForFunction(()=>document.querySelector("#promptHint").textContent==="Tab to accept");

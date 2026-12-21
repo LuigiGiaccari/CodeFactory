@@ -66,6 +66,11 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
     assert.equal(last("sendFailed").prompt,"A plain text draft before setup");
     assert.equal(last("sendFailed").index,undefined);
     assert.match(last("error").message,/Choose.*profile/i);
+    // The renderer can still show an image after the host has removed it.
+    await send("run",{prompt:""});
+    assert.equal(last("sendFailed").index,undefined);
+    assert.equal(last("finished").outcome,"failed");
+    assert.match(last("error").message,/attach an image/);
     selected=invalid;await send("setup");assert.match(last("error").message,/malformed JSON/);
     selected=config;await send("setup");assert.deepEqual(last("ready").models,["sample"]);
     assert.equal(last("ready").modelCatalog[0].priceTier,"paid");

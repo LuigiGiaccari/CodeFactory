@@ -267,7 +267,11 @@
     <button id="draftFix" type="button">Add fix request to draft</button><button id="dismissReport" type="button">Cancel</button></div>
 </form></dialog>
 <dialog id="issueDialog" aria-labelledby="issueHeading"><h2 id="issueHeading">Preview GitHub issue</h2><p id="issueDestination"></p><p>Anyone with access to the repository can read the issue. Public repositories are visible to everyone.</p><label>Issue title<input id="issueTitle" readonly></label><p><label>Issue body<textarea id="issueBody" rows="9" readonly></textarea></label></p>
-  <p id="issuePublishStatus" role="status"></p><div class="tools"><button id="publishIssue" type="button">Create GitHub issue</button><button id="browserIssue" type="button">Copy body and open GitHub form</button><button id="cancelIssue" type="button">Cancel</button></div></dialog>
+  <button id="prepareIssueAttachments" type="button">Prepare attachment files</button>
+  <section id="issueAttachmentSection" hidden><h3>Report attachments</h3>
+    <p>Open the GitHub form and drag in the files you want to share. You can also attach your own logs and screenshots there.</p>
+    <ul id="issueAttachmentFiles"></ul></section>
+  <p id="issuePublishStatus" role="status"></p><div id="issueActions" class="tools"><button id="publishIssue" type="button">Create GitHub issue</button><button id="browserIssue" type="button">Copy body and open GitHub form</button><button id="cancelIssue" type="button">Cancel</button></div></dialog>
 <dialog id="gitReviewDialog" aria-labelledby="gitReviewTitle"><h2 id="gitReviewTitle">Review Git changes</h2>
 <label>Changes to review <select id="gitReviewScope"><option value="uncommitted">Uncommitted changes</option><option value="base">Branch against base</option><option value="commit">Selected commit</option></select></label>
 <label id="gitReviewRefLabel" hidden>Git revision <input id="gitReviewRef" maxlength="240"></label>

@@ -269,6 +269,9 @@ async function main() {
     await waitIdle(page);
     const failedId=await page.locator("#sessions").inputValue();
     assert.ok(failedId);
+    assert.equal(await page.locator("#prompt").inputValue(),"");
+    await page.getByRole("button",{name:"Edit and retry",exact:true}).click();
+    assert.equal(await page.locator("#prompt").inputValue(),"temporary error");
     await send(page,"continue after error");
     await waitIdle(page);
     assert.equal(await page.locator("#sessions").inputValue(),failedId);
