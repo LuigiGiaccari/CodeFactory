@@ -11,6 +11,8 @@ const relative="packages/example app";
 exports.start = async function start(page,review,root,browse) {
   const cwd=path.join(root,relative);
   await fs.mkdir(cwd,{recursive:true});
+  await fs.writeFile(path.join(root,"build-diagnostic.cjs"),"// Root version\n");
+  await fs.writeFile(path.join(cwd,"build-diagnostic.cjs"),"// Job source\n  failedBuild();\n");
   await clickTool(page,"#jobs");
   await page.locator("#jobCommand").fill("node");
   await page.getByLabel("Working folder in workspace").fill("../outside");

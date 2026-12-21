@@ -16,7 +16,7 @@ contextBridge.exposeInMainWorld("codefactory", {
   searchConversations: request => ipcRenderer.invoke("codefactory:search-conversations", request),
   projectSessions: id => ipcRenderer.invoke("codefactory:project-sessions", id),
   attention: request => ipcRenderer.invoke("codefactory:attention",request),
-  searchProject: (id,query) => ipcRenderer.invoke("codefactory:search-project",id,query),
+  searchProject: (id,query,scope) => ipcRenderer.invoke("codefactory:search-project",id,query,scope),
   organizeConversation: request => ipcRenderer.invoke("codefactory:organize-conversation", request),
   addFileSelection: request => ipcRenderer.invoke("codefactory:add-file-selection", request),
   addJobSelection: request => ipcRenderer.invoke("codefactory:add-job-selection", request),

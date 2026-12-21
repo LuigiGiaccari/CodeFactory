@@ -28,11 +28,25 @@ function createOutputLinks(api) {
   api.onMessage(message => {
     if (message.type === "location") workspaceKey = message.workspaceKey;
   });
-  return async function render(container,text,folder) {
+  return async function render(container,text,folder,highlight) {
     const key = workspaceKey, version = (versions.get(container) || 0)+1;
     versions.set(container,version);
+    function appendText(parent,start,end) {
+      if (end<=start) return;
+      if (!highlight || start>=highlight.end || end<=highlight.start) {
+        parent.append(text.slice(start,end));
+        return;
+      }
+      const left=Math.max(start,highlight.start), right=Math.min(end,highlight.end);
+      const mark=document.createElement("mark");
+      mark.textContent=text.slice(left,right);
+      parent.append(text.slice(start,left),mark,text.slice(right,end));
+    }
     const previous = container.textContent;
-    if (previous && text.startsWith(previous)) container.append(text.slice(previous.length));
+    if (highlight) {
+      container.replaceChildren();
+      appendText(container,0,text.length);
+    } else if (previous && text.startsWith(previous)) container.append(text.slice(previous.length));
     else container.textContent = text;
     if (!key) return;
     const refs = outputLocations(text);
@@ -54,7 +68,10 @@ function createOutputLinks(api) {
       }
     }
     catch { return; }
-    if (!resolved.size) { container.textContent = text; return; }
+    if (!resolved.size) {
+      if (!highlight) container.textContent = text;
+      return;
+    }
     const fragment = document.createDocumentFragment();
     const previousFocus = container.contains(document.activeElement) ? document.activeElement.dataset.offset : undefined;
     let offset = 0, restoreFocus;
@@ -64,7 +81,7 @@ function createOutputLinks(api) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "source-location";
-      button.textContent = text.slice(ref.start,ref.end);
+      appendText(button,ref.start,ref.end);
       button.title = "Open " + path + " at line " + ref.line + (ref.column ? ", column " + ref.column : "");
       button.setAttribute("aria-controls","sideFilePreview");
       button.dataset.offset = String(ref.start);
@@ -72,10 +89,11 @@ function createOutputLinks(api) {
         detail:{workspaceKey:key,path,line:ref.line,column:ref.column}
       }));
       if (button.dataset.offset === previousFocus) restoreFocus = button;
-      fragment.append(text.slice(offset,ref.start),button);
+      appendText(fragment,offset,ref.start);
+      fragment.append(button);
       offset = ref.end;
     }
-    fragment.append(text.slice(offset));
+    appendText(fragment,offset,text.length);
     container.replaceChildren(fragment);
     if (restoreFocus && document.activeElement === document.body) restoreFocus.focus({preventScroll:true});
   };

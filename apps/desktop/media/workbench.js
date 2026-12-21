@@ -190,7 +190,7 @@ function createAttachmentChips(by, post, review) {
 
   // Return focus to the disclosure before the action opens a dialog or native
   // file picker. Its own close action can then restore focus to a visible button.
-  for (const id of ["toolsToggle", "attachToggle", "workspaceMenuToggle"]) {
+  for (const id of ["toolsToggle", "attachToggle", "workspaceMenuToggle", "writingTools"]) {
     const trigger = by(id);
     const panel = trigger.popoverTargetElement;
     panel.addEventListener("click", event => {
@@ -203,6 +203,30 @@ function createAttachmentChips(by, post, review) {
   const send = by("send");
   const stop = by("cancel");
   const attach = by("attachToggle");
+  const prompt = by("prompt"), expand = by("expandPrompt");
+  function expandEditor(expanded,focus=true) {
+    if (expanded && !by("jobMonitorPanel").hidden) by("jobMonitorClose").click();
+    expand.setAttribute("aria-expanded",String(expanded));
+    expand.textContent=expanded ? "Collapse" : "Expand";
+    expand.title=expanded ? "Collapse editor (Esc)" : "Expand editor (Ctrl+Shift+Enter)";
+    if (focus) prompt.focus({preventScroll:true});
+  }
+  expand.onclick=()=>expandEditor(expand.getAttribute("aria-expanded")!=="true");
+  for (const id of ["jobMonitorToggle","jobFindInOutput"]) by(id).addEventListener("click",()=>{
+    if (expand.getAttribute("aria-expanded")==="true") expandEditor(false,false);
+  },{capture:true});
+  by("composer").addEventListener("keydown",event=>{
+    if (event.isComposing || event.altKey || event.metaKey || document.querySelector("dialog[open], :popover-open")) return;
+    const expanded=expand.getAttribute("aria-expanded")==="true";
+    const shortcut=event.key==="Enter" && event.ctrlKey && event.shiftKey;
+    if (!shortcut && !(expanded && event.key==="Escape" && !event.ctrlKey && !event.shiftKey)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) expandEditor(!expanded);
+  },{capture:true});
+  api.onMessage(message=>{
+    if (["clear","running"].includes(message.type) && expand.getAttribute("aria-expanded")==="true") expandEditor(false,false);
+  });
   by("prompt").addEventListener("keydown", event => {
     if (event.key !== "Enter" || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.isComposing) return;
     event.preventDefault();

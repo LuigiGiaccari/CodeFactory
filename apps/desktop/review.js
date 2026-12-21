@@ -3,6 +3,7 @@ function showReplacement(comparison,content,selectHunk) {
   const by = id => document.getElementById(id);
   const {before,after,changes = []} = comparison;
   const container = by("replacement-diff");
+  const picker = by("change-picker");
   let selected = 0, page = 0;
   const pageSize = 100;
   const note = comparison.notice || (comparison.grouped ? "Large rewrite grouped as one change." :
@@ -55,6 +56,7 @@ function showReplacement(comparison,content,selectHunk) {
     container.replaceChildren(fragment);
     container.scrollTop = container.scrollLeft = 0;
     by("change-position").textContent = "Change " + (selected+1) + " of " + changes.length;
+    picker.selectedIndex = selected;
     by("previous-change").disabled = selected === 0;
     by("next-change").disabled = selected === changes.length-1;
     by("diff-pages").hidden = total <= pageSize;
@@ -69,27 +71,49 @@ function showReplacement(comparison,content,selectHunk) {
   by("comparison-note").textContent = note;
   by("change-navigation").hidden = container.hidden = !changes.length;
   by("complete-proposal").textContent = content;
-  by("toggle-proposed").onclick = event => {
-    const full = !by("change-view").hidden;
+  function showFull(full) {
     by("change-view").hidden = full;
     by("complete-proposal").hidden = !full;
     by("comparison-heading").textContent = full ? "Proposed contents" : "Changes";
-    event.currentTarget.setAttribute("aria-pressed",String(full));
+    by("toggle-proposed").setAttribute("aria-pressed",String(full));
+  }
+  by("toggle-proposed").onclick = () => {
+    const full = !by("change-view").hidden;
+    showFull(full);
     selectHunk(full ? null : selected);
   };
   if (!changes.length) return;
+  if (changes.length>1) {
+    by("change-picker-label").hidden=false;
+    for (const index of changes.keys()) {
+      const {oldLines,newLines}=reviewHunk({comparison},index);
+      const label="Change "+(index+1)+" · Old "+oldLines+" · New "+newLines;
+      const option=new Option(label,String(index));
+      option.dataset.label=label;
+      picker.add(option);
+    }
+  }
   const added = changes.reduce((n,hunk)=>n+hunk.newEnd-hunk.newStart,0);
   const removed = changes.reduce((n,hunk)=>n+hunk.oldEnd-hunk.oldStart,0);
   by("line-counts").textContent = "+" + added + "  −" + removed;
   by("line-counts").setAttribute("aria-label",added + " lines added, " + removed + " lines removed");
-  by("previous-change").onclick = () => { selected--; page = 0; render(); };
-  by("next-change").onclick = () => { selected++; page = 0; render(); };
+  function goTo(index) {
+    showFull(false);
+    selected=index;
+    page=0;
+    render();
+  }
+  picker.onchange = () => goTo(picker.selectedIndex);
+  picker.onkeydown = event => { if (event.key==="Escape") event.stopPropagation(); };
+  by("previous-change").onclick = () => goTo(selected-1);
+  by("next-change").onclick = () => goTo(selected+1);
   by("previous-page").onclick = () => { page--; render(); };
   by("next-page").onclick = () => { page++; render(); };
   render();
+  return goTo;
 }
 
-function reviewComments(change) {
+function reviewComments(change,openChange) {
   const by = id => document.getElementById(id);
   const comments = new Map();
   const field = by("hunk-note"), action = by("comment-hunk"), editor = by("hunk-fields");
@@ -97,6 +121,8 @@ function reviewComments(change) {
   const entries = () => [...comments.entries()].sort(([a],[b]) => a-b).map(([index,text]) => ({index,text:text.trim()}));
   let selected = null;
   function refresh() {
+    const option=by("change-picker").options[selected];
+    if (option) option.textContent=option.dataset.label+(comments.has(selected) ? " · Comment" : "");
     const count = comments.size;
     by("comment-count").textContent = count ? count + (count === 1 ? " change comment" : " change comments") : "";
     action.disabled = count >= 8 && !comments.has(selected);
@@ -107,7 +133,15 @@ function reviewComments(change) {
     summary.replaceChildren();
     for (const {index,text} of entries()) {
       const item = document.createElement("li");
-      item.textContent = "Change " + (index+1) + " · " + text;
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent = "Change " + (index+1) + " · " + text;
+      button.onclick=()=>{
+        editFeedback(false);
+        openChange(index);
+        field.focus();
+      };
+      item.append(button);
       summary.append(item);
     }
   }
@@ -178,10 +212,11 @@ window.fileReview.receive((change) => {
     document.title = "Review file change";
     by("filename").textContent = change.path;
     by("file-operation").textContent = change.diff ? "Edit file" : change.exists ? "Replace entire file" : "Create file";
-    const selectHunk = reviewComments(change);
+    let goTo;
+    const selectHunk = reviewComments(change,index=>goTo ? goTo(index) : selectHunk(index));
     selectHunk(0);
     if (change.comparison) {
-      showReplacement(change.comparison,change.content,selectHunk);
+      goTo=showReplacement(change.comparison,change.content,selectHunk);
     } else if (change.diff) {
       const contents = by("contents");
       for (const [index, line] of change.diff.split("\n").entries()) {
