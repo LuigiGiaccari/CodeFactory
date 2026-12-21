@@ -94,7 +94,7 @@ export async function readInstructionFile(file, limit) {
     let text;
     try { text = new TextDecoder("utf-8",{fatal:true}).decode(data,{stream:clipped}).trim(); }
     catch { return null; }
-    return text || clipped ? {text,clipped} : null;
+    return text || clipped ? {text,clipped,size:stat.size} : null;
   } finally { await handle.close(); }
 }
 

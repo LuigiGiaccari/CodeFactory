@@ -70,10 +70,25 @@ test("composer applies chosen definitions, restores them per chat and allows rem
   const selection={agent:"workspace:"+agent,skills:["workspace:"+skill]};
   await send("setCustomizations",{selection});
   const prompt="Check this change.";
+  await send("setCustomizationEnabled",{kind:"skill",enabled:false});
+  assert.equal(last("customizations").availabilityChanged,true);
+  assert.equal(last("customizations").items.find(item=>item.source===skill).enabled,false);
+  assert.equal(last("customizations").items.find(item=>item.source===agent).enabled,true);
+  await send("setCustomizationEnabled",{kind:"skill",id:selection.skills[0],enabled:true,conversationKey:"previous-chat"});
+  await send("run",{prompt:"Check only the agent."});
+  assert.doesNotMatch(calls.at(-1).messages[0].content,/Check the color palette/);
+  assert.equal(last("skillsLoaded"),undefined);
+  await send("setCustomizationEnabled",{kind:"skill",id:selection.skills[0],enabled:true});
+  const activeSkill=last("customizations").items.find(item=>item.source===skill);
+  assert.equal(activeSkill.enabled,true);
+  assert.ok(activeSkill.tokens>0);
   await send("estimateContext",{prompt,ticket:1});
   const selectedTokens=last("contextEstimate").estimatedTokens;
   assert.ok(last("contextEstimate").breakdown.find(row=>row.label==="Skills & agents").tokens>0);
   await send("run",{prompt});
+  assert.deepEqual(last("skillsLoaded"),{type:"skillsLoaded",conversationKey:last("running").conversationKey,
+    skills:[{id:activeSkill.id,name:activeSkill.name,tokens:activeSkill.tokens}]});
+  assert.ok(events.indexOf(last("skillsLoaded"))<events.indexOf(last("delta")));
   const saved=last("ready").sessionId;
   assert.deepEqual(last("ready").customizations,selection);
   const system=calls.at(-1).messages.find(message=>message.role==="system").content;

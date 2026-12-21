@@ -62,6 +62,75 @@ test("installed CLI emits live tool and text events and one terminal result", as
   await assert.rejects(fs.stat(path.join(root, "note.txt")), {code:"ENOENT"});
 });
 
+test("plain CLI hides tool commentary and preserves the complete streamed answer",async t=>{
+  const {workspace,run,stream}=await setup(t);
+  const root=await workspace("concise");
+  const args=["run","--workspace",root,"--prompt","stream"];
+  stream.reply=body=>{
+    if (body.messages.at(-1).role==="user")
+      return {choices:[{finish_reason:"tool_calls",message:{content:"Checking the file.",tool_calls:[{
+        id:"read",type:"function",function:{name:"read_file",arguments:'{"path":"note.txt"}'},
+      }]}}]};
+  };
+  await fs.writeFile(path.join(root,"note.txt"),"Test data.");
+  const plain=await run(args);
+  assert.equal(plain.code,0,plain.err);
+  assert.equal(plain.out.trimEnd(),"first second");
+  assert.doesNotMatch(plain.err,/Checking the file/);
+  stream.sentTail=false;
+  const machine=events(await run([...args,"--stream"],{
+    onStdout(stdout) { if (stdout.includes('"text":"first "')) stream.finish(); },
+  }),"succeeded",0);
+  assert.deepEqual(machine.filter(row=>row.type==="text").map(row=>row.text),["Checking the file.","first ","second"]);
+  stream.reply=undefined;
+  stream.sentTail=false;
+  let live=false;
+  const noTools=await run([...args,"--no-tools"],{onStdout(stdout) {
+    if (!stream.sentTail && stdout==="first ") { live=true; stream.finish(); }
+  }});
+  assert.equal(noTools.code,0,noTools.err);
+  assert.equal(noTools.out.trimEnd(),"first second");
+  assert.ok(live);
+});
+
+test("installed CLI lists, toggles, selects and reports loaded resources",async t=>{
+  const {workspace,run,json,fail,requests}=await setup(t);
+  const root=await workspace("resources");
+  const skill="workspace:.github/skills/first.md", agent="workspace:.github/agents/qa.md";
+  for (const [id,body] of [[skill,"Check the color palette."],[agent,"Review all figures."]]) {
+    const file=path.join(root,id.split(":")[1]);
+    await fs.mkdir(path.dirname(file),{recursive:true});
+    await fs.writeFile(file,body);
+  }
+  const scope=["--workspace",root], args=["run",...scope,"--prompt","Check figures"];
+  const [entry]=await json(["skills","list",...scope]);
+  assert.equal(entry.id,skill);
+  assert.equal(entry.enabled,true);
+  assert.equal(entry.tokens,6);
+  const listing=await run(["agents","list",...scope]);
+  assert.equal(listing.code,0,listing.err);
+  assert.match(listing.out,/qa\.md.*on.*tokens/);
+  const first=events(await run([...args,"--agent",agent,"--skill",skill,"--stream"]),"succeeded",0);
+  const loaded=[{id:skill,name:"first",tokens:6}];
+  assert.deepEqual(first.find(row=>row.phase==="skillsLoaded").skills,loaded);
+  assert.deepEqual(first.at(-1).loadedSkills,loaded);
+  assert.match(requests.at(-1).messages[0].content,/Review all figures/);
+  const resume=[...args,"--session",first.at(-1).sessionId];
+  await json(["skills","off","--id",skill,...scope]);
+  assert.equal((await json(["skills","list",...scope]))[0].enabled,false);
+  assert.deepEqual((await json(resume)).loadedSkills,[]);
+  assert.doesNotMatch(requests.at(-1).messages[0].content,/Check the color palette/);
+  await json(["skills","on","--all",...scope]);
+  const plain=await run(resume);
+  assert.equal(plain.code,0,plain.err);
+  assert.match(plain.err,/Loaded skills: "first"/);
+  assert.doesNotMatch(plain.out,/Loaded skills/);
+  assert.deepEqual((await json([...resume,"--clear-customizations"])).loadedSkills,[]);
+  assert.doesNotMatch(requests.at(-1).messages[0].content,/Review all figures|Check the color palette/);
+  await fail(["skills","off",...scope],/--id or .*--all/);
+  await fail(["skills","off","--all","--id",skill,...scope],/--id or .*--all/);
+});
+
 test("schema streams emit the validated value and omit unvalidated text events", async t => {
   const {workspace, run, stream} = await setup(t);
   const root = await workspace("schema progress"), file = path.join(root, "value.json");
