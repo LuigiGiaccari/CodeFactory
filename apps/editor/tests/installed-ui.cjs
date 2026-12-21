@@ -41,6 +41,7 @@ async function send(frame,prompt) {
   await click(frame,"Send");
   const sent=frame.locator('#chat article:has(> b:text-is("You")) > span').last();
   assert.equal(await sent.textContent(),prompt,"The editor submitted a different fixture prompt.");
+  assert.equal(await composer.inputValue(),"","The editor composer should be empty after Send.");
 }
 async function reply(frame,text) {
   await frame.waitForFunction(expected=>{

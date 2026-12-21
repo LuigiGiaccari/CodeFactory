@@ -164,6 +164,27 @@ async function main() {
     await page.locator("#issueDialog[open]").waitFor();
     assert.ok(await page.locator("#issueTitle").inputValue());
     assert.ok(await page.locator("#issueBody").inputValue());
+    await page.locator("#prepareIssueAttachments").click();
+    const reportFiles = page.locator("#issueAttachmentFiles li");
+    await reportFiles.filter({hasText:"diagnostics.json"}).waitFor();
+    assert.equal(await reportFiles.count(),1);
+    // Capture the OS handoff inside the disposable app, and read the real file it reveals.
+    await app.evaluate(({shell})=>{
+      globalThis.originalShowItem = shell.showItemInFolder;
+      globalThis.revealedReportFile = new Promise(resolve=>{shell.showItemInFolder=resolve;});
+    });
+    try {
+      await reportFiles.getByRole("button").click();
+      const revealed = await app.evaluate(()=>globalThis.revealedReportFile);
+      assert.equal(path.basename(revealed),"diagnostics.json");
+      assert.deepEqual(JSON.parse(await fs.readFile(revealed,"utf8")),report);
+    } finally {
+      await app.evaluate(({shell})=>{
+        shell.showItemInFolder=globalThis.originalShowItem;
+        delete globalThis.originalShowItem;
+        delete globalThis.revealedReportFile;
+      });
+    }
     await page.locator("#cancelIssue").click();
     await page.locator("#prompt").fill("Keep this draft.");
     await clickTool(page,"#report");
@@ -184,6 +205,7 @@ async function main() {
     await page.locator("#prompt").fill("wait");
     await page.locator("#send").click();
     await page.getByText("pending", { exact: true }).waitFor();
+    assert.equal(await page.locator("#prompt").inputValue(), "");
     assert.equal(await page.locator("#send").isVisible(), false);
     assert.equal(await page.locator("#cancel").isVisible(), true);
     const callsBeforeFollowup = requests.length;
@@ -202,6 +224,7 @@ async function main() {
     assert.equal(await page.locator("#send").getAttribute("aria-keyshortcuts"), "Control+Enter");
     await prompt.press("Control+Enter");
     await page.waitForFunction(() => !document.querySelector("#send").disabled);
+    assert.equal(await prompt.inputValue(), "");
     assert.equal(requests.length, callsBeforeFollowup + 1);
     assert.equal(requests.at(-1).messages.at(-1).content, "First line\nSecond line");
     await routerSettings.verify(page, {desktop:true,profile,observedModels:priorityRequests,reply:"sample answer"});

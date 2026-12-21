@@ -6,6 +6,7 @@ import path from "node:path";
 import { preferenceStem } from "./sessions.js";
 import { readJson, updateFile } from "./private-json.js";
 import { productVersion } from "./reports.js";
+import { writeIssueAttachments } from "./issue-attachments.js";
 
 const defaultRepository = "LuigiGiaccari/CodeFactory";
 
@@ -58,20 +59,31 @@ export async function fileTurnFailure(home, config, {workspace,sessionId,failure
   return result;
 }
 
-export async function prepareIssue(home, config, id) {
+export async function prepareIssue(home, config, id, attachmentMode = false) {
   const repository = issueRepository(config);
-  const raw = await fs.readFile(paths(home, id).report, "utf8");
-  if (Buffer.byteLength(raw) > 60_000) throw new Error("Report is too large for a GitHub issue. Save a report without the transcript or share the private file separately.");
+  const {dir,report} = paths(home,id);
+  const raw = await fs.readFile(report, "utf8");
   const record = JSON.parse(raw);
   if (record.reportId !== id || record.product !== "CodeFactory") throw new Error("Invalid local report.");
   const title = record.formatVersion >= 2
     ? (record.description || "Conversation bug report").trim().split(/\r?\n/,1)[0].slice(0,120) || "Conversation bug report"
     : "Conversation bug report " + id;
-  const ticks = Math.max(2, ...Array.from(raw.matchAll(/`+/g), match => match[0].length));
-  const fence = "`".repeat(ticks + 1);
-  const body = "Conversation diagnostics attached below.\n\n" + fence + "json\n" + raw.trimEnd() + "\n" + fence;
-  const previewId = createHash("sha256").update(JSON.stringify([repository,title,body])).digest("hex");
-  return { repository, title, body, previewId };
+  if (!attachmentMode && Buffer.byteLength(raw) <= 60_000) {
+    const ticks = Math.max(2, ...Array.from(raw.matchAll(/`+/g), match => match[0].length));
+    const fence = "`".repeat(ticks + 1);
+    const body = "Conversation diagnostics attached below.\n\n" + fence + "json\n" + raw.trimEnd() + "\n" + fence;
+    if (Buffer.byteLength(body) <= 60_000) {
+      const previewId = createHash("sha256").update(JSON.stringify([repository,title,body])).digest("hex");
+      return {repository,title,body,previewId};
+    }
+  }
+  const digest = createHash("sha256").update(raw).digest("hex");
+  const attachments = await writeIssueAttachments(path.join(dir,id,digest.slice(0,16)),record);
+  const body = [String(record.description || title).trim().slice(0,8000), "",
+    "CodeFactory diagnostic ID: " + id, "Report files: " + attachments.map(file => file.name).join(", ")].join("\n");
+  const hashes = attachments.map(file => file.sha256);
+  const previewId = "files-" + createHash("sha256").update(JSON.stringify([repository,title,body,digest,hashes])).digest("hex");
+  return {repository,title,body,previewId,attachments};
 }
 
 function github(args) {
@@ -94,9 +106,16 @@ function github(args) {
 }
 
 export async function publishIssue(home, config, id, previewId, runGitHub = github) {
-  const issue = await prepareIssue(home, config, id);
-  if (typeof previewId !== "string" || previewId !== issue.previewId) throw new Error("Review the current issue content and destination before submitting.");
-  return submitIssue(home,id,issue,runGitHub);
+  let issue;
+  try {
+    issue = await prepareIssue(home,config,id,typeof previewId === "string" && previewId.startsWith("files-"));
+    if (typeof previewId !== "string" || previewId !== issue.previewId)
+      throw new Error("Review the current issue content and destination before submitting.");
+  } catch (error) {
+    throw Object.assign(error,{definitelyUnsent:true});
+  }
+  const result = await submitIssue(home,id,issue,runGitHub);
+  return issue.attachments ? {...result,attachments:issue.attachments} : result;
 }
 
 async function submitIssue(home,id,issue,runGitHub) {

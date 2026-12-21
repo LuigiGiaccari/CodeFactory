@@ -53,6 +53,48 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
 
+for (const client of ["desktop","editor"]) test(client+" clears sent prompts and recovers only unsubmitted drafts",()=>{
+  const saved=new Map(), ui=view(client,{saved}), prompt=ui.get("prompt");
+  const location=(id,adoptFrom)=>({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id,adoptFrom});
+  const ready=id=>({type:"ready",sessions:[],conversationKey:id,modelCatalog:[],presets:[],favoriteModels:[]});
+  const type=text=>{prompt.value=text;prompt.oninput();};
+  const send=()=>prompt.form.onsubmit({preventDefault(){}});
+  ui.receive(location("new")); ui.receive(ready("new"));
+  // A restored draft can exceed the textarea's native typing limit.
+  const oversized="x".repeat(200001);
+  type(oversized);
+  send();
+  assert.equal(prompt.value,oversized);
+  assert.match(ui.get("status").textContent,/200,000/);
+  assert.equal(ui.sent.some(message=>message.type==="run"),false);
+  type("Check the build");
+  send();
+  assert.equal(ui.sent.at(-1).prompt,"Check the build");
+  assert.equal(prompt.value,"");
+  ui.receive({type:"running",conversationKey:"first"});
+  ui.receive(location("first","project.new")); ui.receive(ready("first"));
+  ui.receive({type:"sendFailed",prompt:"Check the build",index:0});
+  ui.receive({type:"finished",outcome:"failed",conversationKey:"first"});
+  assert.equal(prompt.value,"");
+  const reloaded=view(client,{saved});
+  reloaded.receive(location("first")); reloaded.receive(ready("first"));
+  assert.equal(reloaded.get("prompt").value,"");
+  reloaded.click("editRetry");
+  assert.equal(reloaded.get("prompt").value,"Check the build");
+
+  // Keep the original editing text if setup rejects the send before recording it.
+  type("  Try another build  ");
+  send();
+  assert.equal(ui.sent.at(-1).prompt,"Try another build");
+  ui.receive({type:"sendFailed",prompt:"Try another build"});
+  assert.equal(prompt.value,"  Try another build  ");
+  ui.receive({type:"finished",outcome:"failed",conversationKey:"first"});
+  send();
+  type("Another draft in progress");
+  ui.receive({type:"sendFailed",prompt:"Try another build"});
+  assert.equal(prompt.value,"Another draft in progress");
+});
+
 for (const client of ["desktop","editor"]) test(client+" reviews a workflow in its composer and retains newer typing",()=>{
   const ui=view(client), conversationKey="selected", prompt=ui.get("prompt");
   ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});
@@ -970,14 +1012,14 @@ for (const client of ["editor","desktop"]) {
     ui.get("reportForm").onsubmit({preventDefault(){},submitter:{id:"reviewReportIssue"}});
     assert.equal(ui.sent.at(-1).reviewIssue,true);
     assert.equal(ui.sent.some(message=>message.type==="publishIssue"),false);
-    ui.receive({type:"issuePreview",conversationKey,repository:"example/help",title:"Failed request",body:"Reviewed diagnostics"});
+    ui.receive({type:"issuePreview",conversationKey,repository:"example/help",title:"Failed request",body:"Reviewed diagnostics",previewId:"inline"});
     ui.click("publishIssue");
     assert.equal(ui.get("issueDialog").open,true);
     assert.equal(ui.get("cancelIssue").disabled,true);
     ui.receive({type:"issuePublishError",conversationKey,message:"Sign in to GitHub.",uncertain:false});
     assert.match(ui.get("issuePublishStatus").textContent,/Sign in/);
     ui.click("browserIssue");
-    assert.deepEqual({...ui.sent.at(-1)},{type:"openReviewedIssueForm",conversationKey});
+    assert.deepEqual({...ui.sent.at(-1)},{type:"openReviewedIssueForm",conversationKey,previewId:"inline"});
     ui.receive({type:"issuePublishError",conversationKey,message:"Check the repository.",uncertain:true});
     assert.equal(ui.get("publishIssue").disabled,true);
     assert.equal(ui.get("browserIssue").textContent,"Check issues on GitHub");
@@ -988,6 +1030,28 @@ for (const client of ["editor","desktop"]) {
     ui.receive({type:"finished",conversationKey:"running",outcome:"cancelled"});
     ui.receive({type:"runSettled",conversationKey:"running",outcome:"cancelled"});
     assert.deepEqual({...ui.sent.at(-1)},{type:"troubleshooting",conversationKey:"running"});
+  });
+  test(client+" prepares attachment files and reveals them before or after creating a summary issue",()=>{
+    const ui=view(client), conversationKey="sample";
+    ui.receive({type:"ready",sessions:[],conversationKey,presets:[],modelCatalog:[],favoriteModels:[]});
+    const preview={type:"issuePreview",conversationKey,repository:"example/help",title:"Failed request",body:"Reviewed diagnostics",previewId:"inline"};
+    ui.receive(preview);
+    ui.click("prepareIssueAttachments");
+    assert.deepEqual({...ui.sent.at(-1)},{type:"prepareIssueAttachments",conversationKey,previewId:"inline"});
+    ui.receive({...preview,body:"Short summary",previewId:"files",attachments:[{name:"diagnostics.json",bytes:12000}]});
+    assert.equal(ui.get("issueBody").value,"Short summary");
+    assert.equal(ui.get("issueAttachmentSection").hidden,false);
+    assert.equal(ui.get("publishIssue").textContent,"Create issue with summary only");
+    assert.equal(ui.get("browserIssue").textContent,"Copy summary and attach files on GitHub");
+    assert.equal(ui.get("issueActions").children[0],ui.get("browserIssue"));
+    const [label,reveal]=ui.get("issueAttachmentFiles").children[0].children;
+    assert.match(label.textContent,/diagnostics\.json/);
+    reveal.onclick();
+    assert.deepEqual({...ui.sent.at(-1)},{type:"showIssueAttachment",conversationKey,previewId:"files",name:"diagnostics.json"});
+    ui.click("publishIssue");
+    ui.receive({type:"issuePublished",conversationKey,url:"https://github.com/example/help/issues/42"});
+    assert.match(ui.get("issuePublishStatus").textContent,/attach files in a comment/);
+    assert.equal(ui.get("issueAttachmentSection").hidden,false);
   });
   test(client+" applies Act permissions to the selected scope and discards cancelled edits",()=>{
     const ui=view(client), conversationKey="task-one";

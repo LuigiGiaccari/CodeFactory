@@ -62,6 +62,11 @@ function conversationCitation(label,target) {
     const text=composerText();
     return pastes?.hasPastes() ? text : text.trim();
   }
+  function exceedsMessageLimit(text) {
+    if (text.length<=200000) return false;
+    status.textContent="Shorten the message to 200,000 characters before sending.";
+    return true;
+  }
   function setComposer(text,ranges) {
     if (pastes) pastes.restore(text,ranges);
     else prompt.value=text;
@@ -171,13 +176,13 @@ function conversationCitation(label,target) {
   }
   function enqueueInput(kind) {
     const text = outgoingText();
-    if (!runningKey || !text.trim() || waiting.length>=20 || kind==="steer" && activeSide) return;
+    if (!runningKey || !text.trim() || waiting.length>=20 || kind==="steer" && activeSide || exceedsMessageLimit(text)) return;
     const item = {id:crypto.randomUUID(),kind,text,turnKey:runningKey};
     waiting.push(item);
     if (waiting.length===1) held = false;
     writeWaiting();
     if (kind==="steer") post("steer",{conversationKey:runningKey,id:item.id,text});
-    prompt.value = ""; prompt.oninput();
+    setComposer(""); prompt.oninput();
   }
   by("steerTurn").onclick = () => enqueueInput("steer");
   by("queueTurn").onclick = () => enqueueInput("queue");
@@ -191,7 +196,7 @@ function conversationCitation(label,target) {
     const item = waiting[0];
     if (!explicit && item.kind==="steer") return;
     if (submit(item.text,false,{queued:true})) {
-      if (desktopQueue) activeFollowup = item;
+      activeFollowup = item;
       waiting.shift();
       held = false;
       writeWaiting();
@@ -268,6 +273,7 @@ function conversationCitation(label,target) {
   }
   const retryButton=by("editRetry"), retryFallback=retryButton.parentElement;
   let failedMessage="", failedIndex="", failedSide=false, outgoingRow;
+  let submittedDraft;
   function placeRetry() {
     let target=failedMessage && outgoingRow?.isConnected ? outgoingRow : null;
     if (!target && failedMessage && /^\d+$/.test(failedIndex)) {
@@ -734,6 +740,7 @@ function conversationCitation(label,target) {
         showPhase({phase:"writing",model:turn.model});
       }
     } else if (m.type === "finished") {
+      submittedDraft=undefined;
       by("turnActivity").textContent = m.outcome === "cancelled" ? "Cancelled" : "";
       by("reportFailure").hidden = m.outcome !== "failed" || !by("sessions").value;
       finishReply(m.work,m.replyIndex);
@@ -748,6 +755,7 @@ function conversationCitation(label,target) {
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "clear") {
+      submittedDraft=undefined;
       if (reservedSchedule) { reservedSchedule = undefined; lock(false); }
       drawSchedule(null);
       by("manageSchedule").hidden = true;
@@ -860,10 +868,13 @@ function conversationCitation(label,target) {
       by("issueTitle").value = m.title;
       by("issueBody").value = m.body;
       by("issueDestination").textContent = "Repository: " + m.repository;
+      reviewedReportId = m.previewId;
+      showIssueAttachments(m);
       issueButtons(false,m.uncertain);
       by("issuePublishStatus").textContent = m.uncertain ? "Check the repository for this diagnostic ID before submitting another issue." :
+        m.attachments?.length ? "The issue body contains a summary. The files are ready to attach in GitHub." :
         "Create the issue here, or copy the reviewed body and paste it into GitHub’s issue form.";
-      by("issueDialog").showModal();
+      if (!by("issueDialog").open) by("issueDialog").showModal();
     } else if (m.type === "issuePublishError" && m.conversationKey === reportingKey) {
       issueButtons(false,m.uncertain);
       by("issuePublishStatus").textContent = m.message;
@@ -872,7 +883,9 @@ function conversationCitation(label,target) {
     } else if (m.type === "issuePublished") {
       if (by("issueDialog").open && m.conversationKey === reportingKey) {
         publishedPreview = m.url;
-        by("issuePublishStatus").textContent = "Created "+m.url;
+        by("issuePublishStatus").textContent = "Created "+m.url+(by("issueAttachmentSection").hidden ? "" :
+          ". Open the created issue to attach files in a comment.");
+        by("prepareIssueAttachments").hidden = true;
         by("publishIssue").disabled = true;
         by("cancelIssue").disabled = by("browserIssue").disabled = false;
         by("cancelIssue").textContent = "Close";
@@ -901,7 +914,13 @@ function conversationCitation(label,target) {
         saveDraft(draftKey+".failedIndex",failedIndex);
       }
       placeRetry();
-      if (!prompt.value) {prompt.value=m.prompt;by("sideQuestion").checked=failedSide;prompt.oninput();}
+      // Only a rejection before the journal accepted the message restores the draft.
+      // Recorded failures and cancellations remain accessible through Edit and retry.
+      if (!Number.isSafeInteger(m.index) && submittedDraft && !prompt.value) {
+        setComposer(submittedDraft.text,submittedDraft.pastes);
+        by("sideQuestion").checked=failedSide;
+        prompt.oninput();
+      }
     } else if (m.type === "error") {
       if (!m.background) {
         historyGap?.removeAttribute("aria-busy");
@@ -937,8 +956,34 @@ function conversationCitation(label,target) {
     by("cancelIssue").textContent = "Cancel";
     by("cancelIssue").disabled = by("browserIssue").disabled = busy;
     by("publishIssue").disabled = busy || !!uncertain;
-    by("browserIssue").textContent = uncertain ? "Check issues on GitHub" : "Copy body and open GitHub form";
+    by("prepareIssueAttachments").disabled = busy || !!uncertain;
+    by("browserIssue").textContent = uncertain ? "Check issues on GitHub" : by("issueAttachmentSection").hidden
+      ? "Copy body and open GitHub form" : "Copy summary and attach files on GitHub";
   }
+  function showIssueAttachments({attachments=[],attachmentAction,previewId,conversationKey}) {
+    const list=by("issueAttachmentFiles");
+    list.replaceChildren();
+    by("issueAttachmentSection").hidden=!attachments.length;
+    by("prepareIssueAttachments").hidden=!!attachments.length;
+    by("publishIssue").textContent=attachments.length ? "Create issue with summary only" : "Create GitHub issue";
+    const actions=attachments.length ? ["browserIssue","publishIssue","cancelIssue"] : ["publishIssue","browserIssue","cancelIssue"];
+    by("issueActions").replaceChildren(...actions.map(by));
+    for (const {name,bytes} of attachments) {
+      const row=document.createElement("li"), label=document.createElement("span"), button=document.createElement("button");
+      label.textContent=name+" ("+bytes.toLocaleString()+" bytes) ";
+      button.type="button";
+      button.textContent=attachmentAction || "Show in folder";
+      button.setAttribute("aria-label",button.textContent+" — "+name);
+      button.onclick=()=>post("showIssueAttachment",{conversationKey,previewId,name});
+      row.append(label,button);
+      list.append(row);
+    }
+  }
+  by("prepareIssueAttachments").onclick = () => {
+    issueButtons(true,false);
+    by("issuePublishStatus").textContent="Preparing report files…";
+    post("prepareIssueAttachments",{conversationKey:reportingKey,previewId:reviewedReportId});
+  };
   by("issueDialog").oncancel = event => {
     if (by("cancelIssue").disabled) event.preventDefault();
     else post("cancelIssue");
@@ -950,10 +995,11 @@ function conversationCitation(label,target) {
   by("publishIssue").onclick = () => {
     issueButtons(true,false);
     by("issuePublishStatus").textContent = "Creating GitHub issue…";
-    post("publishIssue", { confirmed: true, conversationKey:reportingKey });
+    post("publishIssue", { confirmed: true, conversationKey:reportingKey, previewId:reviewedReportId });
   };
-  by("browserIssue").onclick = () => publishedPreview ? post("openIssue",{expectedUrl:publishedPreview}) : post("openReviewedIssueForm",{conversationKey:reportingKey});
-  let reportingKey = "", lastProblem = "", lastIssueUrl = "", reportingEnabled = false, draftRepository, publishedPreview;
+  by("browserIssue").onclick = () => publishedPreview ? post("openIssue",{expectedUrl:publishedPreview}) :
+    post("openReviewedIssueForm",{conversationKey:reportingKey,previewId:reviewedReportId});
+  let reportingKey = "", lastProblem = "", lastIssueUrl = "", reportingEnabled = false, draftRepository, publishedPreview, reviewedReportId;
   function reportOptions(saved) {
     for (const id of ["savedReportOptions","reviewReportIssue","saveLocalReport"]) by(id).hidden = !saved;
   }
@@ -1049,6 +1095,7 @@ function conversationCitation(label,target) {
     if (e.target.value) post("resume", { sessionId: e.target.value });
   };
   prompt.oninput = () => {
+    submittedDraft=undefined;
     workflowInput=expandedWorkflow=undefined;
     suggestions.invalidate();
     saveComposer(draftKey);
@@ -1056,7 +1103,7 @@ function conversationCitation(label,target) {
     estimateDraft();
   };
   function submit(text,clearComposer,{queued=false}={}) {
-    if ((!text.trim() && (editor || !imageNames.length)) || missingPreset || savingPreset ||
+    if ((!text.trim() && (editor || !imageNames.length)) || exceedsMessageLimit(text) || missingPreset || savingPreset ||
         (queued ? draftBlocked() : by("send").disabled)) return false;
     const sideQuestion = !queued && savedSession && by("sideQuestion").checked;
     if (sideQuestion) by("sideQuestion").checked=false;
@@ -1074,8 +1121,10 @@ function conversationCitation(label,target) {
     }
     placeRetry();
     if (clearComposer) {
-      prompt.value="";
+      const draft={text:composerText(),pastes:JSON.stringify(pastes?.ranges())};
+      setComposer("");
       prompt.oninput();
+      submittedDraft=draft;
     }
     lock(true);
     post("run", { prompt: text, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}) });
