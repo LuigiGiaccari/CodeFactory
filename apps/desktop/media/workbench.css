@@ -138,8 +138,10 @@ body > header {
   border-radius: 7px;
 }
 #toolsToggle { height:32px; anchor-name:--tools-trigger; border-color:var(--side-edge) }
-#troubleshoot { display:grid; place-items:center; flex:none; width:32px; height:32px; padding:0; border:0; border-radius:6px; color:var(--secondary); background:transparent }
-#troubleshoot:hover:enabled { color:var(--text); background:var(--hover) }
+.conversation-buttons { display:flex; align-items:center; gap:1px }
+.conversation-buttons button { display:grid; place-items:center; flex:none; width:28px; height:30px; padding:0; border:0; border-radius:6px; color:var(--secondary); background:transparent }
+.conversation-buttons button:hover:enabled { color:var(--text); background:var(--hover) }
+.conversation-buttons #conversationRef { margin-inline:4px; font:400 var(--type-meta) var(--mono); color:var(--secondary) }
 #desktop-install, #desktop-update-notice { color:var(--accent); border:1px solid currentColor; padding:5px 9px; font:600 var(--type-control) var(--ui) }
 .disclosure-arrow {
   width: 6px; height: 6px;

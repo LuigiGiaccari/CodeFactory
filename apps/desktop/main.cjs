@@ -823,6 +823,14 @@ async function initialize() {
       openWorkspaces: () => Array.from(conversations.values(),chat=>chat.host.activeWorkspace()).filter(Boolean),
       chooseTranscript: () => pick("Import conversation",["openFile"],[{name:"Conversation",extensions:["json","jsonl","md","markdown"]}]),
       saveTranscript: markdown => saveMarkdown(markdown,"Save conversation as Markdown","Conversation.md"),
+      copyPrompt: text => clipboard.writeText(text),
+      checkDeleteConversation: ({workspace,sessionId}) => {
+        for (const other of conversations.values()) {
+          if (other !== chat && other.host.activeSession() === sessionId && other.sessionHome() === sessionHome() &&
+              sameFolder(other.host.activeWorkspace(),workspace))
+            throw Error("Close this conversation in the other window before deleting it.");
+        }
+      },
       saveUsageSummary: markdown => saveMarkdown(markdown,"Save conversation usage summary","Conversation usage.md"),
       copyUsageSummary: markdown => clipboard.writeText(markdown),
       confirmAction: async (message,detail) => (await dialog.showMessageBox(win,{type:"question",message,detail,buttons:["Cancel","Confirm"],defaultId:0,cancelId:0})).response===1,

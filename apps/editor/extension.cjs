@@ -81,6 +81,14 @@ exports.activate = (context) => {
       return true;
     };
     const trees=new Map();
+    async function saveMarkdown(text,title,filename) {
+      const uri = await vscode.window.showSaveDialog({
+        defaultUri:vscode.Uri.file(path.join(workspace || "",filename)),title,filters:{Markdown:["md"]},
+      });
+      if (!uri) return;
+      await vscode.workspace.fs.writeFile(uri,Buffer.from(text,"utf8"));
+      return path.basename(uri.fsPath);
+    }
     panelHost = createChatHost({
       createEngine,
       promptDrafts:parallel ? undefined : context.workspaceState.get("codefactory.promptDrafts"),
@@ -107,14 +115,19 @@ exports.activate = (context) => {
             path.relative(path.resolve(root,file.path),doc.uri.fsPath)===""))) throw Error("Save or discard unsaved editor changes before restoring these files.");
       },
       copyUsageSummary: text => vscode.env.clipboard.writeText(text),
-      saveUsageSummary: async text => {
-        const uri = await vscode.window.showSaveDialog({
-          defaultUri:vscode.Uri.file(path.join(workspace || "", "conversation-usage.md")),
-          title:"Export conversation summary", filters:{Markdown:["md"]},
-        });
-        if (!uri) return;
-        await vscode.workspace.fs.writeFile(uri,Buffer.from(text,"utf8"));
-        return path.basename(uri.fsPath);
+      copyPrompt: text => vscode.env.clipboard.writeText(text),
+      saveUsageSummary: text => saveMarkdown(text,"Export conversation summary","conversation-usage.md"),
+      saveTranscript: text => saveMarkdown(text,"Export conversation as Markdown","Conversation.md"),
+      conversationListChanged: root => {
+        for (const host of panels.values()) {
+          if (host && host!==panelHost && host.activeWorkspace() && path.relative(root,host.activeWorkspace())==="")
+            void host.handle({type:"reloadConversationList"});
+        }
+      },
+      checkDeleteConversation: ({workspace:root,sessionId}) => {
+        if (Array.from(panels.values()).some(host=>host && host!==panelHost && host.activeSession()===sessionId &&
+            host.activeWorkspace() && path.relative(root,host.activeWorkspace())===""))
+          throw Error("Close the other panel displaying this conversation before deleting it.");
       },
       chooseTranscript: async () => (await vscode.window.showOpenDialog({canSelectMany:false,canSelectFolders:false,
         openLabel:"Import conversation",filters:{Conversation:["json","jsonl","md","markdown"]}}))?.[0]?.fsPath,

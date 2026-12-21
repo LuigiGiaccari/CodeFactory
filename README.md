@@ -366,6 +366,8 @@ To work in a standalone folder, use **File → Open Folder…** or choose a rece
 
 **Conversations** lists the current workspace’s chats. Open a conversation’s row menu to rename it or pin it above **Recent**. Unpinning returns it to **Recent**. Search finds titles and saved messages in both lists, including older pages of a conversation. Select a highlighted snippet to jump to that message, or a matching title to resume at the latest reply. **Open parallel conversation** opens another window. Completed conversations appear in other windows for the same workspace.
 
+In Desktop and VS Code, the conversation header has five actions. **Copy** puts the opening prompt on the clipboard, **Rename** changes the saved title, and **Export** saves the visible conversation as Markdown. **Delete** asks for confirmation before removing the conversation from history. **Bug Report** opens the diagnostics and report dialog for that conversation.
+
 Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choose a result and **Enter** to open it. For a message match, Desktop scrolls to the matching words in the transcript.
 
 To find an unfinished message, enable **Drafts** and search for words you typed. Select the matching snippet to reopen the draft with that passage selected. This also works for an unsent **New conversation** draft.

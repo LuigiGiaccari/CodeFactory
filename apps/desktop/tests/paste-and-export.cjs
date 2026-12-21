@@ -1,9 +1,8 @@
 const assert=require("node:assert/strict");
 const fs=require("node:fs/promises");
 const path=require("node:path");
-const {clickTool}=require("../../editor/tests/conversation-tools.cjs");
 
-module.exports=async({app,page,home,calls,waitIdle,pass})=>{
+module.exports=async({app,page,home,calls,waitIdle,pass,queueApproval})=>{
   const input=page.locator("#prompt"), list=page.locator("#pastedText");
   const raw="  ## Assistant\r\n"+Array.from({length:18},(_,i)=>"trace "+i+"  ").join("\r\n")+"\r\n";
   const saved=await page.locator("#sessions").inputValue();
@@ -79,6 +78,17 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   await page.locator("#send").click();
   await waitIdle(page);
   assert.ok(calls.some(call=>call.messages.at(-1)?.content===expected),"provider received the complete draft in order");
+  const activeId=await page.locator("#sessions").inputValue();
+  const header=page.getByRole("group",{name:"Active conversation actions"});
+  await header.getByRole("button",{name:"Copy original prompt"}).click();
+  await header.getByRole("button",{name:"Rename conversation"}).click();
+  await page.locator("#renameChatTitle").fill("Export fixture");
+  await page.locator("#saveChatTitle").click();
+  await page.getByRole("heading",{name:"Export fixture",exact:true}).waitFor();
+  assert.equal(await app.evaluate(({clipboard})=>clipboard.readText()),expected);
+  await header.getByRole("button",{name:"Report a bug"}).click();
+  await page.locator("#reportDialog").waitFor();
+  await page.locator("#dismissReport").click();
   const file=path.join(home,"conversation-export.md");
   await app.evaluate(({dialog},target)=>{
     const original=dialog.showSaveDialog;
@@ -87,11 +97,23 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
       return {canceled:false,filePath:target};
     };
   },file);
-  await clickTool(page,"#exportChat");
+  await header.getByRole("button",{name:"Export conversation as Markdown"}).click();
   await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Saved conversation as conversation-export.md"));
   const markdown=await fs.readFile(file,"utf8");
   assert.ok(markdown.includes(expected));
   assert.match(markdown,/## Assistant\n\nReply delivered/);
   await setPreset(originalPreset);
-  pass("A folded draft survived conversation adoption and preset restore, then copied, sent and exported verbatim");
+  await queueApproval(app,["Cancel","Confirm"]);
+  const remove=header.getByRole("button",{name:"Delete conversation"});
+  await remove.click();
+  await header.getByRole("button",{name:"Rename conversation"}).click();
+  await page.locator("#renameChatTitle").fill("Kept after cancel");
+  await page.locator("#saveChatTitle").click();
+  await page.getByRole("heading",{name:"Kept after cancel",exact:true}).waitFor();
+  assert.equal(await page.locator("#sessions").inputValue(),activeId);
+  await remove.click();
+  await page.waitForFunction(()=>!document.querySelector("#sessions").value);
+  await page.locator('[data-session-id="'+activeId+'"]').waitFor({state:"detached"});
+  assert.equal(await remove.isVisible(),false);
+  pass("The active conversation toolbar copied the full folded prompt, renamed and exported the chat, opened diagnostics, and required confirmation to delete");
 };

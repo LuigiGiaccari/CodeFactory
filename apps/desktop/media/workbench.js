@@ -164,6 +164,12 @@ function createAttachmentChips(by, post, review) {
 (() => {
   const by = id => document.getElementById(id);
   const settings = by("settingsDialog");
+  const exportChat = by("exportChat"), menuExportChat = by("menuExportChat");
+  menuExportChat.onclick = () => exportChat.click();
+  new MutationObserver(() => {
+    menuExportChat.hidden = exportChat.hidden;
+    menuExportChat.disabled = exportChat.disabled;
+  }).observe(exportChat,{attributes:true,attributeFilter:["hidden","disabled"]});
   const usageDetails = by("desktopUsageDetails");
   const usageDialog = by("insightsDialog");
   usageDialog.querySelector(".usage-overview").after(by("providerBudgetInline"));

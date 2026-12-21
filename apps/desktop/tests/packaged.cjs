@@ -27,7 +27,8 @@ async function checkComposerLayout(app, page) {
   try {
     for (const size of [[1180,720], [1024,768], [900,650], [460,440]]) {
       await resize(size);
-      for (const control of [page.locator("#troubleshoot"),page.locator("#toolsToggle")]) {
+      for (const id of ["copyPrompt","renameChat","exportChat","deleteChat","troubleshoot","toolsToggle"]) {
+        const control = page.locator("#"+id);
         const hit = await control.evaluate(element => {
           const box = element.getBoundingClientRect();
           const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
@@ -161,7 +162,7 @@ async function main() {
     await page.waitForFunction(() =>
       document.querySelector("#cost").textContent.startsWith("Conversation cost: "),
     );
-    await page.getByRole("button",{name:"Troubleshoot conversation",exact:true}).click();
+    await page.getByRole("button",{name:"Report a bug",exact:true}).click();
     await page.locator("#diagnosticSummary").filter({hasText:/Latest turn completed/}).waitFor();
     assert.equal(await page.locator("#includeTranscript").isChecked(), false);
     await page.locator("#description").fill("Review the displayed answer.");
