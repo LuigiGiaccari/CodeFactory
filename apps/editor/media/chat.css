@@ -9,11 +9,11 @@ header strong { font-size:1.35rem }
 button,select,textarea { font:inherit; color:inherit; border:1px solid GrayText; border-radius:5px; background:var(--vscode-input-background,Field); padding:.45rem .7rem }
 button { cursor:pointer } button:disabled { opacity:.55 } button:focus-visible,select:focus-visible,textarea:focus-visible { outline:2px solid Highlight }
 #send { background:var(--vscode-button-background,#37635f); color:var(--vscode-button-foreground,white) } #cancel { margin-left:auto }
-.chat-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem .8rem; flex:none; max-height:29%; overflow:auto }
+.chat-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem .8rem; flex:none; max-height:29%; overflow:auto; anchor-name:--conversation-actions }
 .chat-toolbar .tools, .composer-actions { margin:0; gap:.35rem }
 .chat-toolbar .tools { min-width:0 }
 .chat-toolbar select { max-width:100% }
-#moreActions { margin-left:auto; anchor-name:--conversation-actions }
+#moreActions { margin-left:auto }
 #conversationActions { margin:0; inset:auto; position-anchor:--conversation-actions; position-area:bottom span-left; justify-self:end; position-try-fallbacks:flip-block; max-height:75vh; max-width:95vw; overflow:auto; padding:.35rem; border:1px solid GrayText; border-radius:6px; background:var(--vscode-editor-background,Canvas); color:inherit }
 #conversationActions:popover-open { display:grid; gap:.15rem }
 #conversationActions button { text-align:left }

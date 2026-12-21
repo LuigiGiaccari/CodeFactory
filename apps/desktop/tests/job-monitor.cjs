@@ -113,7 +113,13 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
     const bounds = await panel.boundingBox();
     const send = await page.locator("#send").boundingBox();
     assert.ok(bounds && send && bounds.x>=0 && bounds.width+bounds.x<=460 && bounds.y+bounds.height<=send.y);
-    await page.locator("#jobMonitorCancel").click();
+    assert.ok(send.y+send.height<=620,"Send must stay inside the narrow window");
+    const cancelJob=panel.locator("#jobMonitorCancel");
+    await cancelJob.scrollIntoViewIfNeeded();
+    const cancelBounds=await cancelJob.boundingBox();
+    assert.ok(cancelBounds && cancelBounds.y>=bounds.y && cancelBounds.y+cancelBounds.height<=bounds.y+bounds.height,
+      "The job panel must show the entire Cancel job button");
+    await cancelJob.click();
     await toggle.filter({hasText:"Cancelled"}).waitFor();
   } finally {
     await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),original);

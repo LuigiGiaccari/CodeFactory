@@ -34,7 +34,8 @@ exports.verify=async function verify(page,workspace,engineHome) {
   const id=await exports.seed({workspace,engineHome});
   await page.locator("#new").click();
   await page.locator('[data-session-id="'+id+'"]').click();
-  await page.locator('#chat article[data-message-index="2"]').getByRole("button",{name:"Restart from here"}).press("Enter");
+  const turn=page.locator('#chat article[data-message-index="2"]').filter({has:page.getByText(prompt,{exact:true})});
+  await turn.getByRole("button",{name:"Restart from here",disabled:false}).press("Enter");
   await page.locator("#forkKeep:enabled").waitFor();
   const restore=page.getByRole("checkbox",{name:"Restore rounding.json",exact:true});
   const remove=page.getByRole("checkbox",{name:"Remove december-audit.csv",exact:true});

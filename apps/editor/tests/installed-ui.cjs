@@ -136,6 +136,8 @@ async function worktree(frame,workspace) {
   await git("add","--","workflow.txt");
   await git("commit","-qm","Fixture baseline");
   await click(frame,"Conversation actions");
+  // The split editor can scroll the trigger out of its toolbar while the menu is open.
+  await frame.locator(".chat-toolbar").evaluate(toolbar=>{toolbar.scrollTop=0;});
   await click(frame,"Worktrees");
   const dialog=frame.locator("#treesDialog[open]");
   await dialog.getByRole("textbox",{name:"Worktree title",exact:true}).fill("Workflow isolation");
