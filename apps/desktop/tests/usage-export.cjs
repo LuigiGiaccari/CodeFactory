@@ -37,9 +37,26 @@ module.exports = async function verifyUsageExport(app,panel,home,calls) {
     const rect=button.getBoundingClientRect();
     return button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
   }),"Usage close button remains reachable after scrolling");
+  const reopened=await panel.evaluate(async dialog=>{
+    const trigger=document.getElementById("openInsights");
+    const previousClose=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
+    // Reopen in the same task so Chromium still owes the preceding close event.
+    dialog.querySelector("#closeInsights").click();
+    const focusRestored=document.activeElement===trigger;
+    trigger.click();
+    const expandedAtOpen=dialog.querySelectorAll(".usage-section[open]").length;
+    const topAtOpen=dialog.querySelector(".insights-body").scrollTop;
+    const requests=dialog.querySelector("#usageRequestDetails");
+    if (!requests.open) requests.querySelector("summary").click();
+    const requestsOpened=requests.open;
+    await previousClose;
+    return {focusRestored,expandedAtOpen,topAtOpen,dialogOpen:dialog.open,requestsOpened,requestsOpen:requests.open};
+  });
+  assert.deepEqual(reopened,{focusRestored:true,expandedAtOpen:0,topAtOpen:0,dialogOpen:true,requestsOpened:true,requestsOpen:true});
   await close.click();
   assert.ok(await trigger.evaluate(button=>button===document.activeElement));
   await trigger.press("Enter");
+  await panel.waitFor();
   assert.equal(await panel.locator(".usage-section[open]").count(),0);
   await close.press("Escape");
   assert.ok(await trigger.evaluate(button=>button===document.activeElement));

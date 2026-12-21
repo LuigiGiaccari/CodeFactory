@@ -183,7 +183,10 @@ function createAttachmentChips(by, post, review) {
     usageDialog.querySelector(".insights-body").scrollTop=0;
   }
   resetUsageView();
-  usageDialog.addEventListener("close",resetUsageView);
+  // A queued close event can arrive after the next visit has already opened.
+  usageDialog.addEventListener("beforetoggle",event=>{
+    if (event.newState==="closed") resetUsageView();
+  });
   by("settingsToggle").addEventListener("click", () => { if (!settings.open) settings.showModal(); });
   by("setup").addEventListener("click", () => settings.close());
   const api = window.codefactory;
