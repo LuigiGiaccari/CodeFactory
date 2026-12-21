@@ -387,7 +387,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #projectToolDrawer #projectDiffRawToggle[aria-expanded="true"] { color:var(--accent); background:var(--side-selected) }
 #projectDiffPatch {
   flex:1; min-height:4rem; min-width:0; overflow:auto; border:1px solid var(--side-edge);
-  border-radius:6px; background:var(--field); font:400 var(--type-code)/1.55 var(--mono); tab-size:4;
+  border-radius:6px; background:var(--field); font:400 var(--type-code) var(--mono); tab-size:4;
 }
 #projectDiffRaw { margin:0; padding:8px; white-space:pre; font:inherit }
 #projectDiffPatch .diff-hunk {

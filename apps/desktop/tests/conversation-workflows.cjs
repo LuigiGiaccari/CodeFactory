@@ -87,6 +87,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     }
   }
   assert.ok(await page.locator("#projectDiffPatch").evaluate(patch => patch.scrollWidth === patch.clientWidth));
+  assert.match(await page.locator("#projectDiffReview .diff-add code").evaluate(code => getComputedStyle(code).fontFamily), /monospace/i);
   assert.ok(await page.locator("#projectDiffReview .diff-add code").evaluate(code =>
     code.clientHeight > parseFloat(getComputedStyle(code).lineHeight) * 2));
   await diffList.locator('[data-path="rail image.bin"]').click();
