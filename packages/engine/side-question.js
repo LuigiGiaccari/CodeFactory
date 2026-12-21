@@ -33,7 +33,8 @@ export async function runSideQuestion(parent, save, answer, finishFailure) {
     // A projected context can omit archived turns or earlier side exchanges.
     // Public transcript indices always refer to the parent journal.
     const result = await answer(scratch,saveExchange,parentStart);
-    return {...result, mode:parent.mode, userMessageIndex:parentStart, replyIndex:(parent.messageOffset ?? 0)+parent.messages.length-1};
+    return {...result, mode:parent.mode, compaction:parent.compaction ?? null, compactionCount:parent.compaction?.count ?? 0,
+      userMessageIndex:parentStart, replyIndex:(parent.messageOffset ?? 0)+parent.messages.length-1};
   } catch (error) {
     if (scratch.subagentTurns) parent.subagentTurns = scratch.subagentTurns;
     error.sessionId = parent.sessionId;
