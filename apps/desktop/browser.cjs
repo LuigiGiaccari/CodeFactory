@@ -31,11 +31,26 @@ function pageSelection(params) {
   return {text};
 }
 
-function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile) {
-  const {Menu, WebContentsView, session} = require("electron");
+function localPreview(address) {
+  const url = webAddress(address);
+  if (!url) return false;
+  const host = new URL(url).hostname;
+  return host === "localhost" || host === "[::1]" || /^127\.(?:\d+\.){2}\d+$/.test(host);
+}
+
+function annotationRegion(rect, size) {
+  if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isSafeInteger) ||
+      rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1 ||
+      rect.x + rect.width > size.width || rect.y + rect.height > size.height)
+    throw Error("Select an area within the preview.");
+  return {x:rect.x, y:rect.y, width:rect.width, height:rect.height};
+}
+
+function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, captureAnnotationTarget) {
+  const {Menu, WebContentsView, session, nativeImage} = require("electron");
   let view, region, mounted = false, disposed = false;
   let url = "", title = "", error = "", notice = "", failedUrl;
-  let selectionEpoch = 0, selectionMenu;
+  let selectionEpoch = 0, selectionMenu, snapshot;
 
   function invalidateSelection() {
     ++selectionEpoch;
@@ -48,6 +63,7 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile) {
     const contents = view?.webContents;
     const history = contents?.navigationHistory;
     notify({url, title, error, notice, loading: !!contents?.isLoadingMainFrame(),
+      canAnnotate:localPreview(contents?.getURL()) && !failedUrl && !contents.isLoadingMainFrame(),
       canGoBack: !!history?.canGoBack(), canGoForward: !!history?.canGoForward()});
   }
   function fail(message) { error = message; notice = ""; report(); }
@@ -187,15 +203,57 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile) {
       case "reload": if (failedUrl) navigate(failedUrl); else contents?.reload(); break;
     }
   }
+  async function annotate(request) {
+    if (disposed || win.isDestroyed()) throw Error("The browser is closed.");
+    if (request?.action === "begin") {
+      snapshot = undefined;
+      const contents = view?.webContents;
+      if (!mounted || !localPreview(contents?.getURL()) || failedUrl || contents.isLoadingMainFrame())
+        throw Error("Open a local preview before selecting an area.");
+      const attach = captureAnnotationTarget?.();
+      if (!attach) throw Error("Choose an idle workspace conversation to add a comment.");
+      const epoch = selectionEpoch, bounds = view.getBounds(), zoom = contents.getZoomFactor();
+      const capture = await contents.capturePage();
+      if (disposed || !mounted || epoch !== selectionEpoch || capture.isEmpty() ||
+          bounds.width !== view.getBounds().width || bounds.height !== view.getBounds().height || zoom !== contents.getZoomFactor())
+        throw Error("The preview changed. Select the area again.");
+      // Use one pixel representation for both the selector and the final crop at any display scale.
+      const png = capture.toPNG();
+      const image = nativeImage.createFromBuffer(png);
+      const size = image.getSize(), token = require("node:crypto").randomUUID();
+      const viewport = {width:Math.round(bounds.width / zoom), height:Math.round(bounds.height / zoom)};
+      snapshot = {image,size,token,attach,viewport,zoom};
+      return {token, image:"data:image/png;base64," + png.toString("base64"), ...size};
+    }
+    if (!snapshot || snapshot.token !== request?.token) throw Error("Select the preview area again.");
+    if (request.action === "cancel") { snapshot = undefined; return; }
+    if (request.action !== "stage") throw Error("Unknown annotation action.");
+    const {image,size,attach,viewport,zoom} = snapshot;
+    const rect = annotationRegion(request.rect,size);
+    const comment = typeof request.comment === "string" && request.comment.trim();
+    if (!comment || comment.length > 1000) throw Error("Add a comment of up to 1000 characters.");
+    const x = Math.floor(rect.x * viewport.width / size.width), y = Math.floor(rect.y * viewport.height / size.height);
+    const right = Math.ceil((rect.x + rect.width) * viewport.width / size.width);
+    const bottom = Math.ceil((rect.y + rect.height) * viewport.height / size.height);
+    const caption = `Viewport ${viewport.width} × ${viewport.height} CSS pixels at ${Math.round(zoom * 100)}% zoom\nRegion (${x}, ${y}), ${right-x} × ${bottom-y} CSS pixels\n${comment}`;
+    if (snapshot.saving) throw Error("The annotation is already being attached.");
+    const current = snapshot;
+    current.saving = true;
+    try {
+      await attach(image.crop(rect).toPNG(), caption);
+      if (snapshot === current) snapshot = undefined;
+    } finally { current.saving = false; }
+  }
   function dispose() {
     if (disposed) return;
     disposed = true;
+    snapshot = undefined;
     invalidateSelection();
     region = undefined;
     layout();
     if (view && !view.webContents.isDestroyed()) view.webContents.close({waitForBeforeUnload:false});
   }
-  return {handle, dispose};
+  return {handle, annotate, dispose};
 }
 
-module.exports = {createBrowserPane, pageSelection, webAddress, viewportBounds};
+module.exports = {createBrowserPane, pageSelection, webAddress, viewportBounds, localPreview, annotationRegion};

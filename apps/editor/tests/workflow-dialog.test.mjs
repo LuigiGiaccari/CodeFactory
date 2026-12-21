@@ -18,7 +18,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
     if (client==="editor" && id==="pastedText") return null;
     if (!elements.has(id)) elements.set(id,{
       value:"",open:false,disabled:false,children:[],style:{},dataset:{},getBoundingClientRect:()=>({top:0,bottom:0}),
-      focus(){}, reset(){}, setAttribute(name,value) { this[name]=value; },
+      focus(){}, reset(){}, setAttribute(name,value) { this[name]=value; }, removeAttribute(name) { delete this[name]; },
       addEventListener(name,fn){ this["on"+name]=fn; },
       showModal() { this.open=true; active=id; },
       close() { this.open=false; if (active===id) active=undefined; },
@@ -604,6 +604,24 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("usageTokens").textContent,"0 tokens");
     assert.equal(ui.get("usageHits")["aria-description"],"No provider calls recorded.");
     assert.equal(ui.get("usageContextMeter").hidden,true);
+  });
+
+  test(client+" updates the open next-request breakdown when the draft estimate changes", t => {
+    t.mock.timers.enable({apis:["setTimeout"]});
+    const ui=view(client);
+    ui.receive({type:"location",workspaceKey:"project",draftKey:"project.new",conversationKey:"scope"});
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey:"scope"});
+    ui.click("openInsights");
+    const render = breakdown => {
+      ui.get("prompt").value="Explain the failure.";
+      ui.get("prompt").oninput();
+      t.mock.timers.tick(300);
+      ui.receive({type:"contextEstimate",ticket:ui.sent.at(-1).ticket,estimatedTokens:200,breakdown});
+      return ui.get("draftTokenSources").children.map(row=>row.textContent);
+    };
+    const draft={label:"Draft message",tokens:10};
+    assert.deepEqual(render([{label:"Attachment · failure.log",tokens:190},draft]),["Attachment · failure.log · 190 tokens","Draft message · 10 tokens"]);
+    assert.deepEqual(render([draft]),["Draft message · 10 tokens"]);
   });
   test(client+" holds queued messages after cancellation and reopening until Send next",()=>{
     const saved=new Map(), ready={type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],sessionId:"session",conversationKey:"key"};

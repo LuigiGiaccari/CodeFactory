@@ -412,6 +412,11 @@ async function initialize() {
     const chat = fromChat(event);
     if (chat) chat.browser.handle(request);
   });
+  ipcMain.handle("codefactory:annotate-preview", (event, request) => {
+    const chat = fromChat(event);
+    if (!chat) throw Error("Open a workspace conversation to annotate its preview.");
+    return trackAction(chat.browser.annotate(request));
+  });
   ipcMain.handle("codefactory:theme", async (event, theme) => {
     if (!fromChat(event) || !["dark","light"].includes(theme)) throw Error("Invalid theme.");
     await save({theme});
@@ -449,6 +454,7 @@ async function initialize() {
   for (const project of settings.projects || []) bindFolderIdentities(project);
   const {changedFilesInChat,recordedFileAtTurn} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
+  const workspaceMentions = await import(pathToFileURL(path.join(__dirname,"engine/workspace-mentions.js")).href);
   const {draftAttachmentStore} = await import(pathToFileURL(path.join(__dirname,"engine/draft-attachments.js")).href);
   ipcMain.handle("codefactory:project-sessions", async (event, id) => {
     if (!fromChat(event)) throw Error("Open a Desktop window to view project conversations.");
@@ -697,7 +703,10 @@ async function initialize() {
     const browser = createBrowserPane(win, state => send({type:"browserState",...state}), () => {
       const key=host.selectionTarget(), workspace=host.activeWorkspace();
       if (key) return text=>host.attachSelection({kind:"text",name:"Web selection",text},workspace,key);
-    }, () => send({type:"openQuickFile"}));
+    }, () => send({type:"openQuickFile"}), () => {
+      const key=host.selectionTarget(), workspace=host.activeWorkspace();
+      if (key) return (bytes, caption) => host.attachSelection(reviewImage("Preview region.png",bytes,caption),workspace,key);
+    });
     let revision = 0, locationRevision = 0;
     async function refreshHistory() {
       const workspace = publishedWorkspace(chat), key = chat.workspaceKey, ticket = ++revision;
@@ -722,6 +731,7 @@ async function initialize() {
       return path.basename(filePath);
     }
     const host = createChatHost({
+      workspaceMentions,
       promptDrafts:parallel ? undefined : settings.promptDrafts,
       savePromptDrafts:parallel ? undefined : promptDrafts => save({promptDrafts}),
       getSetupPermissions:parallel ? undefined : key => settings.setupActPermissions?.[key],

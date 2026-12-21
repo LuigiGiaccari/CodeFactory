@@ -6,6 +6,7 @@ import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { estimateTokens } from "../packages/engine/context.js";
 import { readManifest } from "../packages/engine/sessions.js";
+import imageFixture from "./attachment-fixture.cjs";
 
 test("cold automatic, aliased and pinned routes use their model's input capacity for memory",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-route-memory-"));
@@ -65,6 +66,24 @@ test("the read-only draft estimate includes the context used to route and send e
   const input = {workspace,prompt:"Explain this function.",mode:"ask",
     attachments:[await engine.readSelection(workspace,"src/sum.js",1,1)]};
   const preview = await engine.estimateContext(input);
+  const rows = new Map(preview.breakdown.map(row => [row.label,row.tokens]));
+  assert.ok(rows.get("Instruction files") > 0);
+  assert.ok(rows.get("Memory") > 0);
+  assert.equal(rows.get("Tool definitions"),preview.toolTokens);
+  assert.ok(rows.get("Attachment 1 · src/sum.js") > 0);
+  const large = {kind:"text",name:"diagnostics.log",text:"error\t404\r\n".repeat(3000)};
+  const expanded = await engine.estimateContext({...input,attachments:[...input.attachments,large]});
+  assert.equal(expanded.breakdown[0].label,"Attachment 2 · diagnostics.log");
+  assert.equal(expanded.breakdown.reduce((sum,row) => sum + row.tokens,0),expanded.estimatedTokens);
+  assert.equal(expanded.overBudget,true);
+  assert.deepEqual((await engine.estimateContext(input)).breakdown,preview.breakdown);
+  const crop={kind:"image",name:"Preview region.png",bytes:imageFixture.png};
+  const pair=await engine.estimateContext({...input,attachments:[crop,{...crop,caption:"Second crop"}]});
+  const crops=pair.breakdown.filter(row=>row.label.includes(crop.name));
+  assert.deepEqual(crops.map(r=>r.label),["Attachment 2 · Preview region.png","Attachment 1 · Preview region.png"]);
+  assert.ok(crops.every(row=>row.tokens>=pair.imageTokens/2));
+  assert.equal(pair.breakdown.reduce((sum,row)=>sum+row.tokens,0),pair.estimatedTokens);
+  assert.equal(calls.length,0);
   const imageInput = {...input,features:{hasImages:true}};
   const incompatible = await engine.estimateContext({...imageInput,model:"large",prompt:"/model small Describe the image."});
   assert.equal(incompatible.model,undefined);
@@ -90,6 +109,7 @@ test("the read-only draft estimate includes the context used to route and send e
   const followup = {workspace,sessionId:first.sessionId,mode:"act",prompt:"Give an example."};
   const before = await readManifest(home,workspace,first.sessionId);
   const estimate = await engine.estimateContext(followup);
+  assert.ok(estimate.breakdown.some(row => row.label === "Conversation history" && row.tokens > 0));
   assert.deepEqual(await readManifest(home,workspace,first.sessionId),before);
   assert.equal(calls.length,1);
   await engine.run(followup);
