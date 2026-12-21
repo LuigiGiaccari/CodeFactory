@@ -6,7 +6,7 @@ import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { createProjectConversation, projectContext } from "../packages/engine/project-context.js";
 import { setWorkspaceStorageAliases } from "../packages/engine/workspace-storage.js";
-import { acknowledgeAttention, listSessions, readManifest } from "../packages/engine/sessions.js";
+import { acknowledgeAttention, listSessions, preferenceStem, readManifest, withSession } from "../packages/engine/sessions.js";
 import projects from "../apps/desktop/projects.cjs";
 
 test("selected repositories survive resume with scoped guidance, read approvals and versioned review", async t => {
@@ -53,6 +53,12 @@ test("selected repositories survive resume with scoped guidance, read approvals 
   assert.equal(projects.attentionItems([first],[])[0].status,"Ready for review");
   await acknowledgeAttention(home,workspace,first);
   assert.deepEqual(projects.attentionItems(await entries(),[]),[]);
+  await resumed.suggestPrompt({...choice,draft:"Check the library"});
+  const [afterSuggestion] = await entries();
+  assert.equal(afterSuggestion.reviewed,true,"A metered suggestion reopened a reviewed result");
+  await resumed.setMode({...choice,mode:"ask"});
+  await acknowledgeAttention(home,workspace,first);
+  assert.deepEqual(projects.attentionItems(await entries(),[]),[]);
   await resumed.run({...choice,prompt:"Summarize"});
   const [newer] = await entries();
   assert.equal(newer.reviewed,false);
@@ -66,6 +72,85 @@ test("selected repositories survive resume with scoped guidance, read approvals 
   const state = await resumed.sessionState({workspace,sessionId:fork.sessionId});
   assert.deepEqual(state.projectRoots,[library]);
   assert.deepEqual(state.forkedFrom,{sessionId,turn:2,index:point.index});
+});
+
+test("legacy reviews survive metadata saves and later results stay distinct when the clock repeats or moves back", async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-version-"));
+  t.after(() => fs.rm(tmp,{recursive:true,force:true}));
+  const home = path.join(tmp,"private"), workspace = path.join(tmp,"workspace");
+  await fs.mkdir(workspace);
+  const instant = Date.UTC(2030,0,1);
+  t.mock.timers.enable({apis:["Date"],now:instant});
+  const id = await withSession(home,workspace,undefined,async (session,_root,save) => {
+    session.messages.push({role:"user",content:"Review this"},{role:"assistant",content:"First result"});
+    session.outcome="complete";
+    await save();
+    return session.sessionId;
+  });
+  const stem = await preferenceStem(home,workspace,id);
+  const legacy = await readManifest(home,workspace,id);
+  delete legacy.attentionAt;
+  await fs.writeFile(stem+".json",JSON.stringify(legacy));
+  await fs.writeFile(stem+".reviewed",legacy.updatedAt);
+  const review = async () => (await listSessions(home,workspace,undefined,true))[0];
+  await withSession(home,workspace,id,async (session,_root,save) => { session.mode="plan"; await save(); });
+  let current = await review();
+  assert.equal(current.reviewed,true);
+  assert.equal(current.updatedAt,legacy.updatedAt);
+  for (const now of [instant,instant-5000]) {
+    t.mock.timers.setTime(now);
+    await withSession(home,workspace,id,async (session,_root,save) => {
+      session.messages.push({role:"user",content:"Continue"},{role:"assistant",content:"Next result"});
+      await save();
+    });
+    const next = await review();
+    assert.ok(next.updatedAt > current.updatedAt);
+    assert.equal(next.reviewed,false);
+    assert.equal((await listSessions(home,workspace))[0].updatedAt,new Date(now).toISOString());
+    await assert.rejects(acknowledgeAttention(home,workspace,current),/changed/);
+    await acknowledgeAttention(home,workspace,next);
+    current=next;
+  }
+});
+
+test("a delayed review from another window cannot overwrite acknowledgement of a newer result", async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-overlap-"));
+  t.after(() => fs.rm(tmp,{recursive:true,force:true}));
+  const home=path.join(tmp,"private"), workspace=path.join(tmp,"workspace");
+  await fs.mkdir(workspace);
+  const answer = id => withSession(home,workspace,id,async (session,_root,save) => {
+    session.messages.push({role:"user",content:"Continue"},{role:"assistant",content:"Done"});
+    session.outcome="complete";
+    await save();
+    return session.sessionId;
+  });
+  const id=await answer(), marker=(await preferenceStem(home,workspace,id))+".reviewed";
+  const review = async () => acknowledgeAttention(home,workspace,(await listSessions(home,workspace,undefined,true))[0]);
+  const pending=Promise.withResolvers(), release=Promise.withResolvers(), queued=Promise.withResolvers();
+  const rename=fs.rename, open=fs.open;
+  let delayed=false;
+  t.mock.method(fs,"rename",async (from,to) => {
+    if (to===marker && !delayed) {
+      delayed=true;
+      pending.resolve();
+      await release.promise;
+    }
+    return rename(from,to);
+  });
+  t.mock.method(fs,"open",async (file,...options) => {
+    try { return await open(file,...options); }
+    catch (error) { if (file===marker+".lock" && error.code==="EEXIST") queued.resolve(); throw error; }
+  });
+  const earlier=review();
+  let later;
+  try {
+    await pending.promise;
+    await answer(id);
+    later=review();
+    await Promise.race([later,queued.promise]);
+  } finally { release.resolve(); }
+  await Promise.all([earlier,later]);
+  assert.equal((await listSessions(home,workspace,undefined,true))[0].reviewed,true);
 });
 
 test("reconnecting a project folder preserves the selected repository when another folder takes its old path", async t => {

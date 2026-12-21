@@ -558,14 +558,15 @@ async function runTurn(config, home, session, root, save, request, input, permis
         if (!emitted && result.text) { activity.text(); fullText += result.text; onText?.(result.text); }
         break;
       } catch (error) {
-        if (error.contextOverflow) {
-          if (emitted || signal?.aborted || recoveredOverflow) throw error;
+        if (signal?.aborted || emitted) throw error;
+        if (error.contextOverflow && !recoveredOverflow) {
           recoveredOverflow = true;
-          if (!await compact("overflow", selected)) throw error;
-          retryingSmallerRequest = true;
-          continue;
+          if (await compact("overflow", selected)) {
+            retryingSmallerRequest = true;
+            continue;
+          }
         }
-        if (signal?.aborted || emitted || !error.retryable || current + 1 >= choice.candidates.length) throw error;
+        if ((!error.retryable && !error.contextOverflow) || current + 1 >= choice.candidates.length) throw error;
         current++;
       }
     }

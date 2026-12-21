@@ -114,7 +114,7 @@ function sameFile(a, b) {
 async function findFiles(workspace, input, searchWorkspace, signal) {
   if (typeof input !== "string" || input.length > 256)
     throw Error("Enter a filename or relative path of up to 256 characters.");
-  const query = input.trim().replaceAll("\\","/");
+  const query = input.trim().replaceAll("\\","/").replace(/^(?:\.\/)+/,"");
   if (!query) return {paths:[],truncated:false};
   const [name, number, ...extra] = query.split(":");
   if (number !== undefined && (!/^[0-9]+$/.test(number) || Number(number) < 1 ||

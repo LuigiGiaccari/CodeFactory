@@ -43,6 +43,19 @@ test("skips decisions for explicit selections, priority, images, deterministic l
   }
 });
 
+test("disabled and failed aliases skip the paid decision call for the main turn and delegated workers",async () => {
+  const cfg = {...config,aliases:{exact:{OldSelector:"decision"},prefixes:[{from:"legacy-d",to:"d"}]}};
+  let calls = 0;
+  const complete = async () => { calls++; return result("planner",.9); };
+  for (const isSubAgent of [false,true]) {
+    for (const exclusions of [{disabledModels:["oldselector"]},{failedModels:["legacy-decision"]}]) {
+      const current = {...request,isSubAgent,...exclusions};
+      assert.deepEqual(await choose(current,{complete},cfg),selectRoute(cfg,current));
+    }
+  }
+  assert.equal(calls,0);
+});
+
 test("shares in-flight duplicate decisions and respects the per-turn budget, including failures",async () => {
   let count = 0;
   const opts = {cache:new Map(),complete:async () => { count++; return result("planner",.95); }};
