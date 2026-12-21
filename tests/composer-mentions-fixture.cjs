@@ -7,7 +7,16 @@ module.exports=async function verifyMention(page,{query,option,reference,expecte
   const rows=page.locator("#mentionOptions [role=option]");
   const draft="Inspect @"+query;
   await prompt.fill(draft);
-  await rows.filter({hasText:option}).first().waitFor();
+  try { await rows.filter({hasText:option}).first().waitFor(); }
+  catch (error) {
+    const state=await page.evaluate(()=>({
+      prompt:document.querySelector("#prompt").value,
+      pickerHidden:document.querySelector("#mentionPicker").hidden,
+      status:document.querySelector("#mentionStatus").textContent,
+      options:document.querySelector("#mentionOptions").innerText,
+    }));
+    throw Error(error.message+"\nComposer state: "+JSON.stringify(state));
+  }
   await prompt.press("Escape");
   await page.locator("#mentionPicker").waitFor({state:"hidden"});
   assert.equal(await prompt.inputValue(),draft);
