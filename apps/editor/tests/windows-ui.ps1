@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Phase,[Parameter(Mandatory)][int]$ExtensionPid,
+param([Parameter(Mandatory)][string]$Phase,[Parameter(Mandatory)][int]$EditorPid,
       [Parameter(Mandatory)][ValidateSet('ApproveEdit','DeclineEdit','ApproveCommand','DeclineCommand','Repair','Confirm','RejectPatch','AcceptPatch','SelectFile')][string]$Action,
       [string]$FilePath)
 $ErrorActionPreference = 'Stop'
@@ -21,26 +21,22 @@ function Find-Element($Parent,$Scope,[string]$Label,$Type) {
 }
 $desc = [System.Windows.Automation.TreeScope]::Descendants
 $type = [System.Windows.Automation.ControlType]
-$qaRoot = [IO.Path]::GetDirectoryName($env:CODEFACTORY_QA_RECEIPT)
-$qaPids = @()
-$ancestor = Get-CimInstance Win32_Process -Filter "ProcessId=$ExtensionPid"
-while ($ancestor -and $ancestor.Name -match '^Code\.exe$') {
-    if ($ancestor.CommandLine -and $ancestor.CommandLine.Contains($qaRoot)) { $qaPids += [int]$ancestor.ProcessId }
-    $ancestor = Get-CimInstance Win32_Process -Filter "ProcessId=$($ancestor.ParentProcessId)"
-}
+if (!$env:CODEFACTORY_QA_TITLE) { throw "[$Phase] Missing the isolated editor window title." }
+$processCondition = [System.Windows.Automation.PropertyCondition]::new(
+    [System.Windows.Automation.AutomationElement]::ProcessIdProperty,$EditorPid)
 $window = $null
-for($iteration=0;$iteration -lt 40 -and !$window;$iteration++) {
-    foreach($processId in $qaPids) {
-        $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$processId)
-        $walls = $root.FindAll([System.Windows.Automation.TreeScope]::Children,$condition)
-        foreach($candidate in $walls) {
-            if($candidate.Current.ControlType -eq $type::Window) { $window=$candidate; break }
+for ($iteration=0; $iteration -lt 40 -and !$window; $iteration++) {
+    $candidates = $root.FindAll([System.Windows.Automation.TreeScope]::Children,$processCondition)
+    foreach ($candidate in $candidates) {
+        if ($candidate.Current.ControlType -eq $type::Window -and
+            $candidate.Current.Name.EndsWith($env:CODEFACTORY_QA_TITLE,[StringComparison]::Ordinal)) {
+            if ($window) { throw "[$Phase] Multiple editor windows match this run's title." }
+            $window = $candidate
         }
-        if($window){ break }
     }
-    if(!$window){Start-Sleep -Milliseconds 200}
+    if (!$window) { Start-Sleep -Milliseconds 200 }
 }
-if(!$window){throw "[$Phase] Could not locate the isolated editor window using its process ancestry."}
+if (!$window) { throw "[$Phase] Could not locate this run's editor window in process $EditorPid." }
 function Click-Button([string]$Name) {
     $condition = Element-Condition $Name $type::Button
     for ($i=0; $i -lt 100; $i++) {
@@ -65,11 +61,13 @@ function Select-File([string]$File) {
     $class = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ClassNameProperty,'#32770')
     $picker = $null
     for ($i=0;$i -lt 60 -and !$picker;$i++) {
-        $dialogs = $root.FindAll([System.Windows.Automation.TreeScope]::Children,$class)
-        foreach ($candidate in $dialogs) {
-            if ($candidate.Current.ProcessId -in $qaPids) { $picker = $candidate; break }
+        $picker = $window.FindFirst($desc,$class)
+        if (!$picker) {
+            $condition = [System.Windows.Automation.AndCondition]::new($class,$processCondition)
+            $dialogs = $root.FindAll([System.Windows.Automation.TreeScope]::Children,$condition)
+            if ($dialogs.Count -gt 1) { throw "[$Phase] Multiple native file pickers in the isolated editor." }
+            if ($dialogs.Count -eq 1) { $picker = $dialogs[0] }
         }
-        if (!$picker) { $picker = $window.FindFirst($desc,$class) }
         if (!$picker) { Start-Sleep -Milliseconds 150 }
     }
     if (!$picker) { throw 'No file picker opened in the isolated editor.' }

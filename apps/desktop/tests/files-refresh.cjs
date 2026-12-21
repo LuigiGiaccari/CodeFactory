@@ -97,5 +97,6 @@ module.exports = async function verifyFileRefresh(page, workspace) {
   assert.equal(await orders.getAttribute("aria-expanded"),"true");
   await page.locator("#sideCloseFile").click();
   await orders.click();
+  await fs.rm(folder,{recursive:true});
   console.log("Files refreshed a second-page preview in place, preserved expansion and scroll, and reported a removed file.");
 };

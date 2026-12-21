@@ -107,7 +107,7 @@ async function skillControls(frame,workspace) {
 
 async function native(phase,action,file) {
   const args=["-NoProfile","-NonInteractive","-File",path.join(__dirname,"windows-ui.ps1"),
-    "-Phase",phase,"-ExtensionPid",String(process.pid),"-Action",action];
+    "-Phase",phase,"-EditorPid",process.env.CODEFACTORY_QA_EDITOR_PID,"-Action",action];
   if (file) args.push("-FilePath",file);
   await execFile("powershell.exe",args,{timeout:70000,windowsHide:true});
 }
