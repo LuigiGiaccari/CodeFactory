@@ -377,7 +377,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 [data-kind="selection"] .attachment-symbol::before { content: "‹›"; color: var(--accent); font: bold .95rem monospace }
 .attachment-thumbnail { flex: none; width: 21px; height: 21px; object-fit: contain; border-radius: 3px }
 .composer-actions, .composer-options { display: flex; align-items: center; min-width: 0 }
-.composer-actions { gap:6px; margin-top:5px; border-top:1px solid var(--side-edge); padding-top:5px }
+.composer-actions { container:composer-toolbar / inline-size; gap:6px; margin-top:5px; border-top:1px solid var(--side-edge); padding-top:5px }
 .composer-options {
   flex:1; gap:4px;
   padding-inline-start:6px; border-inline-start:1px solid var(--side-edge);
@@ -488,6 +488,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 @container (max-width:580px) {
   .composer-dock { width:calc(100% - 20px) }
   .composer-actions { gap:3px }
+}
+@container composer-toolbar (max-width:40rem) {
   .composer-options { padding-inline-start:3px; gap:2px }
   #attachToggle, #writingTools { min-width:30px; min-height:30px; justify-content:center }
   .composer-actions .toolbar-label, #writingTools .disclosure-arrow, #send kbd { display:none }
