@@ -12,6 +12,56 @@ export function estimateTokens(messages) {
   return Math.ceil(Buffer.byteLength(JSON.stringify(messages)) / 4);
 }
 
+// Use the same serialized representation as estimateTokens. Assign message
+// framing to its source and round cumulative bytes so the rows sum to the meter.
+export function draftTokenBreakdown(messages, {draft, changeNotice, sections, attachments, images, rules, memory, toolTokens}) {
+  const groups = new Map();
+  const add = (label, bytes) => groups.set(label, (groups.get(label) ?? 0) + bytes);
+  const textBytes = text => Buffer.byteLength(JSON.stringify(text)) - 2;
+  add("Request framing", 2 + Math.max(0, messages.length - 1));
+  for (const message of messages) {
+    let bytes = Buffer.byteLength(JSON.stringify(message));
+    if (message === draft) {
+      if (changeNotice) {
+        const noticeBytes = textBytes(changeNotice);
+        add("Workspace changes",noticeBytes);
+        bytes -= noticeBytes;
+      }
+      let nextImage = 0;
+      for (const [index, section] of sections.entries()) {
+        const contentBytes = textBytes(section);
+        bytes -= contentBytes;
+        const item = attachments[index];
+        const pixels = item.kind === "image" ? images[nextImage++].tokens : 0;
+        add("Attachment " + (index + 1) + " · " + item.name, contentBytes + 4 * pixels);
+      }
+      add("Draft message", bytes);
+    } else if (message.role === "tool") {
+      add("Tool output", bytes);
+    } else if (message.role === "system" && message === messages[0]) {
+      for (const [label,text] of [["Instruction files",rules],["Memory",memory]]) {
+        if (!text) continue;
+        const size = textBytes(text);
+        add(label, size);
+        bytes -= size;
+      }
+      add("System instructions", bytes);
+    } else {
+      add("Conversation history", bytes);
+    }
+  }
+  let bytes = 0;
+  const rows = [];
+  for (const [label, size] of groups) {
+    const before = Math.ceil(bytes / 4);
+    bytes += size;
+    const tokens = Math.ceil(bytes / 4) - before;
+    if (tokens) rows.push({label, tokens});
+  }
+  if (toolTokens) rows.push({label:"Tool definitions", tokens:toolTokens});
+  return rows.sort((a,b) => b.tokens - a.tokens);
+}
+
 export function budget(config, model, multiplier=1) {
   const entry = config.models.find(candidate => candidate.id === model);
   const capacity = Math.floor(modelInputCapacity(entry ?? {})/Math.max(1,multiplier));

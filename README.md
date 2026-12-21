@@ -34,6 +34,8 @@ node apps/cli/main.js chat
 
 `route` displays the ordered candidates without sending a model request. Pass `--profile <lane>` to choose a routing profile or `--model <id>` to pin one model. In a terminal, chat streams the response and asks before writing a file by default. Pipeline callers can use `run --stdin --json` and explicitly allow edits with `--approve-edits`. Use `--no-tools` for conversation without workspace tools. Saved sessions are under the user data directory, keyed by workspace. Use `sessions` to list them and `--session <id>` to continue one.
 
+Use `git diff | codefactory run --stdin --prompt "Find missing tests"` to send an instruction along with piped material. With `--stdin` alone, the pipe supplies the entire prompt.
+
 Use `codefactory run --stdin --stream` to follow a batch run from CI. Each stdout line is a JSON object. `activity` events name the phase, model and current tool when applicable. `text` events carry answer fragments. The last event has `type: "result"` and a status of `succeeded`, `failed` or `cancelled`. A successful result includes the session ID, answer and cost. Errors also go to stderr and set a nonzero exit code. With `--output-schema`, the stream omits draft text and returns the validated JSON in the terminal event's `value` field.
 
 A minimal external profile for a local service can use this shape. Replace the sample model ID with one the service accepts.
@@ -136,6 +138,8 @@ A command approval file limits the run to its listed commands even when automati
 Workspace search accepts a workspace-relative `folder` and a filename pattern such as `*.cpp` in `fileGlob`. Patterns apply recursively under the selected folder. Filename searches rank exact names and stems first. Text searches prioritize whole identifiers and qualified names within the scan limit.
 
 ### Project instructions and precise edits
+
+CodeFactory runs up to four adjacent, automatically approved file reads or searches at once. Results stay in request order. Edits and operations requiring approval run in sequence. With automatic reads enabled, the next turn also tells the model which previously edited paths changed or disappeared on disk, including after a conversation resumes.
 
 Put project instructions in `AGENTS.md` at the workspace root. Put directory-specific guidance in a nested `AGENTS.md`. The engine loads applicable guides as it works on a path. You can also give the CLI a relative path with `run --path src/parser.js`. For personal instructions, set `rules.userFiles` to an array of absolute paths outside the workspace in your private profile. Applicable instruction text is sent to the configured model. Set `rules.enabled` to `false` to disable instruction files, or change `rules.maxTokens` from its default of 4,000. With `--no-tools`, only configured personal instructions can load.
 
@@ -428,6 +432,10 @@ An unsent **New conversation** also remembers its mode and chosen model. If the 
 
 ### Selected code, images and editor diagnostics
 
+In the Desktop or VS Code composer, type `@` followed by part of a filename or symbol. Choose a result by its workspace-relative path and inspect it in **Review attachments**. VS Code uses language-service symbols and includes unsaved editor text. Desktop lists matching identifier locations with their source lines.
+
+To mark a visual issue, open a local page in Desktop’s **Browser**, choose **Annotate**, select a region, and add a comment. **Add to message** stages the crop, comment, viewport dimensions, and zoom together for review before sending.
+
 The CLI accepts workspace-relative, inclusive line ranges and image files. Repeat either flag to attach more than one item.
 
 ```sh
@@ -448,6 +456,8 @@ In Act mode, ask the assistant to rename a symbol and its references. The editor
 
 ### Draft context and turn activity
 
+Open **Usage → Tokens, context and models**. Under **Next request**, expand **Estimated tokens by source** to see a local estimate for the current draft. It ranks the draft, individual attachments, earlier messages, tool output, instruction files, memory and tool definitions by their contribution. Adding or removing an attachment updates the list.
+
 The **Response detail** dropdown controls subsequent replies. New installations start on **Compact**, which requests concise answers and reduces reasoning effort when the model supports it. **Model default** uses the profile's normal behavior. **Detailed** requests a fuller explanation. An existing saved choice still applies after upgrading.
 
 Desktop and VS Code estimate input tokens as you type. The estimate includes active conversation history, applicable instructions and memory, the draft and attachments, and the tools available in the selected mode. Routing and automatic compaction use the same estimate. Editing a draft computes the estimate locally. Provider token counts can differ.
@@ -462,7 +472,7 @@ Open **Usage** to search the three most recent model requests for the conversati
 
 New conversations start with a USD 5 spending threshold. Existing conversations keep their saved setting. To change it, enter a currency and amount in **Usage**. Once recorded charges in that currency reach the threshold, the next potentially paid call pauses. Confirm the displayed increase to continue, or clear the amount for unlimited spending. Calls already in flight can finish above the threshold, and charges with unknown prices remain visible in the ledger. CLI users can set the same threshold with `codefactory cost --session <id> --budget "USD 1.50"` and remove it with `--budget off`.
 
-CodeFactory puts reusable instructions ahead of response detail and output-format requirements for both direct and routed models. During a tool-using turn or a delegated investigation, the router can retain a successful fallback across reads while it remains eligible. An explicit model assignment takes priority, and automatic small-worker routing still enforces the limit of 100,000 estimated input tokens.
+CodeFactory puts reusable instructions ahead of response detail and output-format requirements for both direct and routed models. It appends workspace change notices to the current request so earlier messages remain reusable. During a tool-using turn or a delegated investigation, the router can retain a successful fallback across reads while it remains eligible. An explicit model assignment takes priority, and automatic small-worker routing still enforces the limit of 100,000 estimated input tokens.
 
 If a model's gateway accepts ephemeral cache markers on text content blocks, set `"promptCache": "content-blocks"` on its entry in your private profile. CodeFactory marks the reusable system instructions and the growing conversation or investigation history, including tool results. One-off operations such as generating a summary mark only their reusable instructions. Check **Usage** for the cache reads and writes reported by the provider.
 

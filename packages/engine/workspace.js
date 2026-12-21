@@ -27,6 +27,8 @@ function isWithin(root, target) {
   return rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);
 }
 
+export class NonRegularWorkspacePath extends Error {}
+
 export async function targetFile(root, ref) {
   if (typeof ref !== "string" || !ref.trim() || path.isAbsolute(ref) || /[:\0]/.test(ref) ||
       (path.sep === "/" && ref.includes("\\"))) throw new Error("Use a relative workspace file path.");
@@ -34,7 +36,7 @@ export async function targetFile(root, ref) {
   if (parts.some(part => part === ".." || part.toLowerCase() === ".git")) throw new Error("File path is outside the editable workspace.");
   const target = path.resolve(root, ref);
   const parent = await fs.realpath(path.dirname(target));
-  if (path.relative(parent,path.dirname(target)) !== "") throw new Error("Select a regular workspace directory without symbolic links.");
+  if (path.relative(parent,path.dirname(target)) !== "") throw new NonRegularWorkspacePath("Select a regular workspace directory without symbolic links.");
   if (!isWithin(root, parent) || !isWithin(root, target) || target === root ||
       path.relative(root,parent).split(path.sep).some(part => part.toLowerCase() === ".git"))
     throw new Error("File path is outside the workspace.");
@@ -42,7 +44,7 @@ export async function targetFile(root, ref) {
   let stat;
   try { stat = await fs.lstat(file); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
-  if (stat && (!stat.isFile() || stat.isSymbolicLink())) throw new Error("Select a regular workspace file.");
+  if (stat && (!stat.isFile() || stat.isSymbolicLink())) throw new NonRegularWorkspacePath("Select a regular workspace file.");
   return { file, stat };
 }
 

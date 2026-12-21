@@ -6,6 +6,7 @@ import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { readManifest, withSession } from "../packages/engine/sessions.js";
 import { normalizeProfile } from "../packages/engine/profile.js";
+import attachmentFixture from "./attachment-fixture.cjs";
 
 async function fixture(t, respond, settings={}) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-input-"));
@@ -22,6 +23,160 @@ async function fixture(t, respond, settings={}) {
   });
   return {engine:await createEngine({profilePath,home}),workspace,home,calls};
 }
+
+function toolCall(id,name,args) {
+  return {id,type:"function",function:{name,arguments:JSON.stringify(args)}};
+}
+
+test("up to four independent reads overlap, with ordered replies and a write barrier",{timeout:15000},async t=>{
+  const names=["one","two","three","four","five"];
+  const reads=names.map(name=>name==="four"
+    ? toolCall(name,"search_workspace",{query:name,mode:"path"}) : toolCall(name,"read_file",{path:name}));
+  const write=toolCall("write","write_file",{path:"one",content:"revised"});
+  const reread=toolCall("again","read_file",{path:"one"});
+  const {engine,workspace,calls}=await fixture(t,(_request,n)=>n===1
+    ? {tool_calls:[...reads,write,reread]} : {content:"Done"});
+  await Promise.all(names.map(name=>fs.writeFile(path.join(workspace,name),name)));
+  const waiting=Promise.withResolvers(), proceed=Promise.withResolvers();
+  const slow=path.join(workspace,"one"), fast=path.join(workspace,"two");
+  let blocked=false,started=0;
+  const open=fs.open.bind(fs);
+  t.mock.method(fs,"open",async(file,flags,...rest)=>{
+    if (flags==="r" && file===slow && !blocked) {
+      blocked=true;
+      await proceed.promise;
+    }
+    if (flags==="r" && file===fast) waiting.resolve();
+    return open(file,flags,...rest);
+  });
+  const run=engine.run({workspace,prompt:"Compare and edit",approveEdit:()=>true,
+    onActivity:event=>{if (event.phase==="tool") started++;}});
+  try {
+    await waiting.promise;
+    assert.equal(started,4);
+  } finally { proceed.resolve(); }
+  await run;
+  const replies=calls[1].messages.filter(message=>message.role==="tool");
+  assert.deepEqual(replies.map(message=>message.tool_call_id),[...names,"write","again"]);
+  const contents=replies.map(message=>message.content);
+  assert.match(contents[3],/four/);
+  assert.deepEqual([...contents.slice(0,3),...contents.slice(4)],["one","two","three","five","Wrote one","revised"]);
+});
+
+test("manual read approvals stay sequential across adjacent reads",async t=>{
+  const reads=["a","b"].map(name=>toolCall(name,"read_file",{path:name}));
+  const {engine,workspace,calls}=await fixture(t,(_request,n)=>n===1 ? {tool_calls:reads} : {content:"Done"});
+  await fs.writeFile(path.join(workspace,"a"),"allowed");
+  let active=0,peak=0;
+  await engine.run({workspace,prompt:"Review reads",actPermissions:{read:false,edit:false,commands:false,mcp:false},
+    approveRead:async proposal=>{
+      peak=Math.max(peak,++active);
+      await new Promise(resolve=>setImmediate(resolve));
+      active--;
+      return proposal.arguments.path==="a";
+    }});
+  assert.equal(peak,1);
+  assert.deepEqual(calls[1].messages.filter(m=>m.role==="tool").map(m=>m.content),["allowed","The user did not approve this read."]);
+});
+
+test("external edits, deletions and recreations are reported once across resumed turns",async t=>{
+  const write=toolCall("write","write_file",{path:"tracked.txt",content:"initial"});
+  const {engine,workspace,home,calls}=await fixture(t,(request,n)=>{
+    if (n===1 || request.messages.at(-1).content==="Rewrite") return {tool_calls:[write]};
+    return {content:"Done"};
+  });
+  const {sessionId}=await engine.run({workspace,prompt:"Create file",approveEdit:()=>true});
+  const context={workspace,sessionId}, target=path.join(workspace,"tracked.txt");
+  const reopened=await createEngine({home,profilePath:path.join(path.dirname(home),"profile.json")});
+  const notice=async (prompt,options={})=>{
+    await reopened.run({...context,prompt,...options});
+    return calls.at(-1).messages.findLast(m=>m.role==="user").content;
+  };
+  await fs.writeFile(target,"external contents must stay local");
+  const open=fs.open.bind(fs);
+  let fingerprintReads=0;
+  t.mock.method(fs,"open",async(file,flags,...rest)=>{
+    if (file===target && flags==="r") fingerprintReads++;
+    return open(file,flags,...rest);
+  });
+  await Promise.all(["P","Pr","Pre"].map(prompt=>reopened.estimateContext({...context,prompt})));
+  assert.equal(fingerprintReads,1);
+  assert.doesNotMatch(await notice("Tools disabled",{toolsEnabled:false}),/tracked\.txt/);
+  const changed=await notice("After external edit");
+  assert.match(changed,/"path":"tracked\.txt","status":"changed"/);
+  assert.doesNotMatch(changed,/contents must stay local/);
+  assert.equal(fingerprintReads,1);
+  assert.doesNotMatch(await notice("Unchanged"),/tracked\.txt/);
+  await fs.unlink(target);
+  assert.match(await notice("After delete"),/"status":"deleted"/);
+  assert.doesNotMatch(await notice("Still deleted"),/tracked\.txt/);
+  await fs.writeFile(target,"external contents must stay local");
+  assert.match(await notice("Recreated"),/"status":"changed"/);
+  await notice("Rewrite",{approveEdit:()=>true});
+  assert.doesNotMatch(await notice("Assistant wrote it"),/tracked\.txt/);
+  const other=path.join(path.dirname(home),"elsewhere.txt");
+  await fs.writeFile(other,"private linked contents");
+  await fs.unlink(target);
+  await fs.link(other,target);
+  const readsBeforeLink=fingerprintReads;
+  assert.match(await notice("Replaced by hard link"),/"status":"unavailable"/);
+  await fs.writeFile(other,"updated in another folder");
+  assert.doesNotMatch(await notice("Still linked"),/tracked\.txt/);
+  assert.equal(fingerprintReads,readsBeforeLink);
+  await fs.unlink(target);
+  await fs.mkdir(target);
+  assert.doesNotMatch(await notice("Now a directory"),/tracked\.txt/);
+});
+
+test("workspace changes reach only the live user turn and preserve the preceding wire prefix",async t=>{
+  for (const promptCache of [undefined,"content-blocks"]) await t.test(promptCache ?? "ordinary",async t=>{
+    const write=toolCall("write","write_file",{path:"tracked.txt",content:"original"});
+    let writing=true;
+    const {engine,workspace,home,calls}=await fixture(t,request=>{
+      if(request.model==="picker") return {content:'{"category":"general","deliberate":false}'};
+      if(writing){writing=false;return {tool_calls:[write]};}
+      return {content:"Done."};
+    },{models:[{id:"sample",images:true,promptCache},{id:"picker"}],
+      profiles:[{id:"main",pool:["sample"],rules:[{name:"general",category:"general",prefer:["sample"]}],
+        classifier:{enabled:true,model:"picker",timeoutMs:1000,maxChars:2000,categories:{general:"General requests"}}}]});
+    const {sessionId}=await engine.run({workspace,model:"sample",prompt:"Create the file.",approveEdit:()=>true});
+    // Branch at identical history to compare the requests before and after a filesystem change.
+    const checkpoint=await readManifest(home,workspace,sessionId);
+    const baselineId=await withSession(home,workspace,undefined,async(branch,_root,save)=>{
+      branch.messages=structuredClone(checkpoint.messages);
+      branch.checkpointEdits=structuredClone(checkpoint.checkpointEdits);
+      await save();
+      return branch.sessionId;
+    });
+    const imagePath=path.join(workspace,"sample.png");
+    await fs.writeFile(imagePath,attachmentFixture.png);
+    const options={workspace,prompt:"Describe the image.",attachments:[await engine.readImage(imagePath)]};
+    await engine.run({...options,sessionId:baselineId});
+    const baseline=calls.at(-1);
+    const target=path.join(workspace,"tracked.txt");
+    await fs.writeFile(target,"on-disk contents must stay local");
+    const estimate=await engine.estimateContext({...options,sessionId});
+    assert.ok(estimate.breakdown.some(row=>row.label==="Workspace changes" && row.tokens>0));
+    assert.equal(estimate.breakdown.reduce((sum,row)=>sum+row.tokens,0),estimate.estimatedTokens);
+    await engine.run({...options,sessionId});
+    const sent=calls.at(-1);
+    assert.deepEqual(sent.messages.slice(0,-1),baseline.messages.slice(0,-1));
+    assert.deepEqual(sent.tools,baseline.tools);
+    const text=sent.messages.at(-1).content[0].text;
+    assert.match(text,/"path":"tracked\.txt","status":"changed"/);
+    assert.equal(sent.messages.at(-1).content[1].type,"image_url");
+    assert.doesNotMatch(text,/on-disk contents must stay local/);
+    assert.doesNotMatch(JSON.stringify(calls.filter(call=>call.model==="picker")),/Workspace changes|tracked\.txt/);
+    assert.ok(calls.filter(call=>call.model==="picker").length>=2);
+    assert.doesNotMatch(JSON.stringify((await readManifest(home,workspace,sessionId)).messages),/Workspace changes|on-disk contents must stay local/);
+    await fs.unlink(target);
+    await engine.run({workspace,sessionId,prompt:"/model sample Continue."});
+    const continued=calls.at(-1).messages;
+    const current=continued.at(-1).content;
+    assert.match(typeof current==="string" ? current : current[0].text,/^Continue\.\n\nWorkspace changes[\s\S]*"status":"deleted"/);
+    assert.doesNotMatch(JSON.stringify(continued.slice(0,-1)),/Workspace changes|on-disk contents must stay local/);
+  });
+});
 
 test("the last approved tool round is reported and saved, including with a longer coding profile",async t=>{
   for (const limit of [12,16]) await t.test("round limit "+limit,async t=>{

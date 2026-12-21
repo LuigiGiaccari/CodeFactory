@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { readSession, withSession } from "./sessions.js";
 import { outsideWorkspace } from "./private-directory.js";
-import { lockEdit, targetFile } from "./workspace.js";
+import { lockEdit, NonRegularWorkspacePath, targetFile } from "./workspace.js";
 import { withWorktreeRun } from "./worktrees.js";
 import { replacementFileLimit, unchanged, validText } from "./text-file.js";
 import { hunk } from "./replacement.js";
@@ -72,7 +72,10 @@ async function fileBytes(file,stat) {
 async function prepareEdit({home,root,start,recordChange,clean},{file,stat,content,mode}) {
   const edit={start,path:path.relative(root,file).split(path.sep).join("/"),root:digest(key(root)),pending:true};
   let bytes;
-  if (stat && (stat.size>replacementFileLimit || stat.nlink!==1)) edit.unavailable=true;
+  if (stat && (stat.size>replacementFileLimit || stat.nlink!==1)) {
+    edit.unavailable=true;
+    edit.writtenHash=digest(content);
+  }
   else {
     bytes=await fileBytes(file,stat);
     // Binary content overwritten by a full write can still be recovered exactly.
@@ -108,6 +111,60 @@ export async function captureEdits(context,files) {
 
 export async function captureEdit(context,file) {
   return (await captureEdits(context,[file])).finish;
+}
+
+// Each finished checkpoint identifies the exact bytes written by the assistant.
+// Compare only the newest write per path in this workspace. The separate
+// observation cache can advance without altering the immutable restart data.
+export async function inspectExternalChanges(root,session,signal,fingerprints) {
+  const latest=new Map(), rootKey=digest(key(root));
+  for (const [index,edit] of (session.checkpointEdits ?? []).entries()) {
+    if (edit.root===rootKey) latest.set(key(edit.path),{index,edit});
+  }
+  if (!latest.size) return;
+  const observations={}, changes=[];
+  for (const {index,edit} of latest.values()) {
+    signal?.throwIfAborted();
+    const written=edit.after?.hash ?? edit.writtenHash;
+    if (edit.pending || !written) continue;
+    const previous=session.fileObservations?.[index];
+    let stamp,hash;
+    try {
+      const {file,stat}=await targetFile(root,edit.path);
+      if (stat) {
+        stamp=[stat.dev,stat.ino,stat.size,stat.ctimeMs,stat.mtimeMs,stat.nlink].join("/");
+        if (previous?.stamp===stamp) hash=previous.hash;
+        else if (stat.size>replacementFileLimit || stat.nlink!==1) hash="unavailable";
+        else {
+          // Keystrokes and overlapping draft estimates can observe the same
+          // version before a completed request acknowledges the change.
+          let cached=fingerprints.get(file);
+          if (cached?.stamp!==stamp) {
+            cached={stamp,hash:fileBytes(file,stat).then(digest)};
+            fingerprints.set(file,cached);
+            if (fingerprints.size>1024) fingerprints.delete(fingerprints.keys().next().value);
+          }
+          try { hash=await cached.hash; }
+          catch (error) {
+            if (fingerprints.get(file)===cached) fingerprints.delete(file);
+            throw error;
+          }
+        }
+      }
+    } catch (error) {
+      if (error instanceof NonRegularWorkspacePath) hash="unavailable";
+      else if (!["ENOENT","ENOTDIR"].includes(error.code)) {
+        // A locked or concurrently replaced file may become readable next turn.
+        if (previous) observations[index]=previous;
+        continue;
+      }
+    }
+    hash ??= "missing";
+    if (hash!==(previous?.hash ?? written))
+      changes.push({path:edit.path,status:hash==="missing" ? "deleted" : hash==="unavailable" ? "unavailable" : "changed"});
+    observations[index]={stamp,hash};
+  }
+  return {observations,changes};
 }
 
 export function turnPoints(session) {
