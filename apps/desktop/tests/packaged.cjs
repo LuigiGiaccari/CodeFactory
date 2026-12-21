@@ -9,6 +9,7 @@ const { openTools, clickTool } = require("../../editor/tests/conversation-tools.
 const transcript = require("./transcript-usability.cjs");
 const quality = require("../../../tests/quality-fixture.cjs");
 const modelPicker = require("../../../tests/model-picker-fixture.cjs");
+const insights = require("../../../tests/request-insights-fixture.cjs");
 const routerSettings = require("../../../tests/router-settings-fixture.cjs");
 const actPermissions = require("../../../tests/act-permissions-fixture.cjs");
 
@@ -82,6 +83,12 @@ async function main() {
       return;
     }
     requests.push(message);
+    const rewrite = insights.reply(message);
+    if (rewrite) {
+      res.writeHead(200,{"content-type":"application/json"});
+      res.end(JSON.stringify(rewrite));
+      return;
+    }
     if (message.messages.at(-1)?.content === routerSettings.prompt) priorityRequests.push(message.model);
     res.writeHead(200, { "content-type": "text/event-stream" });
     const send = (text) =>
@@ -135,9 +142,9 @@ async function main() {
     await require("./application-menu.cjs")(app, page);
     await require("./composer-editor.cjs")(app,page,workspace,requests);
     await modelPicker.verify(page, "sample answer");
-    await require("../../../tests/request-insights-fixture.cjs")(page);
-    await actPermissions.verify(page, id => page.locator('[data-session-id="'+id+'"]').click());
     assert.equal(requests.at(-1).model, "quick-edit");
+    await insights.verify(page,(dialog,calls)=>require("./usage-export.cjs")(app,dialog,home,calls));
+    await actPermissions.verify(page, id => page.locator('[data-session-id="'+id+'"]').click());
     await page.waitForFunction(() => document.querySelector("#sessions").options.length === 2);
     await page.waitForFunction(() =>
       document.querySelector("#cost").textContent.startsWith("Conversation cost: "),

@@ -1,10 +1,10 @@
-import { accountCall, formatCostSummary, summarizeCosts } from "./accounting.js";
+import { accountCall, formatCostSummary, inferenceUsage, summarizeCosts } from "./accounting.js";
 import { accountBudgetReader } from "./provider-budget.js";
 import { classifyRequest, completionOptions } from "./classify.js";
 import { decideRoute, decisionCompletion } from "./decision-router.js";
 import { fileTurnFailure, issueReporting, issueRepository, prepareIssue, publishIssue } from "./issues.js";
 import { defaultProfilePath, loadProfile, listModels, modelCatalog, priceTier } from "./profile.js";
-import { budgetPause, checkedBudget, requestInspector } from "./request-insights.js";
+import { budgetPause, checkedBudget, DEFAULT_CONVERSATION_BUDGET, requestInspector } from "./request-insights.js";
 import { turnDiagnostics, writeReport } from "./reports.js";
 import { automaticInputLimit, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
@@ -38,7 +38,7 @@ import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, re
 import { createMcpTools } from "./mcp.js";
 import { mcpProfileSettings } from "./mcp-settings.js";
 import { webSearchTool, webSearchProposal, searchWeb } from "./web-search.js";
-import { lastMessageIndex, saveTurnWork } from "./history.js";
+import { expandJournal, inferencePage, lastMessageIndex, saveTurnWork } from "./history.js";
 export { readSelection, readImage };
 
 function userMessage(prompt, attachments) {
@@ -56,7 +56,7 @@ function conversationCost(session, includeModels = false) {
     ...(session.spendingBudget && {budget:session.spendingBudget}) };
 }
 
-function meteredProvider(config, session, save, {inspector,root,previewFilter,approveBudget}) {
+function meteredProvider(config, session, save, {inspector,root,previewFilter,approveBudget,onUsageChanged}) {
   if (!Array.isArray(session.ledger)) { session.ledger = []; session.partialCostHistory = true; }
   let writing = Promise.resolve();
   function write(action) {
@@ -64,8 +64,9 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
     writing = operation.catch(() => {});
     return operation;
   }
-  function record(entry) {
-    return write(()=>{ session.ledger.push(entry); return save(); });
+  async function record(entry) {
+    await write(()=>{ session.ledger.push(entry); return save(); });
+    onUsageChanged?.({sessionId:session.sessionId});
   }
   let pendingApproval, refused;
   async function raise(pause,signal) {
@@ -200,6 +201,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     session.outcome = "in_progress";
     delete session.failure;
     await save();
+    input.onUsageChanged?.({sessionId:session.sessionId});
     if (layout) input.onAttachmentReceipt?.({index:start,text:storedRequest.content,attachments:layout});
   }
 
@@ -292,7 +294,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};
   }
   const { activity } = input;
-  const trackedCall = meteredProvider(config, session, save, {inspector:input.inspector,root,approveBudget:input.approveBudget,
+  const trackedCall = meteredProvider(config, session, save, {inspector:input.inspector,root,approveBudget:input.approveBudget,onUsageChanged:input.onUsageChanged,
     previewFilter:()=>{
       const redact=secondaryText(config,[...privateLines,...(notes ? [notes] : [])]);
       return text=>redact(clean(text));
@@ -665,17 +667,33 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
   return {
     readSelection, readImage,
     profileSuggestionModel: () => config.suggestions?.model,
-    async requestInsights({workspace,sessionId}) {
-      if (!sessionId) return {requests:[],budget:null};
+    async requestInsights({workspace,sessionId,before}) {
+      if (!sessionId) return {requests:[],budget:{...DEFAULT_CONVERSATION_BUDGET},startedAt:null,inferences:[],before:null,
+        cost:conversationCost({ledger:[],spendingBudget:DEFAULT_CONVERSATION_BUDGET},true)};
       const root=await fs.realpath(workspace || process.cwd());
       const session=await readManifest(home,root,sessionId);
-      return {requests:inspector.read(root,sessionId),budget:session.spendingBudget ?? null};
+      // Both totals and bars refer to the same committed manifest, even when
+      // another provider call completes while the chart is opening.
+      const accounting=before===undefined && await expandJournal(home,session,["ledger"],true);
+      return {requests:inspector.read(root,sessionId),budget:session.spendingBudget ?? null,
+        startedAt:session.startedAt ?? null,...await inferencePage(home,session,before),
+        ...(accounting && {cost:conversationCost(accounting,true)})};
+    },
+    async conversationUsageSummary({workspace,sessionId}) {
+      const session = sessionId
+        ? await expandJournal(home,await readManifest(home,workspace,sessionId),["ledger"])
+        : {ledger:[],spendingBudget:{...DEFAULT_CONVERSATION_BUDGET}};
+      const inferences = [];
+      for (const [index,entry] of (session.ledger ?? []).entries())
+        if (entry.kind !== "import-total") inferences.push(inferenceUsage(entry,index+1));
+      return {startedAt:session.startedAt ?? null,budget:session.spendingBudget ?? null,
+        cost:conversationCost(session,true),inferences};
     },
     async setConversationBudget({workspace,sessionId,budget,previousBudget,mode,actPermissions}) {
       const next=checkedBudget(budget);
       return withWorktreeRun(home,workspace,()=>withActiveSession(home,workspace,sessionId,async (session,_root,save)=>{
         const current=session.spendingBudget;
-        if (previousBudget!==undefined && (previousBudget?.amount!==current?.amount || previousBudget?.currency!==current?.currency))
+        if (sessionId && previousBudget!==undefined && (previousBudget?.amount!==current?.amount || previousBudget?.currency!==current?.currency))
           throw Error("The conversation budget changed. Reopen Usage and review its current value.");
         if (!sessionId) {
           session.promptDraft=true;
@@ -782,7 +800,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         try {
           const preferredModel = await router.actions.suggestionModel({workspace:root});
           const result = await suggest({config,session,input,preferredModel,trackedCall:meteredProvider(config,session,save,{
-            inspector,root,previewFilter:()=>secondaryText(config,privateLines),approveBudget:input.approveBudget}),
+            inspector,root,previewFilter:()=>secondaryText(config,privateLines),approveBudget:input.approveBudget,onUsageChanged:input.onUsageChanged}),
             clean:secondaryText(config,privateLines)});
           if (reply) {
             input.signal?.throwIfAborted();
@@ -798,7 +816,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         }
       },preferencesHome));
     },
-    async compact({ workspace, sessionId, profile, model: requestedModel, signal, includeModels, approveBudget }) {
+    async compact({ workspace, sessionId, profile, model: requestedModel, signal, includeModels, approveBudget, onUsageChanged }) {
       if (!sessionId) throw new Error("Select a conversation.");
       return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
         const config = await routingConfig(root);
@@ -806,7 +824,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         const summaryModel = selection.fixed === undefined ? undefined : requireModel(config,requestedModel);
         const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config,{profile:selection.group.id}).model;
         const {privateLines} = await collectRules({config,root,includeProject:false});
-        const trackedCall = meteredProvider(config, session, save, {inspector,root,approveBudget,previewFilter:()=>secondaryText(config,privateLines)});
+        const trackedCall = meteredProvider(config, session, save, {inspector,root,approveBudget,onUsageChanged,previewFilter:()=>secondaryText(config,privateLines)});
         const compacted = await compactContext({config, model, requestedSummaryModel:summaryModel, session, reason:"manual", trackedCall, save, signal,
           allowSummary:(id,messages)=>withinWorkerBudget(selection,id,messages),
           clean:secondaryText(config,privateLines)});
