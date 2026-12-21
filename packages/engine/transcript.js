@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { accountCall } from "./accounting.js";
+import { accountCall, readProviderUsage } from "./accounting.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { insertImportedSession, readManifest } from "./sessions.js";
 import { terminalTurnsByIndex, visibleMessages } from "./history.js";
@@ -94,13 +94,12 @@ function fromMarkdown(raw,aliases) {
 
 function metricEntry(metrics) {
   if (!metrics || typeof metrics !== "object") return null;
-  const usage = {};
+  const usage = {...readProviderUsage(metrics,"USD")};
   for (const [to, keys] of Object.entries({inputTokens:["inputTokens","tokensIn"],outputTokens:["outputTokens","tokensOut"],
-    cachedInputTokens:["cacheReadTokens","cacheReads"],cacheWriteTokens:["cacheWriteTokens","cacheWrites"]})) {
+    totalTokens:["totalTokens"],cachedInputTokens:["cachedInputTokens","cacheReadTokens","cacheReads"],cacheWriteTokens:["cacheWriteTokens","cacheWrites"]})) {
     const key = keys.find(k=>counted(metrics[k]));
     if (key) usage[to]=metrics[key];
   }
-  if (money(metrics.cost)) { usage.actualCost=metrics.cost; usage.currency="USD"; }
   return Object.keys(usage).length ? accountCall({kind:"import",usage}) : null;
 }
 

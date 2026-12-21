@@ -1,4 +1,3 @@
-document.documentElement.dataset.theme = window.fileReview.initialTheme;
 function showReplacement(comparison,content,selectHunk,selected = 0,revision = false,hasComment) {
   const by = id => document.getElementById(id);
   const {before,after,changes = []} = comparison;

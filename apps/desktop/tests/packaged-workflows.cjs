@@ -167,7 +167,7 @@ async function main() {
       await fs.mkdir(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,{recursive:true});
       await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"desktop-dark-preview.png")});
     }
-    await selectSetting(page,"#theme","light");
+    await require("./theme-windows.cjs")(app,page,selectSetting);
     await page.waitForFunction(()=>document.documentElement.dataset.theme==="light" && !document.querySelector("#theme").disabled);
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"light");
     await page.locator("#sideConversations").click();

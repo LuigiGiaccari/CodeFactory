@@ -301,8 +301,12 @@ test("side-question sub-agents reopen at the parent journal index with private t
   });
   const parent=await engine.run({workspace,prompt:"Start"});
   const owner={workspace,sessionId:parent.sessionId};
+  const compacted=await engine.compact({...owner,throughTurn:1});
+  assert.ok(compacted.compacted);
   for (let i=0;i<2;i++) {
     const result=await engine.run({...owner,prompt:"Ask the reviewer",sideQuestion:true});
+    assert.equal(result.compactionCount,compacted.compactionCount);
+    assert.deepEqual(result.compaction,compacted.compaction);
     const {entries}=await engine.conversationPage(owner);
     const turn=entries.find(entry=>entry.index===result.userMessageIndex);
     assert.ok(turn.sideQuestion);
