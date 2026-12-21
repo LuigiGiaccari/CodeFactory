@@ -444,7 +444,7 @@ function conversationCitation(label,target) {
     by("insightLastTurn").textContent = [outcome,metrics.model,seconds(metrics.elapsedMs)+" total",first,
       metrics.toolCalls+" tool call"+(metrics.toolCalls===1?"":"s")].filter(Boolean).join(" · ");
     const activity = by("turnActivity");
-    activity.textContent = metrics.outcome === "failed" ? outcome : "";
+    activity.textContent = metrics.outcome === "complete" ? "" : outcome || "";
     if (editor || metrics.outcome !== "failed" || (!Number.isSafeInteger(userIndex) && !failedMessage)) return;
     const jump = document.createElement("button");
     jump.type = "button";
