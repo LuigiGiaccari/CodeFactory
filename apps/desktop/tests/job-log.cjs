@@ -4,6 +4,7 @@ const selection = require("./job-output-selection.cjs");
 // The same stream emits the first diagnostic and enough progress lines to
 // evict it from the live tail. The job-reuse test reopens the app before Find.
 exports.script = [
+  "console.log('build-diagnostic.cjs:2:3 missing-file.cjs:1:1');",
   "console.log('compiler ERROR CF123 first occurrence');",
   "console.log('progress line\\n'.repeat(8000));",
   "console.log('compiler ERROR CF123 second occurrence');",
@@ -16,6 +17,22 @@ exports.afterRestart = async function afterRestart(page) {
   assert.ok(!(await dialog.locator("#jobOutput").textContent()).includes("first occurrence"));
   await dialog.getByRole("button",{name:"Find in output"}).click();
   const panel = page.locator("#jobMonitorPanel");
+  const query=panel.getByLabel("Find in saved output");
+  await query.fill("diagnostic.cjs");
+  const link=panel.locator("#jobLogExcerpt").getByRole("button",{name:"build-diagnostic.cjs:2:3",exact:true});
+  await link.waitFor();
+  assert.equal(await link.locator("mark").textContent(),"diagnostic.cjs");
+  assert.equal(await panel.locator("#jobLogExcerpt .source-location").count(),1);
+  await link.press("Enter");
+  await page.waitForFunction(()=>{
+    const preview=document.getElementById("sideFilePreview");
+    return document.activeElement===preview && preview.value.startsWith("// Job source\n") &&
+      preview.selectionStart==="// Job source\n  ".length;
+  });
+  assert.equal(await query.inputValue(),"diagnostic.cjs");
+  assert.equal(await panel.locator("#jobLogCount").textContent(),"Match 1 of 1");
+  assert.equal(await link.locator("mark").textContent(),"diagnostic.cjs");
+  await page.locator("#sideConversations").click();
   await panel.getByLabel("Find in saved output").fill("error CF123");
   await panel.getByText("Match 1 of 2",{exact:true}).waitFor();
   assert.equal(await panel.locator("mark").textContent(),"ERROR CF123");
