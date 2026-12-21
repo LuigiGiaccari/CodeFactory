@@ -109,7 +109,7 @@ function boundary(session, tailBudget, resolve) {
 }
 
 export async function compactContext({config, model, requestedSummaryModel, session, reason, trackedCall, save, signal,clean=text=>text,
-  resolve=identity,reservedTokens=0,routeInputLimit=Infinity,allowSummary}) {
+  resolve=identity,reservedTokens=0,routeInputLimit=Infinity,allowSummary,boundaryIndex}) {
   signal?.throwIfAborted();
   const previous = session.compaction;
   const before = projected(session,previous,resolve);
@@ -121,7 +121,7 @@ export async function compactContext({config, model, requestedSummaryModel, sess
   const hardLimit = Math.min(routeInputLimit,modelInputCapacity(entry ?? {}));
   const target = reason==="overflow" ? Math.min(inputBudget-reservedTokens,Math.floor(beforeTokens/2)) : hardLimit-reservedTokens;
   const needsToolExcerpts = beforeTokens>target && before.some(message=>message.role==="tool" && typeof message.content==="string");
-  let split = boundary(session, tailBudget, resolve);
+  let split = boundaryIndex ?? boundary(session, tailBudget, resolve);
   if (split === null) {
     if (!needsToolExcerpts || !previous) return false;
     split = previous.covered-offset;
@@ -176,10 +176,10 @@ export async function compactContext({config, model, requestedSummaryModel, sess
     }
   }
   const next = {covered, summary, evidence, count:(previous?.count ?? 0) + 1, reason, strategy, beforeTokens};
-  if (previous?.toolExcerpt?.end>covered) next.toolExcerpt=previous.toolExcerpt;
+  if (boundaryIndex===undefined && previous?.toolExcerpt?.end>covered) next.toolExcerpt=previous.toolExcerpt;
   const view = projected(session,next,resolve);
   next.afterTokens = estimateTokens(view);
-  if (needsToolExcerpts && next.afterTokens>target) {
+  if (boundaryIndex===undefined && needsToolExcerpts && next.afterTokens>target) {
     // Reserve room for the original request, tool schemas, system instructions,
     // images, and the complete tool-call protocol before dividing result space.
     let results = 0;

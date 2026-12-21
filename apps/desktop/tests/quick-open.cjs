@@ -28,6 +28,7 @@ module.exports = async function verifyQuickOpen(page,workspace) {
   await page.locator("#sideAddSelection").click();
   const chip = page.getByRole("button",{name:"Preview "+chosen+" · lines 8000–8000",exact:true});
   await chip.click();
+  assert.ok(await page.locator("#sideFilesPane").isVisible());
   await page.waitForFunction(text=>document.getElementById("attachmentText").textContent===text,selected);
   await page.locator("#removeAttachment").click();
   await page.locator("#sideConversations").click();

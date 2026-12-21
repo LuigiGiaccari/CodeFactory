@@ -22,13 +22,17 @@ const query = `query($owner:String!, $name:String!, $branch:String!) {
   }
 }`;
 
-async function lookup(workspace, owner, name, branch) {
+export async function githubQuery(workspace, document, fields) {
   const exe = await findExecutable("gh",workspace,{outsideWorkspace:true});
-  const args = ["api","graphql","--hostname","github.com","-f","query="+query,
-    "-f","owner="+owner,"-f","name="+name,"-f","branch="+branch];
+  const args = ["api","graphql","--hostname","github.com","-f","query="+document,...fields];
   const {stdout} = await exec(exe,args,{cwd:path.dirname(exe),windowsHide:true,timeout:20000,
     maxBuffer:2*1024*1024,env:{...toolEnvironment(),GH_PROMPT_DISABLED:"1"}});
-  return JSON.parse(stdout).data.repository.pullRequests;
+  return JSON.parse(stdout).data.repository;
+}
+
+async function lookup(workspace, owner, name, branch) {
+  const repository = await githubQuery(workspace,query,["-f","owner="+owner,"-f","name="+name,"-f","branch="+branch]);
+  return repository.pullRequests;
 }
 
 async function checkout(workspace) {

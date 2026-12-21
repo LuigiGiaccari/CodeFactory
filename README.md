@@ -48,6 +48,8 @@ A minimal external profile for a local service can use this shape. Replace the s
 
 For a remote service, use HTTPS and set `connection.apiKeyEnv` to your credential variable name. Streamed OpenAI-compatible chat completions and non-streaming JSON responses are supported. The provider connection uses the system trust store where the runtime supports it.
 
+Use `codefactory run --workspace . --prompt "Generate the reports" --artifacts-dir reports` to collect outputs for CI. The terminal JSON result lists new and content-changed files in `artifacts`, each with a workspace-relative `path`, byte `size`, and `sha256`. Combine it with `--stream` to receive progress and one final result. A run that fails after writing files can still report partial outputs. The snapshots compare regular files under the selected directory and skip symbolic links. Give concurrent runs separate output directories to distinguish their files.
+
 ### Choose and favorite models
 
 For a single turn, type `Use <model name> to <task>` or `/model <id> <task>` in any chat client. Quote names containing spaces after `/model`. For example, `/model sample-model Review this change` sends the review and its tool follow-ups to that model. A failed pinned request reports the error. The next ordinary turn resumes the previous routing selection.
@@ -143,6 +145,8 @@ The model can read up to 256 lines at a time using 1-based inclusive line number
 
 A turn can run 12 rounds of tools by default. After the last round, CodeFactory asks the model to report the results and any unfinished work. Each new user turn starts with a fresh allowance. For longer coding turns, set `"maxToolRounds": 32` at the top level of the external profile. The supported range is 1 to 64.
 
+Put reusable prompts in `.codefactory/workflows/<name>.md`. For example, the included `release-check.md` uses `$ARGUMENTS` for the release tag. Type `/workflows` in interactive chat to list procedures or `/release-check v1.2.3` to expand one. CLI, Desktop, and VS Code let you edit the expanded request before sending it. Only the invoked procedure enters the prompt.
+
 With memory enabled, the assistant can search for a phrase in earlier conversations in the same workspace and read the exchange around a match. Side questions, tool output, and unsent drafts are excluded. Open a cited message directly in Desktop or VS Code, or pass its link to `codefactory history --source <conversation-link> --workspace <dir>`.
 
 When a targeted edit misses, CodeFactory suggests a nearby line range and identifies the first difference if it finds a similar passage. With automatic reads enabled, the feedback includes short excerpts of the expected and current lines. A write still requires a unique exact match.
@@ -218,7 +222,9 @@ To track tasks across compactions, use Markdown checkboxes in chat, such as `- [
 
 ### Restart and review file changes
 
-Choose **Restart from a message** in Desktop or VS Code, select a user turn, and review the proposed file changes. **Restart and keep files** opens a new conversation with the earlier history and an editable draft. In VS Code, **Restart and restore reviewed files** also restores the recorded file contents and removes files that the conversation created during those turns. Changes made by shell commands are outside these checkpoints. A conflicting file or a turn without checkpoints still allows a conversation-only restart. Costs already incurred stay with the original session.
+To keep recent requirements verbatim after a long investigation, open **Restart or summarize from a message**, select the last turn of the investigation, and choose **Summarize through this turn**. In the CLI use `codefactory compact --workspace . --session <id> --through-turn 8`. The next request uses the summary followed by the later turns. The saved conversation and its original message links remain available.
+
+Choose **Restart or summarize from a message** in Desktop or VS Code, select a user turn, and review the proposed file changes. **Restart and keep files** opens a new conversation with the earlier history and an editable draft. In VS Code, **Restart and restore reviewed files** also restores the recorded file contents and removes files that the conversation created during those turns. Changes made by shell commands are outside these checkpoints. A conflicting file or a turn without checkpoints still allows a conversation-only restart. Costs already incurred stay with the original session.
 
 In Desktop, choose **Restart from here** on the saved prompt that started a main conversation turn. To restart work that you later steered, choose that turn’s opening prompt. Side questions retain their place in the transcript. **Restart and keep files** is the default. To undo individual edits, select a filename to inspect its checkpoint diff, check the files you want to restore or remove, then choose **Restart with selected files**. Files changed since the edit are marked in the list and stay untouched.
 
@@ -256,6 +262,8 @@ codefactory job cancel --session <id> --id <job-id>
 ### Schedule a follow-up
 
 Open **Tools → Scheduled follow-up** in Desktop or **Conversation actions → Scheduled follow-up** in VS Code. In a saved conversation, enter the message, choose a first run in local time, and select 1–10 runs spaced 1 minute to 30 days apart. For example, schedule “Check the build. Stop following up when it finishes.” The scheduled turn can cancel the remaining runs once that condition is met. It uses the selected model and routing profile, the conversation's current mode and its normal tool permissions.
+
+The dialog copies the full composer draft. If it exceeds 8,000 characters, a counter shows how many to remove before scheduling. Editing the scheduled message preserves the original draft.
 
 The menu shows the next run and remaining count. Open it to see the message or choose **Cancel remaining runs**. Each conversation supports one schedule. Dispatch requires an open chat and waits for the current turn. Closing the chat preserves the schedule. Reopening it sends at most one overdue occurrence and spaces subsequent runs from that dispatch. Each occurrence counts when it starts, including one interrupted by a failure or shutdown.
 
@@ -308,6 +316,20 @@ Linked Git worktrees share workspace notes. To share them across independent clo
 
 ### Task worktrees
 
+Check in `.codefactory/actions.json` to offer setup and named commands in **Task worktrees**. For example:
+
+```json
+{
+  "setup": {"command": "node", "args": ["scripts/setup.js"]},
+  "actions": {
+    "Build": {"command": "node", "args": ["scripts/build.js"]},
+    "Test": {"command": "node", "args": ["--test"], "folder": "tests"}
+  }
+}
+```
+
+Select **Review and run action** to see the command and its working directory. After approval, the Jobs dialog shows output and exit status. Reopen **Task worktrees** to retry setup in that checkout. In the CLI, use `codefactory job actions --worktree <id>` to list commands and `codefactory job action --worktree <id> --title Setup` to run one. The result identifies the conversation and job for `job output`. This repository provides **Build CLI** and **Test** in its [project actions](.codefactory/actions.json).
+
 Open **Worktrees** in a Git project to start a conversation in an isolated branch from the current commit or a selected local branch, commit or fetched remote-tracking ref. The CLI accepts the same selection with `--base`. Use **Use primary workspace** to return. **Apply changes** stages the task's changes in the original checkout after checking for conflicts and overlapping local edits. **Remove worktree** retains unmerged commits on the branch and preserves the conversation. Discarding local files requires explicit confirmation. **Publish pull request** previews the GitHub destination and changes before committing and pushing.
 
 ```sh
@@ -321,6 +343,8 @@ codefactory worktree remove --workspace . --id <id>
 The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees.branchPrefix`. The default branch prefix comes from the operating system username. Desktop and VS Code periodically check for clean, merged, idle managed worktrees. Set `worktrees.keepDays` to change the seven-day retention period or to `0` to turn cleanup off.
 
 ### Desktop sidebar
+
+In **Attention inbox → Watched pull requests**, pin a GitHub PR URL from any repository you can access. Each entry shows its head commit, checks and available run links. A new failure or merge conflict triggers one notification. If GitHub is unavailable, the last successful refresh time identifies the cached result.
 
 In a project with several folders, choose **New multi-folder chat…** and select the additional repositories the conversation may read. Edits and commands use the primary folder. Secondary repositories have their own scoped project instructions. Each chat retains the folders you selected when it was created.
 
@@ -354,7 +378,7 @@ In a multi-folder chat, choose **All chat folders** in **Quick Open** or **Find 
 
 Use **F3** and **Shift+F3** to step through the matches across files. **Back to results** returns to the selected row in the same search.
 
-The results report workspace search limits and files skipped for size. To look inside a large file, select its path and choose **Search this file**. The search reads up to 8 MiB and reports the last complete line it checked. In a partial preview, **Previous lines** and **Next lines** move through the file using the displayed line numbers.
+The results report workspace search limits and files skipped for size. Choose **Search this file** in a text preview, or press **Ctrl+F** with the preview focused, to find matches in that file. The search reads up to 8 MiB and reports the last complete line it checked. In a partial preview, **Previous lines** and **Next lines** move through the file using the displayed line numbers.
 
 In an assistant reply, select a workspace file link or a reference such as `src/retry.js:42` to open the same read-only preview. **Copy reply** keeps the original Markdown.
 
@@ -376,11 +400,11 @@ The message box stays visible while you read the conversation. In Desktop, press
 
 When an edit would replace an existing text file, the review window shows the old and new line numbers and highlights additions and removals. Use **Jump to change** to choose a block by its line ranges, **Previous change** or **Next change** to move one block, or **Full proposed file** to read the replacement. If the original cannot be compared, the window explains why.
 
-Choose **Comment on this change** to leave a note on a specific block in the diff. Under **Request changes…**, select a drafted comment to reopen its block and edit the note. **Send feedback** sends your comments with the relevant file, line ranges, and excerpts, together with any feedback about the proposal as a whole. You can review the revised proposal before applying it. If you close or decline a review with unsent comments, choose **Keep reviewing**, **Send feedback**, or **Discard feedback and decline**.
+Choose **Comment on this change** to leave a note on a specific block in the diff. Under **Request changes…**, select a drafted comment to reopen its block and edit the note. **Send feedback** sends your comments with the relevant file, line ranges, and excerpts, together with any feedback about the proposal as a whole. You can review the revised proposal before applying it. If you apply, close, or decline a review with unsent comments, you can keep reviewing, send feedback, or explicitly discard those comments and finish the selected action.
 
 If the agent revises the same file during that turn, choose **Compare with previous proposal** to see how its proposed text changed after your feedback. The review shows your earlier comments and where their lines changed. Choose **Back to workspace comparison** to inspect what **Apply change** would write.
 
-To find Desktop actions by name, press **Ctrl+Shift+P**, enter a term such as “router” or “saved plan”, and press **Enter**. Unavailable actions explain what you need to open or select.
+Press **Ctrl+Shift+P** to find Desktop actions by name or keyboard shortcut. Try “Expand editor”, “Scheduled follow-up”, “Search conversations”, or “Ctrl+P”, then press **Enter**. Unavailable actions explain what you need to open or select.
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
 
@@ -408,7 +432,7 @@ The CLI accepts workspace-relative, inclusive line ranges and image files. Repea
 codefactory run --workspace . --select src/main.ts:10-14 --image screenshot.png --prompt "Explain how the selected code produces the highlighted result."
 ```
 
-In Desktop, choose **Attach selected code**, pick a workspace file and enter its first and last lines. In VS Code, highlight the code and use **CodeFactory: Attach Selected Code** or the chat's **Attach selected code** button. The extension captures the exact selection, including unsaved edits within a workspace file. Both graphical clients let you choose an image, review the pending text and images, and remove individual items before sending.
+In Desktop, choose **Attach selected code** and pick a workspace file. In the numbered preview, highlight the code or enter its first and last lines. Check the selection count and choose **Add selected lines to message** to attach up to 256 lines. Adding an excerpt from the composer returns you to your draft. Adding one while browsing Files leaves the preview open. In VS Code, highlight the code and use **CodeFactory: Attach Selected Code** or the chat's **Attach selected code** button. The extension captures the exact selection, including unsaved edits within a workspace file. Both graphical clients let you choose an image, review the pending text and images, and remove individual items before sending.
 
 Each message accepts up to eight attachments. Each selection can span up to 256 lines and 64 KiB. Static PNG, JPEG and WebP files can be up to 4 MiB each and 8 MiB together, with a limit of 32 megapixels and 16,384 pixels per side. Choose a route or model configured to accept images. The provider receives the pixels on that turn, including retries and tool follow-ups. Saved history retains the selected text and an image receipt with the filename and dimensions. Reattach the image to send its pixels on a later turn.
 
@@ -430,9 +454,9 @@ During a turn, a short status shows when CodeFactory is thinking, using a tool, 
 
 ### Costs and reports
 
-Choose **Options → Usage** in Desktop or **Usage** beside the VS Code composer. The panel shows estimated context occupancy, the model window, the auto-compaction threshold, and the estimated history size before and after the last compaction. Open the debug details to inspect the displayed calls. Copy or export a Markdown summary for the whole conversation, including its per-call accounting.
+**Next request** shows estimated input and usable capacity. **This conversation** groups cumulative tokens, calls and cost, including how many calls lack prices. Choose **Options → Usage** in Desktop or **Usage** beside the VS Code composer to inspect context occupancy, the model window, the auto-compaction threshold, and the estimated history size before and after the last compaction. Open the debug details to inspect individual calls, or copy or export a Markdown summary with the conversation’s per-call accounting.
 
-Open **Usage** to search the three most recent model requests for the conversation. Expand a preview to inspect the model, operation, instructions, messages, or tool definitions. Shortened sections are marked. The client keeps previews in memory and masks private content and image bytes.
+Open **Usage** to search the three most recent model requests for the conversation. Expand a preview to inspect the model, operation, instructions, messages, or tool definitions. Search highlights matching text. Press **Enter** for the next occurrence or **Shift+Enter** for the previous one. Shortened sections are marked. The client keeps previews in memory and masks private content and image bytes.
 
 New conversations start with a USD 5 spending threshold. Existing conversations keep their saved setting. To change it, enter a currency and amount in **Usage**. Once recorded charges in that currency reach the threshold, the next potentially paid call pauses. Confirm the displayed increase to continue, or clear the amount for unlimited spending. Calls already in flight can finish above the threshold, and charges with unknown prices remain visible in the ledger. CLI users can set the same threshold with `codefactory cost --session <id> --budget "USD 1.50"` and remove it with `--budget off`.
 
@@ -495,6 +519,8 @@ Numbers in the schema and the answer must round-trip through the JavaScript numb
 If the final answer fails validation, CodeFactory sends the schema, validation error and redacted draft to the same model for one tool-free formatting attempt. The original turn's tools run once. A remaining validation failure writes the diagnostic to stderr, leaves stdout empty and exits with status 4. Costs for the formatting call appear in the conversation.
 
 ## Optional diff review
+
+For code changed outside the chat, run `codefactory review --uncommitted`, `codefactory review --base <branch>`, or `codefactory review --commit <sha>`. Desktop and VS Code offer the same scopes under **Review Git changes**. The report links verified findings to files and lines and identifies changes the reviewer could only partially cover or had to skip. Use `--session <id>` to charge the review to an existing conversation.
 
 Use `--review-model <model-id>` with CLI `run`, `chat` or `execute-plan` to select a second model for an invocation. To enable review for all clients using a trusted external profile, add `"diffReview":{"model":"<model-id>"}` at its top level. Choose a concrete model from the profile.
 

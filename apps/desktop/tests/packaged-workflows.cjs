@@ -35,7 +35,7 @@ function provider() {
       // Attachment tests count the requests that can carry the draft's attachments.
       if (quality.isFollowup(body)) followupCalls++;
       else calls.push(body);
-      const completion = require("./agent-job-links.cjs").reply(body) || require("./attachment-origins.cjs").reply(body) ||
+      const completion = require("../../editor/tests/git-review-ui.cjs").reply(body) || require("./agent-job-links.cjs").reply(body) || require("./attachment-origins.cjs").reply(body) ||
         require("./attachment-batch-and-revision.cjs").reply(body) || attachments.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
         catalog.reply(body) || conversation.reply(body) || repair.reply(body);
       if (completion) {
@@ -212,6 +212,8 @@ async function main() {
     assert.equal(await page.locator("#attachment").textContent(),"");
     pass("Text attachment delivery, cleanup and size limit");
     await require("./attachment-batch-and-revision.cjs").verify({app,page,root:one,calls,openReview,send,waitIdle,pass});
+    await require("./scheduled-draft.cjs")(page);
+    pass("Scheduling keeps the full folded draft and requires an over-limit message to be shortened");
 
     const denied=path.join(one,"existing.txt"); await fs.writeFile(denied,priorText);
     for (const dismiss of ["Decline", "Escape", "Close", "Stop"]) {

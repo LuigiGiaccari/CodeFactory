@@ -256,8 +256,8 @@ async function previewFile(workspace, ref, atLine, readTextPage, page) {
     if (atLine !== undefined && (!Number.isSafeInteger(atLine) || atLine < 1))
       throw Error("Choose a valid line in this file.");
     if (page !== undefined && (!Number.isSafeInteger(page?.startLine) || !Number.isSafeInteger(page?.endLine) ||
-        page.startLine < 1 || page.endLine < page.startLine || page.endLine - page.startLine >= 128))
-      throw Error("Choose a preview page of up to 128 lines.");
+        page.startLine < 1 || page.endLine < page.startLine || page.endLine - page.startLine >= 256))
+      throw Error("Choose a preview range of up to 256 lines.");
     let rangeNotice;
     if (readTextPage && stat.size > previewLimit) {
       // Reuse the engine's bounded range reader so a change beyond the first

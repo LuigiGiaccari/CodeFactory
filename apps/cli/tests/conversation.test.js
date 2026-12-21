@@ -16,6 +16,25 @@ test("packaged interactive chat accepts another prompt after recoverable input a
   const shim=path.join(home,"chat-terminal.cjs");
   await fs.writeFile(shim,"process.stdin.isTTY = true; process.stderr.isTTY = true;\n");
   const env={NODE_OPTIONS:"--require="+JSON.stringify(shim)};
+  await t.test("project workflow expansion, editing, cancellation and send",async()=>{
+    const root=await workspace("release workflow"), directory=path.join(root,".codefactory","workflows");
+    await fs.mkdir(directory,{recursive:true});
+    await fs.writeFile(path.join(directory,"release-check.md"),"Release $ARGUMENTS\nVerify tests.");
+    assert.deepEqual(await json(["workflows","--workspace",root]),["release-check"]);
+    const expanded=await json(["workflows","--workspace",root,"--prompt","/release-check v2 $&"]);
+    assert.equal(expanded.draft,"Release v2 $&\nVerify tests.");
+    const prior=requests.length;
+    const result=await run(["chat","--workspace",root],{env,chatLines:["/release-check v1","/cancel","/release-check v2","/edit 2 Verify packages.","/send","/exit"]});
+    assert.equal(result.code,0,result.err);
+    assert.deepEqual(requests.slice(prior).map(request=>request.messages.at(-1).content),["Release v2\nVerify packages."]);
+    const [{sessionId}]=await json(["sessions","--workspace",root]);
+    const scope=["--workspace",root,"--session",sessionId];
+    await json(["run",...scope,"--prompt","Keep the release label exactly: V2.","--no-tools"]);
+    const compacted=await json(["compact",...scope,"--through-turn","1"]);
+    assert.equal(compacted.compaction.covered,2);
+    await json(["run",...scope,"--prompt","Continue.","--no-tools"]);
+    assert.ok(requests.at(-1).messages.some(message=>message.content==="Keep the release label exactly: V2."));
+  });
   for (const [label,first,diagnostic] of [
     ["blank input","   "],["compact before starting","/compact",/conversation/i],
     ["execute before starting","/execute",/saved plan/i],["provider failure","provider failure",/HTTP 503/],

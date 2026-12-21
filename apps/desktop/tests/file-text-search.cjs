@@ -50,7 +50,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await status.filter({hasText:"Skipped 1 file over 512 KiB."}).waitFor();
   assert.equal(await results.locator("button").count(),0);
   await page.getByLabel("Skipped large file").selectOption(catalog);
-  await page.getByRole("button",{name:"Search this file",exact:true}).click();
+  await page.locator("#fileTextDialog").getByRole("button",{name:"Search this file",exact:true}).click();
   await status.filter({hasText:"through line 4200"}).waitFor();
   await results.getByRole("button",{name:catalog+", line 900, "+marker,exact:true}).click();
   const range = page.locator("#sidePreviewStatus"), field = page.locator("#sideFilePreview");
@@ -76,5 +76,28 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.getByRole("button",{name:"Preview "+catalog+" · lines 900–900",exact:true}).click();
   assert.equal(await page.locator("#attachmentText").textContent(),marker);
   await page.locator("#removeAttachment").click();
+  await page.locator("#sideRange summary").click();
+  await page.locator("#sideRangeStart").fill("3800");
+  await page.locator("#sideRangeEnd").fill("4055");
+  await page.getByRole("button",{name:"Highlight lines"}).click();
+  await page.locator("#sideSelectionCount").filter({hasText:"Lines 3800–4055 · 256 of 256 lines"}).waitFor();
+  await page.locator("#sideAddSelection").click();
+  await page.getByRole("button",{name:"Preview "+catalog+" · lines 3800–4055",exact:true}).click();
+  assert.equal(await page.locator("#attachmentText").textContent(),rows.slice(3799,4055).join("\r\n")+"\r\n");
+  await page.locator("#removeAttachment").click();
+  for (const [name,text,notice] of [
+    ["too-many-lines.txt",Array(257).fill("a").join("\r\n"),"257 of 256 lines"],
+    ["wide-unicode.txt","界".repeat(22000),"64 KiB"],
+  ]) {
+    await fs.writeFile(path.join(workspace,name),text);
+    await page.locator("#sideFindFile").click();
+    await page.locator("#quickOpenInput").fill(name);
+    await page.locator("#quickOpenInput").press("Enter");
+    await page.waitForFunction(name=>document.getElementById("sideFileTitle").textContent===name &&
+      document.activeElement===document.getElementById("sideFilePreview"),name);
+    await field.press("Control+a");
+    await page.locator("#sideSelectionCount").filter({hasText:notice}).waitFor();
+    assert.equal(await page.locator("#sideAddSelection").isEnabled(),false);
+  }
   console.log("Find in files identified a skipped catalog, searched it through line 4200 and restored the line 900 selection after paging.");
 };

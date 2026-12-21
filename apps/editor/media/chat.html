@@ -10,16 +10,17 @@
 <div id="conversationActions" popover="auto" role="group" aria-label="Conversation actions">
   <button id="toggleSuggestions" type="button" aria-pressed="true" title="Generate follow-ups for this conversation using the model in Router settings">Inline suggestions: on</button>
   <button id="manageSchedule" type="button" aria-haspopup="dialog" aria-controls="scheduleDialog" hidden>Scheduled follow-up</button>
-  <button id="jobs" hidden>Background jobs</button><button id="mail" hidden>Conversation messages</button><button id="restart" hidden>Restart from a message</button>
+  <button id="jobs" hidden>Background jobs</button><button id="mail" hidden>Conversation messages</button><button id="restart" hidden>Restart or summarize from a message</button>
   <button id="rules">Instructions</button><button id="memory">Memory</button><button id="trees">Worktrees</button>
+  <button id="gitReview" type="button">Review Git changes</button>
   <button id="compact" hidden>Compact context</button><button id="report" hidden>Report conversation</button>
 </div></div>
 <div class="transcript-pane"><button id="earlier" hidden>Load earlier messages</button><section id="chat" aria-label="Conversation" role="log" tabindex="0"></section><button id="jumpLatest" type="button" hidden>Jump to latest</button></div>
 <div class="conversation-feedback"><output id="cost" aria-label="Conversation cost"></output><button type="button" id="showReport" hidden>Show report file</button><button type="button" id="previewIssue" hidden>Preview GitHub issue</button><button type="button" id="openIssue" hidden>Open GitHub issue</button><div id="turnActivity" role="status"></div><div id="status" role="status"></div></div>
 <section class="usage-strip" aria-label="Conversation usage">
   <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage by model">Usage <span aria-hidden="true">›</span></button>
-  <span class="usage-context"><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated context utilization" hidden></meter><span id="usageContextLabel">Context unavailable</span></span>
-  <span id="usageTokens">0 tokens</span><span id="usageCost">No charges recorded</span><span id="usageCalls">0 calls</span><span id="usageHits">Cache hits unavailable</span>
+  <span class="usage-scope" role="group" aria-labelledby="usageNextHeading"><strong id="usageNextHeading">Next request</strong><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated share of usable input capacity" hidden></meter><span id="usageContextLabel">Input estimate unavailable</span></span>
+  <span class="usage-scope" role="group" aria-labelledby="usageTotalsHeading"><strong id="usageTotalsHeading">This conversation</strong><span id="usageTokens">0 tokens</span><span id="usageCost">No charges recorded</span><span id="usageCalls">0 calls</span><span id="usageHits">Cache hits unavailable</span></span>
   <span id="providerBudgetInline" hidden><span id="providerBudgetText"></span> <button type="button" id="refreshProviderBudget" aria-label="Refresh Pliny budget">Refresh</button></span>
   <details class="usage-mix" id="usageMix">
     <summary>Token mix <span id="usageMixBar" class="usage-mix-bar" role="img" aria-label="No token data"><i class="mix-read" id="mixReadBar"></i><i class="mix-write" id="mixWriteBar"></i><i class="mix-input" id="mixInputBar"></i><i class="mix-output" id="mixOutputBar"></i><i class="mix-unknown" id="mixUnknownBar"></i></span></summary>
@@ -64,6 +65,13 @@
     <div class="tools"><button id="copySummary" type="button" disabled>Copy summary</button><button id="saveSummary" type="button" disabled>Export Markdown</button></div>
   </div>
   <p id="summaryStatus" role="status"></p>
+  <h3>Next request</h3>
+  <dl>
+    <dt>Estimated input</dt><dd id="insightContext"></dd>
+    <dt>Model context window</dt><dd id="insightWindow"></dd>
+    <dt>Auto-compact at</dt><dd id="insightThreshold"></dd>
+  </dl>
+  <h3>This conversation</h3>
   <dl>
     <dt>Started</dt><dd id="insightStart"></dd>
     <dt>Provider calls</dt><dd id="insightCalls"></dd>
@@ -93,9 +101,6 @@
     <dt>Total tokens</dt><dd id="insightTotal"></dd>
     <dt>Cache reads / writes</dt><dd id="insightCache"></dd>
     <dt>Cache hit rate</dt><dd id="insightHits"></dd>
-    <dt>Estimated context</dt><dd id="insightContext"></dd>
-    <dt>Model context window</dt><dd id="insightWindow"></dd>
-    <dt>Auto-compact at</dt><dd id="insightThreshold"></dd>
     <dt>Last compaction</dt><dd id="insightCompact"></dd>
   </dl>
   <div class="usage-table" role="region" aria-label="Usage by model" tabindex="0">
@@ -114,7 +119,13 @@
   </form>
   <p id="budgetStatus" role="status"></p>
   <h3>Recent model requests</h3>
-  <label>Search request previews <input id="requestSearch" type="search"></label>
+  <p class="usage-note">Search the latest three request previews held in memory. Long previews can be shortened.</p>
+  <div class="request-search">
+    <label>Search request previews <input id="requestSearch" type="search" aria-controls="requestPreviews"></label>
+    <span id="requestMatchCount" role="status" aria-atomic="true"></span>
+    <button id="previousRequestMatch" type="button" aria-label="Previous request match" aria-keyshortcuts="Shift+Enter" title="Previous match (Shift+Enter)" disabled>Previous</button>
+    <button id="nextRequestMatch" type="button" aria-label="Next request match" aria-keyshortcuts="Enter" title="Next match (Enter)" disabled>Next</button>
+  </div>
   <div id="requestPreviews"></div>
   <button id="closeInsights" type="button">Close</button>
 </dialog>
@@ -201,22 +212,23 @@
 <dialog id="editorContextDialog"><h2>Diagnostics and symbols</h2><label>Look up <select id="contextKind"><option value="diagnostics">Diagnostics</option><option value="symbols">Document symbols</option><option value="workspaceSymbols">Workspace symbols</option><option value="definitions">Definitions</option><option value="references">References</option><option value="hover">Hover information</option><option value="incomingCalls">Incoming calls</option><option value="outgoingCalls">Outgoing calls</option></select></label>
 <label id="contextQueryField" hidden>Symbol name <input id="contextQuery"></label><label id="contextPathField">Workspace file <input id="contextPath" placeholder="All workspace files"></label><div class="tools" id="contextPositionFields" hidden><label>Line <input id="contextLine" type="number" min="1"></label><label>Column <input id="contextColumn" type="number" min="1"></label></div>
 <button id="queryContext">Search</button><p role="status"></p><label>Results <select id="contextResults" size="5"></select></label><pre id="contextDetail"></pre><div class="tools"><button id="openContext">Open location</button><button id="attachContext">Attach result</button><button id="closeContext">Close</button></div></dialog>
-<dialog id="restartDialog"><h2>Restart from a message</h2><p>The selected message becomes the draft in a new conversation. The original conversation stays available.</p><label>Earlier message <select id="restartTurn"></select></label><p role="status"></p>
+<dialog id="restartDialog"><h2>Restart or summarize from a message</h2><p>Restart opens a new conversation with the selected message as its draft. Summarize through the selected turn to keep later messages in the current conversation’s model context.</p><label>Earlier message <select id="restartTurn"></select></label><p role="status"></p>
   <fieldset id="restoreSelection" hidden><legend>Workspace files</legend>
     <div class="restore-toolbar"><span id="restoreCount" role="status"></span><button type="button" id="toggleRestoreFiles">Select all available</button></div>
     <div id="restoreFiles"></div><p id="restoreUnavailable" hidden></p>
   </fieldset>
-  <pre id="restoreDiff"></pre><div class="tools"><button id="forkKeep">Restart and keep files</button><button id="forkRestore">Restart and restore reviewed files</button><button id="closeRestart">Cancel</button></div>
+  <pre id="restoreDiff"></pre><div class="tools"><button id="forkKeep">Restart and keep files</button><button id="forkRestore">Restart and restore reviewed files</button><button id="summarizeThrough" disabled>Summarize through this turn</button><button id="closeRestart">Cancel</button></div>
 </dialog>
 <dialog id="scheduleDialog" aria-labelledby="scheduleHeading">
   <h2 id="scheduleHeading">Scheduled follow-up</h2>
   <p>Runs while this conversation is open. Reopening it sends one overdue follow-up.</p>
   <form id="scheduleForm">
-    <label>Message <textarea id="schedulePrompt" maxlength="8000" rows="3" required></textarea></label>
+    <label>Message <textarea id="schedulePrompt" rows="3" required aria-describedby="scheduleLength"></textarea></label>
+    <p id="scheduleLength" role="status"></p>
     <label>First run (local time) <input id="scheduleAt" type="datetime-local" step="1" required></label>
     <div class="tools"><label>Runs <input id="scheduleCount" type="number" min="1" max="10" value="1" required></label>
       <label>Minutes between runs <input id="scheduleInterval" type="number" min="1" max="43200" value="20" required></label></div>
-    <button type="submit">Schedule</button>
+    <button id="saveSchedule" type="submit">Schedule</button>
   </form>
   <p id="scheduledDetails"></p><p id="scheduleStatus" role="status"></p>
   <button type="button" id="cancelSchedule" hidden>Cancel remaining runs</button>
@@ -248,6 +260,11 @@
 </form></dialog>
 <dialog id="issueDialog" aria-labelledby="issueHeading"><h2 id="issueHeading">Preview GitHub issue</h2><p id="issueDestination"></p><p>Anyone with access to the repository can read the issue. Public repositories are visible to everyone.</p><label>Issue title<input id="issueTitle" readonly></label><p><label>Issue body<textarea id="issueBody" rows="9" readonly></textarea></label></p>
   <p id="issuePublishStatus" role="status"></p><div class="tools"><button id="publishIssue" type="button">Create GitHub issue</button><button id="browserIssue" type="button">Copy body and open GitHub form</button><button id="cancelIssue" type="button">Cancel</button></div></dialog>
+<dialog id="gitReviewDialog" aria-labelledby="gitReviewTitle"><h2 id="gitReviewTitle">Review Git changes</h2>
+<label>Changes to review <select id="gitReviewScope"><option value="uncommitted">Uncommitted changes</option><option value="base">Branch against base</option><option value="commit">Selected commit</option></select></label>
+<label id="gitReviewRefLabel" hidden>Git revision <input id="gitReviewRef" maxlength="240"></label>
+<button id="runGitReview" type="button">Run review</button><p id="gitReviewStatus" role="status"></p>
+<div id="gitReviewResults"></div><button id="closeGitReview" type="button">Close</button></dialog>
 <dialog id="rulesDialog"><h2>Instructions</h2><label>Workspace path <input id="rulesPath" placeholder="Current conversation" maxlength="1024"></label> <button id="lookupRules">Show sources</button><ol id="ruleSources"></ol><p role="status"></p><button id="closeRules" aria-label="Close instructions">Close</button></dialog>
 <dialog id="planDialog" aria-labelledby="planHeading"><h2 id="planHeading">Saved plan</h2>
 <h3 id="planSavedLabel" hidden>Latest saved plan</h3><pre id="planText"></pre><textarea id="planEdit" aria-label="Plan Markdown" rows="12" hidden></textarea>
@@ -262,6 +279,9 @@
 </fieldset><button id="closeMemory" aria-label="Close memory">Close</button><p id="memoryStatus" role="status"></p></dialog>
 <dialog id="memoryLeave" aria-labelledby="memoryLeaveTitle"><h2 id="memoryLeaveTitle">Save unsaved notes?</h2>
 <p id="memoryLeaveSummary"></p><div class="tools"><button id="memoryKeep" autofocus>Keep editing</button><button id="memoryDiscard">Discard</button><button id="memorySaveAll">Save</button></div></dialog>
-<dialog id="treesDialog"><h2>Task worktrees</h2><label>Worktree <select id="treeList"></select></label><div class="tools"><button id="treeUse">Use worktree</button><button id="treePrimary">Use primary workspace</button><button id="treeApply">Apply changes</button><button id="treeRemove">Remove worktree</button></div><label>Title <input id="treeTitle" aria-label="Worktree title" maxlength="160"></label><div class="tools"><label>Base branch <input id="treeBase" placeholder="Current commit"></label><button id="treeCreate">Create worktree</button><button id="treePublish">Publish pull request</button><button id="closeTrees" aria-label="Close worktrees">Close</button></div><p role="status"></p></dialog>
+<dialog id="treesDialog"><h2>Task worktrees</h2><label>Worktree <select id="treeList"></select></label><div class="tools"><button id="treeUse">Use worktree</button><button id="treePrimary">Use primary workspace</button><button id="treeApply">Apply changes</button><button id="treeRemove">Remove worktree</button></div><label>Title <input id="treeTitle" aria-label="Worktree title" maxlength="160"></label><div class="tools"><label>Base branch <input id="treeBase" placeholder="Current commit"></label><button id="treeCreate">Create worktree</button><button id="treePublish">Publish pull request</button><button id="closeTrees" aria-label="Close worktrees">Close</button></div>
+<fieldset id="projectActions" hidden><legend>Actions for the active checkout</legend><p id="projectActionWorkspace"></p>
+<label>Project action <select id="projectActionName"></select></label>
+<button id="runProjectAction" type="button">Review and run action</button></fieldset><p role="status"></p></dialog>
 <dialog id="importDialog"><h2>Choose a conversation</h2><select id="importList" aria-label="Conversation to import"></select><label id="speakerLabel" hidden>Assistant heading <select id="importSpeaker"></select></label><button id="importChoice">Import selected</button> <button id="cancelImport">Cancel</button></dialog>
 <script src="{{context}}"></script><script src="{{actions}}"></script><script src="{{transcript}}"></script><script src="{{modelPicker}}"></script><script src="{{actPermissions}}"></script><script src="{{mcpSettings}}"></script><script src="{{routerSettings}}"></script><script src="{{insights}}"></script><script src="{{js}}"></script></body></html>

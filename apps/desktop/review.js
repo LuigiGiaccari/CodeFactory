@@ -274,9 +274,16 @@ function reviewComments(change,openChange) {
     if (!send.disabled) window.fileReview.requestChanges(general.value.trim(),entries());
   };
   const unsent = by("unsent-feedback");
-  function decline() {
-    if (!comments.size && !general.value.trim()) return window.fileReview.decide(false);
-    if (!unsent.open) unsent.showModal();
+  function confirmDecision(apply) {
+    if (unsent.open) return;
+    if (!comments.size && !general.value.trim()) return window.fileReview.decide(apply);
+    by("unsent-description").textContent = apply
+      ? "Applying this proposal will discard your unsent comments."
+      : "Send your feedback to request a revised proposal, or keep editing it.";
+    const discard = by("discard-unsent");
+    discard.textContent = apply ? "Apply and discard comments" : "Discard feedback and decline";
+    discard.onclick = () => window.fileReview.decide(apply);
+    unsent.showModal();
   }
   function keepReviewing() {
     unsent.close();
@@ -290,10 +297,10 @@ function reviewComments(change,openChange) {
   }
   by("keep-reviewing").onclick = keepReviewing;
   unsent.oncancel = event => { event.preventDefault(); keepReviewing(); };
-  by("discard-unsent").onclick = () => window.fileReview.decide(false);
   by("send-unsent").onclick = send.onclick;
-  by("decline").onclick = decline;
-  window.fileReview.onCloseRequest(decline);
+  by("decline").onclick = () => confirmDecision(false);
+  by("accept").onclick = () => confirmDecision(true);
+  window.fileReview.onCloseRequest(() => confirmDecision(false));
   return {select,has:index=>comments.has(index)};
 }
 
@@ -301,6 +308,7 @@ window.fileReview.receive((change) => {
   const by = id => document.getElementById(id);
   const accept = by("accept");
   const decline = by("decline");
+  accept.onclick = () => window.fileReview.decide(true);
   decline.onclick = () => window.fileReview.decide(false);
   if (change.kind === "tool") {
     document.title = by("filename").textContent = change.title;
@@ -339,7 +347,6 @@ window.fileReview.receive((change) => {
     by("file-review").hidden = false;
     accept.textContent = "Apply change";
   }
-  accept.onclick = () => window.fileReview.decide(true);
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && !by("unsent-feedback").open) {
       event.preventDefault();

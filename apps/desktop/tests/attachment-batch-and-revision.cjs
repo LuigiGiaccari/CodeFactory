@@ -126,7 +126,14 @@ async function verify({app,page,root,calls,openReview,send,waitIdle,pass}) {
   assert.equal(await original.getByLabel("What should change in this proposal?").inputValue(),note);
   assert.equal(await original.locator("#revision-note").evaluate(el=>el===document.activeElement),true);
   await original.locator("#cancel-revision").click();
-  await original.locator("#decline").click();
+  await original.getByRole("button",{name:"Apply change"}).click();
+  const discardAndApply=unsent.getByRole("button",{name:"Apply and discard comments",exact:true});
+  await discardAndApply.waitFor();
+  assert.equal(await fs.readFile(target,"utf8"),current);
+  await unsent.getByRole("button",{name:"Keep reviewing"}).click();
+  assert.equal(await original.getByLabel("What should change in this proposal?").inputValue(),note);
+  await original.locator("#cancel-revision").click();
+  await original.getByRole("button",{name:"Apply change"}).click();
   const next = await openReview(app,()=>unsent.getByRole("button",{name:"Send feedback"}).click());
   assert.equal(await next.locator("#hunk-note").isHidden(),true);
   assert.equal(await next.getByLabel("Jump to change").isVisible(),false);
@@ -173,6 +180,17 @@ async function verify({app,page,root,calls,openReview,send,waitIdle,pass}) {
   await waitIdle(page);
   assert.equal(await fs.readFile(target,"utf8"),revised);
   pass("A separate targeted-edit request compares its own prior proposal and retains the workspace file when declined");
+  const discarded = await openReview(app,()=>send(page,targetedPrompt));
+  await discarded.locator("#comment-hunk").click();
+  const unsentNote="Retain this note until I choose to discard it.";
+  await discarded.locator("#hunk-note").fill(unsentNote);
+  await discarded.getByRole("button",{name:"Apply change"}).click();
+  assert.equal(await fs.readFile(target,"utf8"),revised);
+  await discarded.getByRole("button",{name:"Apply and discard comments",exact:true}).click();
+  await waitIdle(page);
+  assert.equal(await fs.readFile(target,"utf8"),revised.replace("timeout = 4","timeout = 5.5"));
+  assert.ok(!calls.some(call=>JSON.stringify(call).includes(unsentNote)));
+  pass("Apply preserves unsent comments until the reviewer sends feedback or explicitly applies and discards them");
 }
 
 module.exports = {verify,reply};

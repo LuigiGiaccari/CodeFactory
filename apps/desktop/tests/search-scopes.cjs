@@ -3,7 +3,7 @@ const {randomUUID} = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 
-exports.chatFiles = async function chatFiles(page,{primary,secondary,excluded}) {
+exports.chatFiles = async function chatFiles(app,page,{primary,secondary,excluded}) {
   const file = "common/currency.ts", word = "settlement_currency";
   for (const root of [primary,secondary,excluded]) {
     await fs.mkdir(path.join(root,"common"),{recursive:true});
@@ -26,6 +26,12 @@ exports.chatFiles = async function chatFiles(page,{primary,secondary,excluded}) 
   assert.equal(await preview.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),"export const "+word+" = 'EUR';");
   await page.locator("#sidePinFile").click();
 
+  await preview.press("Control+f");
+  await page.locator("#fileTextHeading").filter({hasText:"Find in "+secondaryName+" · "+file}).waitFor();
+  await page.locator("#fileTextInput").fill(word);
+  await page.locator("#fileTextStatus").filter({hasText:"1 matching line in 1 file"}).waitFor();
+  assert.deepEqual(await page.locator("#fileTextResults h3").allTextContents(),[secondaryName+" · "+file]);
+  await page.locator("#fileTextInput").press("Escape");
   await page.locator("#sideFindText").click();
   await page.locator("#fileTextRepository").selectOption({label:"All chat folders"});
   await page.locator("#fileTextInput").fill(word);
@@ -66,6 +72,18 @@ exports.chatFiles = async function chatFiles(page,{primary,secondary,excluded}) 
   assert.deepEqual(await recent.locator("span").allTextContents(),[secondaryName+" · common/"]);
   await quick.press("Enter");
   await page.waitForFunction(name=>document.getElementById("sideFilePreview").value.startsWith("// "+name),secondaryName);
+  const picked="picked.txt";
+  await fs.writeFile(path.join(secondary,picked),"secondary excerpt");
+  await app.evaluate(({dialog},source)=>{
+    const show=dialog.showOpenDialog;
+    dialog.showOpenDialog=async()=>{dialog.showOpenDialog=show;return {canceled:false,filePaths:[source]};};
+  },path.join(secondary,picked));
+  await page.locator("#attachToggle").click();
+  await page.locator("#attachSelection").click();
+  await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value==="secondary excerpt");
+  await preview.press("Control+a");
+  await page.locator("#sideAddSelection").click();
+  await page.getByRole("button",{name:"Remove "+secondaryName+"/"+picked+" · lines 1–1",exact:true}).click();
   await page.locator("#sideProjects").click();
   await page.locator("#projectChats").getByText("Review the measurements",{exact:true}).click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the measurements",{exact:true}).waitFor();
