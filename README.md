@@ -458,7 +458,7 @@ In Act mode, ask the assistant to rename a symbol and its references. The editor
 
 ### Draft context and turn activity
 
-Open **Usage → Next request → Estimated tokens by source** to see a local estimate for the current draft. It ranks the draft, individual attachments, earlier messages, tool output, instruction files, memory and tool definitions by their contribution. Adding or removing an attachment updates the list.
+Open **Usage → Tokens, context and models**. Under **Next request**, expand **Estimated tokens by source** to see a local estimate for the current draft. It ranks the draft, individual attachments, earlier messages, tool output, instruction files, memory and tool definitions by their contribution. Adding or removing an attachment updates the list.
 
 The **Response detail** dropdown controls subsequent replies. New installations start on **Compact**, which requests concise answers and reduces reasoning effort when the model supports it. **Model default** uses the profile's normal behavior. **Detailed** requests a fuller explanation. An existing saved choice still applies after upgrading.
 
