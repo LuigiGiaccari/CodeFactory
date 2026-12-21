@@ -79,14 +79,32 @@ exports.verify=async function(frame,vscode,{send,reply,fresh,native}) {
   async function inspect(kind,file,pattern) {
     if (!await dialog.isVisible()) await frame.locator("#editorContext").click();
     await dialog.locator("#contextKind").selectOption(kind);
-    if (await dialog.locator("#contextPath").isVisible()) await dialog.locator("#contextPath").fill(file);
+    const pathField=dialog.locator("#contextPath");
+    if (await pathField.isVisible()) {
+      // Revealing the chat moves keyboard focus from the source editor into its webview.
+      // Verify the text after leaving the field, before issuing a single provider query.
+      let entered;
+      for (let attempt=0;attempt<3 && entered!==file;attempt++) {
+        await pathField.fill(file);
+        entered=await pathField.evaluate(field=>{field.blur();return field.value;});
+      }
+      assert.equal(entered,file,"The editor context dialog must contain the requested workspace path.");
+    }
     for (const [id,value] of [["#contextLine","2"],["#contextColumn","25"]]) {
       const field=dialog.locator(id);
       if (await field.isVisible() && await field.isEnabled()) await field.fill(value);
     }
     await dialog.locator("#queryContext").click();
     const option=dialog.locator("#contextResults option").filter({hasText:pattern}).first();
-    await option.waitFor({state:"attached"});
+    try { await option.waitFor({state:"attached"}); }
+    catch (error) {
+      const state=await dialog.evaluate(node=>({
+        open:node.open,kind:node.querySelector("#contextKind").value,path:node.querySelector("#contextPath").value,
+        status:node.querySelector("[role=status]").textContent,
+        options:Array.from(node.querySelector("#contextResults").options,option=>option.textContent),
+      }));
+      throw Error("Editor context query "+JSON.stringify(state)+" did not show "+pattern+". "+error.message);
+    }
     await dialog.locator("#contextResults").selectOption(await option.getAttribute("value"));
   }
   await inspect("definitions",caller,/measure\.ts/i);

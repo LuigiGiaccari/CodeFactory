@@ -598,14 +598,21 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (!eligible.candidates.length) throw Error("This request exceeds the automatic worker input budget.");
     return eligible;
   }
-  let choice = await choose(routing,await eligibleMainRoute(),input.prompt ?? "");
+  let route = await choose(routing,await eligibleMainRoute(),input.prompt ?? "");
+  let choice = route;
   let openedImage = false;
   const attempted = [];
   let current = 0;
   let fullText = "";
   for (;;) {
+    // Retry eligibility starts fresh for each new request. Keep the last
+    // successful model first, then use the other candidates in route order.
+    if (current > 0) {
+      choice = continueRoute(route,choice.candidates[current],choice.candidates);
+      current = 0;
+    }
     const roundTools = remainingToolRounds ? tools : [];
-    let result;
+    let result, providerFailure;
     let recoveredOverflow = false;
     let retryingSmallerRequest = false;
     while (current < choice.candidates.length) {
@@ -650,19 +657,21 @@ async function runTurn(config, home, session, root, save, request, input, permis
       activity.phase("generation",{model:selected,retry:retryingSmallerRequest || switchingModel});
       retryingSmallerRequest = false;
       try {
-        result = await trackedCall("completion", {
+        const response = await trackedCall("completion", {
           connection: config.connection, model: selected, messages:messagesToSend, options: completionOptions(config, choice, selected,input.responseDetail),
           tools:roundTools, systemSuffix:turnInstructions, signal,
           onText(text) { if (text) { activity.text(); emitted = true; fullText += text; onText?.(text); } },
         });
-        if (!result.text?.trim() && !result.toolCalls?.length) {
+        if (!response.text?.trim() && !response.toolCalls?.length) {
           throw Object.assign(new Error("The provider returned no text or tool calls."), { retryable: true });
         }
+        result = response;
         if (externalChanges) session.fileObservations=externalChanges.observations;
         if (!emitted && result.text) { activity.text(); fullText += result.text; onText?.(result.text); }
         break;
       } catch (error) {
         if (signal?.aborted || emitted) throw error;
+        providerFailure = error;
         if (error.contextOverflow && !recoveredOverflow) {
           recoveredOverflow = true;
           if (await compact("overflow", selected)) {
@@ -674,7 +683,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         current++;
       }
     }
-    if (!result) throw new Error("The request exceeds the input limit of the available models in this route.");
+    if (!result) throw providerFailure ?? new Error("The request exceeds the input limit of the available models in this route.");
     const respondingModel = choice.candidates[current];
     if (!directive) session.lastModel = respondingModel;
     if (!result.toolCalls?.length) {
@@ -776,7 +785,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
       current=0;
       routing.hasImages=true;
       routing.estimatedTokens=estimateInput();
-      choice=continueRoute(await eligibleMainRoute(),respondingModel,choice.candidates);
+      route=await eligibleMainRoute();
+      choice=continueRoute(route,respondingModel,choice.candidates);
       openedImage=false;
     }
     await save();

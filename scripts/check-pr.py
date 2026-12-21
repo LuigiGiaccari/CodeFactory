@@ -1,5 +1,7 @@
 """Build and test a committed snapshot on Windows and optionally publish its PR statuses."""
 import argparse
+import ctypes
+from ctypes import wintypes
 import hashlib
 import json
 import os
@@ -17,11 +19,76 @@ REPO = "LuigiGiaccari/CodeFactory"
 CHECKS = ("engine", "cli", "desktop-windows", "vscode")
 
 
+def windows_jobs():
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle, dword, pointer = wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p
+
+    def checked(result, _function, _args):
+        if not result:
+            raise ctypes.WinError(ctypes.get_last_error())
+        return result
+
+    for name, result, arguments in (
+        ("CreateJobObjectW", handle, [pointer, wintypes.LPCWSTR]),
+        ("OpenJobObjectW", handle, [dword, wintypes.BOOL, wintypes.LPCWSTR]),
+        ("AssignProcessToJobObject", wintypes.BOOL, [handle, handle]),
+        ("TerminateJobObject", wintypes.BOOL, [handle, wintypes.UINT]),
+        ("CloseHandle", wintypes.BOOL, [handle]),
+    ):
+        function = getattr(api, name)
+        function.argtypes, function.restype, function.errcheck = arguments, result, checked
+    api.WaitForSingleObject.argtypes = [handle, dword]
+    api.WaitForSingleObject.restype = dword
+    return api
+
+
+def run_inside_job(name, args):
+    api = windows_jobs()
+    job = api.OpenJobObjectW(0x0001, False, name)  # JOB_OBJECT_ASSIGN_PROCESS
+    try:
+        api.AssignProcessToJobObject(job, -1)  # Current process pseudo-handle
+    finally:
+        api.CloseHandle(job)
+    return subprocess.call(args)
+
+
+def windows_timed_run(args, timeout, **kwargs):
+    # The helper joins before launching anything. Membership survives an
+    # intermediate parent's exit, including npm and Electron launcher exits.
+    api = windows_jobs()
+    name = "CodeFactory-QA-" + uuid.uuid4().hex
+    job = api.CreateJobObjectW(None, name)
+    try:
+        helper = [sys.executable, ROOT / "scripts/check-pr.py", "--inside-job", name]
+        with subprocess.Popen([*helper, *args], **kwargs) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=timeout)
+            except BaseException as error:
+                # The timeout can also fire before the helper joins the job.
+                process.kill()
+                process.wait()
+                api.TerminateJobObject(job, 1)
+                if api.WaitForSingleObject(job, 30000) != 0:
+                    raise RuntimeError(f"Timed out waiting for the {args[0]} test processes to exit")
+                if isinstance(error, subprocess.TimeoutExpired):
+                    error.cmd = args
+                raise
+            result = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+            result.check_returncode()
+            return result
+    finally:
+        api.CloseHandle(job)
+
+
 def command(*args, capture=False, **kwargs):
     kwargs.setdefault("cwd", ROOT)
     if capture:
         kwargs["stdout"] = subprocess.PIPE
-    result = subprocess.run(list(map(str, args)), text=True, check=True, **kwargs)
+    args = list(map(str, args))
+    if os.name == "nt" and kwargs.get("timeout") is not None:
+        result = windows_timed_run(args, text=True, **kwargs)
+    else:
+        result = subprocess.run(args, text=True, check=True, **kwargs)
     return result.stdout.strip() if capture else None
 
 
@@ -118,7 +185,11 @@ def main():
                         command(*cmd,cwd=snapshot,env=env,stdout=file,stderr=subprocess.STDOUT,timeout=timeout)
 
                     if group == "engine":
-                        run("npm.cmd","test")
+                        # These tests also launch CLI, Git and PowerShell processes. On
+                        # large Windows hosts a worker per CPU exhausts their startup timeouts.
+                        workers = max(1, min(8, (os.cpu_count() or 2) - 1))
+                        run(sys.executable, "scripts/tests/test_check_pr_timeout.py")
+                        run("npm.cmd","test","--",f"--test-concurrency={workers}")
                     else:
                         if group == "cli":
                             run(sys.executable,"scripts/package-cli.py")
@@ -165,4 +236,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--inside-job"]:
+        raise SystemExit(run_inside_job(sys.argv[2], sys.argv[3:]))
     raise SystemExit(main())

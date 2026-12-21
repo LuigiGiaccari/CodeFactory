@@ -45,18 +45,28 @@ async function locked(home, id, action) {
   } finally { await handle.close(); await fs.unlink(file); }
 }
 
-export async function withWorktreeRun(home, workspace, run) {
+export async function reserveWorktreeRun(home, workspace, pid, token) {
+  if (!Number.isSafeInteger(pid) || pid<=0 || !idPattern.test(token)) throw Error("Invalid worktree lease owner.");
   const root = await fs.realpath(workspace || process.cwd());
   const tree = (await records(home)).find(t => contains(t.path, root));
-  if (!tree) return run();
-  const lease = path.join(registry(home),tree.id+".run-"+process.pid+"-"+randomUUID());
-  await fs.writeFile(lease,String(process.pid),{flag:"wx",mode:0o600});
+  if (!tree) return;
+  const lease = path.join(registry(home),tree.id+".run-"+pid+"-"+token);
+  // The launcher and its detached worker can claim the same job lease in either order.
+  try { await fs.writeFile(lease,String(pid),{flag:"wx",mode:0o600}); }
+  catch (error) { if (error.code !== "EEXIST") throw error; }
+  return {tree,lease};
+}
+
+export async function withWorktreeRun(home, workspace, run, token=randomUUID()) {
+  const reserved = await reserveWorktreeRun(home,workspace,process.pid,token);
+  if (!reserved) return run();
+  const {tree,lease} = reserved;
   try {
     try { await fs.stat(path.join(registry(home),tree.id+".lock")); throw Error("The worktree is busy with another operation."); }
     catch (error) { if (error.code !== "ENOENT") throw error; }
     await verifyTree(tree);
     return await run();
-  } finally { await fs.unlink(lease); }
+  } finally { await fs.rm(lease,{force:true}); }
 }
 
 async function preserveHistory(home, tree) {

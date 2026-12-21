@@ -7,6 +7,27 @@ import { createEngine } from "../../../packages/engine/index.js";
 import { customizationCatalog,selectedInstructions } from "../../../packages/engine/customizations.js";
 import { createChatHost } from "../host.mjs";
 
+test("the customization picker and Apply agree on long headers and unusable definitions",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-catalog-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
+  const workspace=path.join(tmp,"repo"), folder=path.join(workspace,".github","skills");
+  await fs.mkdir(folder,{recursive:true});
+  const body="Use the compatibility checklist.";
+  await fs.writeFile(path.join(folder,"valid.md"),"---\nname: Long header\nmetadata:\n  note: "+"x".repeat(9000)+"\n---\n"+body);
+  await fs.writeFile(path.join(folder,"large.md"),"x".repeat(65537));
+  await fs.writeFile(path.join(folder,"empty.md"),"---\nname: Empty body\n---\n");
+  const items=await customizationCatalog({workspace,personal:tmp});
+  const item=name=>items.find(entry=>entry.source===".github/skills/"+name+".md");
+  const apply=name=>selectedInstructions(workspace,{skills:[item(name).id]},tmp);
+  assert.equal(item("valid").disabled,false);
+  assert.equal(item("valid").name,"Long header");
+  assert.ok((await apply("valid")).prompt.includes(body));
+  for (const name of ["large","empty"]) {
+    assert.equal(item(name).disabled,true);
+    await assert.rejects(apply(name),/empty|64 KiB/);
+  }
+});
+
 test("composer applies chosen definitions, restores them per chat and allows removing a missing selection",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-picker-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));

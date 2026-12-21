@@ -1,8 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import path from "node:path";
 import {setup} from "./package-fixture.js";
 import quality from "../../../tests/quality-fixture.cjs";
+
+test("interrupting a packaged CLI suggestion cancels the provider call",async t=>{
+  const {workspace,home,run,stream} = await setup(t);
+  const root = await workspace("interrupted suggestion");
+  const shim = path.join(home,"interrupt.cjs");
+  // Emit the same process event on Windows and POSIX after the request starts.
+  await fs.writeFile(shim,[
+    "const fetch = globalThis.fetch;",
+    "globalThis.fetch = (...args) => {",
+    "  const response = fetch(...args);",
+    "  setImmediate(() => process.emit('SIGINT'));",
+    "  return response;",
+    "};"
+  ].join("\n"));
+  stream.reply = () => ({choices:[{message:{role:"assistant",content:"Review the build logs."},finish_reason:"stop"}]});
+  const result = await run(["suggest","--workspace",root,"--prompt","Review the build.","--json"],{
+    env:{NODE_OPTIONS:"--require="+JSON.stringify(shim)}
+  });
+  assert.equal(result.code,130,result.err);
+  assert.equal(result.out,"");
+  assert.match(result.err,/cancelled/i);
+});
 
 test("packaged CLI resumes and pages a long session, compacts it and previews a metered draft",async t=>{
   const {workspace,home,json,profile} = await setup(t);

@@ -1,6 +1,6 @@
-export function suggest(engine,values) {
+export function suggest(engine,values,signal) {
   return engine.suggestPrompt({workspace:values.workspace,sessionId:values.session,draft:values.prompt,
-    model:values.model,profile:values.profile});
+    model:values.model,profile:values.profile,signal});
 }
 
 export function history(engine,values) {

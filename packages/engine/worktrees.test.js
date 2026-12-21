@@ -177,15 +177,28 @@ test("parallel worktree conversations retain their messages and finished jobs in
     withSession(home,workspace,undefined,async(session,_root,save)=>{
       session.title=title; await save(); return session.sessionId;
     }))));
-  const mail=mailActions(home), jobs=jobActions(home);
+  // Hold worker startup beyond the launcher's initial polling window.
+  const gate=path.join(home,"allow-job-start"), delayedWorker=path.join(home,"delayed-worker.mjs");
+  await fs.writeFile(delayedWorker,[
+    "import fs from 'node:fs';",
+    "import {setTimeout as delay} from 'node:timers/promises';",
+    "const until=Date.now()+60000;",
+    "while (!fs.existsSync("+JSON.stringify(gate)+")) { if (Date.now()>until) throw Error('Startup gate timed out'); await delay(50); }",
+    "await import("+JSON.stringify(new URL("./job-worker.js",import.meta.url).href)+");"
+  ].join("\n"));
+  const mail=mailActions(home), jobs=jobActions(home,undefined,delayedWorker);
   const scope={workspace,sessionId:sessions[0]};
   await organizeSession(home,workspace,{sessionId:sessions[0],action:"rename",title:"Nightly build"});
   await organizeSession(home,workspace,{sessionId:sessions[0],action:"pin"});
   await mail.sendMessage({...scope,to:sessions[1],text:"The build is running."});
-  const {id}=await jobs.startJob({...scope,command:"node",args:["-e","console.log('early warning'+'x'.repeat(40000)); setTimeout(()=>console.log('finished'),30000)"],approveCommand:()=>true});
+  const {id,state}=await jobs.startJob({...scope,command:"node",args:["-e","console.log('early warning'+'x'.repeat(40000)); setTimeout(()=>console.log('finished'),120000)"],approveCommand:()=>true});
   try {
+    assert.equal(state,"starting");
     await assert.rejects(api.removeWorktree(selection),/busy/);
+    await fs.writeFile(gate,"go");
     for (let i=0;i<200 && !(await jobs.jobOutput({...scope,id})).truncated;i++) await delay(50);
+    assert.equal((await jobs.jobStatus({...scope,id})).state,"running");
+    await assert.rejects(api.removeWorktree(selection),/busy/);
     await jobs.cancelJob({...scope,id});
     for (let i=0;i<80 && (await fs.readdir(path.join(home,"task-worktrees"))).some(n=>n.startsWith(tree.id+".run-"));i++)
       await delay(50);
@@ -199,7 +212,10 @@ test("parallel worktree conversations retain their messages and finished jobs in
     assert.ok(output.log.parts[0].startsWith("early warning"));
     const inbox=await mail.inbox({workspace:sub,sessionId:sessions[1]});
     assert.equal(inbox.messages[0].text,"The build is running.");
-  } finally { await jobs.cancelJob({...scope,id}).catch(()=>{}); }
+  } finally {
+    await fs.writeFile(gate,"go");
+    await jobs.cancelJob({...scope,id}).catch(()=>{});
+  }
 });
 
 test("daily cleanup honors retention, open workspaces, branch ownership and ignored local data", async t => {

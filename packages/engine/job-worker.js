@@ -77,5 +77,5 @@ async function run() {
   }
 }
 
-try { await withWorktreeRun(home,request.workspace,run); }
+try { await withWorktreeRun(home,request.workspace,run,request.id); }
 catch (error) { await save("failed",{error:error.message}); process.exitCode=1; }
