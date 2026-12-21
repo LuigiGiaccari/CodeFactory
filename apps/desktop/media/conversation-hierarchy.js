@@ -1,0 +1,194 @@
+function sidebarGlyph(symbol) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.classList.add("ui-icon");
+  svg.setAttribute("viewBox","0 0 20 20");
+  svg.setAttribute("aria-hidden","true");
+  const use = document.createElementNS(svg.namespaceURI,"use");
+  use.setAttribute("href","#cf-"+symbol);
+  svg.append(use);
+  return svg;
+}
+
+function showSidebarStatus(button,row,draftHelp="") {
+  const live = {"Running":"running","Approval needed":"waiting","Answer needed":"waiting"};
+  const outcomes = {complete:["complete",row.reviewed ? "Reviewed" : "Ready for review"],
+    failed:["failed","Failed"],cancelled:["stopped","Stopped"]};
+  const [symbol,label] = live[row.status] ? [live[row.status],row.status] :
+    draftHelp ? ["draft","Unsent"] : outcomes[row.outcome] ||
+    (row.status === "Open" ? ["open","Open"] : ["saved","Saved"]);
+  const existing = button.querySelector(".side-status-icon");
+  if (existing?.dataset.status !== symbol) {
+    const icon = sidebarGlyph("status-"+symbol);
+    icon.classList.add("side-status-icon");
+    icon.dataset.status = symbol;
+    if (existing) existing.replaceWith(icon);
+    else button.prepend(icon);
+  }
+  button.setAttribute("aria-description",draftHelp || label);
+  if (draftHelp) button.removeAttribute("title");
+  else button.title = [button.getAttribute("aria-label"),label,row.folder,row.treeLabel].filter(Boolean).join(" · ");
+}
+
+function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer) {
+  const groups = by("sideGroups"), local = by("sideLocalHistory"), active = by("sideActiveList");
+  let projectId = null, projects = [], snapshot = {active:[],projects:[],unassigned:[]};
+  let visible = false, loading = false, dirty = true, locked = false;
+  let localStatuses = new Map();
+  const states = new Map();
+
+  function setSetup(setup) {
+    projectId = setup.projectId || null;
+    projects = setup.projects || [];
+  }
+  async function refresh() {
+    dirty = true;
+    if (loading || !visible) return;
+    loading = true;
+    try {
+      do {
+        dirty = false;
+        const next = await api.sidebarConversations();
+        if (dirty || !visible) continue;
+        snapshot = next;
+        localStatuses = new Map([...next.unassigned,...next.projects.flatMap(project=>project.sessions)]
+          .filter(row=>row.currentWorkspace).map(row=>[row.sessionId,row]));
+        by("sideHierarchyStatus").textContent = "";
+        onSnapshot();
+      } while (dirty && visible);
+    } catch (error) {
+      by("sideHierarchyStatus").textContent = error.message || "Could not load conversations.";
+    } finally { loading = false; }
+  }
+  function setVisible(next) {
+    if (visible === next) return;
+    visible = next;
+    if (visible) void refresh();
+  }
+  function attachLocal(parent) {
+    if (local.parentNode !== parent) parent.moveBefore(local,parent.firstChild);
+  }
+  function setRenameControl(parent,target,title) {
+    const previous = parent.children[1], edit = renameButton(target,title);
+    if (!previous) { parent.append(edit); return; }
+    const focused = document.activeElement === previous;
+    previous.replaceWith(edit);
+    if (focused) edit.focus({preventScroll:true});
+  }
+  function createGroup(id) {
+    const group = document.createElement("div"), header = document.createElement("div");
+    group.className = "side-group";
+    group.dataset.project = id || "";
+    header.className = "side-group-heading";
+    const button = document.createElement("button"), name = document.createElement("span");
+    button.type = "button";
+    button.className = "side-group-toggle";
+    name.className = "side-title";
+    button.append(sidebarGlyph("icon-chevron-down"),sidebarGlyph(id ? "icon-projects" : "icon-conversations"),name);
+    header.append(button);
+    const children = document.createElement("div"), list = document.createElement("ul");
+    children.className = "side-group-children";
+    children.id = "sideGroup-"+(id || "unassigned");
+    list.className = "side-session-list";
+    const notice = document.createElement("p");
+    notice.className = "side-muted";
+    children.append(list,notice);
+    group.append(header,children);
+    button.setAttribute("aria-expanded","true");
+    button.setAttribute("aria-controls",children.id);
+    button.onclick = () => {
+      children.hidden = !children.hidden;
+      button.setAttribute("aria-expanded",String(!children.hidden));
+    };
+    return {group,header,button,name,children,list,notice};
+  }
+  function updateRows(list,rows,activeList) {
+    // Keep controls connected during background refreshes so keyboard focus
+    // and a pointer-down on a conversation survive metadata updates.
+    const existing = new Map([...list.children].map(item=>[item.dataset.key,item]));
+    for (const [index,row] of rows.entries()) {
+      const key = activeList ? String(row.windowId) : JSON.stringify([row.folder,row.treeId,row.sessionId]);
+      let item = existing.get(key);
+      if (!item) {
+        item = document.createElement("li");
+        item.className = "side-scoped-row";
+        item.dataset.key = key;
+        const open = document.createElement("button"), name = document.createElement("span");
+        open.type = "button";
+        name.className = "side-title";
+        open.append(name);
+        open.onclick = async () => {
+          try {
+            if (activeList) await api.focusSidebarConversation(row.windowId);
+            else {
+              if (locked) return;
+              if (row.projectId) api.postMessage({type:"openProject",id:row.projectId,folder:row.folder,treeId:row.treeId,sessionId:row.sessionId});
+              else api.postMessage({type:"openSidebarConversation",folder:row.folder,treeId:row.treeId,sessionId:row.sessionId});
+            }
+            closeDrawer();
+          } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
+        };
+        item.append(open);
+      }
+      const open = item.firstElementChild, title = row.title || "New conversation";
+      const name = open.querySelector(".side-title");
+      if (name.textContent !== title) name.textContent = title;
+      open.setAttribute("aria-label",activeList ? "Show active conversation: "+title : title);
+      open.disabled = !activeList && locked;
+      if (activeList && row.currentWindow) open.setAttribute("aria-current","true");
+      else open.removeAttribute("aria-current");
+      showSidebarStatus(open,activeList ? {...row,outcome:undefined} : row);
+      if (row.sessionId) {
+        const renameKey = JSON.stringify([row.projectId,row.folder,row.treeId,row.sessionId,title]);
+        if (item.dataset.renameKey !== renameKey) {
+          setRenameControl(item,{projectId:row.projectId || null,folder:row.folder,treeId:row.treeId,sessionId:row.sessionId},title);
+          item.dataset.renameKey = renameKey;
+        }
+      } else {
+        item.children[1]?.remove();
+        delete item.dataset.renameKey;
+      }
+      existing.delete(key);
+      const next = list.children[index] || null;
+      if (item !== next) {
+        if (item.isConnected) list.moveBefore(item,next);
+        else list.insertBefore(item,next);
+      }
+    }
+    for (const item of existing.values()) item.remove();
+  }
+  function render(filtered,isLocked,localCount) {
+    locked = isLocked;
+    by("sideHierarchy").hidden = filtered;
+    if (filtered) { attachLocal(by("sideFilteredHistory")); return; }
+    updateRows(active,snapshot.active,true);
+    by("sideActiveEmpty").hidden = !!snapshot.active.length;
+    const projectRows = new Map(snapshot.projects.map(project=>[project.id,project]));
+    const all = [{id:null,name:"Without a project",sessions:snapshot.unassigned},...projects.map(project=>({
+      ...projectRows.get(project.id),id:project.id,name:project.name
+    }))];
+    for (const [index,project] of all.entries()) {
+      const state = states.get(project.id) || createGroup(project.id);
+      states.set(project.id,state);
+      if (state.name.textContent !== project.name) {
+        state.name.textContent = project.name;
+        state.button.title = project.name;
+        state.list.setAttribute("aria-label",project.name+" conversations");
+        if (project.id) setRenameControl(state.header,{projectId:project.id},project.name);
+      }
+      const next = groups.children[index] || null;
+      if (state.group !== next) {
+        if (state.group.isConnected) groups.moveBefore(state.group,next);
+        else groups.insertBefore(state.group,next);
+      }
+      const isCurrent = projectId === project.id;
+      if (isCurrent) attachLocal(state.children);
+      const rows = (project.sessions || []).filter(row=>!isCurrent || !row.currentWorkspace);
+      updateRows(state.list,rows,false);
+      state.notice.textContent = project.missing?.length ? "Reconnect missing folders in Projects." :
+        rows.length || (isCurrent && localCount) ? "" : project.sessions ? "No saved conversations." : "Loading…";
+    }
+    const ids = new Set(all.map(project=>project.id));
+    for (const [id,state] of states) if (!ids.has(id)) { state.group.remove(); states.delete(id); }
+  }
+  return {setSetup,refresh,setVisible,render,status:id=>localStatuses.get(id)};
+}
