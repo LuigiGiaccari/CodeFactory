@@ -64,6 +64,68 @@ test("imported failure metadata only exposes recognized provider fields", () => 
   assert.deepEqual(turnDiagnostics({...session,failure:{...failure,providerDetails:["private response"]}}).failure,failure);
 });
 
+test("large report previews keep the issue small and bind consented local files to the review", async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(),"cf-report-files-"));
+  t.after(() => fs.rm(home,{recursive:true,force:true}));
+  const config = {connection:{baseURL:"https://service.example.invalid"},models:[]};
+  const session = {sessionId:"example",messages:[
+    {role:"user",content:"long transcript ".repeat(6000)},
+    {role:"assistant",content:"api_key=synthetic-secret"},
+    {role:"tool",content:"private tool result"}]};
+  const input = {home,config,session,cost:{calls:1},description:"Investigate a long conversation."};
+  const saved = await writeReport({...input,includeTranscript:true});
+  const [preview,second] = await Promise.all([prepareIssue(home,config,saved.reportId),prepareIssue(home,config,saved.reportId)]);
+  assert.deepEqual(preview,second);
+  assert.deepEqual(preview.attachments.map(file => file.name),["diagnostics.json","conversation.txt"]);
+  const [diagnostics,conversation] = preview.attachments;
+  assert.equal(JSON.parse(await fs.readFile(diagnostics.path,"utf8")).transcript,undefined);
+  const text = await fs.readFile(conversation.path,"utf8");
+  assert.ok(text.includes(session.messages[0].content));
+  assert.doesNotMatch(text,/synthetic-secret|private tool result/);
+  assert.equal(Buffer.byteLength(text),conversation.bytes);
+  assert.ok(preview.body.length < 500 && preview.body.includes(saved.reportId));
+  assert.ok(!preview.body.includes(home) && !preview.body.includes("long transcript"));
+  await fs.appendFile(conversation.path,"Additional context.\n");
+  await assert.rejects(publishIssue(home,config,saved.reportId,preview.previewId,()=>assert.fail("stale confirmation")),
+    {message:/Review/,definitelyUnsent:true});
+  const refreshed = await prepareIssue(home,config,saved.reportId);
+  assert.notEqual(refreshed.previewId,preview.previewId);
+  let submissions = 0;
+  const submit = async args => {
+    submissions++;
+    assert.equal(await fs.readFile(args.at(-1),"utf8"),refreshed.body);
+    return "https://github.com/LuigiGiaccari/CodeFactory/issues/42";
+  };
+  const result = await publishIssue(home,config,saved.reportId,refreshed.previewId,submit);
+  assert.deepEqual(result.attachments,refreshed.attachments);
+  assert.deepEqual(await publishIssue(home,config,saved.reportId,refreshed.previewId,submit),result);
+  assert.equal(submissions,1);
+  const privateReport = await writeReport(input);
+  const inline = await prepareIssue(home,config,privateReport.reportId);
+  const files = await prepareIssue(home,config,privateReport.reportId,true);
+  assert.equal(inline.attachments,undefined);
+  assert.notEqual(files.previewId,inline.previewId);
+  assert.deepEqual(files.attachments.map(file=>file.name),["diagnostics.json"]);
+});
+
+test("oversized diagnostics are split into individually readable uploadable UTF-8 parts", async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(),"cf-report-parts-"));
+  t.after(() => fs.rm(home,{recursive:true,force:true}));
+  const config = {connection:{baseURL:"https://service.example.invalid"},models:[]};
+  const saved = await writeReport({home,config,session:{sessionId:"old",messages:[]},cost:{calls:1},description:"Large historical report."});
+  const record=JSON.parse(await fs.readFile(saved.path,"utf8"));
+  record.details="🛠".repeat(5_000_002);
+  await fs.writeFile(saved.path,JSON.stringify(record));
+  const preview=await prepareIssue(home,config,saved.reportId);
+  assert.deepEqual(preview.attachments.map(file=>file.name),["diagnostics-001.txt","diagnostics-002.txt"]);
+  const parts=[];
+  for (const file of preview.attachments) {
+    assert.ok(file.bytes <= 20_000_000);
+    parts.push(new TextDecoder("utf-8",{fatal:true}).decode(await fs.readFile(file.path)));
+  }
+  assert.deepEqual(JSON.parse(parts.join("")),record);
+});
+
 test("automatic reporting binds consent to a chat and repository, shares only failure metadata, and reuses the issue on retry", async t => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-auto-issue-"));
   t.after(() => fs.rm(tmp,{recursive:true,force:true}));
