@@ -313,6 +313,7 @@ function conversationCitation(label,target) {
     updateSend();
     if (estimateTimer) clearTimeout(estimateTimer);
     by("contextEstimate").textContent = "";
+    if (!editor) by("expectedModel").hidden = true;
     const contextOnly = !draftText().trim() && !imageNames.length;
     if (missingPreset || savingPreset || !draftKey || hasMissingAttachments) { insights.estimate(undefined); return; }
     if (locked) return;
@@ -461,6 +462,28 @@ function conversationCitation(label,target) {
       updateSend();
       insights.estimate(m);
       const estimate = by("contextEstimate");
+      if (!editor) {
+        const model=by("expectedModel");
+        model.hidden=by("retryDialog").open || (!prompt.value.trim() && !imageNames.length);
+        model.textContent=m.unavailable ? "Model estimate unavailable" : m.overBudget ? "Model context exceeded" :
+          m.model ? "Expected model · "+m.model : "No eligible model";
+        if (m.modelDirectiveRange) {
+          model.setAttribute("aria-haspopup","false");
+          model.setAttribute("aria-controls","prompt");
+          model.title="Edit the model requested in your prompt";
+          model.onclick=()=>{
+            const offset=prompt.value.length-prompt.value.trimStart().length;
+            prompt.focus();
+            prompt.setSelectionRange(offset+m.modelDirectiveRange[0],offset+m.modelDirectiveRange[1]);
+          };
+        } else {
+          model.setAttribute("aria-haspopup","dialog");
+          model.setAttribute("aria-controls","modelDialog");
+          model.title=m.overBudget ? "Choose a model with more input capacity" :
+            "Choose a model. The expected model is a local estimate and routing can change.";
+          model.onclick=()=>by("models").click();
+        }
+      }
       estimate.textContent = !prompt.value.trim() && !imageNames.length ? "" : m.unavailable ? "Context estimate unavailable" :
         m.estimatedTokens.toLocaleString()+" estimated input tokens"+(m.overBudget?" · exceeds available model context":"");
       estimate.title = m.unavailable ? "" : "Includes "+m.toolTokens+" tool-definition tokens and "+m.imageTokens+" image tokens.";

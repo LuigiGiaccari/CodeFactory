@@ -123,22 +123,22 @@
       </details>
     </section>
     <form id="composer" aria-label="Compose a message">
-      <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate promptHint" rows="2" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
+      <div class="prompt-editor">
+        <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate promptHint" rows="3" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
+        <button id="expandPrompt" type="button" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
+      </div>
       <div class="pending-input">
-        <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
-          <input type="checkbox" id="sideQuestion"> Side question
-        </label>
         <button type="button" id="steerTurn" hidden title="Deliver a correction before the next agent action">Steer task</button>
         <button type="button" id="queueTurn" hidden title="Send a separate turn after this one completes">Queue follow-up</button>
         <ul id="pendingTurns" aria-label="Pending messages" hidden></ul>
       </div>
       <div class="prompt-tools">
-        <select id="responseDetail" aria-label="Response detail" title="Response detail"><option value="compact">Compact</option><option value="default" selected>Default detail</option><option value="detailed">Detailed</option></select>
+        <span class="side-question-indicator">Side question</span>
+        <button id="expectedModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog" hidden></button>
         <span id="contextEstimate"></span>
         <span id="promptHint" role="status"></span>
         <button id="useFollowup" type="button" hidden>Use in draft</button>
         <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden>Regenerate</button>
-        <button id="improve" type="button" title="Improve the draft or inline suggestion with the selected model" disabled>Improve prompt</button>
       </div>
       <div id="draftModelNotice" role="status" hidden></div>
       <div id="routingPresetNotice" role="status" hidden></div>
@@ -166,6 +166,17 @@
           </select>
           <button id="actPermissions" type="button" aria-haspopup="dialog" aria-controls="actPermissionsDialog" hidden>Permissions</button>
           <button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog">Automatic model</button>
+        </div>
+        <button id="writingTools" type="button" popovertarget="writingMenu">Options<span class="disclosure-arrow" aria-hidden="true"></span></button>
+        <div id="writingMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="writingTools">
+          <button id="improve" type="button" title="Improve the draft or inline suggestion with the selected model" disabled>Improve prompt</button>
+          <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
+            <input type="checkbox" id="sideQuestion"> Side question
+          </label>
+          <label for="responseDetail" class="detail-option">Response detail
+            <select id="responseDetail"><option value="compact">Compact</option><option value="default" selected>Default</option><option value="detailed">Detailed</option></select>
+          </label>
+          <button id="usageFromWritingTools" type="button" aria-haspopup="dialog" aria-controls="insightsDialog">Usage</button>
         </div>
         <button id="cancel" type="button" disabled hidden>Stop</button>
         <button id="send" type="submit" title="Send (Ctrl+Enter)" aria-keyshortcuts="Control+Enter">Send <kbd aria-hidden="true">Ctrl+Enter</kbd></button>

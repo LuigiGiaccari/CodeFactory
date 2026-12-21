@@ -7,7 +7,7 @@ const {randomUUID} = require("node:crypto");
 const {createBrowserPane} = require("./browser.cjs");
 const {hunkFeedback} = require("./media/review-anchors.js");
 const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-  workspaceIdentity, projectSessions, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder, attentionItems} = require("./projects.cjs");
+  workspaceIdentity, projectLocations, projectSessions, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder, attentionItems} = require("./projects.cjs");
 const {listDirectory, previewFile, findFiles, findText, resolveLocations} = require("./workspace-files.cjs");
 
 app.setName("CodeFactory");
@@ -374,10 +374,12 @@ async function initialize() {
     if (!fromChat(event)) throw Error("Open a Desktop window to view project conversations.");
     const project = projectById(settings,id);
     const home = projectHome(dataHome(),project);
-    const [sessions,missing] = await Promise.all([projectSessions(project,home,listSessions,worktreeActions({home}).worktrees),unavailableFolders(project)]);
-    return {sessions,missing};
+    const {worktrees} = worktreeActions({home});
+    const {locations,missing} = await projectLocations(project,worktrees);
+    const sessions = await projectSessions(project,home,listSessions,worktrees,locations);
+    return {sessions,locations,missing};
   });
-  ipcMain.handle("codefactory:search-project", async (event, id, query) => {
+  ipcMain.handle("codefactory:search-project", async (event, id, query, scope) => {
     const chat = fromChat(event);
     if (!chat || chat.projectId() !== id) throw Error("Choose a project to search its conversations.");
     chat.projectSearch?.abort();
@@ -386,7 +388,7 @@ async function initialize() {
     const controller = new AbortController();
     chat.projectSearch = controller;
     try {
-      const results = await searchProjectSessions(project,home,query,controller.signal,searchSessions,worktreeActions({home}).worktrees);
+      const results = await searchProjectSessions(project,home,query,controller.signal,searchSessions,worktreeActions({home}).worktrees,scope);
       controller.signal.throwIfAborted();
       return results;
     } finally { if (chat.projectSearch === controller) chat.projectSearch = undefined; }

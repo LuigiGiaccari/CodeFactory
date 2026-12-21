@@ -159,7 +159,7 @@ body > main {
 .composer-dock {
   flex: none;
   margin-inline: auto;
-  width: min(calc(100% - 2 * var(--workbench-gutter)), var(--reading-width));
+  width: min(calc(100% - 2 * var(--workbench-gutter)), 66rem);
   padding: 6px 0 clamp(12px, 2.5vh, 23px);
 }
 #status {
@@ -183,17 +183,25 @@ body > main {
 #composer {
   width: 100%;
   margin: 0;
-  padding: 12px 14px 10px;
+  padding: 12px 13px 8px;
   border: 1px solid var(--side-edge);
   border-radius: 12px;
   background: var(--surface);
   box-shadow: 0 2px 7px rgb(0 0 0 / 6%);
 }
 #composer:has(#prompt:focus-visible) { border-color: var(--focus) }
+.prompt-editor { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:8px; min-height:0 }
+#expandPrompt {
+  display:inline-flex; align-items:center; gap:5px; background:transparent; color:var(--secondary);
+  border:0; border-radius:4px; padding:3px 4px; font-size:.75rem;
+}
+#expandPrompt::before { content:"⤢"; font:1rem/1 system-ui }
+#expandPrompt[aria-expanded="true"]::before { content:"⤡" }
+#expandPrompt:hover,#writingTools:hover,#expectedModel:hover { color:var(--text); background:var(--hover) }
 #prompt {
   field-sizing: content;
-  min-height: 2.8em;
-  max-height: min(20vh, 10rem);
+  min-height: 4.5em;
+  max-height: min(24vh, 13rem);
   margin: 0;
   padding: 2px 1px;
   resize: none;
@@ -204,6 +212,21 @@ body > main {
   line-height: 1.5;
 }
 #prompt:focus-visible { outline: none }
+main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:none }
+.composer-dock:has(#expandPrompt[aria-expanded="true"]) {
+  display:flex; flex:1 1 0; flex-direction:column; min-height:0; padding-block-start:12px;
+}
+#composer:has(#expandPrompt[aria-expanded="true"]) { display:flex; flex-direction:column; flex:1; min-height:0 }
+#composer:has(#expandPrompt[aria-expanded="true"]) .prompt-editor { flex:1; min-height:4.5em; overflow:hidden }
+#composer:has(#expandPrompt[aria-expanded="true"]) #prompt { field-sizing:fixed; height:100%; min-height:0; max-height:none }
+#composer .prompt-tools { justify-content:flex-start; gap:3px 9px; margin:4px 0; min-width:0 }
+#composer .prompt-tools :is(#contextEstimate,#promptHint):empty { display:none }
+#composer .prompt-tools #contextEstimate { flex:0 1 auto; min-width:0; font-size:.75rem }
+#composer .prompt-tools button { padding:2px 3px; font-size:.76rem }
+#expectedModel { max-width:100%; overflow-wrap:anywhere; text-align:left; color:var(--text) }
+#composer .side-question-indicator { display:none; color:var(--accent); font-size:.78rem }
+#composer:has(#sideQuestion:checked) .side-question-indicator { display:inline }
+#composer .pending-input:not(:has(:not([hidden]))) { display:none }
 .attachment-summary {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
   padding: 5px 0; font-size: .8rem;
@@ -240,10 +263,10 @@ body > main {
 [data-kind="selection"] .attachment-symbol::before { content: "‹›"; color: var(--accent); font: bold .95rem monospace }
 .attachment-thumbnail { flex: none; width: 21px; height: 21px; object-fit: contain; border-radius: 3px }
 .composer-actions, .composer-options { display: flex; align-items: center; min-width: 0 }
-.composer-actions { gap: 8px; margin-top: 5px }
+.composer-actions { gap: 8px; margin-top: 7px; border-top:1px solid var(--side-edge); padding-top:7px }
 .composer-options {
   flex: 1;
-  gap: 3px;
+  gap: 6px;
   padding-left: 7px;
   border-left: 1px solid var(--side-edge);
 }
@@ -259,6 +282,11 @@ body > main {
 .composer-options option { color: var(--text); background: var(--surface) }
 #mode { flex-shrink: 0 }
 #attachToggle { anchor-name: --attach-trigger; padding-inline: 5px }
+#writingTools { display:inline-flex; gap:7px; align-items:center; anchor-name:--writing-trigger;
+  font-size:.82rem; padding:4px; color:var(--secondary); border:0; background:transparent }
+#writingMenu { position-anchor:--writing-trigger; right:anchor(right); bottom:calc(anchor(top) + 6px) }
+#writingMenu label { display:flex; align-items:center; gap:7px; padding:6px 9px; font-size:.85rem }
+#writingMenu .detail-option { justify-content:space-between; border-top:1px solid var(--side-edge); margin-top:4px; padding-top:8px }
 #send, #cancel { flex: none; min-width: 69px; font-weight: 600 }
 #cancel { border-color: var(--side-edge) }
 #send kbd { font: 500 .72rem system-ui; white-space: nowrap }
@@ -312,10 +340,17 @@ body > main {
 @media (max-width: 520px) {
   body > header { gap: 7px; padding-left: 7px }
   #conversationTitle { font-size: 1.12rem }
-  .composer-actions { gap: 4px; flex-wrap: wrap }
-  .composer-options { flex: 1 1 11rem; flex-wrap: wrap; gap: 1px; padding-left: 3px }
-  .composer-actions #send, .composer-actions #cancel { margin-left:auto }
   #composer { padding-inline: 9px }
+  body:has(#expandPrompt[aria-expanded="true"]) header .desktop-release { display:none }
+  #expandPrompt { font-size:0; gap:0; padding:4px 5px }
+  #expandPrompt::before { font-size:1.2rem }
+}
+@container (max-width:620px) {
+  .composer-actions { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:3px 8px }
+  .composer-options { grid-column:1/-1; grid-row:1; border:0; padding-left:0; gap:8px }
+  .composer-options #actPermissions,.composer-options #models { flex:0 1 auto; overflow:hidden; white-space:nowrap }
+  #attachToggle,#writingTools { justify-self:start }
+  #send,#cancel { grid-column:3; justify-self:end }
 }
 @media (max-width:620px) and (max-height:520px) {
   .conversation-heading { flex-basis:4rem }

@@ -117,7 +117,7 @@ async function main() {
       JSON.stringify({
         version: 1,
         connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true, budgetProvider:"pliny" },
-        models: modelPicker.models,
+        models: modelPicker.models.map(model=>model.id==="unpriced" ? {...model,contextWindow:8192} : model),
         profiles: [{ id: "default", pool: ["sample"], rules: [] }, routerSettings.preset],
         defaultProfile: "default",
       }),
@@ -129,6 +129,7 @@ async function main() {
     await budget.verify(page);
     await page.locator("#modelList [data-model=sample]").waitFor({ state: "attached", timeout: 12000 });
     await require("./application-menu.cjs")(app, page);
+    await require("./composer-editor.cjs")(app,page,workspace,requests);
     await modelPicker.verify(page, "sample answer");
     await actPermissions.verify(page, id => page.locator('[data-session-id="'+id+'"]').click());
     assert.equal(requests.at(-1).model, "quick-edit");

@@ -59,6 +59,7 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
 
   const original="New conversation draft", unsent="Reply delivered";
   await prompt.fill(original);
+  await page.locator("#writingTools").click();
   await page.locator("#improve").click();
   const rewrite=page.locator("#rewriteDialog[open]");
   assert.equal(await rewrite.locator("#originalPrompt").innerText(),original);
@@ -71,6 +72,8 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   assert.equal(await drafts.getAttribute("aria-pressed"),"true");
   assert.deepEqual(await rows.locator(".side-draft-marker").allTextContents(),["Draft","Draft"]);
   const callsBefore=calls.length;
+  await require("./search-scopes.cjs").draftSearch(page,{newer,unsent});
+  assert.equal(calls.length,callsBefore,"Searching and opening draft text makes no provider request");
   await page.locator('[data-session-id="'+first+'"]').click();
   await waitDraft(newer);
   await contextChip.click();
