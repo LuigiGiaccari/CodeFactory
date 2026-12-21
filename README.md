@@ -510,6 +510,14 @@ Large reports automatically open with a short issue body and separate attachment
 
 To file future turn failures automatically, select **Automatically file future failures in this chat** and **Save reporting preference**. The destination is shown beside the setting. Automatic issues include the failure category, HTTP status when available, CodeFactory version, platform and diagnostic ID. Matching failures in the same chat and release reuse the issue. Reopen the report dialog to view the last automatic issue or turn filing off.
 
+### Desktop crashes and blank chat windows
+
+When a chat window crashes or fails to initialize, Desktop saves a local diagnostic report. If the window goes blank and the native menu still works, choose **Help → Report a Blank Chat Window…**. If the whole app disappears, the next launch checks whether the previous run ended cleanly. An unexpected shutdown can also follow a power loss or a forced stop, so Desktop labels its cause as unknown.
+
+On restart, review the saved report, add an optional note, and choose **Keep locally**, **Remind me later**, or **Preview GitHub issue**. The preview shows the destination, title, and exact body. Only **Create GitHub issue** sends it, using your signed-in GitHub CLI account. Crash reports work without an open conversation and have their own confirmation even if automatic reporting is enabled for a chat.
+
+Desktop keeps the 20 most recent reports under `desktop/crashes/reports` in the CodeFactory data directory. Diagnostics include the app version, platform, process, and failure reason. When available, they also include an exit code and CodeFactory stack locations. Chat text, commands, workspace paths, and raw memory dumps are excluded from automatic capture.
+
 ## Build and test
 
 Run `npm test` from the repository root. It runs the source suites using synthetic profiles and a local provider, even when `dist` contains older worktrees. Package the clients with Python 3. On Windows, `py -3` can replace `python`.

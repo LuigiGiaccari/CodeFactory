@@ -360,7 +360,7 @@ export function createChatHost(api) {
       } else if (["chooseWorkspace","openProject","openSidebarConversation","createProject","reconnectProjectFolder"].includes(message.type)) {
         const firstWorkspace = !baseWorkspace;
         const setupKey = firstWorkspace && locationKey();
-        const changed = message.type === "chooseWorkspace" ? await api.chooseWorkspace(message.recent) :
+        const changed = message.type === "chooseWorkspace" ? await api.chooseWorkspace(message.recent,message.standaloneProjectId) :
           await api.chooseProject?.(message);
         if (!changed) return;
         const adoptedPermissions = firstWorkspace && await api.getWorkspace() ? draftPermissions : undefined;
@@ -539,10 +539,24 @@ export function createChatHost(api) {
           post("followupSetting",{conversationKey,enabled:followups});
         }
       } else if (["inbox","sendMessage"].includes(message.type)) {
+        const sent=message.type==="sendMessage";
+        const key=sent ? message.conversationKey : message.conversationKey ?? conversationKey;
+        const scope={workspace,sessionId};
+        if (key!==conversationKey || !scope.sessionId) return;
         const instance=await getEngine();
-        if (message.type==="sendMessage") await instance.sendMessage({workspace,sessionId,to:message.to,text:message.text});
-        const page=await instance.inbox({workspace,sessionId,before:message.before});
-        post("inbox",{...page,ticket:message.ticket,older:!!message.before,recipients:(await instance.sessions(workspace)).filter(s=>s.sessionId!==sessionId),sent:message.type==="sendMessage"});
+        if (key!==conversationKey || lifetime.signal.aborted) return;
+        if (sent) await instance.sendMessage({...scope,to:message.to,text:message.text});
+        let result;
+        try {
+          const page=await instance.inbox({...scope,before:message.before});
+          const recipients=(await instance.sessions(scope.workspace)).filter(s=>s.sessionId!==scope.sessionId);
+          result={...page,older:!!message.before,recipients};
+        } catch (error) {
+          if (!sent) throw error;
+          // Delivery is committed independently of refreshing the sender's view.
+          result={refreshFailed:true};
+        }
+        if (key===conversationKey) post("inbox",{...result,ticket:message.ticket,sent});
       } else if (["jobList","jobStart","jobCancel"].includes(message.type)) {
         const monitor=message.monitorTicket!==undefined && message.type!=="jobStart";
         const scope={workspace,sessionId:sessionId || (monitor && activeJobSession)};

@@ -146,11 +146,11 @@ async function findFiles(workspace, input, searchWorkspace, signal) {
   return {paths,line,truncated};
 }
 
-async function findText(workspace, query, searchWorkspace, signal, selectedPath, {folder,fileGlob} = {}) {
+async function findText(workspace, query, searchWorkspace, signal, selectedPath, {folder,fileGlob} = {}, cursor, pageSize) {
   if (query === "") return {matches:[],truncated:false};
   const root = (await locate(workspace,"",true)).file;
   if (selectedPath !== undefined) await locate(root,selectedPath,false);
-  const result = JSON.parse(await searchWorkspace({query,mode:"text",folder,fileGlob},root,signal,{previewLocations:true,selectedPath}));
+  const result = JSON.parse(await searchWorkspace({query,mode:"text",folder,fileGlob},root,signal,{previewLocations:true,selectedPath,cursor,pageSize}));
   // Enforce the preview's path restrictions before displaying snippets.
   const allowed = new Set();
   for (const ref of new Set([...result.matches.map(match => match.path),...(result.skippedPaths || [])])) {
@@ -185,13 +185,15 @@ function searchRepositories(workspace,secondary = []) {
   });
 }
 
-async function findInRepositories(request,folders,searchWorkspace,signal,checkRoot) {
+async function findInRepositories(request,folders,searchWorkspace,signal,checkRoot,cursor) {
   const text = request.action === "findText", all = request.allRepositories === true;
   const selected = all ? folders : folders.filter(item => item.repository === (request.repository || ""));
   if (!selected.length || (all && (request.repository || request.selectedPath)))
     throw Error("Choose a search folder from this conversation.");
   const combined = {matches:[],files:[],skippedFiles:[],skippedCount:0,truncated:false,unavailable:[]};
-  for (const {root,repository,repositoryLabel} of selected) {
+  const start = cursor ? selected.findIndex(item => item.repository === cursor.repository) : 0;
+  if (start < 0) throw Error("A chat folder changed. Search again.");
+  for (const {root,repository,repositoryLabel} of selected.slice(start)) {
     signal.throwIfAborted();
     const tag = {repository,repositoryLabel};
     try {
@@ -203,7 +205,8 @@ async function findInRepositories(request,folders,searchWorkspace,signal,checkRo
     }
     let found;
     try {
-      found = text ? await findText(root,request.query,searchWorkspace,signal,request.selectedPath,request) :
+      found = text ? await findText(root,request.query,searchWorkspace,signal,request.selectedPath,request,
+        repository === cursor?.repository ? cursor.position : undefined,50-combined.matches.length) :
         await findFiles(root,request.query,searchWorkspace,signal);
     } catch (error) {
       if (all && (error.code === "ENOENT" || error.message === "Search folder not found in this workspace.")) continue;
@@ -214,12 +217,14 @@ async function findInRepositories(request,folders,searchWorkspace,signal,checkRo
       combined.matches.push(...found.matches.map(match => ({...match,...tag})));
       combined.skippedFiles.push(...(found.skippedPaths || []).map(path => ({path,...tag})));
       combined.skippedCount += found.skippedCount || 0;
+      if (found.nextCursor) combined.nextCursor = {repository,position:found.nextCursor};
       if (!all) Object.assign(combined,{throughLine:found.throughLine,byteLimited:found.byteLimited,limitReason:found.limitReason});
     } else {
       combined.files.push(...found.paths.map(path => ({path,...tag})));
       combined.line = found.line;
     }
     combined.truncated ||= found.truncated;
+    if (combined.nextCursor) break;
   }
   return combined;
 }

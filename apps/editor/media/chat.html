@@ -282,7 +282,13 @@
 <div id="jobArgs"></div><button id="addJobArg" type="button">Add argument</button></fieldset>
 <dl id="jobPreview"><dt>Working directory</dt><dd id="jobDirectory"></dd><dt>Command preview</dt><dd><code id="jobCommandPreview"></code></dd></dl>
 <button id="jobStart">Review and start</button><hr><label>Jobs <select id="jobList"></select></label><p id="jobState"></p><button id="jobReuse" type="button" hidden>Use this command again</button><button id="jobFindInOutput" type="button" hidden>Find in output</button><pre id="jobOutput"></pre><p role="status"></p><div class="tools"><button id="jobRefresh">Refresh jobs</button><button id="jobCancel">Cancel job</button><button id="closeJobs">Close jobs</button></div></dialog>
-<dialog id="mailDialog"><h2>Conversation messages</h2><label>Recipient <select id="recipient"></select></label><label>Message to conversation<textarea id="mailText" rows="3" maxlength="4096"></textarea></label><button id="sendMail">Send message</button><h3>Inbox</h3><div id="inbox"></div><button id="olderMail" hidden>Older messages</button><p role="status"></p><button id="refreshMail">Refresh inbox</button> <button id="closeMail">Close messages</button></dialog>
+<dialog id="mailDialog" aria-labelledby="mailHeading"><h2 id="mailHeading">Conversation messages</h2>
+  <label>Recipient <select id="recipient" required><option value="">Choose a conversation…</option></select></label>
+  <label>Message to conversation<textarea id="mailText" rows="3" maxlength="4096"></textarea></label>
+  <button id="sendMail" disabled>Send message</button>
+  <h3>Inbox</h3><div id="inbox"></div><button id="olderMail" hidden>Older messages</button>
+  <p role="status"></p><button id="refreshMail">Refresh inbox</button> <button id="closeMail">Close messages</button>
+</dialog>
 <dialog id="retryDialog" aria-labelledby="retryHeading"><h2 id="retryHeading">Edit and retry</h2><label for="retryText">Failed message</label><textarea id="retryText" rows="5" maxlength="200000"></textarea><p>Your newer draft stays in the composer.</p><div class="tools"><button id="closeRetry" type="button">Cancel</button><button id="sendRetry" type="button">Send edited message</button></div></dialog>
 <dialog id="renameChatDialog" aria-labelledby="renameChatHeading"><form id="renameChatForm">
   <h2 id="renameChatHeading">Rename conversation</h2>

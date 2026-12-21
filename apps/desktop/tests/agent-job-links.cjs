@@ -36,6 +36,17 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
     const card=name=>page.locator(".turn-job").filter({hasText:"job-links.cjs "+name});
     const first=card("first"), second=card("second"), panel=page.locator("#jobMonitorPanel");
     await second.getByText("Running",{exact:true}).waitFor();
+    const stopTurn=page.getByRole("button",{name:"Stop turn",exact:true});
+    const stopHelp=page.getByRole("tooltip").filter({hasText:"Background jobs will keep running."});
+    await stopTurn.hover();
+    await stopHelp.waitFor();
+    await page.keyboard.press("Escape");
+    await stopHelp.waitFor({state:"hidden"});
+    await stopTurn.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await stopHelp.waitFor();
+    assert.ok(await stopTurn.evaluate(button=>button===document.activeElement));
+    await page.keyboard.press("Escape");
     const firstId=await first.getAttribute("data-job");
     await first.getByRole("button",{name:"Open output"}).press("Enter");
     await panel.locator("#jobMonitorOutput").filter({hasText:"Checking invoice group first"}).waitFor();

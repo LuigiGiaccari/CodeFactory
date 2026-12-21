@@ -33,6 +33,13 @@ test("conversation actions use the selected session and require confirmation bef
   await send("resume",{sessionId:first.sessionId});
   const stale=last("ready").conversationKey;
   await send("resume",{sessionId:second.sessionId});
+  const inbox=engine.inbox.bind(engine), destination={workspace,sessionId:first.sessionId};
+  await send("sendMessage",{conversationKey:stale,ticket:"stale",to:first.sessionId,text:"Obsolete reply"});
+  assert.deepEqual((await inbox(destination)).messages,[]);
+  t.mock.method(engine,"inbox",async()=>{throw Error("Read timeout");},{times:1});
+  await send("sendMessage",{ticket:"current",to:first.sessionId,text:"Reviewed."});
+  assert.deepEqual(last("inbox"),{type:"inbox",ticket:"current",sent:true,refreshFailed:true});
+  assert.deepEqual((await inbox(destination)).messages.map(note=>[note.from,note.text]),[[second.sessionId,"Reviewed."]]);
   for (const type of ["copyPrompt","renameChat","exportChat","deleteChat"]) await send(type,{conversationKey:stale,title:"Stale title"});
   assert.deepEqual([copied,exported,confirmations],[[],[],[]]);
   await send("resume",{sessionId:first.sessionId});

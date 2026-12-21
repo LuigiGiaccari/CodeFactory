@@ -4,12 +4,8 @@ const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
 const { homedir } = require("node:os");
 const {randomUUID} = require("node:crypto");
-const {createBrowserPane} = require("./browser.cjs");
-const {hunkFeedback,reviewLimits} = require("./media/review-anchors.js");
-const {revisionReviews} = require("./review-revisions.cjs");
-const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-  workspaceIdentity, projectLocations, projectSessions, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder, attentionItems} = require("./projects.cjs");
-const {listDirectory, previewFile, findFiles, findText, resolveLocations,searchRepositories,findInRepositories} = require("./workspace-files.cjs");
+const {createCrashStore} = require("./crash-records.cjs");
+const {monitorChatWindow, reviewPendingCrashes} = require("./crash-monitor.cjs");
 
 app.setName("CodeFactory");
 const dataRoot = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
@@ -24,6 +20,8 @@ app.setAppUserModelId(appId);
 const colors = { dark: "#171b20", light: "#f7f9fa" };
 nativeTheme.themeSource = "dark";
 let mainWindow;
+const currentVersion = require("./package.json").version;
+const crashStore = createCrashStore(data, {version:currentVersion});
 
 const reviewPage = path.join(__dirname, "media", "review.html");
 const windowIcon = path.join(__dirname, "media", process.platform === "win32" ? "factory-c.ico" : "factory-c.png");
@@ -46,6 +44,7 @@ function createReviewWindow(parent, title) {
 }
 
 async function reviewProposal(parent, title, proposal, signal) {
+  const {hunkFeedback,reviewLimits} = require("./media/review-anchors.js");
   if (parent.isDestroyed() || signal?.aborted) return false;
   const window = createReviewWindow(parent, title);
   let outcome = false;
@@ -87,6 +86,11 @@ async function reviewProposal(parent, title, proposal, signal) {
 }
 
 async function initialize() {
+  const {createBrowserPane} = require("./browser.cjs");
+  const {revisionReviews} = require("./review-revisions.cjs");
+  const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
+    workspaceIdentity, projectLocations, projectSessions, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder, attentionItems} = require("./projects.cjs");
+  const {listDirectory, previewFile, findFiles, findText, resolveLocations,searchRepositories,findInRepositories} = require("./workspace-files.cjs");
   await fs.mkdir(data, { recursive: true });
   const settingsFile = path.join(data, "settings.json");
   let settings = {};
@@ -110,7 +114,12 @@ async function initialize() {
   };
   const page = path.join(__dirname, "media", "index.html");
   const conversations = new Map();
-  require("./menu.cjs").installApplicationMenu(win => conversations.has(win?.webContents));
+  require("./menu.cjs").installApplicationMenu(win => conversations.has(win?.webContents), win => {
+    const report = conversations.get(win.webContents).crashMonitor.blank();
+    void dialog.showMessageBox(win,{type:report ? "info" : "error", message:report
+      ? "The blank-window report is saved. You can review it when you next open CodeFactory."
+      : "CodeFactory could not save the blank-window report."});
+  });
   const fromChat = event => {
     const chat = conversations.get(event.sender);
     if (chat && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === pathToFileURL(page).href) return chat;
@@ -119,7 +128,6 @@ async function initialize() {
     path.basename(process.execPath).toLowerCase() === "codefactory.exe" &&
     path.resolve(__dirname) === path.join(path.dirname(process.execPath), "resources", "app");
   const { checkUpdate, downloadUpdate } = await import(pathToFileURL(path.join(__dirname, "engine/updates.js")).href);
-  const currentVersion = require("./package.json").version;
   const {createDesktopUpdater,checkRestartBlocker,hasUpdateWorker} = require("./updates.cjs");
   const pendingActions = new Map();
   async function trackAction(type, action) {
@@ -341,8 +349,14 @@ async function initialize() {
       try {
         const qualified = !!request.query && (request.allRepositories || request.repository || request.qualifyRepository);
         const catalog = qualified && await permittedRepositories(chat,workspace,request);
-        const found = qualified ? await findInRepositories(request,catalog,searchWorkspace,controller.signal,checkReadRoot)
-          : request.action === "findText" ? await findText(workspace,request.query,searchWorkspace,controller.signal,request.selectedPath,request)
+        const scope = JSON.stringify([chat.workspaceKey,chat.host.activeSession(),request.query,request.folder,request.fileGlob,
+          request.selectedPath,request.repository,request.allRepositories,catalog && catalog.map(entry=>entry.root)]);
+        const previous = chat.textSearchPage;
+        if (request.continuation && (request.action !== "findText" || !previous || previous.id !== request.continuation || previous.scope !== scope))
+          throw Error("The search results changed. Search again.");
+        const cursor = request.continuation ? previous.cursor : undefined;
+        const found = qualified ? await findInRepositories(request,catalog,searchWorkspace,controller.signal,checkReadRoot,cursor)
+          : request.action === "findText" ? await findText(workspace,request.query,searchWorkspace,controller.signal,request.selectedPath,request,cursor)
           : await findFiles(workspace,request.query,searchWorkspace,controller.signal);
         controller.signal.throwIfAborted();
         if (qualified) {
@@ -350,6 +364,11 @@ async function initialize() {
           if (current.length!==catalog.length || current.some((item,i)=>item.root!==catalog[i].root))
             throw Error("A chat folder changed. Search again.");
           controller.signal.throwIfAborted();
+        }
+        if (request.action === "findText") {
+          found.continuation = found.nextCursor ? randomUUID() : undefined;
+          chat.textSearchPage = found.continuation && {id:found.continuation,scope,cursor:found.nextCursor};
+          delete found.nextCursor;
         }
         return found;
       } finally {
@@ -460,6 +479,7 @@ async function initialize() {
   ipcMain.on("codefactory:request", (event,msg) => {
     const chat = fromChat(event);
     if (!chat) return;
+    if (msg?.type === "ready") chat.crashMonitor.ready();
     if (msg?.type === "parallel") {
       void trackAction("openConversationWindow", openConversation(chat.workspace(),true,chat.projectId())).catch(error=>chat.win.webContents.send("codefactory:response",{type:"error",message:error.message}));
     } else if (msg?.type === "new") {
@@ -719,6 +739,7 @@ async function initialize() {
       },
     });
     if (process.platform === "win32") {
+      win.once("session-end", () => crashStore.endRun());
       win.setAppDetails({
         appId,
         appIconPath: windowIcon,
@@ -1012,11 +1033,12 @@ async function initialize() {
       getWorkspace: () => currentWorkspace,
       chooseProject,
       addProjectFolder,
-      chooseWorkspace: async recent => {
+      chooseWorkspace: async (recent,standaloneProjectId) => {
         const choices = recentFolders(settings,currentWorkspace);
+        if (standaloneProjectId !== undefined && (standaloneProjectId !== currentProjectId || recent !== currentWorkspace)) return false;
         if (recent !== undefined && !choices.includes(recent)) throw Error("Choose a listed workspace or browse for a folder.");
         const picked = recent ?? await pick("Use workspace", ["openDirectory"]);
-        if (!picked || (!currentProjectId && currentWorkspace && sameFolder(currentWorkspace,picked))) return false;
+        if (!picked || (standaloneProjectId === undefined && currentWorkspace && sameFolder(currentWorkspace,picked))) return false;
         const folder = [...choices,...[...selectedSessions.keys()].filter(dir=>path.isAbsolute(dir))].find(dir=>sameFolder(dir,picked)) || picked;
         if (!(await fs.stat(folder).catch(() => undefined))?.isDirectory()) throw Error("Workspace unavailable. Browse for its folder.");
         await save(s => ({...(!parallel && {workspace:folder,projectId:null}), recentWorkspaces:recentFolders(s,folder),
@@ -1070,7 +1092,8 @@ async function initialize() {
       },
     });
     const contents=win.webContents;
-    const chat = {win,host,browser,secondary:parallel,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
+    const crashMonitor = monitorChatWindow(win, crashStore);
+    const chat = {win,host,browser,crashMonitor,secondary:parallel,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
       hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined};
     conversations.set(contents,chat);
     win.on("focus",refreshHistory);
@@ -1085,13 +1108,23 @@ async function initialize() {
       if (mainWindow===win) mainWindow=Array.from(conversations.values()).at(-1)?.win;
       host.cancel();
     });
-    await win.loadFile(page);
+    // did-fail-load carries the main-frame flag and Chromium error code.
+    // The promise also rejects when the user closes a window mid-navigation.
+    await win.loadFile(page).catch(() => {});
   }
 }
-app.on("window-all-closed", () => app.quit());
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  crashStore.beginRun();
+  const pending = crashStore.listPending();
+  process.prependListener("uncaughtException", error => {
+    crashStore.record({processType:"main",reason:"uncaught-exception",error});
+    process.exit(1);
+  });
+  app.once("quit", (_event, code) => { if (code === 0) crashStore.endRun(); });
+  let failedStartup = false;
+  app.on("window-all-closed", () => { if (!failedStartup) app.quit(); });
   app.on("second-instance", () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -1099,11 +1132,21 @@ if (!app.requestSingleInstanceLock()) {
     const review = mainWindow.getChildWindows().find(child => child.isVisible());
     (review || mainWindow).focus();
   });
-  app
-    .whenReady()
-    .then(initialize)
-    .catch((e) => {
-      dialog.showErrorBox("CodeFactory", e.message);
+  app.whenReady().then(async () => {
+    let startupError;
+    try { await initialize(); }
+    catch (error) {
+      failedStartup = true;
+      startupError = error;
+      crashStore.record({processType:"main",reason:"startup-failure",error});
+    }
+    // Review the previous launch even if startup fails again. A new failure
+    // remains pending until the next launch.
+    try { await reviewPendingCrashes(data, crashStore, pending, mainWindow); }
+    catch { dialog.showErrorBox("CodeFactory", "Could not open the crash report. It remains saved for your next launch."); }
+    if (failedStartup) {
+      dialog.showErrorBox("CodeFactory", startupError?.message || "Desktop failed to start.");
       app.exit(1);
-    });
+    }
+  });
 }

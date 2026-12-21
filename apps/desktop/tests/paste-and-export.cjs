@@ -53,10 +53,22 @@ module.exports=async({app,page,home,calls,waitIdle,pass,queueApproval})=>{
   await page.keyboard.type(" here");
   await input.press("Escape");
   assert.equal(await page.locator("#expandPrompt").getAttribute("aria-expanded"),"false");
-  const expected="Why? ["+raw+" end here";
-  await paste(raw,0);
-  await list.locator("summary").first().click();
-  await list.locator("details").first().getByRole("button",{name:/^Remove paste /}).click();
+  const extra="  Second excerpt\r\n"+raw;
+  await paste(extra,(await input.inputValue()).indexOf(" end here"));
+  const labels=await list.locator("summary").allTextContents();
+  const undo=page.getByRole("button",{name:/^Undo removal of Paste /});
+  async function removeSecond() {
+    const second=list.locator("details").nth(1);
+    await second.locator("summary").click();
+    await second.getByRole("button",{name:/^Remove paste /}).click();
+    await undo.waitFor();
+  }
+  await removeSecond();
+  await input.press("Control+z");
+  assert.equal(await copyDraft(),"Why? ["+raw+extra+" end here");
+  await removeSecond();
+  await input.press("Control+Home");
+  await page.keyboard.type("Updated: ");
   await page.locator("#actPermissions").click();
   await page.locator("#permissionScope").selectOption("conversation");
   const read=page.locator("#permissionRead");
@@ -65,13 +77,20 @@ module.exports=async({app,page,home,calls,waitIdle,pass,queueApproval})=>{
   await page.locator("#actPermissionsDialog").waitFor({state:"hidden"});
   await page.locator('[data-session-id="'+saved+'"]').click();
   await page.waitForFunction(id=>document.querySelector("#sessions").value===id,saved);
+  assert.ok(await undo.isHidden(),"another draft cannot restore this paste");
   await page.locator("#new").click();
   await list.locator("summary").waitFor();
   assert.equal(await preset.inputValue(),"default");
+  assert.equal(await copyDraft(),"Updated: Why? ["+raw+" end here");
+  await undo.click();
+  const expected="Updated: Why? ["+raw+extra+" end here";
+  assert.deepEqual(await list.locator("summary").allTextContents(),labels);
   assert.equal(await copyDraft(),expected);
   await page.locator("#send").click();
   await waitIdle(page);
   assert.ok(calls.some(call=>call.messages.at(-1)?.content===expected),"provider received the complete draft in order");
+  assert.ok(await undo.isHidden());
+  pass("Undo restores the removed folded paste in its original draft, preserving later typing, order and exact CRLF content");
   const activeId=await page.locator("#sessions").inputValue();
   const actions=page.getByRole("button",{name:"Conversation actions",exact:true});
   const menu=page.getByRole("group",{name:"Conversation actions",exact:true});

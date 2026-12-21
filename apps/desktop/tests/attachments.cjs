@@ -102,6 +102,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   assert.equal(await page.locator("#modelAutomatic").isVisible(),false);
   await page.locator("[data-model=pixels] .model-choice").press("Enter");
   assert.equal(await prompt.inputValue(),"");
+  assert.ok(await page.locator("#attachmentMessageHint").isHidden());
   assert.equal(await prompt.evaluate(node => node === document.activeElement),true);
   assert.equal(calls.length,before+1,"Attaching and selecting a compatible model does not send");
   await prompt.press("Control+Enter");
@@ -120,7 +121,17 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   await fs.writeFile(checklist,contents);
   await selectPath(app,page,"#attach",checklist);
   await page.getByRole("button",{name:"Preview checkout-checks.txt"}).waitFor();
+  const attachmentHint=page.getByText("Add a message to send the attached text.",{exact:true});
+  await attachmentHint.waitFor();
+  assert.ok(await submit.isDisabled());
+  await prompt.fill("  \n ");
+  await prompt.press("Control+Enter");
+  assert.ok(await attachmentHint.isVisible());
+  assert.ok(await submit.isDisabled());
+  assert.equal(calls.length,before+2);
   await prompt.fill("Review the checkout checklist");
+  assert.ok(await attachmentHint.isHidden());
+  assert.ok(await submit.isEnabled());
   await submit.click();
   await waitIdle(page);
   assert.ok(calls.at(-1).messages.at(-1).content.endsWith(contents));

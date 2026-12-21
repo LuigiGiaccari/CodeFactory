@@ -119,6 +119,34 @@ test("repository labels remain usable as relative selection paths for drive root
   }
 });
 
+test("paged text search keeps repository, filter and column across batch boundaries", async t => {
+  const {workspace,other} = await fixture(t);
+  const {searchWorkspace} = await import("../../../packages/engine/search.js");
+  const roots = searchRepositories(workspace,[other]).map(item=>({...item,root:item.repository || workspace}));
+  const term = "signal", request = {action:"findText",query:term,allRepositories:true,folder:"src",fileGlob:"*.ts"};
+  const signal = new AbortController().signal;
+  for (const root of [workspace,other]) {
+    await fs.mkdir(path.join(root,"src"));
+    await fs.writeFile(path.join(root,"src","excluded.txt"),term);
+  }
+  await fs.writeFile(path.join(workspace,"src","sample.ts"),(term+" ").repeat(50));
+  const second = path.join(other,"src","sample.ts");
+  await fs.writeFile(second,"// Header\r\n" + (term+" ").repeat(55)+"\r\n"+term);
+  const run = cursor => findInRepositories(request,roots,searchWorkspace,signal,root=>fs.stat(root),cursor);
+  const first = await run();
+  assert.equal(first.matches.length,50);
+  assert.ok(first.matches.every(match=>match.repository===""));
+  const next = await run(first.nextCursor);
+  assert.ok(next.matches.every(match=>match.repository===other && match.line===2));
+  assert.equal(next.matches.length,50);
+  const last = await run(next.nextCursor);
+  assert.deepEqual(last.matches.map(match=>[match.line,match.column]),[[2,351],[2,358],[2,365],[2,372],[2,379],[3,1]]);
+  assert.equal(last.nextCursor,undefined);
+  assert.equal(last.truncated,false);
+  await fs.appendFile(second,".");
+  await assert.rejects(run(next.nextCursor),/changed/);
+});
+
 test("preview bounds bytes, handles UTF-8 boundaries and rejects binary or invalid text", async t => {
   const {workspace} = await fixture(t);
   const ref = "example.txt", file = path.join(workspace,ref);
