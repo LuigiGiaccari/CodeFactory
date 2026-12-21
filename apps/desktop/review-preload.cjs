@@ -9,5 +9,8 @@ contextBridge.exposeInMainWorld("fileReview", {
   },
   receive(callback) {
     ipcRenderer.once("codefactory:proposal", (_event, proposal) => callback(proposal));
+  },
+  onCloseRequest(callback) {
+    ipcRenderer.on("codefactory:review-close", () => callback());
   }
 });

@@ -99,15 +99,31 @@
     by("prompt").focus();
   });
   let attentionTicket = 0;
+  function showPendingCount(count) {
+    const badge = by("attentionPending");
+    badge.hidden = !count;
+    badge.textContent = count ? String(count) : "";
+    const label = count ? "Attention inbox · " + count + (count === 1 ? " conversation needs" : " conversations need") + " your input" : "Attention inbox";
+    by("sideAttention").setAttribute("aria-label",label);
+    by("sideAttention").title = label;
+  }
   async function refreshAttention() {
     const ticket = ++attentionTicket;
-    if (!expanded || view !== "attention") return;
     const list = by("attentionList"), status = by("attentionStatus");
     try {
+      if (!expanded || view !== "attention") {
+        const count = await api.attention({action:"pending"});
+        if (ticket === attentionTicket) showPendingCount(count);
+        return;
+      }
       const rows = await api.attention({action:"list"});
-      if (ticket !== attentionTicket || view !== "attention" || !expanded) return;
+      if (ticket !== attentionTicket) return;
+      showPendingCount(rows.filter(row => ["Approval needed","Answer needed"].includes(row.status)).length);
+      if (view !== "attention" || !expanded) return;
       const fragment = document.createDocumentFragment();
-      for (const row of rows) {
+      const folders = [...new Set(rows.map(row => row.folder))];
+      const basename = path => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+      for (const [index,row] of rows.entries()) {
         const item = document.createElement("li"), heading = document.createElement("strong");
         heading.textContent = row.status;
         const act = async action => {
@@ -117,7 +133,14 @@
         };
         const open = button(row.title || "Untitled conversation",() => void act("open"));
         open.title = row.folder;
-        item.append(heading,open);
+        const location = document.createElement("small");
+        const name = basename(row.folder);
+        const folder = folders.some(path => path !== row.folder && basename(path) === name) ? row.folder : name;
+        location.textContent = row.treeLabel ? folder + " · " + row.treeLabel : folder;
+        location.id = "attentionLocation" + index;
+        location.title = row.folder;
+        open.setAttribute("aria-describedby",location.id);
+        item.append(heading,open,location);
         if (!row.windowId) item.append(button("Mark reviewed",() => void act("reviewed")));
         fragment.append(item);
       }
@@ -138,13 +161,15 @@
       by("prompt").focus();
     }
   });
-  function openWorkspaceFile(path,line,column) {
+  function openWorkspaceFile(path,line,column,saved) {
     expanded = true;
     views.files[0].click();
-    void preview(path,{line,column,focus:true});
+    void preview(path,{line,column,saved,focus:true});
   }
   const openQuickFile = createQuickOpen(by,
-    query => api.files({action:"find",query,workspaceKey}), openWorkspaceFile);
+    query => api.files({action:"find",query,workspaceKey}),
+    (path,line,saved) => openWorkspaceFile(path,line,undefined,saved && {...saved,changed:false}),
+    fileHistory.recent);
   by("chat").addEventListener("open-workspace-file", event => {
     if (workspaceKey) openWorkspaceFile(event.detail.path,event.detail.line);
   });

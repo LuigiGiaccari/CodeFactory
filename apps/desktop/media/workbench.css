@@ -192,6 +192,7 @@ body > main {
   overflow-wrap: anywhere;
 }
 #turnActivity:not(:empty) { margin: 0 4px 7px; max-height: 14vh; overflow: auto }
+#turnActivity button { background:transparent; color:var(--text); border:0; padding:0; font:inherit; text-decoration:underline; text-underline-offset:2px; cursor:pointer }
 #contextEstimate { display: block }
 #imageCompatibility { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .35rem; font-size: .88rem }
 #composer {

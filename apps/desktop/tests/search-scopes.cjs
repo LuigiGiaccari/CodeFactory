@@ -46,6 +46,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   for (const [dir,title,count] of [[first,"Batch observations",70],[second,"Intake",1],[root,"Maintenance record",1]]) {
     await withSession(home,dir,undefined,async(session,_root,save) => {
       session.title = title;
+      session.outcome = "complete";
       session.messages = Array.from({length:count},(_,i) => ({role:"user",content:term+" "+i}));
       await save();
     });

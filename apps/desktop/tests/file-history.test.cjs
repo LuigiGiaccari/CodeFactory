@@ -20,8 +20,10 @@ test("Files history separates workspaces and only restores a recorded diff to it
   assert.equal(opened.at(-1),recorded);
   history.scope("beta","original");
   assert.ok(back.disabled && forward.disabled);
+  assert.deepEqual(history.recent(),[]);
   history.visit({path:"src/beta.js"});
   history.scope("alpha","original");
+  assert.deepEqual(history.recent(),[{path:"test.js"},source]);
   back.onclick();
   assert.equal(opened.at(-1),recorded);
   back.onclick();

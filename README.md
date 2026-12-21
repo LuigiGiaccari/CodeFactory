@@ -275,7 +275,7 @@ For Pliny connections, the same view shows the remaining account budget returned
 
 ### Long histories and prompt suggestions
 
-In Desktop, choose **Expand** or press **Ctrl+Shift+Enter** to give a long draft more writing space. **Esc** returns to the compact editor and keeps your selection and attachments. Use **Options** for prompt improvement, side questions, response detail and usage. Select the expected model to open the model picker. If the prompt itself names a model, selecting the estimate highlights that name for editing. The estimate updates as the message changes, and final routing occurs when you send.
+In Desktop, choose **Expand** or press **Ctrl+Shift+Enter** to give a long draft more writing space. **Esc** returns to the compact editor and keeps your selection and attachments. Use **Options** for prompt improvement, side questions, response detail and usage. Select the expected model to open the model picker. Choose **Fits this draft** to see models with enough known input capacity for the estimate and support for any attached images. If the prompt itself names a model, selecting the estimate highlights that name for editing. The estimate updates as the message changes, and final routing occurs when you send.
 
 Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Paging and transcript search can skip whole segments that contain only tool traffic. Older journals remain readable. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
 
@@ -318,7 +318,7 @@ The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees
 
 In a project with several folders, choose **New multi-folder chat…** and select the additional repositories the conversation may read. Edits and commands use the primary folder. Secondary repositories have their own scoped project instructions. Each chat retains the folders you selected when it was created.
 
-Open **Attention inbox** to find conversations waiting for input, failed or stopped turns, and completed work awaiting review. Open an entry to return to its conversation. Marking a result reviewed acknowledges that revision. New activity can bring the conversation back.
+Open **Attention inbox** to find conversations waiting for input, failed or stopped turns, and completed work awaiting review. The sidebar count shows how many conversations need an approval or an answer. Entries show their folder and, when applicable, worktree. Open an entry to return to its conversation. Marking a result reviewed acknowledges that revision. New activity can bring the conversation back.
 
 Open **Projects** in the sidebar and choose **New project**, or use **File → New Project…**. Name the project and select one or more folders. You can add folders later. Select the folder where you want to work and start a conversation. The project lists conversations from all its folders, and opening a conversation restores its working folder.
 
@@ -336,7 +336,7 @@ To find an unfinished message, enable **Drafts** and search for words you typed.
 
 **Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview of its first 64 KiB. **Refresh** updates the open preview and keeps the expanded folders and reading position. **Browser** opens HTTP and HTTPS pages beside the conversation and supports back, forward and reload. Switching views keeps the page open. Each window has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
 
-Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. Type a filename or workspace-relative path. Each result shows its parent folder. Add a line number, such as `invoice-total.cjs:15`, to open that line in the preview. Use the arrow keys to select a result and Enter to open it.
+Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. With the search box empty, choose a recently opened file to restore its reading position in this workspace. Type a filename or workspace-relative path to search. Each result shows its parent folder. Add a line number, such as `invoice-total.cjs:15`, to open that line in the preview. Use the arrow keys to select a result and Enter to open it.
 
 Use **Back in Files** and **Forward in Files** to revisit file selections, reading positions, or recorded turn diffs. Opening a new location after going back starts a new forward history for that workspace.
 
@@ -348,7 +348,7 @@ The results report workspace search limits and files skipped for size. To look i
 
 In an assistant reply, select a workspace file link or a reference such as `src/retry.js:42` to open the same read-only preview. **Copy reply** keeps the original Markdown.
 
-To quote code, highlight the characters in the numbered file preview and choose **Add selected lines to message**. The excerpt keeps its original spacing and line endings. To quote a web page, highlight the passage, right-click the highlighted text and choose **Add selection to conversation**. This creates a **Web selection** attachment containing only the selected page text. The command is available for regular page text, including text in frames. The desktop composer shows each attachment in the current draft, including the line range for selected code and a thumbnail for images. Select an attachment to preview it, or use its remove button to take it out of the draft.
+To quote code, highlight the characters in the numbered file preview and choose **Add selected lines to message**. The excerpt keeps its original spacing and line endings. To quote a web page, highlight the passage, right-click the highlighted text and choose **Add selection to conversation**. This creates a **Web selection** attachment containing only the selected page text. The command is available for regular page text, including text in frames. The desktop composer shows each attachment in the current draft, including the line range for selected code and a thumbnail for images. Select an attachment to preview it, or use its remove button to take it out of the draft. Choose **Undo** to return the most recently removed attachment to its original position.
 
 Choose **Ask about these lines** to attach the highlighted code and move to the message box. An empty draft opens with a question you can edit. If you already wrote a question, you can continue editing it. When you send selected code with workspace tools enabled, CodeFactory includes applicable instructions from the selected file’s directory and its ancestors in the first completion request.
 
@@ -366,7 +366,7 @@ The message box stays visible while you read the conversation. In Desktop, press
 
 When an edit would replace an existing text file, the review window shows the old and new line numbers and highlights additions and removals. Use **Jump to change** to choose a block by its line ranges, **Previous change** or **Next change** to move one block, or **Full proposed file** to read the replacement. If the original cannot be compared, the window explains why.
 
-Choose **Comment on this change** to leave a note on a specific block in the diff. Under **Request changes…**, select a drafted comment to reopen its block and edit the note. **Send feedback** sends your comments with the relevant file, line ranges, and excerpts, together with any feedback about the proposal as a whole. You can review the revised proposal before applying it.
+Choose **Comment on this change** to leave a note on a specific block in the diff. Under **Request changes…**, select a drafted comment to reopen its block and edit the note. **Send feedback** sends your comments with the relevant file, line ranges, and excerpts, together with any feedback about the proposal as a whole. You can review the revised proposal before applying it. If you close or decline a review with unsent comments, choose **Keep reviewing**, **Send feedback**, or **Discard feedback and decline**.
 
 If the agent revises the same file during that turn, choose **Compare with previous proposal** to see how its proposed text changed after your feedback. The review shows your earlier comments and where their lines changed. Choose **Back to workspace comparison** to inspect what **Apply change** would write.
 
@@ -374,7 +374,7 @@ To find Desktop actions by name, press **Ctrl+Shift+P**, enter a term such as �
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
 
-When the agent starts a background job, its command and status appear in the conversation. Choose **Open output** on that entry to inspect the exact run in the job monitor. You can follow its output while the agent is still working and reopen it later from the chat.
+When the agent starts a background job, its command and status appear in the conversation. Select the **Background job** status in the header to inspect its output. If a reply fails, select **Last reply failed** above the composer to return to that turn. Choose **Open output** on that entry to inspect the exact run in the job monitor. You can follow its output while the agent is still working and reopen it later from the chat.
 
 **Delivery evidence** lists observed exit statuses for recognized test commands. Choose **Check branch PR and checks** to inspect the current checkout's GitHub pull request and the checks reported for its head commit. The view shows both local and remote commits when they differ and the time of the lookup. Refresh it for current results. The lookup uses GitHub CLI and a GitHub HTTPS origin.
 

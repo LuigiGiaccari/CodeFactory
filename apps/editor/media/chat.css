@@ -164,6 +164,8 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
 .model-description, .model-id, .model-price { color:var(--model-muted); overflow-wrap:anywhere }
 .model-description { font-size:.88em; line-height:1.45 }
 .model-id, .model-price { font-size:.78em }
+.model-fit, #modelDraftEstimate { font-size:.85em; color:var(--model-muted) }
+#modelDraftEstimate { margin:0 }
 .model-star { font-size:1.4rem; line-height:1; padding:.45rem; color:var(--model-muted) }
 .model-star[aria-pressed=true] { color:var(--model-accent) }
 #modelList button:focus-visible { outline-offset:-2px }

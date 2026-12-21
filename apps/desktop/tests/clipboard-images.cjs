@@ -31,6 +31,16 @@ module.exports = async function verifyClipboardImages(page, calls) {
   await thumbnail.waitFor();
   await page.getByRole("button",{name:"Preview Screenshot.png"}).click();
   await page.waitForFunction(()=>document.querySelector("#attachmentImage").naturalWidth === 2);
+  const preview=await page.locator("#attachmentImage").getAttribute("src");
+  await page.locator("#closeAttachments").click();
+  await prompt.evaluate(el=>{el.focus();el.setSelectionRange(2,7,"backward");});
+  await page.getByRole("button",{name:"Remove Screenshot.png"}).click();
+  await thumbnail.waitFor({state:"detached"});
+  await page.locator("#undoAttachmentRemoval").click();
+  await thumbnail.waitFor();
+  assert.deepEqual(await prompt.evaluate(el=>[el===document.activeElement,el.selectionStart,el.selectionEnd,el.selectionDirection]),[true,2,7,"backward"]);
+  await page.getByRole("button",{name:"Preview Screenshot.png"}).click();
+  await page.waitForFunction(src=>document.querySelector("#attachmentImage").src===src,preview);
   await page.locator("#closeAttachments").click();
   await page.getByRole("button",{name:"Remove Screenshot.png"}).click();
   await thumbnail.waitFor({state:"detached"});

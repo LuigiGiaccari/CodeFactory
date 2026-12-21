@@ -63,17 +63,20 @@ export function contextPanel(api,getEngine,post) {
   let attachments=new Map();
   const store=api.draftAttachments;
   let draftKey, draftWorkspace, source, result, setupAttachments;
+  let removedAttachment;
   function report() {
     const names=attachmentNames(attachments);
     const items=Array.from(attachments,([id,a],i)=>({
       id,kind:a.kind || "text",name:names[i],
       label:a.kind==="selection"?names[i]+" · lines "+a.startLine+"–"+a.endLine:names[i],
     }));
-    post("attached",{draftKey,name:items.map(item=>item.label).join(", "),items});
+    post("attached",{draftKey,name:items.map(item=>item.label).join(", "),items,
+      ...(removedAttachment && {undoRemoval:{id:removedAttachment.id,label:removedAttachment.label}})});
   }
-  async function replace(next) {
+  async function replace(next,removed) {
     if (store && draftKey) await store.save(draftKey,draftWorkspace,next,attachments);
     attachments=next;
+    removedAttachment=removed;
     report();
   }
   function append(next,item) {
@@ -113,7 +116,7 @@ export function contextPanel(api,getEngine,post) {
   async function reset() {
     source=result=undefined;
     if (attachments.size) await replace(new Map());
-    else report();
+    else {removedAttachment=undefined; report();}
   }
   return {
     add,addAll,addFiles,
@@ -129,6 +132,7 @@ export function contextPanel(api,getEngine,post) {
     invalidateSelection() {source=result=undefined;},
     async selectDraft(key,adoptFrom,firstWorkspace,workspace) {
       if (key===draftKey) {draftWorkspace=workspace;return;}
+      removedAttachment=undefined;
       setupAttachments=firstWorkspace && attachments.size ? {from:draftKey,fromWorkspace:draftWorkspace,to:key} : undefined;
       if (draftKey && draftKey===adoptFrom) {
         if (store && attachments.size) await store.move(draftKey,draftWorkspace,key,workspace);
@@ -210,8 +214,16 @@ export function contextPanel(api,getEngine,post) {
         }
         case "removeAttachment": {
           if (attachments.has(message.id)) {
-            const next=new Map(attachments); next.delete(message.id); await replace(next);
+            const next=new Map(attachments);
+            next.delete(message.id);
+            const index=Array.from(attachments.keys()).indexOf(message.id);
+            await replace(next,api.imageDrafts ? {id:message.id,label:attachmentNames(attachments)[index],previous:attachments} : undefined);
           }
+          break;
+        }
+        case "undoAttachmentRemoval": {
+          if (removedAttachment && message.draftKey===draftKey && message.id===removedAttachment.id)
+            await replace(removedAttachment.previous);
           break;
         }
         case "reattach": {
