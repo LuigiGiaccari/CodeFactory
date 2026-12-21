@@ -140,6 +140,83 @@ test("attachment actions use only the results and file chosen in the active work
   await assert.rejects(panel.handle(lines,root),/Choose the source file again/);
 });
 
+async function inspectorHost(t,api,run) {
+  const posts=[];
+  const engine={actPermissions,models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>[],run};
+  const host=createChatHost({post:message=>posts.push(message),getWorkspace:async()=>path.resolve("project"),
+    getProfile:async()=>undefined,createEngine:async()=>engine,...api});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  posts.length=0;
+  const query=(request,ref)=>host.handle({type:"queryContext",query:{kind:"symbols",path:ref},request});
+  return {host,posts,query};
+}
+
+test("a failed symbol query replies to its own inspector request and invalidates earlier matches", async t=>{
+  const item={path:"ok.ts",label:"measure",line:1,column:1};
+  const {host,posts,query}=await inspectorHost(t,{editorContext:{query:async(_workspace,{path:ref})=>{
+    if (ref==="unavailable.ts") throw Error("The language provider timed out.");
+    return {items:[item]};
+  }}});
+  await query(1,"ok.ts");
+  const {token}=posts.at(-1);
+  await query(2,"unavailable.ts");
+  assert.deepEqual(posts.at(-1),{type:"contextResults",request:2,items:[],error:"The language provider timed out."});
+  await host.handle({type:"attachContext",token,index:0});
+  assert.match(posts.at(-1).message,/Search again/);
+  await query(3,"ok.ts");
+  assert.deepEqual(posts.at(-1).items,[item]);
+  assert.equal(posts.at(-1).request,3);
+  assert.notEqual(posts.at(-1).token,token);
+});
+
+test("an inspector search during a running turn gets an immediate scoped response",async t=>{
+  let queries=0;
+  const entered=Promise.withResolvers(),release=Promise.withResolvers();
+  const {host,posts,query}=await inspectorHost(t,{editorContext:{query:async()=>{queries++;return {items:[]};}}},async()=>{
+    entered.resolve();
+    await release.promise;
+    return {sessionId:"conversation",text:"Done"};
+  });
+  const turn=host.handle({type:"run",prompt:"Work on the project"});
+  try {
+    await entered.promise;
+    await query(1,"work.ts");
+    const reply=posts.at(-1);
+    assert.equal(reply.type,"contextResults");
+    assert.equal(reply.request,1);
+    assert.deepEqual(reply.items,[]);
+    assert.match(reply.error,/current response/);
+    assert.equal(queries,0);
+    assert.ok(!posts.some(message=>message.type==="finished"));
+  } finally {release.resolve();await turn;}
+  await query(2,"work.ts");
+  assert.equal(posts.at(-1).request,2);
+  assert.equal(queries,1);
+});
+
+test("a queued inspector search cannot query the workspace selected after submission",async t=>{
+  let workspace=path.resolve("first");
+  const seen=[];
+  const {host,posts,query}=await inspectorHost(t,{getWorkspace:async()=>workspace,
+    chooseWorkspace:async()=>{workspace=path.resolve("second");return true;},
+    editorContext:{query:async(root,{path:ref})=>{seen.push([root,ref]);return {items:[]};}}});
+  const previousKey=host.selectionTarget();
+  const switchWorkspace=host.handle({type:"chooseWorkspace"});
+  await Promise.all([switchWorkspace,query(1,"first-workspace.ts")]);
+  assert.deepEqual(seen,[]);
+  assert.equal(posts.at(-1).type,"contextResults");
+  assert.equal(posts.at(-1).request,1);
+  assert.match(posts.at(-1).error,/changed/);
+  await host.handle({type:"queryContext",conversationKey:previousKey,request:2,query:{kind:"symbols",path:"delayed.ts"}});
+  assert.deepEqual(seen,[]);
+  assert.equal(posts.at(-1).request,2);
+  assert.match(posts.at(-1).error,/changed/);
+  await query(3,"second-workspace.ts");
+  assert.deepEqual(seen,[[path.resolve("second"),"second-workspace.ts"]]);
+  assert.equal(posts.at(-1).request,3);
+});
+
 test("a cold editor panel recovers its native selection and sends it only on an explicit message",async t=>{
   const root=path.resolve("project"), posts=[], runs=[];
   const engine={actPermissions, models:()=>[], modelCatalog:()=>[], favoriteModels:async()=>[], sessions:async()=>[], run:async input=>{
