@@ -7,7 +7,7 @@ import {setup} from "./package-fixture.js";
 import repair from "../../../tests/repair-fixture.cjs";
 
 test("CLI from the extracted portable ZIP", async t => {
-  const {run,json,fail,workspace,requests,stream,profile,home,version} = await setup(t);
+  const {run,json,fail,workspace,requests,stream,profile,home,version,extracted} = await setup(t);
 
   await t.test("launcher help, version, configuration, commands and pipeline routing", async () => {
     // Help and version are usable before a profile exists.
@@ -128,6 +128,24 @@ test("CLI from the extracted portable ZIP", async t => {
     assert.deepEqual(requests.at(-1).messages,[{role:"user",content:"Identify missing tests.\n\nStandard input (quoted for context):\n"+input}]);
     await json(args,{input:""});
     assert.equal(requests.at(-1).messages.at(-1).content,"Identify missing tests.");
+  });
+
+  await t.test("empty checkout selectors cannot silently run in a different directory", async () => {
+    const root=await workspace("parent checkout");
+    const calls=requests.length;
+    for (const [selectors,checkout,error] of [
+      [["--workspace",root,"--worktree="],root,/worktree/i],
+      [["--workspace="],extracted,/workspace/i],
+    ]) {
+      const result=await run(["run",...selectors,"--prompt","request edit","--approve-edits","--stream"]);
+      assert.equal(result.code,1,result.out);
+      const terminal=JSON.parse(result.out);
+      assert.equal(terminal.status,"failed");
+      assert.match(terminal.error,error);
+      assert.equal(requests.length,calls);
+      await assert.rejects(fs.stat(path.join(checkout,"note.txt")),{code:"ENOENT"});
+      assert.deepEqual(await json(["sessions","--workspace",checkout]),[]);
+    }
   });
 
   await t.test("batch edits are denied by default, approved explicitly and blocked by --no-tools", async () => {
