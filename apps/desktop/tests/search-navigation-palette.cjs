@@ -4,6 +4,38 @@ const path = require("node:path");
 
 module.exports = async function searchNavigationPalette(page,workspace) {
   const prompt = page.locator("#prompt"), commands = page.locator("#commandInput");
+  async function findAction(query) {
+    await page.keyboard.press("Control+Shift+p");
+    await commands.fill(query);
+  }
+  await findAction("Control + P");
+  assert.equal(await page.locator("#command-sideFindFile kbd").textContent(),"Ctrl+P");
+  await commands.press("Enter");
+  await page.locator("#quickOpenInput").press("Escape");
+  await findAction("expand");
+  assert.match(await page.locator("#command-expandPrompt").textContent(),/Expand editor.*Ctrl\+Shift\+Enter/);
+  await commands.press("Enter");
+  await page.waitForFunction(()=>document.querySelector("#expandPrompt").getAttribute("aria-expanded")==="true");
+  await findAction("collapse");
+  assert.match(await page.locator("#command-expandPrompt").textContent(),/Collapse editor/);
+  await commands.press("Enter");
+  await findAction("scheduled");
+  await commands.press("Enter");
+  await page.locator("#scheduleDialog[open]").waitFor();
+  await page.locator("#closeSchedule").click();
+  await page.locator("#sideConversations").click();
+  await page.locator("#sideDrafts").click();
+  await findAction("search conversations");
+  assert.equal(await page.locator("#command-sideFilterToggle kbd").textContent(),"Ctrl+Shift+F");
+  await commands.press("Enter");
+  const search = page.getByRole("searchbox",{name:"Search titles and messages"});
+  await search.fill("palette search");
+  await findAction("ctrl+shift+f");
+  await commands.press("Enter");
+  assert.equal(await search.inputValue(),"palette search");
+  assert.ok(await search.evaluate(field=>field === document.activeElement));
+  await search.press("Escape");
+  console.log("The palette found shortcuts, expanded and collapsed the editor, opened scheduling and focused conversation search from Drafts.");
   await prompt.press("Control+Shift+p");
   await commands.fill("saved plan");
   const plan = page.locator("#command-showPlan");

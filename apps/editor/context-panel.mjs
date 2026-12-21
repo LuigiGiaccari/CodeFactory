@@ -195,7 +195,10 @@ export function contextPanel(api,getEngine,post) {
         case "attachSelection": {
           if (!workspace) throw Error("Choose a workspace before attaching code.");
           if (api.editorContext) await add(await api.editorContext.selection(workspace));
-          else {
+          else if (api.chooseSelectionPreview) {
+            const preview=await api.chooseSelectionPreview(workspace);
+            if (preview) post("openSelectionPreview",preview);
+          } else {
             const file=await api.chooseSelectionFile();
             if (!file) break;
             const name=path.relative(workspace,file);

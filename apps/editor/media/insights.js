@@ -7,6 +7,7 @@ function conversationInsights(by,post,estimateDraft) {
     return currency + " " + value.toLocaleString(undefined,{maximumSignificantDigits:6});
   }
   let cost, compact, estimate;
+  const gitReview=gitReviewControls(by,post);
   const history=inferenceHistory(by);
   const requests=requestUsage(by,post,history,()=>estimate);
   const mixModel = by("usageMixModel");
@@ -66,7 +67,7 @@ function conversationInsights(by,post,estimateDraft) {
         parts.push(charge(group.currency,group.total)+source);
       }
     }
-    if (row?.unknownCalls) parts.push(detailed ? "Unknown for "+calls(row.unknownCalls) : (parts.length ? "partly unpriced" : "Cost unknown"));
+    if (row?.unknownCalls) parts.push(format(row.unknownCalls)+(row.unknownCalls===1 ? " unpriced call" : " unpriced calls"));
     if (row?.partialHistory) parts.push("Earlier cost unknown");
     if (parts.length) return parts.join(" · ");
     return row?.calls || row?.importedTotals ? "Cost unknown" : "No charges recorded";
@@ -99,11 +100,10 @@ function conversationInsights(by,post,estimateDraft) {
     const meter = by("usageContextMeter"), label = by("usageContextLabel");
     const {estimatedTokens, inputLimit} = estimate || {};
     meter.hidden = !(Number.isFinite(estimatedTokens) && inputLimit > 0);
-    const explanation = Number.isFinite(estimatedTokens) ? format(estimatedTokens) +
-      (inputLimit > 0 ? " of "+format(inputLimit) : "") + " estimated input tokens" : "Context estimate unavailable";
+    const explanation = Number.isFinite(estimatedTokens) ? format(estimatedTokens)+" estimated input tokens"+
+      (inputLimit > 0 ? " of "+format(inputLimit)+" usable" : " · limit unknown") : "Input estimate unavailable";
     label.title = explanation;
-    label.textContent = !meter.hidden ? percent(estimatedTokens/inputLimit)+" context" :
-      Number.isFinite(estimatedTokens) ? format(estimatedTokens)+" context tokens" : "Context unavailable";
+    label.textContent = explanation;
     if (!meter.hidden) {
       meter.value = Math.min(1,estimatedTokens/inputLimit);
       meter.setAttribute("aria-valuetext",explanation);
@@ -138,8 +138,7 @@ function conversationInsights(by,post,estimateDraft) {
     by("insightHits").textContent = sample?.input > 0
       ? percent(sample.hits/sample.input)+" · "+sample.calls+"/"+cost.calls+" calls"
       : "Unavailable";
-    by("insightContext").textContent = estimate?.estimatedTokens != null ? format(estimate.estimatedTokens) +
-      (estimate.inputLimit != null ? " / "+format(estimate.inputLimit) : "") + " input tokens" : "Unavailable";
+    by("insightContext").textContent = by("usageContextLabel").textContent;
     by("insightWindow").textContent = estimate?.contextWindow != null ? format(estimate.contextWindow)+" tokens"+(estimate.model ? " · "+estimate.model : "") : "Unspecified";
     by("insightWindow").title = estimate?.model || "";
     by("insightThreshold").textContent = estimate?.compactAt != null ? format(estimate.compactAt)+" estimated input tokens" : "Unavailable";
@@ -154,6 +153,7 @@ function conversationInsights(by,post,estimateDraft) {
   return {
     estimate(value) { estimate=value; render(); },
     receive(message) {
+      gitReview(message);
       const snapshot=requests.receive(message);
       if (snapshot) { cost=snapshot; render(); }
       if (message.type === "clear") { cost=compact=estimate=undefined; }
@@ -165,6 +165,69 @@ function conversationInsights(by,post,estimateDraft) {
       }
       if (["clear","cost","workflowState"].includes(message.type)) render();
     },
+  };
+}
+
+function gitReviewControls(by,post) {
+  const dialog=by("gitReviewDialog"),scope=by("gitReviewScope"),ref=by("gitReviewRef"),run=by("runGitReview");
+  const results=by("gitReviewResults"),status=by("gitReviewStatus");
+  let ticket=0,conversationKey;
+  by("gitReview").onclick=()=>{
+    status.textContent="";
+    results.replaceChildren();
+    scope.disabled=ref.disabled=run.disabled=false;
+    dialog.showModal();
+  };
+  scope.onchange=()=>{by("gitReviewRefLabel").hidden=scope.value==="uncommitted";};
+  by("closeGitReview").onclick=()=>dialog.close();
+  dialog.onclose=()=>{ticket++;};
+  run.onclick=()=>{
+    if (scope.value!=="uncommitted" && !ref.value.trim()) {ref.focus();return;}
+    scope.disabled=ref.disabled=run.disabled=true;
+    results.replaceChildren();
+    status.textContent="Reviewing Git changes…";
+    post("gitReview",{ticket:++ticket,conversationKey,target:scope.value,ref:scope.value==="uncommitted"?undefined:ref.value.trim(),
+      model:by("models").value,profile:by("presets").value});
+  };
+  return m=>{
+    if (["location","ready","running"].includes(m.type)) {
+      conversationKey=m.conversationKey;
+      by("gitReview").disabled=m.type==="running" || !conversationKey;
+    }
+    if (m.type==="runSettled") by("gitReview").disabled=!conversationKey;
+    if (m.type==="gitReviewLocation" && dialog.open && m.ticket===ticket) {
+      if (m.error) {status.textContent=m.error;return;}
+      dialog.close();
+      if (!m.native) document.dispatchEvent(new CustomEvent("open-source-location",{detail:m}));
+      return;
+    }
+    if (m.type!=="gitReviewResult" || !dialog.open || m.ticket!==ticket) return;
+    scope.disabled=ref.disabled=run.disabled=false;
+    if (m.error) {status.textContent=m.error;return;}
+    const c=m.coverage;
+    status.textContent=c.reviewed+" of "+c.changes+" file changes reviewed · "+c.hunks+" hunks · "+c.partial+" partial · "+m.model;
+    if (c.hunks && !m.findings.length) status.textContent+=" · No verified findings.";
+    for (const [i,f] of m.findings.entries()) {
+      const item=document.createElement("section"),summary=document.createElement("p"),link=document.createElement("a"),source=document.createElement("pre");
+      source.id="git-review-source-"+i;
+      source.hidden=true;source.tabIndex=-1;
+      const rows=f.diff.split("\n"),mark=document.createElement("mark");
+      mark.textContent=rows[f.offset];
+      source.append(rows.slice(0,f.offset).join("\n")+"\n",mark,"\n"+rows.slice(f.offset+1).join("\n"));
+      link.href="#"+source.id;
+      link.textContent=f.path+":"+f.line;
+      link.onclick=event=>{event.preventDefault();source.hidden=false;source.focus();mark.scrollIntoView({block:"nearest"});};
+      summary.append(link," ("+f.scope+", "+f.side+") · "+f.message);
+      const open=document.createElement("button");
+      open.textContent="Open current file at line "+f.line;
+      open.onclick=()=>{source.hidden=false;post("openGitReviewLine",{ticket,index:i});};
+      item.append(summary,source,open);results.append(item);
+    }
+    for (const item of c.details) {
+      const row=document.createElement("p");
+      row.textContent=item.path+" ("+item.scope+") · "+item.reason;
+      results.append(row);
+    }
   };
 }
 
@@ -270,7 +333,38 @@ function inferenceHistory(by) {
 
 function requestUsage(by,post,history,displayedEstimate) {
   const dialog=by("insightsDialog"), output=by("requestPreviews"), search=by("requestSearch");
+  const count=by("requestMatchCount"), previous=by("previousRequestMatch"), next=by("nextRequestMatch");
   let conversationKey, budget=null, requests=[], running=false, loaded=false, cost, ticket=0, direction, pending=false, changed=false;
+  let matches=[], current;
+  function select(step=0,scroll=false) {
+    const visible=matches.filter(match=>match.title || match.group.open);
+    const previousIndex=Math.max(0,visible.indexOf(current));
+    const index=visible.length ? (previousIndex+step+visible.length)%visible.length : -1;
+    if (current) current.mark.ariaCurrent=null;
+    current=visible[index];
+    count.textContent=current ? (index+1)+" of "+visible.length : search.value.trim() ? "0 matches" : "";
+    previous.disabled=next.disabled=visible.length<2;
+    if (current) {
+      current.mark.ariaCurrent="true";
+      if (scroll) {
+        const area=output.getBoundingClientRect(), hit=current.mark.getBoundingClientRect();
+        if (hit.top<area.top) output.scrollTop+=hit.top-area.top;
+        else if (hit.bottom>area.bottom) output.scrollTop+=hit.bottom-area.bottom;
+      }
+    }
+  }
+  function highlight(element,text,pattern,group,title=false) {
+    if (!pattern) { element.textContent=text; return; }
+    let end=0;
+    for (const hit of text.matchAll(pattern)) {
+      const mark=document.createElement("mark");
+      mark.textContent=hit[0];
+      element.append(text.slice(end,hit.index),mark);
+      matches.push({mark,group,title});
+      end=hit.index+hit[0].length;
+    }
+    element.append(text.slice(end));
+  }
   function refreshBudget() {
     const group=cost?.currencies?.find(item=>item.currency===budget?.currency);
     by("insightBudget").textContent=loaded ? (budget ? budget.currency+" "+budget.amount : "Unlimited") : "Unavailable";
@@ -299,26 +393,32 @@ function requestUsage(by,post,history,displayedEstimate) {
     }};
   }
   function draw() {
-    const query=search.value.trim().toLowerCase();
+    const query=search.value.trim();
+    const pattern=query ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"giu") : null;
     output.replaceChildren();
+    matches=[]; current=undefined;
     for (const request of requests) {
       const title=request.at+" · "+request.kind+" · "+request.model;
-      const sections=request.sections.filter(s=>title.toLowerCase().includes(query) ||
-        (s.label+" "+s.text).toLowerCase().includes(query));
+      const hasMatch=text=>text.search(pattern)>=0;
+      const sections=!pattern || hasMatch(title) ? request.sections : request.sections.filter(s=>hasMatch(s.label) || hasMatch(s.text));
       if (!sections.length) continue;
       const group=document.createElement("details"), summary=document.createElement("summary");
-      summary.textContent=title+(request.truncated ? " · shortened preview" : "");
+      highlight(summary,title,pattern,group,true);
+      if (request.truncated) summary.append(" · shortened preview");
       group.open=Boolean(query);
       group.append(summary);
       for (const section of sections) {
         const label=document.createElement("strong"), body=document.createElement("pre");
-        label.textContent=section.label;
-        body.textContent=section.text+(section.truncated ? "\n[Preview shortened]" : "");
+        highlight(label,section.label,pattern,group);
+        highlight(body,section.text,pattern,group);
+        if (section.truncated) body.append("\n[Preview shortened]");
         group.append(label,body);
       }
+      if (pattern) group.ontoggle=()=>select();
       output.append(group);
     }
     if (!output.childElementCount) output.textContent=query && requests.length ? "No matching sections." : "No request previews in memory.";
+    select(0,true);
   }
   function open() {
     loaded=false;
@@ -328,6 +428,13 @@ function requestUsage(by,post,history,displayedEstimate) {
     page(undefined,undefined);
   }
   search.oninput=draw;
+  search.onkeydown=event=>{
+    if (event.key!=="Enter" || event.isComposing) return;
+    event.preventDefault();
+    select(event.shiftKey ? -1 : 1,true);
+  };
+  previous.onclick=()=>select(-1,true);
+  next.onclick=()=>select(1,true);
   by("budgetForm").onsubmit=event=>{
     event.preventDefault();
     if (!loaded || pending || running || !conversationKey) return;

@@ -231,7 +231,8 @@ test("large previews page in absolute complete lines and identify the final part
   assert.equal(last.text,lines.slice(1007).join("\r\n")+"\r\n");
   const back = await read({startLine:880,endLine:1007});
   assert.deepEqual(back,anchor);
-  await assert.rejects(read({startLine:1,endLine:513}),/128 lines/);
+  assert.equal((await read({startLine:1,endLine:256})).lastLine,256);
+  await assert.rejects(read({startLine:1,endLine:257}),/256 lines/);
 
   const wide = "q".repeat(280 * 1024);
   await fs.writeFile(path.join(workspace,ref),[wide,wide,wide].join("\r\n"));

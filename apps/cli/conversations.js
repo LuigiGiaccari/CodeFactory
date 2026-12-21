@@ -8,7 +8,8 @@ export async function manage(engine,command,action,v,signal) {
   if (command==="mode") return engine.setMode({...context,mode:v.mode});
   if (command==="state") return engine.sessionState(context);
   if (command==="plan") return engine.readPlan(context);
-  if (command==="compact") return engine.compact({...context,profile:v.profile,model:v.model,signal});
+  if (command==="compact") return engine.compact({...context,profile:v.profile,model:v.model,signal,
+    throughTurn:v["through-turn"]===undefined ? undefined : Number(v["through-turn"])});
   if (command==="import") return engine.importConversation({...context,file:v.file,task:v.task,speaker:v.speaker,preview:v.list});
   if (command==="memory") {
     const args={...context,id:v.id,scope:v.scope,text:v.text};

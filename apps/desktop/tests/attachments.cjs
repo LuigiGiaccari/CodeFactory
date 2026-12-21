@@ -21,11 +21,11 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   await page.locator("#attachSelection").waitFor();
   assert.equal(await page.locator("#editorContext").isVisible(),false);
   await page.keyboard.press("Escape");
+  const origin=await page.evaluate(()=>({
+    view:document.body.dataset.sideView,expanded:document.querySelector("#sideToggle").getAttribute("aria-expanded")
+  }));
   await selectPath(app,page,"#attachSelection",source);
-  await page.locator("#selectionStart").fill("2");
-  await page.locator("#selectionEnd").fill("2");
-  await page.locator("#addLines").click();
-  await page.locator("#selectionDialog[open]").waitFor({state:"hidden"});
+  await require("./selection-preview.cjs")(page,sample.selected,origin);
   await selectPath(app,page,"#attachImage",image);
   await page.waitForFunction(()=>document.querySelector("#attachment").textContent.includes("swatch.png"));
   const review=page.locator("#attachmentsDialog[open]");
@@ -41,6 +41,19 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     assert.ok(await page.locator("#attachment").evaluate(list=>list.scrollWidth<=list.clientWidth+1));
     const sendButton=await page.locator("#send").boundingBox();
     assert.ok(sendButton && sendButton.y+sendButton.height<=await page.evaluate(()=>innerHeight));
+    const narrowSource=path.join(project,"excerpt-navigation.txt");
+    await fs.writeFile(narrowSource,"Example excerpt.");
+    const toggle=page.locator("#sideToggle");
+    assert.equal(await toggle.getAttribute("aria-expanded"),"false");
+    await selectPath(app,page,"#attachSelection",narrowSource);
+    const preview=page.locator("#sideFilePreview");
+    await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value==="Example excerpt." &&
+      document.activeElement===document.querySelector("#sideFilePreview"));
+    await preview.press("Control+a");
+    await page.locator("#sideAddSelection").click();
+    await page.waitForFunction(()=>document.querySelector("#sideToggle").getAttribute("aria-expanded")==="false" &&
+      document.activeElement===document.querySelector("#prompt"));
+    await page.getByRole("button",{name:"Remove excerpt-navigation.txt · lines 1–1",exact:true}).click();
   } finally {
     await app.evaluate(({BrowserWindow},previous)=>BrowserWindow.getAllWindows()[0].setContentSize(...previous),size);
   }

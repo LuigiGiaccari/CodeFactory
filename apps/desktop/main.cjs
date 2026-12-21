@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, Notification, session, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
@@ -184,6 +184,41 @@ async function initialize() {
     return relative.split(path.sep).join("/");
   });
   const { deliveryEvidence } = await import(pathToFileURL(path.join(__dirname,"engine/delivery.js")).href);
+  const {createPullWatchlist,readWatchedPull} = await import(pathToFileURL(path.join(__dirname,"engine/pr-watchlist.js")).href);
+  const watchlist = createPullWatchlist({
+    initial:settings.pinnedPullRequests,
+    read:url=>readWatchedPull(url,conversations.values().next().value?.workspace() || settings.workspace || data),
+    save:pins=>save({pinnedPullRequests:pins}),
+    changed:()=>{ for (const chat of conversations.values()) chat.send({type:"pullWatchlistChanged"}); },
+    notify:(url,alerts)=>{
+      if (Notification.isSupported()) {
+        const label = url.slice("https://github.com/".length).replace("/pull/","#");
+        new Notification({title:label,body:alerts.join("\n")}).show();
+      }
+    },
+  });
+  const pollWatches = () => { void watchlist.refresh().catch(error=>console.error("PR watchlist:",error.message)); };
+  const pollTimer = setInterval(pollWatches,90000);
+  pollTimer.unref();
+  app.once("will-quit",()=>clearInterval(pollTimer));
+  if (watchlist.list().length) pollWatches();
+  ipcMain.handle("codefactory:pr-watches",async (event,request) => {
+    if (!fromChat(event)) throw Error("Open a Desktop window to manage watched pull requests.");
+    switch (request?.action) {
+      case "list": return watchlist.list();
+      case "refresh": return watchlist.refresh();
+      case "pin": return watchlist.pin(request.url);
+      case "remove": return watchlist.remove(request.url);
+      case "open": {
+        const pin = watchlist.list().find(row=>row.url===request.url);
+        const link = request.checkId ? pin?.snapshot?.checks.find(check=>check.id===request.checkId)?.url : pin?.url;
+        if (!link || new URL(link).protocol !== "https:") throw Error("This link is no longer available. Refresh the watchlist.");
+        await shell.openExternal(link);
+        return;
+      }
+      default: throw Error("Choose a watchlist action.");
+    }
+  });
   ipcMain.handle("codefactory:delivery-evidence", async event => {
     const chat = fromChat(event), workspace = publishedWorkspace(chat);
     if (!workspace) throw Error("Open a workspace to inspect its pull request.");
@@ -228,13 +263,13 @@ async function initialize() {
     if (path.relative(await fs.realpath(root),root) !== "") throw Error("The selected repository has moved.");
     await outsideWorkspace(dataHome(),root);
   }
-  async function permittedRepositories(chat,workspace,request) {
+  async function permittedRepositories(chat,workspace,request,allowPrimaryOnly=false) {
     const id = request.sessionId;
     if (!id || id !== chat.host.activeSession()) throw Error("Choose a repository from the active conversation.");
     const home = chat.sessionHome();
     const manifest = await readManifest(home,workspace,id);
     const roots = projectRootPaths(home,manifest.projectRoots || []);
-    if (chat.host.activeSession() !== id || publishedWorkspace(chat) !== workspace || !roots.length)
+    if (chat.host.activeSession() !== id || publishedWorkspace(chat) !== workspace || (!allowPrimaryOnly && !roots.length))
       throw Error("This conversation has no additional read folders.");
     return searchRepositories(workspace,roots).map(entry => ({...entry,root:entry.repository || workspace}));
   }
@@ -823,6 +858,25 @@ async function initialize() {
       },
       chooseImage: () => pick("Attach image",["openFile"],[{name:"Images",extensions:["png","jpg","jpeg","webp"]}]),
       chooseSelectionFile: () => pick("Select source file",["openFile"]),
+      chooseSelectionPreview: async workspace => {
+        const key=host.selectionTarget(), sessionId=host.activeSession();
+        const file=await pick("Select source file",["openFile"]);
+        if (!file || !key || host.selectionTarget()!==key || publishedWorkspace(chat)!==workspace) return;
+        const relativeTo = root => {
+          const name=path.relative(root,file);
+          if (name && !path.isAbsolute(name) && name!==".." && !name.startsWith(".."+path.sep))
+            return name.split(path.sep).join("/");
+        };
+        const primary=relativeTo(workspace);
+        if (primary) return {path:primary,conversationKey:key};
+        const repositories=sessionId ? await permittedRepositories(chat,workspace,{sessionId},true) : [];
+        for (const entry of repositories) {
+          const name=relativeTo(entry.root);
+          if (name && host.selectionTarget()===key) return {path:name,repository:entry.repository,
+            repositoryLabel:entry.repositoryLabel,conversationKey:key};
+        }
+        throw Error("Choose a file inside this conversation’s workspace or one of its additional read folders.");
+      },
       showReport: async (filename) => shell.showItemInFolder(filename),
       openIssue: (url) => shell.openExternal(url),
       copyIssueBody: text => clipboard.writeText(text),

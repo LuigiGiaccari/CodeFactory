@@ -16,6 +16,9 @@
     ],
     Conversation: [
       ["new","New conversation","chat draft"],
+      ["sideFilterToggle","Search conversations","find chat titles messages",undefined,"Control+Shift+F"],
+      ["expandPrompt","","expand collapse prompt composer editor"],
+      ["manageSchedule","Scheduled follow-up","schedule later reminder",conversation],
       ["parallel","Open parallel conversation","second chat window"],
       ["importChat","Import conversation","chat history"],
       ["models","Choose model","model picker"],
@@ -25,7 +28,7 @@
       ["executePlan","Execute plan","run saved plan","Save a plan in this conversation."],
       ["jobs","Background jobs","command monitor output",conversation],
       ["mail","Conversation messages","inbox mail",conversation],
-      ["restart","Restart from a message","fork undo turn",conversation],
+      ["restart","Restart or summarize from a message","fork undo turn summarize through",conversation],
       ["compact","Compact context","summarize",conversation],
       ["report","Report conversation","problem diagnostics",conversation],
       ["exportChat","Save conversation as Markdown…","export transcript handoff",conversation],
@@ -43,8 +46,15 @@
     ],
   };
   const actions = Object.entries(groups).flatMap(([scope,items]) =>
-    items.map(([id,label,aliases,requirement]) => ({target:by(id), label, aliases, scope, requirement})));
+    items.map(([id,label,aliases,requirement,shortcut]) => ({target:by(id), label, aliases, scope, requirement, shortcut})));
   let matches = [], selected = -1;
+
+  function actionName({label,target}) {
+    return label || target.getAttribute("aria-label") || target.textContent;
+  }
+  function shortcutText({target,shortcut}) {
+    return (shortcut || target.getAttribute("aria-keyshortcuts") || "").replace(/\bControl\b/g,"Ctrl");
+  }
 
   function unavailable({target,requirement}) {
     if (target.hidden) return requirement || "Unavailable in this view.";
@@ -64,6 +74,10 @@
     const action = matches[index];
     if (!action || unavailable(action)) return;
     dialog.close();
+    if (action.target.id === "sideFilterToggle") {
+      action.target.dispatchEvent(new Event("open-conversation-search"));
+      return;
+    }
     if (action.target.id === "sideFindText") {
       if (by("sideToggle").getAttribute("aria-expanded") === "false") by("sideToggle").click();
       by("sideFiles").click();
@@ -72,9 +86,9 @@
   }
   function render(keepSelection = false) {
     const previous = keepSelection && matches[selected];
-    const terms = input.value.toLowerCase().trim().split(/\s+/);
-    matches = actions.filter(({target,label,aliases,scope}) => {
-      const text = [label || target.textContent,aliases,scope].join(" ").toLowerCase();
+    const terms = input.value.toLowerCase().replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+").trim().split(/\s+/);
+    matches = actions.filter(action => {
+      const text = [actionName(action),action.aliases,action.scope,shortcutText(action)].join(" ").toLowerCase();
       return terms.every(term => text.includes(term));
     });
     list.replaceChildren(...matches.map((action,index) => {
@@ -84,8 +98,14 @@
       row.setAttribute("aria-selected","false");
       const reason = unavailable(action);
       row.setAttribute("aria-disabled",String(!!reason));
-      name.textContent = action.label || action.target.textContent;
+      name.textContent = actionName(action);
       detail.textContent = reason || action.scope;
+      const shortcut = shortcutText(action);
+      if (shortcut) {
+        const keys = document.createElement("kbd");
+        keys.textContent = shortcut;
+        detail.append(" · ",keys);
+      }
       row.append(name,detail);
       row.onclick = () => { select(index); choose(index); };
       return row;

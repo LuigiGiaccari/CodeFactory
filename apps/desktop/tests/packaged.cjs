@@ -190,7 +190,8 @@ async function main() {
     await checkComposerLayout(app,page);
     await page.locator("#new").click();
     await page.locator('[data-session-id="'+id+'"]').click();
-    await page.getByText("Conversation selected.", { exact: false }).waitFor();
+    await page.waitForFunction(id => document.querySelector("#sessions").value === id &&
+      !document.querySelector("#prompt").readOnly && !document.querySelector("#send").disabled, id);
     await page.locator("#prompt").fill("wait");
     await page.locator("#send").click();
     await page.getByText("pending", { exact: true }).waitFor();

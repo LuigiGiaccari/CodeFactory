@@ -231,6 +231,7 @@ function createAttachmentChips(by, post, review) {
     if (expanded && !by("jobMonitorPanel").hidden) by("jobMonitorClose").click();
     expand.setAttribute("aria-expanded",String(expanded));
     expand.textContent=expanded ? "Collapse" : "Expand";
+    expand.setAttribute("aria-label",expanded ? "Collapse editor" : "Expand editor");
     expand.title=expanded ? "Collapse editor (Esc)" : "Expand editor (Ctrl+Shift+Enter)";
     if (focus) prompt.focus({preventScroll:true});
   }

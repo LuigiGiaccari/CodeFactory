@@ -17,7 +17,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   const get = id => {
     if (client==="editor" && id==="pastedText") return null;
     if (!elements.has(id)) elements.set(id,{
-      value:"",open:false,disabled:false,children:[],style:{},dataset:{},
+      value:"",open:false,disabled:false,children:[],style:{},dataset:{},getBoundingClientRect:()=>({top:0,bottom:0}),
       focus(){}, reset(){}, setAttribute(name,value) { this[name]=value; },
       addEventListener(name,fn){ this["on"+name]=fn; },
       showModal() { this.open=true; active=id; },
@@ -36,7 +36,8 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
     getState:()=>saved.get("state"),setState:state=>saved.set("state",state)};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
   const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
-    dataset:{},children:[],style:{}, closest(){return null;}, focus(){document.activeElement=this;}, setAttribute(name,value){this[name]=value;},
+    dataset:{},children:[],style:{}, closest(){return null;}, focus(){document.activeElement=this;},
+    getBoundingClientRect:()=>({top:0,bottom:0}), setAttribute(name,value){this[name]=value;},
     setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;},
     append(...children){this.children.push(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
@@ -51,6 +52,23 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
+
+for (const client of ["desktop","editor"]) test(client+" reviews a workflow in its composer and retains newer typing",()=>{
+  const ui=view(client), conversationKey="selected", prompt=ui.get("prompt");
+  ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});
+  const enter=text=>{prompt.value=text;prompt.oninput();ui.get("send").disabled=false;prompt.form.onsubmit({preventDefault(){}});};
+  enter("/release-check v2");
+  const {ticket}=ui.sent.at(-1);
+  assert.equal(ui.sent.at(-1).type,"expandWorkflow");
+  const result={draft:"Verify v2.",source:".codefactory/workflows/release-check.md"};
+  prompt.value="Newer typing";prompt.oninput();
+  ui.receive({type:"workflowDraft",ticket,conversationKey,result});
+  assert.equal(prompt.value,"Newer typing");
+  enter("/release-check v2");
+  ui.receive({type:"workflowDraft",ticket:ui.sent.at(-1).ticket,conversationKey,result});
+  assert.equal(prompt.value,"Verify v2.");
+  assert.ok(!ui.sent.some(message=>message.type==="run"));
+});
 
 for (const client of ["desktop","editor"]) test(client+" inspects, filters and pages individual inferences",()=>{
   const ui=view(client), conversationKey="chart";
@@ -113,13 +131,34 @@ for (const client of ["desktop","editor"]) test(client+" searches request snapsh
   ui.click("openInsights");
   assert.ok(ui.sent.some(message=>message.type==="getRequestInsights" && message.conversationKey===conversationKey));
   const state={type:"requestInsights",conversationKey,requests:[{kind:"completion",model:"model",at:"now",
-    sections:[{label:"system",text:"Workspace instructions"}]}],budget:{currency:"USD",amount:2}};
+    truncated:true,sections:[{label:"Workspace",text:"Workspace [x] or workspace [X] instructions",truncated:true},{label:"user",text:"workspace"}]}],budget:{currency:"USD",amount:2}};
   ui.receive(state);
   ui.receive({...state,conversationKey:"old",budget:null});
   assert.equal(ui.get("budgetAmount").value,"2");
   ui.get("requestSearch").value="workspace";
   ui.get("requestSearch").oninput();
   assert.equal(ui.get("requestPreviews").children[0].open,true);
+  const search=ui.get("requestSearch"), count=ui.get("requestMatchCount");
+  assert.equal(count.textContent,"1 of 4");
+  const enter=shiftKey=>search.onkeydown({key:"Enter",shiftKey,preventDefault(){}});
+  enter(true);
+  assert.equal(count.textContent,"4 of 4");
+  enter(false);
+  assert.equal(count.textContent,"1 of 4");
+  search.value="[x]";
+  search.oninput();
+  assert.equal(count.textContent,"1 of 2");
+  const group=ui.get("requestPreviews").children[0], body=group.children[2];
+  assert.deepEqual(Array.from(body.children.filter(node=>node.textContent),node=>node.textContent),["[x]","[X]"]);
+  assert.equal(body.children.at(-1),"\n[Preview shortened]");
+  assert.equal(group.children[0].children.at(-1)," · shortened preview");
+  ui.click("nextRequestMatch");
+  assert.equal(body.children[3].ariaCurrent,"true");
+  ui.click("previousRequestMatch");
+  assert.equal(body.children[1].ariaCurrent,"true");
+  group.open=false; group.ontoggle();
+  assert.equal(count.textContent,"0 matches");
+  assert.equal(ui.get("nextRequestMatch").disabled,true);
   ui.get("requestSearch").value="unmatched";
   ui.get("requestSearch").oninput();
   assert.equal(ui.get("requestPreviews").textContent,"No matching sections.");
@@ -179,6 +218,25 @@ for (const client of ["desktop","editor"]) test(client+" reserves one composer f
   // The host hasn't acknowledged the foreground run yet.
   ui.receive(offer);
   assert.equal(ui.sent.filter(m=>m.type==="takeScheduled").length,1);
+});
+
+for (const client of ["desktop","editor"]) test(client+" keeps an oversized scheduled draft intact and blocks submission until it fits",()=>{
+  const ui=view(client), submit=()=>ui.get("scheduleForm").onsubmit({preventDefault(){}});
+  const original="x".repeat(9000)+"!";
+  ui.get("prompt").value=original;
+  ui.click("manageSchedule");
+  const message=ui.get("schedulePrompt");
+  assert.equal(message.value,original);
+  assert.match(ui.get("scheduleLength").textContent,/1,001 characters/);
+  assert.equal(ui.get("saveSchedule").disabled,true);
+  submit();
+  assert.equal(ui.sent.some(entry=>entry.type==="createSchedule"),false);
+  message.value=original.slice(-8000);
+  message.oninput({target:message});
+  assert.equal(ui.get("saveSchedule").disabled,false);
+  submit();
+  assert.equal(ui.sent.at(-1).prompt,message.value);
+  assert.equal(ui.get("prompt").value,original);
 });
 
 test("Desktop enables inline restart after the resumed conversation becomes ready",async()=>{
@@ -424,7 +482,7 @@ for (const client of ["editor","desktop"]) {
     reply(first,"camera");
     assert.equal(ui.get("send").disabled,false);
     assert.equal(ui.get("usageContextMeter").value,.25);
-    assert.equal(ui.get("usageContextLabel").textContent,"25% context");
+    assert.equal(ui.get("usageContextLabel").textContent,"200 estimated input tokens of 800 usable");
     ui.get("models").value="camera";
     const second=estimate("/model text review.");
     reply(first,"camera");
@@ -454,7 +512,7 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("usageTokens").textContent,"95 known tokens");
     assert.equal(ui.get("usageCalls").textContent,"3 calls");
     assert.equal(ui.get("usageHits").textContent,"1/1 cache hits");
-    assert.equal(ui.get("usageCost").textContent,"USD 0.00032 incl. estimates · partly unpriced");
+    assert.equal(ui.get("usageCost").textContent,"USD 0.00032 incl. estimates · 1 unpriced call");
     assert.match(ui.get("usageCost").title,/USD 0 reported/);
     assert.equal(ui.get("mixReadBar").style.flexGrow,"20");
     assert.equal(ui.get("mixWriteCount").textContent,"Unreported");
@@ -468,7 +526,7 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("insightOutput").textContent,"Unreported");
     assert.equal(ui.get("insightHits").textContent,"50% · 1/3 calls");
     assert.deepEqual(Array.from(ui.get("insightModels").children[0].children,cell=>cell.textContent),
-      ["dev-model","3","80 (2/3 calls)","20 (1/3 calls)","Unreported","Unreported","USD 0 reported · USD 0.00032 estimated · Unknown for 1 call"]);
+      ["dev-model","3","80 (2/3 calls)","20 (1/3 calls)","Unreported","Unreported","USD 0 reported · USD 0.00032 estimated · 1 unpriced call"]);
     ui.receive({type:"workflowState",state:{mode:"act",compaction:{count:1,beforeTokens:800,afterTokens:200}}});
     assert.equal(ui.get("insightCompact").textContent,"800 → 200 estimated history tokens");
     ui.click("closeInsights");

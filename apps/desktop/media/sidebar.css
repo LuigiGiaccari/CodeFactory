@@ -44,7 +44,13 @@ body.side-collapsed #workspaceSidebar { display:none }
 #projectContents .side-heading { margin-top:12px }
 #projectContents h3 { margin:0; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
 #projectChatStatus { margin:4px 8px }
-#attentionList { padding:0; list-style:none }
+#attentionList, #prWatchList { padding:0; list-style:none }
+#prWatchList li, #prWatchForm { display:grid; gap:4px; padding:6px 0 }
+#prWatchForm input { min-width:0 }
+#prWatchList li { border-bottom:1px solid var(--border); overflow-wrap:anywhere }
+#prWatchList li button { text-align:left; overflow-wrap:anywhere; white-space:normal }
+#prWatchList details > :not(summary) { display:block; margin-top:.3em }
+#prWatchList small { color:var(--secondary) }
 #attentionPending { margin-left:auto; background:var(--side-selected); color:var(--accent); border-radius:1em; padding:0 .45em; font-weight:600 }
 #attentionList small { color:var(--secondary); overflow-wrap:anywhere }
 #attentionList li { display:grid; gap:4px; padding:8px 0; border-bottom:1px solid var(--border) }
@@ -248,6 +254,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideFilePreview { display:block; width:100%; field-sizing:content; resize:none; white-space:pre; tab-size:4; margin:0; padding:8px 10px; min-height:min(155px,26vh); max-height:32vh; overflow:auto; background:transparent; border:0; font:inherit }
 #sideFilePreview:focus-visible { outline:none }
 .file-column-measure { position:absolute; inset:0 auto auto 0; visibility:hidden; pointer-events:none; white-space:pre; tab-size:4 }
+#sideRange { font-size:.8rem; margin:.4rem 0 }
+#sideRange summary { cursor:pointer }
+#sideRangeForm { display:flex; flex-wrap:wrap; align-items:end; gap:.4rem; margin:.4rem 0 }
+#sideRangeForm label { display:grid; gap:.15rem }
+#sideRangeForm input { width:8ch }
+#sideSelectionCount, #sideRangeHelp { margin:.3rem 0 }
 #sideAddressForm { margin:0; display:flex; gap:5px }
 #sideAddress { min-width:0; flex:1; font:inherit; font-size:.83rem; border:1px solid var(--side-edge); border-radius:5px; padding:6px 8px }
 #workspaceSidebar #sideGo { font-size:.8rem; padding:5px 10px; font-weight:600; color:var(--accent); background:var(--side-selected) }
