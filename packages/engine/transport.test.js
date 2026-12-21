@@ -90,7 +90,7 @@ test("streams split UTF-8, mixed newlines and interleaved function calls by inde
     text: "hi 🌲!", toolCalls: [
       { id: "c1", name: "first", arguments: "{}" },
       { id: "c2", name: "second", arguments: '{"q":1}' }
-    ], finishReason: "tool_calls", usage: { totalTokens: 12 }
+    ], finishReason: "tool_calls", providerFinishReason:"tool_calls", usage: { totalTokens: 12 }
   });
   assert.equal(received[0].url, "/v1/chat/completions");
   assert.deepEqual(received[0].payload, { ...prompt, stream: true, tools, stream_options: { include_usage: true } });
@@ -175,7 +175,7 @@ test("uses a runtime credential and supports JSON, custom request paths and full
     res.end(JSON.stringify({ choices: [{ message: { content: [{ type: "text", text: "yes" }] }, finish_reason: "stop" }] }));
   });
   const c = { baseURL, stream: false, headers: { "X-Tenant": "fixture" }, apiKeyEnv: keyName, chatPath: "custom/replies", authHeader: "X-Fixture-Key", authScheme: "" };
-  assert.deepEqual(await complete({ ...prompt, connection: c }), { text: "yes", toolCalls: [], finishReason: "stop" });
+  assert.deepEqual(await complete({ ...prompt, connection: c }), { text: "yes", toolCalls: [], finishReason: "stop", providerFinishReason:"stop" });
   assert.equal(received[0].url, "/v1/custom/replies");
   assert.equal(received[0].headers["x-fixture-key"], "transport-fixture-only");
   assert.equal(received[0].headers["x-tenant"], "fixture");
@@ -206,6 +206,17 @@ test("delivers provider refusal text in JSON replies and streamed deltas", async
     const output = await complete({ ...prompt, connection: { baseURL, stream: streaming }, onText: text => pieces.push(text) });
     assert.equal(output.text, refusal);
     assert.deepEqual(pieces, streaming ? ["I can’t ", "complete this request."] : [refusal]);
+  }
+});
+
+test("gateway stop labels are retained when mapped to completion behavior", async t => {
+  let reason;
+  const {baseURL} = await fixture(t, res => res.end(JSON.stringify({choices:[{message:{content:"Part"},finish_reason:reason}]})));
+  for (const [label, expected] of [["max_tokens","length"], ["end_turn","stop"], ["stop_sequence","stop"]]) {
+    reason = label;
+    const answer = await complete({...prompt,connection:{baseURL,stream:false}});
+    assert.equal(answer.finishReason,expected);
+    assert.equal(answer.providerFinishReason,label);
   }
 });
 
@@ -391,7 +402,7 @@ test("provider HTTPS verifies against the combined CA stores and preserves compr
       return request;
     });
     const result = await complete({ ...prompt, connection: { baseURL: "https://provider.invalid/v1" } });
-    assert.deepEqual(result, { text: "hello", toolCalls: [], finishReason: "stop" });
+    assert.deepEqual(result, { text: "hello", toolCalls: [], finishReason: "stop", providerFinishReason:"stop" });
     assert.deepEqual(queried, ["default", "system"]);
     assert.deepEqual(seenOptions[0].ca, ["default-ca", "extra-ca", "system-ca"]);
     assert.equal(seenOptions[0].rejectUnauthorized, true);

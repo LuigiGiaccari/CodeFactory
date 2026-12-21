@@ -306,6 +306,36 @@ test("workspace changes reach only the live user turn and preserve the preceding
   });
 });
 
+test("Act warns before tool rounds run out and can still write the requested file after steering",async t=>{
+  let pending=[];
+  const correction="Use corrected.txt for the requested file.";
+  const {engine,workspace,home,calls}=await fixture(t,(_request,n)=>{
+    if (n===1) return {tool_calls:[toolCall("read","read_file",{path:"source.txt"})]};
+    if (n===2) {
+      pending=[{id:"correct",text:correction}];
+      return {tool_calls:[toolCall("superseded","write_file",{path:"first.txt",content:"obsolete"})]};
+    }
+    if (n===3) return {tool_calls:[toolCall("write","write_file",{path:"corrected.txt",content:"delivered"})]};
+    return {content:"Created corrected.txt."};
+  },{maxToolRounds:3});
+  await fs.writeFile(path.join(workspace,"source.txt"),"source");
+  let approvals=0;
+  const {sessionId}=await engine.run({workspace,mode:"act",prompt:"Read the source and create first.txt.",
+    steering:{pending:()=>pending,received(){pending=[];}},approveEdit:()=>{approvals++;return true;}});
+  assert.deepEqual(calls.map(request=>!!request.tools),[true,true,true,false]);
+  assert.deepEqual(calls[0].messages[0],calls[1].messages[0]);
+  assert.equal(calls[1].messages.at(-2).tool_call_id,"read");
+  assert.match(calls[1].messages.at(-1).content,/two tool rounds remain.*creating requested files/i);
+  assert.match(calls[2].messages[0].content,/one tool round remains/i);
+  assert.equal(calls[2].messages.at(-1).content,correction);
+  for (const index of [0,3]) assert.doesNotMatch(JSON.stringify(calls[index].messages),/tool rounds? remain/i);
+  assert.equal(approvals,1);
+  assert.equal(await fs.readFile(path.join(workspace,"corrected.txt"),"utf8"),"delivered");
+  await assert.rejects(fs.access(path.join(workspace,"first.txt")),{code:"ENOENT"});
+  const saved=await readManifest(home,workspace,sessionId);
+  assert.doesNotMatch(JSON.stringify(saved.messages),/tool rounds? remain/i);
+});
+
 test("the last approved tool round is reported and saved, including with a longer coding profile",async t=>{
   for (const limit of [12,16]) await t.test("round limit "+limit,async t=>{
     const {engine,workspace,home,calls}=await fixture(t,(request,n)=>{
@@ -554,4 +584,46 @@ test("steering suppresses tools proposed before a correction, persists the corre
   assert.deepEqual(await corrections(),["Keep the file unchanged","Also mention the test"]);
   const points=await engine.restartPoints({...context,includeIndices:true});
   assert.deepEqual(points.map(point=>point.index),[result.userMessageIndex]);
+});
+
+test("saved reports retain just this turn's observed completion reasons after later suggestions and ledger archival", async t => {
+  const unexpected = "private provider detail";
+  const badCall = toolCall("call","read_file",{path:"missing.txt"});
+  const choices = [
+    {message:{tool_calls:[badCall]},finish_reason:"tool_calls"},
+    {message:{content:"Part one."},finish_reason:"length"},
+    {message:{content:" Part two."},finish_reason:"stop"},
+    {message:{content:"Try the next fixture."},finish_reason:unexpected},
+    {message:{content:"New answer."}},
+    {message:{tool_calls:[badCall]},finish_reason:"content_filter"},
+  ];
+  const {engine,workspace,home} = await fixture(t,(_request,n)=>Response.json({choices:[choices[n-1]]}));
+  const {sessionId} = await engine.run({workspace,prompt:"Read the file and summarize."});
+  const scope = {workspace,sessionId};
+  const report = async () => {
+    const {path:file} = await engine.reportConversation({...scope,description:"Check the stop reason."});
+    return JSON.parse(await fs.readFile(file,"utf8"));
+  };
+  await engine.suggestPrompt({...scope,draft:"Check it."});
+  await withSession(home,workspace,sessionId,async (session,_root,save) => {
+    assert.deepEqual(session.ledger.map(row=>row.finishReason),["tool_calls","length","stop","other"]);
+    assert.equal(session.ledger.at(-1).kind,"suggestion");
+    assert.ok(!JSON.stringify(session).includes(unexpected));
+    const suggestion = session.ledger.at(-1);
+    while (session.ledger.length < 128) session.ledger.push({...suggestion});
+    await save();
+  });
+  assert.ok((await readManifest(home,workspace,sessionId)).historyParts.ledger.length);
+  const completed = await report();
+  assert.equal(completed.lastOutcome,"complete");
+  assert.deepEqual(completed.providerFinishReasons,["tool_calls","length","stop"]);
+  await engine.run({...scope,prompt:"New question."});
+  assert.deepEqual((await report()).providerFinishReasons,[null]);
+  await assert.rejects(engine.run({...scope,prompt:"Look again."}),/did not finish its tool call/);
+  const failed = await report();
+  assert.equal(failed.lastOutcome,"failed");
+  assert.deepEqual(failed.providerFinishReasons,["content_filter"]);
+  const last = (await readManifest(home,workspace,sessionId)).ledger.at(-1);
+  assert.equal(last.status,"failed");
+  assert.equal(last.finishReason,"content_filter");
 });

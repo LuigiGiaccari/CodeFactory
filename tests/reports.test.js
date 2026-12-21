@@ -195,3 +195,14 @@ test("a report redacts the default workspace, and sharing recovers only from a d
   await assert.rejects(publishIssue(home,config,reportId,previewId,uncertain), /already has a submission attempt/);
   assert.equal(attempts,1);
 });
+
+test("imported stop histories expose only bounded protocol values from the latest turn", () => {
+  const session = {outcome:"complete",restartTurns:[{providerFinishReasons:["stop"]},{}]};
+  assert.equal(turnDiagnostics(session).providerFinishReasons,undefined);
+  session.restartTurns[1].providerFinishReasons = [...Array(160).fill("untrusted private reason"),null,{raw:"private"},"length","stop"];
+  const diagnostics = turnDiagnostics(session);
+  assert.equal(diagnostics.earlierFinishReasonsOmitted,true);
+  assert.equal(diagnostics.providerFinishReasons.length,128);
+  assert.deepEqual(diagnostics.providerFinishReasons.slice(-5),["other",null,null,"length","stop"]);
+  assert.ok(!JSON.stringify(diagnostics).includes("private"));
+});
