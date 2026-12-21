@@ -53,13 +53,13 @@
     <ul id="projectList" aria-label="Saved projects"></ul>
     <p id="projectEmpty" class="side-muted">Create a project to group folders and conversations.</p>
     <div id="projectContents" hidden>
-      <div class="side-heading"><h3>Folders</h3><button id="projectAddFolder" class="project-action" type="button">Add foldersâ€¦</button></div>
+      <div class="side-heading"><h3>Folders</h3><button id="projectAddFolder" class="project-action" type="button">Add folders…</button></div>
       <template id="projectFolderGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg></template>
       <ul id="projectFolders" aria-label="Project folders"></ul>
       <p class="side-muted" id="projectFolderStatus" role="status"></p>
       <button class="project-action" type="button" id="undoProjectFolder" hidden>Undo removal</button>
       <div class="side-heading"><h3>Conversations</h3><button id="projectNewChat" class="project-action" type="button" aria-label="New project conversation">+ New chat</button></div>
-      <button id="projectMultiChat" type="button" aria-haspopup="dialog" hidden>New multi-folder chatâ€¦</button>
+      <button id="projectMultiChat" type="button" aria-haspopup="dialog" hidden>New multi-folder chat…</button>
       <p class="side-muted" id="projectChatScope" hidden></p>
       <label class="side-muted" for="projectSearchScope">Search location</label>
       <select id="projectSearchScope"><option value="">All project folders</option></select>
@@ -243,12 +243,12 @@
     <label for="newProjectName">Project name</label>
     <input id="newProjectName" type="text" maxlength="100" required autocomplete="off" autofocus>
     <p class="side-muted">Choose one or more folders in the next step.</p>
-    <div><button id="newProjectCancel" type="button">Cancel</button><button id="newProjectChoose" type="submit" disabled>Choose foldersâ€¦</button></div>
+    <div><button id="newProjectCancel" type="button">Cancel</button><button id="newProjectChoose" type="submit" disabled>Choose folders…</button></div>
   </form>
 </dialog>
 <dialog id="fileTextDialog" aria-labelledby="fileTextHeading">
   <div class="side-heading"><h2 id="fileTextHeading">Find in files</h2>
-    <form method="dialog"><button class="side-small" aria-label="Close Find in files" title="Close">Ã—</button></form>
+    <form method="dialog"><button class="side-small" aria-label="Close Find in files" title="Close">×</button></form>
   </div>
   <div class="file-text-query">
     <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search for exact text in this workspace" maxlength="256" autocomplete="off" spellcheck="false">
@@ -286,7 +286,7 @@
 </dialog>
 <dialog id="quickOpenDialog" aria-labelledby="quickOpenHeading">
   <div class="side-heading"><h2 id="quickOpenHeading">Quick Open</h2>
-    <form method="dialog"><button class="side-small" aria-label="Close Quick Open" title="Close">Ã—</button></form>
+    <form method="dialog"><button class="side-small" aria-label="Close Quick Open" title="Close">×</button></form>
   </div>
   <input id="quickOpenInput" role="combobox" aria-label="Filename or path with optional line and column" aria-autocomplete="list" aria-expanded="false" aria-controls="quickOpenResults" placeholder="Filename or path:line:column" maxlength="256" autocomplete="off" spellcheck="false">
   <label class="file-repository" hidden>Search in<select id="quickOpenRepository"></select></label>

@@ -37,7 +37,7 @@
       const item = sessionItems.find(session => session.sessionId === target);
       const title = item?.title || "Untitled conversation";
       link.textContent = id === "restartOrigin"
-        ? (item ? "Restarted from " + title : "Original conversation unavailable") + " Â· Turn " + restartOrigin.turn
+        ? (item ? "Restarted from " + title : "Original conversation unavailable") + " · Turn " + restartOrigin.turn
         : item ? "Return to " + title : "Restarted conversation unavailable";
       link.title = link.textContent;
       link.disabled = locked || !conversationKey || !item;
@@ -135,7 +135,7 @@
     const badge = by("attentionPending");
     badge.hidden = !count;
     badge.textContent = count > 99 ? "99+" : count ? String(count) : "";
-    const label = count ? "Attention inbox Â· " + count + (count === 1 ? " conversation needs" : " conversations need") + " your input" : "Attention inbox";
+    const label = count ? "Attention inbox · " + count + (count === 1 ? " conversation needs" : " conversations need") + " your input" : "Attention inbox";
     by("sideAttention").setAttribute("aria-label",label);
     by("sideAttention").title = label;
     viewPicker.querySelector('[value="attention"]').textContent = count ? "Attention inbox (" + count + ")" : "Attention inbox";
@@ -169,7 +169,7 @@
         const location = document.createElement("small");
         const name = basename(row.folder);
         const folder = folders.some(path => path !== row.folder && basename(path) === name) ? row.folder : name;
-        location.textContent = row.treeLabel ? folder + " Â· " + row.treeLabel : folder;
+        location.textContent = row.treeLabel ? folder + " · " + row.treeLabel : folder;
         location.id = "attentionLocation" + index;
         location.title = row.folder;
         open.setAttribute("aria-describedby",location.id);
@@ -199,20 +199,20 @@
       const open = checkId => watchAction("open",{url:pin.url,checkId});
       item.append(button(name,()=>open()),text("span",snap?.title || ""));
       if (snap) {
-        item.append(text("small",snap.state+" Â· "+snap.mergeable.toLowerCase()+" Â· "+snap.head));
+        item.append(text("small",snap.state+" · "+snap.mergeable.toLowerCase()+" · "+snap.head));
         item.append(text("small","Last checked "+new Date(pin.checkedAt).toLocaleString()));
         const details = document.createElement("details");
         details.dataset.url = pin.url;
         details.open = opened.has(pin.url);
         details.append(text("summary",snap.checks.length+" reported checks"));
         for (const check of snap.checks) {
-          const label = check.name+" Â· "+check.state;
+          const label = check.name+" · "+check.state;
           details.append(check.url ? button(label,()=>open(check.id)) : text("span",label));
         }
         item.append(details);
       }
       if (pin.error) item.append(text("small",(snap ? "Showing last known results. " : "")+pin.error));
-      else if (!snap) item.append(text("small","Checkingâ€¦"));
+      else if (!snap) item.append(text("small","Checking…"));
       item.append(button("Unpin",()=>watchAction("remove",{url:pin.url})));
       return item;
     }));
@@ -220,7 +220,7 @@
   async function watchAction(action,args={}) {
     const status = by("prWatchStatus");
     try {
-      status.textContent = action === "refresh" ? "Refreshingâ€¦" : "";
+      status.textContent = action === "refresh" ? "Refreshing…" : "";
       await api.prWatches({action,...args});
       if (action === "pin" && by("prWatchUrl").value === args.url) by("prWatchUrl").value = "";
       if (action !== "open") await displayWatches();
@@ -458,7 +458,7 @@
 
   function actionsButton(session) {
     const {sessionId} = session, scope = workspaceKey;
-    const trigger = button("â‹¯",() => {
+    const trigger = button("⋯",() => {
       if (scope !== workspaceKey) return;
       const current = sessionItems.find(item => item.sessionId === sessionId);
       if (!current) return;
@@ -621,7 +621,7 @@
     if (sourceTurn) {
       const label = document.createElement("span");
       label.className = "restart-point-label";
-      label.textContent = "Restart point Â· Turn " + sourceTurn;
+      label.textContent = "Restart point · Turn " + sourceTurn;
       article.querySelector(".restart-from-here").before(label);
     }
     article.classList.add("search-hit");
@@ -671,7 +671,7 @@
       if (session) groupHeader.append(actionsButton(session));
       const location = document.createElement("small");
       location.className = "side-match-location";
-      location.textContent = [group.projectName || "Without a project",group.folderLabel,group.treeLabel].filter(Boolean).join(" Â· ");
+      location.textContent = [group.projectName || "Without a project",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
       location.title = group.folder;
       item.append(groupHeader,location);
       for (const hit of group.matches) {
@@ -697,7 +697,7 @@
     const query = filter.value.trim();
     const ticket = ++searchTicket;
     searchResult = undefined;
-    searchNotice = "Searchingâ€¦";
+    searchNotice = "Searching…";
     if (!query) {
       if (pendingSearch && pendingSearch.workspaceKey === workspaceKey)
         void api.searchConversations({workspaceKey,query:""}).catch(() => {});
@@ -714,7 +714,7 @@
         searchResult = results;
         const count = results.groups.reduce((sum,group) => sum + Number(!!group.titleMatch) + group.matches.length,0);
         searchNotice = results.truncated ? "Showing the first 60 matches. Refine your search to see others."
-          : count ? count + (count === 1 ? " match" : " matches") + " Â· â†‘â†“ to choose Â· Enter to open" : "No matching conversations.";
+          : count ? count + (count === 1 ? " match" : " matches") + " · ↑↓ to choose · Enter to open" : "No matching conversations.";
       } catch {
         if (ticket !== searchTicket) return;
         searchNotice = "Could not search saved conversations.";
@@ -782,7 +782,7 @@
       }
       existing.delete(id);
       const row = item.firstElementChild;
-      row.setAttribute("aria-label",draft ? name+" Â· Unsent" : name);
+      row.setAttribute("aria-label",draft ? name+" · Unsent" : name);
       if (id === (activeId || "new")) row.setAttribute("aria-current","true");
       else row.removeAttribute("aria-current");
       const text = row.querySelector(".side-title");
@@ -918,7 +918,7 @@
   }
   function updateSelection() {
     const start=filePreview.selectionStart, end=filePreview.selectionEnd;
-    let message=previewId ? "Highlight text to attach Â· 0 of 256 lines" : "";
+    let message=previewId ? "Highlight text to attach · 0 of 256 lines" : "";
     let valid=false, selectedRows=0;
     if (previewId && highlighted && start < end && previewLines) {
       const {first,offsets}=previewLines;
@@ -926,15 +926,15 @@
       const count=lastIndex-firstIndex+1;
       selectedRows=count;
       previewInk.style.setProperty("--selection-row",firstIndex);
-      message="Lines "+(first+firstIndex)+"â€“"+(first+lastIndex)+" Â· "+count+" of 256 lines";
+      message="Lines "+(first+firstIndex)+"–"+(first+lastIndex)+" · "+count+" of 256 lines";
       valid=count<=256;
-      if (!valid) message+=" Â· Shorten the selection.";
+      if (!valid) message+=" · Shorten the selection.";
       else {
         const source=filePreview.textContent;
         const excerpt=source.slice(sourceOffset(source,start),sourceOffset(source,end));
         if (!excerpt.isWellFormed() || new TextEncoder().encode(excerpt).length>64*1024) {
           valid=false;
-          message+=" Â· Select complete characters within 64 KiB.";
+          message+=" · Select complete characters within 64 KiB.";
         }
       }
     }
@@ -1263,7 +1263,7 @@
     clearHighlight();
     if (historical) {
       by("sideOpenCurrent").disabled = true;
-      by("sideTurnStatus").textContent = "Opening current fileâ€¦";
+      by("sideTurnStatus").textContent = "Opening current file…";
     } else {
       closeTurnReview();
       selectedFile = path;
@@ -1279,7 +1279,7 @@
       lineNumbers.textContent = "";
     }
     const status = by("sidePreviewStatus");
-    status.textContent = "Loading fileâ€¦";
+    status.textContent = "Loading file…";
     try {
       const qualifyRepository = !!repositoryLabel && by("fileTextRepository").options.length>1;
       const result = await api.files({action:"preview",path,workspaceKey,atLine,page,
@@ -1321,15 +1321,15 @@
       if (historical || focus) {
         let range;
         if (historical) {
-          status.textContent = result.truncated ? "Current file Â· Partial preview" : "Current file";
+          status.textContent = result.truncated ? "Current file · Partial preview" : "Current file";
           range = anchor && locateRecordedChange(filePreview.value,anchor,firstLine);
-          if (anchor && !range) status.textContent += " Â· The recorded lines could not be located in this preview.";
+          if (anchor && !range) status.textContent += " · The recorded lines could not be located in this preview.";
         } else if (line !== undefined) {
           const index = line - firstLine;
           if (index >= 0 && index < lineCount && !(result.truncated && !result.firstLine && index === lineCount-1)) {
             const start = lines.slice(0,index).reduce((sum,text) => sum + text.length + 1,0);
             range = {start,end:start + lines[index].length,line:index+1};
-            status.textContent = "Line " + line + (result.truncated ? " Â· Partial preview" : "");
+            status.textContent = "Line " + line + (result.truncated ? " · Partial preview" : "");
             if (column !== undefined) {
               // The range reader retains a UTF-8 BOM that the search decoder omits.
               const offset = column-1 + (match && line === 1 && lines[index].startsWith("\uFEFF") ? 1 : 0);
@@ -1340,8 +1340,8 @@
                 range.start = start+offset;
                 range.end = range.start + (match ? match.query.length : 0);
                 range.prefix = lines[index].slice(0,offset);
-                status.textContent += " Â· Column " + column;
-              } else status.textContent += " Â· Column " + column + " is outside this line.";
+                status.textContent += " · Column " + column;
+              } else status.textContent += " · Column " + column + " is outside this line.";
             }
           } else {
             status.textContent = "Line " + line + " is outside this " + (result.truncated ? "preview." : "file.");
@@ -1363,7 +1363,7 @@
           }
         }
       }
-      if (filePage) status.textContent += " Â· Lines " + filePage.startLine + "â€“" + filePage.endLine;
+      if (filePage) status.textContent += " · Lines " + filePage.startLine + "–" + filePage.endLine;
       if (result.rangeNotice) status.textContent += " " + result.rangeNotice;
       if (paging && isPaneVisible("files")) {
         const position = pagePositions.get(result.firstLine);
@@ -1383,7 +1383,7 @@
           status.textContent = saved.status;
         } else {
           filePreview.setSelectionRange(0,0);
-          status.textContent = "File changed since this visit." + (filePage ? " Â· Lines " + filePage.startLine + "â€“" + filePage.endLine : "");
+          status.textContent = "File changed since this visit." + (filePage ? " · Lines " + filePage.startLine + "–" + filePage.endLine : "");
           pagePositions.clear();
         }
         if (!pageMoved) {
@@ -1420,7 +1420,7 @@
         by("sideSearchCurrentFile").hidden = !previewId;
         validateRange();
         pageControls.hidden = false;
-        status.textContent = "Lines " + filePage.startLine + "â€“" + filePage.endLine + " Â· " + message;
+        status.textContent = "Lines " + filePage.startLine + "–" + filePage.endLine + " · " + message;
       } else {
         if (!saved) fileHistory.hide();
         setPreviewText("");
@@ -1471,7 +1471,7 @@
     const note = document.createElement("li");
     note.className = "side-muted side-list-status";
     note.setAttribute("role", "status");
-    note.textContent = "Loadingâ€¦";
+    note.textContent = "Loading…";
     list.append(note);
     try {
       // Reload the number of pages the reader had open. Reuse matching rows
@@ -1588,7 +1588,7 @@
     by("annotatePreview").disabled = !m.canAnnotate;
     by("sidePageTitle").textContent = m.title || "";
     by("sidePageTitle").title = m.title || "";
-    by("sideBrowserStatus").textContent = m.error || (m.loading ? "Loading pageâ€¦" : m.notice || "");
+    by("sideBrowserStatus").textContent = m.error || (m.loading ? "Loading page…" : m.notice || "");
     by("sideBrowserHint").hidden = !!url;
     by("sideBrowserSelectionHint").hidden = !url;
   }
