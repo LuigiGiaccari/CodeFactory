@@ -218,6 +218,15 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
 #modelStatus:empty { display:none }
 
 #actPermissions { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#mode:has(option[value="ask"]:checked) { --mode-color:var(--vscode-charts-blue, light-dark(#23639d, #91c6ff)) }
+#mode:has(option[value="plan"]:checked) { --mode-color:var(--vscode-charts-purple, light-dark(#70409c, #d6acf8)) }
+#mode:has(option[value="act"]:checked) { --mode-color:var(--vscode-charts-green, light-dark(#246947, #8ddbb0)) }
+#actPermissions[data-automatic="true"] { --mode-color:var(--vscode-charts-orange, light-dark(#8a4708, #ffc185)) }
+body #mode, body #actPermissions[data-automatic="true"] {
+  border-inline-start:3px solid var(--mode-color);
+  background-color:color-mix(in srgb, var(--mode-color) 13%, var(--field, var(--vscode-dropdown-background, Canvas)));
+}
+#actPermissions[data-automatic="true"]::before { content:"⚡︎ " / ""; color:var(--mode-color) }
 #actPermissionsDialog { color:inherit; background:var(--surface, var(--vscode-editor-background, Canvas)) }
 #permissionScope { display:block; width:100%; margin:.35rem 0 1rem }
 #permissionFields { border:0; margin:0; padding:0; min-width:0 }
@@ -278,4 +287,11 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
   cursor: pointer;
 }
 #rewriteDialog { max-width:min(42rem,90vw) }
+#customizationsDialog { width:min(34rem,88vw); color:inherit; background:var(--surface,var(--vscode-editor-background,Canvas)) }
+#customizationsDialog select { display:block; max-width:100%; margin-top:.3rem }
+#customizationsDialog fieldset { margin:.75rem 0 }
+#customSkills { max-height:40vh; overflow:auto }
+#customSkills label { display:block; margin:.4rem 0; overflow-wrap:anywhere }
+#customSkills small { display:block; margin-left:1.55rem; opacity:.8 }
+#customizationsStatus:empty, #customAgentDescription:empty { display:none }
 #rewriteDialog pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:24vh; overflow:auto }

@@ -75,6 +75,41 @@ test("delegate separate read-only questions concurrently and account for every i
   assert.equal(result.cost.tokens.inputTokens,24);
 });
 
+test("Ask, Plan and Act can delegate isolated work on a single model",async t=>{
+  const {workspace,engine}=await setup(t,async ({messages,tools:available})=>{
+    const last=messages.at(-1), prompt=messages.findLast(message=>message.role==="user").content;
+    if (prompt==="Check module boundaries") {
+      if (last.role==="user") {
+        const names=available.map(tool=>tool.function.name);
+        assert.ok(names.includes("investigate") && names.includes("consult_model"));
+        return tools(["investigate",{questions:["Trace this module"]}],["consult_model",{task:"Assess this excerpt"}]);
+      }
+      assert.equal(JSON.parse(messages.at(-2).content)[0].answer,"See module.js:1");
+      const report=JSON.parse(last.content);
+      assert.equal(report.model,"sample");
+      assert.equal(report.truncated,true);
+      assert.ok(report.text.length<=4000);
+      return {content:"Reviewed both findings."};
+    }
+    assert.ok(!JSON.stringify(messages).includes("Check module boundaries"));
+    if (prompt==="Trace this module") {
+      assert.deepEqual(available.map(tool=>tool.function.name).sort(),["read_file","search_workspace"]);
+      if (last.role==="user") return tools(["read_file",{path:"module.js"}]);
+      assert.match(last.content,/export const version/);
+      return {content:"See module.js:1"};
+    }
+    assert.equal(prompt,"Assess this excerpt");
+    assert.equal(available,undefined);
+    return {content:"Summary ".repeat(600)};
+  });
+  await fs.writeFile(path.join(workspace,"module.js"),"export const version = 1;");
+  for (const mode of ["ask","plan","act"]) {
+    const result=await engine.run({workspace,mode,prompt:"Check module boundaries"});
+    assert.equal(result.text,"Reviewed both findings.");
+    assert.equal(result.cost.calls,5);
+  }
+});
+
 test("cancelling the parent stops both active investigators and releases the session",async t=>{
   const controller=new AbortController();
   let arrived=0;
@@ -99,7 +134,7 @@ test("an agent starts a job once, reads its observed exit, and cannot access it 
   const {workspace,engine}=await setup(t,async ({messages,tools:available})=>{
     const request=messages.findLast(message=>message.role==="user").content, last=messages.at(-1);
     if (request==="Read only") {
-      assert.ok(!available.some(tool=>["start_job","cancel_job","investigate"].includes(tool.function.name)));
+      assert.ok(!available.some(tool=>["start_job","cancel_job"].includes(tool.function.name)));
       return {content:"Read only."};
     }
     if (request==="Other chat") {

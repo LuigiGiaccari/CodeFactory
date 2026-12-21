@@ -310,7 +310,7 @@ test("improving an unsent draft preserves its ledger through reopen and lists th
   await first.handle({type:"new"});
   assert.equal(events.findLast(m=>m.type==="location").draftKey,draftKey);
   assert.equal(parked.newDraftSessionId,remembered);
-  assert.ok(parked.attachmentDrafts.includes(remembered));
+  assert.deepEqual(parked.attachmentDrafts,[]);
   assert.equal(events.findLast(m=>m.type==="attached").items[0].name,"notes.txt");
   await first.handle({type:"resume",sessionId:other.sessionId});
   const reopened=createChatHost(api);

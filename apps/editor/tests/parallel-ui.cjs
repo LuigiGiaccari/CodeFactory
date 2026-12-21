@@ -35,7 +35,7 @@ exports.provider=function provider() {
       if (last.content===second) {
         assert.ok(release,"The build request must still be running when the second conversation arrives.");
         overlap=true; release();
-        return {choices:[{message:{role:"assistant",tool_calls:[{id:"parallel-search",type:"function",
+        return {choices:[{message:{role:"assistant",content:"Checking the test files.",tool_calls:[{id:"parallel-search",type:"function",
           function:{name:"search_workspace",arguments:JSON.stringify({query:"tests",mode:"path"})}}]},finish_reason:"tool_calls"}]};
       }
       if (last.content===steer) return completion("Kept the build read-only.");
@@ -107,6 +107,17 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     } else await sender.locator("#pendingTurns").getByText("Queued · "+queued).waitFor();
     await send(recipient,second);
     await reply(recipient,"Test conversation finished.");
+    const thinking = recipient.locator("#chat .turn-thinking");
+    const verifyThinking = async () => {
+      const note = thinking.getByText("Checking the test files.",{exact:true});
+      await thinking.waitFor();
+      assert.equal(await note.isVisible(),false);
+      await thinking.locator("summary").press("Enter");
+      assert.equal(await note.isVisible(),true);
+      await thinking.locator("summary").press("Space");
+      assert.equal(await note.isVisible(),false);
+    };
+    await verifyThinking();
     if (managed) {
       await sender.waitForFunction(()=>document.querySelector("#cancel").disabled &&
         document.querySelector("#steerTurn").hidden);
@@ -156,5 +167,8 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     assert.match(await recipient.locator("#chat article:last-child > b").innerText(),/Side question/);
     await send(recipient,resume);
     await reply(recipient,"Main build discussion resumed.");
+    await recipient.locator("#sessions").selectOption(recipientId,{force:true});
+    await recipient.waitForFunction(()=>document.querySelector("#status").textContent.includes("Conversation selected"));
+    await verifyThinking();
   } finally { await close(); }
 };

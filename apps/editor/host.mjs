@@ -14,6 +14,7 @@ export function createChatHost(api) {
   let promptDrafts = {...api.promptDrafts};
   let draftPermissions, displayedDraftPermissions;
   let responseDetail = "compact";
+  let draftCustomizations;
   let followups = true, eligibleTurn, suggestionRequest;
   let connectionTest;
   let conversationKey=randomUUID();
@@ -99,7 +100,7 @@ export function createChatHost(api) {
           (!message.contextOnly && !message.prompt.trim() && !context.hasImage())) return;
       const instance = await getEngine();
       const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
-        responseDetail,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
+        responseDetail,customizations:draftCustomizations,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
         model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(),
         editorTools:api.editorContext?.tools,signal:controller.signal});
       if (key === conversationKey && !controller.signal.aborted) {
@@ -111,6 +112,7 @@ export function createChatHost(api) {
     }
   }
   function changeConversation(id) {
+    draftCustomizations=undefined;
     gitReviewEvidence=undefined;
     clearTimeout(scheduleTimer);
     estimation?.abort();
@@ -220,8 +222,10 @@ export function createChatHost(api) {
     post("ready", {
       hasProviderBudget: Boolean(instance.providerBudget),
       models, imageRoutes, responseDetail,
+      customizations:draftCustomizations ?? await instance.customizationSelection?.({workspace,sessionId}),
+      canChooseCustomizations:Boolean(workspace && instance.customizationCatalog),
       selectedPreset:await instance.routingPreset?.({workspace}) ?? "",
-      attachmentDrafts: await context.attachmentDrafts(sessions,newDraftSessionId),
+      attachmentDrafts: await context.attachmentDrafts(sessions),
       newDraftSessionId,
       modelCatalog: instance.modelCatalog(),
       favoriteModels: await instance.favoriteModels({workspace}).catch(() => []),
@@ -246,6 +250,12 @@ export function createChatHost(api) {
   }
   async function refreshSession(id) {
     const adoptNewDraft=!sessionId && !!id;
+    if (adoptNewDraft && draftCustomizations) {
+      const instance=await getEngine();
+      if (!await instance.customizationSelection({workspace,sessionId:id}))
+        await instance.setCustomizations({workspace,sessionId:id,selection:draftCustomizations});
+      draftCustomizations=undefined;
+    }
     if (adoptNewDraft) await api.setNewDraftMode?.(workspace,undefined);
     if (adoptNewDraft && !followups) await (await getEngine()).followupPreference({workspace,sessionId:id,enabled:false});
     sessionId=id;
@@ -635,6 +645,20 @@ export function createChatHost(api) {
           if (api.openGitReviewLine) await api.openGitReviewLine(workspace,finding.path,finding.line,finding.sourceLine);
           post("gitReviewLocation",{ticket:message.ticket,workspaceKey:locationKey(),path:finding.path,line:finding.line,native:!!api.openGitReviewLine});
         } catch { post("gitReviewLocation",{ticket:message.ticket,error:"This line is unavailable or has changed in the working file. The reviewed excerpt is shown."}); }
+      } else if (message.type === "getCustomizations" || message.type === "setCustomizations") {
+        if (message.conversationKey!==conversationKey || !workspace) return;
+        try {
+          const instance=await getEngine();
+          if (message.type==="setCustomizations") {
+            const selection=await instance.setCustomizations({workspace,sessionId,selection:message.selection});
+            if (!sessionId) draftCustomizations=selection;
+            post("customizationsSaved",{conversationKey,selection});
+          } else {
+            const items=await instance.customizationCatalog({workspace});
+            const selection=draftCustomizations ?? await instance.customizationSelection({workspace,sessionId});
+            post("customizations",{conversationKey,items,selection});
+          }
+        } catch (error) { post("customizationsError",{conversationKey,error:error.message}); }
       } else if (message.type === "setResponseDetail") {
         const instance = await getEngine();
         try { responseDetail = await instance.responseDetail({workspace,value:message.value}); }
@@ -899,6 +923,7 @@ export function createChatHost(api) {
             workspace,
             sessionId,
             prompt: message.prompt,
+            customizations:draftCustomizations,
             scheduledId,onScheduledStart:start,
             approveBudget:scheduledId ? undefined : pause=>approval(()=>approveBudget(pause)),
             sideQuestion:message.sideQuestion === true,
@@ -921,6 +946,7 @@ export function createChatHost(api) {
             profile: message.profile || undefined,
             signal: controller.signal,
             onActivity(event) { activity = event; post("turnActivity",event); },
+            onToolCommentary(index) { post("toolCommentary",{conversationKey,index}); },
             onUsageChanged,
             onJobStarted({sessionId:owner,job}) {
               activeJobSession = owner;

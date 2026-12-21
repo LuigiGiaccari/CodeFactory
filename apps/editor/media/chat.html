@@ -44,6 +44,7 @@
   <ul id="pendingTurns" aria-label="Pending messages" hidden></ul>
 </div>
 <div class="prompt-tools">
+  <button type="button" id="customizations" aria-haspopup="dialog" aria-controls="customizationsDialog" disabled>Skills &amp; agents</button>
   <select id="responseDetail" aria-label="Response detail" title="Response detail"><option value="compact" selected>Compact</option><option value="default">Model default</option><option value="detailed">Detailed</option></select>
   <span id="contextEstimate"></span>
   <span id="promptHint" role="status"></span>
@@ -55,6 +56,15 @@
 <div id="routingPresetNotice" role="status" hidden></div>
 <div id="imageCompatibility" hidden><span id="imageCompatibilityHint" role="status"></span> <button id="chooseImageModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog">Choose image-capable model</button></div>
 <div class="tools composer-actions"><button id="attach" type="button">Attach text</button><button type="button" id="attachSelection">Attach selected code</button><button type="button" id="attachImage">Attach image</button><button type="button" id="editorContext" hidden>Diagnostics and symbols</button><button id="cancel" type="button" disabled>Stop</button><button id="send" type="submit">Send</button></div></form></main>
+<dialog id="customizationsDialog" aria-labelledby="customizationsHeading">
+  <h2 id="customizationsHeading">Skills &amp; agents</h2>
+  <label for="customAgent">Conversation agent</label>
+  <select id="customAgent"></select>
+  <p id="customAgentDescription"></p>
+  <fieldset><legend>Skills for this conversation</legend><div id="customSkills"></div></fieldset>
+  <p id="customizationsStatus" role="status"></p>
+  <div class="tools"><button id="refreshCustomizations" type="button">Rescan files</button><button id="cancelCustomizations" type="button">Cancel</button><button id="saveCustomizations" type="button" disabled>Apply</button></div>
+</dialog>
 <dialog id="rewriteDialog" aria-labelledby="rewriteHeading">
   <h2 id="rewriteHeading">Review prompt rewrite</h2>
   <h3>Original draft</h3><pre id="originalPrompt"></pre>

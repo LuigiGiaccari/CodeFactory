@@ -9,6 +9,7 @@ import { turnDiagnostics, writeReport } from "./reports.js";
 import { safeProviderDetails } from "./provider-details.js";
 import { automaticInputLimit, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
+import { customizationCatalog, selectedInstructions } from "./customizations.js";
 import { formatAnswer, reviewEdits } from "./finish-turn.js";
 import { reviewChanges } from "./git-review.js";
 import { routerPreferences } from "./router-settings.js";
@@ -196,7 +197,9 @@ async function runTurn(config, home, session, root, save, request, input, permis
     : rulePaths([...new Set([...rulePaths(input.paths), ...selectionPaths])]);
   const loadRules = () => collectRules({config,root,paths,signal,includeProject:toolsEnabled});
   let visible = await loadRules();
-  const privateLines = new Set(visible.privateLines);
+  const custom = await selectedInstructions(root,input.customizations ?? session.customizations);
+  if (save && input.customizations) session.customizations = custom.selection;
+  const privateLines = new Set([...visible.privateLines,...custom.privateLines]);
   const makeFilter=()=>{
     const filter=attachment.sections.length ? secondaryText(config,privateLines) : privateRuleFilter(privateLines);
     return text=>{
@@ -252,8 +255,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
     editor.definitions.find(tool=>tool.function?.name==="rename_symbol");
   const permittedMemory = input.sideQuestion ? memoryTools.filter(tool => tool.function.name === "recall_memory") : memoryTools;
   const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? [...permittedMemory,chatEvidenceTool] : []),
-    ...(config.models.length > 1 ? [consultModelTool] : []),
-    ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(renameDefinition?[renameDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools,investigationTool] : [])] : [];
+    investigationTool, consultModelTool,
+    ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(renameDefinition?[renameDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools] : [])] : [];
   if (toolsEnabled && input.stopSchedule) tools.push(stopScheduleTool);
   const effectiveRequest = directive ? {...request,content:request.content.slice(directive.prefix)} : request;
   if (toolsEnabled && imageRoute(config,{...features,model,profile,mode:session.mode,prompt:effectiveRequest.content,
@@ -274,7 +277,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   let remainingToolRounds = config.maxToolRounds ?? 12;
   const systemMessages = () => {
     const handoff = remainingToolRounds===0 && "The tool rounds for this turn are complete. Report the observed results and any unfinished work using the available evidence.";
-    const instructions = [modeInstruction(session.mode),detailInstruction(input.responseDetail),notes,visible.prompt,externalChanges?.instruction,project.prompt,handoff,input.outputFormat?.instruction].filter(Boolean).join("\n\n");
+    const instructions = [modeInstruction(session.mode),detailInstruction(input.responseDetail),notes,visible.prompt,custom.prompt,externalChanges?.instruction,project.prompt,handoff,input.outputFormat?.instruction].filter(Boolean).join("\n\n");
     return instructions ? [{role:"system",content:instructions}] : [];
   };
   const providerMessages = (includeImages=false) => {
@@ -333,7 +336,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     const pickerPreset = resolveSelection(config,{profile}).group;
     return {estimatedTokens:routing.estimatedTokens, toolTokens, imageTokens:attachment.tokens,
       breakdown:draftTokenBreakdown(providerMessages(),{draft:effectiveRequest,sections:attachment.sections,
-        attachments:input.attachments ?? [],images:attachment.images,rules:visible.prompt,memory:notes,
+        attachments:input.attachments ?? [],images:attachment.images,rules:visible.prompt,customizations:custom.prompt,memory:notes,
         toolTokens:remainingToolRounds ? toolTokens : 0}),
       pickerContextMultiplier:pickerPreset.contextMultiplier ?? 1,
       ...(directive && {requestedModel:directive.model,modelDirectiveRange:directive.range}),
@@ -528,7 +531,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       nextImageRoute=next;
       return {content:"Opened workspace image "+image.label+" for this turn."};
     }
-    if (known && permissions && (call.name === "investigate" || jobTools.some(tool=>tool.function.name===call.name))) {
+    if (known && (call.name === "investigate" || (permissions && jobTools.some(tool=>tool.function.name===call.name)))) {
       const output = call.name === "investigate" ? await investigate(call) : await runJob(call);
       const redact = secondaryText(config,privateLines);
       return {content:JSON.stringify(output,(_,value)=>typeof value==="string" ? redact(clean(value)) : value)};
@@ -677,6 +680,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       return {...c,function:{...c.function,arguments:args}};
     })};
     messages.push(stored);
+    if (result.text) input.onToolCommentary?.(lastMessageIndex(session));
     live.set(stored, assistant);
     async function executeTool(call) {
       signal?.throwIfAborted();
@@ -804,6 +808,19 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     },
     providerBudget: accountBudgetReader(config.connection),
     responseDetail: ({workspace,value}={}) => responseDetail(preferencesHome,workspace,value),
+    customizationCatalog: ({workspace}) => customizationCatalog({workspace}),
+    async customizationSelection({workspace,sessionId}) {
+      return sessionId ? (await readManifest(home,workspace,sessionId)).customizations : undefined;
+    },
+    async setCustomizations({workspace,sessionId,selection}) {
+      const root=await fs.realpath(workspace);
+      const checked=(await selectedInstructions(root,selection)).selection;
+      if (sessionId) await withActiveSession(home,root,sessionId,async(session,_root,save)=>{
+        session.customizations=checked;
+        await save();
+      },preferencesHome);
+      return checked;
+    },
     ...mcpSettings.actions,
     ...router.actions,
     ...restartActions(home,preferencesHome),

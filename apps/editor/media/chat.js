@@ -1,3 +1,91 @@
+function customizationControls(by,post,estimateDraft) {
+  const button=by("customizations"), dialog=by("customizationsDialog"), agent=by("customAgent");
+  const skills=by("customSkills"), status=by("customizationsStatus"), apply=by("saveCustomizations");
+  let key, enabled=false, locked=false, loaded=false;
+  const selectedSkills=()=>Array.from(skills.querySelectorAll("input:checked"),input=>input.value);
+  function summarize(selection) {
+    const count=Number(!!selection?.agent)+(selection?.skills?.length || 0);
+    button.textContent=count ? "Skills & agents ("+count+")" : "Skills & agents";
+  }
+  function request() {
+    loaded=false;
+    status.textContent="Scanning for skills and agents…";
+    apply.disabled=true;
+    post("getCustomizations",{conversationKey:key});
+  }
+  button.onclick=()=>{
+    dialog.showModal();
+    request();
+  };
+  by("refreshCustomizations").onclick=request;
+  by("cancelCustomizations").onclick=()=>dialog.close();
+  apply.onclick=()=>{
+    if (!loaded || locked) return;
+    apply.disabled=true;
+    post("setCustomizations",{conversationKey:key,selection:{agent:agent.value,skills:selectedSkills()}});
+  };
+  agent.onchange=()=>{by("customAgentDescription").textContent=agent.selectedOptions[0]?.title || "";};
+  function render(items,selection={}) {
+    const agents=items.filter(item=>item.kind==="agent");
+    agent.replaceChildren(new Option("Generic agent",""));
+    for (const item of agents) {
+      const option=new Option([item.name,item.scope+" "+item.source,item.problem].filter(Boolean).join(" · "),item.id);
+      option.title=item.problem || item.description;
+      option.disabled=item.disabled;
+      agent.add(option);
+    }
+    if (selection.agent && !agents.some(item=>item.id===selection.agent))
+      agent.add(new Option("Unavailable · "+selection.agent,selection.agent));
+    agent.value=selection.agent || "";
+    agent.onchange();
+    const checks=items.filter(item=>item.kind==="skill");
+    for (const id of selection.skills || [])
+      if (!checks.some(item=>item.id===id)) checks.push({id,name:"Unavailable",source:id,disabled:true});
+    skills.replaceChildren();
+    for (const item of checks) {
+      const label=document.createElement("label"), input=document.createElement("input"), detail=document.createElement("small");
+      input.type="checkbox";
+      input.value=item.id;
+      input.checked=selection.skills?.includes(item.id) || false;
+      input.disabled=Boolean(item.disabled && !input.checked);
+      detail.textContent=[item.problem || item.description,[item.scope,item.source].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+      label.append(input," "+item.name+(item.disabled ? " (unavailable)" : ""),detail);
+      skills.append(label);
+    }
+    if (!checks.length) skills.textContent="No skills found. Add .codefactory/skills/<name>/SKILL.md in this workspace.";
+    status.textContent=agents.length ? "" : "To add a custom agent, create .codefactory/agents/<name>.md in this workspace.";
+    loaded=true;
+    apply.disabled=false;
+  }
+  return {
+    lock(value) { locked=value; button.disabled=value || !enabled; if (value && dialog.open) dialog.close(); },
+    receive(message) {
+      if (message.type==="clear") {
+        key=undefined;
+        enabled=false;
+        button.disabled=true;
+        if (dialog.open) dialog.close();
+        summarize();
+      } else if (message.type==="ready") {
+        key=message.conversationKey;
+        enabled=message.canChooseCustomizations;
+        button.disabled=locked || !enabled;
+        summarize(message.customizations);
+      } else if (key && key===message.conversationKey) {
+        if (message.type==="customizations" && dialog.open) render(message.items,message.selection);
+        if (message.type==="customizationsSaved") {
+          summarize(message.selection);
+          if (dialog.open) dialog.close();
+          estimateDraft();
+        } else if (message.type==="customizationsError") {
+          status.textContent=message.error;
+          apply.disabled=!loaded;
+        }
+      }
+    }
+  };
+}
+
 // A citation opens only a saved message in the current workspace. The host
 // validates the session and journal index when it receives the resume request.
 function conversationCitation(label,target) {
@@ -54,10 +142,6 @@ function conversationCitation(label,target) {
     if (pastes?.hasPastes()) pastes.selectSource(start,end);
     else prompt.setSelectionRange(start,end);
   }
-  if (!editor) prompt.addEventListener("select-draft-text",event=>{
-    const {index,text}=event.detail, end=index+text.length;
-    if (composerText().slice(index,end)===text) selectDraftRange(index,end);
-  });
   function outgoingText() {
     const text=composerText();
     return pastes?.hasPastes() ? text : text.trim();
@@ -77,6 +161,7 @@ function conversationCitation(label,target) {
     estimateDraft();
   });
   const permissions = actPermissionControls(by, post);
+  const customizations = customizationControls(by,post,estimateDraft);
   const mcpSettings = mcpServerControls(by, post, estimateDraft);
   const routerSettings = routerSettingsControls(by, post, estimateDraft);
   let before;
@@ -206,6 +291,8 @@ function conversationCitation(label,target) {
   function focusHistoryMessage(index,gapBefore,sessionId,sourceTurn) {
     const target = chat.querySelector('article[data-message-index="'+index+'"]');
     if (!target) return;
+    const thinking = target.querySelector(".turn-thinking");
+    if (thinking) thinking.open = true;
     if (gapBefore != null) {
       historyGap = document.createElement("button");
       historyGap.type = "button";
@@ -496,9 +583,23 @@ function conversationCitation(label,target) {
     const label = labels[event.phase] || "";
     if (by("turnActivity").textContent !== label) by("turnActivity").textContent = label;
   }
-  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments}={}) {
+  function foldThinking(article,index) {
+    if (Number.isSafeInteger(index)) article.dataset.messageIndex = String(index);
+    const panel = document.createElement("details");
+    panel.className = "turn-thinking";
+    const summary = document.createElement("summary");
+    summary.textContent = "Thinking";
+    panel.append(summary);
+    const body = article.querySelector(".reply-markdown");
+    article.firstElementChild.replaceWith(panel);
+    panel.append(body);
+    const actions = article.querySelector(".reply-actions");
+    if (actions) panel.append(actions);
+  }
+  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,thinking}={}) {
     if (transcript) {
-      const result = transcript.row(label, text, prepend, index, work, attachments,!sideQuestion && !steering);
+      const result = transcript.row(label, text, prepend, thinking ? undefined : index, work, attachments,!sideQuestion && !steering);
+      if (thinking) foldThinking(prepend ? chat.firstElementChild : chat.lastElementChild,index);
       if (sideQuestion) (prepend ? chat.firstElementChild : chat.lastElementChild)?.querySelector(".turn-author")?.append(" · Side question");
       return result;
     }
@@ -515,6 +616,7 @@ function conversationCitation(label,target) {
       if (text) renderer.append(text, true);
     }
     article.append(title, body);
+    if (thinking) foldThinking(article,index);
     if (prepend) chat.prepend(article);
     else chat.append(article);
     return renderer;
@@ -529,6 +631,7 @@ function conversationCitation(label,target) {
   }
   function lock(value) {
     locked = value;
+    customizations.lock(value);
     if (by("exportChat")) by("exportChat").disabled=value;
     if (historyGap) historyGap.disabled = value;
     for (const id of [
@@ -572,6 +675,7 @@ function conversationCitation(label,target) {
       return;
     }
     insights.receive(m);
+    customizations.receive(m);
     if (m.type === "clear" || m.type === "ready") {
       budgetLine.hidden = !m.hasProviderBudget;
       budgetDetails.hidden = true;
@@ -711,6 +815,14 @@ function conversationCitation(label,target) {
       turn.model = m.model;
       turn.toolCalls = m.toolCalls;
       showPhase(m);
+    } else if (m.type === "toolCommentary" && runningKey === m.conversationKey && replyHasText) {
+      // A completion can stream text before it declares a tool call. Once the
+      // round is known, keep that preamble out of the subsequent answer.
+      const article = chat.lastElementChild;
+      finishReply();
+      foldThinking(article,m.index);
+      reply = row("CodeFactory","",false,undefined,undefined,{sideQuestion:activeSide});
+      replyHasText = false;
     } else if (m.type === "steeringReceived" && runningKey===m.conversationKey) {
       if (replyHasText) finishReply();
       else chat.lastElementChild?.remove();

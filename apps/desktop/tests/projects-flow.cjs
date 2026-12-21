@@ -120,8 +120,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#sideConversations").click();
   await page.getByRole("button",{name:"Review the calibration",exact:true}).click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
-  await page.locator("#sideDrafts").click();
-  await page.getByRole("button",{name:"New conversation · Unsent",exact:true}).click();
+  await page.locator("#new").click();
   await page.waitForFunction(text => document.querySelector("#prompt").value === text && document.querySelector("#mode").value === "ask",draft);
   await page.locator("#sideProjects").click();
   await createProject(other,[first]);
@@ -198,7 +197,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await stopped.getByRole("button",{name:"Compare the drawing specification",exact:true}).waitFor();
   await peer.close();
   console.log("Multi-folder chat read a selected secondary repository. Attention inbox opened saved and live conversations and resurfaced a changed result.");
-  console.log("Projects isolate conversations and New draft modes in shared folders, restore a draft from the Drafts filter and reopen chats across folders.");
+  console.log("Projects isolate conversations and New draft modes in shared folders, restore a draft with New and reopen chats across folders.");
   const moved = path.join(home,"calibration-renamed");
   await fs.rename(first,moved);
   await page.locator("#sideProjects").click();

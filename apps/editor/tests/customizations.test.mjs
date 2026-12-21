@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { createEngine } from "../../../packages/engine/index.js";
+import { customizationCatalog,selectedInstructions } from "../../../packages/engine/customizations.js";
+import { createChatHost } from "../host.mjs";
+
+test("composer applies chosen definitions, restores them per chat and allows removing a missing selection",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-picker-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
+  const workspace=path.join(tmp,"repo"), home=path.join(tmp,"data"), profilePath=path.join(tmp,"profile.json");
+  async function write(source,body) {
+    const file=path.join(workspace,source);
+    await fs.mkdir(path.dirname(file),{recursive:true});
+    await fs.writeFile(file,body);
+    return file;
+  }
+  const agent=".github/agents/qa/reviewer.agent.md", skill=".agents/skills/check/SKILL.md";
+  await write(agent,"---\nname: Project reviewer\ndescription: Check tests\n---\nUse the issue checklist.");
+  const selectedFile=await write(skill,"Check the color palette.");
+  await write(".codefactory/skills/extra.md","This unselected skill must stay out.");
+  await write(".codefactory/skills/disabled.md","---\ndisabled: true\n---\nSkip this.");
+  const restricted=".github/agents/limited.yaml";
+  await write(restricted,"---\nname: Audit\ntools: [read_file]\n---\nAudit the changes.");
+  const options=await customizationCatalog({workspace,personal:tmp});
+  assert.equal(options.find(option=>option.source===agent).name,"Project reviewer");
+  assert.equal(options.find(option=>option.source===skill).name,"check");
+  assert.equal(options.find(option=>option.source.endsWith("disabled.md")).disabled,true);
+  assert.equal(options.find(option=>option.source===restricted).disabled,true);
+  await assert.rejects(selectedInstructions(workspace,{agent:"workspace:"+restricted}),/Unsupported frontmatter field: tools/);
+  await assert.rejects(selectedInstructions(workspace,{agent:"workspace:.github/agents/../../private.md"}),/Choose an entry/);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  const calls=[],events=[];
+  t.mock.method(globalThis,"fetch",async(_url,{body})=>{
+    calls.push(JSON.parse(body));
+    return Response.json({choices:[{message:{content:"Ready."}}]});
+  });
+  const engine=await createEngine({profilePath,home});
+  const host=createChatHost({createEngine:()=>engine,getWorkspace:()=>workspace,getProfile:()=>profilePath,post:e=>events.push(e)});
+  t.after(()=>host.cancel());
+  const last=type=>events.findLast(event=>event.type===type);
+  const send=(type,fields)=>host.handle({type,conversationKey:last("ready")?.conversationKey,...fields});
+  await send("ready");
+  await send("getCustomizations");
+  assert.ok(last("customizations").items.some(item=>item.source===skill));
+  const selection={agent:"workspace:"+agent,skills:["workspace:"+skill]};
+  await send("setCustomizations",{selection});
+  const prompt="Check this change.";
+  await send("estimateContext",{prompt,ticket:1});
+  const selectedTokens=last("contextEstimate").estimatedTokens;
+  assert.ok(last("contextEstimate").breakdown.find(row=>row.label==="Skills & agents").tokens>0);
+  await send("run",{prompt});
+  const saved=last("ready").sessionId;
+  assert.deepEqual(last("ready").customizations,selection);
+  const system=calls.at(-1).messages.find(message=>message.role==="system").content;
+  assert.match(system,/Use the issue checklist/);
+  assert.match(system,/Check the color palette/);
+  assert.doesNotMatch(system,/unselected skill/);
+  await send("new");
+  assert.equal(last("ready").customizations,undefined);
+  await send("estimateContext",{prompt,ticket:2});
+  assert.ok(selectedTokens>last("contextEstimate").estimatedTokens);
+  await send("resume",{sessionId:saved});
+  assert.deepEqual(last("ready").customizations,selection);
+  await fs.unlink(selectedFile);
+  const callsBefore=calls.length;
+  await send("run",{prompt:"Continue"});
+  assert.equal(calls.length,callsBefore);
+  assert.match(last("sendFailed").problem,/Skills & agents/);
+  await send("setCustomizations",{selection:{agent:"",skills:[]}});
+  await send("run",{prompt:"Continue"});
+  assert.doesNotMatch(calls.at(-1).messages[0].content,/Use the issue checklist|Check the color palette/);
+});

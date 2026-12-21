@@ -165,10 +165,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 @media (forced-colors:active) {
   #quickOpenResults li[aria-selected="true"], #fileTextResults [aria-current="true"] { outline:2px solid Highlight; outline-offset:-2px }
 }
-#workspaceSidebar :is(#new,#sideFilterToggle,#sideDrafts) { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
+#workspaceSidebar :is(#new,#sideFilterToggle) { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
 #new::before { content:"+"; font-weight:400; margin-right:4px }
 #workspaceSidebar #sideFilterToggle { display:grid; place-items:center; width:28px; color:var(--secondary) }
-#workspaceSidebar :is(#new,#sideFilterToggle,#sideDrafts):not(:disabled):hover,
+#workspaceSidebar :is(#new,#sideFilterToggle):not(:disabled):hover,
 #workspaceSidebar #sideFilterToggle[aria-expanded="true"] { background:var(--hover) }
 .side-search { display:flex; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); padding:0 6px; margin:2px 0 }
 .side-search input { font:inherit; font-size:.79rem; flex:1; min-width:0; border:0; background:transparent; padding:7px 3px }
@@ -219,7 +219,6 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .side-session-list time { font:400 var(--type-meta) var(--ui); color:var(--secondary); white-space:nowrap }
 .side-draft-marker { font:500 var(--type-meta) var(--ui); color:var(--accent); white-space:nowrap }
-#workspaceSidebar #sideDrafts[aria-pressed="true"] { color:var(--text); background:var(--side-selected) }
 .side-footer { flex:none; display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; padding-top:8px }
 #workspaceSidebar .side-footer button,#workspaceSidebar .side-small { min-height:28px; padding:4px 6px; color:var(--secondary); background:transparent; font:500 var(--type-meta) var(--ui) }
 #sideSettingsSlot { flex:none; padding:8px 12px; border-top:1px solid var(--side-edge) }

@@ -13,6 +13,7 @@ function actPermissionControls(by, post) {
     trigger.hidden = !settings || by("mode").value !== "act";
     if (!settings) return;
     const enabled=categories.filter(([key])=>settings.current[key]);
+    trigger.dataset.automatic = String(enabled.length === categories.length);
     const summary=!enabled.length ? "Ask every time" : enabled.length===categories.length ? "Full Automatic" :
       "Auto-allow "+enabled.map(([, , label])=>label).join(", ");
     const actions=new Intl.ListFormat("en").format(enabled.map(([, , , action])=>action));

@@ -142,11 +142,10 @@ export function contextPanel(api,getEngine,post) {
   return {
     add,addAll,addFiles,findMentions,clearMentions,
     reset,
-    async attachmentDrafts(sessions,newDraftSessionId) {
+    async attachmentDrafts(sessions) {
       if (!api.imageDrafts || !draftKey) return;
       const prefix = draftKey.slice(0,draftKey.indexOf(".")+1);
-      const ids = ["new",...sessions.map(s=>s.sessionId)];
-      if (newDraftSessionId) ids.push(newDraftSessionId);
+      const ids = sessions.map(s=>s.sessionId);
       if (store) return store.withAttachments(prefix,ids,draftWorkspace);
       return ids.filter(id=>(prefix+id === draftKey ? attachments : parkedAttachments.get(prefix+id))?.size);
     },
