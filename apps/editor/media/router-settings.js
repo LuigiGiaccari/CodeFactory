@@ -3,7 +3,7 @@ function routerSettingsControls(by, post, estimateDraft) {
   const list = by("routerOrder"), candidate = by("routerCandidate"), status = by("routerStatus");
   const close = by("routerClose"), save = by("routerSave"), reload = by("routerReload"), reset = by("routerReset");
   let conversationKey, ready = false, running = false, sequence = 0, pending;
-  let catalog = new Map(), profiles = [], selected, priority = [];
+  let catalog = new Map(), presetLabels = new Map(), profiles = [], selected, priority = [];
 
   const displayName = id => catalog.get(id)?.displayName || id;
   const visibleOrder = () => priority.length ? priority : selected.defaultOrder;
@@ -137,6 +137,7 @@ function routerSettingsControls(by, post, estimateDraft) {
     if (message.type === "ready") {
       ready = true;
       catalog = new Map((message.modelCatalog || []).map(model => [model.id, model]));
+      presetLabels = new Map(Object.entries(message.presetLabels ?? {}));
     }
     if (message.type === "running") running = true;
     if (message.type === "finished") running = false;
@@ -149,7 +150,7 @@ function routerSettingsControls(by, post, estimateDraft) {
     if (message.type === "routerSettings" && message.conversationKey === conversationKey) {
       profiles = message.profiles;
       preset.replaceChildren(...profiles.map(profile => {
-        const label = catalog.get(profile.modelId)?.displayName || catalog.get(profile.id)?.displayName;
+        const label = presetLabels.get(profile.id) || catalog.get(profile.modelId)?.displayName || catalog.get(profile.id)?.displayName;
         return new Option(label && label !== profile.id ? label + " · " + profile.id : profile.id, profile.id);
       }));
       const activeModel = by("models").value;

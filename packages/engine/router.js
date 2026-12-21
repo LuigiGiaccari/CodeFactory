@@ -5,7 +5,7 @@ export function withRouterPriorities(config, orders) {
   return {...config, [routerPriorities]:orders};
 }
 
-export function canonicalId(profile, id) {
+function canonicalId(profile, id) {
   const aliases = profile.aliases;
   if (!aliases || typeof id !== "string" || !id) return id;
   if (Object.hasOwn(aliases.exact ?? {}, id)) return aliases.exact[id];
@@ -18,6 +18,15 @@ export function canonicalId(profile, id) {
     .filter(([alias]) => alias.toLowerCase() === folded).map(([,target]) => target));
   if (matches.size > 1) throw Error("Ambiguous model alias. Use a full catalog ID.");
   return matches.size ? matches.values().next().value : id;
+}
+
+// Utility models may live outside the candidate pool. Apply the same alias
+// resolution before either routing service makes a provider request.
+export function isModelExcluded(profile,request,model) {
+  const excluded = [...(request.disabledModels ?? []),...(request.failedModels ?? [])];
+  if (!excluded.length) return false;
+  const selected = canonicalId(profile,model);
+  return excluded.some(id => canonicalId(profile,id) === selected);
 }
 
 function admits(rule, request, classified) {
@@ -55,8 +64,17 @@ export function modelInputCapacity(model) {
 
 // Automatic routes can enforce a cost threshold below the provider's context window.
 export function automaticInputLimit({group,fixed}, modelId) {
+  if (fixed) return Infinity;
   const limits = group.automaticInputLimits;
-  return !fixed && limits && Object.hasOwn(limits,modelId) ? limits[modelId] : Infinity;
+  const configured = limits && Object.hasOwn(limits,modelId) ? limits[modelId] : Infinity;
+  return group.decisionRouter?.roles.smallWorker === modelId ? Math.min(configured,100000) : configured;
+}
+
+export function hasRoutingPreference(config,group,request,eligible = selectRoute(config,{...request,diagnostic:true}).candidates) {
+  const orders = config[routerPriorities] ?? {};
+  const preferred = Object.hasOwn(orders,group.id) ? orders[group.id] : [];
+  return preferred.some(id => eligible.includes(id)) ||
+    Boolean(group.sticky && eligible.includes(canonicalId(config,request.stickyModelId)));
 }
 
 export function resolveSelection(profile, request = {}) {
