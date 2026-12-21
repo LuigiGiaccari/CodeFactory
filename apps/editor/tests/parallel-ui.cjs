@@ -16,12 +16,15 @@ const completion=content=>({choices:[{message:{role:"assistant",content},finish_
 
 exports.provider=function provider() {
   let release,overlap=false;
+  const followups=[];
   return {
+    followups,
     async reply(body) {
       const last=body.messages.at(-1);
       if (last.role==="tool" && last.tool_call_id==="parallel-search")
         return completion("Test conversation finished.");
       if (last.role!=="user") return;
+      if ([steer,revised+pastedLog,queued].includes(last.content)) followups.push(last.content);
       if (last.content===first) {
         await new Promise((resolve,reject)=>{
           const timer=setTimeout(()=>{release=null;reject(Error("The second conversation never reached the provider."));},25000);
@@ -37,10 +40,7 @@ exports.provider=function provider() {
       }
       if (last.content===steer) return completion("Kept the build read-only.");
       if (last.content===revised+pastedLog) return completion("Settlement reference verified.");
-      if (last.content===queued) {
-        assert.ok(body.messages.some(message=>message.content==="Kept the build read-only."));
-        return completion("Queued build result recorded.");
-      }
+      if (last.content===queued) return completion("Queued build result recorded.");
       if (last.content===side) return completion("Side-only folder explained.");
       if (last.content===resume) {
         assert.ok(!JSON.stringify(body.messages).toLowerCase().includes("side-only"));
@@ -106,8 +106,8 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
       await sender.locator("#prompt").fill(composerDraft);
     } else await sender.locator("#pendingTurns").getByText("Queued · "+queued).waitFor();
     await send(recipient,second);
+    await reply(recipient,"Test conversation finished.");
     if (managed) {
-      await reply(recipient,"Test conversation finished.");
       await sender.waitForFunction(()=>document.querySelector("#cancel").disabled &&
         document.querySelector("#steerTurn").hidden);
       assert.equal(await sender.locator("#pendingTurns li").count(),2);
@@ -116,7 +116,8 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
       assert.equal(await sender.locator("#pendingTurns .queue-preview").first().textContent(),revised+pastedLog);
       await sender.locator("#pauseFollowups").click();
     }
-    await Promise.all([reply(sender,"Queued build result recorded."),reply(recipient,"Test conversation finished.")]);
+    await reply(sender,"Queued build result recorded.");
+    assert.deepEqual(probe.followups,managed ? [steer,revised+pastedLog,queued] : [steer,queued]);
     if (managed) {
       assert.equal(await sender.locator("#prompt").inputValue(),composerDraft);
       await sender.locator("#chat").getByText("Settlement reference verified.",{exact:true}).waitFor();
