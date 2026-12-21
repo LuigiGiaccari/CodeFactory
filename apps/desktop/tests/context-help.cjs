@@ -29,6 +29,8 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   const row = page.locator('[data-session-id="'+session+'"]');
   const badge = row.getByText("Unsent", {exact:true});
   await badge.waitFor();
+  const badgeBox=await badge.boundingBox(), titleBox=await row.locator(".side-title").boundingBox();
+  assert.ok(badgeBox.y >= titleBox.y+titleBox.height,"The selected chat's draft badge sits below its title");
   // Cross two children before the row's hover delay expires, then stay on the badge.
   await row.locator(".side-title").hover();
   await badge.hover();

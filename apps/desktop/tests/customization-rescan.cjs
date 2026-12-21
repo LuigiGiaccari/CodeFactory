@@ -18,7 +18,7 @@ module.exports=async function verifyCustomizationRescan(page,workspace) {
     const showSkills=()=>dialog.getByRole("button",{name:"Skills",exact:true}).click();
     const showAgents=()=>dialog.getByRole("button",{name:"Agents",exact:true}).click();
     const open=async()=>{
-      if (await page.locator("#writingMenu > #customizations").count()) await openWritingTools(page);
+      await openWritingTools(page);
       await page.locator("#customizations").click();
     };
     const rescan=()=>dialog.getByRole("button",{name:"Rescan files"}).click();

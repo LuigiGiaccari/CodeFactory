@@ -239,6 +239,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     const available=!!ghost && !blocked && !prompt.value;
     if (preview) {
       preview.textContent=available ? ghost : "";
+      preview.title=preview.textContent;
       by("suggestionKeys").textContent=available ? "Press Tab to use this suggestion or Escape to dismiss it." : "";
     }
     prompt.placeholder=preview ? defaultHint : ghost || defaultHint;

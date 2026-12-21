@@ -96,6 +96,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideHierarchy .side-session-list { overflow:visible }
 #workspaceSidebar .side-session-list button:has(.side-status-icon) { align-items:center; min-width:0; padding-inline-start:5px }
 #workspaceSidebar #sideHierarchy button.side-rename-button { width:26px; padding:3px; display:grid; place-items:center }
+.side-row-status { display:inline-flex; align-items:center; gap:4px; min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 .side-status-icon { width:15px; height:15px; color:var(--secondary) }
 .side-status-icon:is([data-status="running"],[data-status="open"],[data-status="complete"]) { color:var(--accent) }
 .side-status-icon[data-status="waiting"] { color:light-dark(#865600,#f0c67b) }
@@ -198,8 +199,17 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-session-list { flex:0 1 auto }
 .side-session-row { position:relative }
 #workspaceSidebar .side-session-list button { display:flex; align-items:baseline; gap:6px; width:100%; padding:6px 8px 6px 12px; text-align:left; background:transparent; color:var(--secondary); font:400 var(--type-control) var(--ui) }
+#workspaceSidebar .side-session-list button[aria-current="true"] { flex-wrap:wrap; row-gap:2px }
+#workspaceSidebar .side-session-list button[aria-current="true"] .side-title,
+#sideProjectsPane #projectChats button[aria-current="true"] > span:first-child {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+  flex:0 0 100%; order:-1; white-space:normal; overflow-wrap:anywhere; overflow:hidden;
+}
+#workspaceSidebar .side-session-list button[aria-current="true"] .side-row-status[data-label]::after { content:attr(data-label) }
+#workspaceSidebar .side-session-list button[aria-current="true"] time { margin-inline-start:auto }
+#sideProjectsPane #projectChats button[aria-current="true"],
 #workspaceSidebar .side-session-list:where(:not(#sideActiveList)) button[aria-current="true"] { border-radius:4px; box-shadow:inset 2px 0 var(--accent); background:var(--side-selected); color:var(--text); font-weight:600 }
-#workspaceSidebar #sideActiveList button[aria-current="true"] { --open-indicator:currentColor; color:var(--text); font-weight:600 }
+#workspaceSidebar #sideActiveList button[aria-current="true"] { color:var(--text); font-weight:600 }
 #workspaceSidebar .side-session-list button:focus-visible { outline-offset:-2px }
 #workspaceSidebar .side-session-list button:not(:disabled):hover { background:var(--hover) }
 #workspaceSidebar .side-session-list .side-row-actions {
@@ -207,6 +217,7 @@ body.side-collapsed #workspaceSidebar { display:none }
   width:28px; height:24px; padding:0; display:grid; place-items:center;
   background:var(--side-bg); font-size:1.04rem; line-height:1; opacity:0;
 }
+#workspaceSidebar .side-session-row:has(> [aria-current="true"]) > .side-row-actions { top:auto; bottom:2px; transform:none }
 #workspaceSidebar .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) .side-row-actions { opacity:1 }
 .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) time { visibility:hidden }
 .side-row-actions[aria-expanded="true"] { anchor-name:--row-actions }
@@ -246,9 +257,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 @container conversation-pane (max-width: 17rem) {
   /* The row's hover and keyboard-focus help includes its full update time. */
   .side-session-list time { display:none }
-  #workspaceSidebar .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > button[data-session-id] { padding-inline-end:32px }
+  #workspaceSidebar .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > button[data-session-id]:not([aria-current]) { padding-inline-end:32px }
   @media (hover:none) {
-    #workspaceSidebar .side-session-row > button[data-session-id] { padding-inline-end:32px }
+    #workspaceSidebar .side-session-row > button[data-session-id]:not([aria-current]) { padding-inline-end:32px }
   }
 }
 .side-draft-marker { font:500 var(--type-meta) var(--ui); color:var(--accent); white-space:nowrap }
@@ -328,8 +339,21 @@ body.side-collapsed #workspaceSidebar { display:none }
   grid-area:chat; z-index:1; display:flex; flex-direction:column; gap:8px;
   min-width:0; min-height:0; padding:clamp(12px,2vw,24px); background:var(--surface); color:var(--text);
 }
-#fileReader #backToChat { display:inline-flex; gap:6px; align-items:center; align-self:flex-start; min-height:30px }
-#backToChat .ui-icon { width:16px; height:16px }
+#fileReader { container-type:inline-size }
+#fileReader #sidePreviewHeader { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; align-items:center; margin:0; padding-bottom:8px }
+#readerIdentity { min-width:0 }
+#readerFilename, #readerFolder { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#readerFilename { margin:0; font:650 1.25rem/1.35 var(--ui); letter-spacing:-.02em }
+#readerFolder { color:var(--secondary); font:400 var(--type-control) var(--ui) }
+#fileReader #sideFileTabs { grid-row:2; grid-column:1/-1 }
+#fileReader #sideFileTabs:has(> :only-child) { display:none }
+#fileReader #sidePreviewActions { grid-row:1; grid-column:2; align-items:center }
+#fileReader #sidePreviewActions #backToChat { display:inline-flex; width:auto; padding-inline:7px; align-items:center; gap:5px; font:500 var(--type-control) var(--ui) }
+@container (max-width:26rem) {
+  #fileReader #sidePreviewActions #backToChat span { display:none }
+}
+#fileReader #sidePreviewPane:not([data-selection]) :is(#sideSelectionCount,.side-selection-actions) { display:none }
+#fileReader :is(#sidePreviewStatus,#sideSelectionStatus):empty { display:none }
 #fileReader #sidePreviewActions #sideExpandFile { display:none }
 #fileReader #sidePreviewPane:not([hidden]) { display:flex; flex-direction:column; align-items:flex-start; flex:1; overflow:auto }
 #fileReader .side-code-preview { align-self:stretch; flex:1 0 8rem }

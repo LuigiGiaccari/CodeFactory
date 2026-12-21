@@ -37,6 +37,16 @@ function createFileTabs(by,storage,open) {
   }).observe(strip);
   function render() {
     const list=entries(), active=current && keyOf(current);
+    if (current) {
+      const folders=current.path.split(/[\\/]/);
+      const filename=folders.pop();
+      const root=current.repositoryLabel || by("sideFileWorkspace").textContent;
+      const folder=[root,...folders].filter(Boolean).join(" / ");
+      by("readerFilename").textContent=filename;
+      by("readerFilename").title=current.path;
+      by("readerFolder").textContent=folder;
+      by("readerFolder").title=folder;
+    }
     const focused=strip.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
     const focusKey=list.some(item=>keyOf(item)===focused) ? focused :
       active && list.some(item=>keyOf(item)===active) ? active : list.length ? keyOf(list[0]) : undefined;
