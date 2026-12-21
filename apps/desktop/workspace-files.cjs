@@ -146,11 +146,11 @@ async function findFiles(workspace, input, searchWorkspace, signal) {
   return {paths,line,truncated};
 }
 
-async function findText(workspace, query, searchWorkspace, signal, selectedPath) {
+async function findText(workspace, query, searchWorkspace, signal, selectedPath, {folder,fileGlob} = {}) {
   if (query === "") return {matches:[],truncated:false};
   const root = (await locate(workspace,"",true)).file;
   if (selectedPath !== undefined) await locate(root,selectedPath,false);
-  const result = JSON.parse(await searchWorkspace({query,mode:"text"},root,signal,{previewLocations:true,selectedPath}));
+  const result = JSON.parse(await searchWorkspace({query,mode:"text",folder,fileGlob},root,signal,{previewLocations:true,selectedPath}));
   // Enforce the preview's path restrictions before displaying snippets.
   const allowed = new Set();
   for (const ref of new Set([...result.matches.map(match => match.path),...(result.skippedPaths || [])])) {

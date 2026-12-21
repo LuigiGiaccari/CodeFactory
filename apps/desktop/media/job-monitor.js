@@ -260,6 +260,7 @@
     select.options.length = items.length;
     select.value = job.id;
     by("jobMonitorCommand").textContent = formatJobCommand(job);
+    by("jobMonitorFolder").textContent = job.folder ? "Working folder: " + job.folder : "";
     const state = status(job);
     if (by("jobMonitorState").textContent !== state) by("jobMonitorState").textContent = state;
     cancel.hidden = !active(job);
@@ -278,7 +279,7 @@
     if (output.textContent !== text || output.dataset.job !== job.id) {
       captureSelection();
       const follow = output.dataset.job !== job.id || output.scrollHeight-output.scrollTop-output.clientHeight < 12;
-      void renderOutputLinks(output,text);
+      void renderOutputLinks(output,text,job.folder);
       output.dataset.job = job.id;
       if (follow) output.scrollTop = output.scrollHeight;
     }

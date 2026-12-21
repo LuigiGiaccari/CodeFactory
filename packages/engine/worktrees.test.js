@@ -6,7 +6,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { withWorktreeRun, worktreeActions } from "./worktrees.js";
-import { listSessions, organizeSession, readSession, withSession } from "./sessions.js";
+import { followupPreference, insertImportedSession, listSessions, organizeSession, readSession, replyFollowup, withSession } from "./sessions.js";
+import { issueReporting } from "./issues.js";
 import { mailActions } from "./mail.js";
 import { jobActions } from "./jobs.js";
 import { setTimeout as delay } from "node:timers/promises";
@@ -92,9 +93,15 @@ test("running conversation excludes management and released lock permits clean r
   const saved = await withSession(home,tree.workspace,undefined,async (session,_root,save) => {
     session.title="Worktree conversation";
     session.messages=Array.from({length:300},(_,i)=>({role:"user",content:"Observation "+i}));
+    session.messages[299]={role:"assistant",content:"Review complete."};
     await save();
     return session.sessionId;
   });
+  const config={reporting:{githubRepository:"example/fixture"}};
+  const source={workspace:tree.workspace,sessionId:saved};
+  const suggestion=await replyFollowup(home,{...source,replyIndex:299},{text:"Review the changes."});
+  await followupPreference(home,{...source,enabled:false});
+  await issueReporting(home,config,{...source,enabled:true,repository:"example/fixture"});
   assert.deepEqual(await listSessions(home,sub),[]);
   assert.equal((await api.applyWorktree(sel)).applied,false);
   const removed=await api.removeWorktree(sel);
@@ -103,7 +110,60 @@ test("running conversation excludes management and released lock permits clean r
   assert.equal(transferred.title,"Worktree conversation");
   assert.equal(transferred.messages.length,300);
   assert.equal(transferred.messages[129].content,"Observation 129");
+  const destination={workspace:sub,sessionId:saved};
+  assert.deepEqual(await replyFollowup(home,{...destination,replyIndex:299}),suggestion);
+  assert.equal(await followupPreference(home,destination),false);
+  assert.equal((await issueReporting(home,config,destination)).enabled,true);
+  assert.equal((await issueReporting(home,{reporting:{githubRepository:"example/other"}},destination)).enabled,false);
   await assert.rejects(git(root,"rev-parse","--verify","refs/heads/"+tree.branch));
+});
+
+test("worktree removal retains conversation preferences only on their owning conversation",async t=>{
+  const {sub,home,api}=await project(t);
+  const tree=await api.createWorktree({workspace:sub,title:"Conversation preferences"});
+  const record={title:"Imported",messages:[{role:"user",content:"Imported prompt"},{role:"assistant",content:"Imported reply"}],ledger:[]};
+  const {sessionId}=await insertImportedSession(home,tree.workspace,"same-transcript",record);
+  const source={workspace:tree.workspace,sessionId}, destination={workspace:sub,sessionId};
+  const repository="example/fixture", config={reporting:{githubRepository:repository}};
+  await replyFollowup(home,{...source,replyIndex:1},{dismissed:true});
+  await followupPreference(home,{...source,enabled:false});
+  await issueReporting(home,config,{...source,repository,enabled:true});
+  await organizeSession(home,tree.workspace,{sessionId,action:"pin"});
+  const link=fs.link, open=fs.open, queued=Promise.withResolvers();
+  let lock, importer;
+  const observe=t.mock.method(fs,"open",async(file,...args)=>{
+    try { return await open(file,...args); }
+    catch (error) {
+      if (file===lock && error.code==="EEXIST") queued.resolve();
+      throw error;
+    }
+  });
+  const fault=t.mock.method(fs,"link",async(from,to)=>{
+    if (path.basename(from)===sessionId+".json") {
+      lock=to+".lock";
+      importer=insertImportedSession(home,sub,"same-transcript",record);
+      await Promise.race([queued.promise,importer.then(()=>assert.fail("Import overtook the handoff"))]);
+      throw Error("Interrupted handoff");
+    }
+    return link(from,to);
+  });
+  try { await assert.rejects(api.removeWorktree({workspace:sub,id:tree.id}),/Interrupted handoff/); }
+  finally { fault.mock.restore(); observe.mock.restore(); }
+  const {sessionId:other}=await importer;
+  assert.equal(other,sessionId);
+  assert.equal(await replyFollowup(home,{...destination,replyIndex:1}),undefined);
+  assert.equal((await listSessions(home,sub))[0].pinned,undefined);
+  assert.equal((await issueReporting(home,config,destination)).enabled,false);
+  await withSession(home,sub,other,async(session,_root,save)=>{
+    session.messages.push({role:"user",content:"Separate update"});
+    await save();
+  });
+  await assert.rejects(api.removeWorktree({workspace:sub,id:tree.id}),/different conversation/);
+  assert.equal(await replyFollowup(home,{...destination,replyIndex:1}),undefined);
+  assert.equal((await listSessions(home,sub))[0].pinned,undefined);
+  assert.equal(await followupPreference(home,destination),true);
+  assert.equal((await issueReporting(home,config,destination)).enabled,false);
+  assert.equal((await readSession(home,sub,other)).messages.at(-1).content,"Separate update");
 });
 
 test("parallel worktree conversations retain their messages and finished jobs in the primary workspace",async t=>{

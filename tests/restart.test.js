@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {captureEdit,restartActions} from "../packages/engine/restart.js";
 import {workspaceCall,lockEdit} from "../packages/engine/workspace.js";
-import {readSession,withSession} from "../packages/engine/sessions.js";
+import {readSession,withSession,withSuggestionSession} from "../packages/engine/sessions.js";
 import {createEngine} from "../packages/engine/index.js";
 
 async function fixture(t) {
@@ -57,6 +57,29 @@ test("restart restores repeated changes and removes created files only after rev
   assert.equal(child.ledger.length,0);
   assert.deepEqual(await readSession(home,workspace,sessionId),snapshot);
   assert.equal(fork.prompt,"Change the project");
+});
+
+test("reviewed restores survive background suggestion accounting but require a new review when fork inputs change",async t=>{
+  const {api,workspace,home,context,sessionId,write}=await fixture(t);
+  await write("created","change");
+  const initial=await api.previewRestart(context);
+  await withSuggestionSession(home,workspace,sessionId,async (source,_root,save)=>{
+    source.ledger.push({kind:"suggestion",status:"cancelled"});
+    await save();
+  });
+  assert.deepEqual((await api.restart({...context,restore:true,revision:initial.revision})).restored,["created"]);
+  for (const change of [
+    source=>{ source.messages[1].content="Revised earlier response"; },
+    source=>{ source.restartTurns[0].draft="Revised prompt"; },
+    source=>{ source.messages.push({role:"user",content:"Another turn"}); }
+  ]) {
+    const next=await api.previewRestart(context);
+    await withSession(home,workspace,sessionId,async (source,_root,save)=>{
+      change(source);
+      await save();
+    });
+    await assert.rejects(api.restart({...context,restore:true,revision:next.revision}),/review/i);
+  }
 });
 
 test("a metered follow-up can finish between restart review and restore",async t=>{

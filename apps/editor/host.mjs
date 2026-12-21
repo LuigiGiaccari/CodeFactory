@@ -7,6 +7,9 @@ export function createChatHost(api) {
   let workspace;
   let busy;
   let sessionId, activeJobSession;
+  // Improving a New draft can create a metered session before its first turn.
+  // Keep that draft reachable when another conversation becomes selected.
+  let promptDrafts = {...api.promptDrafts};
   let draftPermissions;
   let responseDetail = "default";
   let followups = true, eligibleTurn, suggestionRequest;
@@ -49,7 +52,7 @@ export function createChatHost(api) {
     const key = conversationKey;
     try {
       if (!workspace || typeof message.prompt !== "string" || message.prompt.length > 200000 ||
-          (!message.contextOnly && !message.prompt.trim() && !(api.imageDrafts && context.hasImage()))) return;
+          (!message.contextOnly && !message.prompt.trim() && !context.hasImage())) return;
       const instance = await getEngine();
       const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
         responseDetail,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
@@ -105,6 +108,15 @@ export function createChatHost(api) {
   function locationKey() {
     return createHash("sha256").update(api.getWorkspaceIdentity?.(workspace) || workspace || "").digest("hex");
   }
+  async function rememberPromptDraft(id) {
+    const key = locationKey();
+    if (promptDrafts[key] === id) return;
+    const next = {...promptDrafts};
+    if (id) next[key] = id;
+    else delete next[key];
+    await api.savePromptDrafts?.(next);
+    promptDrafts = next;
+  }
   async function showLocation(adoptNewDraft,firstWorkspace) {
     baseWorkspace = await api.getWorkspace();
     workspace = tree?.workspace || baseWorkspace;
@@ -130,10 +142,14 @@ export function createChatHost(api) {
     const instance = await getEngine();
     const records = workspace ? await instance.sessions(workspace,sessionId) : [];
     const sessions = records.filter(record=>!record.promptDraft);
+    const hidden = records.some(record=>record.promptDraft && record.sessionId===sessionId);
+    if (hidden) await rememberPromptDraft(sessionId);
+    else if (sessionId && promptDrafts[locationKey()] === sessionId) await rememberPromptDraft(undefined);
+    const newDraftSessionId = promptDrafts[locationKey()];
     const models = instance.models(), presets = instance.presets?.() || [];
-    if (api.imageDrafts && routingEngine !== instance) {
+    if (routingEngine !== instance) {
       // Route locally so aliases, virtual models and profile pools match the actual send.
-      const admitsImages = selection => instance.canRouteImages(selection);
+      const admitsImages = selection => instance.canRouteImages?.(selection);
       imageRoutes = {models:models.filter(model => admitsImages({model})),
         profiles:["",...presets].filter(profile => admitsImages({profile:profile || undefined}))};
       routingEngine = instance;
@@ -142,16 +158,19 @@ export function createChatHost(api) {
     responseDetail = await instance.responseDetail?.({workspace}) ?? "default";
     post("ready", {
       models, imageRoutes, responseDetail,
-      attachmentDrafts: await context.attachmentDrafts(sessions),
+      attachmentDrafts: await context.attachmentDrafts(sessions,newDraftSessionId),
+      newDraftSessionId,
       modelCatalog: instance.modelCatalog(),
       favoriteModels: await instance.favoriteModels({workspace}).catch(() => []),
       actPermissions: await permissionsFor(instance),
       presets,
       sessions,
-      sessionId:records.some(record=>record.promptDraft) ? undefined : sessionId,
+      sessionId:hidden ? undefined : sessionId,
       conversationKey,
       followups,
       suggestionReplyIndex:eligibleTurn,
+      savedFollowup:sessionId && Number.isSafeInteger(eligibleTurn)
+        ? await instance.savedFollowup?.({workspace,sessionId,replyIndex:eligibleTurn}) : undefined,
       editorContext:!!api.editorContext,
     });
     await postState(instance);
@@ -203,11 +222,11 @@ export function createChatHost(api) {
     workspace=tree?.workspace || root;
     const treeId=!tree && root && await api.getTree?.(root);
     let instance;
-    if (treeId || (workspace && api.getSelectedSession?.(workspace))) {
+    if (treeId || (workspace && (api.getSelectedSession?.(workspace) || promptDrafts[locationKey()]))) {
       try { instance=await getEngine(); }
       catch (error) {
         // Keep the draft and profile picker available while the provider is offline or missing.
-        changeConversation(workspace && api.getSelectedSession?.(workspace));
+        changeConversation(workspace && (api.getSelectedSession?.(workspace) || promptDrafts[locationKey()]));
         await showLocation(false,firstWorkspace);
         throw error;
       }
@@ -218,13 +237,22 @@ export function createChatHost(api) {
     }
     workspace=tree?.workspace || root;
     const selected=workspace && api.getSelectedSession?.(workspace);
-    if (selected) {
-      const record=(await instance.sessions(workspace,selected)).find(item=>item.sessionId===selected);
+    const draftId = workspace && promptDrafts[locationKey()];
+    // VS Code keeps the open selection in this host for the panel's lifetime.
+    // A renderer refresh must leave an open conversation on its own draft.
+    if (!selected && sessionId) return refresh(false,firstWorkspace);
+    for (const candidate of new Set([selected,draftId])) {
+      if (!candidate) continue;
+      const record=(await instance.sessions(workspace,candidate)).find(item=>item.sessionId===candidate);
       if (record?.promptDraft) {
-        changeConversation(selected);
+        changeConversation(candidate);
+        if (selected !== candidate) await api.setSelectedSession?.(workspace,candidate);
         return refresh(false,firstWorkspace);
       }
-      if (record) return resume(instance,selected,searchHit?.focusIndex,searchHit?.focusText);
+      if (candidate===draftId) await rememberPromptDraft(undefined);
+      if (record && candidate===selected) return resume(instance,selected,searchHit?.focusIndex,searchHit?.focusText);
+    }
+    if (selected) {
       await api.setSelectedSession(workspace,undefined);
       if (sessionId) changeConversation(undefined);
     }
@@ -364,6 +392,10 @@ export function createChatHost(api) {
         const result=await instance.restart({workspace,sessionId,turn:review.turn,restore:message.restore===true,revision:review.revision});
         await resume(instance,result.sessionId);
         post("restartDraft",{prompt:result.prompt});
+      } else if (message.type === "dismissFollowup") {
+        if (message.conversationKey!==conversationKey || !sessionId || !Number.isSafeInteger(eligibleTurn) ||
+            message.replyIndex!==eligibleTurn) return;
+        await (await getEngine()).dismissFollowup({workspace,sessionId,replyIndex:eligibleTurn});
       } else if (message.type === "setFollowups") {
         if (message.conversationKey !== conversationKey || typeof message.enabled !== "boolean") return;
         try {
@@ -388,7 +420,7 @@ export function createChatHost(api) {
         const instance=await getEngine();
         let id=message.id;
         if (message.type==="jobStart") {
-          const job=await instance.startJob({...scope,command:message.command,args:message.args,signal:lifetime.signal,
+          const job=await instance.startJob({...scope,command:message.command,args:message.args,folder:message.folder,signal:lifetime.signal,
             approveCommand:proposal=>api.approveCommand?.(proposal,lifetime.signal)});
           id=job.id;
         }
@@ -425,7 +457,7 @@ export function createChatHost(api) {
         finally { post("responseDetail",{value:responseDetail}); }
       } else if (message.type === "compact") {
         const instance=await getEngine();
-        const result=await instance.compact({workspace,sessionId});
+        const result=await instance.compact({workspace,sessionId,model:message.model || undefined});
         await refresh();
         post("notice",{text:result.compacted?"Context compacted.":"No earlier turns to compact."});
       } else if (["memory","memorySave","memoryRemove","memorySetting"].includes(message.type)) {
@@ -542,7 +574,7 @@ export function createChatHost(api) {
         if (message.workspaceKey && message.workspaceKey !== locationKey()) return;
         await api.setSelectedSession?.(workspace,undefined);
         changeConversation(undefined);
-        await refresh();
+        await activateWorkspace();
       } else if (message.type === "resume") {
         if (!workspace) throw Error("Choose a workspace first.");
         if (message.workspaceKey && message.workspaceKey !== locationKey()) return;
@@ -601,6 +633,7 @@ export function createChatHost(api) {
             responseDetail,
             executePlan: message.type==="executePlan",
             attachments: message.type==="run" && !message.queued ? context.values() : [],
+            attachmentHeadings: message.type==="run" && !message.queued ? context.receiptHeadings() : undefined,
             editorTools: api.editorContext?.tools,
             model: message.model || undefined,
             profile: message.profile || undefined,
@@ -654,7 +687,7 @@ export function createChatHost(api) {
           busy = undefined;
           settledOutcome = outcome;
           acceptsSteering = false;
-          eligibleTurn = outcome==="complete" && followups && !message.sideQuestion ? replyIndex : undefined;
+          eligibleTurn = outcome==="complete" && !message.sideQuestion ? replyIndex : undefined;
           post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,
             userMessageIndex,...(work && {replyIndex,work})});
         }
@@ -683,11 +716,11 @@ export function createChatHost(api) {
       return Promise.resolve();
     }
     const expectedReplyIndex = automatic ? eligibleTurn : undefined;
-    if (automatic && (!sessionId || !followups || !Number.isSafeInteger(expectedReplyIndex))) {
+    if (automatic && (!sessionId || !followups || !Number.isSafeInteger(expectedReplyIndex) ||
+        (message.replyIndex!==undefined && message.replyIndex!==expectedReplyIndex))) {
       post("suggestion",{conversationKey:key,ticket,text:""});
       return Promise.resolve();
     }
-    eligibleTurn = undefined;
     suggestionRequest?.controller.abort();
     const controller = new AbortController();
     suggestionRequest = {controller,key,ticket,automatic};
@@ -700,7 +733,8 @@ export function createChatHost(api) {
         const instance = await getEngine();
         signal.throwIfAborted();
         const result = await instance.suggestPrompt({workspace,sessionId,actPermissions:draftPermissions,mode,hideUntilFirstTurn:true,
-          followup:automatic,promptAction:message.promptAction,expectedReplyIndex,draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal});
+          followup:automatic,regenerate:automatic && message.regenerate===true,promptAction:message.promptAction,expectedReplyIndex,
+          draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal});
         if (automatic && result.followups === false) {
           followups = false;
           post("followupSetting",{conversationKey:key,enabled:false});
@@ -709,7 +743,7 @@ export function createChatHost(api) {
         if (!sessionId) await refreshSession(result.sessionId);
         else if (result.cost) post("cost",{cost:result.cost});
         if (!signal.aborted && key === conversationKey)
-          post("suggestion",{conversationKey:key,ticket,draft:message.draft,text:result.suggestion});
+          post("suggestion",{conversationKey:key,ticket,draft:message.draft,text:result.suggestion,...(result.dismissed && {dismissed:true})});
       } catch (error) {
         if (!lifetime.signal.aborted && key === conversationKey && error.sessionId)
           await refreshSession(error.sessionId).catch(()=>{});

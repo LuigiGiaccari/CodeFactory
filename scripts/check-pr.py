@@ -105,6 +105,7 @@ def main():
         env["CODEFACTORY_TEST_PYTHON"] = sys.executable
         env["CODEFACTORY_PLAYWRIGHT"] = str(playwright)
         env["CODEFACTORY_QA_NATIVE_UI"] = "1"
+        env["CODEFACTORY_QA_EXPECTED_COMMIT"] = sha
         for group in CHECKS:
             status(group,"pending","Building and testing the committed snapshot locally")
         for group in CHECKS:

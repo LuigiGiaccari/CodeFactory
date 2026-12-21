@@ -70,14 +70,24 @@ function createImagePaste(by, updateSend) {
 
 function createAttachmentChips(by, post, review) {
   const list = by("attachment");
-  function button(className, label, action) {
+  function button(className, action) {
     const node = document.createElement("button");
     node.type = "button";
     node.className = className;
-    node.title = label;
-    node.setAttribute("aria-label", label);
     node.onclick = action;
     return node;
+  }
+  function labelChip(chip,item) {
+    const missing = item.kind==="missing";
+    const labelButton = (selector,label)=>{
+      const button=chip.querySelector(selector);
+      button.title=label;
+      button.setAttribute("aria-label",label);
+    };
+    labelButton(".attachment-open",missing ? "Reattach "+item.name : "Preview "+item.label);
+    labelButton(".attachment-remove","Remove "+item.label);
+    chip.querySelector(".attachment-name").textContent=missing ? item.name+" · Missing · Reattach" : item.name;
+    if (item.kind==="selection") chip.querySelector(".attachment-range").textContent=item.label.slice(item.name.length);
   }
   function add(item) {
     const chip = document.createElement("li");
@@ -85,37 +95,35 @@ function createAttachmentChips(by, post, review) {
     chip.dataset.id = item.id;
     chip.dataset.kind = item.kind;
     const missing = item.kind === "missing";
-    const open = missing ? button("attachment-open","Reattach "+item.name,()=>post("reattach",{id:item.id})) :
-      button("attachment-open", "Preview " + item.label, () => review(item.id));
+    const open = button("attachment-open",missing ? ()=>post("reattach",{id:item.id}) : ()=>review(item.id));
     if (!missing) open.setAttribute("aria-haspopup", "dialog");
     const icon = document.createElement("span");
     icon.className = "attachment-symbol";
     icon.setAttribute("aria-hidden", "true");
     const name = document.createElement("span");
     name.className = "attachment-name";
-    name.textContent = missing ? item.name+" · Missing · Reattach" : item.name;
     open.append(icon, name);
     if (item.kind === "selection") {
       const range = document.createElement("span");
       range.className = "attachment-range";
-      range.textContent = item.label.slice(item.name.length);
       open.append(range);
     }
-    const remove = button("attachment-remove", "Remove " + item.label, () => post("removeAttachment", {id:item.id}));
+    const remove = button("attachment-remove", () => post("removeAttachment", {id:item.id}));
     chip.append(open, remove);
+    labelChip(chip,item);
     list.append(chip);
     if (item.kind === "image") post("attachmentThumbnail", {id:item.id});
   }
   function update(items) {
-    const ids = new Set(items.map(item => item.id));
+    const pending = new Map(items.map(item => [item.id,item]));
     const previous = [...list.children];
     const focused = previous.findIndex(chip => chip.contains(document.activeElement));
-    const visible = new Set();
     for (const chip of previous) {
-      if (ids.has(chip.dataset.id)) visible.add(chip.dataset.id);
+      const item=pending.get(chip.dataset.id);
+      if (item) {labelChip(chip,item);pending.delete(item.id);}
       else chip.remove();
     }
-    for (const item of items) if (!visible.has(item.id)) add(item);
+    for (const item of pending.values()) add(item);
     by("attachmentChips").hidden = !items.length;
     if (focused >= 0 && !previous[focused].isConnected) {
       const next = list.children[Math.min(focused, list.children.length - 1)];

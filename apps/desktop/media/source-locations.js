@@ -25,7 +25,7 @@ function createOutputLinks(api) {
   api.onMessage(message => {
     if (message.type === "location") workspaceKey = message.workspaceKey;
   });
-  return async function render(container,text) {
+  return async function render(container,text,folder) {
     const key = workspaceKey, version = (versions.get(container) || 0)+1;
     versions.set(container,version);
     const previous = container.textContent;
@@ -33,6 +33,12 @@ function createOutputLinks(api) {
     else container.textContent = text;
     if (!key) return;
     const refs = outputLocations(text);
+    if (folder) {
+      for (const ref of refs) {
+        if (!/^(?:[\\/]|[a-z]:|file:)/i.test(ref.path))
+          ref.path = folder + "/" + ref.path.replace(/^\.[\\/]/,"");
+      }
+    }
     const paths = [...new Set(refs.map(ref => ref.path))];
     if (!paths.length) return;
     const resolved = new Map();

@@ -178,6 +178,37 @@ test("Desktop preserves paused edits, queue order and the composer across conver
   assert.equal(ui.get("followupQueueState").textContent,"Held");
 });
 
+test("Desktop retries a failed queued follow-up without consuming an attachment-only composer draft",()=>{
+  const ui=view("desktop",new Map(),undefined,true);
+  const ready={type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],sessionId:"saved",conversationKey:"saved"};
+  ui.receive({type:"location",workspaceKey:"repo",draftKey:"repo.saved",conversationKey:"saved"});
+  ui.receive(ready);
+  ui.receive({type:"attached",items:[{kind:"image",name:"draft.png"}]});
+  const settle=(key,outcome)=>{
+    ui.receive({type:"finished",outcome,conversationKey:key});
+    ui.receive({type:"runSettled",outcome,conversationKey:key});
+  };
+  ui.receive({type:"running",conversationKey:"initial"});
+  for (const text of ["First follow-up","Second follow-up"]) {
+    ui.get("prompt").value=text;ui.click("queueTurn");
+  }
+  settle("initial","complete");
+  const runs=()=>ui.sent.filter(message=>message.type==="run");
+  assert.equal(runs().length,1);
+  ui.receive({type:"running",conversationKey:"queued"});
+  ui.receive({type:"sendFailed",prompt:"First follow-up",index:3,problem:"Provider offline"});
+  settle("queued","failed");
+  assert.equal(ui.get("prompt").value,"");
+  const rows=()=>ui.get("pendingTurns").children;
+  assert.deepEqual(rows().map(row=>row.children[0].children[1].textContent),["First follow-up","Second follow-up"]);
+  assert.equal(ui.get("followupQueueState").textContent,"Held");
+  assert.equal(runs().length,1);
+  rows()[0].children[0].onclick();
+  rows()[0].children.at(-1).children.find(button=>button.textContent==="Send next").onclick();
+  assert.deepEqual(runs().map(message=>[message.prompt,message.queued]),[["First follow-up",true],["First follow-up",true]]);
+  assert.equal(ui.get("prompt").value,"");
+});
+
 for (const client of ["editor","desktop"]) {
   test(client+" holds queued messages after cancellation and reopening until Send next",()=>{
     const saved=new Map(), ready={type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],sessionId:"session",conversationKey:"key"};
@@ -197,6 +228,39 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.sent.some(message=>message.type==="run"),false);
     item.children[1].onclick();
     assert.ok(ui.sent.some(message=>message.type==="run" && message.queued && message.prompt==="Wait for my next build."));
+  });
+  test(client+" checks the model named in an image draft and ignores stale estimates",async t=>{
+    t.mock.timers.enable({apis:["setTimeout"]});
+    const ui=view(client), prompt=ui.get("prompt");
+    ui.receive({type:"location",workspaceKey:"project",draftKey:"project.new",conversationKey:"scope"});
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey:"scope",
+      imageRoutes:{models:["camera"],profiles:[""]}});
+    ui.receive({type:"attached",items:[{kind:"image",name:"swatch.png"}]});
+    const estimate = text => {
+      prompt.value=text;
+      prompt.oninput();
+      assert.equal(ui.get("send").disabled,true);
+      t.mock.timers.tick(300);
+      return ui.sent.at(-1).ticket;
+    };
+    const reply = (ticket,requestedModel) => ui.receive({type:"contextEstimate",ticket,requestedModel,estimatedTokens:200});
+    ui.get("models").value="text";
+    const first=estimate("Please use camera to review.");
+    reply(first,"camera");
+    assert.equal(ui.get("send").disabled,false);
+    ui.get("models").value="camera";
+    const second=estimate("/model text review.");
+    reply(first,"camera");
+    assert.equal(ui.get("send").disabled,true);
+    reply(second,"text");
+    assert.match(ui.get("imageCompatibilityHint").textContent,/named in this draft/);
+    assert.equal(ui.get("chooseImageModel").hidden,true);
+    assert.equal(ui.get("send").disabled,true);
+    prompt.value="Describe the colors.";
+    prompt.oninput();
+    assert.equal(ui.get("send").disabled,false);
+    reply(second,"text");
+    assert.equal(ui.get("send").disabled,false);
   });
   test(client+" shows conversation token coverage, compaction and response detail",() => {
     const ui=view(client);
@@ -451,6 +515,16 @@ for (const client of ["editor","desktop"]) {
     deliver(third,"Another chat.","wrong-key");
     assert.equal(input.value,"Write tests.");
     deliver(third,"Add a test for parsing the manifest.");
+    assert.equal(ui.active(),"rewriteDialog");
+    assert.equal(input.value,"Write tests.");
+    assert.equal(ui.get("originalPrompt").textContent,input.value);
+    assert.equal(ui.get("rewrittenPrompt").textContent,"Add a test for parsing the manifest.");
+    ui.click("keepOriginal");
+    assert.equal(ui.active(),undefined);
+    assert.equal(input.value,"Write tests.");
+    ui.click("improve");
+    deliver(ui.sent.at(-1),"Add a test for parsing the manifest.");
+    ui.click("useRewrite");
     assert.equal(input.value,"Add a test for parsing the manifest.");
     input.value="";input.oninput();
     ui.receive({...ready,sessionId:"saved"});
@@ -468,6 +542,31 @@ for (const client of ["editor","desktop"]) {
     assert.equal(input.value,"My own next step.");
     assert.notEqual(input.placeholder,"Verify the result.");
     assert.ok(ui.sent.every(m=>m.type!=="run"));
+  });
+  test(client+" restores a follow-up or its dismissal and regenerates only on request",t=>{
+    t.mock.timers.enable({apis:["setTimeout"]});
+    const ui=view(client),input=ui.get("prompt");
+    const ready={type:"ready",sessions:[],presets:[],modelCatalog:[],favoriteModels:[],conversationKey:"saved",
+      sessionId:"saved",suggestionReplyIndex:5,followups:true};
+    for (const savedFollowup of [undefined,{text:"Verify the build."},{dismissed:true}]) {
+      ui.receive({type:"clear"});
+      ui.receive({...ready,savedFollowup});
+      t.mock.timers.tick(5000);
+      assert.equal(ui.sent.filter(m=>m.type==="suggest").length,0);
+      assert.equal(ui.get("useFollowup").hidden,!savedFollowup?.text);
+      assert.equal(ui.get("regenerateFollowup").hidden,false);
+      if (savedFollowup?.text) {
+        assert.equal(input.placeholder,savedFollowup.text);
+        input.onkeydown({key:"Escape",preventDefault(){}});
+        assert.equal(ui.sent.at(-1).type,"dismissFollowup");
+        assert.equal(ui.sent.at(-1).replyIndex,5);
+      }
+    }
+    ui.click("regenerateFollowup");
+    const request=ui.sent.at(-1);
+    assert.equal(request.regenerate,true);
+    ui.receive({type:"suggestion",conversationKey:"saved",ticket:request.ticket,text:"Run the build."});
+    assert.equal(input.placeholder,"Run the build.");
   });
   test(client+" keeps a local follow-up when the model is unavailable or has no proposal",t=>{
     t.mock.timers.enable({apis:["setTimeout"]});

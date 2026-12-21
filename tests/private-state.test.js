@@ -91,6 +91,46 @@ test("overlapping memory writers preserve distinct notes, deduplicate identical 
   assert.deepEqual((await fs.readdir(path.join(home,"memory"))).filter(name=>name.endsWith(".lock") || name.endsWith(".tmp")),[]);
 });
 
+test("overlapping local note changes publish together and preserve independent results",async t=>{
+  const {workspace,api,home}=await setup(t);
+  const scope={workspace,scope:"user"};
+  const seed=await api.addMemory({...scope,text:"Original"});
+  const file=path.join(home,"memory","personal.json");
+  const realpath=fs.realpath, rename=fs.rename;
+  const count=12, ready=Promise.withResolvers();
+  let arrived=0, writes=0, fail=false;
+  t.mock.method(fs,"realpath",async(name,...args)=>{
+    const resolved=await realpath(name,...args);
+    if (name===file && arrived<count) {
+      if (++arrived===count) ready.resolve();
+      await ready.promise;
+    }
+    return resolved;
+  });
+  t.mock.method(fs,"rename",(from,to)=>{
+    if (to===file) {
+      writes++;
+      if (fail) throw Error("Publication failed");
+    }
+    return rename(from,to);
+  });
+  const newNotes=Array.from({length:count-2},(_,i)=>api.addMemory({...scope,text:"Note "+i}));
+  const results=await Promise.allSettled([...newNotes,
+    api.updateMemory({...scope,id:seed.id,previousText:"Original",text:"Revised"}),
+    api.removeMemory({...scope,id:seed.id,previousText:"Stale"})]);
+  assert.equal(writes,1);
+  assert.equal(results.slice(0,-1).every(row=>row.status==="fulfilled"),true);
+  assert.match(results.at(-1).reason.message,/note has changed/i);
+  const saved=await api.listMemory(scope);
+  assert.deepEqual(new Set(saved.map(note=>note.text)),new Set(results.slice(0,-1).map(row=>row.value.text)));
+  fail=true;
+  const failures=await Promise.allSettled(["A","B"].map(text=>api.addMemory({...scope,text})));
+  assert.ok(failures.every(row=>row.status==="rejected" && /Publication failed/.test(row.reason.message)));
+  assert.deepEqual(await api.listMemory(scope),saved);
+  fail=false;
+  assert.equal((await api.addMemory({...scope,text:"Retry"})).text,"Retry");
+});
+
 test("full memory stores return relevant live notes within the selected model's budget",async t=>{
   const {workspace,other,api,home,config}=await setup(t);
   config.models=[{id:"small",contextWindow:1280}];

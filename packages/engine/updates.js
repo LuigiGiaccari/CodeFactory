@@ -44,15 +44,58 @@ function requestSignal(options, milliseconds) {
   return options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
 }
 
+// GitHub's public latest-release permalink is available independently of the
+// shared anonymous API quota. Consult package metadata only for an upgrade.
+async function checkPublicRelease(spec, currentVersion, options, signal) {
+  const fetchRelease = options.fetch ?? fetch;
+  const request = { credentials: "omit", redirect: "error", signal };
+  const latest = await fetchRelease(repository + "/releases/latest", { ...request, method: "HEAD", redirect: "manual" });
+  const location = latest.headers.get("location");
+  if (![301, 302, 307, 308].includes(latest.status) || !location) throw new Error("Missing latest release redirect.");
+  const releaseURL = new URL(location, repository).href;
+  const prefix = repository + "/releases/tag/v";
+  if (!releaseURL.startsWith(prefix)) throw new Error("Unexpected latest release address.");
+  const version = releaseURL.slice(prefix.length);
+  const available = newerThanInstalled(version, currentVersion);
+  if (!available) return { available, version, releaseURL };
+
+  const name = spec.name(version);
+  const url = repository + "/releases/download/v" + version + "/" + name;
+  const listing = await fetchRelease(repository + "/releases/expanded_assets/v" + version,
+    { ...request, headers: { "Accept-Language": "en" } });
+  if (!listing.ok) throw new Error(`Public release assets returned HTTP ${listing.status}.`);
+  // GitHub labels each copy-digest control with its asset name. Never infer
+  // the checksum from the order of filenames and digests on the page.
+  const controls = (await listing.text()).match(/<clipboard-copy\b[^>]*>/gi) ?? [];
+  const label = "Copy to clipboard digest for " + name;
+  const matches = controls.filter(tag => /\saria-label="([^"]*)"/.exec(tag)?.[1] === label);
+  const sha256 = matches.length === 1 && /\svalue="sha256:([a-f0-9]{64})"/.exec(matches[0])?.[1];
+  if (!sha256) throw new Error("The public release has no unique SHA-256 digest for " + name + ".");
+  // The page rounds sizes for display. Request the exact size from the same
+  // allowed download hosts used to retrieve the verified package.
+  const head = await fetchPackage(url, options, "HEAD", signal);
+  if (head.status !== 200) throw new Error(`Package service returned HTTP ${head.status}.`);
+  const asset = { name, url, sha256, size: Number(head.headers.get("content-length")) };
+  validateAsset(version, asset, spec);
+  return { available, version, releaseURL, asset };
+}
+
 /** Look up the latest stable release without reading user settings or provider credentials. */
 export async function checkUpdate(client, currentVersion, options = {}) {
   try {
     const spec = clients.get(client);
     if (!spec) throw new Error("Unknown update client.");
+    const signal = requestSignal(options, 15_000);
     const response = await (options.fetch ?? fetch)(endpoint, {
       headers: { Accept: "application/vnd.github+json", "User-Agent": "CodeFactory-Updater", "X-GitHub-Api-Version": "2022-11-28" },
-      redirect: "error", credentials: "omit", signal: requestSignal(options, 15_000),
+      redirect: "error", credentials: "omit", signal,
     });
+    if (response.status === 429 || (response.status === 403 &&
+        (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after")))) {
+      await response.body?.cancel();
+      try { return await checkPublicRelease(spec, currentVersion, options, signal); }
+      catch (error) { throw new Error("GitHub's release API is rate-limited. " + error.message, { cause: error }); }
+    }
     if (!response.ok) throw new Error(`Release service returned HTTP ${response.status}.`);
     const release = await response.json();
     if (release.draft !== false || release.prerelease !== false || typeof release.tag_name !== "string" || !release.tag_name.startsWith("v")) {
@@ -72,10 +115,9 @@ export async function checkUpdate(client, currentVersion, options = {}) {
 }
 
 const downloadHosts = new Set(["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"]);
-async function fetchPackage(url, options) {
-  const signal = requestSignal(options, 180_000);
+async function fetchPackage(url, options, method = "GET", signal = requestSignal(options, 180_000)) {
   for (let i = 0; i <= 4; i++) {
-    const response = await (options.fetch ?? fetch)(url, { redirect: "manual", credentials: "omit", signal });
+    const response = await (options.fetch ?? fetch)(url, { method, redirect: "manual", credentials: "omit", signal });
     if (![301, 302, 303, 307, 308].includes(response.status)) return response;
     await response.body?.cancel();
     const target = response.headers.get("location");

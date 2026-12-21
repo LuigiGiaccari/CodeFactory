@@ -64,6 +64,47 @@ test("a foreground turn preempts an automatic suggestion and accounts for its di
   assert.equal(autoCalls,1);
 });
 
+test("saved follow-ups survive a host restart and another window can dismiss a pending regeneration",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-followup-cache-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data"),profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  const entered=Promise.withResolvers(),release=Promise.withResolvers();
+  let requests=0;
+  t.mock.method(globalThis,"fetch",async(_url,{body})=>{
+    let text="The catalog needs validation.";
+    if (JSON.parse(body).messages[0].content.startsWith("Suggest a single short next message")) {
+      if (++requests===2) { entered.resolve();await release.promise; }
+      text=JSON.stringify({suggestion:"Validate the catalog."});
+    }
+    return Response.json({choices:[{message:{content:text},finish_reason:"stop"}]});
+  });
+  const settings={profilePath,home},engine=await createEngine(settings);
+  const {sessionId,replyIndex}=await engine.run({workspace,prompt:"Inspect the catalog."});
+  const input={workspace,sessionId,expectedReplyIndex:replyIndex,followup:true};
+  assert.equal((await engine.suggestPrompt(input)).suggestion,"Validate the catalog.");
+  const other=await createEngine(settings),events=[];
+  const reopened=createChatHost({createEngine:async()=>other,getProfile:()=>profilePath,getWorkspace:()=>workspace,
+    getSelectedSession:()=>sessionId,post:m=>events.push(m)});
+  t.after(()=>reopened.cancel());
+  await reopened.handle({type:"ready"});
+  const ready=events.findLast(m=>m.type==="ready");
+  assert.equal(ready.savedFollowup.text,"Validate the catalog.");
+  assert.equal((await other.suggestPrompt(input)).suggestion,ready.savedFollowup.text);
+  assert.equal(requests,1);
+  const pending=engine.suggestPrompt({...input,regenerate:true});
+  await entered.promise;
+  try { await reopened.handle({type:"dismissFollowup",conversationKey:ready.conversationKey,replyIndex}); }
+  finally { release.resolve(); }
+  assert.equal((await pending).dismissed,true);
+  assert.equal((await engine.suggestPrompt(input)).dismissed,true);
+  assert.equal(requests,2);
+  assert.equal((await other.suggestPrompt({...input,regenerate:true})).suggestion,"Validate the catalog.");
+  assert.equal(requests,3);
+});
+
 test("improving an unsent draft preserves its ledger through reopen and lists the chat only on send",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-prompt-draft-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
@@ -73,30 +114,90 @@ test("improving an unsent draft preserves its ledger through reopen and lists th
     defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
   t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content:"Review the build scripts."}}]}));
   const engine=await createEngine({profilePath,home}),events=[];
-  let selected;
+  let selected, promptDrafts;
   const api={createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>profilePath,
+    imageDrafts:true,get promptDrafts(){return promptDrafts;},savePromptDrafts:value=>{promptDrafts=value;},
     post:m=>events.push(m),getSelectedSession:()=>selected,setSelectedSession:(_root,id)=>{selected=id;}};
   const ready=()=>events.findLast(m=>m.type==="ready");
-  const first=createChatHost(api);
-  t.after(()=>first.cancel());
-  await first.handle({type:"ready"});
-  await first.handle({type:"suggest",draft:"Review this project.",promptAction:"improve",ticket:1,conversationKey:ready().conversationKey});
+  const creator=createChatHost(api);
+  t.after(()=>creator.cancel());
+  await creator.handle({type:"ready"});
+  await creator.handle({type:"suggest",draft:"Review this project.",promptAction:"improve",ticket:1,conversationKey:ready().conversationKey});
   assert.ok(selected);
   assert.deepEqual(await engine.sessions(workspace),[]);
   assert.equal(ready().sessionId,undefined);
   assert.equal((await engine.conversationCost({workspace,sessionId:selected})).calls,1);
   const remembered=selected;
-  const reopened=createChatHost(api);
-  t.after(()=>reopened.cancel());
-  await reopened.handle({type:"ready"});
+  const draftKey=events.findLast(m=>m.type==="location").draftKey;
+  // An older installation remembers the selected chat but has no draft index.
+  promptDrafts=undefined;
+  const first=createChatHost(api);
+  t.after(()=>first.cancel());
+  await first.handle({type:"ready"});
   assert.equal(ready().sessionId,undefined);
   assert.deepEqual(ready().sessions,[]);
   assert.equal(selected,remembered);
+  await first.attachSelection({kind:"text",name:"notes.txt",text:"Keep these notes."},workspace);
+  const other=await engine.run({workspace,prompt:"Another conversation."});
+  await first.handle({type:"resume",sessionId:other.sessionId});
+  assert.equal(ready().sessionId,other.sessionId);
+  const parked=ready();
+  await first.handle({type:"new"});
+  assert.equal(events.findLast(m=>m.type==="location").draftKey,draftKey);
+  assert.equal(parked.newDraftSessionId,remembered);
+  assert.ok(parked.attachmentDrafts.includes(remembered));
+  assert.equal(events.findLast(m=>m.type==="attached").items[0].name,"notes.txt");
+  await first.handle({type:"resume",sessionId:other.sessionId});
+  const reopened=createChatHost(api);
+  t.after(()=>reopened.cancel());
+  await reopened.handle({type:"ready"});
+  assert.equal(ready().sessionId,other.sessionId);
+  // The selected conversation was removed while Desktop was closed.
+  selected="ffffffff-ffff-4fff-8fff-ffffffffffff";
+  await reopened.handle({type:"ready"});
+  assert.equal(ready().sessionId,undefined);
+  assert.equal(events.findLast(m=>m.type==="location").draftKey,draftKey);
+  await reopened.handle({type:"new"});
+  assert.equal(ready().sessionId,undefined);
+  assert.deepEqual(ready().sessions.map(chat=>chat.sessionId),[other.sessionId]);
+  assert.equal(events.findLast(m=>m.type==="location").draftKey,draftKey);
+  assert.equal(selected,remembered);
   await reopened.handle({type:"run",prompt:"Review the build scripts."});
   assert.equal(ready().sessionId,remembered);
-  assert.deepEqual(ready().sessions.map(chat=>chat.title),["Review the build scripts."]);
+  assert.deepEqual(ready().sessions.map(chat=>chat.title),["Review the build scripts.","Another conversation."]);
   const session=await readSession(home,workspace,remembered);
   assert.deepEqual(session.ledger.map(call=>call.kind),["suggestion","completion"]);
+  await reopened.handle({type:"new"});
+  assert.equal(ready().sessionId,undefined);
+  assert.ok(events.findLast(m=>m.type==="location").draftKey.endsWith(".new"));
+});
+
+test("an editor panel keeps its current chat on renderer refresh and restores its improved New draft",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-editor-prompt-draft-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data"),profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content:"Inspect the source files."}}]}));
+  const engine=await createEngine({profilePath,home}), events=[];
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>profilePath,
+    post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  const last=type=>events.findLast(m=>m.type===type);
+  await host.handle({type:"ready"});
+  await host.handle({type:"run",prompt:"Existing chat."});
+  const savedId=last("ready").sessionId;
+  await host.handle({type:"new"});
+  await host.handle({type:"suggest",draft:"Read this project.",promptAction:"improve",ticket:1,conversationKey:last("ready").conversationKey});
+  const improvedKey=last("location").draftKey;
+  assert.ok(!improvedKey.endsWith(".new"));
+  await host.handle({type:"resume",sessionId:savedId});
+  await host.handle({type:"ready"});
+  assert.equal(last("ready").sessionId,savedId);
+  await host.handle({type:"new"});
+  assert.equal(last("location").draftKey,improvedKey);
+  assert.equal(last("ready").sessionId,undefined);
 });
 
 test("chat host handles setup, write consent, failed runs, reporting and workspace-bound resume",async t=>{

@@ -14,6 +14,8 @@ Download your package from [CodeFactory Releases](https://github.com/LuigiGiacca
 
 Updates use the public GitHub release and verify the downloaded package's size and SHA-256 digest. Your provider profile and conversations remain in their external data directories.
 
+Open **Help → About CodeFactory** to see the running desktop version, source commit and platform. **Copy build info** includes the full commit for issue reports.
+
 To upgrade from Desktop 0.1.1–0.1.4, use **Check for updates**, approve the update, close all CodeFactory windows, and reopen Desktop after installation. Future releases use the restart action.
 
 ## Run locally
@@ -46,15 +48,43 @@ For a remote service, use HTTPS and set `connection.apiKeyEnv` to your credentia
 
 ### Choose and favorite models
 
+For a single turn, type `Use <model name> to <task>` or `/model <id> <task>` in any chat client. Quote names containing spaces after `/model`. For example, `/model sample-model Review this change` sends the review and its tool follow-ups to that model. A failed pinned request reports the error. The next ordinary turn resumes the previous routing selection.
+
+For a model-specific part of a larger task, ask the coordinator to consult that model, for example `Draft a plan and ask sample-model to review it`. The `consult_model` tool sends the worker a self-contained text task and returns its model ID and answer. Worker calls appear in conversation usage. When the coordinator omits the model, a router uses its worker rules and a pinned coordinator uses its own model. To choose a worker outside that selection, name it in your request.
+
 In Desktop or VS Code, open **Automatic model** in the chat controls. Choose **Free** or **Paid** to narrow the list, then select a model to use it for the next request. Choose **Automatic model** in the picker to return to the routing profile. Each row shows a description and a star. Click the star to add or remove a favorite. Starred models appear first, and **Favorites** shows just those models. Favorites are shared by clients using the same CodeFactory user data directory.
 
 To change which model a router tries first, open **Settings → Router settings** in Desktop or **Router settings** in the VS Code chat. Choose a routing preset, move your first choice to the top, arrange any preferred fallbacks, and choose **Save order**. The next automatic request on that preset tries the first eligible model in your list. Other models in the preset remain available if needed. A model you select explicitly in chat takes precedence.
 
 Each preset has its own order. Choose **Restore automatic order** and save to return to its configured routing rules.
 
+For a manual model-generated conversation summary, choose a concrete model in the picker before clicking **Compact context**, or run `codefactory compact --session <id> --model <id>`. This selection applies to that summary. A profile configured for basic compaction summarizes locally.
+
+A routing preset can limit automatic use of a model by estimated input size. For example, `"automaticInputLimits": {"sample-model": 100000}` keeps that model eligible through 100,000 estimated input tokens. The router checks again as tool results add context. Selecting the model explicitly uses its configured provider limits.
+
 The CLI shows the same descriptions, price tiers and stars with `codefactory models`. Use `models --tier free`, `models --tier paid` or `models --favorites` to narrow the list. Use `models --star <id>` or `models --unstar <id>` to change a favorite, then `run --model <id>` or `chat --model <id>` to use it.
 
 In the private profile, a model can include a `displayName` and a brief `description`. Without a description, CodeFactory summarizes its configured capabilities. A positive token rate, including a cache rate, marks a model as paid. All-zero rates mark it as free. For a model without rates, set `"priceTier": "free"` or `"priceTier": "paid"` if you know its tier. Models with neither rates nor a tier appear under **All** with **Price unknown**.
+
+### Configure the Balanced and Frontier presets
+
+Add `routerModels` to your private profile and map each role to a distinct ID in its `models` catalog. All three clients then offer the `balance` and `frontier` routing presets. For example, a local service might expose these IDs.
+
+```json
+{
+  "routerModels": {
+    "planner": "lab/planner",
+    "coder": "lab/coder",
+    "smallWorker": "lab/fast",
+    "largeWorker": "lab/worker",
+    "longContext": "lab/long"
+  }
+}
+```
+
+Select **frontier** in the routing profile picker or pass `--profile frontier` in the CLI. Frontier prefers the planner for design and review, and the coder for implementation. Balanced prefers the coder for both. Both presets favor the small worker for delegated tasks through 100,000 estimated input tokens, the large worker above that, and the long-context model from 180,000 tokens. Configure `promptCache` on individual model entries according to their gateway's protocol.
+
+Existing named presets take precedence. To upgrade the coder in an existing `balance` preset, add `"previousBalancedCoders": ["lab/old-coder"]` inside `routerModels`. CodeFactory replaces those references in that preset when loading the profile. A fresh profile can omit `profiles` and choose `"defaultProfile": "balance"` or `"defaultProfile": "frontier"`.
 
 ## Search and run a project test
 
@@ -172,7 +202,9 @@ In Act, ask the agent to start a long build in the background and follow it to c
 
 Open **Background jobs** in a saved Act conversation. Enter the executable and add one row per argument. A path containing spaces goes in a single row. Check the command preview and working directory, then choose **Review and start**. You can continue chatting, reopen the conversation, inspect the job's state and output, or cancel its process tree. Each job keeps a bounded 32 KiB view of stdout and stderr. The CLI supports the same one-use command approvals as foreground commands.
 
-To repeat a finished job, choose **Use this command again** in the Desktop job monitor or in **Background jobs**. The launcher opens the selected job and restores its program and each argument, including empty arguments. You can edit them, check the working directory and choose **Review and start** for a fresh approval.
+Leave **Working folder in workspace** empty to run at the workspace root, or enter a relative folder such as packages/client. In Desktop, **Browse folders…** also lets you select the directory. The command review shows its full path.
+
+To repeat a finished job, choose **Use this command again** in the Desktop job monitor or in **Background jobs**. The launcher restores its working folder, program and each argument, including empty arguments. You can edit them and choose **Review and start** for a fresh approval.
 
 Choose **Find in output** in either Desktop view to search a snapshot of the selected job's saved output. Use **Next match** for later occurrences and **Back to live output** to follow the job again. The log survives a restart and retains the first and last 512 KiB when output exceeds 1 MiB. Search identifies any omitted bytes. Jobs created by earlier versions can search the output they retained.
 
@@ -203,9 +235,9 @@ Open **Conversation messages** to send a note to another saved conversation in t
 
 Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Paging and transcript search can skip whole segments that contain only tool traffic. Older journals remain readable. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
 
-Desktop and VS Code show a gray suggestion in the empty message box. A new chat starts with a local suggestion for its conversation mode. After a successful reply, or when you reopen a conversation, the selected model can suggest a next step from the visible exchange. Choose **Use in draft** to copy that sentence into the composer. You can also press **Tab** to accept an inline suggestion, start typing your own message, or press **Esc** to dismiss it.
+Desktop and VS Code show a gray suggestion in the empty message box. A new chat starts with a local suggestion for its conversation mode. After a successful reply, the selected model can suggest a next step. Reopening the conversation restores the saved suggestion or dismissal without a model call. Choose **Regenerate** to request a fresh suggestion for that reply. Choose **Use in draft** or press **Tab** to copy a suggestion into the composer. Start typing to enter your own message, or press **Esc** to dismiss the suggestion.
 
-Choose **Improve prompt** to revise either the inline suggestion or your draft. Edit the accepted text and choose **Send** when ready. Model-generated follow-ups and improvements appear in conversation costs. To turn off automatic suggestions for this chat, open **Tools** in Desktop or **Conversation actions** in VS Code and select **Inline suggestions: on**. The CLI can revise a draft with `suggest --session <id> --prompt "Investigate the remaining failure"`.
+Choose **Improve prompt** to revise either the inline suggestion or your draft. For a typed draft, compare the original and suggested text, then choose **Use rewrite** or **Keep original**. Your attachments stay in the composer. Edit the text and choose **Send** when ready. Model-generated follow-ups and improvements appear in conversation costs. To turn off automatic suggestions for this chat, open **Tools** in Desktop or **Conversation actions** in VS Code and select **Inline suggestions: on**. The CLI can revise a draft with `suggest --session <id> --prompt "Investigate the remaining failure"`.
 
 ### Private memory and conversation import
 
@@ -262,7 +294,7 @@ Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. Type a
 
 Use **Back in Files** and **Forward in Files** to revisit file selections, reading positions, or recorded turn diffs. Opening a new location after going back starts a new forward history for that workspace.
 
-Choose **Find in files** to search for case-sensitive text. Results are grouped by workspace-relative path and show the line number and matching text. Press **Enter** on a match to highlight it in the file preview. Choose **Ask about these lines** or **Add selected lines to message** to use it in a conversation.
+Choose **Find in files** to search for case-sensitive text. Set **Folder** to a workspace-relative directory such as `src` and **Filename pattern** to a name or wildcard such as `*.ts`. Leave either field empty to broaden the search. Results are grouped by path and show the matching line. Press **Enter** to preview a match, **F3** to advance within those results, or **Back to results** to return to the list. Choose **Ask about these lines** or **Add selected lines to message** to use the selection in a conversation.
 
 Use **F3** and **Shift+F3** to step through the matches across files. **Back to results** returns to the selected row in the same search.
 
@@ -335,6 +367,8 @@ During a turn, the status line shows the active model and what it is doing, incl
 ### Costs and reports
 
 Choose **Usage** beside the composer to see input and output tokens, cache reads and writes, and the cache hit rate for calls that reported both input and cached tokens. The panel also shows estimated context occupancy, the configured model window, the compaction threshold, and the estimated history size before and after the last compaction.
+
+If a model's gateway accepts ephemeral cache markers on text content blocks, set `"promptCache": "content-blocks"` on its entry in your private profile. CodeFactory marks the system prompt and conversation prefixes, including tool results, so the next request can reuse them. One-off operations such as generating a summary mark only their reusable instructions. The provider determines which prefixes qualify for caching and reports actual reads and writes.
 
 Each session keeps a ledger for model requests, retries, tool turns, and model-assisted routing. All clients show reported charges, estimates, and calls whose cost is unknown. To estimate from token usage, set a model's `pricing` in the external profile, for example `{"currency":"USD","inputPerMillion":1,"outputPerMillion":2}`. Optional cache read and write rates use the same units. If a provider rejects streaming usage requests, set `connection.includeUsage` to `false`. A resumed conversation retains its original rates and charges.
 

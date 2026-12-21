@@ -74,6 +74,7 @@
       </div>
       <select id="jobMonitorSelect" aria-label="Job to inspect" hidden></select>
       <code id="jobMonitorCommand"></code>
+      <small id="jobMonitorFolder"></small>
       <div class="monitor-controls">
         <span id="jobMonitorState" role="status"></span>
         <button id="jobMonitorFind" type="button" aria-controls="jobLogSearch">Find in output</button>
@@ -125,6 +126,7 @@
         <span id="contextEstimate"></span>
         <span id="promptHint" role="status"></span>
         <button id="useFollowup" type="button" hidden>Use in draft</button>
+        <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden>Regenerate</button>
         <button id="improve" type="button" title="Improve the draft or inline suggestion with the selected model" disabled>Improve prompt</button>
       </div>
       <div id="draftModelNotice" role="status" hidden></div>
@@ -159,6 +161,12 @@
     </form>
   </div>
 </main>
+<dialog id="aboutDialog" aria-labelledby="aboutHeading" data-commit="{{sourceCommit}}" data-modified="{{modified}}">
+  <h2 id="aboutHeading">About CodeFactory</h2>
+  <dl><dt>Version</dt><dd id="aboutVersion"></dd><dt>Source commit</dt><dd id="aboutCommit"></dd><dt>Platform</dt><dd id="aboutPlatform"></dd></dl>
+  <form method="dialog"><button id="copyBuildInfo" type="button">Copy build info</button><button type="submit" autofocus>Done</button></form>
+  <p id="buildCopyStatus" role="status"></p>
+</dialog>
 <dialog id="settingsDialog" aria-labelledby="settingsHeading">
   <h2 id="settingsHeading">Settings</h2>
   <div class="settings-row"><span>Provider profile <strong id="activeProfile">None selected</strong></span><button id="setup" type="button">Choose profile</button></div>

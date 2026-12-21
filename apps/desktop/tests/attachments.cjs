@@ -144,4 +144,8 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   await page.locator("#sideSessionFilter").press("Escape");
   await turn.locator("summary").click();
   assert.equal(calls.length,before+3,"Reviewing a sent receipt uses the saved snapshot");
+  await page.locator("#settingsToggle").click();
+  await page.locator("#presets").selectOption("sample");
+  await page.locator("#closeSettings").click();
+  await require("./attachment-origins.cjs").verify({app,page,root:project,calls,waitIdle});
 };
