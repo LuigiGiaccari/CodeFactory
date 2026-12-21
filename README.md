@@ -285,7 +285,7 @@ codefactory job cancel --session <id> --id <job-id>
 
 Open **Tools → Scheduled follow-up** in Desktop or **Conversation actions → Scheduled follow-up** in VS Code. In a saved conversation, enter the message, choose a first run in local time, and select 1–10 runs spaced 1 minute to 30 days apart. For example, schedule “Check the build. Stop following up when it finishes.” The scheduled turn can cancel the remaining runs once that condition is met. It uses the selected model and routing profile, the conversation's current mode and its normal tool permissions.
 
-The dialog copies the full composer draft. If it exceeds 8,000 characters, a counter shows how many to remove before scheduling. Editing the scheduled message preserves the original draft.
+The dialog copies the full composer draft. If it exceeds 8,000 characters, a counter shows how many to remove before scheduling. Editing the scheduled message preserves the original composer draft. Closing the dialog keeps the message, local time and recurrence for that conversation. Reopen it to schedule the follow-up or discard the draft.
 
 The menu shows the next run and remaining count. Open it to see the message or choose **Cancel remaining runs**. Each conversation supports one schedule. Dispatch requires an open chat and waits for the current turn. Closing the chat preserves the schedule. Reopening it sends at most one overdue occurrence and spaces subsequent runs from that dispatch. Each occurrence counts when it starts, including one interrupted by a failure or shutdown.
 
@@ -329,7 +329,7 @@ Choose **Improve prompt** to revise either the inline suggestion or your draft. 
 
 In Desktop, open **Settings → Files** to read the active provider profile, global memory, or the displayed workspace’s memory. A named project also has its own memory file shared across its folders. The viewer shows the file path. Choose **Open in default app** to edit an existing JSON file in its associated application.
 
-Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. In a Desktop project, choose the **Project** scope to share a note across the project's folders and conversations. Other projects and standalone conversations have their own notes. You can switch between unfinished notes in the dialog. Closing it with unsaved edits lets you save them, discard them, or keep editing. A conversation captures its automatic notes on first use, including an empty selection, and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. An explicit memory lookup returns notes matching words in the query. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
+Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. In a Desktop project, choose the **Project** scope to share a note across the project's folders and conversations. Other projects and standalone conversations have their own notes. Search the full text of saved notes and filter by scope. Matching snippets distinguish notes with similar openings. You can switch between unfinished notes in the dialog. Closing it with unsaved edits lets you save them, discard them, or keep editing. A conversation captures its automatic notes on first use, including an empty selection, and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. An explicit memory lookup returns notes matching words in the query. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
 
 ```sh
 codefactory memory add --scope user --text "Use metric units."
@@ -408,7 +408,9 @@ Choose **Pin** on a file preview to keep it open while you read other files. Pin
 
 To read a file alongside the chat, select **Preview below tree** in the file preview. Drag the divider or focus it and use the up and down arrow keys to give the tree or code more room. Choose **Return preview to center** to read the file in its central tab again.
 
-Choose **Find in files** to search for case-sensitive text. Set **Folder** to a workspace-relative directory such as `src` and **Filename pattern** to a name or wildcard such as `*.ts`. Leave either field empty to broaden the search. Results are grouped by path and show the matching line. Press **Enter** to preview a match, **F3** to advance within those results, or **Back to results** to return to the list. Choose **Ask about these lines** or **Add selected lines to message** to use the selection in a conversation.
+Choose **Find in files** to search workspace contents. **Match case** is on by default. Turn it off to include other capitalizations, or enable **Whole word** to exclude partial words. Set **Folder** to a workspace-relative directory such as `src` and **Filename pattern** to a name or wildcard such as `*.ts`. Leave either field empty to broaden the search. Results are grouped by path and show the matching line. Press **Enter** to preview a match, **F3** to advance within those results, or **Back to results** to return to the list. Choose **Ask about these lines** or **Add selected lines to message** to use the selection in a conversation.
+
+Open **File diffs** to review Git changes. Filter by path or choose **Staged**, **Unstaged**, or **Untracked** to narrow the list. The counts show how many changes match each type. Select a file to review its patch.
 
 In a multi-folder chat, choose **All chat folders** in **Quick Open** or **Find in files** to search across the repositories selected for that conversation. Results identify the repository, so you can distinguish files with the same relative path. You can preview and quote lines from a secondary repository with read-only access.
 
@@ -442,7 +444,7 @@ If the agent revises the same file during that turn, choose **Compare with previ
 
 Press **Ctrl+Shift+P** to find Desktop actions by name or keyboard shortcut. Try “Expand editor”, “Scheduled follow-up”, “Search conversations”, or “Ctrl+P”, then press **Enter**. Unavailable actions explain what you need to open or select.
 
-Type “attach” in the action palette to choose files or images for the current draft. To attach an excerpt, highlight lines in the Files preview, open the palette, and choose **Attach selected code**.
+Type “attach” in the action palette to choose files or images for the current draft. **Choose file and lines…** opens a source file to select an excerpt. **Attach highlighted lines** stages the selection already shown in the file preview. Both actions are also available from the composer's **Attach** menu.
 
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
 
@@ -454,7 +456,7 @@ Select a source reference such as `src/invoice.cjs:4:10` in command output or th
 
 In **Files**, select **Changed in this chat** to see which files have recorded edits across the conversation. Each path lists the turns that edited it. Select a turn to inspect its recorded change, or choose **Open current file** to read the workspace version.
 
-Choose **Copy reply** beneath an answer to copy its original Markdown, including headings, lists, and code fences. The button also works on replies in saved conversations.
+Choose **Copy reply** beneath an answer to copy its original Markdown, including headings, lists, and code fences. Choose **Copy prompt** beneath any user message to copy the prompt with its original line breaks, including folded text. Attachments displayed separately stay out of the copy. Both actions work in saved conversations.
 
 Hover over a result table or focus it with **Tab** to reveal **Copy table**. Choose **Copy for spreadsheet** to paste the header and cells into separate columns, or **Copy as Markdown** to keep the table's formatting and links.
 
@@ -476,7 +478,7 @@ The CLI accepts workspace-relative, inclusive line ranges and image files. Repea
 codefactory run --workspace . --select src/main.ts:10-14 --image screenshot.png --prompt "Explain how the selected code produces the highlighted result."
 ```
 
-In Desktop, choose **Attach selected code** and pick a workspace file. In the numbered preview, highlight the code or enter its first and last lines. Check the selection count and choose **Add selected lines to message** to attach up to 256 lines. Adding an excerpt from the composer returns you to your draft. Adding one while browsing Files leaves the preview open. In VS Code, highlight the code and use **CodeFactory: Attach Selected Code** or the chat's **Attach selected code** button. The extension captures the exact selection, including unsaved edits within a workspace file. Both graphical clients let you choose an image, review the pending text and images, and remove individual items before sending.
+In Desktop, open **Attach → Choose file and lines…** and pick a workspace file. In the numbered preview, highlight the code or enter its first and last lines. Check the selection count and choose **Add selected lines to message** to attach up to 256 lines. To keep the excerpt while returning to the chat, choose **Back to chat**, then open **Attach** and check the path and line range under **Attach highlighted lines** before adding it. In VS Code, highlight the code and use **CodeFactory: Attach Selected Code** or the chat's **Attach selected code** button. The extension captures the exact selection, including unsaved edits within a workspace file. Both graphical clients let you choose an image, review the pending text and images, and remove individual items before sending.
 
 Each message accepts up to eight attachments. Each selection can span up to 256 lines and 64 KiB. Static PNG, JPEG and WebP files can be up to 4 MiB each and 8 MiB together, with a limit of 32 megapixels and 16,384 pixels per side. Choose a route or model configured to accept images. The provider receives the pixels on that turn, including retries and tool follow-ups. Saved history retains the selected text and an image receipt with the filename and dimensions. Reattach the image to send its pixels on a later turn.
 

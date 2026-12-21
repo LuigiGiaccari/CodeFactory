@@ -174,7 +174,18 @@
       <button id="projectDiffRawToggle" type="button" class="side-small" aria-expanded="false" aria-controls="projectDiffRaw" hidden>Raw patch</button>
       <button id="projectDiffRefresh" type="button" class="side-small" aria-label="Refresh file diffs" title="Refresh file diffs"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
     </div>
+    <div class="project-diff-filters">
+      <input id="projectDiffFilter" type="search" aria-label="Filter changes by path" placeholder="Filter by path" aria-controls="projectDiffList">
+      <select id="projectDiffKind" aria-label="Filter by change type" aria-controls="projectDiffList">
+        <option value="all">All changes</option><option value="staged">Staged</option><option value="unstaged">Unstaged</option><option value="untracked">Untracked</option>
+      </select>
+    </div>
     <ul id="projectDiffList" aria-label="Changed files"></ul>
+    <div id="projectDiffPages" hidden>
+      <button id="projectDiffPrevious" type="button" class="side-small" aria-label="Previous page of changes">Previous</button>
+      <span id="projectDiffPage"></span>
+      <button id="projectDiffNext" type="button" class="side-small" aria-label="Next page of changes">Next</button>
+    </div>
     <p id="projectDiffStatus" class="side-muted" role="status"></p>
     <div id="projectDiffPatch" role="region" aria-label="Selected file diff" tabindex="0" hidden>
       <div id="projectDiffReview"></div>
@@ -257,8 +268,12 @@
     <form method="dialog"><button class="side-small" aria-label="Close Find in files" title="Close">×</button></form>
   </div>
   <div class="file-text-query">
-    <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search for exact text in this workspace" maxlength="256" autocomplete="off" spellcheck="false">
+    <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search file contents" maxlength="256" autocomplete="off" spellcheck="false">
     <button id="fileTextFilters" type="button" aria-expanded="false" aria-controls="fileTextScope">Filters</button>
+  </div>
+  <div class="file-text-options">
+    <label><input id="fileTextMatchCase" type="checkbox" checked>Match case</label>
+    <label><input id="fileTextWholeWord" type="checkbox">Whole word</label>
   </div>
   <div id="fileTextWorkspaceScope">
     <label class="file-repository" hidden>Search in<select id="fileTextRepository"></select></label>

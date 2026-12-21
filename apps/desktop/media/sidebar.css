@@ -162,6 +162,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileTextSkipped:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
 .file-text-query { display:flex; align-items:stretch; gap:6px }
 .file-text-query input { flex:1; min-width:0 }
+.file-text-options { display:flex; flex-wrap:wrap; gap:4px 14px; margin:6px 0 }
+.file-text-options label { display:inline-flex; align-items:center; gap:5px; font-size:var(--type-control) }
 #fileTextFilters { display:inline-flex; align-items:center; gap:7px; background:var(--field); color:var(--secondary); font:500 var(--type-control) var(--ui) }
 #fileTextFilters[hidden] { display:none }
 #fileTextFilters::after { content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg) }
@@ -394,6 +396,10 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 
 #projectDiffList { flex:none; max-height:40%; overflow:auto; list-style:none; margin:0; padding:0 }
 #projectDiffList:empty { display:none }
+.project-diff-filters { display:flex; flex-wrap:wrap; gap:4px; margin-block:6px }
+.project-diff-filters input { flex:1 1 11ch; min-width:0 }
+.project-diff-filters select { max-width:100% }
+#projectDiffPages:not([hidden]) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:var(--type-meta) }
 #projectToolDrawer #projectDiffList button {
   display:flex; align-items:baseline; gap:8px; width:100%; min-width:0; padding:5px 8px; text-align:left;
   font:500 var(--type-control) var(--ui); overflow-wrap:anywhere; background:transparent;

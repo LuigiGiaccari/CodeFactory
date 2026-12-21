@@ -410,7 +410,7 @@ export function terminalTurnsByIndex(manifest) {
 export async function historyPage(home,manifest,{before,limit=50}) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw Error("Choose a valid history cursor and a limit between 1 and 200.");
   const entries = [];
-  const attachments=new Map((manifest.restartTurns ?? []).filter(turn=>turn.attachments).map(turn=>[turn.start,turn.attachments]));
+  const promptTurns=new Map((manifest.restartTurns ?? []).filter(turn=>turn.attachments || typeof turn.draft==="string").map(turn=>[turn.start,turn]));
   const terminalTurns = terminalTurnsByIndex(manifest);
   let pageBytes = 0;
   for await (const entry of visibleMessages(home,manifest,before,undefined,terminalTurns)) {
@@ -423,7 +423,10 @@ export async function historyPage(home,manifest,{before,limit=50}) {
       return {entries:entries.reverse(),before:cursor};
     }
     if (work) [entry.work]=await readPart(home,work.part);
-    if (attachments.has(entry.index)) entry.attachments=attachments.get(entry.index);
+    const promptTurn=promptTurns.get(entry.index);
+    if (promptTurn?.attachments) entry.attachments=promptTurn.attachments;
+    else if (typeof promptTurn?.draft==="string" && entry.text.startsWith(promptTurn.draft))
+      entry.promptLength=promptTurn.draft.length;
     const agents = manifest.subagentTurns?.[entry.index];
     if (agents?.length) entry.subagents = agents.map(({part,...summary})=>summary).sort((a,b)=>a.sequence-b.sequence);
     if (turn?.metrics?.endedAt) entry.turnEnd = {endedAt:turn.metrics.endedAt,outcome:turn.metrics.outcome};

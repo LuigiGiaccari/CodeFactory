@@ -204,7 +204,9 @@
         <button id="attachToggle" type="button" popovertarget="attachMenu" aria-label="Attach" title="Attach"><span class="attachment-icon" aria-hidden="true"></span><span class="toolbar-label">Attach</span></button>
         <div id="attachMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="attachToggle">
           <button id="attach" type="button">Attach files…</button>
-          <button id="attachSelection" type="button">Attach selected code</button>
+          <button id="attachSelection" type="button">Choose file and lines…</button>
+          <button id="attachHighlighted" aria-describedby="attachHighlightDetail" type="button" disabled>Attach highlighted lines</button>
+          <small id="attachHighlightDetail">Select lines in a file first.</small>
           <button id="attachImage" type="button">Attach image</button>
           <button id="editorContext" type="button" hidden>Diagnostics and symbols</button>
           <small>Drop files onto the message or paste a screenshot with Ctrl+V.</small>

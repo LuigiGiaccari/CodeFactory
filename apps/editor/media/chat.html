@@ -272,6 +272,7 @@
   <h2 id="scheduleHeading">Scheduled follow-up</h2>
   <p>Runs while this conversation is open. Reopening it sends one overdue follow-up.</p>
   <form id="scheduleForm">
+    <p id="scheduleDraftStatus" role="status" hidden></p>
     <label>Message <textarea id="schedulePrompt" rows="3" required aria-describedby="scheduleLength"></textarea></label>
     <p id="scheduleLength" role="status"></p>
     <label>Next run (local time) <input id="scheduleAt" type="datetime-local" step="1" required></label>
@@ -282,6 +283,7 @@
     <p id="scheduleAttachmentNote" role="status" hidden></p>
     <button id="saveSchedule" type="submit" aria-description="Schedule only the message text shown here. Attachments stay in your draft.">Schedule</button>
     <button id="cancelScheduleEdit" type="button" hidden>Cancel edit</button>
+    <button id="discardScheduleDraft" type="button" hidden>Discard draft</button>
   </form>
   <p id="scheduledDetails"></p><p id="scheduleStatus" role="status"></p>
   <button type="button" id="editSchedule" hidden>Edit schedule</button>
@@ -341,7 +343,10 @@
 <dialog id="planLeave" aria-labelledby="planLeaveHeading"><h2 id="planLeaveHeading">Save your changes to this plan?</h2>
 <div class="tools"><button id="planKeep" autofocus>Keep editing</button><button id="planDiscard">Discard changes</button><button id="planSaveClose">Save and close</button></div></dialog>
 <dialog id="memoryDialog" aria-labelledby="memoryHeading"><h2 id="memoryHeading">Private memory</h2>
-<fieldset id="memoryFields"><label><input id="memoryEnabled" type="checkbox"> Use memory in conversations</label><p><label>Saved notes <select id="memoryList"></select></label></p>
+<fieldset id="memoryFields"><label><input id="memoryEnabled" type="checkbox"> Use memory in conversations</label>
+<p class="memory-filters"><label>Search notes <input id="memoryQuery" type="search" placeholder="Search full note text"></label>
+<label>Filter by scope <select id="memoryFilter"><option value="">All scopes</option><option value="user">Personal</option><option value="workspace">Workspace</option></select></label></p>
+<p id="memoryMatches" role="status" hidden></p><p><label>Saved notes <select id="memoryList"></select></label></p>
 <label>Scope <select id="memoryScope" aria-label="Memory scope"><option value="user">Personal</option><option value="workspace">Workspace</option></select></label>
 <p><label>Note<textarea id="memoryText" rows="4" maxlength="8000"></textarea></label></p>
 <button id="memorySave">Save note</button> <button id="memoryRemove">Remove note</button>

@@ -114,6 +114,7 @@
   filePreview.addEventListener("scroll", () => { alignPreviewInk(); rememberFileLocation(); });
   window.addEventListener("pagehide",()=>{ rememberFileLocation(); fileTabs.flush(); });
   const addSelection = by("sideAddSelection");
+  const attachHighlighted = by("attachHighlighted");
   const askSelection = by("sideAskSelection");
   const selectionStatus = by("sideSelectionStatus");
   let pickerOrigin;
@@ -391,10 +392,7 @@
     if (nowVisible && !filesVisible && workspaceKey) refreshFileChanges();
     filesVisible = nowVisible;
     if (nowVisible && !treeRequested && workspaceKey) reloadTree();
-    if (fileReader.hidden && !isPaneVisible("files")) {
-      pickerOrigin=undefined;
-      clearHighlight();
-    }
+    if (fileReader.hidden && !isPaneVisible("files")) pickerOrigin=undefined;
     selectResizablePane(sidebarOpen && !narrow.matches ? view : null, views[view][0]);
     projectDiffs.setVisible(projectTool === "diffs");
     setProjectsVisible(sidebarOpen && view === "projects");
@@ -928,7 +926,7 @@
   function updateSelection() {
     const start=filePreview.selectionStart, end=filePreview.selectionEnd;
     let message=previewId ? "Highlight text to attach · 0 of 256 lines" : "";
-    let valid=false, selectedRows=0;
+    let valid=false, selectedRows=0, label="";
     if (previewId && highlighted && start < end && previewLines) {
       const {first,offsets}=previewLines;
       const firstIndex=offsets.findLastIndex(offset=>offset<=start), lastIndex=offsets.findLastIndex(offset=>offset<end);
@@ -936,6 +934,8 @@
       selectedRows=count;
       previewInk.style.setProperty("--selection-row",firstIndex);
       message="Lines "+(first+firstIndex)+"–"+(first+lastIndex)+" · "+count+" of 256 lines";
+      label=(selectedRepositoryLabel && selectedRepository ? selectedRepositoryLabel+" / " : "")+
+        selectedFile+" · lines "+(first+firstIndex)+"–"+(first+lastIndex);
       valid=count<=256;
       if (!valid) message+=" · Shorten the selection.";
       else {
@@ -950,10 +950,13 @@
     previewInk.style.setProperty("--selection-lines",selectedRows);
     by("sidePreviewPane").toggleAttribute("data-selection",selectedRows>0);
     by("sideSelectionCount").textContent=message;
-    addSelection.disabled = fileReader.hidden || !previewId || !conversationKey ||
-      locked || addingSelection || !valid;
-    addSelection.dataset.unavailableReason = addingSelection ? "Attaching the selection…" :
-      selectedRows && !valid ? message : "Select lines in a file first.";
+    const reason = locked ? "Wait for the current turn to finish." : addingSelection ? "Attaching the selection…" :
+      !previewId || !conversationKey || !selectedRows ? "Select lines in a file first." : valid ? "" : message;
+    attachHighlighted.disabled = Boolean(reason);
+    attachHighlighted.dataset.unavailableReason = reason;
+    attachHighlighted.dataset.selectionLabel = label;
+    by("attachHighlightDetail").textContent = reason || label;
+    addSelection.disabled = fileReader.hidden || attachHighlighted.disabled;
     askSelection.disabled = addSelection.disabled;
   }
   function validateRange() {
@@ -1019,8 +1022,9 @@
   for (const event of ["pointerdown","focusin"]) {
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
-      else if (e.target !== addSelection && e.target !== askSelection && !by("sidePinFile").contains(e.target) &&
+      else if (!fileReader.hidden && e.target !== addSelection && e.target !== askSelection && !by("sidePinFile").contains(e.target) &&
           !backToChat.contains(e.target) &&
+          !by("centralTabs").contains(e.target) &&
           !inFilePicker(e.target) && !by("sideFindFile").contains(e.target) &&
           !by("sideFileTabs").contains(e.target) && !by("sideRange").contains(e.target) && !pageControls.contains(e.target) &&
           !by("matchNavigation").contains(e.target)) clearHighlight();
@@ -1047,7 +1051,7 @@
   }
   async function attachHighlight(ask) {
     updateSelection();
-    if (addSelection.disabled) return;
+    if (attachHighlighted.disabled) return;
     const source = filePreview.textContent;
     const request = {workspaceKey,previewId,conversationKey,
       start:sourceOffset(source,filePreview.selectionStart),end:sourceOffset(source,filePreview.selectionEnd)};
@@ -1077,10 +1081,11 @@
       }
     } catch (error) {
       if (request.conversationKey === conversationKey && request.previewId === previewId)
-        selectionStatus.textContent = errorText(error);
+        (fileReader.hidden ? by("status") : selectionStatus).textContent = errorText(error);
     } finally { addingSelection = false; updateSelection(); }
   }
   addSelection.onclick = () => attachHighlight(false);
+  attachHighlighted.onclick = () => attachHighlight(false);
   askSelection.onclick = () => attachHighlight(true);
   function closeTurnReview() {
     recordedFile = undefined;
