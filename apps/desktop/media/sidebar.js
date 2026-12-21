@@ -442,6 +442,13 @@
     nameInput.focus();
     nameInput.select();
   }
+  function closeRename() {
+    const restore = renaming?.returnFocus;
+    renaming = undefined;
+    renameDialog.close();
+    // The native close event arrives later, after another menu can already have focus.
+    (restore?.() || (viewPicker.offsetWidth ? viewPicker : views[view][0])).focus({preventScroll:true});
+  }
   by("sideNameAction").onclick = () => {
     const session = sessionItems.find(item => item.sessionId === menuFor);
     rowMenu.hidePopover();
@@ -465,7 +472,7 @@
       const title = nameInput.value.trim();
       if (request.target.sessionId) await api.organizeConversation({...request.target,action:"rename",title});
       else await api.renameProject(request.target.projectId,title);
-      if (renaming === request && renameDialog.open) renameDialog.close();
+      if (renaming === request && renameDialog.open) closeRename();
     } catch (error) {
       if (renaming === request) {
         request.saving = false;
@@ -474,10 +481,10 @@
       }
     }
   };
-  by("sideNameCancel").onclick = () => renameDialog.close();
-  renameDialog.addEventListener("close",() => {
-    (renaming?.returnFocus() || (viewPicker.offsetWidth ? viewPicker : views[view][0])).focus({preventScroll:true});
-    renaming = undefined;
+  by("sideNameCancel").onclick = closeRename;
+  renameDialog.addEventListener("cancel",event => {
+    event.preventDefault();
+    closeRename();
   });
   function clearSearchHit() {
     selectedMatch = undefined;
@@ -1470,7 +1477,7 @@
       by("sideFindFile").disabled = !workspaceKey;
       if (by("quickOpenDialog").open) by("quickOpenDialog").close();
       if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();
-      if (renameDialog.open) renameDialog.close();
+      if (renameDialog.open) closeRename();
       by("sideOrganizeStatus").textContent = "";
       by("sideFileWorkspace").textContent = m.workspace;
       sessionItems = [];

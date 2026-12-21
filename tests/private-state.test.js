@@ -249,6 +249,21 @@ test("multi-conversation import is explicit, idempotent and preserves source, vi
   assert.equal(await fs.readFile(file,"utf8"),original);
 });
 
+test("each task listed by import opens its own conversation when IDs collide",async t=>{
+  const {workspace,home,tmp,api}=await setup(t);
+  const file=path.join(tmp,"tasks.json");
+  const tasks=[{id:"1",title:"Explicit ID"},{title:"No ID"},{id:1,title:"Numeric ID"},
+    {id:"task-2",title:"Named task"},{id:"unique",title:"Unique ID"}]
+    .map(task=>({...task,messages:[{role:"user",content:task.title}]}));
+  await fs.writeFile(file,JSON.stringify({tasks}));
+  const {choices}=await api.importConversation({workspace,file,preview:true});
+  assert.equal(choices.at(-1).id,"unique");
+  for (const {id,title} of choices) {
+    const {sessionId}=await api.importConversation({workspace,file,task:id});
+    assert.equal((await readSession(home,workspace,sessionId)).messages[0].content,title);
+  }
+});
+
 test("JSONL imports the same message format for one record and for several",async t=>{
   const {workspace,home,tmp,api}=await setup(t);
   const file=path.join(tmp,"history.jsonl");
@@ -276,4 +291,15 @@ test("Markdown preserves fenced speaker headings and imports reported totals fro
   assert.deepEqual((await api.importConversation({workspace,file,preview:true})).possibleSpeakers,["Other speaker"]);
   await assert.rejects(api.importConversation({workspace,file}),/speaker/);
   assert.equal((await api.importConversation({workspace,file,speaker:"Other speaker"})).messageCount,2);
+});
+
+test("Markdown import separates speakers after an inline code span at the start of a line",async t=>{
+  const {workspace,home,tmp,api}=await setup(t);
+  const file=path.join(tmp,"inline-example.md");
+  const question="Try this invocation:\n```npm test```";
+  await fs.writeFile(file,"# Build\n## User\n"+question+"\n## Assistant\nThe tests passed.");
+  const {sessionId}=await api.importConversation({workspace,file});
+  assert.deepEqual((await readSession(home,workspace,sessionId)).messages,[
+    {role:"user",content:question},{role:"assistant",content:"The tests passed."},
+  ]);
 });

@@ -13,6 +13,10 @@ exports.start = async function start(page,review,root,browse) {
   await fs.mkdir(cwd,{recursive:true});
   await fs.writeFile(path.join(root,"build-diagnostic.cjs"),"// Root version\n");
   await fs.writeFile(path.join(cwd,"build-diagnostic.cjs"),"// Job source\n  failedBuild();\n");
+  for (const [folder,comment] of [["O'Brien Labs","Stack source"],["Labs","Other file"]]) {
+    await fs.mkdir(path.join(cwd,folder));
+    await fs.writeFile(path.join(cwd,folder,"stack-entry.cjs"),"// "+comment+"\n  failedBuild();\n");
+  }
   await clickTool(page,"#jobs");
   await page.locator("#jobCommand").fill("node");
   await page.getByLabel("Working folder in workspace").fill("../outside");
