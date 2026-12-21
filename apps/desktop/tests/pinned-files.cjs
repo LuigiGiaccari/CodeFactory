@@ -43,6 +43,28 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.includes("const receipt"));
   assert.equal(await tab(example).count(),0);
   assert.equal(await page.locator('#sideFileTabs [role="tab"]').count(),2);
+  // Narrow the actual Files pane with the last tab active. The divider keeps focus.
+  const divider=page.locator("#sideDivider");
+  const widthKey="codefactory.paneWidth.files";
+  const savedWidth=await page.evaluate(key=>localStorage.getItem(key),widthKey);
+  try {
+    await divider.press("End");
+    await divider.press("Home");
+    await page.waitForFunction(()=>{
+      const strip=document.getElementById("sideFileTabs"), active=document.getElementById("sideFileTitle");
+      const viewport=strip.getBoundingClientRect(), bounds=active.getBoundingClientRect();
+      return strip.scrollWidth>strip.clientWidth && bounds.left>=viewport.left-1 && bounds.right<=viewport.right+1;
+    });
+    assert.ok(await divider.evaluate(node=>node===document.activeElement));
+    await divider.press("End");
+    assert.equal(await tab(receipt).getAttribute("aria-selected"),"true");
+  } finally {
+    await page.evaluate(({key,value})=>{
+      if (value===null) localStorage.removeItem(key);
+      else localStorage.setItem(key,value);
+      window.dispatchEvent(new Event("resize"));
+    },{key:widthKey,value:savedWidth});
+  }
   // Arrow to the pinned file, then activate it without leaving the tab strip.
   await tab(receipt).focus();
   await tab(receipt).press("ArrowLeft");

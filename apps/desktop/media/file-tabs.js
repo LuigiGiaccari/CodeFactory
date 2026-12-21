@@ -25,6 +25,16 @@ function createFileTabs(by,storage,open) {
     clearTimeout(timer);
     timer=setTimeout(flush,200);
   }
+  function revealTab(tab) {
+    if (!tab || !strip.clientWidth || strip.scrollWidth <= strip.clientWidth) return;
+    const bounds=tab.getBoundingClientRect(), viewport=strip.getBoundingClientRect();
+    if (bounds.right > viewport.right) strip.scrollLeft+=bounds.right-viewport.right;
+    else if (bounds.left < viewport.left) strip.scrollLeft+=bounds.left-viewport.left;
+  }
+  new ResizeObserver(()=>{
+    const focused=strip.contains(document.activeElement) && document.activeElement;
+    revealTab(focused || strip.querySelector('[aria-selected="true"]'));
+  }).observe(strip);
   function render() {
     const list=entries(), active=current && keyOf(current);
     const focused=strip.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
@@ -54,11 +64,7 @@ function createFileTabs(by,storage,open) {
     strip.hidden=!nodes.length;
     const visibleTab=nodes.find(node=>node.dataset.key===focusKey);
     if (focused) visibleTab?.focus({preventScroll:true});
-    if (visibleTab && strip.scrollWidth > strip.clientWidth) {
-      const tabBounds=visibleTab.getBoundingClientRect(), stripBounds=strip.getBoundingClientRect();
-      if (tabBounds.right > stripBounds.right) strip.scrollLeft+=tabBounds.right-stripBounds.right;
-      else if (tabBounds.left < stripBounds.left) strip.scrollLeft+=tabBounds.left-stripBounds.left;
-    }
+    revealTab(visibleTab);
     const pinned=!!current && pins.has(active);
     pin.title=pinned ? "Unpin this file preview" : "Pin this file preview";
     pin.setAttribute("aria-pressed",String(pinned));
