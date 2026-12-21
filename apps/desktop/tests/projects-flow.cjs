@@ -136,7 +136,7 @@ module.exports = async function verifyProjects(app,page,home) {
   const projectGroup = hierarchy.locator('[data-project="'+id+'"]');
   await projectGroup.getByRole("button",{name:"Review the calibration",exact:true}).waitFor();
   await page.keyboard.press("Control+Shift+f");
-  const globalInput = page.locator("#sideSessionFilter"), globalScope = page.getByLabel("Search in",{exact:true});
+  const globalInput = page.locator("#sideSessionFilter"), globalScope = page.getByRole("combobox",{name:"Search in chats",exact:true});
   assert.equal(await globalScope.inputValue(),"all");
   await globalInput.fill("Maintenance record");
   const matchLocation = page.locator(".side-match-location");
