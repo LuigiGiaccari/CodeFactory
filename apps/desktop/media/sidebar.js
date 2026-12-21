@@ -885,8 +885,26 @@
     if (!highlightLines(start,end)) void preview(selectedFile,{page:{startLine:start,endLine:end},highlightRange:true,
       repository:selectedRepository,repositoryLabel:selectedRepositoryLabel});
   };
+  let pickerPosition;
+  const inFilePicker = element => element?.closest?.("#quickOpenDialog, #commandPalette");
+  filePreview.addEventListener("blur",event=>{
+    if (previewId && inFilePicker(event.relatedTarget)) {
+      pickerPosition = {start:filePreview.selectionStart,end:filePreview.selectionEnd,direction:filePreview.selectionDirection,
+        top:filePreview.scrollTop,left:filePreview.scrollLeft};
+    }
+  });
+  filePreview.addEventListener("focus",()=>{
+    if (!pickerPosition) return;
+    // Chromium can reset the native range while returning focus from a dialog.
+    // Restore it before navigation records this visit in file history.
+    const {start,end,direction,top,left} = pickerPosition;
+    pickerPosition = undefined;
+    filePreview.setSelectionRange(start,end,direction);
+    filePreview.scrollTo(left,top);
+  });
   function clearHighlight() {
     if (movingPreview) return;
+    pickerPosition = undefined;
     rememberFileLocation();
     selectionCleared = true;
     highlighted = false;
@@ -904,6 +922,7 @@
       if (e.target === filePreview) selectionCleared = false;
       else if (e.target !== addSelection && e.target !== askSelection && !by("sidePinFile").contains(e.target) &&
           !expandPreview.contains(e.target) && !backToChat.contains(e.target) &&
+          !inFilePicker(e.target) && !by("sideFindFile").contains(e.target) &&
           !by("sideFileTabs").contains(e.target) && !pageControls.contains(e.target) &&
           !by("matchNavigation").contains(e.target)) clearHighlight();
     });
