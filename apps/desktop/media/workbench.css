@@ -564,7 +564,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   .composer-dock { width:calc(100% - 20px) }
   .composer-actions { gap:3px }
 }
-@container composer-toolbar (max-width:54rem) {
+@container composer-toolbar (max-width:50rem) {
   .composer-options { padding-inline-start:3px; gap:2px }
   #attachToggle, #writingTools { min-width:30px; min-height:30px; justify-content:center }
   .composer-actions .toolbar-label, #writingTools .disclosure-arrow, #send kbd { display:none }
