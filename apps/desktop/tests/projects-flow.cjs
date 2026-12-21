@@ -305,22 +305,21 @@ module.exports = async function verifyProjects(app,page,home) {
   const originalWindows = await ownerWindows();
   const {openTab,closeTab,focusTab} = require("./conversation-tab.cjs");
   const projectTab = await openTab(app,() => projectGroup.getByRole("button",{name:"New conversation in "+design,exact:true}).click());
-  try {
-    await projectTab.waitForFunction(title => document.getElementById("activeProjectName").textContent === title &&
-      !document.getElementById("prompt").readOnly,design);
-    assert.equal(await projectTab.locator("#sessions").inputValue(),"");
-    const prompt = "Run the second project conversation";
-    await projectTab.locator("#prompt").fill(prompt);
-    await projectTab.locator("#send").click();
-    await projectTab.locator("#chat").getByText("Second project request is streaming",{exact:true}).waitFor();
-    await focusTab(app,page);
-    assert.ok(await page.locator("#cancel").isEnabled());
-    assert.equal(await page.locator("#chat").getByText(prompt,{exact:true}).count(),0);
-    await focusTab(app,projectTab);
-    await projectTab.locator("#cancel").click();
-    await projectTab.waitForFunction(() => document.getElementById("cancel").disabled);
-    assert.equal(await projectTab.locator("#chat").getByText("pending",{exact:true}).count(),0);
-  } finally { await closeTab(projectTab); }
+  await projectTab.waitForFunction(title => document.getElementById("activeProjectName").textContent === title &&
+    !document.getElementById("prompt").readOnly,design);
+  assert.equal(await projectTab.locator("#sessions").inputValue(),"");
+  const secondPrompt = "Run the second project conversation";
+  await projectTab.locator("#prompt").fill(secondPrompt);
+  await projectTab.locator("#send").click();
+  await projectTab.locator("#chat").getByText("Second project request is streaming",{exact:true}).waitFor({state:"attached"});
+  await focusTab(app,page);
+  assert.ok(await page.locator("#cancel").isEnabled());
+  assert.equal(await page.locator("#chat").getByText(secondPrompt,{exact:true}).count(),0);
+  await focusTab(app,projectTab);
+  await projectTab.locator("#cancel").click();
+  await projectTab.waitForFunction(() => document.getElementById("cancel").disabled);
+  assert.equal(await projectTab.locator("#chat").getByText("pending",{exact:true}).count(),0);
+  await closeTab(projectTab);
   assert.ok(await page.locator("#cancel").isEnabled(),"Stopping the second conversation must leave the first running");
   const standaloneTab = await openTab(app,() => page.locator("#new").click());
   try {
