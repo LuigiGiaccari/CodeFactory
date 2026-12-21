@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("codefactory", {
   platform: ({win32:"Windows",linux:"Linux",darwin:"macOS"}[process.platform] || process.platform) + " " + process.arch,
   secondary: process.argv.includes("--codefactory-secondary"),
   copyText: text => ipcRenderer.invoke("codefactory:copy-text", text),
+  openTerminal: workspaceKey => ipcRenderer.invoke("codefactory:open-terminal", workspaceKey),
   settingsFile: (kind,openFile) => ipcRenderer.invoke("codefactory:settings-file",kind,openFile),
   pickJobFolder: () => ipcRenderer.invoke("codefactory:pick-job-folder"),
   deliveryEvidence: () => ipcRenderer.invoke("codefactory:delivery-evidence"),

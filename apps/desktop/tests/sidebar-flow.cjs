@@ -200,7 +200,7 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await page.locator("#sideFiles").click();
     const filesDivider=page.getByRole("separator",{name:"Files pane width"});
     await filesDivider.press("End");
-    assert.equal(await sideWidth(),await page.evaluate(()=>innerWidth-400));
+    assert.equal(await sideWidth(),await page.evaluate(()=>innerWidth-400-document.getElementById("projectToolRail").offsetWidth));
     await filesDivider.press("Home");
     await filesDivider.press("ArrowRight");
     assert.equal(await sideWidth(),256);
@@ -226,7 +226,7 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await page.locator("#sideProjects").click();
     const projectsDivider=page.getByRole("separator",{name:"Projects pane width"});
     await projectsDivider.press("End");
-    assert.equal(await sideWidth(),await page.evaluate(()=>innerWidth-400));
+    assert.equal(await sideWidth(),await page.evaluate(()=>innerWidth-400-document.getElementById("projectToolRail").offsetWidth));
     await page.locator("#sideConversations").click();
     assert.equal(await sideWidth(),conversationWidth+16);
     await page.locator("#sideBrowser").click();
@@ -261,6 +261,26 @@ module.exports = async function verifySidebar(app,page,workspace) {
       throw Error("The browser did not reappear after dismissing the report: "+JSON.stringify(state),{cause:error});
     }
     await page.locator("#sideConversations").click();
+    await eventually(async()=>await attached()===0);
+    const railBrowser = page.locator("#railBrowser");
+    const browserViewport = page.locator("#projectToolDrawer #sideViewport");
+    await railBrowser.click();
+    await eventually(async()=>await attached()===1);
+    assert.ok(await page.locator("#sideAddress").evaluate(input => input === document.activeElement));
+    const nativeViewport = await app.evaluate(({BrowserWindow}) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      return {bounds:win.contentView.children[0].getBounds(),zoom:win.webContents.getZoomFactor()};
+    });
+    const viewport = await browserViewport.boundingBox();
+    assert.ok(Math.abs(nativeViewport.bounds.x - (viewport.x + 1) * nativeViewport.zoom) <= 2,
+      "The native browser surface should align with the drawer viewport");
+    await page.locator("#chat").evaluate((chat, url) => {
+      chat.dispatchEvent(new CustomEvent("open-chat-link", {detail:url}));
+    },base+"/first");
+    await eventually(async()=> (await webPage(base+"/first"))?.title==="First");
+    assert.ok(await browserViewport.isVisible());
+    assert.ok(await page.locator("#sideConversationPane").isVisible());
+    await railBrowser.click();
     await eventually(async()=>await attached()===0);
     const size=await app.evaluate(({BrowserWindow})=>{
       const win=BrowserWindow.getAllWindows()[0], previous=win.getContentSize();
