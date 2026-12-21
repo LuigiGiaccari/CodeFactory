@@ -6,6 +6,8 @@ const attachments=require("../../../tests/attachment-fixture.cjs");
 const caller="typed/usage.ts", source="typed/measure.ts";
 const question="Trace the measured type error to its declaration and references.";
 const introduce="Change the inspected fixture so its next edit produces a new type diagnostic.";
+const rename="Rename the measure function to estimate using the language provider.";
+const renamed="Renamed the declaration and its references.";
 const done="Found the reported error, declaration and reference.";
 function completion(text) {
   return {choices:[{message:{role:"assistant",content:text},finish_reason:"stop"}]};
@@ -16,16 +18,24 @@ function call(id,name,args) {
 exports.reply=function(body) {
   const last=body.messages.at(-1), promptAt=body.messages.findLastIndex(m=>m.role==="user"), prompt=body.messages[promptAt]?.content;
   if (typeof prompt!=="string") return;
-  if (prompt.includes(introduce)) {
-    if (last.role==="user") return call("diagnostic-edit","write_file",{path:caller,
-      content:'import {measure} from "./measure";\nconst count: string = measure(1);\nconst next: boolean = "sample";\n'});
+  if (prompt===rename) {
+    if (last.role==="user") {
+      assert.ok(body.tools.some(tool=>tool.function.name==="rename_symbol"));
+      return call("rename-fixture","rename_symbol",{path:source,line:1,column:18,newName:"estimate"});
+    }
+    assert.match(last.content,/Renamed the symbol in 2 file/);
+    return completion(renamed);
+  }
+  if (prompt===introduce) {
+    if (last.role==="user") return call("diagnostic-edit","write_file",{path:source,
+      content:"export function measure(n: number) { return n > 0; }\n"});
     if (last.role==="tool") {
-      assert.match(last.content,/New editor diagnostics:[\s\S]*boolean/i);
+      assert.match(last.content,/New editor diagnostics:[\s\S]*typed\/usage\.ts:2:[0-9]+[^\n]*boolean/i);
       assert.doesNotMatch(last.content,/number.*assignable to type 'string'/);
       return completion("Observed the new boolean diagnostic.");
     }
   }
-  if (!prompt.includes(question)) return;
+  if (prompt.split("\n",1)[0]!==question) return;
   if (last.role==="user") {
     assert.ok(body.tools.some(t=>t.function.name==="editor_context"));
     assert.match(prompt,/2322|assignable/);
@@ -86,9 +96,17 @@ exports.verify=async function(frame,vscode,{send,reply,fresh,native}) {
   await dialog.waitFor({state:"hidden"});
   await send(frame,question);
   await reply(frame,done);
+  // The built-in TypeScript service publishes diagnostics for visible files.
+  // Keep the dependent caller in its own group while the proposal is reviewed.
+  await vscode.window.showTextDocument(ts,{viewColumn:vscode.ViewColumn.Three,preview:false,preserveFocus:true});
   await send(frame,introduce);
   await native("Editor diagnostics","ApproveEdit");
   await reply(frame,"Observed the new boolean diagnostic.");
+  await send(frame,rename);
+  await native("Semantic rename","ApproveEdit");
+  await reply(frame,renamed);
+  assert.match(await fs.readFile(join(source),"utf8"),/function estimate\(/);
+  assert.match(await fs.readFile(join(caller),"utf8"),/import \{estimate\}[\s\S]*estimate\(1\)/);
 
   await fresh(frame);
   const textFile=join("typed/selection.txt"), imageFile=join("typed/swatch.png");

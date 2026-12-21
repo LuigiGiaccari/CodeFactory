@@ -35,6 +35,21 @@ test("range reads preserve original UTF-8 bytes and inclusive lines in large mix
   assert.equal(await tool("read_file",{startLine:2}),"last");
 });
 
+test("a near match identifies the passage and difference without authorizing a write",async t=>{
+  const {root,home,file,tool}=await setup(t);
+  const content="\uFEFFfirst\r\nheading\r\n  const width = 24;\r\nreturn width;\r\nend";
+  await fs.writeFile(file,content);
+  const args={path:"example.txt",oldText:"heading\n  const width = 42;\nreturn width;",newText:"change"};
+  const approveEdit=()=>assert.fail("approximate matches must not reach approval");
+  await assert.rejects(tool("replace_text",args,approveEdit),/lines 2–4[\s\S]*differing line: 3[\s\S]*42;[\s\S]*24;/);
+  await assert.rejects(modeCall({name:"replace_text",arguments:JSON.stringify(args)},{
+    home,root,approveEdit,session:{mode:"act",actPermissions:{read:false,edit:true,commands:false,mcp:false,web:false}}
+  }),err=>/differing line: 3/.test(err.message) && !err.message.includes("24;"));
+  await assert.rejects(tool("replace_text",{oldText:"completely unrelated",newText:"x"},approveEdit),err=>
+    /No exact match/.test(err.message) && !err.message.includes("Closest passage"));
+  assert.equal(await fs.readFile(file,"utf8"),content);
+});
+
 test("strict decoding rejects invalid chunks, binary text, oversized ranges and missing files",async t=>{
   const {file,tool}=await setup(t);
   const read = () => tool("read_file",{startLine:1,endLine:1});

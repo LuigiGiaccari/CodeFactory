@@ -9,6 +9,7 @@
 <button id="moreActions" popovertarget="conversationActions">Conversation actions</button>
 <div id="conversationActions" popover="auto" role="group" aria-label="Conversation actions">
   <button id="toggleSuggestions" type="button" aria-pressed="true" title="Use the selected model for follow-up suggestions in this conversation">Inline suggestions: on</button>
+  <button id="manageSchedule" type="button" aria-haspopup="dialog" aria-controls="scheduleDialog" hidden>Scheduled follow-up</button>
   <button id="jobs" hidden>Background jobs</button><button id="mail" hidden>Conversation messages</button><button id="restart" hidden>Restart from a message</button>
   <button id="rules">Instructions</button><button id="memory">Memory</button><button id="trees">Worktrees</button>
   <button id="compact" hidden>Compact context</button><button id="report" hidden>Report conversation</button>
@@ -135,6 +136,20 @@
 <label id="contextQueryField" hidden>Symbol name <input id="contextQuery"></label><label id="contextPathField">Workspace file <input id="contextPath" placeholder="All workspace files"></label><div class="tools" id="contextPositionFields" hidden><label>Line <input id="contextLine" type="number" min="1"></label><label>Column <input id="contextColumn" type="number" min="1"></label></div>
 <button id="queryContext">Search</button><p role="status"></p><label>Results <select id="contextResults" size="5"></select></label><pre id="contextDetail"></pre><div class="tools"><button id="openContext">Open location</button><button id="attachContext">Attach result</button><button id="closeContext">Close</button></div></dialog>
 <dialog id="restartDialog"><h2>Restart from a message</h2><p>The selected message becomes the draft in a new conversation. The original conversation stays available.</p><label>Earlier message <select id="restartTurn"></select></label><p role="status"></p><pre id="restoreDiff"></pre><div class="tools"><button id="forkKeep">Restart and keep files</button><button id="forkRestore">Restart and restore reviewed files</button><button id="closeRestart">Cancel</button></div></dialog>
+<dialog id="scheduleDialog" aria-labelledby="scheduleHeading">
+  <h2 id="scheduleHeading">Scheduled follow-up</h2>
+  <p>Runs while this conversation is open. Reopening it sends one overdue follow-up.</p>
+  <form id="scheduleForm">
+    <label>Message <textarea id="schedulePrompt" maxlength="8000" rows="3" required></textarea></label>
+    <label>First run (local time) <input id="scheduleAt" type="datetime-local" step="1" required></label>
+    <div class="tools"><label>Runs <input id="scheduleCount" type="number" min="1" max="10" value="1" required></label>
+      <label>Minutes between runs <input id="scheduleInterval" type="number" min="1" max="43200" value="20" required></label></div>
+    <button type="submit">Schedule</button>
+  </form>
+  <p id="scheduledDetails"></p><p id="scheduleStatus" role="status"></p>
+  <button type="button" id="cancelSchedule" hidden>Cancel remaining runs</button>
+  <button type="button" id="closeSchedule">Close</button>
+</dialog>
 <dialog id="jobsDialog" aria-labelledby="jobHeading"><h2 id="jobHeading">Background jobs</h2>
 <fieldset id="jobFields"><label>Program <input id="jobCommand" placeholder="Executable"></label>
 <label>Working folder in workspace <input id="jobFolder" placeholder=". (workspace root)"></label>

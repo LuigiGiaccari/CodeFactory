@@ -5,7 +5,7 @@ const path = require("node:path");
 const prompt = "Show the transcript formatting fixture";
 const code = 'const tag = "<img src=x>";\nconsole.log(tag);\n';
 const list = Array.from({length: 90}, (_, index) => "- Result " + (index + 1)).join("\n");
-let sendMore, finish;
+let sendMore, finish, sourceId;
 
 exports.respond = function respond(request, send, response) {
   if (request.messages.at(-1)?.content !== prompt) return false;
@@ -14,6 +14,7 @@ exports.respond = function respond(request, send, response) {
   sendMore = () => send("1. Check the output\n2. Compare results\n");
   finish = () => {
     send("### Finished\n\nSee [the retry guide](<docs/Retry guide (current).md>) and `src/retry.js:42`. Compare src/retry.js:2.\n\n");
+    send("[Earlier decision](codefactory://chat/"+sourceId+"/0)\n\n");
     send("See [archived notes](docs/retry(archived).md#L2).\n\n");
     send("[External](https://example.test/) [Parent](../file.txt) [Absolute](/file.txt) [Git](.git/config) [Encoded parent](%2e%2e/file.txt)\n\n");
     send("```\nsrc/retry.js:8\n```");
@@ -22,7 +23,8 @@ exports.respond = function respond(request, send, response) {
   return true;
 };
 
-exports.verify = async function verify({ page, workspace }) {
+exports.verify = async function verify({ page, workspace, sourceSession }) {
+  sourceId = sourceSession;
   await fs.mkdir(path.join(workspace,"docs"),{recursive:true});
   await fs.writeFile(path.join(workspace,"docs","Retry guide (current).md"),"Retry guide\n");
   await fs.writeFile(path.join(workspace,"docs","retry(archived).md"),"Archived notes\nOlder behavior\n");
@@ -76,6 +78,11 @@ exports.verify = async function verify({ page, workspace }) {
   if (process.env.CODEFACTORY_QA_SCREENSHOT_DIR)
     await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"reply-file-reference.png")});
   await page.locator("#sideConversations").click();
+  await last.getByRole("button",{name:"Earlier decision",exact:true}).click();
+  await page.waitForFunction(source => document.getElementById("sessions").value === source &&
+    document.activeElement?.dataset.messageIndex === "0",sourceId);
+  await page.locator('[data-session-id="'+id+'"]').click();
+  await last.getByRole("heading",{name:"Finished"}).waitFor();
   console.log("Workspace Markdown references and inline path:line controls opened the current file at the requested line.");
   console.log("Desktop formats streaming and restored replies and respects the reader's scroll position.");
 };

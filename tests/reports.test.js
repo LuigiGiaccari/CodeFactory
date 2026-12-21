@@ -3,10 +3,17 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { writeReport } from "../packages/engine/reports.js";
+import { productVersion, writeReport } from "../packages/engine/reports.js";
 import { secondaryText } from "../packages/engine/suggestions.js";
 import { fileTurnFailure, issueReporting, prepareIssue, publishIssue } from "../packages/engine/issues.js";
 import { withSession } from "../packages/engine/sessions.js";
+
+test("the engine advertises the same release version as every packaged client",async () => {
+  for (const name of ["package.json","apps/desktop/package.json","apps/editor/package.json"]) {
+    const manifest = JSON.parse(await fs.readFile(new URL("../"+name,import.meta.url),"utf8"));
+    assert.equal(productVersion,manifest.version,name);
+  }
+});
 
 test("private reports omit messages and tool output by default, redact explicit transcripts, and require reviewed contents for GitHub", async t => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(),"cf-report-"));

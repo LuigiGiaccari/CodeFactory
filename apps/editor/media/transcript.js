@@ -3,6 +3,18 @@
 function markdownReply(body) {
   let list, fence, paragraph, preview;
 
+  function appendText(node,text) {
+    let start = 0;
+    for (const match of text.matchAll(/`[^`\n]*`|!?\[([^\[\]\n]+)\]\((codefactory:\/\/chat\/[^()\s]+)\)/gi)) {
+      if (!match[1] || match[0][0] === "!") continue;
+      const citation = conversationCitation(match[1],match[2]);
+      if (!citation) continue;
+      node.append(text.slice(start,match.index),citation);
+      start = match.index+match[0].length;
+    }
+    node.append(text.slice(start));
+  }
+
   function codeBlock(language) {
     const block = document.createElement("div");
     block.className = "reply-code";
@@ -64,12 +76,12 @@ function markdownReply(body) {
         body.append(list);
       }
       const entry = document.createElement("li");
-      entry.textContent = item[3];
+      appendText(entry,item[3]);
       list.append(entry);
     } else if (heading) {
       paragraph = list = undefined;
       const title = document.createElement("h" + heading[1].length);
-      title.textContent = heading[2].replace(/\s+#+\s*$/, "");
+      appendText(title,heading[2].replace(/\s+#+\s*$/, ""));
       body.append(title);
     } else if (!text.trim()) {
       paragraph = list = undefined;
@@ -82,7 +94,7 @@ function markdownReply(body) {
       } else {
         paragraph.append("\n");
       }
-      paragraph.append(document.createTextNode(text));
+      appendText(paragraph,text);
     }
   }
 
