@@ -114,19 +114,22 @@ export async function tryWorkerModels(candidates, signal, request) {
   }
 }
 
-export async function consultModel(config, args, {select,trackedCall,clean,signal}) {
+export async function consultModel(config, args, {select,trackedCall,clean,signal,subagent}) {
   if (typeof args?.task !== "string" || !args.task.trim() || Buffer.byteLength(args.task) > 1024*1024)
     throw Error("Provide a nonempty worker task of at most 1 MiB.");
   const task = clean(args.task);
   const messages = [{role:"system",content:"Answer the delegated task concisely using only the supplied information."},
     {role:"user",content:task}];
-  const choice = await select(task,args.model,messages);
-  return tryWorkerModels(choice.candidates,signal,async id=>{
-    const answer = await trackedCall("consultation",{model:id,connection:config.connection,messages,
-      options:completionOptions(config,choice,id),signal});
-    if (!answer.text?.trim() || answer.toolCalls?.length)
-      throw Object.assign(Error("The consulted model did not return a text response."),{retryable:true});
-    const text = clean(answer.text);
-    return JSON.stringify({model:id,text:excerpt(text,4000),...(text.length > 4000 && {truncated:true})});
+  return subagent("Consultation",task,async observer=>{
+    const choice = await select(task,args.model,messages);
+    return tryWorkerModels(choice.candidates,signal,id=>observer.attempt(id,async ()=>{
+      const answer = await trackedCall("consultation",{model:id,connection:config.connection,messages,
+        options:completionOptions(config,choice,id),signal});
+      if (!answer.text?.trim() || answer.toolCalls?.length)
+        throw Object.assign(Error("The consulted model did not return a text response."),{retryable:true});
+      const text = clean(answer.text);
+      observer.message("Assistant",text);
+      return JSON.stringify({model:id,text:excerpt(text,4000),...(text.length > 4000 && {truncated:true})});
+    }));
   });
 }

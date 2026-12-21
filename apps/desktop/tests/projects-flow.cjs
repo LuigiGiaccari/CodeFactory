@@ -51,8 +51,25 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.waitForFunction(title => document.activeElement?.getAttribute("aria-label") === "Rename project "+title,design);
   assert.equal(JSON.parse(await fs.readFile(path.join(home,"desktop","settings.json"),"utf8")).projects[0].name,design);
   assert.equal(await folders.locator("button").count(),2);
+  const {projectHome} = require("../projects.cjs");
+  const id = await projects.locator('[aria-current="true"]').getAttribute("data-key");
+  const {privateActions} = await import("../../../packages/engine/private-state.js");
+  const memory = privateActions({home,config:{},projectMemoryHome:projectHome(home,{id})});
+  const projectNote = await memory.addMemory({workspace:first,scope:"project",text:"Shared bench procedures"});
   await folders.getByTitle(second,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"measurements"}).waitFor();
+  await page.locator("#settingsToggle").click();
+  assert.equal(await page.locator("#memoryWorkspace").innerText(),second);
+  assert.equal(await page.locator("#memoryProject").innerText(),design);
+  await page.locator('[data-settings-file="project"]').click();
+  const projectPreview=page.locator("#settingsFileDialog");
+  await projectPreview.locator("#openSettingsFileExternally").waitFor();
+  assert.equal(await projectPreview.locator("#settingsFilePath").textContent(),
+    await fs.realpath(path.join(projectHome(home,{id}),"memory","project.json")));
+  assert.deepEqual(JSON.parse(await projectPreview.locator("#settingsFileContents").textContent()),[projectNote]);
+  await projectPreview.getByRole("button",{name:"Done"}).click();
+  await page.locator("#closeSettings").click();
+  await memory.removeMemory({workspace:second,scope:"project",id:projectNote.id});
   await page.locator("#sideFiles").click();
   await page.locator('#sideTree [data-path="results.txt"]').click();
   await page.waitForFunction(() => document.querySelector("#sideFilePreview").value === "Test fixture measurements");
@@ -108,8 +125,6 @@ module.exports = async function verifyProjects(app,page,home) {
   await rename.getByLabel("Conversation title").press("Enter");
   await measurements.waitFor();
   const {withSession} = await import("../../../packages/engine/sessions.js");
-  const {projectHome} = require("../projects.cjs");
-  const id = await projects.locator('[aria-current="true"]').getAttribute("data-key");
   await withSession(projectHome(home,{id}),second,undefined,async(session,_root,save) => {
     session.title = "Instrument log";
     session.messages = Array.from({length:160},(_,i) => ({
@@ -253,6 +268,49 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#prompt").fill("wait");
   await page.locator("#send").click();
   await page.locator("#chat").getByText("pending",{exact:true}).waitFor({state:"attached"});
+  await page.locator("#sideConversations").click();
+  const saved = page.locator("#sideSessionList").getByRole("button",{name:"Review the measurements",exact:true});
+  const chatWindowIds = () => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()
+    .filter(win => win.webContents.getURL().endsWith("/index.html")).map(win=>win.id));
+  const previousWindows = await chatWindowIds();
+  const opened = app.waitForEvent("window");
+  await saved.dblclick();
+  const target = await opened;
+  try {
+    const targetId = await saved.getAttribute("data-session-id");
+    await target.waitForFunction(id => document.getElementById("sessions").value === id &&
+      !document.getElementById("prompt").readOnly,targetId);
+    const prompt = "Check this saved conversation during the other reply";
+    await target.locator("#prompt").fill(prompt);
+    await target.locator("#send").click();
+    await target.waitForFunction(prompt => document.getElementById("cancel").disabled &&
+      [...document.querySelectorAll('#chat article[data-role="user"] .turn-body')].at(-1)?.textContent === prompt &&
+      [...document.querySelectorAll('#chat article[data-role="assistant"] .turn-body')].at(-1)?.textContent === "sample answer",prompt);
+    assert.equal(await target.locator("#chat").getByText("pending",{exact:true}).count(),0);
+    assert.equal(await page.locator("#chat").getByText(prompt,{exact:true}).count(),0);
+    await target.locator("#sideSessionList").getByRole("button",{name:"Compare the drawing specification",exact:true}).click();
+    await page.waitForFunction(()=>document.hasFocus());
+    assert.ok(await page.locator("#cancel").isEnabled());
+    assert.equal((await chatWindowIds()).filter(id => !previousWindows.includes(id)).length,1);
+  } finally { await target.close(); }
+  const treeOpened = app.waitForEvent("window");
+  await projectGroup.getByRole("button",{name:"Maintenance record",exact:true}).click();
+  const treeWindow = await treeOpened;
+  try {
+    await treeWindow.locator("#chat article").getByText("pressure-boundary 0",{exact:true}).waitFor();
+    assert.equal(await treeWindow.locator("#activeProjectName").innerText(),design);
+  } finally { await treeWindow.close(); }
+  await page.locator("#sideFilterToggle").click();
+  await globalInput.fill("archived compass");
+  const searchOpened = app.waitForEvent("window");
+  await page.locator(".side-match").click();
+  const searchWindow = await searchOpened;
+  try {
+    await searchWindow.locator('#chat article.search-hit:focus[data-message-index="17"]').waitFor();
+    assert.equal(await searchWindow.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"archived compass");
+  } finally { await searchWindow.close(); }
+  await globalInput.press("Escape");
+  console.log("During a streamed reply the sidebar opened saved chats, worktrees and exact search hits, and returned to the live turn.");
   await peer.locator("#sideConversations").click();
   const live = peer.locator("#sideActiveList").getByRole("button",{name:"Show active conversation: Compare the drawing specification",exact:true});
   await live.locator('[data-status="running"]').waitFor();

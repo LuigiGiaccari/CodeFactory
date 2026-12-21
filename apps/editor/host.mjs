@@ -376,7 +376,7 @@ export function createChatHost(api) {
         }
         if (adoptedPermissions) await api.setSetupPermissions?.(setupKey,undefined);
       } else if (message.type === "ready") {
-        await activateWorkspace();
+        await activateWorkspace(false,message);
         if (!cleanupTimer) {
           const collect=async ()=>{
             cleanupTimer=setTimeout(collect,24*60*60*1000);
@@ -455,6 +455,15 @@ export function createChatHost(api) {
         const favoriteModels = message.type === "getModelFavorites" ? await instance.favoriteModels({workspace}) :
           await instance.setModelFavorite({workspace, id:message.id, favorite:message.favorite});
         post("modelFavorites", {favoriteModels});
+      } else if (message.type === "subagentConversation") {
+        const key = message.conversationKey, owner = sessionId, root = workspace;
+        if (key !== conversationKey || !owner) return;
+        try {
+          const messages = await (await getEngine()).subagentConversation({workspace:root,sessionId:owner,start:message.start,id:message.id});
+          post("subagentConversation",{conversationKey:key,id:message.id,messages});
+        } catch {
+          post("subagentConversation",{conversationKey:key,id:message.id,error:"Could not load this conversation. Reopen it to try again."});
+        }
       } else if (message.type === "historyPage") {
         const page=await (await getEngine()).conversationPage({workspace,sessionId,before:message.before});
         post("historyPage",{...page,prepend:message.before!=null,gapAfter:message.gapAfter});
@@ -941,7 +950,7 @@ export function createChatHost(api) {
         if (!sessions.some((s) => s.sessionId === message.sessionId))
           throw Error("This conversation is unavailable in the current workspace.");
         const instance = await getEngine();
-        await resume(instance,message.sessionId,message.focusIndex);
+        await resume(instance,message.sessionId,message.focusIndex,message.focusText);
       } else if (message.type === "run" || message.type==="executePlan") {
         const scheduledId = message[scheduledTrigger];
         if (scheduledId && (message.conversationKey !== conversationKey || lifetime.signal.aborted)) return;
@@ -959,7 +968,7 @@ export function createChatHost(api) {
           conversationKey = randomUUID();
           acceptsSteering = !message.sideQuestion;
           const activeTitle = !sessionId && (scheduledPrompt || message.prompt)?.trim().slice(0,100);
-          post("running",{conversationKey,sideQuestion:message.sideQuestion === true,...(activeTitle && {activeTitle}),...(scheduledPrompt && {scheduledPrompt})});
+          post("running",{conversationKey,sideQuestion:message.sideQuestion === true,...(message.type==="executePlan" && {executingPlan:true}),...(activeTitle && {activeTitle}),...(scheduledPrompt && {scheduledPrompt})});
         }
         if (!scheduledId) start();
         let lastTurn, work, replyIndex, userMessageIndex, outcome = "cancelled";
@@ -1018,6 +1027,7 @@ export function createChatHost(api) {
               }
             },
             onToolCommentary(index) { post("toolCommentary",{conversationKey,index}); },
+            onSubagent(agent) { post("subagentUpdate",{conversationKey,agent}); },
             onAnswerConfirmed() { post("answerConfirmed",{conversationKey}); },
             onUsageChanged,
             onJobStarted({sessionId:owner,job}) {
@@ -1217,6 +1227,7 @@ export function createChatHost(api) {
     if (message.type === "estimateContext") return runRequested ? Promise.resolve() : estimateDraft(message);
     if (message.type === "findMentions") return runRequested ? Promise.resolve() : context.findMentions(message,workspace);
     if (message.type === "attachmentThumbnail") return dispatch(message);
+    if (message.type === "subagentConversation") return dispatch(message);
     if (message.type === "testMcpConnection") return testMcpConnection(message);
     if (message.type === "cancelMcpConnectionTest") {
       if (message.conversationKey === connectionTest?.key && message.ticket === connectionTest?.ticket)
@@ -1310,7 +1321,8 @@ export function createChatHost(api) {
     });
   }
   return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, discardAttachmentDraft:context.discardParked,
-    activeWorkspace:()=>workspace, activeTree:()=>tree, activeSession:()=>sessionId, cancel: () => {
+    isRunning:()=>runRequested, activeWorkspace:()=>workspace, activeTree:()=>tree,
+    activeSession:({includeRunning=false}={})=>sessionId ?? (includeRunning && runRequested ? activeUsageSession : undefined), cancel: () => {
     context.clearMentions();
     estimation?.abort();
     suggestionRequest?.controller.abort();

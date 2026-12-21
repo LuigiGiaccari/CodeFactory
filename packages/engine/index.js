@@ -43,7 +43,8 @@ import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, re
 import { createMcpTools } from "./mcp.js";
 import { mcpProfileSettings } from "./mcp-settings.js";
 import { webSearchTool, webSearchProposal, searchWeb } from "./web-search.js";
-import { expandJournal, inferencePage, lastMessageIndex, openingPrompt, saveTurnWork } from "./history.js";
+import { expandJournal, inferencePage, lastMessageIndex, openingPrompt, saveSubagent, saveTurnWork, subagentConversation } from "./history.js";
+import { trackSubagents } from "./subagents.js";
 export { readSelection, readImage };
 
 function projectionLimit(selection,entry) {
@@ -261,6 +262,20 @@ async function runTurn(config, home, session, root, save, request, input, permis
 
   const scope = {home:input.preferencesHome,projectMemoryHome:input.projectMemoryHome, workspace:root, config};
   let notes = "";
+  const workerPrivateText = new Set();
+  let redactWorkerNotes = text=>text;
+  function captureWorkerNotes(selected) {
+    const previous = workerPrivateText.size;
+    for (const {text} of selected) {
+      // Workers can quote an individual line or return it inside a JSON tool result.
+      for (const part of [text,...text.split(/\r?\n/)].map(value=>value.trim()).filter(Boolean)) {
+        workerPrivateText.add(part);
+        workerPrivateText.add(JSON.stringify(part).slice(1,-1));
+      }
+    }
+    if (workerPrivateText.size !== previous)
+      redactWorkerNotes = privateRuleFilter(workerPrivateText,"[private memory]");
+  }
   const memoryAllowed = toolsEnabled && await memoryEnabled(scope);
   const editor = toolsEnabled && input.editorTools;
   const project = projectContext(toolsEnabled ? session.projectRoots : [],home,input.preferencesHome);
@@ -371,7 +386,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const initialRoute = selectMain(true);
   const memoryModel = initialRoute.model ?? compactableModel(initialRoute);
   if (memoryModel) {
-    notes = await memoryPrompt({...scope,prompt:request.content,session,save,model:memoryModel});
+    notes = await memoryPrompt({...scope,prompt:request.content,session,save,model:memoryModel,onNotes:save && captureWorkerNotes});
     if (notes) routing.estimatedTokens = estimateInput();
   }
   // Drafts use a private in-memory snapshot. Stop before classification, compaction, or a provider call.
@@ -440,7 +455,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
     return true;
   }
   const runJob = turnJobTools({home,root,session,start,signal,approveCommand,onCommand:recordCommand,onJobStarted:input.onJobStarted});
-  const investigate = turnInvestigations({tools,signal,read:call=>dispatchTool(call,true),
+  const subagent = trackSubagents({signal,callerModel:()=>choice.candidates[current],
+    clean:text=>redactWorkerNotes(secondaryText(config,notes ? [...privateLines,notes] : privateLines)(clean(text))),onUpdate:input.onSubagent,
+    store:(agent,messages)=>saveSubagent(home,root,session,input.sideTurnStart ?? start,agent,messages)});
+  const investigate = turnInvestigations({tools,signal,subagent,read:call=>dispatchTool(call,true),
     select:(question,requested,messages,definitions,previous)=>
       chooseWorker(question,requested,messages,definitions,previous,true),
     rules:async()=>{
@@ -546,7 +564,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (known && call.name === "consult_model") {
       const redact = secondaryText(config,privateLines);
       return {content:await consultModel(config,JSON.parse(call.arguments),{
-        select:chooseWorker,trackedCall,signal,clean:text=>redact(clean(text))})};
+        select:chooseWorker,trackedCall,signal,subagent,clean:text=>redact(clean(text))})};
     }
     if (known && call.name === "web_search") {
       const proposal = webSearchProposal(JSON.parse(call.arguments),root);
@@ -593,7 +611,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     if (isMemory(call)) {
       if (!memoryAllowed) throw new Error("Private memory is disabled.");
-      return memoryCall({...scope,call,model:choice.candidates[current],approveMemory:input.approveMemory,signal});
+      return memoryCall({...scope,call,model:choice.candidates[current],approveMemory:input.approveMemory,signal,onNotes:captureWorkerNotes});
     }
     return workspaceTool(call);
   }
@@ -1144,6 +1162,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     },
     sessions: (workspace,includeDraftId) => listSessions(home,workspace,undefined,false,includeDraftId),
     originalPrompt: async ({workspace,sessionId}) => openingPrompt(home,await readManifest(home,workspace,sessionId)),
+    subagentConversation: async ({workspace,sessionId,start,id}) =>
+      subagentConversation(home,await readManifest(home,workspace,sessionId),start,id),
     renameConversation: ({workspace,sessionId,title}) => withWorktreeRun(home,workspace,
       ()=>organizeSession(home,workspace,{sessionId,action:"rename",title})),
     deleteConversation: ({workspace,sessionId}) => withWorktreeRun(home,workspace,()=>deleteSession(home,workspace,sessionId)),
@@ -1194,7 +1214,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           const routeConfig = await routingConfig(root);
           return runSideQuestion(session,save,(scratch,saveExchange,userIndex) =>
             runConversation(routeConfig,home,scratch,root,saveExchange,request,
-              {...input,prepared,activity,inspector,work:{files:[],commands:[]},preferencesHome,projectMemoryHome,steering:undefined,
+              {...input,prepared,activity,inspector,work:{files:[],commands:[]},preferencesHome,projectMemoryHome,steering:undefined,sideTurnStart:userIndex,
                 onAttachmentReceipt:receipt => input.onAttachmentReceipt?.({...receipt,index:userIndex})}),
             error => activity.finish(input.signal?.aborted || error.code === "BUDGET_REACHED" ? "cancelled" : "failed"));
         }

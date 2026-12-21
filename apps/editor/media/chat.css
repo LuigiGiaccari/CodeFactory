@@ -341,4 +341,12 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 .resource-switch:disabled { opacity:.5; cursor:default }
 @media (forced-colors:active) { input.resource-switch { appearance:auto } .resource-switch::before { display:none } }
 #customizationsStatus:empty { display:none }
+.subagent-tree { margin:.75em 0; min-width:0; overflow-wrap:anywhere; text-align:start }
+.subagent-tree ul,.subagent-tree ol { margin:.4em 0; padding:0; list-style:none }
+.subagent-tree .subagent-children,.subagent-tree .subagent-exchange { margin-inline-start:.35em; padding-inline-start:1em; border-inline-start:1px solid color-mix(in srgb,currentColor 30%,transparent) }
+.subagent-tree .subagent { margin:.4em 0 }
+.subagent-tree summary { cursor:pointer }
+.subagent-tree .subagent-caption { display:block; font-size:.85em; margin-inline-start:1.2em; opacity:.83 }
+.subagent-tree pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:22rem; overflow:auto; margin:.2em 0 .7em }
+#subagentCount { cursor:pointer; font:inherit; justify-self:start }
 #rewriteDialog pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:24vh; overflow:auto }

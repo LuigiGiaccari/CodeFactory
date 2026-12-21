@@ -16,7 +16,7 @@ export const investigationTool = {type:"function",function:{
 
 const instruction = "You are a read-only investigator answering one question for the conversation. Inspect the selected workspace with the available read tools. Return a concise answer with file paths and line numbers. Say what you could not verify.";
 
-export function turnInvestigations({tools,read,callModel,rules,select,signal}) {
+export function turnInvestigations({tools,read,callModel,rules,select,signal,subagent}) {
   const allowed = tools.filter(tool => readNames.has(tool.function.name));
   const available = new Set(allowed.map(tool => tool.function.name));
   let remaining = maxTasks;
@@ -35,21 +35,22 @@ export function turnInvestigations({tools,read,callModel,rules,select,signal}) {
   async function investigate(question,requestedModel) {
     const history = [{role:"user",content:question}];
     let calls = 0, inspections = 0, priorRoute;
-    try {
+    async function run(observer) {
       for (let turn=0;turn<rounds;turn++) {
         signal?.throwIfAborted();
         const definitions = turn+1 < rounds ? allowed : [];
         const messages = [{role:"system",content:[instruction,await rules()].filter(Boolean).join("\n\n")},...history];
         const route = await select(question,requestedModel,messages,definitions,priorRoute);
-        const {id,response} = await tryWorkerModels(route.candidates,signal,async id=>{
+        const {id,response} = await tryWorkerModels(route.candidates,signal,id=>observer.attempt(id,async ()=>{
           calls++;
           const response = await callModel(messages,definitions,{id,route});
           if (!response.text?.trim() && !response.toolCalls?.length)
             throw Object.assign(Error("The investigator returned no answer."),{retryable:true});
           return {id,response};
-        });
+        }));
         priorRoute = {...route,model:id};
         const requested = response.toolCalls ?? [];
+        if (response.text) observer.message("Assistant",response.text);
         if (!requested.length) {
           return {question,status:"completed",model:id,answer:excerpt(response.text.trim(),4000),calls,inspections};
         }
@@ -58,16 +59,21 @@ export function turnInvestigations({tools,read,callModel,rules,select,signal}) {
         history.push({role:"assistant",content:null,toolCallModel:id,tool_calls:requested.map(({id,name,arguments:args})=>
           ({id,type:"function",function:{name,arguments:args}}))});
         for (const call of requested) {
+          observer.tool(call,available.has(call.name));
           let result = "This investigation permits only the listed read tools.";
           if (available.has(call.name)) {
             inspections++;
             try { result = (await readOne(call)).content; }
             catch (error) { signal?.throwIfAborted(); result = "Read failed: " + error.message; }
           }
-          history.push({role:"tool",tool_call_id:call.id,content:excerpt(result,4000)});
+          const content = excerpt(result,4000);
+          history.push({role:"tool",tool_call_id:call.id,content});
+          observer.message("Tool result",content);
         }
       }
-    } catch (error) {
+    }
+    try { return await subagent("Investigation",question,run); }
+    catch (error) {
       signal?.throwIfAborted();
       return {question,status:"failed",error:excerpt(error.message,400),calls,inspections};
     }

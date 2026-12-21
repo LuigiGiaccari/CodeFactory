@@ -51,6 +51,19 @@ export function lastMessageIndex(session) {
   return (session.messageOffset ?? 0) + session.messages.length - 1;
 }
 
+export async function saveSubagent(home,root,session,start,agent,messages) {
+  const part = await storePart(home,root,[messages]);
+  const turns = session.subagentTurns ??= {};
+  (turns[start] ??= []).push({...agent,part});
+}
+
+export async function subagentConversation(home,manifest,start,id) {
+  const agent = Number.isSafeInteger(start) && manifest.subagentTurns?.[start]?.find(item=>item.id===id);
+  if (!agent) throw Error("This sub-agent conversation is unavailable.");
+  const [messages] = await readPart(home,agent.part);
+  return messages;
+}
+
 // Keep review evidence out of model context and the frequently rewritten
 // manifest. Forked histories share the immutable proof with their parent.
 export async function saveTurnWork(home,root,session,work) {
@@ -398,6 +411,8 @@ export async function historyPage(home,manifest,{before,limit=50}) {
     }
     if (work) [entry.work]=await readPart(home,work.part);
     if (attachments.has(entry.index)) entry.attachments=attachments.get(entry.index);
+    const agents = manifest.subagentTurns?.[entry.index];
+    if (agents?.length) entry.subagents = agents.map(({part,...summary})=>summary).sort((a,b)=>a.sequence-b.sequence);
     if (turn?.metrics?.endedAt) entry.turnEnd = {endedAt:turn.metrics.endedAt,outcome:turn.metrics.outcome};
     entries.push(entry);
     pageBytes += bytes;
