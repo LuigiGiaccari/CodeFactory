@@ -24,7 +24,6 @@ contextBridge.exposeInMainWorld("codefactory", {
   sidebarConversations: () => ipcRenderer.invoke("codefactory:sidebar-conversations"),
   focusSidebarConversation: windowId => ipcRenderer.invoke("codefactory:focus-sidebar-conversation", windowId),
   prWatches: request => ipcRenderer.invoke("codefactory:pr-watches",request),
-  attention: request => ipcRenderer.invoke("codefactory:attention",request),
   searchProject: (id,query,scope) => ipcRenderer.invoke("codefactory:search-project",id,query,scope),
   organizeConversation: request => ipcRenderer.invoke("codefactory:organize-conversation", request),
   renameProject: (id,name) => ipcRenderer.invoke("codefactory:rename-project",id,name),
@@ -33,6 +32,7 @@ contextBridge.exposeInMainWorld("codefactory", {
   pasteImages: request => ipcRenderer.invoke("codefactory:paste-images", request),
   dropFiles: (files, key) => ipcRenderer.invoke("codefactory:drop-files", key, files.map(file=>webUtils.getPathForFile(file))),
   browser: request => ipcRenderer.send("codefactory:browser", request),
+  chooseConversationBrowser: url => ipcRenderer.invoke("codefactory:conversation-link", url),
   annotatePreview: request => ipcRenderer.invoke("codefactory:annotate-preview", request),
   postMessage: (value) => ipcRenderer.send("codefactory:request", value),
   onMessage: (fn) => {

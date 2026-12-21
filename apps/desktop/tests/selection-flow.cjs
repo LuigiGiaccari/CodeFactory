@@ -12,6 +12,8 @@ const prompt = "Discuss these two selections.";
 
 async function attachCode(page, excerpt, action = "#sideAddSelection") {
   const preview=page.locator("#sideFilePreview");
+  if (!await preview.isVisible()) await page.locator('#sideFileTabs [data-path="src/selections.js"]').click();
+  await page.locator("#sideSearchCurrentFile").waitFor();
   await preview.focus();
   await preview.evaluate((element,text)=>{
     const start=element.value.indexOf(text);
@@ -97,7 +99,8 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
   const file=path.join(workspace,"src","selections.js");
   const rule = "Keep the original return value in explanations.";
   await fs.writeFile(path.join(workspace,"src","AGENTS.md"),rule);
-  await fs.writeFile(file,removed+"\r\n"+fileMarker+" "+code+" "+fileMarker+"\r\n"+("another line\r\n").repeat(50));
+  const source=removed+"\r\n"+fileMarker+" "+code+" "+fileMarker+"\r\n"+("another line\r\n").repeat(50);
+  await fs.writeFile(file,source);
   await page.locator("#sideFiles").click();
   await page.locator("#sideFilesRefresh").click();
   const src = page.locator('#sideTree [data-path="src"]');
@@ -116,6 +119,8 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
   await attachCode(page,removed);
   assert.equal(await page.locator("#prompt").inputValue(),"");
   await page.locator("#attachment .attachment-open").click();
+  await page.waitForFunction(text=>document.querySelector("#attachmentText").textContent===text,removed);
+  await fs.writeFile(file,source);
   await page.locator("#removeAttachment").click();
   await page.locator("#attachmentsDialog[open]").waitFor({state:"hidden"});
   await attachCode(page,removed,"#sideAskSelection");

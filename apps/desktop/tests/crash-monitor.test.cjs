@@ -8,7 +8,7 @@ function fixture(t) {
   const win = new EventEmitter();
   win.webContents = new EventEmitter();
   const reports = [];
-  const monitor = monitorChatWindow(win, {record(report) { reports.push(report); return report; }});
+  const monitor = monitorChatWindow(win.webContents, {record(report) { reports.push(report); return report; }});
   return {win, contents:win.webContents, monitor, reports};
 }
 
@@ -37,7 +37,7 @@ test("normal exits, aborted loads and failed subframes leave no pending incident
   contents.emit("did-start-navigation", {isMainFrame:true,isSameDocument:true});
   contents.emit("did-finish-load");
   t.mock.timers.tick(5000);
-  win.emit("close");
+  monitor.stop();
   contents.emit("did-fail-load", {}, -2, "closing", "private URL", true);
   contents.emit("render-process-gone", {}, {reason:"killed",exitCode:1});
   assert.deepEqual(reports, []);
@@ -60,7 +60,7 @@ test("renderer loss during navigation upgrades the existing load failure", () =>
   const win = new EventEmitter();
   win.webContents = new EventEmitter();
   const writes = [];
-  monitorChatWindow(win, {record(report, priorId) {
+  monitorChatWindow(win.webContents, {record(report, priorId) {
     writes.push({reason:report.reason, priorId});
     return {reportId:"original"};
   }});

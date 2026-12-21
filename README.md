@@ -289,7 +289,7 @@ The dialog copies the full composer draft. If it exceeds 8,000 characters, a cou
 
 The menu shows the next run and remaining count. Open it to see the message or choose **Cancel remaining runs**. Each conversation supports one schedule. Dispatch requires an open chat and waits for the current turn. Closing the chat preserves the schedule. Reopening it sends at most one overdue occurrence and spaces subsequent runs from that dispatch. Each occurrence counts when it starts, including one interrupted by a failure or shutdown.
 
-### Parallel conversations and messages
+### Concurrent conversations and messages
 
 While a Desktop or VS Code turn is running, type a correction and choose **Steer task** to deliver it at the next agent boundary. Choose **Queue follow-up** to send it as a new turn after success. A stopped or failed turn leaves pending messages available for review. In an idle saved chat, select **Side question** to ask about the current work in read-only mode. The exchange remains visible in the transcript. Later model requests and compaction omit it. In the CLI, use `run --session <id> --side-question --prompt "Why was this test selected?"`.
 
@@ -299,7 +299,7 @@ In Ask, Plan and Act, the agent can delegate a scoped investigation or up to thr
 
 In Desktop, select the running sub-agent count to find the delegating turn. Expand an investigation or consultation to see when it started, which model handled it, and its conversation. You can reopen the same exchange from saved history.
 
-Choose **Open parallel conversation** for a second Desktop window or VS Code panel. Selecting another saved chat in the Desktop sidebar during a turn also opens or focuses a separate window. The original turn keeps running with its own Stop control. In the CLI, start a separate `chat` or `run` process.
+In Desktop, use the + in the central tab strip to open another conversation. Selecting a saved chat while a turn is running opens or focuses its tab in the same window. Each running conversation has its own Stop control. In VS Code, use **New Conversation Tab** to open another chat in the active editor group. Web links in chat offer a choice between VS Code’s Simple Browser and your default browser. In the CLI, start a separate `chat` or `run` process.
 
 Open **Conversation messages** to send a note to another saved conversation in the same workspace. The recipient can inspect its inbox immediately. On its next user-initiated turn, the engine delivers up to eight unread notes as quoted context. Sending a note starts no model request. Use `message send --session <sender> --to <recipient> --text <message>` and `message inbox --session <recipient>` from the CLI.
 
@@ -374,11 +374,9 @@ The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees
 
 ### Desktop sidebar
 
-In **Attention inbox → Watched pull requests**, pin a GitHub PR URL from any repository you can access. Each entry shows its head commit, checks and available run links. A new failure or merge conflict triggers one notification. If GitHub is unavailable, the last successful refresh time identifies the cached result.
+In **Projects → Watched pull requests**, pin a GitHub PR URL from any repository you can access. Each entry shows its head commit, checks and available run links. A new failure or merge conflict triggers one notification. If GitHub is unavailable, the last successful refresh time identifies the cached result.
 
 A new project conversation can read the project's available folders. Edits and commands use the primary folder. The other folders keep their own scoped instructions. To limit a conversation to selected secondary repositories, use **New multi-folder chat…**. Saved conversations keep their original folder scope when reopened.
-
-Open **Attention inbox** to find conversations waiting for input, failed or stopped turns, and completed work awaiting review. The sidebar count shows how many conversations need an approval or an answer. Entries show their folder and, when applicable, worktree. Open an entry to return to its conversation. Marking a result reviewed acknowledges that revision. New activity can bring the conversation back.
 
 Open **Projects** in the sidebar and choose **New project**, or use **File → New Project…**. Name the project and select one or more folders. You can add folders later. Select the primary folder where you want to work. Click **+** beside the project name in Projects or Chats to start a conversation. Use **New** at the top of Chats for a conversation outside the project. It uses the current workspace and standalone history. The project lists conversations from all its folders, and opening a conversation restores its working folder.
 
@@ -388,9 +386,9 @@ If a project folder moves, select **Locate folder…** beside its missing path a
 
 To work in a standalone folder, use **File → Open Folder…** or choose a recent workspace from the header. On first use, choose a provider profile beside the message box. **File → Settings…** shows the active profile. The **Edit** menu provides clipboard and undo commands, **View** controls the sidebar and zoom, and **Help** shows the installed version and checks for updates.
 
-In **Conversations**, select a chat under **Active conversations** to focus its window. Below it, expand **Without a project** or a named project to find a saved chat. Opening a chat restores its folder and worktree. The icon beside each title shows its state. Hover over the row or focus it with a screen reader for the status label.
+In **Conversations**, select a chat under **Active conversations** to focus its tab. Below it, expand **Without a project** or a named project to find a saved chat. Opening a chat restores its folder and worktree. The icon beside each title shows its state. Hover over the row or focus it with a screen reader for the status label.
 
-Use the pencil beside a project or conversation to rename it. For chats in the current folder, the row menu offers **Rename** and **Pin**. Search covers titles and saved messages in the current workspace, including older pages. Select a highlighted snippet to jump to that message, or select a matching title to resume at the latest reply. **Open parallel conversation** opens another window.
+Use the pencil beside a project or conversation to rename it. For chats in the current folder, the row menu offers **Rename**, **Pin** and, after a turn finishes, **Mark reviewed**. Search covers titles and saved messages in the current workspace, including older pages. Select a highlighted snippet to jump to that message, or select a matching title to resume at the latest reply.
 
 In Desktop, select the saved conversation title to rename it. Open **Actions** beside **Tools** for the conversation ID, **Copy original prompt**, **Rename conversation**, **Export conversation as Markdown**, **Report a bug**, and **Delete conversation**. In VS Code, these actions are buttons in the chat header. Deleting a conversation asks for confirmation.
 
@@ -398,13 +396,13 @@ Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choo
 
 Reopen a chat to continue its unsent message. Select **New** to return to an unsent first message in the current workspace.
 
-**Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview of its first 64 KiB. **Refresh** updates the open preview and keeps the expanded folders and reading position. **Browser** opens HTTP and HTTPS pages beside the conversation and supports back, forward and reload. Switching views keeps the page open. Each window has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
+**Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview in the central column. The tree marks edited and new files, including changes recorded in the current conversation. **Refresh** updates the open preview and keeps the expanded folders and reading position. Select a web link in a conversation to choose the built-in browser or your default external browser. **Browser** opens HTTP and HTTPS pages beside the conversation and supports back, forward and reload. Switching views keeps the page open. Each conversation tab has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
 
 Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. With the search box empty, choose a recently opened file to restore its reading position in this workspace. Type a filename or workspace-relative path to search. Each result shows its parent folder. Add a line number, such as `invoice-total.cjs:15`, to open that line in the preview. Use the arrow keys to select a result and Enter to open it.
 
 Use **Back in Files** and **Forward in Files** to revisit file selections, reading positions, or recorded turn diffs. Opening a new location after going back starts a new forward history for that workspace.
 
-Choose **Pin** on a file preview to keep it open while you read other files. Pinned tabs show a pin above the preview. The temporary tab uses italic text. Switch between tabs to return to each file’s selection and scroll position. Other files open in one reusable preview tab. Desktop remembers pinned files for each workspace. Choose **Expand preview** to read the file in the main pane. Use **Back to chat** or **Esc** to return to the conversation and draft.
+Choose **Pin** on a file preview to keep it open while you read other files. Pinned tabs show a pin above the preview. The temporary tab uses italic text. Switch between tabs to return to each file’s selection and scroll position. Other files open in one reusable preview tab. Desktop remembers pinned files for each workspace. Use **Back to chat** or **Esc** to return to the conversation and draft.
 
 Choose **Find in files** to search for case-sensitive text. Set **Folder** to a workspace-relative directory such as `src` and **Filename pattern** to a name or wildcard such as `*.ts`. Leave either field empty to broaden the search. Results are grouped by path and show the matching line. Press **Enter** to preview a match, **F3** to advance within those results, or **Back to results** to return to the list. Choose **Ask about these lines** or **Add selected lines to message** to use the selection in a conversation.
 
@@ -458,7 +456,7 @@ Hover over a result table or focus it with **Tab** to reveal **Copy table**. Cho
 
 Each conversation keeps its own draft, including the unsent draft under **New conversation**. Sending clears the composer so you can start a follow-up immediately. If a recorded turn fails or is cancelled, choose **Edit and retry** on that turn to recover its text. You can resend the edited message while keeping a follow-up you already started typing. Switching conversations in the same window also restores their pending attachments.
 
-The main desktop window remembers your selected conversation in each workspace, including **New conversation**. Switching back or restarting restores that selection, its draft text and private local copies of its unsent attachments. If a saved attachment is unavailable, choose **Reattach** or remove it before sending. Parallel chat windows keep their own selection and drafts for the lifetime of the window.
+The main desktop window remembers your selected conversation in each workspace, including **New conversation**. Switching back or restarting restores that selection, its draft text and private local copies of its unsent attachments. If a saved attachment is unavailable, choose **Reattach** or remove it before sending. Each additional conversation tab keeps its own selection and draft while it is open.
 
 An unsent **New conversation** also remembers its mode and chosen model. If the model becomes unavailable, choose a replacement before sending.
 

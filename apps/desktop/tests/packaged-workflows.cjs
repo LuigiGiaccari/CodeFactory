@@ -338,12 +338,14 @@ async function main() {
     await fs.appendFile(path.join(root,"total.test.cjs"),'if (total(5,2) !== 7) console.error("src/total.cjs:1:9: unexpected total");\n');
     await selectPath(app, page, "#chooseWorkspace", root);
     await page.waitForFunction(()=>document.querySelector("#location").textContent==="repair");
+    if (await page.locator("#sideToggle").getAttribute("aria-expanded") === "false") await page.locator("#sideToggle").click();
+    await page.locator("#sideConversations").click();
     const refused = await openReview(app, () => send(page, repair.prompt));
     await checkCommandReview(refused, root);
-    await page.locator("#attentionPending").filter({hasText:/^1$/}).waitFor();
-    assert.ok(await page.locator("#sideAttentionPane").isHidden());
+    const waiting = page.locator('#sideActiveList [aria-description^="Approval needed"] [data-status="waiting"]');
+    await waiting.waitFor({state:"attached"});
     await refused.getByRole("button", {name: "Decline"}).click();
-    await page.locator("#attentionPending").waitFor({state:"hidden"});
+    await waiting.waitFor({state:"detached"});
     await page.getByText(repair.denied, {exact: true}).waitFor();
     await waitIdle(page);
     await assert.rejects(fs.stat(path.join(root, ".test-runs")), {code: "ENOENT"});
@@ -410,6 +412,7 @@ async function main() {
     });
     const changedFile = work.getByRole("button",{name:repair.source,exact:true});
     const currentSource = await fs.readFile(path.join(root,repair.source),"utf8");
+    await page.locator("#backToChat").click();
     await changedFile.click();
     const recorded = page.locator("#sideTurnReview");
     await recorded.getByText("At this turn",{exact:true}).waitFor();
@@ -421,6 +424,7 @@ async function main() {
     assert.equal(await currentFile.evaluate(file=>file.value.slice(file.selectionStart,file.selectionEnd)),currentSource.trimEnd());
     await fs.writeFile(path.join(root,repair.source),"// changed after this turn\n");
     try {
+      await page.locator("#backToChat").click();
       await changedFile.click();
       assert.equal(await recorded.locator(".work-diff").textContent(),turnText);
       await recorded.getByRole("button",{name:"Open current file"}).click();

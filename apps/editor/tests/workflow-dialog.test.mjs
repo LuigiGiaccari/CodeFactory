@@ -42,6 +42,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
     dataset:{},children:[],style:{}, closest(){return null;}, focus(){document.activeElement=this;},
     getBoundingClientRect:()=>({top:0,bottom:0}), setAttribute(name,value){this[name]=value;},
     setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;},
+    replaceChildren(...children){this.children=children;},
     append(...children){this.children.push(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
     get childElementCount(){return this.children.length;},
@@ -53,7 +54,8 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   if (withQueue) window.createDesktopFollowupQueue=vm.runInNewContext(queueScript+"\ncreateDesktopFollowupQueue",{document});
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
   vm.runInNewContext(client==="desktop" ? desktopPaste+"\n"+script : script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage,CustomEvent,crypto:{randomUUID},
-    markdownReply:()=>({append(){}}),...(client==="editor" && {acquireVsCodeApi:()=>transport})});
+    markdownReply:()=>({append(){}}),showConversationPrompt:(node,text)=>{node.textContent=text;},
+    ...(client==="editor" && {acquireVsCodeApi:()=>transport})});
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
   const suggestion=()=>client==="desktop" ? get("suggestionText").textContent : get("prompt").placeholder;
   return {get,sent,receive,suggestion,active:()=>active,click:id=>get(id).onclick()};
@@ -588,7 +590,8 @@ for (const client of ["desktop","editor"]) test(client+" keeps an oversized sche
 });
 
 test("Desktop enables inline restart after the resumed conversation becomes ready",async()=>{
-  const transcript=await fs.readFile(new URL("../../desktop/media/transcript.js",import.meta.url),"utf8");
+  const transcript=(await Promise.all(["../media/transcript.js","../../desktop/media/transcript.js"].map(file=>
+    fs.readFile(new URL(file,import.meta.url),"utf8")))).join("\n");
   const ui=view("desktop",{transcriptSource:transcript}),chat=ui.get("chat");
   chat.querySelectorAll=selector=>chat.children.flatMap(row=>row.querySelector(".turn-author").children)
     .filter(node=>"."+node.className===selector);

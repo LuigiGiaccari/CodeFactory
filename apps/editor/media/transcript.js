@@ -1,41 +1,91 @@
-// Append model output through DOM APIs. The current line is provisional until
-// its newline arrives; completed blocks and their keyboard focus stay intact.
-function markdownReply(body, { fileReference, openLink, codeBlock = editorCodeBlock, tableControls, headingOffset = 0 } = {}) {
-  const element = name => document.createElement(name);
-  // Match whole destinations, including unsupported links and images. A file-like
-  // substring within a rejected destination must never turn into a separate control.
-  const tokens = new RegExp([
+// Consume rejected destinations, images and inline code as whole tokens so
+// their contents never become separate links.
+const conversationLinkPatterns = [
     /\\(?<escaped>[!-/:-@[-`{-~])/.source,
     /(?<!`)(?<ticks>`+)(?!`)(?<literal>.+?)(?<!`)\k<ticks>(?!`)/.source,
     /(?<image>!?)\[(?<label>[^\[\]\n]+)\]\((?<destination><[^<>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:[ \t]+["'][^"']*["'])?\)/.source,
     /(?<angle><[^<>\n]+>)/.source,
-    /(?<![\p{L}\d_])(?<bare>https?:\/\/[^\s<>"'`[\]]+)/u.source,
+    /(?<![\p{L}\d_])(?<bare>https?:\/\/(?:\[[0-9a-f:.]+\])?[^\s<>"'`[\]]*)/u.source,
+];
+
+function conversationLinkTarget({destination, angle, bare}) {
+  if (destination) return destination.replace(/^<|>$/g, "");
+  if (angle) return angle.slice(1, -1);
+  if (!bare) return;
+  let target = bare.replace(/[.,!?;:]+$/, "");
+  const extraClosers = target.split(")").length - target.split("(").length;
+  if (extraClosers > 0) {
+    const trailing = /\)+$/.exec(target);
+    if (trailing) target = target.slice(0, -Math.min(extraClosers, trailing[0].length));
+  }
+  return target;
+}
+
+function conversationWebLink(destination) {
+  if (!destination || !/^https?:\/\//i.test(destination) || destination.length > 8192 || /[\\\s\p{Cc}]/u.test(destination)) return;
+  let url;
+  try { url = new URL(destination); } catch { return; }
+  if (!url.hostname || url.username || url.password) return;
+  const link = document.createElement("a");
+  link.href = url.href;
+  link.title = url.href;
+  link.rel = "noopener noreferrer";
+  link.setAttribute("aria-haspopup", "dialog");
+  link.onclick = event => {
+    event.preventDefault();
+    link.dispatchEvent(new CustomEvent("open-chat-link", {bubbles:true,detail:url.href}));
+  };
+  link.onauxclick = event => { if (event.button === 1) link.onclick(event); };
+  return link;
+}
+
+const promptLinks = new RegExp(conversationLinkPatterns.join("|"), "giu");
+function showConversationPrompt(body, text) {
+  body.replaceChildren();
+  let start = 0, offset = 0, fence;
+  if (/https?:\/\//i.test(text)) {
+    for (const line of text.split(/(?<=\n)/)) {
+      const marker = /^ {0,3}(`{3,}|~{3,})(.*)/.exec(line);
+      if (fence) {
+        if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
+      } else if (marker) {
+        fence = marker[1];
+      } else if (!/^(?: {4}|\t)/.test(line)) {
+        for (const match of line.matchAll(promptLinks)) {
+          if (match.groups.image) continue;
+          const target = conversationLinkTarget(match.groups);
+          const link = conversationWebLink(target);
+          if (!link) continue;
+          // Keep the prompt verbatim, including Markdown punctuation, for selection and copying.
+          const label = match.groups.bare ? target : match[0];
+          const at = offset + match.index;
+          link.textContent = label;
+          body.append(text.slice(start, at), link);
+          start = at + label.length;
+        }
+      }
+      offset += line.length;
+    }
+  }
+  body.append(text.slice(start));
+}
+
+// Append model output through DOM APIs. The current line is provisional until
+// its newline arrives; completed blocks and their keyboard focus stay intact.
+function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, tableControls, headingOffset = 0 } = {}) {
+  const element = name => document.createElement(name);
+  const tokens = new RegExp([
+    ...conversationLinkPatterns,
     /(?<marks>\*{1,3}|~~|(?<![\p{L}\d_])_{1,3})(?!\s)(?<content>.+?)(?<!\s)\k<marks>(?![\p{L}\d_])/u.source,
     /(?<![^\s("'“‘])(?<path>(?:\.[/\\])?[\p{L}\p{N}_.-]+(?:[/\\][\p{L}\p{N}_.-]+)*:[1-9]\d*)(?=$|[\s.,!?;)"'’”])/u.source,
   ].join("|"), "giu");
-
-  function webLink(destination) {
-    if (!/^https?:\/\//i.test(destination) || destination.length > 8192 || /[\\\s\p{Cc}]/u.test(destination)) return;
-    let url;
-    try { url = new URL(destination); } catch { return; }
-    if (!url.hostname || url.username || url.password) return;
-    const link = element("a");
-    link.href = url.href;
-    link.title = url.href;
-    link.rel = "noopener noreferrer";
-    if (openLink) link.onclick = event => {
-      event.preventDefault();
-      openLink(url.href);
-    };
-    return link;
-  }
 
   function inline(parent, text, depth = 0, links = true) {
     if (depth >= 8) { parent.append(text); return; }
     let start = 0;
     for (const match of text.matchAll(tokens)) {
       parent.append(text.slice(start, match.index));
-      const {escaped, ticks, literal, image, label, destination, angle, bare, marks, content, path} = match.groups;
+      const {escaped, ticks, literal, image, label, angle, bare, marks, content, path} = match.groups;
       const raw = match[0];
       if (escaped) parent.append(escaped);
       else if (ticks) {
@@ -44,23 +94,15 @@ function markdownReply(body, { fileReference, openLink, codeBlock = editorCodeBl
         code.append((links && fileReference?.(value, value, true)) || value);
         parent.append(code);
       } else if (label !== undefined) {
-        const target = destination.replace(/^<|>$/g, "");
-        const anchor = links && !image && webLink(target);
+        const target = conversationLinkTarget(match.groups);
+        const anchor = links && !image && conversationWebLink(target);
         if (anchor) { inline(anchor, label, depth + 1, false); parent.append(anchor); }
         else if (links && !image) {
           parent.append(conversationCitation(label, target) || fileReference?.(label, target, false) || raw);
         } else parent.append(raw);
       } else if (angle || bare) {
-        let target = angle ? angle.slice(1, -1) : bare;
-        if (bare) {
-          target = target.replace(/[.,!?;:]+$/, "");
-          const extraClosers = target.split(")").length - target.split("(").length;
-          if (extraClosers > 0) {
-            const trailing = /\)+$/.exec(target);
-            if (trailing) target = target.slice(0, -Math.min(extraClosers, trailing[0].length));
-          }
-        }
-        const anchor = links && webLink(target);
+        const target = conversationLinkTarget(match.groups);
+        const anchor = links && conversationWebLink(target);
         if (anchor) {
           anchor.textContent = target;
           parent.append(anchor, bare ? bare.slice(target.length) : "");

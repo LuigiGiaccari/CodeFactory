@@ -8,7 +8,8 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   const row=ref=>page.locator('#sideTree [data-path="'+ref+'"]');
   const tab=ref=>page.locator('#sideFileTabs [role="tab"][data-path="'+ref+'"]');
   const preview=page.locator("#sideFilePreview"), pin=page.locator("#sidePinFile");
-  const expand=page.getByRole("button",{name:"Expand preview",exact:true});
+  const reader=page.getByRole("region",{name:"File preview",exact:true});
+  const back=reader.getByRole("button",{name:"Back to chat",exact:true});
   const text=Array.from({length:2600},(_,i)=>"const total"+(i+1)+" = invoice.net + invoice.tax;").join("\n");
   await fs.writeFile(name(ledger),text);
   await fs.writeFile(name(receipt),"export const receipt = 6;\n");
@@ -18,19 +19,23 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await search.waitFor();
   const panel=page.getByRole("tabpanel",{name:"Preview · "+ledger,exact:true});
   assert.ok(await panel.isVisible());
-  const tabBox=await tab(ledger).boundingBox();
-  for (const action of [search,expand,pin,page.getByRole("button",{name:"Close file preview"})]) {
-    const box=await action.boundingBox();
-    assert.ok(box && box.x>=tabBox.x+tabBox.width-1 && Math.abs(box.y+box.height/2-tabBox.y-tabBox.height/2)<=2,
-      "Active file tab and preview actions share one row");
-  }
+  assert.ok(await reader.isVisible());
+  assert.equal(await page.locator("#sideFilesPane #sideFilePreview").count(),0);
+  assert.ok(await reader.getByRole("heading",{level:1,name:"pinned-ledger.js",exact:true}).isVisible());
+  assert.ok((await reader.locator("#readerFolder").innerText()).endsWith(" / src"));
+  assert.ok(await page.locator("#centralTabs").isVisible());
+  assert.equal(await page.locator('#centralTabs [aria-selected="true"]').count(),1);
+  assert.equal(await tab(ledger).getAttribute("aria-selected"),"true");
   await tab(ledger).press("Control+f");
   await page.getByRole("heading",{name:"Find in "+ledger,exact:true}).waitFor();
   await page.locator("#fileTextInput").press("Escape");
   await page.locator("#sideNextLines:enabled").click();
   await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.startsWith("const total129 ="));
   const prompt=page.locator("#prompt"), initialDraft=await prompt.inputValue();
+  await back.click();
   await prompt.fill("Review the selected ledger lines.");
+  await tab(ledger).click();
+  await search.waitFor();
   await preview.focus();
   const location=await preview.evaluate(node=>{
     const start=node.value.indexOf("const total139");
@@ -39,48 +44,13 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
     return {start,top:node.scrollTop};
   });
   assert.ok(location.top>0);
-  const docked=await preview.boundingBox();
-  await expand.press("Enter");
-  const reader=page.getByRole("region",{name:"Expanded file preview"});
-  await reader.waitFor();
-  await reader.getByRole("heading",{level:1,name:"pinned-ledger.js",exact:true}).waitFor();
-  assert.ok((await reader.locator("#readerFolder").innerText()).endsWith(" / src"));
-  assert.ok(await page.locator("body > header").isHidden());
-  const back=reader.getByRole("button",{name:"Back to chat",exact:true});
-  const backBox=await back.boundingBox();
-  for (const action of [search,pin,reader.getByRole("button",{name:"Close file preview"})]) {
-    const box=await action.boundingBox();
-    assert.ok(box && Math.abs(box.y-backBox.y)<=2,"Expanded reader controls share one toolbar");
-  }
-  const wide=await preview.boundingBox();
-  assert.ok(wide.width>docked.width && wide.height>docked.height);
-  assert.equal(await preview.evaluate(node=>node===document.activeElement),true);
-  assert.deepEqual(await preview.evaluate(node=>[node.selectionStart,node.selectionEnd,node.selectionDirection]),[location.start,location.start+14,"backward"]);
-  assert.ok(await reader.getByRole("tabpanel",{name:"Preview · "+ledger,exact:true}).isVisible());
-  await preview.press("Control+f");
-  await page.getByRole("heading",{name:"Find in "+ledger,exact:true}).waitFor();
-  await page.locator("#fileTextInput").press("Escape");
-  assert.ok(await reader.isVisible());
-  await reader.getByRole("button",{name:"Back to chat",exact:true}).click();
+  await back.click();
   await reader.waitFor({state:"hidden"});
+  assert.equal(await tab(ledger).getAttribute("aria-selected"),"false");
   assert.equal(await prompt.inputValue(),"Review the selected ledger lines.");
-  assert.ok(await expand.evaluate(node=>node===document.activeElement));
-  // Search intentionally releases the previous selection. Make a new selection in
-  // the reader and ensure its exact range survives a second trip to the sidebar.
-  await expand.click();
-  await preview.focus();
-  await preview.evaluate(node=>node.setSelectionRange(0,0));
-  const ask=reader.getByRole("button",{name:"Ask about these lines"});
-  await ask.waitFor({state:"hidden"});
-  assert.ok(await reader.locator("#sideRange summary").isVisible());
-  await preview.evaluate((node,expected)=>{
-    node.setSelectionRange(expected.start,expected.start+14,"backward");
-    node.scrollTop=expected.top;
-  },location);
-  await ask.waitFor();
-  await page.keyboard.press("Escape");
-  await reader.waitFor({state:"hidden"});
-  assert.ok(await page.locator("body > header").isVisible());
+  await tab(ledger).click();
+  await search.waitFor();
+  assert.equal(await tab(ledger).getAttribute("aria-selected"),"true");
   assert.deepEqual(await preview.evaluate(node=>[node.selectionStart,node.selectionEnd,node.selectionDirection,node.scrollTop]),
     [location.start,location.start+14,"backward",location.top]);
   await pin.click();
@@ -90,34 +60,10 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.includes("const receipt"));
   assert.equal(await tab(example).count(),0);
   assert.equal(await page.locator('#sideFileTabs [role="tab"]').count(),2);
-  await expand.click();
   await tab(ledger).click();
   await reader.getByRole("heading",{name:"pinned-ledger.js",level:1}).waitFor();
   await tab(receipt).click();
   await reader.getByRole("heading",{name:"pinned-receipt.js",level:1}).waitFor();
-  await back.click();
-  // Narrow the actual Files pane with the last tab active. The divider keeps focus.
-  const divider=page.locator("#sideDivider");
-  const widthKey="codefactory.paneWidth.files";
-  const savedWidth=await page.evaluate(key=>localStorage.getItem(key),widthKey);
-  try {
-    await divider.press("End");
-    await divider.press("Home");
-    await page.waitForFunction(()=>{
-      const strip=document.getElementById("sideFileTabs"), active=document.getElementById("sideFileTitle");
-      const viewport=strip.getBoundingClientRect(), bounds=active.getBoundingClientRect();
-      return strip.scrollWidth>strip.clientWidth && bounds.left>=viewport.left-1 && bounds.right<=viewport.right+1;
-    });
-    assert.ok(await divider.evaluate(node=>node===document.activeElement));
-    await divider.press("End");
-    assert.equal(await tab(receipt).getAttribute("aria-selected"),"true");
-  } finally {
-    await page.evaluate(({key,value})=>{
-      if (value===null) localStorage.removeItem(key);
-      else localStorage.setItem(key,value);
-      window.dispatchEvent(new Event("resize"));
-    },{key:widthKey,value:savedWidth});
-  }
   // Arrow to the pinned file, then activate it without leaving the tab strip.
   await tab(receipt).focus();
   await tab(receipt).press("ArrowLeft");

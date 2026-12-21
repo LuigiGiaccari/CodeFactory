@@ -1,6 +1,32 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {pageSelection, webAddress, viewportBounds, localPreview, annotationRegion} = require("../browser.cjs");
+const {pageSelection, webAddress, viewportBounds, localPreview, annotationRegion, chooseConversationBrowser} = require("../browser.cjs");
+
+test("conversation links require a browser choice for the displayed web address", async () => {
+  const win = {isDestroyed:()=>false};
+  const requests = [], opened = [];
+  let choice;
+  const dialog = {showMessageBox:async (owner,options) => {
+    assert.equal(owner,win);
+    requests.push(options.detail);
+    return {response:options.buttons.indexOf(choice)};
+  }};
+  const shell = {openExternal:async url => opened.push(url)};
+  const choose = url => chooseConversationBrowser(win,url,dialog,shell);
+  for (const unsafe of ["file:///tmp", "https://name@example.test", "example.test", "javascript:void(0)"])
+    await assert.rejects(choose(unsafe));
+  assert.deepEqual(requests,[]);
+  const url = "https://example.test/guide";
+  choice = "Cancel";
+  assert.equal(await choose(url),undefined);
+  choice = "Built-in browser";
+  assert.equal(await choose(url),url);
+  assert.deepEqual(opened,[]);
+  choice = "Default browser";
+  assert.equal(await choose(url),undefined);
+  assert.deepEqual(opened,[url]);
+  assert.deepEqual(requests,[url,url,url]);
+});
 
 test("annotations capture only loopback pages and integer rectangles inside the frozen preview", () => {
   for (const host of ["localhost","127.0.0.1","127.2.3.4","[::1]"])

@@ -139,6 +139,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.getByRole("button",{name:"Preview "+catalog+" · lines 900–900",exact:true}).click();
   assert.equal(await page.locator("#attachmentText").textContent(),marker);
   await page.locator("#removeAttachment").click();
+  await page.locator("#sideFileTitle").click();
   await page.locator("#sideRange summary").click();
   await page.locator("#sideRangeStart").fill("3800");
   await page.locator("#sideRangeEnd").fill("4055");

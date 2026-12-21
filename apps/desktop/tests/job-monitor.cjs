@@ -19,6 +19,7 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
       const field = document.getElementById("sideFilePreview");
       return document.activeElement === field && field.selectionStart === field.value.split("\n").slice(0,4).join("\n").length+3;
     });
+    await page.locator("#backToChat").click();
     assert.ok(await panel.isVisible());
     assert.equal(await page.locator("#prompt").inputValue(),"What failed on this line?");
     await page.locator("#sideConversations").click();

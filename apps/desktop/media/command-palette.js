@@ -23,7 +23,7 @@
       ["attachImage","Attach image…","attachment upload image picture photo screenshot"],
       ["sideAddSelection","Attach selected code","attachment selected lines snippet excerpt file preview","Select lines in a file first."],
       ["manageSchedule","Scheduled follow-up","schedule later reminder",conversation],
-      ["parallel","Open parallel conversation","second chat window"],
+      ["newConversationTab","New conversation tab","open concurrent chat"],
       ["importChat","Import conversation","chat history"],
       ["models","Choose model","model picker"],
       ["openInsights","Usage","cost tokens diagnostics"],
@@ -79,6 +79,9 @@
     const action = matches[index];
     if (!action || unavailable(action)) return;
     dialog.close();
+    const reader = by("fileReader");
+    if (action.scope === "Conversation" && !reader.hidden && !reader.contains(action.target))
+      window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
     if (action.target.id === "sideFilterToggle") {
       action.target.dispatchEvent(new Event("open-conversation-search"));
       return;

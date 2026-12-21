@@ -3,6 +3,7 @@ function createFileTabs(by,storage,open) {
   const pinGlyph=by("sideTabPin");
   const keyOf=location=>JSON.stringify([location.repository || "",location.path]);
   const basename=path=>path.split(/[\\/]/).at(-1);
+  let visible = true;
   let workspace, pins=new Map(), transient, current, roots=new Set(), timer;
   const allowed=location=>!location.repository || roots.has(location.repository);
   const entries=()=>[...pins.values(),...(transient ? [transient] : [])].filter(allowed);
@@ -64,7 +65,7 @@ function createFileTabs(by,storage,open) {
       node.setAttribute("aria-label",(isPin ? "Pinned" : "Preview")+" · "+qualified);
       node.title=qualified+(isPin ? " (pinned)" : " (preview)");
       if (key===active) node.id="sideFileTitle";
-      node.setAttribute("aria-selected",String(key===active));
+      node.setAttribute("aria-selected",String(visible && key===active));
       node.dataset.path=location.path; node.dataset.key=key; node.dataset.pinned=String(isPin);
       node.tabIndex=key===focusKey ? 0 : -1;
       node.onclick=()=>open(location);
@@ -140,6 +141,7 @@ function createFileTabs(by,storage,open) {
     return remaining[Math.min(index,remaining.length-1)];
   }
   return {scope,show,close,savePosition,flush,
+    setVisible(value) { if (visible !== value) { visible=value; render(); } },
     roots(values) { roots=new Set(values); if (transient && !allowed(transient)) transient=undefined; render(); },
     pinned(path,repository) { return pins.get(keyOf({path,repository})); }};
 }

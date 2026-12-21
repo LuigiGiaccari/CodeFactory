@@ -30,6 +30,7 @@ exports.afterRestart = async function afterRestart(page) {
     return document.activeElement===preview && preview.value.startsWith("// Job source\n") &&
       preview.selectionStart==="// Job source\n  ".length;
   });
+  await page.locator("#backToChat").click();
   assert.equal(await query.inputValue(),"diagnostic.cjs");
   assert.equal(await panel.locator("#jobLogCount").textContent(),"Match 1 of 1");
   assert.equal(await link.locator("mark").textContent(),"diagnostic.cjs");

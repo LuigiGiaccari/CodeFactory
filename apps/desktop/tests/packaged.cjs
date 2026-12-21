@@ -36,7 +36,7 @@ async function checkComposerLayout(app, page) {
           return {label:label.textContent, fits:getComputedStyle(label).clipPath === "none" &&
             text.width > 0 && text.left >= button.left && text.right <= button.right && text.bottom <= button.bottom};
         }));
-        assert.deepEqual(labels.map(item => item.label), ["Projects","Chats","Inbox","Files","Browser","Settings"]);
+        assert.deepEqual(labels.map(item => item.label), ["Projects","Chats","Files","Browser","Settings"]);
         assert.ok(labels.every(item => item.fits), "Rail labels must be readable inside their buttons");
       } else if (size[0] === 1024) {
         assert.ok(await page.locator("#sideViewPicker").isVisible());

@@ -283,33 +283,23 @@ module.exports = async function verifyProjects(app,page,home) {
   await send("Compare the drawing specification");
   await page.locator('#chat article[data-role="assistant"]').getByText("Drawing fixture uses 14 mm bolts.",{exact:false}).waitFor();
   await require("./search-scopes.cjs").chatFiles(app,page,{primary:second,secondary:extra,excluded:first});
-  await page.locator("#sideAttention").click();
   await require("./pr-watchlist-flow.cjs")(app,page);
-  const inbox = page.locator("#attentionList");
-  const reviewed = inbox.locator("li").filter({hasText:"Compare the drawing specification"});
-  const scoped = inbox.locator("li").filter({hasText:"Maintenance record"});
-  await scoped.getByText("measurements · maintenance",{exact:true}).waitFor();
-  assert.equal(await reviewed.locator("small").innerText(),"measurements");
-  assert.equal(await page.locator("#attentionPending").isHidden(),true);
-  await reviewed.getByRole("button",{name:"Mark reviewed"}).click();
-  await reviewed.waitFor({state:"detached"});
-  const openSaved = app.waitForEvent("window");
-  await inbox.getByRole("button",{name:"Review the calibration",exact:true}).click();
-  const peer = await openSaved;
-  await peer.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
+  await page.locator("#sideConversations").click();
+  const drawing = page.locator("#sideSessionList").getByRole("button",{name:"Compare the drawing specification",exact:true});
+  await drawing.locator('[data-label="Ready for review"]').waitFor();
+  await page.getByRole("button",{name:"Actions for Compare the drawing specification",exact:true}).click();
+  await page.getByRole("menuitem",{name:"Mark reviewed"}).click();
+  await drawing.locator('[data-label="Reviewed"]').waitFor();
   await page.locator("#prompt").fill("wait");
   await page.locator("#send").click();
   await page.locator("#chat").getByText("pending",{exact:true}).waitFor({state:"attached"});
-  await page.locator("#sideConversations").click();
   const saved = page.locator("#sideSessionList").getByRole("button",{name:"Review the measurements",exact:true});
-  const chatWindowIds = () => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()
-    .filter(win => win.webContents.getURL().endsWith("/index.html")).map(win=>win.id));
-  const previousWindows = await chatWindowIds();
-  const opened = app.waitForEvent("window");
-  await saved.dblclick();
-  const target = await opened;
+  const ownerWindows = () => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().map(win=>win.id).sort());
+  const originalWindows = await ownerWindows();
+  const {openTab,closeTab,focusTab} = require("./conversation-tab.cjs");
+  const targetId = await saved.getAttribute("data-session-id");
+  const target = await openTab(app,() => saved.click());
   try {
-    const targetId = await saved.getAttribute("data-session-id");
     await target.waitForFunction(id => document.getElementById("sessions")?.value === id &&
       document.getElementById("prompt")?.readOnly === false,targetId);
     const prompt = "Check this saved conversation during the other reply";
@@ -320,49 +310,31 @@ module.exports = async function verifyProjects(app,page,home) {
       [...document.querySelectorAll('#chat article[data-role="assistant"] .turn-body')].at(-1)?.textContent === "sample answer",prompt);
     assert.equal(await target.locator("#chat").getByText("pending",{exact:true}).count(),0);
     assert.equal(await page.locator("#chat").getByText(prompt,{exact:true}).count(),0);
-    await target.locator("#sideSessionList").getByRole("button",{name:"Compare the drawing specification",exact:true}).click();
+    const live = target.locator("#sideActiveList").getByRole("button",{name:"Show active conversation: Compare the drawing specification",exact:true});
+    await live.locator('[data-status="running"]').waitFor();
+    assert.equal(await live.getAttribute("aria-description"),"Running");
+    await live.click();
     await page.waitForFunction(()=>document.hasFocus());
     assert.ok(await page.locator("#cancel").isEnabled());
-    assert.equal((await chatWindowIds()).filter(id => !previousWindows.includes(id)).length,1);
-  } finally { await target.close(); }
-  const treeOpened = app.waitForEvent("window");
-  await projectGroup.getByRole("button",{name:"Maintenance record",exact:true}).click();
-  const treeWindow = await treeOpened;
+    assert.deepEqual(await ownerWindows(),originalWindows);
+  } finally { await focusTab(app,target); await closeTab(target); }
+  const treeTab = await openTab(app,() => projectGroup.getByRole("button",{name:"Maintenance record",exact:true}).click());
   try {
-    await treeWindow.locator("#chat article").getByText("pressure-boundary 0",{exact:true}).waitFor();
-    assert.equal(await treeWindow.locator("#activeProjectName").innerText(),design);
-  } finally { await treeWindow.close(); }
+    await treeTab.locator("#chat article").getByText("pressure-boundary 0",{exact:true}).waitFor();
+    assert.equal(await treeTab.locator("#activeProjectName").innerText(),design);
+  } finally { await closeTab(treeTab); }
   await page.locator("#sideFilterToggle").click();
   await globalInput.fill("archived compass");
-  const searchOpened = app.waitForEvent("window");
-  await page.locator(".side-match").click();
-  const searchWindow = await searchOpened;
+  const searchTab = await openTab(app,() => page.locator(".side-match").click());
   try {
-    await searchWindow.locator('#chat article.search-hit:focus[data-message-index="17"]').waitFor();
-    assert.equal(await searchWindow.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"archived compass");
-  } finally { await searchWindow.close(); }
+    await searchTab.locator('#chat article.search-hit:focus[data-message-index="17"]').waitFor();
+    assert.equal(await searchTab.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"archived compass");
+  } finally { await closeTab(searchTab); }
   await globalInput.press("Escape");
-  console.log("During a streamed reply the sidebar opened saved chats, worktrees and exact search hits, and returned to the live turn.");
-  await peer.locator("#sideConversations").click();
-  const live = peer.locator("#sideActiveList").getByRole("button",{name:"Show active conversation: Compare the drawing specification",exact:true});
-  await live.locator('[data-status="running"]').waitFor();
-  assert.equal(await live.getAttribute("aria-description"),"Running");
-  await live.click();
-  await page.waitForFunction(()=>document.hasFocus());
-  await peer.locator("#sideAttention").click();
-  const active = peer.locator("#attentionList li").filter({hasText:"Running"});
-  assert.equal(await active.locator("small").innerText(),"measurements");
-  assert.equal(await peer.locator("#attentionPending").isHidden(),true);
-  await active.getByRole("button",{name:"Compare the drawing specification",exact:true}).click();
-  await page.locator("#sideConversationPane").waitFor();
   await page.locator("#cancel").click();
   await page.waitForFunction(() => document.querySelector("#cancel").disabled);
-  await page.locator("#sideConversationPane [data-session-id]").filter({hasText:"Compare the drawing specification"})
-    .locator('[data-status="stopped"]').waitFor();
-  const stopped = peer.locator("#attentionList li").filter({hasText:"Stopped"});
-  await stopped.getByRole("button",{name:"Compare the drawing specification",exact:true}).waitFor();
-  await peer.close();
-  console.log("Multi-folder chat read a selected secondary repository. Attention inbox opened saved and live conversations and resurfaced a changed result.");
+  await drawing.locator('[data-status="stopped"]').waitFor();
+  console.log("Project chats, worktrees and exact search hits opened in tabs while the original conversation streamed and kept its Stop control.");
   console.log("Projects isolate conversations and New draft modes in shared folders, restore a project draft with its + control and reopen chats across folders.");
   const moved = path.join(home,"calibration-renamed");
   await fs.rename(first,moved);

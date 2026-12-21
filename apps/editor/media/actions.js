@@ -512,7 +512,7 @@ function conversationActions(by,post,mailStore) {
   let mailRecipient="", mailRecipients=new Map(), mailMessages=[];
   for (const [button,dialog] of [["closeJobs","jobsDialog"],["closeRestart","restartDialog"],
     ["closeMail","mailDialog"]]) click(button,()=>by(dialog).close());
-  click("parallel",()=>post("parallel"));
+  if (by("newConversationTab")) click("newConversationTab",()=>post("newConversationTab"));
   function preview() {
     review=undefined;
     by("summarizeThrough").disabled=!by("restartTurn").value;

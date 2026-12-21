@@ -65,7 +65,7 @@ exports.provider=function provider() {
 };
 
 exports.verify=async function verify(sender,{openSecond,probe}) {
-  const {recipient,close}=await openSecond();
+  const {recipient,close,focusSender,focusRecipient}=await openSecond();
   const send=async (frame,text)=>{
     await frame.locator("#prompt").fill(text);
     await frame.locator("#send").click();
@@ -73,6 +73,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
   const reply=(frame,text)=>frame.waitForFunction(value=>
     !document.querySelector("#send").disabled && document.querySelector("#chat > article:last-child > :is(.turn-body,.reply-markdown)")?.textContent===value,text);
   try {
+    await focusSender();
     await sender.locator("#prompt").fill(first);
     const estimate=sender.locator("#contextEstimate, #composer #usageContextLabel").filter({hasText:/\d/});
     await estimate.waitFor();
@@ -107,7 +108,12 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
       await editor.evaluate((input,end)=>{input.focus();input.setSelectionRange(0,end);},extra.length);
       await editor.pressSequentially(revised);
       await sender.locator("#prompt").fill(composerDraft);
-    } else await sender.locator("#pendingTurns").getByText("Queued · "+queued).waitFor();
+    } else {
+      await sender.locator("#pendingTurns").getByText("Queued · "+queued).waitFor();
+      await sender.locator("#prompt").fill(composerDraft);
+    }
+    await focusRecipient();
+    assert.equal(await recipient.locator("#prompt").inputValue(),"");
     await send(recipient,second);
     await reply(recipient,"Test conversation finished.");
     const thinking = recipient.locator("#chat .turn-thinking");
@@ -122,6 +128,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
       assert.equal(await note.isVisible(),false);
     };
     await verifyThinking();
+    await focusSender();
     if (managed) {
       await sender.waitForFunction(()=>document.querySelector("#cancel").disabled &&
         document.querySelector("#steerTurn").hidden);
@@ -133,11 +140,13 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     }
     await reply(sender,"Queued build result recorded.");
     assert.deepEqual(probe.followups,managed ? [steer,revised+pastedLog,queued] : [steer,queued]);
+    assert.equal(await sender.locator("#prompt").inputValue(),composerDraft);
     if (managed) {
-      assert.equal(await sender.locator("#prompt").inputValue(),composerDraft);
       await sender.locator("#chat").getByText("Settlement reference verified.",{exact:true}).waitFor();
     }
-    for (const [frame,count] of [[sender,0],[recipient,2]]) {
+    const senderId=await sender.locator("#sessions").inputValue();
+    for (const [frame,count,focus] of [[sender,0,focusSender],[recipient,2,focusRecipient]]) {
+      await focus();
       assert.equal(await frame.locator("#turnActivity").textContent(),"");
       await frame.locator("#openInsights").click();
       const history=frame.locator("#usageInferenceDetails");
@@ -151,7 +160,8 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
       await frame.locator("#closeInsights").click();
     }
     const recipientId=await recipient.locator("#sessions").inputValue();
-    assert.ok(recipientId && recipientId!==await sender.locator("#sessions").inputValue());
+    assert.ok(recipientId && senderId && recipientId!==senderId);
+    await focusSender();
     await clickTool(sender,"#mail");
     assert.equal(await sender.locator("#recipient").inputValue(),"");
     assert.ok(await sender.locator("#sendMail").isDisabled());
@@ -160,9 +170,9 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await sender.locator("#sendMail").click();
     await sender.locator("#mailDialog").getByText("Message sent.",{exact:true}).waitFor();
     await sender.locator("#closeMail").click();
+    await focusRecipient();
     await clickTool(recipient,"#mail");
     await recipient.locator("#inbox").getByText(note,{exact:false}).waitFor();
-    const senderId=await sender.locator("#sessions").inputValue();
     const address=recipient.locator("#recipient"), text=recipient.locator("#mailText");
     await text.fill("Draft for another conversation");
     assert.ok(await recipient.locator("#sendMail").isDisabled());
@@ -189,6 +199,13 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
       await clickTool(recipient,"#mail");
       await recipient.waitForFunction(()=>!document.querySelector("#refreshMail").disabled);
     };
+    if (managed) {
+      // Release the sender's saved chat before opening it in the recipient tab.
+      await focusSender();
+      await sender.locator("#new").click();
+      await sender.waitForFunction(()=>!document.querySelector("#sessions").value && !document.querySelector("#prompt").readOnly);
+      await focusRecipient();
+    }
     await switchWriter(senderId);
     assert.equal(await text.inputValue(),"");
     await recipient.locator("#closeMail").click();

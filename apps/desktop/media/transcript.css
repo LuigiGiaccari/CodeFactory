@@ -41,6 +41,8 @@
 }
 #chat .turn-body { white-space: pre-wrap; overflow-wrap: anywhere }
 #chat .turn-body.reply-markdown { white-space: normal }
+#chat [data-role="user"] a { color:var(--accent); text-underline-offset:.15em }
+#chat [data-role="user"] a:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
 #chat .restart-from-here {
   margin-left:auto; padding:.1rem .35rem; border:1px solid transparent;
   font:500 var(--type-meta) var(--ui); color:var(--secondary); background:transparent;
