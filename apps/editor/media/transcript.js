@@ -131,7 +131,7 @@ function markdownReply(body, { fileReference, openLink, codeBlock = editorCodeBl
       const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text);
       if (fence) {
         if (marker && marker[1][0] === fence.marker[0] && marker[1].length >= fence.marker.length && !marker[2].trim()) fence = undefined;
-        else fence.code.append(text + ending);
+        else fence.code.appendLine(text + ending);
         return;
       }
       const quoted = /^ {0,3}>[ \t]?(.*)$/.exec(text);
@@ -193,7 +193,7 @@ function markdownReply(body, { fileReference, openLink, codeBlock = editorCodeBl
       }
       if (/^( {4}|\t)/.test(text) && !lists.length && !paragraph) {
         indentedCode ||= codeBlock(container, "");
-        indentedCode.append(text.replace(/^( {4}|\t)/, "") + ending);
+        indentedCode.appendLine(text.replace(/^( {4}|\t)/, "") + ending);
         return;
       }
       indentedCode = undefined;
@@ -246,7 +246,7 @@ function markdownReply(body, { fileReference, openLink, codeBlock = editorCodeBl
       lists.length = 0;
       paragraphLine(text);
     }
-    return {line, previewTarget:() => fence?.code || indentedCode || paragraph || container};
+    return {line, previewTarget:() => fence?.code.node || indentedCode?.node || paragraph || container};
   }
 
   const root = blocks(body);
@@ -312,5 +312,5 @@ function editorCodeBlock(container, language) {
     }
     setTimeout(() => { copy.textContent = "Copy"; }, 1800);
   };
-  return code;
+  return {node:code, appendLine:text => code.append(text)};
 }

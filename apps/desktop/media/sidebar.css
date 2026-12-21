@@ -293,16 +293,16 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sidePreviewHeader:has(#sideFileTabs[hidden]), #sidePreviewHeader:has(+ #sidePreviewPane[hidden]) #sidePreviewActions { display:none }
 #sideFileTabs { display:flex; flex:1; min-width:0; align-self:stretch; overflow-x:auto; scrollbar-width:thin }
 #sidePreviewActions { display:flex; flex:none; gap:2px }
-#workspaceSidebar #sidePreviewActions button { display:grid; place-items:center; width:28px; height:28px; padding:0; background:transparent; color:var(--secondary) }
-#workspaceSidebar #sidePreviewActions button:hover:not(:disabled) { background:var(--hover); color:var(--text) }
+:is(#workspaceSidebar,#fileReader) #sidePreviewActions button { display:grid; place-items:center; width:28px; height:28px; padding:0; border:1px solid transparent; border-radius:6px; background:transparent; color:var(--secondary) }
+:is(#workspaceSidebar,#fileReader) #sidePreviewActions button:hover:not(:disabled) { background:var(--hover); color:var(--text) }
 #sidePreviewActions .ui-icon { width:16px; height:16px }
-#workspaceSidebar #sidePreviewActions #sidePinFile[aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
-#workspaceSidebar #sideFileTabs button { flex:none; display:inline-flex; align-items:center; justify-content:center; gap:5px; height:34px;
+:is(#workspaceSidebar,#fileReader) #sidePreviewActions #sidePinFile[aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
+:is(#workspaceSidebar,#fileReader) #sideFileTabs button { flex:none; display:inline-flex; align-items:center; justify-content:center; gap:5px; height:34px;
   min-width:min(76px,100%); max-width:min(156px,100%); padding:0 9px; border:0; border-radius:0; background:transparent; color:var(--secondary); font:500 var(--type-code) var(--ui) }
 #sideFileTabs button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #sideFileTabs .ui-icon { width:13px; height:13px }
-#workspaceSidebar #sideFileTabs button[aria-selected="true"] { box-shadow:inset 0 -2px var(--accent); color:var(--text); background:var(--side-selected) }
-#workspaceSidebar #sideFileTabs button[data-pinned="false"] { font-style:italic }
+:is(#workspaceSidebar,#fileReader) #sideFileTabs button[aria-selected="true"] { box-shadow:inset 0 -2px var(--accent); color:var(--text); background:var(--side-selected) }
+:is(#workspaceSidebar,#fileReader) #sideFileTabs button[data-pinned="false"] { font-style:italic }
 #sideFileTabs button:focus-visible { outline-offset:-3px }
 .side-code-preview { --gutter-width:4ch; position:relative; padding-left:var(--gutter-width); margin:5px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:7px; font:400 var(--type-code) var(--mono) }
 .side-code-preview:focus-within { outline:2px solid var(--focus); outline-offset:1px }
@@ -320,6 +320,18 @@ body.side-collapsed #workspaceSidebar { display:none }
 .file-column-measure { position:absolute; inset:0 auto auto 0; visibility:hidden; pointer-events:none; white-space:pre; tab-size:4 }
 #sideRange { font-size:.8rem; margin:.4rem 0 }
 #sideRange summary { cursor:pointer }
+#fileReader:not([hidden]) {
+  grid-area:chat; z-index:1; display:flex; flex-direction:column; gap:8px;
+  min-width:0; min-height:0; padding:clamp(12px,2vw,24px); background:var(--surface); color:var(--text);
+}
+#fileReader #backToChat { display:inline-flex; gap:6px; align-items:center; align-self:flex-start; min-height:30px }
+#backToChat .ui-icon { width:16px; height:16px }
+#fileReader #sidePreviewActions #sideExpandFile { display:none }
+#fileReader #sidePreviewPane:not([hidden]) { display:flex; flex-direction:column; align-items:flex-start; flex:1; overflow:auto }
+#fileReader .side-code-preview { align-self:stretch; flex:1 0 8rem }
+#fileReader #sideFilePreview { height:100%; min-height:0; max-height:none; field-sizing:fixed }
+#fileReader .side-selection-actions { display:flex; flex-wrap:wrap; gap:5px }
+#fileReader .side-small { font:500 var(--type-control) var(--ui) }
 #sideRangeForm { display:flex; flex-wrap:wrap; align-items:end; gap:.4rem; margin:.4rem 0 }
 #sideRangeForm label { display:grid; gap:.15rem }
 #sideRangeForm input { width:8ch }
@@ -393,10 +405,11 @@ body.side-collapsed #workspaceSidebar { display:none }
   #sideFilePreview { min-height:min(100px,24vh) }
 }
 @media (forced-colors:active) {
-  #workspaceSidebar #sideFileTabs button[aria-selected="true"] { border-bottom:2px solid Highlight }
+  :is(#workspaceSidebar,#fileReader) #sideFileTabs button[aria-selected="true"] { border-bottom:2px solid Highlight }
   #workspaceSidebar :is(.side-nav button,.side-session-list button,#sideTree button)[aria-current] { outline:1px solid Highlight; outline-offset:-1px }
 }
 @media (max-width:760px) {
+  #fileReader:not([hidden]) { grid-area:1/1/-1/-1; z-index:5 }
   #sideClose { display:block }
   body { grid-template-columns:0 minmax(0,1fr) }
   #workspaceSidebar { position:fixed; z-index:4; inset:0 auto 0 0; width:min(340px,calc(100vw - 52px)); box-shadow:8px 0 32px rgb(0 0 0/.24) }

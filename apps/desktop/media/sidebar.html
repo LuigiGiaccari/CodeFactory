@@ -13,6 +13,7 @@
   <symbol id="cf-icon-search-file" viewBox="0 0 20 20"><path d="M3.3 2.7h7.2l3 3v2 M10.5 2.7v3h3 M3.3 2.7v13h4 M13 9a3 3 0 1 1-.01 0 M15.2 14l2.7 3"/></symbol>
   <symbol id="cf-icon-search" viewBox="0 0 20 20"><path d="M8.2 2.8a5.4 5.4 0 1 1-.01 0 M12.2 12.2l4.7 4.7"/></symbol>
   <symbol id="cf-icon-pin" viewBox="0 0 20 20"><path d="M6 3.5h8l-1.6 2.1v3.2l2.6 3H5l2.6-3V5.6z M10 12.2v4.6"/></symbol>
+  <symbol id="cf-icon-expand" viewBox="0 0 20 20"><path d="M11 3h6v6 M17 3l-5.5 5.5 M9 17H3v-6 M3 17l5.5-5.5"/></symbol>
   <symbol id="cf-icon-sidebar" viewBox="0 0 20 20"><path d="M4 3.5h12a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 15V5A1.5 1.5 0 0 1 4 3.5z M7.5 4v12"/></symbol>
   <symbol id="cf-icon-file" viewBox="0 0 20 20"><path d="M5 2.5h6.5l4 4v10.8H5z M11 3v4h4"/></symbol>
   <symbol id="cf-icon-back" viewBox="0 0 20 20"><path d="m9 4.7-5.3 5.3L9 15.3 M4 10h12"/></symbol>
@@ -145,6 +146,7 @@
       <div id="sideFileTabs" role="tablist" aria-label="File previews" hidden></div>
       <div id="sidePreviewActions" role="group" aria-label="File preview actions">
         <button id="sideSearchCurrentFile" type="button" aria-label="Search this file" aria-haspopup="dialog" aria-keyshortcuts="Control+F" title="Search this file (Ctrl+F)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
+        <button id="sideExpandFile" type="button" aria-label="Expand preview" aria-expanded="false" aria-controls="fileReader" title="Expand preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
         <button id="sidePinFile" type="button" aria-label="Pin file preview" aria-pressed="false" title="Pin this file preview" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></button>
         <button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
       </div>
@@ -175,8 +177,10 @@
         <p id="sideRangeHelp" class="side-muted" role="status"></p>
       </details>
       <p id="sideSelectionCount" class="side-muted" role="status"></p>
+      <div class="side-selection-actions">
       <button id="sideAskSelection" class="side-small" type="button" disabled>Ask about these lines</button>
       <button id="sideAddSelection" class="side-small" type="button" disabled>Add selected lines to message</button>
+      </div>
       <p id="sideSelectionStatus" class="side-muted" role="status"></p>
     </section>
   </section>
@@ -198,6 +202,9 @@
     <button id="settingsToggle" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" title="Settings"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-settings"/></svg><span class="side-nav-label">Settings</span></button>
   </div>
 </aside>
+<section id="fileReader" aria-label="Expanded file preview" hidden>
+  <button id="backToChat" class="side-small" type="button" aria-keyshortcuts="Escape" title="Back to chat (Escape)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg>Back to chat</button>
+</section>
 <dialog id="multiFolderDialog" aria-labelledby="multiFolderTitle"><form method="dialog">
   <h2 id="multiFolderTitle">New multi-folder chat</h2>
   <p id="projectPrimary"></p>

@@ -75,6 +75,9 @@
   const dateFormat = new Intl.DateTimeFormat(undefined, { month:"short", day:"numeric" });
   const fileTree = by("sideTree");
   const filePreview = by("sideFilePreview");
+  const fileReader = by("fileReader");
+  const expandPreview = by("sideExpandFile"), backToChat = by("backToChat");
+  let dockedPosition, movingPreview = false;
   const previewInk = by("sidePreviewInk");
   const syntaxText = by("sideSyntax");
   const lineNumbers = by("sideLineNumbers");
@@ -306,6 +309,7 @@
     return error?.message || "The request could not be completed.";
   }
   function updateLayout() {
+    if ((!expanded || view !== "files") && !fileReader.hidden) setReader(false);
     const paneHeading = views[view][1].querySelector(".side-heading");
     if (viewPicker.parentElement !== paneHeading) {
       const wasFocused = viewPicker === document.activeElement;
@@ -319,7 +323,9 @@
     toggle.setAttribute("aria-expanded", String(expanded));
     label(toggle, expanded ? "Hide sidebar" : "Show sidebar");
     by("sideScrim").hidden = !expanded || !narrow.matches;
-    header.inert = document.querySelector("main").inert = expanded && narrow.matches;
+    header.inert = expanded && narrow.matches;
+    document.querySelector("main").inert = !fileReader.hidden || header.inert;
+    by("workspaceSidebar").inert = !fileReader.hidden && narrow.matches;
     for (const [name, [tab, pane]] of Object.entries(views)) {
       pane.hidden = name !== view;
       if (name === view) tab.setAttribute("aria-current", "page");
@@ -351,9 +357,13 @@
     (viewPicker.offsetWidth ? viewPicker : views[view][0]).focus();
   };
   by("sideScrim").onclick = by("sideClose").onclick = collapse;
-  narrow.addEventListener("change", () => { expanded = !narrow.matches; updateLayout(); });
+  narrow.addEventListener("change", () => { expanded = !narrow.matches || !fileReader.hidden; updateLayout(); });
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && narrow.matches && expanded && !document.querySelector("dialog[open]")) collapse();
+    if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], :popover-open")) return;
+    if (!fileReader.hidden) {
+      event.preventDefault();
+      setReader(false,true);
+    } else if (narrow.matches && expanded) collapse();
   });
   for (const [name, [tab]] of Object.entries(views)) {
     tab.onclick = () => {
@@ -504,10 +514,12 @@
     const body = article.querySelector(".turn-body");
     const blocks = article.dataset.role === "user"
       ? article.querySelectorAll(".turn-body,.sent-attachment summary,.sent-attachment pre")
-      : body.querySelectorAll("p,li,h3,h4,h5,h6,pre code");
+      : body.querySelectorAll("p,li,h3,h4,h5,h6,pre:not(.code-excerpt[hidden]) code");
     for (const block of blocks) {
       const start = block.textContent.indexOf(text);
       if (start < 0) continue;
+      if (block.closest(".code-block > pre[hidden]"))
+        block.closest(".code-block").querySelector(".code-disclosure").click();
       const walker = document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
       const range = document.createRange();
       const end = start + text.length;
@@ -878,6 +890,7 @@
       repository:selectedRepository,repositoryLabel:selectedRepositoryLabel});
   };
   function clearHighlight() {
+    if (movingPreview) return;
     rememberFileLocation();
     selectionCleared = true;
     highlighted = false;
@@ -894,6 +907,7 @@
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
       else if (e.target !== addSelection && e.target !== askSelection && !by("sidePinFile").contains(e.target) &&
+          !expandPreview.contains(e.target) && !backToChat.contains(e.target) &&
           !by("sideFileTabs").contains(e.target) && !pageControls.contains(e.target) &&
           !by("matchNavigation").contains(e.target)) clearHighlight();
     });
@@ -929,6 +943,7 @@
       await api.addFileSelection(request);
       if (request.conversationKey === conversationKey && request.previewId === previewId) {
         clearHighlight();
+        if (ask && !fileReader.hidden) setReader(false,true);
         const origin=pickerOrigin;
         if (origin) {
           pickerOrigin=undefined;
@@ -1031,7 +1046,41 @@
     filePreview.classList.toggle("syntax-visible", painted);
     alignPreviewInk();
   }
+  function setReader(open, focus = false) {
+    if (open === !fileReader.hidden) return;
+    movingPreview = true;
+    let top = filePreview.scrollTop, left = filePreview.scrollLeft;
+    // A wider or taller viewport can clamp the scroll offset without any user scrolling.
+    // Restore that axis on return, unless the user moved it or opened another file/page.
+    if (open) dockedPosition = {id:previewId, top, left};
+    else if (dockedPosition?.id === previewId) {
+      if (top === dockedPosition.expandedTop) top = dockedPosition.top;
+      if (left === dockedPosition.expandedLeft) left = dockedPosition.left;
+    }
+    const destination = open ? fileReader : views.files[1];
+    if (open) fileReader.hidden = false;
+    destination.moveBefore(by("sidePreviewHeader"),null);
+    destination.moveBefore(by("sidePreviewPane"),null);
+    fileReader.hidden = !open;
+    expandPreview.setAttribute("aria-expanded",String(open));
+    updateLayout();
+    filePreview.scrollTo(left,top);
+    if (open) {
+      dockedPosition.expandedTop = filePreview.scrollTop;
+      dockedPosition.expandedLeft = filePreview.scrollLeft;
+    }
+    alignPreviewInk();
+    if (focus) {
+      if (open) filePreview.focus({preventScroll:true});
+      else if (narrow.matches) { collapse(); by("prompt").focus({preventScroll:true}); }
+      else expandPreview.focus({preventScroll:true});
+    }
+    movingPreview = false;
+  }
+  expandPreview.onclick = () => setReader(true,true);
+  backToChat.onclick = () => setReader(false,true);
   function closePreview() {
+    if (!fileReader.hidden) setReader(false);
     pickerOrigin=undefined;
     rememberFileLocation();
     shownLocation = undefined;

@@ -1,4 +1,4 @@
-function modelPicker(by, post, onSelect) {
+function modelPicker(by, post, onSelect, desktop) {
   const trigger = by("models"), dialog = by("modelDialog");
   const filters = by("modelFilters"), list = by("modelList");
   const automatic = by("modelAutomatic"), search = by("modelSearch");
@@ -13,7 +13,7 @@ function modelPicker(by, post, onSelect) {
   }
 
   const inputLimit = model => Number.isFinite(model.inputCapacity)
-    ? Math.floor(model.inputCapacity / draft.multiplier) : null;
+    ? Math.floor(model.inputCapacity / (draft?.multiplier ?? 1)) : null;
   const supportsImages = model => !draft.images || imageRoutes.models.includes(model.id);
   function fits(model) {
     const limit = inputLimit(model);
@@ -56,15 +56,7 @@ function modelPicker(by, post, onSelect) {
     return node;
   }
 
-  function rowFor(model, favorite) {
-    const row = document.createElement("li");
-    row.className = "model-row";
-    row.dataset.model = model.id;
-    const choice = document.createElement("button");
-    choice.type = "button";
-    choice.className = "model-choice";
-    choice.setAttribute("aria-pressed", String(model.id === trigger.value));
-    const name = model.displayName || model.id;
+  function editorChoice(choice, model, name) {
     const heading = span("model-heading", "");
     heading.append(span("model-name", name), span("model-price", labels[model.priceTier] || labels.unknown));
     choice.append(heading);
@@ -78,6 +70,46 @@ function modelPicker(by, post, onSelect) {
       if (!supportsImages(model)) detail += " · No image support";
       choice.append(span("model-fit", detail));
     }
+  }
+
+  function desktopChoice(choice, model, name) {
+    const identity = span("model-identity", "");
+    identity.append(span("model-name", name), span("model-description", model.description));
+    if (name !== model.id) {
+      const id = span("model-id", model.id);
+      id.setAttribute("aria-hidden", "true");
+      identity.append(id);
+      choice.setAttribute("aria-description", model.id);
+    }
+    choice.title = model.id;
+    const limit = inputLimit(model);
+    const capacity = span("model-capacity", "");
+    capacity.append(span("model-limit", limit === null ? "Limit unknown" : limit.toLocaleString() + " tokens"));
+    capacity.title = limit === null ? "Usable input capacity unknown" : limit.toLocaleString() + " usable input tokens";
+    if (draft) {
+      let fit = "";
+      if (!supportsImages(model)) fit = "No image support";
+      else if (limit !== null) fit = limit >= draft.tokens ? "Fits draft" : "Too small";
+      if (fit) {
+        const status = span("model-fit", fit);
+        status.dataset.fits = String(fits(model));
+        capacity.append(status);
+      }
+    }
+    choice.append(identity, span("model-price", labels[model.priceTier] || labels.unknown), capacity);
+  }
+
+  function rowFor(model, favorite) {
+    const row = document.createElement("li");
+    row.className = "model-row";
+    row.dataset.model = model.id;
+    const choice = document.createElement("button");
+    choice.type = "button";
+    choice.className = "model-choice";
+    choice.setAttribute("aria-pressed", String(model.id === trigger.value));
+    const name = model.displayName || model.id;
+    if (desktop) desktopChoice(choice, model, name);
+    else editorChoice(choice, model, name);
     choice.onclick = () => choose(model.id);
 
     const star = document.createElement("button");
