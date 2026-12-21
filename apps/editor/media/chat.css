@@ -177,6 +177,9 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
 .mail-reply {display:block;margin-top:.4rem}
 #memoryFields,#jobFields {border:0; margin:0; padding:0; min-width:0}
 #memoryFields {margin-bottom:.55rem}
+.memory-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.5rem .75rem}
+.memory-filters label {display:grid;gap:.25rem;min-width:0}
+.memory-filters input,.memory-filters select {box-sizing:border-box;width:100%;min-width:0}
 #jobArgs > div {display:flex; align-items:center; gap:.6rem; margin:.5rem 0}
 #jobArgs label {flex:1; min-width:0; margin:0}
 #jobArgs input {display:block; width:100%}

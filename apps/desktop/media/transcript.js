@@ -307,14 +307,14 @@ function createDesktopTranscript(chat, openRestart) {
     for (const button of chat.querySelectorAll(".restart-from-here")) button.disabled = restartUnavailable();
   }
 
-  function showUserTurn(article,text,attachments) {
+  function renderPrompt(article,text,attachments) {
     const body = article.querySelector(".turn-body");
     const promptLength = attachments?.promptLength, lengths = attachments?.sectionLengths;
     if (!Array.isArray(lengths) || !lengths.length || lengths.length > 8 ||
         !Number.isSafeInteger(promptLength) || promptLength < 0 ||
         !Number.isSafeInteger(attachments.imageNoteLength) || attachments.imageNoteLength < 0) {
       showConversationPrompt(body,text);
-      return;
+      return text;
     }
     let end = promptLength;
     const panels = [];
@@ -324,7 +324,7 @@ function createDesktopTranscript(chat, openRestart) {
       if (!Number.isSafeInteger(length) || length < 1 || end > text.length - attachments.imageNoteLength ||
           (start && text.slice(start-2,start) !== "\n\n")) {
         showConversationPrompt(body,text);
-        return;
+        return text;
       }
       const section = text.slice(start,end);
       const lineBreak = section.indexOf("\n");
@@ -338,9 +338,22 @@ function createDesktopTranscript(chat, openRestart) {
     // Keep any delivered conversation notes after the user's original prompt.
     showConversationPrompt(body,text.slice(0,promptLength) + text.slice(end,text.length-attachments.imageNoteLength));
     article.append(...panels);
+    return text.slice(0,promptLength);
   }
 
-  function row(label, text, prepend, index, work, attachments, restartable=true) {
+  function showUserTurn(article,text,attachments,promptLength) {
+    const displayed = renderPrompt(article,text,attachments);
+    const prompt = Number.isSafeInteger(promptLength) && promptLength >= 0 ? displayed.slice(0,promptLength) : displayed;
+    article.querySelector(".prompt-actions")?.remove();
+    if (!prompt) return;
+    const actions = element("footer","prompt-actions");
+    const [copy,feedback] = copyControl("Copy prompt","Copy prompt",() => prompt);
+    copy.prepend(sidebarGlyph("icon-copy"));
+    actions.append(copy,feedback);
+    article.append(actions);
+  }
+
+  function row(label, text, prepend, index, work, attachments, restartable=true, promptLength) {
     const user = label === "You";
     const article = element("article", "chat-turn");
     article.dataset.role = user ? "user" : "assistant";
@@ -352,7 +365,7 @@ function createDesktopTranscript(chat, openRestart) {
     let writer;
     if (user) {
       if (!restartable) article.dataset.restartable = "false";
-      showUserTurn(article,text,attachments);
+      showUserTurn(article,text,attachments,promptLength);
       if (restartable && Number.isSafeInteger(index)) setUserIndex(article,index);
     } else {
       body.classList.add("reply-markdown");

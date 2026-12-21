@@ -21,7 +21,8 @@
       ["expandPrompt","","expand collapse prompt composer editor"],
       ["attach","Attach files…","attachment upload text file document browse"],
       ["attachImage","Attach image…","attachment upload image picture photo screenshot"],
-      ["sideAddSelection","Attach selected code","attachment selected lines snippet excerpt file preview","Select lines in a file first."],
+      ["attachSelection","Choose file and lines…","attach code excerpt browse source file picker range",workspace],
+      ["attachHighlighted","Attach highlighted lines","attachment selected lines snippet excerpt file preview","Select lines in a file first."],
       ["manageSchedule","Scheduled follow-up","schedule later reminder",conversation],
       ["newConversationTab","New conversation tab","open concurrent chat"],
       ["importChat","Import conversation","chat history"],
@@ -79,7 +80,7 @@
     if (!action || unavailable(action)) return;
     dialog.close();
     const reader = by("fileReader");
-    if (action.scope === "Conversation" && !reader.hidden && !reader.contains(action.target))
+    if (action.scope === "Conversation" && action.target.id !== "attachHighlighted" && !reader.hidden && !reader.contains(action.target))
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
     if (action.target.id === "sideFilterToggle") {
       action.target.dispatchEvent(new Event("open-conversation-search"));
@@ -116,12 +117,12 @@
       row.append(keys);
     }
     const reason = unavailable(action);
-    if (reason) {
+    if (reason || action.target.dataset.selectionLabel) {
       const detail = document.createElement("small");
       detail.id = row.id + "-reason";
-      detail.textContent = reason;
+      detail.textContent = reason || action.target.dataset.selectionLabel;
       descriptions.push(detail.id);
-      row.setAttribute("aria-disabled","true");
+      if (reason) row.setAttribute("aria-disabled","true");
       row.append(detail);
     }
     if (descriptions.length) row.setAttribute("aria-describedby",descriptions.join(" "));
@@ -154,7 +155,7 @@
     select(matches.length ? Math.max(0,matches.indexOf(previous)) : -1);
   }
   const observer = new MutationObserver(() => { if (dialog.open) render(true); });
-  for (const {target} of actions) observer.observe(target,{attributes:true,attributeFilter:["hidden","disabled","data-unavailable-reason"]});
+  for (const {target} of actions) observer.observe(target,{attributes:true,attributeFilter:["hidden","disabled","data-unavailable-reason","data-selection-label"]});
   input.oninput = () => render();
   input.onkeydown = event => {
     if (event.isComposing || !matches.length) return;

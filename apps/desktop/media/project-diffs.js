@@ -3,10 +3,14 @@ function createProjectDiffs(by, request, errorText) {
   const refresh = by("projectDiffRefresh");
   const review = by("projectDiffReview"), raw = by("projectDiffRaw"), rawToggle = by("projectDiffRawToggle");
   const labels = {staged:"Staged", unstaged:"Unstaged", untracked:"Untracked"};
-  let workspaceKey, selected, visible = false, generation = 0, listNotice = "";
+  const filter = by("projectDiffFilter"), kindFilter = by("projectDiffKind");
+  const pages = by("projectDiffPages"), previous = by("projectDiffPrevious"), next = by("projectDiffNext");
+  const pageSize = 100;
+  let workspaceKey, selected, visible = false, generation = 0;
+  let groups, matches = [], offset = 0;
 
   function report(message = "") {
-    status.textContent = [listNotice, message].filter(Boolean).join(" ");
+    status.textContent = message;
   }
 
   function setRaw(expanded) {
@@ -91,7 +95,9 @@ function createProjectDiffs(by, request, errorText) {
     const current = ++generation;
     list.replaceChildren();
     showDiff("");
-    listNotice = "";
+    groups = undefined;
+    pages.hidden = true;
+    filter.disabled = kindFilter.disabled = true;
     refresh.disabled = !workspaceKey;
     if (!visible || !workspaceKey) {
       report(visible ? "Open a project to view file diffs." : "");
@@ -99,38 +105,74 @@ function createProjectDiffs(by, request, errorText) {
     }
     report("Loading changes…");
     try {
-      const {files,truncated} = await request({action:"projectDiffs",workspaceKey});
+      const result = await request({action:"projectDiffs",workspaceKey});
       if (current !== generation) return;
-      if (!files.length) {
-        selected = undefined;
-        report("No working tree or staged changes.");
-        return;
-      }
-      const rows = document.createDocumentFragment();
-      let active;
-      for (const {path,kind} of files) {
-        const row = document.createElement("li"), button = document.createElement("button");
-        const filename = document.createElement("span"), category = document.createElement("small");
-        filename.textContent = path;
-        category.textContent = labels[kind];
-        button.type = "button";
-        button.dataset.path = path;
-        button.dataset.kind = kind;
-        button.setAttribute("aria-controls",patch.id);
-        button.append(filename,category);
-        button.onclick = () => open(button);
-        row.append(button);
-        rows.append(row);
-        if (selected?.path === path && selected.kind === kind) active = button;
-      }
-      list.append(rows);
-      if (truncated) listNotice = "Showing the first " + files.length + " changes.";
-      void open(active || list.querySelector("button"));
+      groups = result;
+      filter.disabled = kindFilter.disabled = false;
+      filterChanges(true);
     } catch (error) {
       if (current === generation) report(errorText(error));
     }
   }
 
+  function showPage(reloadPatch = false) {
+    const rows = document.createDocumentFragment();
+    let active;
+    for (const {path,kind} of matches.slice(offset,offset+pageSize)) {
+      const row = document.createElement("li"), button = document.createElement("button");
+      const filename = document.createElement("span"), category = document.createElement("small");
+      filename.textContent = path;
+      category.textContent = labels[kind];
+      button.type = "button";
+      button.dataset.path = path;
+      button.dataset.kind = kind;
+      button.setAttribute("aria-controls",patch.id);
+      button.append(filename,category);
+      button.onclick = () => open(button);
+      row.append(button);
+      rows.append(row);
+      if (selected?.path === path && selected.kind === kind) active = button;
+    }
+    list.replaceChildren(rows);
+    pages.hidden = matches.length <= pageSize;
+    previous.disabled = offset === 0;
+    next.disabled = offset + pageSize >= matches.length;
+    by("projectDiffPage").textContent = (offset+1) + "–" + Math.min(offset+pageSize,matches.length) + " of " + matches.length;
+    if (!matches.length) {
+      generation++;
+      selected = undefined;
+      showDiff("");
+      report(filter.value || kindFilter.value !== "all" ? "No changes match these filters." : "No working tree or staged changes.");
+    } else if (active && !reloadPatch) {
+      active.setAttribute("aria-current","true");
+    } else {
+      void open(active || list.querySelector("button"));
+    }
+  }
+
+  function filterChanges(reloadPatch = false) {
+    if (!groups) return;
+    const query = filter.value.toLowerCase();
+    let total = 0;
+    matches = [];
+    for (const option of kindFilter.options) {
+      const kind = option.value;
+      if (kind === "all") continue;
+      const paths = query ? groups[kind].filter(path => path.toLowerCase().includes(query)) : groups[kind];
+      total += paths.length;
+      option.textContent = labels[kind] + " (" + paths.length + ")";
+      if (kindFilter.value === "all" || kindFilter.value === kind) {
+        for (const path of paths) matches.push({path,kind});
+      }
+    }
+    kindFilter.options[0].textContent = "All changes (" + total + ")";
+    const index = selected ? matches.findIndex(item => item.path === selected.path && item.kind === selected.kind) : -1;
+    offset = Math.floor(Math.max(0,index)/pageSize)*pageSize;
+    showPage(reloadPatch);
+  }
+  filter.oninput = kindFilter.onchange = () => filterChanges();
+  previous.onclick = () => { offset -= pageSize; showPage(); };
+  next.onclick = () => { offset += pageSize; showPage(); };
   refresh.onclick = reload;
   return {
     setVisible(value) {
@@ -142,6 +184,8 @@ function createProjectDiffs(by, request, errorText) {
       if (workspaceKey === key) return;
       workspaceKey = key;
       selected = undefined;
+      filter.value = "";
+      kindFilter.value = "all";
       void reload();
     },
   };

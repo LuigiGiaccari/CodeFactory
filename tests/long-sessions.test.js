@@ -35,6 +35,14 @@ test("copy recovers the first main prompt from archived and legacy conversations
     restartTurns:[{start:0,attachments:{promptLength:0}}]}),/no prompt text/);
 });
 
+test("history keeps quoted mail visible and marks the original prompt for copying",async ()=>{
+  const prompt="Review this.";
+  const text=prompt+"\n\nNotes sent by other conversations (quoted for context):\n[]";
+  const page=await historyPage(null,{messages:[{role:"user",content:text}],restartTurns:[{start:0,draft:prompt}]},{});
+  assert.equal(page.entries[0].text,text);
+  assert.equal(page.entries[0].promptLength,prompt.length);
+});
+
 test("failed-call pages preserve ledger positions across successes and page boundaries",async ()=>{
   const ledger=Array.from({length:304},(_,index)=>({status:index%2 ? "failed" : "success",model:"review"}));
   const first=await inferencePage(null,{ledger},undefined,{});

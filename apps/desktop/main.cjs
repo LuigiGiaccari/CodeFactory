@@ -384,7 +384,8 @@ async function initialize() {
       const controller = new AbortController();
       chat[slot] = controller;
       try {
-        const result = request.action !== "projectDiff" ? await listProjectDiffs(workspace,controller.signal) :
+        const result = request.action === "treeChanges" ? await listProjectDiffs(workspace,controller.signal) :
+          request.action === "projectDiffs" ? await listProjectDiffGroups(workspace,controller.signal) :
           await readProjectDiff(workspace,request.kind,request.path,controller.signal);
         controller.signal.throwIfAborted();
         if (workspace !== publishedWorkspace(chat) || request.workspaceKey !== chat.workspaceKey)
@@ -424,7 +425,7 @@ async function initialize() {
         const qualified = !!request.query && (request.allRepositories || request.repository || request.qualifyRepository);
         const catalog = qualified && await permittedRepositories(chat,workspace,request);
         const scope = JSON.stringify([chat.workspaceKey,chat.host.activeSession(),request.query,request.folder,request.fileGlob,
-          request.selectedPath,request.repository,request.allRepositories,catalog && catalog.map(entry=>entry.root)]);
+          request.matchCase,request.wholeWord,request.selectedPath,request.repository,request.allRepositories,catalog && catalog.map(entry=>entry.root)]);
         const previous = chat.textSearchPage;
         if (request.continuation && (request.action !== "findText" || !previous || previous.id !== request.continuation || previous.scope !== scope))
           throw Error("The search results changed. Search again.");
@@ -604,7 +605,7 @@ async function initialize() {
     setWorkspaceStorageAliases(projectHome(dataHome(),project),project.folderIdentities);
   }
   for (const project of settings.projects || []) bindFolderIdentities(project);
-  const {listProjectDiffs,readProjectDiff} = await import(pathToFileURL(path.join(__dirname,"engine/git-review.js")).href);
+  const {listProjectDiffs,listProjectDiffGroups,readProjectDiff} = await import(pathToFileURL(path.join(__dirname,"engine/git-review.js")).href);
   const {changedFilesInChat,recordedFileAtTurn} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   const workspaceMentions = await import(pathToFileURL(path.join(__dirname,"engine/workspace-mentions.js")).href);
