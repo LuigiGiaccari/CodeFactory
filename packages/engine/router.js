@@ -5,7 +5,7 @@ export function withRouterPriorities(config, orders) {
   return {...config, [routerPriorities]:orders};
 }
 
-function canonicalId(profile, id) {
+export function canonicalId(profile, id) {
   const aliases = profile.aliases;
   if (!aliases || typeof id !== "string" || !id) return id;
   if (Object.hasOwn(aliases.exact ?? {}, id)) return aliases.exact[id];
