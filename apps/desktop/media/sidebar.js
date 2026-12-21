@@ -1426,6 +1426,7 @@
     by("sideBack").disabled = !m.canGoBack;
     by("sideForward").disabled = !m.canGoForward;
     by("sideReload").disabled = !url;
+    by("annotatePreview").disabled = !m.canAnnotate;
     by("sidePageTitle").textContent = m.title || "";
     by("sidePageTitle").title = m.title || "";
     by("sideBrowserStatus").textContent = m.error || (m.loading ? "Loading page…" : m.notice || "");

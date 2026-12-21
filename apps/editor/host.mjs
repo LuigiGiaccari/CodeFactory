@@ -1112,6 +1112,7 @@ export function createChatHost(api) {
     }
     if (message.type === "refreshProviderBudget") return refreshProviderBudget(engine,true);
     if (message.type === "estimateContext") return runRequested ? Promise.resolve() : estimateDraft(message);
+    if (message.type === "findMentions") return runRequested ? Promise.resolve() : context.findMentions(message,workspace);
     if (message.type === "attachmentThumbnail") return dispatch(message);
     if (message.type === "testMcpConnection") return testMcpConnection(message);
     if (message.type === "cancelMcpConnectionTest") {
@@ -1133,6 +1134,7 @@ export function createChatHost(api) {
     }
     const startsRun = message.type === "run" || message.type === "executePlan";
     if (startsRun) {
+      context.clearMentions();
       estimation?.abort();
       settledOutcome = undefined;
       steering = [];
@@ -1190,6 +1192,7 @@ export function createChatHost(api) {
     });
   }
   return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, activeWorkspace:()=>workspace, activeTree:()=>tree, activeSession:()=>sessionId, cancel: () => {
+    context.clearMentions();
     estimation?.abort();
     suggestionRequest?.controller.abort();
     connectionTest?.controller.abort();

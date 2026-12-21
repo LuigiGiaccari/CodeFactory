@@ -142,6 +142,13 @@ function conversationInsights(by,post,estimateDraft) {
     by("insightWindow").textContent = estimate?.contextWindow != null ? format(estimate.contextWindow)+" tokens"+(estimate.model ? " · "+estimate.model : "") : "Unspecified";
     by("insightWindow").title = estimate?.model || "";
     by("insightThreshold").textContent = estimate?.compactAt != null ? format(estimate.compactAt)+" estimated input tokens" : "Unavailable";
+    const sources = by("draftTokenSources");
+    sources.replaceChildren();
+    for (const {label,tokens} of estimate?.breakdown ?? []) {
+      const row = document.createElement("li");
+      row.textContent = label + " · " + format(tokens) + " tokens";
+      sources.append(row);
+    }
     by("insightCompact").textContent = compact ? format(compact.beforeTokens)+" → "+format(compact.afterTokens)+" estimated history tokens" : "None recorded";
     modelRows();
   }
