@@ -73,6 +73,10 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await page.locator("#routerDialog[open]").waitFor();
   await page.locator("#routerClose").click();
   await page.locator("#toolsToggle").click();
+  const menu = page.locator("#toolsMenu");
+  assert.ok(await menu.getByRole("group",{name:"Workspace",exact:true}).isVisible());
+  assert.ok(await menu.getByRole("group",{name:"Conversation",exact:true}).isVisible());
+  assert.equal(await menu.locator("#openCommandPalette kbd").innerText(),"Ctrl+Shift+P");
   await page.locator("#openCommandPalette").click();
   await commands.fill("search workspace contents");
   await commands.press("Enter");

@@ -41,6 +41,7 @@ module.exports = async function verifyProjects(app,page,home) {
   const design = "Cold bench", other = "Field review";
   await page.locator("#sideProjects").click();
   await createProject("Draft bench",[first,second]);
+  await page.getByLabel("Search location",{exact:true}).waitFor();
   await projects.getByRole("button",{name:"Rename project Draft bench",exact:true}).press("Enter");
   const rename = page.locator("#sideNameDialog");
   await rename.getByLabel("Project name").fill(" ");
@@ -59,6 +60,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await folders.getByTitle(second,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"measurements"}).waitFor();
   await page.locator("#settingsToggle").click();
+  await page.locator('#settingsCategories [value="settingsFiles"]').click();
   assert.equal(await page.locator("#memoryWorkspace").innerText(),second);
   assert.equal(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].getTitle()),
     ["CodeFactory " + require("../package.json").version,design,path.basename(second)].join(" — "));
@@ -199,6 +201,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.waitForFunction(text => document.querySelector("#prompt").value === text && document.querySelector("#mode").value === "ask",draft);
   await page.locator("#sideProjects").click();
   await createProject(other,[first]);
+  await page.locator("#projectSearchLocation").waitFor({state:"hidden"});
   await page.getByText("No conversations in this project yet.",{exact:true}).waitFor();
   assert.equal(await chats.locator("button[data-chat]").count(),0);
   const otherId = await projects.locator('[aria-current="true"]').getAttribute("data-key");
@@ -287,8 +290,12 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#sideConversations").click();
   const drawing = page.locator("#sideSessionList").getByRole("button",{name:"Compare the drawing specification",exact:true});
   await drawing.locator('[data-label="Ready for review"]').waitFor();
-  await page.getByRole("button",{name:"Actions for Compare the drawing specification",exact:true}).click();
-  await page.getByRole("menuitem",{name:"Mark reviewed"}).click();
+  const attention = page.locator("#sideAttentionReview");
+  await attention.locator("summary").press("Enter");
+  const mark = attention.getByRole("button",{name:"Mark reviewed: Compare the drawing specification",exact:true});
+  await mark.press("Enter");
+  await mark.waitFor({state:"detached"});
+  await attention.locator("summary").press("Enter");
   await drawing.locator('[data-label="Reviewed"]').waitFor();
   await page.locator("#prompt").fill("wait");
   await page.locator("#send").click();

@@ -100,3 +100,72 @@ function createPaneResizer(updateBrowserBounds) {
     restore();
   };
 }
+
+function createFileTreeSplit(tree, divider, reader) {
+  const pane = tree.parentElement;
+  const home = reader.parentElement, next = reader.nextSibling;
+  const key = "codefactory.fileTreeHeight";
+  let height = Number(localStorage.getItem(key)) || 0;
+  let start;
+  function reveal() {
+    const row = tree.querySelector('[aria-current="true"]');
+    if (!row || !tree.clientHeight) return;
+    const item = row.getBoundingClientRect(), box = tree.getBoundingClientRect();
+    if (item.bottom > box.bottom) tree.scrollTop += item.bottom-box.bottom;
+    else if (item.top < box.top) tree.scrollTop += item.top-box.top;
+  }
+  function resize(value = height) {
+    if (divider.hidden) return;
+    const space = pane.clientHeight - (tree.getBoundingClientRect().top - pane.getBoundingClientRect().top);
+    const max = Math.max(70, Math.round(space - 174)), min = Math.min(max, 100);
+    const pixels = Math.min(max,Math.max(min,Math.round(value || space * .38)));
+    tree.style.setProperty("--tree-height",pixels+"px");
+    divider.setAttribute("aria-valuemin",min);
+    divider.setAttribute("aria-valuemax",max);
+    divider.setAttribute("aria-valuenow",pixels);
+    divider.setAttribute("aria-valuetext",pixels+" pixels");
+    reveal();
+  }
+  function save() {
+    height = Number(divider.getAttribute("aria-valuenow"));
+    localStorage.setItem(key,height);
+  }
+  divider.onkeydown = event => {
+    const value = Number(divider.getAttribute("aria-valuenow"));
+    const targets = {ArrowUp:value-16,ArrowDown:value+16,Home:Number(divider.getAttribute("aria-valuemin")),End:Number(divider.getAttribute("aria-valuemax"))};
+    if (!Object.hasOwn(targets,event.key)) return;
+    event.preventDefault();
+    resize(targets[event.key]);
+    save();
+  };
+  divider.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    start = {id:event.pointerId,y:event.clientY,height:tree.offsetHeight};
+    divider.setPointerCapture(event.pointerId);
+    divider.focus();
+    event.preventDefault();
+  };
+  divider.onpointermove = event => {
+    if (start?.id === event.pointerId) resize(start.height + event.clientY - start.y);
+  };
+  divider.onpointerup = event => {
+    if (start?.id !== event.pointerId) return;
+    resize(start.height + event.clientY - start.y);
+    start = undefined;
+    save();
+  };
+  divider.onlostpointercapture = () => { start = undefined; resize(); };
+  new ResizeObserver(()=>resize()).observe(pane);
+  return {
+    reveal,
+    set(docked) {
+      if (reader.hasAttribute("data-docked") === docked) return;
+      reader.toggleAttribute("data-docked",docked);
+      divider.hidden = !docked;
+      if (docked) pane.moveBefore(reader,null);
+      else home.moveBefore(reader,next);
+      resize();
+      reveal();
+    },
+  };
+}

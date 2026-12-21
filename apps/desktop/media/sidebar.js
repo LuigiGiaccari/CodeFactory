@@ -25,6 +25,7 @@
   const panes = {diffs:by("projectDiffPane"), files:views.files[1], browser:views.browser[1]};
   const projectDiffs = createProjectDiffs(by, api.files, errorText);
   let projectTool;
+  let priorSideView;
   let expanded = !narrow.matches;
   let workspaceKey, activeId, fileSessionId, sessionItems = [], locked = false;
   let restartOrigin, returnToRestart;
@@ -80,7 +81,8 @@
   const filePreview = by("sideFilePreview");
   const fileReader = by("fileReader");
   const backToChat = by("backToChat");
-  const overlayDrawer = matchMedia("(max-width:1199px)");
+  const compactDrawer = matchMedia("(min-width:761px) and (max-width:1199px)");
+  const treeSplit = createFileTreeSplit(fileTree,by("fileTreeDivider"),fileReader);
   const previewInk = by("sidePreviewInk");
   const syntaxText = by("sideSyntax");
   const lineNumbers = by("sideLineNumbers");
@@ -88,6 +90,7 @@
   const turnDiff = by("sideTurnDiff");
   const fileHistory = createFileHistory(by("sideFileBack"),by("sideFileForward"),restoreFileLocation);
   const fileTabs = createFileTabs(by,draftStorage,location=>{
+    setDocked(false);
     changedFiles.cancelOpen();
     changedFiles.all();
     void preview(location.path,{saved:location,fromTab:true});
@@ -174,11 +177,23 @@
     try {
       status.textContent = action === "refresh" ? "Refreshing…" : "";
       await api.prWatches({action,...args});
-      if (action === "pin" && by("prWatchUrl").value === args.url) by("prWatchUrl").value = "";
+      if (action === "pin" && by("prWatchUrl").value === args.url) {
+        const wasEditing = by("prWatchForm").contains(document.activeElement);
+        by("prWatchUrl").value = "";
+        by("prWatchForm").hidden = true;
+        by("prWatchToggle").setAttribute("aria-expanded","false");
+        if (wasEditing) by("prWatchToggle").focus();
+      }
       if (action !== "open") await displayWatches();
       status.textContent = "";
     } catch (error) { status.textContent = error.message; }
   }
+  by("prWatchToggle").onclick = () => {
+    const form = by("prWatchForm");
+    form.hidden = !form.hidden;
+    by("prWatchToggle").setAttribute("aria-expanded",String(!form.hidden));
+    if (!form.hidden) by("prWatchUrl").focus();
+  };
   by("prWatchForm").onsubmit = event => {
     event.preventDefault();
     void watchAction("pin",{url:by("prWatchUrl").value});
@@ -279,13 +294,18 @@
     return error?.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") || "The request could not be completed.";
   }
   function isPaneVisible(name) {
-    return projectTool === name || (expanded && view === name);
+    return projectTool === name || (sidebarContentVisible() && view === name);
+  }
+  function sidebarContentVisible() {
+    return expanded && !(projectTool && compactDrawer.matches);
   }
   function setProjectTool(name) {
     // Files and Browser share their live controls with the workspace sidebar.
     if (projectTool && projectTool !== "diffs") {
       by("workspaceSidebar").moveBefore(panes[projectTool], by("sideSettingsSlot"));
     }
+    if (!projectTool && name) priorSideView = view;
+    if (!name && projectTool && priorSideView && view === "conversations") view = priorSideView;
     projectTool = name;
     drawer.hidden = !name;
     panes.diffs.hidden = name !== "diffs";
@@ -338,13 +358,21 @@
     }
     viewPicker.value = view;
     document.body.dataset.sideView = view;
+    const sidebarOpen = sidebarContentVisible();
     document.body.classList.toggle("side-collapsed", !expanded);
-    toggle.setAttribute("aria-expanded", String(expanded));
-    label(toggle, expanded ? "Hide sidebar" : "Show sidebar");
+    document.body.classList.toggle("side-rail-only",!!projectTool && compactDrawer.matches && expanded);
+    toggle.setAttribute("aria-expanded", String(sidebarOpen));
+    label(toggle, sidebarOpen ? "Hide sidebar" : "Show sidebar");
     by("sideScrim").hidden = !expanded || !narrow.matches;
     header.inert = expanded && narrow.matches;
-    document.querySelector("main").inert = !fileReader.hidden || header.inert || (!!projectTool && narrow.matches);
-    fileReader.inert = header.inert || (!!projectTool && overlayDrawer.matches);
+    if (fileReader.hasAttribute("data-docked") && (!isPaneVisible("files") || narrow.matches)) {
+      rememberFileLocation();
+      fileHistory.hide();
+      fileReader.hidden = true;
+      setDocked(false);
+    }
+    document.querySelector("main").inert = (!fileReader.hidden && !fileReader.hasAttribute("data-docked")) || header.inert || (!!projectTool && narrow.matches);
+    fileReader.inert = header.inert || (!!projectTool && narrow.matches);
     by("centralTabs").inert = header.inert;
     by("projectToolRail").inert = header.inert;
     for (const [name, [tab, pane]] of Object.entries(views)) {
@@ -360,10 +388,10 @@
       pickerOrigin=undefined;
       clearHighlight();
     }
-    selectResizablePane(expanded && !narrow.matches ? view : null, views[view][0]);
+    selectResizablePane(sidebarOpen && !narrow.matches ? view : null, views[view][0]);
     projectDiffs.setVisible(projectTool === "diffs");
-    setProjectsVisible(expanded && view === "projects");
-    hierarchy.setVisible(expanded && view === "conversations");
+    setProjectsVisible(sidebarOpen && view === "projects");
+    hierarchy.setVisible(sidebarOpen && view === "conversations");
     refreshVisibleWatches();
     updateBrowserBounds();
   }
@@ -373,19 +401,17 @@
     toggle.focus();
   }
   toggle.onclick = () => {
+    if (compactDrawer.matches && projectTool) { setProjectTool(undefined); expanded = false; }
     if (expanded) return collapse();
     expanded = true;
     updateLayout();
     (viewPicker.offsetWidth ? viewPicker : views[view][0]).focus();
   };
   by("sideScrim").onclick = by("sideClose").onclick = collapse;
-  overlayDrawer.addEventListener("change", () => {
-    if (overlayDrawer.matches && !fileReader.hidden && projectTool) setProjectTool(undefined);
-    updateLayout();
-  });
+  compactDrawer.addEventListener("change",updateLayout);
   narrow.addEventListener("change", () => {
     expanded = !narrow.matches;
-    if (!fileReader.hidden && projectTool && overlayDrawer.matches) setProjectTool(undefined);
+    if (!fileReader.hidden && projectTool && narrow.matches) setProjectTool(undefined);
     updateLayout();
   });
   document.addEventListener("keydown", event => {
@@ -400,7 +426,7 @@
   });
   for (const [name, [tab]] of Object.entries(views)) {
     tab.onclick = () => {
-      if (projectTool && (name === "files" || name === "browser")) setProjectTool(undefined);
+      if (projectTool && (compactDrawer.matches || name === "files" || name === "browser")) setProjectTool(undefined);
       view = name;
       if (name === "conversations" && !fileReader.hidden) setReader(false);
       if (view !== "conversations") clearSearchHit();
@@ -887,6 +913,7 @@
       if (!selectedRepository && row.dataset.path === selectedFile) row.setAttribute("aria-current", "true");
       else row.removeAttribute("aria-current");
     }
+    treeSplit.reveal();
   }
   function updateSelection() {
     const start=filePreview.selectionStart, end=filePreview.selectionEnd;
@@ -1122,16 +1149,39 @@
     filePreview.classList.toggle("syntax-visible", painted);
     alignPreviewInk();
   }
+  function setDocked(docked) {
+    treeSplit.set(docked);
+    const button = by("toggleFileDock");
+    button.setAttribute("aria-pressed",String(docked));
+    label(button,docked ? "Return preview to center" : "Preview below tree");
+    fileTabs.setVisible(!fileReader.hidden && !docked);
+  }
+  by("toggleFileDock").onclick = () => {
+    const dock = !fileReader.hasAttribute("data-docked");
+    if (dock) {
+      showWorkspaceFiles();
+      if (changedFiles.active()) {
+        rememberFileLocation();
+        const location = shownLocation;
+        if (!location) return;
+        changedFiles.all();
+        void preview(location.path,{saved:location});
+      }
+    }
+    setDocked(dock);
+    updateLayout();
+  };
   function setReader(open, focus = false) {
     if (open) {
-      if (projectTool && overlayDrawer.matches) setProjectTool(undefined);
+      if (projectTool && narrow.matches) setProjectTool(undefined);
       if (narrow.matches) expanded = false;
     } else {
       rememberFileLocation();
       fileHistory.hide();
+      setDocked(false);
     }
     fileReader.hidden = !open;
-    fileTabs.setVisible(open);
+    fileTabs.setVisible(open && !fileReader.hasAttribute("data-docked"));
     updateLayout();
     if (focus) (open ? filePreview : by("prompt")).focus({preventScroll:true});
   }

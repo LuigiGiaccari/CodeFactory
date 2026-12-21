@@ -374,7 +374,7 @@ The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees
 
 ### Desktop sidebar
 
-In **Projects → Watched pull requests**, pin a GitHub PR URL from any repository you can access. Each entry shows its head commit, checks and available run links. A new failure or merge conflict triggers one notification. If GitHub is unavailable, the last successful refresh time identifies the cached result.
+In **Projects → Watched pull requests**, choose **Pin a PR** to add a GitHub PR URL from any repository you can access. Each entry shows its head commit, checks and available run links. A new failure or merge conflict triggers one notification. If GitHub is unavailable, the last successful refresh time identifies the cached result.
 
 A new project conversation can read the project's available folders. Edits and commands use the primary folder. The other folders keep their own scoped instructions. To limit a conversation to selected secondary repositories, use **New multi-folder chat…**. Saved conversations keep their original folder scope when reopened.
 
@@ -386,7 +386,9 @@ If a project folder moves, select **Locate folder…** beside its missing path a
 
 To work in a standalone folder, use **File → Open Folder…** or choose a recent workspace from the header. On first use, choose a provider profile beside the message box. **File → Settings…** shows the active profile. The **Edit** menu provides clipboard and undo commands, **View** controls the sidebar and zoom, and **Help** shows the installed version and checks for updates.
 
-In **Conversations**, select a chat under **Active conversations** to focus its tab. Below it, expand **Without a project** or a named project to find a saved chat. Opening a chat restores its folder and worktree. The icon beside each title shows its state. Hover over the row or focus it with a screen reader for the status label.
+In **Chats**, expand **Without a project** or a named project to find a saved chat. An open-window icon marks the current conversation in its project. **Active conversations** provides shortcuts to other open chats and to the current chat when its project is collapsed. Opening a saved chat restores its folder and worktree. Hover over the row or focus it with a screen reader for its status.
+
+Open **Needs attention** in Chats to see conversations waiting for input, finished turns to review and running conversations. Each row shows its folder and status. Choose **Mark reviewed** to clear a finished turn from this view.
 
 Use the pencil beside a project or conversation to rename it. For chats in the current folder, the row menu offers **Rename**, **Pin** and, after a turn finishes, **Mark reviewed**. Search covers titles and saved messages in the current workspace, including older pages. Select a highlighted snippet to jump to that message, or select a matching title to resume at the latest reply.
 
@@ -403,6 +405,8 @@ Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. With t
 Use **Back in Files** and **Forward in Files** to revisit file selections, reading positions, or recorded turn diffs. Opening a new location after going back starts a new forward history for that workspace.
 
 Choose **Pin** on a file preview to keep it open while you read other files. Pinned tabs show a pin above the preview. The temporary tab uses italic text. Switch between tabs to return to each file’s selection and scroll position. Other files open in one reusable preview tab. Desktop remembers pinned files for each workspace. Use **Back to chat** or **Esc** to return to the conversation and draft.
+
+To read a file alongside the chat, select **Preview below tree** in the file preview. Drag the divider or focus it and use the up and down arrow keys to give the tree or code more room. Choose **Return preview to center** to read the file in its central tab again.
 
 Choose **Find in files** to search for case-sensitive text. Set **Folder** to a workspace-relative directory such as `src` and **Filename pattern** to a name or wildcard such as `*.ts`. Leave either field empty to broaden the search. Results are grouped by path and show the matching line. Press **Enter** to preview a match, **F3** to advance within those results, or **Back to results** to return to the list. Choose **Ask about these lines** or **Add selected lines to message** to use the selection in a conversation.
 

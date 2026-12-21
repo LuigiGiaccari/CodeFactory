@@ -55,6 +55,7 @@ module.exports = async function setupRecents({app,page,home,one,profile,settings
   assert.equal(await send.isEnabled(),true);
   pass("First-run setup preserves the draft and keeps the working provider after an invalid replacement");
   await page.locator("#settingsToggle").click();
+  await page.locator('#settingsCategories [value="settingsFiles"]').click();
   assert.equal(await page.locator('[data-settings-file="project"]').isVisible(),false);
   const preview = page.locator("#settingsFileDialog");
   await page.locator('[data-settings-file="profile"]').click();
