@@ -100,6 +100,7 @@ function createDesktopTranscript(chat, openRestart) {
     return [copy, feedback];
   }
 
+  let nextCodeId = 0;
   function codeBlock(body, language) {
     const block = element("div", "code-block");
     const bar = element("div", "code-toolbar");
@@ -111,7 +112,36 @@ function createDesktopTranscript(chat, openRestart) {
     pre.append(code);
     block.append(bar, pre);
     body.append(block);
-    return code;
+    let lines = 0, excerpt, toggle;
+    function setExpanded(expanded) {
+      pre.hidden = !expanded;
+      excerpt.hidden = expanded;
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.textContent = expanded ? "Show fewer lines" : "Show all " + lines + " lines";
+    }
+    return {node:code, appendLine(text) {
+      code.append(text);
+      lines++;
+      if (lines === 18) {
+        // Completed lines are separate text nodes until the final syntax pass.
+        // Keep the full code intact for copying, highlighting and search results.
+        const prefix = Array.from(code.childNodes).slice(0,12).map(line => line.textContent).join("");
+        excerpt = element("pre", "code-excerpt");
+        const sample = element("code", "", prefix);
+        desktopSyntax.paint(sample, prefix, language);
+        excerpt.append(sample);
+        pre.before(excerpt);
+        pre.id = "transcript-code-" + ++nextCodeId;
+        toggle = element("button", "code-disclosure");
+        toggle.type = "button";
+        toggle.setAttribute("aria-controls", pre.id);
+        toggle.onclick = () => setExpanded(pre.hidden);
+        block.append(toggle);
+        setExpanded(false);
+      } else if (toggle && pre.hidden) {
+        toggle.textContent = "Show all " + lines + " lines";
+      }
+    }};
   }
 
   function deliverySection(commands) {

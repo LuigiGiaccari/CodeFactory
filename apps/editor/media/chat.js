@@ -281,7 +281,7 @@ function conversationCitation(label,target) {
   const models = modelPicker(by, post, () => {
     if (!editor && draftKey) saveDraft(draftKey+".model",by("models").value);
     estimateDraft();
-  });
+  }, !editor);
   const permissions = actPermissionControls(by, post);
   const customizations = customizationControls(by,post,estimateDraft);
   const mcpSettings = mcpServerControls(by, post, estimateDraft);

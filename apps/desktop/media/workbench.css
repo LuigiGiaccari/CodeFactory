@@ -18,6 +18,30 @@ body > header {
 .conversation-heading { min-width: 0; flex: 1 1 10rem }
 .conversation-title-row { display:flex; flex-wrap:wrap; gap:3px 9px; align-items:center }
 .conversation-title-row h1 { min-width:0; max-width:100%; margin:0; line-height:1 }
+#modelDialog { width:42rem; max-width:calc(100vw - 24px) }
+#modelDialog .model-row { grid-template-columns:minmax(0,1fr) 2.25rem }
+#modelDialog .model-choice {
+  grid-template-columns:minmax(0,1fr) 6rem 7rem; align-items:start;
+  gap:.2rem .75rem; padding:.45rem .65rem; border-inline-start:3px solid transparent;
+  line-height:1.35;
+}
+#modelDialog .model-choice[aria-pressed=true] { border-inline-start-color:var(--model-accent) }
+.model-identity, .model-capacity { display:grid; min-width:0; gap:.1rem }
+.model-identity :is(.model-name,.model-description) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.model-row:focus-within .model-identity :is(.model-name,.model-description) { white-space:normal }
+.model-identity .model-id { display:none; font-family:var(--mono) }
+.model-row:focus-within .model-id { display:block }
+.model-choice > .model-price, .model-capacity { text-align:end }
+.model-choice > .model-price { font-size:.85em }
+.model-limit { font-size:.88em; font-variant-numeric:tabular-nums }
+.model-capacity .model-fit { font-size:.78em }
+.model-capacity .model-fit[data-fits=false] { color:var(--review-error) }
+#modelDialog .model-star { justify-self:center }
+@media (max-width:520px) {
+  #modelDialog .model-choice { grid-template-columns:minmax(0,1fr) minmax(6rem,auto); column-gap:.5rem }
+  .model-identity { grid-row:span 2 }
+  .model-capacity { grid-column:2 }
+}
 #restartDialog {
   --restore-added:#91dfae; --restore-removed:#ffaba9;
   width:min(680px,calc(100vw - 32px)); max-width:calc(100vw - 32px); padding:clamp(12px,3vw,20px); border-radius:12px;

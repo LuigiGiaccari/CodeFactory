@@ -88,11 +88,27 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     const choices = page.locator("#modelList .model-row");
     assert.deepEqual(await choices.evaluateAll(rows=>rows.map(row=>row.dataset.model)),["quick-edit"]);
     const capacity = await page.evaluate(()=>new Intl.NumberFormat().format(28672));
-    assert.ok((await choices.innerText()).includes(capacity+" usable input tokens"));
+    assert.equal(await choices.locator(".model-limit").innerText(),capacity+" tokens");
+    assert.equal(await choices.locator(".model-fit").innerText(),"Fits draft");
+    const choice = choices.locator(".model-choice");
+    assert.equal(await choice.getAttribute("aria-description"),"quick-edit");
+    assert.equal(await choice.getAttribute("title"),"quick-edit");
+    assert.ok(await choices.locator(".model-id").isHidden());
+    await choice.focus();
+    assert.equal(await choices.locator(".model-id").innerText(),"quick-edit");
+    assert.ok(await choices.locator(".model-id").isVisible());
     assert.match(await page.locator("#modelDraftEstimate").innerText(),/Estimated input for this draft: .+ tokens/);
     await page.locator("#modelFilters").getByRole("button",{name:"All",exact:true}).click();
-    await page.locator('[data-model="sample"] .model-fit').filter({hasText:"Input limit unknown"}).waitFor();
-    await page.locator('[data-model="unpriced"] .model-fit').filter({hasText:"Too small for estimated input"}).waitFor();
+    await page.locator('[data-model="sample"] .model-limit').filter({hasText:"Limit unknown"}).waitFor();
+    await page.locator('[data-model="unpriced"] .model-fit').filter({hasText:"Too small"}).waitFor();
+    for (const size of [[460,480],[1180,720]]) {
+      await resize(size);
+      const positions = await choices.evaluateAll(rows=>rows.map(row=>{
+        const bounds = selector => row.querySelector(selector).getBoundingClientRect();
+        return [bounds(".model-price").right,bounds(".model-limit").right,bounds(".model-star").left];
+      }));
+      for (const position of positions) assert.deepEqual(position,positions[0],"Model comparison columns must align at "+size.join("×"));
+    }
     await fit.click();
     await choose("quick-edit");
     await expected.filter({hasText:"Expected model · quick-edit"}).waitFor();
