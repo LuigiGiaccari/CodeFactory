@@ -93,6 +93,7 @@
   const addSelection = by("sideAddSelection");
   const askSelection = by("sideAskSelection");
   const selectionStatus = by("sideSelectionStatus");
+  let pickerOrigin;
   const rangeForm = by("sideRangeForm"), rangeStart=by("sideRangeStart"), rangeEnd=by("sideRangeEnd");
   let previewLines;
   let previewId, conversationKey, addingSelection = false, highlighted = false;
@@ -244,7 +245,10 @@
       else tab.removeAttribute("aria-current");
     }
     if (expanded && view === "files" && !treeRequested && workspaceKey) reloadTree();
-    if (!expanded || view !== "files") clearHighlight();
+    if (!expanded || view !== "files") {
+      pickerOrigin=undefined;
+      clearHighlight();
+    }
     selectResizablePane(expanded && !narrow.matches ? view : null);
     setProjectsVisible(expanded && view === "projects");
     if (view === "attention") void refreshAttention();
@@ -868,10 +872,15 @@
       await api.addFileSelection(request);
       if (request.conversationKey === conversationKey && request.previewId === previewId) {
         clearHighlight();
-        if (ask) {
-          if (narrow.matches) collapse();
+        const origin=pickerOrigin;
+        if (origin) {
+          pickerOrigin=undefined;
+          expanded=origin.expanded;
+          views[origin.view][0].click();
+        } else if (ask && narrow.matches) collapse();
+        if (ask || origin) {
           const prompt = by("prompt");
-          if (!prompt.value.trim()) {
+          if (ask && !prompt.value.trim()) {
             prompt.value = "What do these selected lines do?";
             prompt.dispatchEvent(new Event("input", {bubbles:true}));
             prompt.select();
@@ -956,6 +965,7 @@
   };
   by("sideOpenCurrent").onclick = () => preview(recordedFile.path,{diff:recordedFile.diffs[0]});
   function closePreview() {
+    pickerOrigin=undefined;
     rememberFileLocation();
     shownLocation = undefined;
     fileTabs.show(undefined);
@@ -993,6 +1003,7 @@
   };
   async function preview(path, {diff, line, column, match, focus = false, refresh = false, page, saved,fromTab=false,highlightRange=false,
     repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
+    if (pickerOrigin && (pickerOrigin.path!==path || pickerOrigin.repository!==repository)) pickerOrigin=undefined;
     if (repository && !previewRoots.has(repository)) return;
     if (!saved && !refresh && !page && diff===undefined && line===undefined) saved=fileTabs.pinned(path,repository);
     rememberFileLocation();
@@ -1357,13 +1368,18 @@
     } else if (m.type === "openQuickFile") {
       openQuickFile();
     } else if (m.type === "openSelectionPreview" && m.conversationKey === conversationKey) {
+      const origin={view,expanded,path:m.path,repository:m.repository || ""};
       openWorkspaceFile(m.path,undefined,undefined,{repository:m.repository,
         repositoryLabel:m.repositoryLabel || by("fileTextRepository").options[0]?.dataset.repositoryLabel});
+      if (selectedFile===origin.path && selectedRepository===origin.repository) pickerOrigin=origin;
     } else if (m.type === "ready") {
       newDraftSessionId = m.newDraftSessionId;
       loadTextDrafts();
       attachmentDrafts = new Set(m.attachmentDrafts);
-      if (conversationKey !== m.conversationKey) clearHighlight();
+      if (conversationKey !== m.conversationKey) {
+        pickerOrigin=undefined;
+        clearHighlight();
+      }
       conversationKey = m.conversationKey;
       updateSelection();
       activeId = m.sessionId;
@@ -1412,6 +1428,7 @@
       treeRequested = false;
       if (expanded && view === "files" && workspaceKey) reloadTree();
     } else if (m.type === "resumed" || m.type === "clear") {
+      pickerOrigin=undefined;
       setSearchRepositories();
       CSS.highlights.delete("conversation-match");
       if (m.type === "resumed" && Number.isSafeInteger(m.focusIndex) && m.focusText)

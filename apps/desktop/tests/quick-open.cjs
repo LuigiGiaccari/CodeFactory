@@ -26,6 +26,7 @@ module.exports = async function verifyQuickOpen(page,workspace) {
     return field.value.slice(field.selectionStart,field.selectionEnd) === text && document.activeElement === field;
   },selected);
   await page.locator("#sideAddSelection").click();
+  await page.locator("#sideFilesPane").waitFor();
   const chip = page.getByRole("button",{name:"Preview "+chosen+" · lines 8000–8000",exact:true});
   await chip.click();
   await page.waitForFunction(text=>document.getElementById("attachmentText").textContent===text,selected);

@@ -1,6 +1,6 @@
 const assert=require("node:assert/strict");
 
-module.exports=async function verifySelectionPreview(page,selected) {
+module.exports=async function verifySelectionPreview(page,selected,origin) {
   const field=page.locator("#sideFilePreview"), add=page.locator("#sideAddSelection");
   await page.waitForFunction(()=>document.activeElement===document.querySelector("#sideFilePreview"));
   assert.equal(await page.locator("#sideLineNumbers").innerText(),"1\n2\n3");
@@ -60,6 +60,9 @@ module.exports=async function verifySelectionPreview(page,selected) {
   await show.click();
   await count.filter({hasText:"Lines 2–2 · 1 of 256 lines"}).waitFor();
   await add.click();
+  await page.waitForFunction(({view,expanded})=>document.body.dataset.sideView===view &&
+    document.querySelector("#sideToggle").getAttribute("aria-expanded")===expanded &&
+    document.activeElement===document.querySelector("#prompt"),origin);
   await page.getByRole("button",{name:"Preview swatch.js · lines 2–2",exact:true}).click();
   assert.equal(await page.locator("#attachmentText").textContent(),selected+"\r\n");
   await page.locator("#closeAttachments").click();
