@@ -174,7 +174,7 @@ async function* eventData(stream) {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let line = "", fields = [], lastWasCR = false;
-  function* consume(text) {
+  function* consume(text, atEOF = false) {
     for (let i = 0; i < text.length; ) {
       if (lastWasCR && text[i] === "\n") i++;
       lastWasCR = false;
@@ -185,7 +185,7 @@ async function* eventData(stream) {
       if (i === text.length) break;
       lastWasCR = text[i++] === "\r";
       if (!line && fields.length) {
-        yield fields.join("\n");
+        yield {data:fields.join("\n"), atEOF};
         fields = [];
       } else if (line === "data") {
         fields.push("");
@@ -201,16 +201,20 @@ async function* eventData(stream) {
       if (done) break;
       yield* consume(decoder.decode(value, { stream: true }));
     }
-    yield* consume(decoder.decode() + "\n\n");
+    yield* consume(decoder.decode() + "\n\n", true);
   } finally {
     try { await reader.cancel(); } catch { /* The peer may have already closed. */ }
     reader.releaseLock();
   }
 }
 
-function parseJSON(raw) {
+function parseJSON(raw, atEOF = false) {
   try { return JSON.parse(raw); }
-  catch { throw transportError("invalid_json", "The model provider returned invalid JSON."); }
+  catch {
+    // EOF can cut a packet before the provider sends its event separator.
+    if (atEOF) return undefined;
+    throw transportError("invalid_json", "The model provider returned invalid JSON.");
+  }
 }
 
 async function boundedProviderResponse(response) {
@@ -430,10 +434,12 @@ export async function complete({ connection, model, messages, tools, options, pr
     if (!response.body) throw transportError("invalid_response", "The model provider returned an empty response.", true);
     if ((response.headers.get("content-type") ?? "").toLowerCase().includes("text/event-stream")) {
       let done = false;
-      for await (const event of eventData(response.body)) {
-        if (!event.trim()) continue;
-        if (event.trim() === "[DONE]") { done = true; break; }
-        await accept(parseJSON(event), true);
+      for await (const {data, atEOF} of eventData(response.body)) {
+        if (!data.trim()) continue;
+        if (data.trim() === "[DONE]") { done = true; break; }
+        const packet = parseJSON(data, atEOF);
+        if (packet === undefined) break;
+        await accept(packet, true);
       }
       if (!done && !finishReason) throw transportError("stream_ended", "The model response stream ended early.", true);
     } else {
