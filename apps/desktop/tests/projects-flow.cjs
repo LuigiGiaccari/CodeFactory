@@ -308,8 +308,8 @@ module.exports = async function verifyProjects(app,page,home) {
   const target = await opened;
   try {
     const targetId = await saved.getAttribute("data-session-id");
-    await target.waitForFunction(id => document.getElementById("sessions").value === id &&
-      !document.getElementById("prompt").readOnly,targetId);
+    await target.waitForFunction(id => document.getElementById("sessions")?.value === id &&
+      document.getElementById("prompt")?.readOnly === false,targetId);
     const prompt = "Check this saved conversation during the other reply";
     await target.locator("#prompt").fill(prompt);
     await target.locator("#send").click();
