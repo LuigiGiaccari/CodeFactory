@@ -1,17 +1,57 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { accountCall } from "./accounting.js";
 import { outsideWorkspace } from "./private-directory.js";
-import { insertImportedSession } from "./sessions.js";
+import { insertImportedSession, readManifest } from "./sessions.js";
+import { visibleMessages } from "./history.js";
 
 const limit = 32 * 1024 * 1024;
 const money = v => typeof v === "number" && Number.isFinite(v) && v >= 0;
 const counted = v => Number.isSafeInteger(v) && v >= 0;
+const nativeMarkdown = Symbol("native Markdown");
 const textBlock = value => typeof value === "string" ? value : Array.isArray(value)
   ? value.filter(part => part?.type === "text" && typeof part.text === "string").map(part=>part.text).join("\n") : "";
 
+// Invisible, per-document turn boundaries keep Markdown headings and even
+// unfinished code fences inside a message unambiguous during a later import.
+export async function exportConversation(home,{workspace,sessionId,title}) {
+  const manifest=await readManifest(home,workspace,sessionId);
+  const heading=(title || manifest.title || "Conversation").replace(/[\r\n]+/g," ").slice(0,160);
+  const id=randomUUID(), boundary="\n\n<!-- codefactory-turn "+id+" -->\n\n";
+  const header="# "+heading+"\n<!-- CodeFactory transcript "+id+" -->";
+  const turns=[];
+  let bytes=Buffer.byteLength(header)+1;
+  const workTurns=new Map((manifest.restartTurns ?? []).filter(turn=>turn.work).map(turn=>[turn.work.index,turn]));
+  for await (const row of visibleMessages(home,manifest,undefined,undefined,workTurns)) {
+    const speaker=row.role==="user" ? "User" : "Assistant";
+    const section=boundary+"## "+speaker+(row.sideQuestion ? " (side question)" : "")+"\n\n"+row.text;
+    bytes+=Buffer.byteLength(section);
+    if (bytes>limit) throw Error("The conversation exceeds the 32 MiB transcript limit.");
+    turns.push(section);
+  }
+  if (!turns.length) throw Error("This conversation has no messages to export.");
+  return header+turns.reverse().join("")+"\n";
+}
+
+function readCodeFactoryMarkdown(raw) {
+  const header=/^# ([^\r\n]*)\r?\n<!-- CodeFactory transcript ([a-f0-9-]{36}) -->/.exec(raw);
+  if (!header) return;
+  const boundary=new RegExp("\\r?\\n\\r?\\n<!-- codefactory-turn "+header[2]+" -->\\r?\\n\\r?\\n","g");
+  const [prefix,...sections]=raw.slice(header[0].length).replace(/\n$/,"").split(boundary);
+  if (prefix || !sections.length) return;
+  const messages=[];
+  for (const section of sections) {
+    const speaker=/^## (User|Assistant)( \(side question\))?\r?\n\r?\n/.exec(section);
+    if (!speaker) return;
+    messages.push({role:speaker[1].toLowerCase(),content:section.slice(speaker[0].length),...(speaker[2] && {sideQuestion:true})});
+  }
+  return {title:header[1],messages,[nativeMarkdown]:true};
+}
+
 function fromMarkdown(raw,aliases) {
+  const exported=readCodeFactoryMarkdown(raw);
+  if (exported) return exported;
   const rows = [], sections = new Map([["you","user"],["user","user"],["assistant","assistant"],["agent","assistant"],
     ...aliases.map(name=>[name.toLowerCase(),"assistant"]),["activity",null],["error",null],["thinking",null]]);
   let title, role, content = [], fence, started = false;
@@ -92,9 +132,9 @@ function normalize(document) {
       const metric = metricEntry(row.metrics);
       if (metric) { ledger.push(metric); meteredTurns++; }
     }
-    if (!["user","assistant"].includes(role) || !content.trim()) { skipped++; continue; }
+    if (!["user","assistant"].includes(role) || !(document[nativeMarkdown] ? content.length : content.trim())) { skipped++; continue; }
     if (role==="assistant") assistantTurns++;
-    messages.push({role,content});
+    messages.push({role,content,...(row.sideQuestion===true && {sideQuestion:true})});
   }
   if (!messages.length) throw new Error("The transcript has no visible user or assistant messages.");
   let partialCostHistory=assistantTurns===0 || meteredTurns<assistantTurns;

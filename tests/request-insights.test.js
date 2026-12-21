@@ -1,0 +1,155 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { createEngine } from "../packages/engine/index.js";
+import { readManifest } from "../packages/engine/sessions.js";
+import { requestInspector } from "../packages/engine/request-insights.js";
+import fixture from "./conversation-fixture.cjs";
+
+async function setup(t,respond) {
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-request-insights-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"workspace"), home=path.join(tmp,"home"), profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  const profile=fixture.profile(9999);
+  profile.models.push({id:"local",priceTier:"free"});
+  const privateRule=path.join(tmp,"private.md");
+  profile.rules={userFiles:[privateRule]};
+  await fs.writeFile(privateRule,"Internal user instruction.");
+  await fs.writeFile(path.join(workspace,"AGENTS.md"),"Include project tests.");
+  await fs.writeFile(profilePath,JSON.stringify(profile));
+  const sent=[];
+  t.mock.method(globalThis,"fetch",async(_url,{body})=>{
+    const request=JSON.parse(body);
+    sent.push(request);
+    const {message={role:"assistant",content:"Done."},usage} = await respond(request,sent.length);
+    return Response.json({choices:[{message,finish_reason:message.tool_calls?"tool_calls":"stop"}],usage});
+  });
+  const options={home,profilePath};
+  return {engine:await createEngine(options),workspace,options,sent};
+}
+
+test("private tool results stay hidden when a provider reuses a tool-call ID",()=>{
+  const inspector=requestInspector(), messages=[];
+  for (const [name,text] of [["recall_memory","personal note"],["read_file","project file"]]) {
+    messages.push({role:"assistant",tool_calls:[{id:"again",function:{name,arguments:"{}"}}]},
+      {role:"tool",tool_call_id:"again",content:text});
+  }
+  inspector.capture("root","id","completion",{model:"fixture",messages},text=>text);
+  const sections=inspector.read("root","id")[0].sections;
+  assert.deepEqual(sections.filter(item=>item.label.startsWith("tool")).map(item=>item.text),["project file","[private tool result]"]);
+});
+
+test("recent previews reflect dispatched requests, remain bounded and scoped, and exclude private data",async t=>{
+  const {engine,workspace,sent,options}=await setup(t,()=>({}));
+  let sessionId;
+  for (const prompt of ["one","two","three","needle password=abc123 "+"x".repeat(9000)]) {
+    ({sessionId}=await engine.run({workspace,sessionId,prompt,model:"sample"}));
+  }
+  const scope={workspace,sessionId};
+  const {requests}=await engine.requestInsights(scope);
+  assert.equal(requests.length,3);
+  assert.equal(requests[0].model,"sample");
+  assert.match(JSON.stringify(sent.at(-1)),/Internal user instruction/);
+  assert.match(JSON.stringify(requests[0]),/Include project tests/);
+  assert.match(JSON.stringify(requests[0]),/needle/);
+  assert.doesNotMatch(JSON.stringify(requests),/Internal user instruction|abc123/);
+  assert.equal(requests[0].truncated,true);
+  assert.ok(requests[0].sections.every(s=>s.text.length<=4000));
+  assert.ok(requests.every(r=>r.sections.reduce((sum,s)=>sum+s.text.length,0)<=48000));
+  assert.equal((await engine.requestInsights({workspace})).requests.length,0);
+  assert.deepEqual((await (await createEngine(options)).requestInsights(scope)).requests,[]);
+  assert.doesNotMatch(JSON.stringify(await readManifest(options.home,workspace,sessionId)),/Available tools|Recent model requests/);
+});
+
+test("a conversation threshold pauses the next paid request and explicit approval resumes that same tool turn",async t=>{
+  const {engine,workspace,sent,options}=await setup(t,(_request,sequence)=>sequence===1
+    ? {message:{role:"assistant",content:null,tool_calls:[{id:"r",type:"function",function:{name:"read_file",arguments:JSON.stringify({path:"AGENTS.md"})}}]},usage:{cost_usd:1.25}}
+    : {usage:sequence===2 ? {cost_usd:1} : undefined});
+  const {sessionId}=await engine.setConversationBudget({workspace,budget:{currency:"usd",amount:1}});
+  const scope={sessionId,workspace};
+  const prompts=[];
+  const result=await engine.run({...scope,prompt:"Read the rules",model:"sample",approveBudget:proposal=>{
+    assert.equal(sent.length,1);
+    prompts.push(proposal);
+    return true;
+  }});
+  assert.equal(result.text,"Done.");
+  assert.equal(prompts.length,1);
+  assert.equal(prompts[0].spent,1.25);
+  const reopened=await createEngine(options);
+  assert.deepEqual((await reopened.requestInsights(scope)).budget,{amount:2.25,currency:"USD"});
+  await assert.rejects(reopened.suggestPrompt({...scope,draft:"Test",model:"sample"}),{code:"BUDGET_REACHED"});
+  assert.equal(sent.length,2);
+  await assert.rejects(reopened.run({...scope,prompt:"Try again",model:"sample",approveBudget:()=>false}),{code:"BUDGET_REACHED"});
+  assert.equal(sent.length,2);
+  await reopened.run({...scope,prompt:"Use a free model",model:"local"});
+  assert.equal(sent.length,3);
+  await assert.rejects(reopened.setConversationBudget({...scope,budget:null,previousBudget:{amount:1,currency:"USD"}}),/changed/);
+  await reopened.setConversationBudget({...scope,budget:{currency:"EUR",amount:1}});
+  await reopened.run({...scope,prompt:"Other currency",model:"sample"});
+  assert.equal(sent.length,4);
+  const cost=await reopened.conversationCost({...scope,includeModels:true});
+  assert.equal(cost.unknownCalls,2);
+  assert.equal(cost.currencies[0].currency,"USD");
+  assert.deepEqual(cost.budget,{currency:"EUR",amount:1});
+  assert.equal(cost.models.find(row=>row.model==="sample").currencies[0].total,2.25);
+  assert.equal(cost.models.find(row=>row.model==="local").unknownCalls,1);
+  assert.equal((await reopened.conversationCost(scope)).models,undefined);
+  await reopened.setConversationBudget({...scope,budget:null});
+  assert.equal((await reopened.requestInsights(scope)).budget,null);
+});
+
+test("estimated spend triggers a pause and unpriced calls remain visible",async t=>{
+  const {engine,workspace,sent}=await setup(t,(_request,sequence)=>sequence===2
+    ? {usage:{prompt_tokens:1000,completion_tokens:500}} : {});
+  const {sessionId}=await engine.setConversationBudget({workspace,mode:"ask",budget:{currency:"USD",amount:.002}});
+  const scope={workspace,sessionId};
+  assert.equal((await engine.sessionState(scope)).mode,"ask");
+  await engine.run({...scope,prompt:"Unpriced first call",model:"sample"});
+  await engine.run({...scope,prompt:"Estimated second call",model:"sample"});
+  let review;
+  await assert.rejects(engine.run({...scope,prompt:"Paid call at threshold",model:"sample",approveBudget:proposal=>{
+    review=proposal; return false;
+  }}),{code:"BUDGET_REACHED"});
+  assert.equal(sent.length,2);
+  assert.equal(review.spent,.002);
+  assert.match(review.display,/estimated/);
+  assert.match(review.display,/cost unknown for 1 call/);
+});
+
+test("in-flight charges during approval require a fresh threshold review",{timeout:60000},async t=>{
+  const slowStarted=Promise.withResolvers(), finishSlow=Promise.withResolvers();
+  const call=(name,args)=>({role:"assistant",content:null,tool_calls:[{id:"task",type:"function",function:{name,arguments:JSON.stringify(args)}}]});
+  const {engine,workspace,sent}=await setup(t,async request=>{
+    const prompt=request.messages.at(-1).content;
+    if (prompt==="Inspect") return {message:call("investigate",{questions:["Fast","Slow"],model:"sample"}),usage:{cost_usd:0}};
+    if (prompt==="Fast") {
+      await slowStarted.promise;
+      return {message:call("read_file",{path:"AGENTS.md"}),usage:{cost_usd:1}};
+    }
+    if (prompt==="Slow") {
+      slowStarted.resolve();
+      await finishSlow.promise;
+      return {usage:{cost_usd:3}};
+    }
+    throw Error("Unexpected paid request");
+  });
+  const {sessionId}=await engine.setConversationBudget({workspace,budget:{currency:"USD",amount:1}});
+  const scope={workspace,sessionId}, reviews=[];
+  await assert.rejects(engine.run({...scope,prompt:"Inspect",model:"sample",approveBudget:async pause=>{
+    reviews.push(pause.next);
+    if (reviews.length!==1) return false;
+    finishSlow.resolve();
+    // Wait until the already-dispatched investigator commits its charge.
+    for (let i=0;i<100;i++) {
+      if ((await engine.conversationCost(scope)).currencies[0]?.total===4) return true;
+      await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    throw Error("The in-flight charge was not recorded.");
+  }}),{code:"BUDGET_REACHED"});
+  assert.deepEqual(reviews,[2,6]);
+  assert.equal(sent.length,3);
+});

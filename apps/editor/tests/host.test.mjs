@@ -71,6 +71,18 @@ test("Act defaults survive restart and a private draft keeps its override throug
   await peer.setActPermissions({workspace,scope:"defaults",permissions:full});
   await host.handle({type:"run",prompt:"Keep the displayed permissions."});
   assert.deepEqual(ready().actPermissions.current,initial);
+  await peer.setActPermissions({workspace,scope:"defaults",permissions:initial});
+  await host.handle({type:"new"});
+  await peer.setActPermissions({workspace,scope:"defaults",permissions:full});
+  await host.handle({type:"setConversationBudget",conversationKey:ready().conversationKey,budget:{currency:"USD",amount:2},previousBudget:null});
+  const budgetDraft=ready().newDraftSessionId;
+  assert.ok(budgetDraft);
+  assert.deepEqual(ready().actPermissions.current,initial);
+  await host.handle({type:"run",prompt:"Use the budgeted draft."});
+  assert.equal(ready().sessionId,budgetDraft);
+  const budgetedCost=events.findLast(event=>event.type==="cost").cost;
+  assert.deepEqual(budgetedCost.budget,{currency:"USD",amount:2});
+  assert.equal(budgetedCost.models[0].model,"sample");
   await host.handle({type:"resume",sessionId:saved});
   assert.deepEqual(ready().actPermissions.current,full);
   host.cancel();
