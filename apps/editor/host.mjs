@@ -462,11 +462,14 @@ export function createChatHost(api) {
         const instance=await getEngine();
         const review=restartReview;
         if (!review || review.turn!==message.turn) throw Error("Review the selected turn first.");
+        const selectedPaths=message.selectedPaths;
         if (message.restore) {
-          if (!review.canRestore || message.revision!==review.revision) throw Error("Review the current file changes before restoring.");
-          await api.checkRestore?.(workspace,review.files);
+          if (message.revision!==review.revision || selectedPaths===undefined && !review.canRestore)
+            throw Error("Review the current file changes before restoring.");
+          const files=selectedPaths===undefined ? review.files : instance.selectedRestoreFiles(review,selectedPaths);
+          await api.checkRestore?.(workspace,files);
         }
-        const result=await instance.restart({workspace,sessionId,turn:review.turn,restore:message.restore===true,revision:review.revision});
+        const result=await instance.restart({workspace,sessionId,turn:review.turn,restore:message.restore===true,revision:review.revision,selectedPaths});
         await resume(instance,result.sessionId);
         post("restartDraft",{prompt:result.prompt});
       } else if (["getSchedule","createSchedule","cancelSchedule"].includes(message.type)) {

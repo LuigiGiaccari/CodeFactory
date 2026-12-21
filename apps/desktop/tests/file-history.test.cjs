@@ -31,3 +31,18 @@ test("Files history separates workspaces and only restores a recorded diff to it
   assert.equal(opened.at(-1),source);
   assert.ok(back.disabled);
 });
+
+test("Files history distinguishes identical paths and skips repositories outside the current chat",()=>{
+  const back={getAttribute:()=>"Back"},forward={getAttribute:()=>"Forward"}, opened=[];
+  const history=createFileHistory(back,forward,location=>opened.push(location));
+  const local={path:"README.md"},secondary={path:"README.md",repository:"second"};
+  history.scope("workspace","multi");
+  history.repositories(["second"]);
+  history.visit(local); history.visit(secondary); history.visit({path:"index.js"});
+  history.scope("workspace","single"); history.repositories([]);
+  back.onclick();
+  assert.equal(opened.at(-1),local);
+  history.scope("workspace","multi"); history.repositories(["second"]);
+  forward.onclick();
+  assert.equal(opened.at(-1),secondary);
+});

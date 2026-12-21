@@ -2,11 +2,12 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   const dialog = by("fileTextDialog"), input = by("fileTextInput");
   const results = by("fileTextResults"), status = by("fileTextStatus");
   const folder = by("fileTextFolder"), pattern = by("fileTextPattern");
+  const repository = by("fileTextRepository");
   let generation = 0, timer, pending, acceptFirst = false;
   const skipped = by("fileTextSkipped"), files = by("fileTextFile"), back = by("fileTextWorkspace");
   const navigation = by("matchNavigation");
   let matches = [], selected = -1, scrollTop = 0;
-  let selectedPath;
+  let selectedPath, selectedRepository;
 
   function invalidate() {
     generation++;
@@ -23,19 +24,22 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     skipped.hidden = true;
     back.hidden = !selectedPath;
     by("fileTextScope").hidden = Boolean(selectedPath);
-    by("fileTextHeading").textContent = selectedPath ? "Find in " + selectedPath : "Find in files";
+    by("fileTextHeading").textContent = selectedPath ? "Find in " +
+      (selectedRepository ? [...repository.options].find(option=>option.value===selectedRepository)?.text + " · " : "") + selectedPath : "Find in files";
     acceptFirst = false;
   }
   function render(found, query) {
     const groups = new Map();
     for (const match of found.matches) {
-      if (!groups.has(match.path)) groups.set(match.path,[]);
-      groups.get(match.path).push(match);
+      const key = JSON.stringify([match.repository,match.path]);
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(match);
     }
-    for (const [path,fileMatches] of groups) {
+    for (const fileMatches of groups.values()) {
+      const {path,repositoryLabel} = fileMatches[0];
       const group = document.createElement("section"), heading = document.createElement("h3");
       group.className = "file-text-group";
-      heading.textContent = path;
+      heading.textContent = repositoryLabel ? repositoryLabel + " · " + path : path;
       group.append(heading);
       for (const match of fileMatches.sort((a,b) => a.line-b.line)) {
         const row = document.createElement("button"), number = document.createElement("small");
@@ -43,7 +47,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
         row.type = "button";
         row.dataset.path = path;
         row.dataset.line = match.line;
-        row.setAttribute("aria-label",path + ", line " + match.line + ", " + match.text);
+        row.setAttribute("aria-label",heading.textContent + ", line " + match.line + ", " + match.text);
         number.textContent = match.line;
         highlight.textContent = query;
         snippet.append(match.text.slice(0,match.snippetOffset),highlight,match.text.slice(match.snippetOffset+query.length));
@@ -67,15 +71,22 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     } else if (found.skippedCount || found.truncated) {
       if (found.skippedCount)
         status.textContent += " Skipped " + found.skippedCount + (found.skippedCount === 1 ? " file" : " files") + " over 512 KiB.";
-      const paths = found.skippedPaths?.slice() || [];
+      const paths = found.skippedFiles?.slice() || (found.skippedPaths || []).map(path=>({path}));
       const current = !folder.value.trim() && !pattern.value.trim() && currentFile();
-      if (current && !paths.includes(current)) paths.push(current);
-      files.replaceChildren(...paths.map(path => new Option(path,path)));
-      if (current && paths.includes(current)) files.value = current;
+      const inScope = current && (repository.value==="*" || (current.repository || "")===repository.value);
+      if (inScope && !paths.some(item => item.path===current.path && (item.repository || "")===(current.repository || ""))) paths.push(current);
+      files.replaceChildren(...paths.map(item => {
+        const option = new Option(item.repositoryLabel ? item.repositoryLabel + " · " + item.path : item.path,
+          item.repository ? JSON.stringify([item.repository,item.path]) : item.path);
+        Object.assign(option.dataset,{path:item.path,repository:item.repository || ""});
+        option.selected = !!inScope && item.path===current.path && option.dataset.repository===(current.repository || "");
+        return option;
+      }));
       skipped.hidden = !paths.length;
-      if (!folder.value.trim() && !pattern.value.trim() && found.skippedCount > found.skippedPaths?.length)
+      if (!folder.value.trim() && !pattern.value.trim() && found.skippedCount > (found.skippedFiles || found.skippedPaths || []).length)
         status.textContent += " Open another large file in Files to select it here.";
     }
+    if (found.unavailable?.length) status.textContent += " Unavailable: "+found.unavailable.join(", ")+".";
     if (acceptFirst) results.querySelector("button")?.click();
   }
   function refresh() {
@@ -87,7 +98,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       pending = ticket;
       try {
         const scope = selectedPath ? {} : {folder:folder.value.trim() || undefined,fileGlob:pattern.value.trim() || undefined};
-        const found = await search(query,selectedPath,scope);
+        const found = await search(query,selectedPath,scope,selectedPath ? selectedRepository : repository.value);
         if (dialog.open && ticket === generation) render(found,query);
       } catch (error) {
         if (dialog.open && ticket === generation)
@@ -97,6 +108,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   }
   input.oninput = refresh;
   folder.oninput = pattern.oninput = refresh;
+  repository.onchange = refresh;
   function choose(index) {
     const item = matches[index];
     if (!item) return;
@@ -131,7 +143,10 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     event.preventDefault();
     step(event.shiftKey ? -1 : 1);
   });
-  by("fileTextSearchFile").onclick = () => { selectedPath = files.value; refresh(); input.focus(); };
+  by("fileTextSearchFile").onclick = () => {
+    const data = files.selectedOptions[0]?.dataset;
+    if (data) { selectedPath = data.path; selectedRepository = data.repository; refresh(); input.focus(); }
+  };
   back.onclick = () => { selectedPath = undefined; refresh(); input.focus(); };
   dialog.addEventListener("keydown",event => {
     if (event.isComposing) return;
@@ -153,8 +168,9 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     else return;
     event.preventDefault();
   });
-  function showDialog(path) {
-    selectedPath = path;
+  function showDialog(file) {
+    selectedPath = file?.path;
+    selectedRepository = file?.repository;
     dialog.showModal();
     input.focus();
     input.select();

@@ -16,6 +16,21 @@ body > header {
 .conversation-heading { min-width: 0; flex: 1 1 10rem }
 .conversation-title-row { display:flex; flex-wrap:wrap; gap:3px 9px; align-items:center }
 .conversation-title-row h1 { min-width:0 }
+#restartDialog { max-width:min(44rem,94vw) }
+#restartDialog > [role="status"]:empty { display:none }
+#restoreSelection { min-width:0; margin:.9rem 0 0; padding:.45rem .7rem .6rem; border:1px solid var(--side-edge); border-radius:7px }
+#restoreSelection legend { padding:0 .25rem; font-weight:600 }
+.restore-toolbar,#restoreFiles > div { display:flex; align-items:center; gap:8px }
+.restore-toolbar { justify-content:space-between; margin-bottom:.35rem; font-size:.8rem; color:var(--secondary) }
+.restore-toolbar button { padding:2px 6px; font-size:.78rem }
+#restoreFiles { max-height:23vh; overflow:auto }
+#restoreFiles > div { padding:3px 0 }
+#restoreFiles input { flex:none; accent-color:var(--accent) }
+#restoreFiles button { min-width:0; border:0; background:transparent; color:var(--text); font:inherit; font-size:.87rem; text-align:start; overflow-wrap:anywhere; padding:2px 3px }
+#restoreFiles button[aria-pressed="true"] { color:var(--accent); text-decoration:underline; text-underline-offset:3px }
+#restoreFiles span { flex:none; margin-inline-start:auto; color:var(--secondary); font-size:.76rem }
+#restoreUnavailable { overflow-wrap:anywhere; font-size:.8rem }
+#restoreSelection:not([hidden]) ~ #restoreDiff { padding:.65rem; background:var(--field); border-radius:5px; max-height:23vh; overflow:auto }
 #followupQueueHeader { display:flex; align-items:center; gap:7px; margin-top:.4rem; border-block-start:1px solid var(--side-edge); padding-top:5px }
 #followupQueueCount { color:var(--secondary); font-variant-numeric:tabular-nums }
 #followupQueueState { margin-inline-start:auto; color:var(--secondary); font-size:.75rem }

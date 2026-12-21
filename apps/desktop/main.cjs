@@ -9,7 +9,7 @@ const {hunkFeedback} = require("./media/review-anchors.js");
 const {revisionReviews} = require("./review-revisions.cjs");
 const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
   workspaceIdentity, projectLocations, projectSessions, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder, attentionItems} = require("./projects.cjs");
-const {listDirectory, previewFile, findFiles, findText, resolveLocations} = require("./workspace-files.cjs");
+const {listDirectory, previewFile, findFiles, findText, resolveLocations,searchRepositories,findInRepositories} = require("./workspace-files.cjs");
 
 app.setName("CodeFactory");
 const dataRoot = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
@@ -220,6 +220,20 @@ async function initialize() {
     await Promise.all([...conversations.values()].filter(other => other.workspaceKey === request.workspaceKey)
       .map(other => other.refreshHistory()));
   });
+  async function checkReadRoot(root) {
+    if (path.relative(await fs.realpath(root),root) !== "") throw Error("The selected repository has moved.");
+    await outsideWorkspace(dataHome(),root);
+  }
+  async function permittedRepositories(chat,workspace,request) {
+    const id = request.sessionId;
+    if (!id || id !== chat.host.activeSession()) throw Error("Choose a repository from the active conversation.");
+    const home = chat.sessionHome();
+    const manifest = await readManifest(home,workspace,id);
+    const roots = projectRootPaths(home,manifest.projectRoots || []);
+    if (chat.host.activeSession() !== id || publishedWorkspace(chat) !== workspace || !roots.length)
+      throw Error("This conversation has no additional read folders.");
+    return searchRepositories(workspace,roots).map(entry => ({...entry,root:entry.repository || workspace}));
+  }
   ipcMain.handle("codefactory:files", async (event, request) => {
     const chat = fromChat(event);
     const workspace = publishedWorkspace(chat);
@@ -252,10 +266,18 @@ async function initialize() {
       const controller = new AbortController();
       chat.fileSearch = controller;
       try {
-        const found = request.action === "findText"
-          ? await findText(workspace,request.query,searchWorkspace,controller.signal,request.selectedPath,request)
+        const qualified = !!request.query && (request.allRepositories || request.repository || request.qualifyRepository);
+        const catalog = qualified && await permittedRepositories(chat,workspace,request);
+        const found = qualified ? await findInRepositories(request,catalog,searchWorkspace,controller.signal,checkReadRoot)
+          : request.action === "findText" ? await findText(workspace,request.query,searchWorkspace,controller.signal,request.selectedPath,request)
           : await findFiles(workspace,request.query,searchWorkspace,controller.signal);
         controller.signal.throwIfAborted();
+        if (qualified) {
+          const current = await permittedRepositories(chat,workspace,request);
+          if (current.length!==catalog.length || current.some((item,i)=>item.root!==catalog[i].root))
+            throw Error("A chat folder changed. Search again.");
+          controller.signal.throwIfAborted();
+        }
         return found;
       } finally {
         if (chat.fileSearch === controller) chat.fileSearch = undefined;
@@ -265,10 +287,24 @@ async function initialize() {
     const previewId = request.action === "preview" ? randomUUID() : undefined;
     if (previewId) {
       chat.pendingPreview = previewId;
-      if (!request.page || request.path !== chat.preview?.path) chat.previewId = chat.preview = undefined;
+      if (!request.page || request.path !== chat.preview?.path || request.repository !== chat.preview?.repository)
+        chat.previewId = chat.preview = undefined;
     }
-    const result = previewId ? await previewFile(workspace,request.path,request.atLine,readTextPage,request.page) :
+    let entry;
+    if (request.repository || request.qualifyRepository) {
+      if (!previewId) throw Error("Secondary repositories are available for read-only file previews.");
+      entry = (await permittedRepositories(chat,workspace,request)).find(item=>item.repository === request.repository);
+      if (!entry) throw Error("This repository is outside the active conversation.");
+      if (entry.repository) await checkReadRoot(entry.root);
+    }
+    const result = previewId ? await previewFile(entry?.root || workspace,request.path,request.atLine,readTextPage,request.page) :
       await listDirectory(workspace,request.path,request.cursor);
+    if (entry) {
+      if (entry.repository) await checkReadRoot(entry.root);
+      if (!(await permittedRepositories(chat,workspace,request)).some(item=>item.root===entry.root))
+        throw Error("A chat folder changed. Open the file again.");
+      Object.assign(result,{repository:entry.repository,repositoryLabel:entry.repositoryLabel,sessionId:request.sessionId});
+    }
     if (chat.host.activeWorkspace() !== workspace || chat.workspaceKey !== request.workspaceKey)
       throw Error("The workspace changed. Open the file again.");
     if (previewId) {
@@ -287,8 +323,9 @@ async function initialize() {
       throw Error("The conversation is busy or has changed. Highlight the text again.");
     const root=publishedWorkspace(chat);
     if (!root) throw Error("The workspace changed. Open the file again.");
-    const {path:name,text,firstLine}=chat.preview;
-    const excerpt=selectionFromPreview(name,text,request.start,request.end,firstLine);
+    const {path:name,text,firstLine,repository,repositoryLabel,sessionId}=chat.preview;
+    if (repository && sessionId !== chat.host.activeSession()) throw Error("Select the file in the active conversation.");
+    const excerpt=selectionFromPreview(repositoryLabel ? repositoryLabel+"/"+name : name,text,request.start,request.end,firstLine);
     await trackAction(chat.host.attachSelection(excerpt,root,request.conversationKey));
   });
   ipcMain.handle("codefactory:add-job-selection", async (event, request) => {
@@ -365,7 +402,8 @@ async function initialize() {
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
   const {dataHome,listSessions,searchSessions,organizeSession,readManifest,acknowledgeAttention} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const {createProjectConversation} = await import(pathToFileURL(path.join(__dirname,"engine/project-context.js")).href);
-  const {setWorkspaceStorageAliases} = await import(pathToFileURL(path.join(__dirname,"engine/workspace-storage.js")).href);
+  const {setWorkspaceStorageAliases,projectRootPaths} = await import(pathToFileURL(path.join(__dirname,"engine/workspace-storage.js")).href);
+  const {outsideWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/private-directory.js")).href);
   function bindFolderIdentities(project) {
     setWorkspaceStorageAliases(projectHome(dataHome(),project),project.folderIdentities);
   }
@@ -644,6 +682,12 @@ async function initialize() {
         return instance;
       },
       post: (msg) => {
+        if (msg.type === "workflowState" && msg.state?.projectRoots?.length)
+          msg.fileRepositories = searchRepositories(host.activeWorkspace(),msg.state.projectRoots);
+        if (msg.type === "resumed" || msg.type === "clear") {
+          chat.fileSearch?.abort();
+          if (chat.preview?.repository) chat.pendingPreview = chat.previewId = chat.preview = undefined;
+        }
         if (msg.type === "running") {
           chat.attention = {status:"Running",updatedAt:new Date().toISOString()};
           attentionChanged();

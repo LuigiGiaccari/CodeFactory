@@ -3,12 +3,13 @@
 function createFileHistory(back,forward,restore) {
   const workspaces = new Map();
   let workspace, session, trail;
+  let roots=new Set();
   function target(step) {
     if (!trail) return;
     let i = trail.index + (step < 0 && !trail.visible ? 0 : step);
     for (; i >= 0 && i < trail.entries.length; i += step) {
       const location = trail.entries[i];
-      if (!location.file || location.session === session) return i;
+      if ((!location.file || location.session === session) && (!location.repository || roots.has(location.repository))) return i;
     }
   }
   function update() {
@@ -46,7 +47,7 @@ function createFileHistory(back,forward,restore) {
     const current = trail.entries[trail.index];
     if (location !== current) {
       trail.entries.splice(trail.index+1);
-      if (current && current.path === location.path && current.file === location.file &&
+      if (current && current.path === location.path && (current.repository || "") === (location.repository || "") && current.file === location.file &&
           current.atLine === location.atLine && current.start === location.start && current.end === location.end &&
           current.turn === location.turn && current.session === location.session) trail.entries.pop();
       trail.entries.push(location);
@@ -60,7 +61,7 @@ function createFileHistory(back,forward,restore) {
     if (trail) trail.visible = false;
     update();
   }
-  return {scope,visit,hide};
+  return {scope,visit,hide,repositories(values) { roots=new Set(values); update(); }};
 }
 
 if (typeof module !== "undefined") module.exports = {createFileHistory};

@@ -161,7 +161,13 @@
 <dialog id="editorContextDialog"><h2>Diagnostics and symbols</h2><label>Look up <select id="contextKind"><option value="diagnostics">Diagnostics</option><option value="symbols">Document symbols</option><option value="workspaceSymbols">Workspace symbols</option><option value="definitions">Definitions</option><option value="references">References</option><option value="hover">Hover information</option><option value="incomingCalls">Incoming calls</option><option value="outgoingCalls">Outgoing calls</option></select></label>
 <label id="contextQueryField" hidden>Symbol name <input id="contextQuery"></label><label id="contextPathField">Workspace file <input id="contextPath" placeholder="All workspace files"></label><div class="tools" id="contextPositionFields" hidden><label>Line <input id="contextLine" type="number" min="1"></label><label>Column <input id="contextColumn" type="number" min="1"></label></div>
 <button id="queryContext">Search</button><p role="status"></p><label>Results <select id="contextResults" size="5"></select></label><pre id="contextDetail"></pre><div class="tools"><button id="openContext">Open location</button><button id="attachContext">Attach result</button><button id="closeContext">Close</button></div></dialog>
-<dialog id="restartDialog"><h2>Restart from a message</h2><p>The selected message becomes the draft in a new conversation. The original conversation stays available.</p><label>Earlier message <select id="restartTurn"></select></label><p role="status"></p><pre id="restoreDiff"></pre><div class="tools"><button id="forkKeep">Restart and keep files</button><button id="forkRestore">Restart and restore reviewed files</button><button id="closeRestart">Cancel</button></div></dialog>
+<dialog id="restartDialog"><h2>Restart from a message</h2><p>The selected message becomes the draft in a new conversation. The original conversation stays available.</p><label>Earlier message <select id="restartTurn"></select></label><p role="status"></p>
+  <fieldset id="restoreSelection" hidden><legend>Workspace files</legend>
+    <div class="restore-toolbar"><span id="restoreCount" role="status"></span><button type="button" id="toggleRestoreFiles">Select all available</button></div>
+    <div id="restoreFiles"></div><p id="restoreUnavailable" hidden></p>
+  </fieldset>
+  <pre id="restoreDiff"></pre><div class="tools"><button id="forkKeep">Restart and keep files</button><button id="forkRestore">Restart and restore reviewed files</button><button id="closeRestart">Cancel</button></div>
+</dialog>
 <dialog id="scheduleDialog" aria-labelledby="scheduleHeading">
   <h2 id="scheduleHeading">Scheduled follow-up</h2>
   <p>Runs while this conversation is open. Reopening it sends one overdue follow-up.</p>

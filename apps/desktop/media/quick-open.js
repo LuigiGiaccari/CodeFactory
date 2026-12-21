@@ -3,6 +3,7 @@ function createQuickOpen(by, search, openFile) {
   const input = by("quickOpenInput");
   const results = by("quickOpenResults");
   const status = by("quickOpenStatus");
+  const repository = by("quickOpenRepository");
   let generation = 0, timer, pending, selected = -1, line, acceptFirst = false;
 
   function select(index) {
@@ -15,10 +16,10 @@ function createQuickOpen(by, search, openFile) {
     option.scrollIntoView({block:"nearest"});
   }
   function choose(index) {
-    const path = results.children[index]?.dataset.path;
+    const option = results.children[index],path = option?.dataset.path;
     if (!path) return;
     dialog.close();
-    openFile(path,line);
+    openFile(path,line,undefined,option.dataset.repository,option.dataset.repositoryLabel);
   }
   function reset() {
     generation++;
@@ -41,27 +42,32 @@ function createQuickOpen(by, search, openFile) {
       pending = ticket;
       status.textContent = "Searching…";
       try {
-        const found = await search(query);
+        const found = await search(query,repository.value);
         if (generation !== ticket || !dialog.open) return;
         line = found.line;
-        for (const [i,path] of found.paths.entries()) {
+        const files = found.files || found.paths.map(path=>({path}));
+        for (const [i,file] of files.entries()) {
+          const {path,repository,repositoryLabel} = file;
           const option = document.createElement("li"), split = path.lastIndexOf("/");
           option.id = "quickOpenOption" + i;
           option.dataset.path = path;
-          option.title = path;
+          if (repositoryLabel) Object.assign(option.dataset,{repository,repositoryLabel});
+          option.title = repositoryLabel ? repositoryLabel+" · "+path : path;
           option.setAttribute("role","option");
           option.setAttribute("aria-selected","false");
           const name = document.createElement("strong"), parent = document.createElement("span");
           name.textContent = path.slice(split+1);
           parent.textContent = split < 0 ? "./" : path.slice(0,split)+"/";
+          if (repositoryLabel) parent.textContent = repositoryLabel+" · "+parent.textContent;
           option.append(name,parent);
           option.onclick = () => choose(i);
           results.append(option);
         }
         select(0);
-        input.setAttribute("aria-expanded",String(!!found.paths.length));
+        input.setAttribute("aria-expanded",String(!!files.length));
         status.textContent = found.truncated ? "Search limit reached. Try a more specific path." :
-          found.paths.length ? "" : "No matching files.";
+          files.length ? "" : "No matching files.";
+        if (found.unavailable?.length) status.textContent += " Unavailable: "+found.unavailable.join(", ")+".";
         if (acceptFirst && selected >= 0) choose(selected);
       } catch (error) {
         if (generation === ticket && dialog.open)
@@ -69,6 +75,7 @@ function createQuickOpen(by, search, openFile) {
       } finally { if (pending === ticket) pending = undefined; }
     },120);
   };
+  repository.onchange = () => input.oninput();
   input.onkeydown = event => {
     const last = results.childElementCount-1;
     if (event.isComposing) return;

@@ -76,13 +76,20 @@
   const turnReview = by("sideTurnReview");
   const turnDiff = by("sideTurnDiff");
   const fileHistory = createFileHistory(by("sideFileBack"),by("sideFileForward"),restoreFileLocation);
+  const fileTabs = createFileTabs(by,draftStorage,location=>{
+    changedFiles.cancelOpen();
+    changedFiles.all();
+    void preview(location.path,{saved:location,fromTab:true});
+  });
+  let selectedRepository="", selectedRepositoryLabel="", previewRoots=new Set();
   const changedFiles = createChangedFiles(by,request=>api.files(request),closePreview,showRecordedFile,
     ()=>expanded && view === "files");
   let recordedFile, previewAtLine;
   let shownLocation, selectionCleared = false;
   let filePage, largeFile = false, pagePositions = new Map();
   const pageControls = by("sideFilePages");
-  filePreview.addEventListener("scroll", () => { lineNumbers.scrollTop = filePreview.scrollTop; });
+  filePreview.addEventListener("scroll", () => { lineNumbers.scrollTop = filePreview.scrollTop; rememberFileLocation(); });
+  window.addEventListener("pagehide",()=>{ rememberFileLocation(); fileTabs.flush(); });
   const addSelection = by("sideAddSelection");
   const askSelection = by("sideAskSelection");
   const selectionStatus = by("sideSelectionStatus");
@@ -138,20 +145,43 @@
       by("prompt").focus();
     }
   });
-  function openWorkspaceFile(path,line,column) {
+  function openWorkspaceFile(path,line,column,repository,repositoryLabel) {
     expanded = true;
     views.files[0].click();
-    void preview(path,{line,column,focus:true});
+    void preview(path,{line,column,repository,repositoryLabel,focus:true});
+  }
+  function searchScope(repository) {
+    return repository === "*" ? {allRepositories:true,sessionId:activeId} :
+      {repository,qualifyRepository:!!activeId && by("fileTextRepository").options.length>1,sessionId:activeId};
+  }
+  let searchFolderKey;
+  function setSearchRepositories(folders = []) {
+    const key = JSON.stringify(folders);
+    if (key === searchFolderKey) return;
+    searchFolderKey = key;
+    for (const id of ["quickOpenRepository","fileTextRepository"]) {
+      const picker = by(id);
+      picker.parentElement.hidden = folders.length < 2;
+      picker.replaceChildren();
+      if (folders.length > 1) {
+        picker.add(new Option(folders[0].repositoryLabel+" (primary)",""));
+        picker.add(new Option("All chat folders","*"));
+        for (const entry of folders.slice(1)) picker.add(new Option(entry.repositoryLabel,entry.repository));
+      }
+    }
+    if (by("quickOpenDialog").open) by("quickOpenDialog").close();
+    textSearch.changeWorkspace(!!workspaceKey);
   }
   const openQuickFile = createQuickOpen(by,
-    query => api.files({action:"find",query,workspaceKey}), openWorkspaceFile);
+    (query,repo) => api.files({action:"find",query,workspaceKey,...searchScope(repo)}), openWorkspaceFile);
   by("chat").addEventListener("open-workspace-file", event => {
     if (workspaceKey) openWorkspaceFile(event.detail.path,event.detail.line);
   });
   const textSearch = createFileTextSearch(by,
-    (query,selectedPath,scope) => api.files({action:"findText",query,workspaceKey,selectedPath,...scope}),
-    (match,query) => preview(match.path,{line:match.line,column:match.column,match:{...match,query},focus:true}),
-    () => largeFile && selectedFile);
+    (query,selectedPath,scope,repo) => api.files({action:"findText",query,workspaceKey,selectedPath,...scope,...searchScope(repo)}),
+    (match,query) => preview(match.path,{line:match.line,column:match.column,repository:match.repository,
+      repositoryLabel:match.repositoryLabel,match:{...match,query},focus:true}),
+    () => largeFile && selectedFile && {path:selectedFile,repository:selectedRepository,repositoryLabel:shownLocation?.repositoryLabel});
   document.addEventListener("open-source-location",event => {
     const ref = event.detail;
     if (ref.workspaceKey !== workspaceKey) return;
@@ -657,7 +687,7 @@
 
   function markSelected() {
     for (const row of fileTree.querySelectorAll("button[data-path]")) {
-      if (row.dataset.path === selectedFile) row.setAttribute("aria-current", "true");
+      if (!selectedRepository && row.dataset.path === selectedFile) row.setAttribute("aria-current", "true");
       else row.removeAttribute("aria-current");
     }
   }
@@ -682,13 +712,15 @@
   for (const event of ["pointerdown","focusin"]) {
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
-      else if (e.target !== addSelection && e.target !== askSelection && !pageControls.contains(e.target)) clearHighlight();
+      else if (e.target !== addSelection && e.target !== askSelection && e.target !== by("sidePinFile") &&
+          !by("sideFileTabs").contains(e.target) && !pageControls.contains(e.target)) clearHighlight();
     });
   }
   function selectionChanged() {
     // Chromium can restore its cached range after the control loses focus.
     // Only a selection made in the preview can enable a new attachment.
     if (document.activeElement === filePreview) highlighted = filePreview.selectionStart !== filePreview.selectionEnd;
+    rememberFileLocation();
     updateSelection();
   }
   filePreview.addEventListener("selectionchange",selectionChanged);
@@ -753,6 +785,13 @@
       shownLocation.end = pane.selectionEnd;
       shownLocation.direction = pane.selectionDirection;
     }
+    if (!shownLocation.file) fileTabs.savePosition();
+  }
+  function setPreviewRepositories(values) {
+    previewRoots=new Set(values);
+    if (selectedRepository && !previewRoots.has(selectedRepository)) closePreview();
+    fileHistory.repositories(previewRoots);
+    fileTabs.roots(previewRoots);
   }
   function restoreFileLocation(saved) {
     changedFiles.cancelOpen();
@@ -798,12 +837,14 @@
   function closePreview() {
     rememberFileLocation();
     shownLocation = undefined;
+    fileTabs.show(undefined);
     fileHistory.hide();
     ++previewRequest;
     closeTurnReview();
     previewId = undefined;
     clearHighlight();
     selectedFile = undefined;
+    selectedRepository = selectedRepositoryLabel = "";
     previewAtLine = undefined;
     filePage = undefined;
     pagePositions = new Map();
@@ -818,7 +859,7 @@
     if (pagePositions.size >= 24) pagePositions.delete(pagePositions.keys().next().value);
     pagePositions.set(filePage.startLine,{lastLine:filePage.endLine,start:filePreview.selectionStart,end:filePreview.selectionEnd,
       top:filePreview.scrollTop,left:filePreview.scrollLeft,revision:filePage.revision});
-    void preview(selectedFile,{page:{startLine,endLine,alignEnd}});
+    void preview(selectedFile,{page:{startLine,endLine,alignEnd},repository:selectedRepository,repositoryLabel:selectedRepositoryLabel});
   }
   by("sidePreviousLines").onclick = () => {
     const last = filePage.startLine-1;
@@ -829,7 +870,10 @@
     const first = filePage.endLine+1, prior = pagePositions.get(first);
     changePage(first,prior?.revision === filePage.revision ? prior.lastLine : first+127);
   };
-  async function preview(path, {diff, line, column, match, focus = false, refresh = false, page, saved} = {}) {
+  async function preview(path, {diff, line, column, match, focus = false, refresh = false, page, saved,fromTab=false,
+    repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
+    if (repository && !previewRoots.has(repository)) return;
+    if (!saved && !refresh && !page && diff===undefined && line===undefined) saved=fileTabs.pinned(path,repository);
     rememberFileLocation();
     const previous = shownLocation;
     shownLocation = undefined;
@@ -859,11 +903,14 @@
     } else {
       closeTurnReview();
       selectedFile = path;
+      selectedRepository=repository;
+      selectedRepositoryLabel=repositoryLabel;
+      fileTabs.show(fileTabs.pinned(path,repository) || saved || {path,repository,repositoryLabel});
       previewAtLine = atLine;
       markSelected();
       by("sidePreviewPane").hidden = false;
     }
-    by("sideFileTitle").textContent = path;
+    by("sideFileTitle").textContent = repositoryLabel ? repositoryLabel+" / "+path : path;
     if (!refresh && !paging) {
       filePreview.textContent = "";
       lineNumbers.textContent = "";
@@ -871,10 +918,15 @@
     const status = by("sidePreviewStatus");
     status.textContent = "Loading file…";
     try {
-      const result = await api.files({action:"preview",path,workspaceKey,atLine,page});
+      const qualifyRepository = !!repositoryLabel && !!activeId && by("fileTextRepository").options.length>1;
+      const result = await api.files({action:"preview",path,workspaceKey,atLine,page,
+        ...((repository || qualifyRepository) && {repository,qualifyRepository,sessionId:activeId})});
       if (request !== previewRequest) return;
       closeTurnReview();
       selectedFile = path;
+      selectedRepository=repository;
+      selectedRepositoryLabel=result.repositoryLabel || repositoryLabel;
+      by("sideFileTitle").textContent = selectedRepositoryLabel ? selectedRepositoryLabel+" / "+path : path;
       previewAtLine = result.firstLine ? (atLine ?? result.firstLine) : undefined;
       markSelected();
       by("sidePreviewPane").hidden = false;
@@ -954,7 +1006,7 @@
         }
       }
       if (saved) {
-        if (expanded && view === "files") filePreview.focus();
+        if (!fromTab && expanded && view === "files") filePreview.focus();
         if (saved.revision === result.revision) {
           filePreview.setSelectionRange(saved.start,saved.end,saved.direction);
           highlighted = saved.end > saved.start;
@@ -969,9 +1021,11 @@
       }
       selectionCleared = false;
       shownLocation = saved || ((refresh || paging) && previous) || {path};
-      Object.assign(shownLocation,{atLine:previewAtLine,page:filePage,pagePositions,revision:result.revision,status:status.textContent,changed:changedFiles.active()});
+      Object.assign(shownLocation,{repository,repositoryLabel:selectedRepositoryLabel,atLine:previewAtLine,page:filePage,pagePositions,
+        revision:result.revision,status:status.textContent,changed:changedFiles.active()});
       rememberFileLocation();
       fileHistory.visit(shownLocation);
+      fileTabs.show(shownLocation);
       updateSelection();
     } catch (error) {
       if (request !== previewRequest) return;
@@ -999,7 +1053,9 @@
   }
   by("sideCloseFile").onclick = () => {
     const selected = fileTree.querySelector('[aria-current="true"]');
+    const remaining=fileTabs.close();
     closePreview();
+    if (remaining) { changedFiles.all(); void preview(remaining.path,{saved:remaining}); return; }
     (selected || by("sideFilesRefresh")).focus();
   };
   function fileEntry(entry) {
@@ -1023,7 +1079,7 @@
     row.title = entry.path;
     row.dataset.path = entry.path;
     if (directory) row.setAttribute("aria-expanded", "false");
-    if (!directory && entry.path === selectedFile) row.setAttribute("aria-current", "true");
+    if (!directory && !selectedRepository && entry.path === selectedFile) row.setAttribute("aria-current", "true");
     const glyph = document.createElement("span");
     glyph.className = "file-glyph";
     glyph.setAttribute("aria-hidden", "true");
@@ -1079,7 +1135,7 @@
     const generation = ++treeGeneration;
     treeRequested = true;
     if (!workspaceKey) return;
-    if (selectedFile !== undefined) void preview(selectedFile,{refresh:true});
+    if (selectedFile !== undefined) void preview(selectedFile,{refresh:true,repository:selectedRepository,repositoryLabel:selectedRepositoryLabel});
     for (const list of [fileTree, ...fileTree.querySelectorAll("ul")]) {
       if (generation !== treeGeneration) return;
       if (list.isConnected) await listDirectory(list, list.dataset.directory || "");
@@ -1174,6 +1230,8 @@
       refreshSessions(m.sessions);
       if (pendingDraftMatch) requestAnimationFrame(focusDraftMatch);
     } else if (m.type === "workflowState" && conversationKey && conversationKey === m.conversationKey) {
+      setSearchRepositories(m.fileRepositories);
+      setPreviewRepositories(m.state.projectRoots || []);
       restartOrigin = m.state.forkedFrom;
       returnToRestart = m.returnToRestart;
       showRestartLinks();
@@ -1183,6 +1241,7 @@
       updateDraft(attachmentDrafts,m.draftKey,!!m.items?.length);
     } else if (m.type === "location" && (m.workspaceChanged || workspaceKey !== m.workspaceKey)) {
       workspaceKey = m.workspaceKey;
+      setSearchRepositories();
       newDraftSessionId = undefined;
       textDrafts.clear();
       attachmentDrafts.clear();
@@ -1203,16 +1262,20 @@
       closeFilter();
       ++treeGeneration;
       closePreview();
+      fileTabs.scope(workspaceKey);
+      setPreviewRepositories([]);
       fileHistory.scope(workspaceKey,undefined);
       fileTree.replaceChildren();
       delete fileTree.dataset.pages;
       treeRequested = false;
       if (expanded && view === "files" && workspaceKey) reloadTree();
     } else if (m.type === "resumed" || m.type === "clear") {
+      setSearchRepositories();
       CSS.highlights.delete("conversation-match");
       if (m.type === "resumed" && Number.isSafeInteger(m.focusIndex) && m.focusText)
         selectedMatch = {sessionId:m.sessionId,index:m.focusIndex,text:m.focusText};
       if (recordedFile) closePreview();
+      setPreviewRepositories([]);
       conversationKey = undefined;
       restartOrigin = returnToRestart = undefined;
       showRestartLinks();

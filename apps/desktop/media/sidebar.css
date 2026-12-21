@@ -119,6 +119,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileTextScope:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr)); gap:8px; margin:8px 0 }
 #fileTextScope label { display:grid; gap:3px; font-size:.82rem; color:var(--secondary) }
 #fileTextScope input { width:100%; min-width:0; padding:5px 8px }
+#fileTextScope .file-repository { grid-column:1 / -1 }
+#fileTextScope .file-repository[hidden] { display:none }
+.file-repository select { width:100%; min-width:0; padding:5px 8px; color:var(--text); background:var(--field); border:1px solid var(--border); border-radius:4px }
+#quickOpenDialog .file-repository:not([hidden]) { display:grid; gap:3px; margin:.6rem 0; font-size:.82rem; color:var(--secondary) }
 #fileTextResults { max-height:48vh; overflow:auto }
 .file-text-group { padding:8px 0 }
 .file-text-group + .file-text-group { border-top:1px solid var(--side-edge) }
@@ -189,7 +193,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideSettingsSlot { flex:none; padding:8px 12px; border-top:1px solid var(--side-edge) }
 #workspaceSidebar #settingsToggle { display:flex; align-items:center; gap:10px; min-height:32px; width:100%; padding:5px 9px; color:var(--secondary); background:transparent; font-size:.83rem; text-align:left }
 #workspaceSidebar #settingsToggle:hover { background:var(--hover) }
-#sideTree { flex:1 }
+/* Keep several tree rows reachable above a long preview. When space runs
+   short the Files pane scrolls, while the tree and file keep their own scroll. */
+#sideFilesPane > :not(#sideTree):not(#sideChangedList) { flex-shrink:0 }
+#sideTree { flex:1 0 4.75rem }
 #sideFileFilter { display:flex; flex:none; gap:2px; padding:2px; background:var(--field); border:1px solid var(--side-edge); border-radius:6px; align-self:flex-start }
 #workspaceSidebar #sideFileFilter button { padding:4px 7px; color:var(--secondary); background:transparent; font-size:.75rem }
 #workspaceSidebar #sideFileFilter button[aria-pressed="true"] { color:var(--accent); background:var(--side-selected); font-weight:600 }
@@ -220,6 +227,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 [aria-expanded="true"] > .file-glyph { transform:rotate(90deg) }
 #sidePreviewPane { flex:none; border-top:1px solid var(--side-edge); padding:9px 0 0; min-height:0 }
 #sideFileTitle { font:600 .8rem system-ui; overflow-wrap:anywhere }
+#sideFileTabs { display:flex; flex:none; gap:3px; overflow-x:auto; padding:2px 0 4px; scrollbar-width:thin }
+#workspaceSidebar #sideFileTabs button { flex:0 0 auto; max-width:85%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  padding:4px 8px; border:1px solid var(--side-edge); border-radius:5px; background:var(--field); color:var(--secondary); font-size:.76rem }
+#workspaceSidebar #sideFileTabs button[aria-selected="true"] { border-color:var(--accent); color:var(--text); background:var(--side-selected) }
+#sideFileTabs [data-pinned="false"] { font-style:italic }
+#sidePinFile[aria-pressed="true"] { color:var(--accent) }
 #sideCloseFile { padding:2px 8px; background:transparent }
 .side-code-preview { position:relative; padding-left:6.5ch; margin:5px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:5px; font:12px/1.6 Consolas,monospace }
 #sideLineNumbers { position:absolute; inset:0 auto 0 0; width:6.5ch; margin:0; padding:8px .6ch 28px 0; overflow:hidden; border-right:1px solid var(--side-edge); color:var(--secondary); font:inherit; text-align:right; user-select:none; pointer-events:none }
