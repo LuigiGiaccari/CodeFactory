@@ -40,7 +40,9 @@ test("packaged Git reviews verify anchored findings for committed, branch and wo
     return {choices:[{message:{role:"assistant",content:JSON.stringify(data)},finish_reason:"stop"}],usage:{prompt_tokens:100,completion_tokens:10}};
   };
   const args=["review","--workspace",root];
-  const dirty=await json([...args,"--uncommitted"],options);
+  // A full review starts several Git processes and makes two provider calls.
+  const reviewOptions={...options,timeout:45000};
+  const dirty=await json([...args,"--uncommitted"],reviewOptions);
   assert.deepEqual(observed.map(item=>item.scope),["staged","unstaged","untracked"]);
   assert.equal(dirty.findings.length,1);
   assert.deepEqual([dirty.findings[0].path,dirty.findings[0].line],["tracked.js",1]);
@@ -48,11 +50,11 @@ test("packaged Git reviews verify anchored findings for committed, branch and wo
   assert.match(JSON.stringify(observed),/\[redacted\]/);
   assert.equal(dirty.coverage.skipped,2);
   assert.equal(dirty.cost.calls,2);
-  const branch=await json([...args,"--base","trunk"],options);
+  const branch=await json([...args,"--base","trunk"],reviewOptions);
   assert.equal(branch.base,base);assert.equal(branch.head,head);
   assert.deepEqual(observed.map(item=>item.path),["tracked.js"]);
   assert.doesNotMatch(observed[0].diff,/price=[23]/);
-  const commit=await json([...args,"--commit",base],options);
+  const commit=await json([...args,"--commit",base],reviewOptions);
   assert.equal(commit.head,base);
   assert.deepEqual(observed.map(item=>item.path),["base.txt"]);
   assert.equal(await state(),before);

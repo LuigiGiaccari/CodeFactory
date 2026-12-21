@@ -650,15 +650,15 @@
       if (id) existing.set(id,item);
       else item.remove(); // A search result from the previous view.
     }
-    const hasDraft = id => {
-      const key = id === "new" && newDraftSessionId ? newDraftSessionId : id;
-      return textDrafts.has(key) || attachmentDrafts.has(key);
-    };
-    const items = hasDraft("new") ? [{sessionId:"new",title:"New conversation"},...sessionItems] : sessionItems;
+    const newKey=newDraftSessionId || "new";
+    const items = textDrafts.has(newKey) || attachmentDrafts.has(newKey)
+      ? [{sessionId:"new",title:"New conversation"},...sessionItems] : sessionItems;
     for (const session of items) {
-      const draft = hasDraft(session.sessionId);
-      if (draftsOnly && !draft) continue;
       const id = session.sessionId, isNew = id === "new";
+      const key = isNew ? newKey : id;
+      const hasText = textDrafts.has(key), hasAttachments = attachmentDrafts.has(key);
+      const draft = hasText || hasAttachments;
+      if (draftsOnly && !draft) continue;
       const name = session.title || "Untitled conversation";
       let item = existing.get(id);
       if (!item) {
@@ -679,7 +679,15 @@
       }
       existing.delete(id);
       const row = item.firstElementChild;
-      label(row, draft ? name+" · Draft" : name);
+      if (draft) {
+        row.setAttribute("aria-label",name+" · Unsent");
+        row.removeAttribute("title");
+        row.setAttribute("aria-description",hasText && hasAttachments ? "Unsent text and attachments. Open to continue your message."
+          : hasText ? "Unsent text. Open to continue writing." : "Unsent attachments. Open to review them.");
+      } else {
+        row.removeAttribute("aria-description");
+        label(row,name);
+      }
       row.disabled = locked;
       if (id === (activeId || "new")) row.setAttribute("aria-current","true");
       else row.removeAttribute("aria-current");
@@ -688,7 +696,7 @@
       if (draft && !oldMarker) {
         const marker = document.createElement("span");
         marker.className = "side-draft-marker";
-        marker.textContent = "Draft";
+        marker.textContent = "Unsent";
         row.firstElementChild.after(marker);
       } else if (!draft) oldMarker?.remove();
       const date = new Date(session.updatedAt);

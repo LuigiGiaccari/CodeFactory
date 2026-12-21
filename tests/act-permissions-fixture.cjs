@@ -19,10 +19,12 @@ async function verify(frame, resume) {
 
   await frame.waitForFunction(() => !!document.getElementById("sessions").value);
   const saved = await frame.locator("#sessions").inputValue();
+  assert.equal(await trigger("Auto-allow reads").getAttribute("aria-description"),"Act can read and search files without asking. Open to change approval rules.");
   await open("Auto-allow reads");
   assert.equal(await web.isChecked(), false);
   await web.check();
   await apply();
+  assert.match(await trigger("Auto-allow reads, web searches").getAttribute("aria-description"),/read and search files and search the web without asking/);
   await open("Auto-allow reads, web searches");
   assert.equal(await dialog.getByLabel("Use MCP tools").isChecked(), false);
   await full.check();
@@ -31,6 +33,7 @@ async function verify(frame, resume) {
   assert.equal(await full.isChecked(), false);
   await full.check();
   await apply();
+  assert.match(await trigger("Full Automatic").getAttribute("aria-description"),/read and search files, edit files, run commands, use MCP tools, and search the web without asking/);
   await open("Full Automatic");
   await scope.selectOption("defaults");
   assert.equal(await full.isChecked(), false);
@@ -40,6 +43,7 @@ async function verify(frame, resume) {
 
   await trigger("Full Automatic").waitFor();
   await frame.getByRole("button", {name:"New conversation", exact:true}).click();
+  assert.match(await trigger("Ask every time").getAttribute("aria-description"),/require approval/);
   await open("Ask every time","defaults");
   await read.check();
   await apply();

@@ -90,7 +90,11 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   const drafts=page.locator("#sideDrafts"),rows=page.locator("#sideSessionList [data-session-id]");
   await drafts.click();
   assert.equal(await drafts.getAttribute("aria-pressed"),"true");
-  assert.deepEqual(await rows.locator(".side-draft-marker").allTextContents(),["Draft","Draft"]);
+  assert.deepEqual(await rows.locator(".side-draft-marker").allTextContents(),["Unsent","Unsent"]);
+  assert.match(await drafts.getAttribute("aria-description"),/unsent text or attachments in this workspace/);
+  const savedDraft=page.locator('[data-session-id="'+first+'"]');
+  assert.equal(await savedDraft.getAttribute("aria-description"),"Unsent text and attachments. Open to continue your message.");
+  assert.equal(await page.locator('[data-session-id="new"]').getAttribute("aria-description"),"Unsent text. Open to continue writing.");
   const callsBefore=calls.length;
   await require("./search-scopes.cjs").draftSearch(page,{newer,unsent});
   assert.equal(calls.length,callsBefore,"Searching and opening draft text makes no provider request");
@@ -101,10 +105,11 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   await page.locator("#closeAttachments").click();
   await prompt.fill("");
   assert.equal(await rows.count(),2,"An attachment-only draft stays visible");
+  assert.equal(await savedDraft.getAttribute("aria-description"),"Unsent attachments. Open to review them.");
   await page.getByRole("button",{name:"Remove context.txt",exact:true}).click();
   await page.waitForFunction(()=>document.querySelectorAll("#sideSessionList [data-session-id]").length===1);
   await prompt.fill(newer);
-  await page.getByRole("button",{name:"New conversation · Draft",exact:true}).press("Enter");
+  await page.getByRole("button",{name:"New conversation · Unsent",exact:true}).press("Enter");
   await waitDraft(unsent);
   assert.equal(await page.locator("#attachment").textContent(),"");
   assert.equal(calls.length,callsBefore,"Filtering and reopening drafts makes no provider request");

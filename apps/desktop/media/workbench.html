@@ -37,10 +37,10 @@
     <div class="menu-section">
       <button id="showPlan" type="button" hidden>View plan</button>
       <button id="executePlan" type="button" hidden>Execute plan</button>
-      <button id="compact" type="button" hidden>Compact context</button>
+      <button id="compact" type="button" aria-description="Summarize older messages for the model’s next request. You can still read the full conversation." hidden>Compact context</button>
       <button id="restart" type="button" hidden>Restart or summarize from a message</button>
       <button id="jobs" type="button" hidden>Background jobs</button>
-      <button id="manageSchedule" type="button" aria-haspopup="dialog" aria-controls="scheduleDialog" hidden>Scheduled follow-up</button>
+      <button id="manageSchedule" type="button" aria-haspopup="dialog" aria-controls="scheduleDialog" aria-description="Schedule a text follow-up for this conversation. Attachments stay in your draft." hidden>Scheduled follow-up</button>
       <button id="mail" type="button" hidden>Conversation messages</button>
     </div>
     <div class="menu-section">
@@ -123,7 +123,7 @@
             <li><i class="mix-read"></i>Cache read <b id="mixReadCount"></b></li><li><i class="mix-write"></i>Cache write <b id="mixWriteCount"></b></li>
             <li><i class="mix-input"></i>Uncached input <b id="mixInputCount"></b></li><li><i class="mix-output"></i>Output <b id="mixOutputCount"></b></li>
             <li id="mixUnknownLegend"><i class="mix-unknown"></i>Unclassified <b id="mixUnknownCount"></b></li>
-          </ul><span id="usageHits">Cache hits unavailable</span><span id="usageMixNote"></span>
+          </ul><span id="usageHits" tabindex="0">Cache hits unavailable</span><span id="usageMixNote"></span>
         </div>
       </section>
     </div>
