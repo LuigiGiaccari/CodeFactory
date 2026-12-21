@@ -78,6 +78,22 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   assert.ok(await tab(ledger).evaluate(node=>node===document.activeElement));
   await tab(receipt).click();
   await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.includes("const receipt"));
+  // The replacement still needs paging, but the selected page no longer exists.
+  const replacement=Array.from({length:110},(_,i)=>("updated line "+(i+1)+" ").padEnd(720,".")).join("\n");
+  await fs.writeFile(name(ledger),replacement);
+  await tab(ledger).click();
+  await page.locator("#sidePreviewStatus").filter({hasText:"File changed since this visit."}).waitFor();
+  assert.ok((await preview.inputValue()).startsWith("updated line 1 "));
+  const replacementTop=await preview.evaluate(node=>node.scrollTop);
+  assert.equal(await preview.evaluate(node=>node.selectionEnd),0);
+  await tab(receipt).click();
+  await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.includes("const receipt"));
+  await tab(ledger).click();
+  await search.waitFor();
+  assert.deepEqual({firstLine:(await preview.inputValue()).match(/^updated line \d+/)?.[0],top:replacementTop},
+    {firstLine:"updated line 1",top:0},"Reopening an unchanged replacement should preserve its reset position");
+  await tab(receipt).click();
+  await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.includes("const receipt"));
   await fs.writeFile(name(ledger),"export const updated = true;\n");
   await tab(ledger).click();
   await page.locator("#sidePreviewStatus").filter({hasText:"File changed since this visit."}).waitFor();

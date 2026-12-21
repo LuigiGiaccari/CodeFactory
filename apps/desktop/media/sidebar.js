@@ -1124,7 +1124,7 @@
       selectedFile = path;
       selectedRepository=repository;
       selectedRepositoryLabel=result.repositoryLabel || repositoryLabel;
-      const pageMoved = refresh && page && result.firstLine !== page.startLine;
+      const pageMoved = (refresh || saved) && page && result.firstLine !== page.startLine;
       previewAtLine = result.firstLine ? (pageMoved ? result.firstLine : atLine ?? result.firstLine) : undefined;
       markSelected();
       by("sidePreviewPane").hidden = false;
@@ -1220,8 +1220,10 @@
           status.textContent = "File changed since this visit." + (filePage ? " · Lines " + filePage.startLine + "–" + filePage.endLine : "");
           pagePositions.clear();
         }
-        filePreview.scrollTop = lineNumbers.scrollTop = saved.top;
-        filePreview.scrollLeft = saved.left;
+        if (!pageMoved) {
+          filePreview.scrollTop = lineNumbers.scrollTop = saved.top;
+          filePreview.scrollLeft = saved.left;
+        }
       }
       selectionCleared = false;
       shownLocation = saved || ((refresh || paging) && previous) || {path};

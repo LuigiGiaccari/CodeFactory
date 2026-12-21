@@ -442,6 +442,24 @@ for (const client of ["desktop","editor"]) test(client+" reserves one composer f
   assert.equal(ui.sent.filter(m=>m.type==="takeScheduled").length,1);
 });
 
+for (const client of ["desktop","editor"]) test(client+" runs a saved schedule even when the foreground draft's routing profile is unavailable",()=>{
+  const ui=view(client), conversationKey="selected";
+  ui.receive({type:"ready",sessions:[{sessionId:"saved"}],sessionId:"saved",conversationKey,
+    modelCatalog:[],favoriteModels:[],presets:["watch"],selectedPreset:"removed"});
+  const prompt=ui.get("prompt");
+  prompt.value="Keep my unfinished draft";
+  const item={id:"scheduled",prompt:"Check build status",nextAt:Date.now(),remaining:1,intervalMinutes:5,profile:"watch"};
+  ui.receive({type:"scheduleState",conversationKey,item});
+  assert.equal(ui.get("send").disabled,true);
+  const offer={type:"scheduleDue",conversationKey,id:item.id};
+  ui.receive(offer);
+  ui.receive(offer);
+  assert.deepEqual(ui.sent.filter(m=>m.type==="takeScheduled").map(m=>m.id),[item.id]);
+  ui.receive({...offer,type:"scheduleReleased"});
+  assert.equal(ui.get("send").disabled,true);
+  assert.equal(prompt.value,"Keep my unfinished draft");
+});
+
 for (const client of ["desktop","editor"]) test(client+" keeps an oversized scheduled draft intact and blocks submission until it fits",()=>{
   const ui=view(client), submit=()=>ui.get("scheduleForm").onsubmit({preventDefault(){}});
   const original="x".repeat(9000)+"!";
@@ -603,10 +621,14 @@ test("Desktop sends a resumed queue once after a scheduled reservation is releas
   ui.receive(ready);
   assert.equal(ui.get("draftModelNotice").hidden,false);
   assert.equal(ui.get("pauseFollowups").disabled,true);
+  const offer={type:"scheduleDue",conversationKey,id:"scheduled"};
+  ui.receive(offer);
+  assert.equal(ui.sent.at(-1).type,"takeScheduled");
+  ui.receive({...offer,type:"scheduleReleased"});
+  assert.equal(ui.get("pauseFollowups").disabled,true);
   saved.delete(key+".model");
   ui.receive(ready);
   assert.equal(ui.get("pauseFollowups").disabled,false);
-  const offer={type:"scheduleDue",conversationKey,id:"scheduled"};
   ui.receive(offer);
   assert.equal(ui.sent.at(-1).type,"takeScheduled");
   ui.click("pauseFollowups");
