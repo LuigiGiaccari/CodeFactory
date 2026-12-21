@@ -341,8 +341,14 @@ async function initialize() {
       try {
         const qualified = !!request.query && (request.allRepositories || request.repository || request.qualifyRepository);
         const catalog = qualified && await permittedRepositories(chat,workspace,request);
-        const found = qualified ? await findInRepositories(request,catalog,searchWorkspace,controller.signal,checkReadRoot)
-          : request.action === "findText" ? await findText(workspace,request.query,searchWorkspace,controller.signal,request.selectedPath,request)
+        const scope = JSON.stringify([chat.workspaceKey,chat.host.activeSession(),request.query,request.folder,request.fileGlob,
+          request.selectedPath,request.repository,request.allRepositories,catalog && catalog.map(entry=>entry.root)]);
+        const previous = chat.textSearchPage;
+        if (request.continuation && (request.action !== "findText" || !previous || previous.id !== request.continuation || previous.scope !== scope))
+          throw Error("The search results changed. Search again.");
+        const cursor = request.continuation ? previous.cursor : undefined;
+        const found = qualified ? await findInRepositories(request,catalog,searchWorkspace,controller.signal,checkReadRoot,cursor)
+          : request.action === "findText" ? await findText(workspace,request.query,searchWorkspace,controller.signal,request.selectedPath,request,cursor)
           : await findFiles(workspace,request.query,searchWorkspace,controller.signal);
         controller.signal.throwIfAborted();
         if (qualified) {
@@ -350,6 +356,11 @@ async function initialize() {
           if (current.length!==catalog.length || current.some((item,i)=>item.root!==catalog[i].root))
             throw Error("A chat folder changed. Search again.");
           controller.signal.throwIfAborted();
+        }
+        if (request.action === "findText") {
+          found.continuation = found.nextCursor ? randomUUID() : undefined;
+          chat.textSearchPage = found.continuation && {id:found.continuation,scope,cursor:found.nextCursor};
+          delete found.nextCursor;
         }
         return found;
       } finally {
@@ -1012,11 +1023,12 @@ async function initialize() {
       getWorkspace: () => currentWorkspace,
       chooseProject,
       addProjectFolder,
-      chooseWorkspace: async recent => {
+      chooseWorkspace: async (recent,standaloneProjectId) => {
         const choices = recentFolders(settings,currentWorkspace);
+        if (standaloneProjectId !== undefined && (standaloneProjectId !== currentProjectId || recent !== currentWorkspace)) return false;
         if (recent !== undefined && !choices.includes(recent)) throw Error("Choose a listed workspace or browse for a folder.");
         const picked = recent ?? await pick("Use workspace", ["openDirectory"]);
-        if (!picked || (!currentProjectId && currentWorkspace && sameFolder(currentWorkspace,picked))) return false;
+        if (!picked || (standaloneProjectId === undefined && currentWorkspace && sameFolder(currentWorkspace,picked))) return false;
         const folder = [...choices,...[...selectedSessions.keys()].filter(dir=>path.isAbsolute(dir))].find(dir=>sameFolder(dir,picked)) || picked;
         if (!(await fs.stat(folder).catch(() => undefined))?.isDirectory()) throw Error("Workspace unavailable. Browse for its folder.");
         await save(s => ({...(!parallel && {workspace:folder,projectId:null}), recentWorkspaces:recentFolders(s,folder),

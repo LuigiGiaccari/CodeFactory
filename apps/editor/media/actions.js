@@ -469,8 +469,10 @@ function conversationActions(by,post) {
   let restoreNotice="";
   let review, jobTimer, selectedJob, reuseId, mailCursor, running=false, jobTicket=0, jobPending=false;
   let jobWorkspace, jobDialogVisit=0;
-  let restartScope, restartTicket=0, requestedIndex;
+  let actionConversationKey, restartTicket=0, requestedIndex;
   let mailTicket=0, pendingMail;
+  const mailDrafts=new Map(), mailLabels=new Map();
+  let mailRecipient="", mailRecipients=new Map(), mailMessages=[];
   for (const [button,dialog] of [["closeJobs","jobsDialog"],["closeRestart","restartDialog"],
     ["closeMail","mailDialog"]]) click(button,()=>by(dialog).close());
   click("parallel",()=>post("parallel"));
@@ -482,7 +484,7 @@ function conversationActions(by,post) {
     by("forkKeep").disabled=by("forkRestore").disabled=true;
     by("restoreDiff").textContent="";
     if (by("restartTurn").value) post("previewRestart",{turn:Number(by("restartTurn").value),
-      conversationKey:restartScope,restartTicket:++restartTicket});
+      conversationKey:actionConversationKey,restartTicket:++restartTicket});
   }
   function openRestart(index) {
     if (by("restart").disabled || by("restart").hidden || by("restartDialog").open) return;
@@ -490,7 +492,7 @@ function conversationActions(by,post) {
     by("restartTurn").replaceChildren();
     preview(); say("restartDialog","Loading messages…"); by("restartDialog").showModal();
     if (index!==undefined) by("restartTurn").focus();
-    post("restartPoints",{conversationKey:restartScope,restartTicket:++restartTicket});
+    post("restartPoints",{conversationKey:actionConversationKey,restartTicket:++restartTicket});
   }
   click("restart",()=>openRestart());
   by("restartTurn").onchange=preview;
@@ -498,7 +500,7 @@ function conversationActions(by,post) {
     const throughTurn=Number(by("restartTurn").value);
     if (!throughTurn) return;
     by("restartDialog").close();
-    post("compact",{conversationKey:restartScope,throughTurn,model:by("models").value,profile:by("presets").value});
+    post("compact",{conversationKey:actionConversationKey,throughTurn,model:by("models").value,profile:by("presets").value});
   });
   for (const [id,restore] of [["forkKeep",false],["forkRestore",true]]) click(id,()=>{
     if (!review) return;
@@ -506,7 +508,7 @@ function conversationActions(by,post) {
     if (selectedPaths && !selectedPaths.length) return;
     restoreSelection?.lock();
     by("forkKeep").disabled=by("forkRestore").disabled=true;
-    post("fork",{turn:review.turn,restore,revision:review.revision,conversationKey:restartScope,
+    post("fork",{turn:review.turn,restore,revision:review.revision,conversationKey:actionConversationKey,
       ...(selectedPaths && {selectedPaths})});
   });
   function jobControls(pending) {
@@ -634,29 +636,88 @@ function conversationActions(by,post) {
   click("jobCancel",()=>{clearTimeout(jobTimer);jobControls(true);post("jobCancel",{ticket:++jobTicket,id:by("jobList").value});});
   function mailControls() {
     by("refreshMail").disabled=by("olderMail").disabled=!!pendingMail;
-    by("sendMail").disabled=!!pendingMail || !by("recipient").childElementCount;
+    by("sendMail").disabled=!!pendingMail || !mailRecipients.has(mailRecipient) || !by("mailText").value.trim();
+  }
+  function rememberMailDraft() {
+    const text=by("mailText").value;
+    if (text) mailDrafts.set(mailRecipient,text);
+    else mailDrafts.delete(mailRecipient);
+  }
+  function addressMail(to,assignUnaddressed=false) {
+    rememberMailDraft();
+    if (assignUnaddressed && !mailRecipient && to && !mailDrafts.has(to) && mailDrafts.has("")) {
+      mailDrafts.set(to,mailDrafts.get(""));
+      mailDrafts.delete("");
+    }
+    mailRecipient=to;
+    by("recipient").value=to;
+    by("mailText").value=mailDrafts.get(to) || "";
+    mailControls();
+  }
+  by("recipient").onchange=()=>addressMail(by("recipient").value,true);
+  by("mailText").oninput=mailControls;
+  function renderMail(m) {
+    mailRecipients=new Map(m.recipients.map(s=>[s.sessionId,s.title || "Conversation"]));
+    const options=[new Option("Choose a conversation…","")];
+    for (const [id,title] of mailRecipients) {
+      const label=title+" · "+id.slice(0,8);
+      mailLabels.set(id,label);
+      options.push(new Option(label,id));
+    }
+    for (const id of new Set([...mailDrafts.keys(),mailRecipient])) {
+      if (id && !mailRecipients.has(id)) options.push(new Option("Unavailable · "+(mailLabels.get(id) || id.slice(0,8)),id));
+    }
+    by("recipient").replaceChildren(...options);
+    by("recipient").value=mailRecipient;
+    mailControls();
+    mailMessages=m.older ? mailMessages.concat(m.messages) : m.messages;
+    by("inbox").replaceChildren(...mailMessages.map(note=>{
+      const row=document.createElement("article"), label=document.createElement("b"), body=document.createElement("span");
+      const sender=mailRecipients.get(note.from);
+      label.textContent=(sender || "Unavailable conversation · "+note.from.slice(0,8))+" · "+note.sentAt;
+      body.textContent=note.text;
+      const reply=document.createElement("button");
+      reply.type="button"; reply.className="mail-reply";
+      reply.textContent=sender ? "Reply" : "Sender unavailable";
+      reply.disabled=!sender;
+      if (sender) reply.setAttribute("aria-label","Reply to "+sender);
+      reply.onclick=()=>{
+        if (!mailRecipients.has(note.from)) return;
+        addressMail(note.from);
+        by("mailText").focus();
+      };
+      row.append(label,body,reply);
+      return row;
+    }));
   }
   function requestMail(type,fields={}) {
     if (pendingMail) return;
-    pendingMail={ticket:"mail-"+ ++mailTicket,text:fields.text};
+    pendingMail={ticket:"mail-"+ ++mailTicket,to:fields.to,text:fields.text};
     mailControls();
     say("mailDialog",type==="sendMessage"?"Sending message…":"Loading messages…");
-    post(type,{...fields,ticket:pendingMail.ticket});
+    post(type,{...fields,conversationKey:actionConversationKey,ticket:pendingMail.ticket});
   }
-  click("mail",()=>{by("mailDialog").showModal();requestMail("inbox");});
+  click("mail",()=>{
+    if (!pendingMail && !by("mailText").value) addressMail("");
+    by("mailDialog").showModal();
+    requestMail("inbox");
+  });
   click("refreshMail",()=>requestMail("inbox"));
   click("olderMail",()=>requestMail("inbox",{before:mailCursor}));
-  click("sendMail",()=>requestMail("sendMessage",{to:by("recipient").value,text:by("mailText").value}));
+  click("sendMail",()=>{
+    if (mailRecipients.has(mailRecipient) && by("mailText").value.trim())
+      requestMail("sendMessage",{to:mailRecipient,text:by("mailText").value});
+  });
   function receive(m) {
     if (m.type==="running" || m.type==="finished") {
-      restartScope=m.conversationKey;
+      actionConversationKey=m.conversationKey;
       running=m.type==="running";jobControls(jobPending);
     } else if (m.type==="ready") {
-      restartScope=m.conversationKey;
+      actionConversationKey=m.conversationKey;
       by("jobs").hidden=!(m.hasJobSession || m.sessionId);
       for (const id of ["restart","mail"]) by(id).hidden=!m.sessionId;
     } else if (m.type==="clear") {
-      restartScope=undefined;
+      actionConversationKey=undefined;
       restartTicket++;
       for (const dialog of dialogs) if (by(dialog).open) by(dialog).close();
       selectedJob=undefined;
@@ -667,6 +728,7 @@ function conversationActions(by,post) {
       numberArguments();
       for (const id of ["restart","jobs","mail"]) by(id).hidden=true;
       by("mailText").value=""; review=undefined;
+      mailRecipient=""; mailMessages=[]; mailRecipients.clear(); mailDrafts.clear(); mailLabels.clear();
       pendingMail=mailCursor=undefined;
       by("inbox").replaceChildren();
       by("recipient").replaceChildren();
@@ -717,20 +779,22 @@ function conversationActions(by,post) {
       }
       if (m.items.some(j=>["running","starting"].includes(j.state))) jobTimer=setTimeout(requestJobs,1500);
     } else if (m.type==="inbox" && pendingMail && m.ticket===pendingMail.ticket) {
-      if (m.sent && by("mailText").value===pendingMail.text) by("mailText").value="";
-      pendingMail=undefined;
-      const selected=by("recipient").value;
-      by("recipient").replaceChildren(...m.recipients.map(s=>new Option((s.title||"Conversation")+" · "+s.sessionId.slice(0,8),s.sessionId)));
-      if (m.recipients.some(s=>s.sessionId===selected)) by("recipient").value=selected;
-      mailControls();
-      if (!m.older) by("inbox").replaceChildren();
-      for (const note of m.messages) {
-        const row=document.createElement("article");
-        const from=m.recipients.find(s=>s.sessionId===note.from);
-        const label=document.createElement("b");label.textContent=(from?.title||note.from)+" · "+note.sentAt;
-        const body=document.createElement("span");body.textContent=note.text;
-        row.append(label,body);by("inbox").append(row);
+      rememberMailDraft();
+      if (m.sent && mailDrafts.get(pendingMail.to)===pendingMail.text) {
+        mailDrafts.delete(pendingMail.to);
+        if (mailRecipient===pendingMail.to) {
+          mailRecipient="";
+          by("mailText").value=mailDrafts.get("") || "";
+        }
       }
+      pendingMail=undefined;
+      if (m.refreshFailed) {
+        by("recipient").value=mailRecipient;
+        mailControls();
+        say("mailDialog","Message sent. The inbox couldn’t refresh. Select Refresh inbox to try again.");
+        return;
+      }
+      renderMail(m);
       mailCursor=m.before;by("olderMail").hidden=!mailCursor;
       say("mailDialog",m.sent?"Message sent.":by("inbox").childElementCount?"":"No messages received.");
     } else if (m.type==="error") {

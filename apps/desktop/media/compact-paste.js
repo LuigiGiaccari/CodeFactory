@@ -1,8 +1,9 @@
 // The textarea edits the short display. Positions, never a search for label
 // text, identify each paste so literal copies of labels stay literal.
-function compactPasteControls(prompt,list,status) {
+function compactPasteControls(prompt,list,status,by) {
   const limit=prompt.maxLength;
-  let display=prompt.value, blocks=[], sequence=0, editRange;
+  const removal=by("removedPaste"), removalStatus=by("removedPasteStatus"), undo=by("undoPasteRemoval");
+  let display=prompt.value, blocks=[], sequence=0, editRange, removed, undoOnKey=false;
   const end=block=>block.start+block.label.length;
   function slice(from,to) {
     let start=from, text="";
@@ -23,14 +24,51 @@ function compactPasteControls(prompt,list,status) {
       preview.textContent=block.text;
       remove.type="button";
       remove.textContent="Remove paste "+block.id;
-      remove.onclick=()=>{replace(block.start,end(block),"");prompt.focus();};
+      remove.onclick=()=>{
+        removed={id:block.id,text:block.text,at:block.start};
+        replace(block.start,end(block),"");
+        undoOnKey=true;
+        prompt.focus();
+      };
       details.append(summary,preview,remove);
       list.append(details);
     }
   }
   function lengthLimit() {
-    prompt.maxLength=Math.max(display.length,limit-blocks.reduce((sum,b)=>sum+b.text.length-b.label.length,0));
+    const folded=blocks.reduce((sum,b)=>sum+b.text.length-b.label.length,0);
+    prompt.maxLength=Math.max(display.length,limit-folded);
+    removal.hidden=!removed;
+    if (!removed) return;
+    const excess=display.length+folded+removed.text.length-limit;
+    const message=excess>0 ? "Shorten the message by "+excess.toLocaleString()+" characters to restore Paste "+removed.id+"."
+      : "Removed Paste "+removed.id+".";
+    if (removalStatus.textContent!==message) removalStatus.textContent=message;
+    undo.setAttribute("aria-label","Undo removal of Paste "+removed.id);
+    undo.disabled=excess>0;
   }
+  function moveRemoval(from,to,newLength) {
+    undoOnKey=false;
+    if (!removed || removed.at<=from) return;
+    // Keep the insertion point relative to text surviving the edit. If the
+    // edit spans it, place the recovered paste after the replacement.
+    if (removed.at>=to) removed.at+=newLength-(to-from);
+    else removed.at=from+newLength;
+  }
+  function undoRemoval() {
+    if (!removed || undo.disabled) return;
+    const {at,text,id}=removed;
+    removed=undefined;
+    const block=blockFor(text,at,id);
+    replace(at,at,block.label,block);
+    prompt.focus();
+  }
+  undo.onclick=undoRemoval;
+  prompt.addEventListener("keydown",event=>{
+    if (!undoOnKey || !removed || event.isComposing || event.shiftKey || event.altKey ||
+        !(event.ctrlKey || event.metaKey) || event.key.toLowerCase()!=="z") return;
+    event.preventDefault();
+    undoRemoval();
+  });
   function reconcile() {
     const next=prompt.value;
     if (display===next) return;
@@ -42,6 +80,7 @@ function compactPasteControls(prompt,list,status) {
     while (first<Math.min(from,next.length) && display[first]===next[first]) first++;
     const maxSuffix=Math.min(display.length-to,Math.min(display.length,next.length)-first);
     while (suffix<maxSuffix && display.at(-1-suffix)===next.at(-1-suffix)) suffix++;
+    moveRemoval(first,display.length-suffix,next.length-first-suffix);
     const oldLength=blocks.length;
     blocks=blocks.filter(block=>{
       if (end(block)<=first) return true;
@@ -64,11 +103,12 @@ function compactPasteControls(prompt,list,status) {
     }
     return [from,to];
   }
-  function blockFor(raw,start) {
-    const id=++sequence, words=raw.match(/\S+/gu)?.length || 0;
+  function blockFor(raw,start,id=++sequence) {
+    const words=raw.match(/\S+/gu)?.length || 0;
     return {start,id,text:raw,label:"[Paste "+id+" · "+words+" "+(words===1 ? "word" : "words")+"]"};
   }
   function replace(from,to,value,block) {
+    moveRemoval(from,to,value.length);
     blocks=blocks.filter(item=>end(item)<=from || item.start>=to);
     for (const item of blocks) if (item.start>=to) item.start+=value.length-(to-from);
     if (block) { blocks.push(block); blocks.sort((a,b)=>a.start-b.start); }
@@ -105,7 +145,7 @@ function compactPasteControls(prompt,list,status) {
     event.dataTransfer.effectAllowed="copy";
   });
   prompt.addEventListener("beforeinput",event=>{
-    if (!blocks.length) return;
+    if (!blocks.length && !removed) return;
     if (event.inputType==="historyUndo" || event.inputType==="historyRedo") { editRange=undefined; return; }
     let {selectionStart:from,selectionEnd:to}=prompt;
     if (from===to && event.inputType.startsWith("delete")) {
@@ -132,30 +172,50 @@ function compactPasteControls(prompt,list,status) {
     return blocks.map(block=>{
       const start=block.start+offset;
       offset+=block.text.length-block.label.length;
-      return [start,block.text.length];
+      return [start,block.text.length,block.id];
     });
+  }
+  function metadata(kept=ranges()) {
+    if (!removed) return kept.length ? JSON.stringify(kept) : "";
+    return JSON.stringify({ranges:kept,removed:{...removed,at:sourceOffset(removed.at)}});
   }
   function restore(full,metadata) {
     let saved;
     try { saved=JSON.parse(metadata); } catch { saved=[]; }
+    // Earlier drafts stored just the folded ranges, without IDs or recovery.
+    const kept=Array.isArray(saved) ? saved : saved?.ranges;
+    const recovery=saved?.removed;
+    const validId=id=>Number.isSafeInteger(id) && id>0 && id<Number.MAX_SAFE_INTEGER;
     let last=0;
-    blocks=[]; sequence=0; display=""; editRange=undefined;
-    for (const range of Array.isArray(saved) ? saved : []) {
+    blocks=[]; sequence=0; display=""; editRange=removed=undefined; undoOnKey=false;
+    const entries=Array.isArray(kept) ? kept : [];
+    for (const range of entries) if (validId(range?.[2])) sequence=Math.max(sequence,range[2]);
+    if (validId(recovery?.id)) sequence=Math.max(sequence,recovery.id);
+    for (const range of entries) {
       if (!Array.isArray(range)) break;
       const [start,length]=range;
       if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start<last || length<1 || start+length>full.length) break;
       display+=full.slice(last,start).replace(/\r\n?/g,"\n");
-      const block=blockFor(full.slice(start,start+length),display.length);
+      const block=blockFor(full.slice(start,start+length),display.length,validId(range[2]) ? range[2] : undefined);
       blocks.push(block); display+=block.label; last=start+length;
     }
     prompt.value=display+=full.slice(last).replace(/\r\n?/g,"\n");
+    if (validId(recovery?.id) && typeof recovery.text==="string" && recovery.text.length>0 && recovery.text.length<=limit &&
+        Number.isSafeInteger(recovery.at) && recovery.at>=0 && recovery.at<=full.length) {
+      let at=recovery.at;
+      for (const block of blocks) {
+        if (at<=block.start) break;
+        at=Math.max(block.start,at-block.text.length+block.label.length);
+      }
+      removed={id:recovery.id,text:recovery.text,at};
+    }
     draw(); lengthLimit();
   }
   function selectSource(start,finish) {
     const full=text(), saved=ranges(), kept=[];
     let unfolded=false;
-    for (const [at,length] of saved) {
-      if (at+length<=start || at>=finish) { kept.push([at,length]); continue; }
+    for (const [at,length,id] of saved) {
+      if (at+length<=start || at>=finish) { kept.push([at,length,id]); continue; }
       // Expose the selected source text for editing; leave the rest of the log
       // folded so the textarea cannot normalize its original line endings.
       unfolded=true;
@@ -163,7 +223,7 @@ function compactPasteControls(prompt,list,status) {
       if (at+length>finish) kept.push([finish,at+length-finish]);
     }
     if (unfolded) {
-      restore(full,JSON.stringify(kept));
+      restore(full,metadata(kept));
       prompt.dispatchEvent(new Event("input",{bubbles:true}));
     }
     let delta=0;
@@ -177,5 +237,5 @@ function compactPasteControls(prompt,list,status) {
     reconcile();
     return slice(0,at).length;
   }
-  return {text,ranges,restore,selectSource,sourceOffset,hasPastes:()=>blocks.length>0};
+  return {text,metadata,restore,selectSource,sourceOffset,hasPastes:()=>blocks.length>0};
 }

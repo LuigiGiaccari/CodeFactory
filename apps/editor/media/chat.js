@@ -171,7 +171,7 @@ function conversationCitation(label,target) {
   }
   const actions = conversationActions(by,post);
   const prompt = by("prompt");
-  const pastes = !editor && by("pastedText") ? compactPasteControls(prompt,by("pastedText"),by("status")) : undefined;
+  const pastes = !editor && by("pastedText") ? compactPasteControls(prompt,by("pastedText"),by("status"),by) : undefined;
   const composerText = () => pastes ? pastes.text() : prompt.value;
   let workflowTicket=0, workflowInput, expandedWorkflow;
   function selectDraftRange(start,end) {
@@ -402,7 +402,7 @@ function conversationCitation(label,target) {
     draftKey,
     locked = false;
   let setupIncomplete = !editor && !!by("setupActions");
-  let imageRoutes, imageEstimate, checkedImageDraft = false, imageNames = [], hasMissingAttachments = false;
+  let imageRoutes, imageEstimate, checkedImageDraft = false, imageNames = [], hasMissingAttachments = false, hasTextAttachments = false;
   const imagePastePending = editor ? undefined : window.createImagePaste?.(by,updateSend);
   function draftText() {
     return by("retryDialog").open ? by("retryText").value : composerText();
@@ -441,7 +441,13 @@ function conversationCitation(label,target) {
         by("chooseImageModel").hidden = !incompatible || !!requested || !imageRoutes?.models.length;
       }
     }
-    by("send").disabled = blocked || !!context.links?.blocked() || !!imagePastePending?.() || incompatible ||
+    const needsAttachmentMessage = !editor && hasTextAttachments && !imageNames.length && !draftText().trim();
+    const hint = by("attachmentMessageHint");
+    if (hint) {
+      hint.hidden = !needsAttachmentMessage || locked;
+      hint.textContent = hint.hidden ? "" : "Add a message to send the attached text.";
+    }
+    by("send").disabled = blocked || needsAttachmentMessage || !!context.links?.blocked() || !!imagePastePending?.() || incompatible ||
       hasMissingAttachments || !!checking || !!unknown || (imageNames.length > 0 && !imageRoutes);
     if (by("retryDialog").open) by("sendRetry").disabled = by("send").disabled;
   }
@@ -479,8 +485,7 @@ function conversationCitation(label,target) {
   function saveComposer(key) {
     if (!key) return;
     saveDraft(key,composerText());
-    const ranges=pastes?.ranges();
-    if (ranges) saveDraft(key+".pastes",ranges.length ? JSON.stringify(ranges) : "");
+    if (pastes) saveDraft(key+".pastes",pastes.metadata());
   }
   function selectDraft(location) {
     workspaceKey = location.workspaceKey;
@@ -842,6 +847,7 @@ function conversationCitation(label,target) {
       const items = m.items || [];
       imageNames = items.filter(item => item.kind === "image").map(item => item.name);
       hasMissingAttachments = items.some(item => item.kind === "missing");
+      hasTextAttachments = items.some(item => item.kind === "text" || item.kind === "selection");
       const attachmentNote=by("scheduleAttachmentNote");
       attachmentNote.hidden=!items.length;
       const staged=items.length===1 ? items[0].label || items[0].name : items.length+" attachments";
@@ -1399,7 +1405,7 @@ function conversationCitation(label,target) {
     }
     placeRetry();
     if (clearComposer) {
-      const draft={text:composerText(),pastes:JSON.stringify(pastes?.ranges()),mentions:context.links?.take()};
+      const draft={text:composerText(),pastes:pastes?.metadata(),mentions:context.links?.take()};
       setComposer("");
       prompt.oninput();
       submittedDraft=draft;

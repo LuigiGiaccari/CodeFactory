@@ -200,6 +200,12 @@ function createAttachmentChips(by, post, review) {
     by("sideFileWorkspace").title = message.activePath || "";
     const list = by("recentWorkspaces");
     list.replaceChildren();
+    const standalone = by("openWorkspaceStandalone");
+    standalone.hidden = !project || !message.workspace;
+    if (!standalone.hidden) {
+      standalone.textContent = "Open " + message.recentWorkspaces[0].name + " without a project";
+      standalone.onclick = () => api.postMessage({type:"chooseWorkspace",recent:message.workspace,standaloneProjectId:project.id});
+    }
     for (const dir of message.recentWorkspaces) {
       const item = document.createElement("button");
       item.type = "button";
@@ -209,8 +215,10 @@ function createAttachmentChips(by, post, review) {
       const parent = document.createElement("small");
       parent.textContent = dir.parent;
       item.append(name,parent);
-      if (dir.path === message.workspace) item.setAttribute("aria-current","true");
-      item.onclick = () => api.postMessage({type:"chooseWorkspace",recent:dir.path});
+      if (dir.path === message.workspace) {
+        item.setAttribute("aria-current","true");
+        if (project) parent.textContent = project.name + " · " + dir.parent;
+      } else item.onclick = () => api.postMessage({type:"chooseWorkspace",recent:dir.path});
       list.append(item);
     }
   });

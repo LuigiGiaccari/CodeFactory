@@ -535,5 +535,6 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   .workbench-menu { border-color: ButtonText }
 }
 #pastedText { max-height: 9rem; overflow: auto; }
+#removedPaste, #attachmentMessageHint { margin:.25rem 0; font-size:.9em; }
 #pastedText summary { cursor:pointer; font-size:.9em; }
 #pastedText pre { white-space: pre-wrap; overflow-wrap:anywhere; }
