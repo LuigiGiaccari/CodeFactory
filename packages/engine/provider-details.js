@@ -10,6 +10,21 @@ export function safeFinishReason(value) {
 
 export const maxReportedFinishReasons = 128;
 
+const transportReasons = new Set([
+  "timeout", "connection_failed", "connection_lost", "stream_ended", "invalid_json", "invalid_response",
+  "provider_error", "http_error", "tls_error", "request_callback", "response_callback",
+]);
+
+// A report can be created from imported data. Never copy provider messages,
+// exception strings, or arbitrary fields into transport diagnostics.
+export function safeTransportDiagnostics(value) {
+  return {
+    ...(transportReasons.has(value?.transportReason) && {transportReason:value.transportReason}),
+    ...(typeof value?.visibleTextEmitted === "boolean" && {visibleTextEmitted:value.visibleTextEmitted}),
+    ...(Number.isInteger(value?.responseHttpStatus) && value.responseHttpStatus >= 100 && value.responseHttpStatus <= 599 && {responseHttpStatus:value.responseHttpStatus}),
+  };
+}
+
 const errorNames = new Set([
   "invalid_request_error", "invalid_request", "invalid_value", "invalid_parameter", "unsupported_parameter",
   "invalid_type", "missing_required_parameter", "validation_error", "ValidationException", "BadRequestError", "APIError",
