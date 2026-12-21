@@ -15,6 +15,7 @@ async function verify(frame, reply) {
   const filter = name => frame.locator("#modelFilters").getByRole("button", {name, exact:true}).click();
   const ids = () => list.locator("li").evaluateAll(rows => rows.map(row => row.dataset.model));
 
+  assert.equal(await trigger.getAttribute("aria-description"),"Your routing profile chooses a model for each request. Open to choose one yourself.");
   await trigger.click();
   await free.waitFor();
   assert.deepEqual(await ids(), models.map(model=>model.id));
@@ -41,6 +42,7 @@ async function verify(frame, reply) {
   assert.deepEqual(await ids(), ["quick-edit"]);
   await free.locator(".model-choice").click();
   assert.equal(await trigger.textContent(), "Quick edit");
+  assert.equal(await trigger.getAttribute("aria-description"),"You selected quick-edit. Open to change models or return to automatic routing.");
 
   await frame.locator("#prompt").fill("hello");
   await frame.locator("#send").click();

@@ -1,4 +1,12 @@
 * { box-sizing: border-box }
+.context-help[popover] {
+  position:fixed; inset:auto; margin:0; max-width:min(36ch,calc(100vw - 12px));
+  padding:.45rem .65rem; border:1px solid var(--vscode-editorHoverWidget-border,var(--border,GrayText));
+  border-radius:5px; background:var(--vscode-editorHoverWidget-background,var(--surface,Canvas));
+  color:var(--vscode-editorHoverWidget-foreground,var(--text,CanvasText));
+  font:normal .85rem/1.45 var(--vscode-font-family,system-ui,sans-serif);
+  text-align:start; white-space:normal; overflow-wrap:anywhere; box-shadow:0 2px 8px #0003;
+}
 #mentionPicker { max-height:9rem; overflow:auto; padding:.35rem .5rem; border:1px solid GrayText; border-radius:5px }
 #mentionOptions { margin:.25rem 0 0; padding:0; list-style:none }
 #mentionOptions li { padding:.2rem .4rem; overflow-wrap:anywhere; cursor:pointer }
@@ -148,6 +156,7 @@ dialog h2 { margin-top:0; font-size:1.15rem }
 [hidden] { display:none !important }
 #planDialog { width:42rem; max-width:90vw }
 #planText, dialog [role=status] { white-space:pre-wrap; overflow-wrap:anywhere }
+#scheduleAttachmentNote { max-height:min(6lh,18vh); overflow:auto }
 dialog select, dialog input { max-width:100% }
 dialog:modal { max-height:85vh; overflow:auto }
 #restartDialog,#jobsDialog { width:42rem;max-width:90vw }

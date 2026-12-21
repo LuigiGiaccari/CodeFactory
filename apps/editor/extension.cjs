@@ -220,8 +220,8 @@ exports.activate = (context) => {
       if (msg?.type==="parallel") return open(true,workspace);
       return panelHost.handle(msg);
     });
-    const [template, css, script, actions, editorActions, transcript, transcriptCss, modelPicker, actPermissions, mcpSettings, routerSettings, insights] = await Promise.all(
-      ["chat.html", "chat.css", "chat.js","actions.js","context.js","transcript.js","transcript.css","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","insights.js"].map((name) =>
+    const [template, css, script, actions, editorActions, transcript, transcriptCss, modelPicker, actPermissions, mcpSettings, routerSettings, insights, contextHelp] = await Promise.all(
+      ["chat.html", "chat.css", "chat.js","actions.js","context.js","transcript.js","transcript.css","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","insights.js","context-help.js"].map((name) =>
         fs.readFile(path.join(context.extensionPath, "media", name), "utf8"),
       ),
     );
@@ -229,6 +229,7 @@ exports.activate = (context) => {
     if (!panels.has(currentPanel)) return;
     currentPanel.webview.html = template
       .replaceAll("{{source}}", "'nonce-" + nonce + "'")
+      .replace('<script src="{{contextHelp}}"></script>',()=>'<script nonce="'+nonce+'">'+contextHelp+'</script>')
       .replace('<script src="{{context}}"></script>',()=>'<script nonce="'+nonce+'">'+editorActions+'</script>')
       .replace('<script src="{{actions}}"></script>',()=>'<script nonce="'+nonce+'">'+actions+'</script>')
       .replace('<script src="{{transcript}}"></script>',()=>'<script nonce="'+nonce+'">'+transcript+'</script>')

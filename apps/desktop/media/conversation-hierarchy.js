@@ -9,12 +9,12 @@ function sidebarGlyph(symbol) {
   return svg;
 }
 
-function showSidebarStatus(button,row,draft=false) {
+function showSidebarStatus(button,row,draftHelp="") {
   const live = {"Running":"running","Approval needed":"waiting","Answer needed":"waiting"};
   const outcomes = {complete:["complete",row.reviewed ? "Reviewed" : "Ready for review"],
     failed:["failed","Failed"],cancelled:["stopped","Stopped"]};
   const [symbol,label] = live[row.status] ? [live[row.status],row.status] :
-    draft ? ["draft","Draft"] : outcomes[row.outcome] ||
+    draftHelp ? ["draft","Unsent"] : outcomes[row.outcome] ||
     (row.status === "Open" ? ["open","Open"] : ["saved","Saved"]);
   const existing = button.querySelector(".side-status-icon");
   if (existing?.dataset.status !== symbol) {
@@ -24,8 +24,9 @@ function showSidebarStatus(button,row,draft=false) {
     if (existing) existing.replaceWith(icon);
     else button.prepend(icon);
   }
-  button.setAttribute("aria-description",label);
-  button.title = [button.getAttribute("aria-label"),label,row.folder,row.treeLabel].filter(Boolean).join(" · ");
+  button.setAttribute("aria-description",draftHelp || label);
+  if (draftHelp) button.removeAttribute("title");
+  else button.title = [button.getAttribute("aria-label"),label,row.folder,row.treeLabel].filter(Boolean).join(" · ");
 }
 
 function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer) {

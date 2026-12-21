@@ -682,15 +682,15 @@
       if (id) existing.set(id,item);
       else item.remove(); // A search result from the previous view.
     }
-    const hasDraft = id => {
-      const key = id === "new" && newDraftSessionId ? newDraftSessionId : id;
-      return textDrafts.has(key) || attachmentDrafts.has(key);
-    };
-    const items = hasDraft("new") ? [{sessionId:"new",title:"New conversation"},...sessionItems] : sessionItems;
+    const newKey=newDraftSessionId || "new";
+    const items = textDrafts.has(newKey) || attachmentDrafts.has(newKey)
+      ? [{sessionId:"new",title:"New conversation"},...sessionItems] : sessionItems;
     for (const session of items) {
-      const draft = hasDraft(session.sessionId);
-      if (draftsOnly && !draft) continue;
       const id = session.sessionId, isNew = id === "new";
+      const key = isNew ? newKey : id;
+      const hasText = textDrafts.has(key), hasAttachments = attachmentDrafts.has(key);
+      const draft = hasText || hasAttachments;
+      if (draftsOnly && !draft) continue;
       const name = session.title || "Untitled conversation";
       let item = existing.get(id);
       if (!item) {
@@ -711,18 +711,20 @@
       }
       existing.delete(id);
       const row = item.firstElementChild;
-      label(row, draft ? name+" · Draft" : name);
+      row.setAttribute("aria-label",draft ? name+" · Unsent" : name);
       row.disabled = locked;
       if (id === (activeId || "new")) row.setAttribute("aria-current","true");
       else row.removeAttribute("aria-current");
       const text = row.querySelector(".side-title");
       if (text.textContent !== name) text.textContent = name;
-      showSidebarStatus(row,hierarchy.status(id) || session,draft);
+      const draftHelp = hasText && hasAttachments ? "Unsent text and attachments. Open to continue your message."
+        : hasText ? "Unsent text. Open to continue writing." : hasAttachments ? "Unsent attachments. Open to review them." : "";
+      showSidebarStatus(row,hierarchy.status(id) || session,draftHelp);
       const oldMarker = row.querySelector(".side-draft-marker");
       if (draft && !oldMarker) {
         const marker = document.createElement("span");
         marker.className = "side-draft-marker";
-        marker.textContent = "Draft";
+        marker.textContent = "Unsent";
         text.after(marker);
       } else if (!draft) oldMarker?.remove();
       const date = new Date(session.updatedAt);

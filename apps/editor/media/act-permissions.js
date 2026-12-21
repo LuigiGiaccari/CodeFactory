@@ -1,23 +1,24 @@
 function actPermissionControls(by, post) {
   const categories = [
-    ["read", by("permissionRead"), "reads"], ["edit", by("permissionEdit"), "edits"],
-    ["commands", by("permissionCommands"), "commands"], ["mcp", by("permissionMcp"), "MCP tools"],
-    ["web", by("permissionWeb"), "web searches"],
+    ["read", by("permissionRead"), "reads", "read and search files"], ["edit", by("permissionEdit"), "edits", "edit files"],
+    ["commands", by("permissionCommands"), "commands", "run commands"], ["mcp", by("permissionMcp"), "MCP tools", "use MCP tools"],
+    ["web", by("permissionWeb"), "web searches", "search the web"],
   ];
   const trigger = by("actPermissions"), dialog = by("actPermissionsDialog");
   const scope = by("permissionScope"), fields = by("permissionFields"), full = by("permissionFull");
   const apply = by("savePermissions"), cancel = by("cancelPermissions"), status = by("permissionStatus");
   let conversationKey, settings, previous, pending, sequence = 0;
 
-  function summary(values) {
-    const enabled = categories.filter(([key]) => values[key]).map(([, , label]) => label);
-    if (!enabled.length) return "Ask every time";
-    if (enabled.length === categories.length) return "Full Automatic";
-    return "Auto-allow " + enabled.join(", ");
-  }
   function updateTrigger() {
     trigger.hidden = !settings || by("mode").value !== "act";
-    if (settings) trigger.title = trigger.textContent = "Permissions · " + summary(settings.current);
+    if (!settings) return;
+    const enabled=categories.filter(([key])=>settings.current[key]);
+    const summary=!enabled.length ? "Ask every time" : enabled.length===categories.length ? "Full Automatic" :
+      "Auto-allow "+enabled.map(([, , label])=>label).join(", ");
+    const actions=new Intl.ListFormat("en").format(enabled.map(([, , , action])=>action));
+    trigger.textContent="Permissions · "+summary;
+    const help=enabled.length ? "Act can "+actions+" without asking." : "File reads and searches, edits, commands, MCP tools, and web searches require approval.";
+    trigger.setAttribute("aria-description",help+" Open to change approval rules.");
   }
   function updateChecks() {
     const count = categories.filter(([, input]) => input.checked).length;
