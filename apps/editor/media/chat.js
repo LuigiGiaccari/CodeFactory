@@ -106,6 +106,7 @@ function conversationCitation(label,target) {
   const transport = editor || window.codefactory;
   const by = (id) => document.getElementById(id);
   const post = (type, rest = {}) => transport.postMessage({ type, ...rest });
+  const savedActions = ["copyPrompt","renameChat","exportChat","deleteChat"];
   const workflow = workflowUI(by,post);
   const plans = planControls(by,post,readDraft,saveDraft);
   const context = attachmentControls(by,post);
@@ -632,9 +633,9 @@ function conversationCitation(label,target) {
   function lock(value) {
     locked = value;
     customizations.lock(value);
-    if (by("exportChat")) by("exportChat").disabled=value;
     if (historyGap) historyGap.disabled = value;
     for (const id of [
+      ...savedActions,
       "setup",
       "new",
       "attach",
@@ -688,7 +689,7 @@ function conversationCitation(label,target) {
       reportingKey = m.conversationKey;
       if (firstLocation && by("reportDialog").open) loadDiagnostics();
     }
-    if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !runningKey && !draftBlocked() &&
+    if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !runningKey && !draftBlocked() && !by("renameChatDialog").open &&
         !by("rewriteDialog").open && !by("reportDialog").open && !by("issueDialog").open) {
       reservedSchedule = {key:m.conversationKey,id:m.id};
       lock(true);
@@ -708,6 +709,11 @@ function conversationCitation(label,target) {
     context(m);
     actions.receive(m);
     suggestions.receive(m);
+    if (m.type === "ready" || (m.type === "conversationList" && m.conversationKey === reportingKey)) {
+      by("sessions").replaceChildren(new Option("Conversations", ""));
+      for (const s of m.sessions) by("sessions").add(new Option(s.title || s.sessionId, s.sessionId));
+      if (m.sessionId) by("sessions").value = m.sessionId;
+    }
     if (m.type === "ready") awaitingDraftReady = false;
     models.receive(m, !editor && draftKey && m.type === "ready" ? readDraft(draftKey+".model") : undefined);
     if (m.type === "attached" || m.type === "clear") {
@@ -766,11 +772,11 @@ function conversationCitation(label,target) {
       presetLabels = new Map(Object.entries(m.presetLabels ?? {}));
       showPresets(m.presets,m.selectedPreset ?? "");
       imageRoutes = m.imageRoutes;
-      by("sessions").replaceChildren(new Option("Conversations", ""));
-      for (const s of m.sessions) by("sessions").add(new Option(s.title || s.sessionId, s.sessionId));
-      if (m.sessionId) by("sessions").value = m.sessionId;
       by("report").hidden = !m.sessionId;
-      if (by("exportChat")) by("exportChat").hidden = !m.sessionId;
+      for (const id of savedActions) by(id).hidden = !savedSession;
+      by("conversationRef").hidden = !savedSession;
+      by("conversationRef").textContent = savedSession ? "#" + m.sessionId.slice(0,8) : "";
+      by("conversationRef").title = m.sessionId || "";
       by("compact").hidden = !m.sessionId;
       estimateDraft();
     } else if (m.type === "routingPreset" && m.conversationKey === reportingKey) {
@@ -866,6 +872,11 @@ function conversationCitation(label,target) {
       turn = undefined;
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
+    } else if (m.type === "deletedChatDraft") {
+      for (const suffix of ["",".failed",".failedSide",".failedIndex",".plan",".pastes",".model",".pending",".queuePaused",".queueEdit"]) {
+        saveDraft(m.draftKey+suffix,"");
+        if (!editor && transport.secondary) localStorage.removeItem("codefactory.draft."+m.draftKey+suffix);
+      }
     } else if (m.type === "clear") {
       submittedDraft=undefined;
       if (reservedSchedule) { reservedSchedule = undefined; lock(false); }
@@ -890,12 +901,14 @@ function conversationCitation(label,target) {
       by("turnActivity").textContent = "";
       clearDraftEstimate();
       updateSend();
-      for (const id of ["reportDialog","issueDialog","retryDialog"]) if (by(id).open) by(id).close();
+      for (const id of ["reportDialog","issueDialog","retryDialog","renameChatDialog"]) if (by(id).open) by(id).close();
       status.textContent = "";
       by("attachment").textContent = "";
       by("sessions").value = "";
       by("report").hidden = true;
-      if (by("exportChat")) by("exportChat").hidden = true;
+      for (const id of savedActions) by(id).hidden = true;
+      by("conversationRef").hidden = true;
+      by("conversationRef").textContent = by("conversationRef").title = "";
       by("compact").hidden = true;
       by("showReport").hidden = true;
       by("previewIssue").hidden = true;
@@ -1153,7 +1166,30 @@ function conversationCitation(label,target) {
     by("diagnosticGuidance").textContent = locked ? "Close this panel to follow or stop the turn. Diagnostics update when it finishes." : "";
     if (!locked && reportingKey) post("troubleshooting",{conversationKey:reportingKey});
   }
-  if (by("exportChat")) by("exportChat").onclick=()=>post("exportChat",{conversationKey:reportingKey,title:by("conversationTitle").textContent});
+  const displayedTitle = () => editor ? by("sessions").selectedOptions[0]?.text : by("conversationTitle").textContent;
+  for (const id of ["copyPrompt","deleteChat"]) by(id).onclick = () => post(id,{conversationKey:reportingKey});
+  by("exportChat").onclick = () => post("exportChat",{conversationKey:reportingKey,title:displayedTitle()});
+  const renameDialog = by("renameChatDialog"), renameTitle = by("renameChatTitle");
+  let renameKey;
+  by("renameChat").onclick = () => {
+    renameKey = reportingKey;
+    renameTitle.value = displayedTitle() || "";
+    renameTitle.setCustomValidity("");
+    renameDialog.showModal();
+    renameTitle.select();
+  };
+  renameTitle.oninput = () => renameTitle.setCustomValidity("");
+  by("cancelChatRename").onclick = () => renameDialog.close();
+  by("renameChatForm").onsubmit = event => {
+    event.preventDefault();
+    const title = renameTitle.value.trim();
+    if (!title || title.length > 100 || /[\p{Cc}]/u.test(title)) {
+      renameTitle.setCustomValidity("Enter a title of 1 to 100 characters on one line.");
+      return renameTitle.reportValidity();
+    }
+    renameDialog.close();
+    post("renameChat",{conversationKey:renameKey,title});
+  };
   by("openDraftIssueForm").onclick = () => post("openDraftIssueForm",{conversationKey:reportingKey,repository:draftRepository});
   by("reportFailure").onclick = by("report").onclick = by("troubleshoot").onclick = () => {
     by("reportForm").reset();
@@ -1239,7 +1275,7 @@ function conversationCitation(label,target) {
       submittedDraft=draft;
     }
     lock(true);
-    post("run", { prompt: text, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}) });
+    post("run", { prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}) });
     return true;
   }
   prompt.form.onsubmit = (e) => {
@@ -1310,7 +1346,7 @@ function workflowUI(by,post) {
   });
   click("lookupRules",loadRules);
   click("closeRules",()=>by("rulesDialog").close());
-  click("executePlan",()=>post("executePlan",{model:by("models").value,profile:by("presets").value}));
+  click("executePlan",()=>post("executePlan",{conversationKey,model:by("models").value,profile:by("presets").value}));
   click("closeTrees",()=>by("treesDialog").close());
   click("runProjectAction",()=>{
     by("runProjectAction").disabled=true;

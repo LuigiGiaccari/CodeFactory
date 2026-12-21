@@ -13,7 +13,7 @@ import { customizationCatalog, selectedInstructions } from "./customizations.js"
 import { formatAnswer, reviewEdits } from "./finish-turn.js";
 import { reviewChanges } from "./git-review.js";
 import { routerPreferences } from "./router-settings.js";
-import { dataHome, followupPreference, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
+import { dataHome, deleteSession, followupPreference, listSessions, organizeSession, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { complete } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, draftTokenBreakdown, estimateTokens, projected } from "./context.js";
@@ -43,7 +43,7 @@ import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, re
 import { createMcpTools } from "./mcp.js";
 import { mcpProfileSettings } from "./mcp-settings.js";
 import { webSearchTool, webSearchProposal, searchWeb } from "./web-search.js";
-import { expandJournal, inferencePage, lastMessageIndex, saveTurnWork } from "./history.js";
+import { expandJournal, inferencePage, lastMessageIndex, openingPrompt, saveTurnWork } from "./history.js";
 export { readSelection, readImage };
 
 function projectionLimit(selection,entry) {
@@ -993,6 +993,10 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       return runConversation(await routingConfig(root),home,session,root,undefined,request,{...input,prepared,preferencesHome,fileFingerprints});
     },
     sessions: (workspace,includeDraftId) => listSessions(home,workspace,undefined,false,includeDraftId),
+    originalPrompt: async ({workspace,sessionId}) => openingPrompt(home,await readManifest(home,workspace,sessionId)),
+    renameConversation: ({workspace,sessionId,title}) => withWorktreeRun(home,workspace,
+      ()=>organizeSession(home,workspace,{sessionId,action:"rename",title})),
+    deleteConversation: ({workspace,sessionId}) => withWorktreeRun(home,workspace,()=>deleteSession(home,workspace,sessionId)),
     async conversationHistory({ workspace, sessionId }) {
       const session = await readSession(home, workspace, sessionId);
       return session.messages

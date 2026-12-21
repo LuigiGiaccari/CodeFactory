@@ -9,7 +9,31 @@ import { summarizeCosts } from "../packages/engine/accounting.js";
 import { restartActions } from "../packages/engine/restart.js";
 import { compactContext, estimateTokens, projected } from "../packages/engine/context.js";
 import { secondaryText, suggest } from "../packages/engine/suggestions.js";
-import { expandJournal, historyPage, packJournal, saveTurnWork } from "../packages/engine/history.js";
+import { expandJournal, historyPage, openingPrompt, packJournal, saveTurnWork } from "../packages/engine/history.js";
+
+test("copy recovers the first main prompt from archived and legacy conversations",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-opening-prompt-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"workspace"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  const prompt="Check the build.\nKeep this line.";
+  const messages=[
+    ...Array.from({length:128},()=>({role:"tool",content:"tool output"})),
+    {role:"user",sideQuestion:true,content:"Aside"},
+    {role:"user",steering:true,content:"Steering"},
+    {role:"user",content:prompt+"\n\nAttachment: notes.txt\nattachment body"},
+    ...Array.from({length:130},()=>({role:"user",content:"Later turn"})),
+  ];
+  const manifest=await packJournal(home,workspace,{messages,
+    restartTurns:[{start:130,attachments:{promptLength:prompt.length}}]});
+  assert.equal(await openingPrompt(home,manifest),prompt);
+  assert.equal(await openingPrompt(home,{messages:[{role:"user",content:"Legacy prompt"}]}),"Legacy prompt");
+  assert.equal(await openingPrompt(home,{messages:[{role:"user",content:"Prompt + private mail"}],
+    restartTurns:[{start:0,draft:"Prompt"}]}),"Prompt");
+  await assert.rejects(openingPrompt(home,{messages:[]}),/no opening prompt/);
+  await assert.rejects(openingPrompt(home,{messages:[{role:"user",content:"Image: a.png"}],
+    restartTurns:[{start:0,attachments:{promptLength:0}}]}),/no prompt text/);
+});
 
 test("usage insights page archived calls and export full accounting without transcript or preview data",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-usage-pages-"));

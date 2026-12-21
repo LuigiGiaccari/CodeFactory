@@ -142,6 +142,8 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("existing import"));
   assert.equal(await page.locator("#sessions").inputValue(),imported);
   pass("Explicit conversation import preserved its source and resumed the same local session");
+  await require("./deleted-drafts.cjs")({app,page,file,openReview,selectPath,queueApproval});
+  pass("Deleting and reimporting a conversation cleared its parked text and attachments in both Desktop windows");
 
   await clickTool(page,"#trees");
   await page.locator("#treeTitle").fill("Workflow isolation");

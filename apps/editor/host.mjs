@@ -689,12 +689,49 @@ export function createChatHost(api) {
         if (message.type==="memoryRemove") await instance.removeMemory(fields);
         if (message.type==="memorySetting") await instance.memorySettings({workspace,enabled:message.enabled});
         post("memories",{ticket:message.ticket,entries:await instance.listMemory({workspace}),settings:await instance.memorySettings({workspace})});
-      } else if (message.type === "exportChat" && api.saveTranscript) {
-        if (!workspace || !sessionId || message.conversationKey!==conversationKey) return;
-        const instance=await getEngine();
-        const markdown=await instance.exportConversation({workspace,sessionId,title:message.title});
-        const name=await api.saveTranscript(markdown);
-        if (name) post("notice",{text:"Saved conversation as "+name+"."});
+      } else if (message.type === "reloadConversationList" && workspace) {
+        const sessions = (await (await getEngine()).sessions(workspace)).filter(item=>!item.promptDraft);
+        post("conversationList",{sessions,sessionId,conversationKey});
+      } else if (["copyPrompt","renameChat","exportChat","deleteChat"].includes(message.type)) {
+        if (!workspace || !sessionId || message.conversationKey!==conversationKey || lifetime.signal.aborted) return;
+        const instance = await getEngine();
+        const target = {workspace,sessionId};
+        if (message.type === "copyPrompt") {
+          await api.copyPrompt(await instance.originalPrompt(target));
+          post("notice",{text:"Copied the original prompt."});
+        } else if (message.type === "renameChat") {
+          await instance.renameConversation({...target,title:message.title});
+          api.conversationListChanged?.(workspace);
+          await refresh();
+          post("notice",{text:"Conversation renamed."});
+        } else if (message.type === "exportChat") {
+          const markdown = await instance.exportConversation({...target,title:message.title});
+          const name = await api.saveTranscript(markdown);
+          if (name) post("notice",{text:"Saved conversation as "+name+"."});
+        } else {
+          const record = (await instance.sessions(workspace)).find(item=>item.sessionId===sessionId);
+          if (!record) throw Error("This conversation is unavailable in the current workspace.");
+          const detail = (record.title || sessionId)+"\n\nThis permanently removes the saved conversation and its draft.";
+          if (!await api.confirmAction("Delete this conversation?",detail) || lifetime.signal.aborted) return;
+          if (runRequested) {
+            post("notice",{text:"A turn is starting in this conversation. Finish it before deleting."});
+            return;
+          }
+          api.checkDeleteConversation?.(target);
+          await instance.deleteConversation(target);
+          api.conversationListChanged?.(workspace);
+          const draftKey=locationKey()+"."+sessionId;
+          post("deletedChatDraft",{draftKey});
+          try {
+            await api.deleteConversationDraft?.(draftKey,workspace,sessionId);
+            await context.reset();
+            await api.setSelectedSession?.(workspace,undefined);
+          } finally {
+            changeConversation(undefined);
+            await activateWorkspace();
+          }
+          post("notice",{text:"Conversation deleted."});
+        }
       } else if (message.type === "importChat" || message.type==="importChoice") {
         if (!workspace) throw Error("Choose a workspace for the imported conversation.");
         const instance=await getEngine();
@@ -1160,6 +1197,7 @@ export function createChatHost(api) {
       return scoped && concurrentActions.has(message.type) ? dispatch(message) : Promise.resolve();
     }
     const startsRun = message.type === "run" || message.type === "executePlan";
+    const origin = startsRun && (message.conversationKey ?? conversationKey);
     if (startsRun) {
       context.clearMentions();
       estimation?.abort();
@@ -1175,7 +1213,13 @@ export function createChatHost(api) {
     if (changesContext || ["saveMcpServer","setMcpServerEnabled"].includes(message.type)) connectionTest?.controller.abort();
     // Keep reports, previews and workspace changes in arrival order, including
     // while a native dialog is open. Stop remains available outside this queue.
-    const result = enqueue(() => dispatch(message));
+    const result = enqueue(() => {
+      if (startsRun && origin!==conversationKey) {
+        post("error",{message:"The selected conversation changed before the turn started."});
+        return;
+      }
+      return dispatch(message);
+    });
     if (startsRun) return result.finally(() => {
       runRequested = false;
       activeUsageSession = undefined;
@@ -1218,7 +1262,8 @@ export function createChatHost(api) {
       return context.addFiles(files);
     });
   }
-  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, activeWorkspace:()=>workspace, activeTree:()=>tree, activeSession:()=>sessionId, cancel: () => {
+  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, discardAttachmentDraft:context.discardParked,
+    activeWorkspace:()=>workspace, activeTree:()=>tree, activeSession:()=>sessionId, cancel: () => {
     context.clearMentions();
     estimation?.abort();
     suggestionRequest?.controller.abort();

@@ -3,7 +3,7 @@ import { workspaceStorageKey } from "./workspace-storage.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { outsideWorkspace } from "./private-directory.js";
-import { readManifest } from "./sessions.js";
+import { readManifest, withSessionMetadata } from "./sessions.js";
 import { withWorktreeRun } from "./worktrees.js";
 
 async function directory(home, workspace, sessionId) {
@@ -43,8 +43,8 @@ export function mailActions(home) {
       if (sessionId === to) throw Error("Choose a different recipient conversation.");
       if (typeof text !== "string" || !text.trim() || Buffer.byteLength(text) > 4096)
         throw Error("Enter a message of up to 4 KiB.");
-      return withWorktreeRun(home,workspace,async()=>{
-        await Promise.all([sessionId,to].map(id => readManifest(home,workspace,id)));
+      return withWorktreeRun(home,workspace,()=>withSessionMetadata(home,workspace,to,async()=>{
+        await readManifest(home,workspace,sessionId);
         const dir = await directory(home,workspace,to);
         await fs.mkdir(dir,{recursive:true,mode:0o700});
         const id = Date.now()+"-"+randomUUID();
@@ -56,7 +56,7 @@ export function mailActions(home) {
           await fs.rename(temp,file);
         } finally { await fs.rm(temp,{force:true}); }
         return record;
-      });
+      }));
     },
   };
 }

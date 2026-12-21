@@ -1,4 +1,8 @@
 * { box-sizing: border-box }
+#mentionPicker { max-height:9rem; overflow:auto; padding:.35rem .5rem; border:1px solid GrayText; border-radius:5px }
+#mentionOptions { margin:.25rem 0 0; padding:0; list-style:none }
+#mentionOptions li { padding:.2rem .4rem; overflow-wrap:anywhere; cursor:pointer }
+#mentionOptions [aria-selected=true] { background:Highlight; color:HighlightText }
 .context-help[popover] {
   position:fixed; inset:auto; margin:0; max-width:min(36ch,calc(100vw - 12px));
   padding:.45rem .65rem; border:1px solid var(--vscode-editorHoverWidget-border,var(--border,GrayText));
@@ -7,10 +11,6 @@
   font:normal .85rem/1.45 var(--vscode-font-family,system-ui,sans-serif);
   text-align:start; white-space:normal; overflow-wrap:anywhere; box-shadow:0 2px 8px #0003;
 }
-#mentionPicker { max-height:9rem; overflow:auto; padding:.35rem .5rem; border:1px solid GrayText; border-radius:5px }
-#mentionOptions { margin:.25rem 0 0; padding:0; list-style:none }
-#mentionOptions li { padding:.2rem .4rem; overflow-wrap:anywhere; cursor:pointer }
-#mentionOptions [aria-selected=true] { background:Highlight; color:HighlightText }
 :root { color-scheme: light dark; font-family: var(--vscode-font-family,system-ui,sans-serif); color:var(--vscode-foreground,CanvasText); background:var(--vscode-editor-background,Canvas) }
 body { margin:0; height:100dvh; display:flex; flex-direction:column; overflow:hidden }
 header, main { padding:16px clamp(14px,4vw,36px); max-width:860px; margin:auto }
@@ -146,8 +146,12 @@ textarea { display:block; width:100%; margin-top:.3rem; resize:vertical }
 dialog { max-width:min(500px,90vw); width:28rem; border:1px solid GrayText; border-radius:8px; padding:1.2rem }
 dialog h2 { margin-top:0; font-size:1.15rem }
 #cost { margin-right:auto }
-.troubleshoot-button { flex:none; padding:.25rem .4rem; line-height:1.2; font-size:1rem }
-.chat-brand { display:flex; align-items:center; gap:.4rem }
+.chat-action-icons { display:flex; align-items:center; gap:2px; flex-wrap:wrap }
+.chat-action-icons button { display:grid; place-items:center; width:28px; height:28px; padding:0; border:0; background:transparent }
+.chat-action-icons button:hover:enabled { background:var(--vscode-toolbar-hoverBackground,color-mix(in srgb,currentColor 13%,transparent)) }
+.chat-action-icons svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round }
+.chat-action-icons #conversationRef { font: .8rem var(--vscode-editor-font-family,monospace); color:var(--vscode-descriptionForeground,GrayText); margin-inline:.25rem }
+#renameChatTitle { width:100%; margin-top:.4rem; font:inherit }
 #diagnosticSummary { font-weight:600 }
 #diagnosticGuidance { margin-top:.3rem }
 #issueTitle { display:block;width:100%;margin-top:.3rem;font:inherit; }

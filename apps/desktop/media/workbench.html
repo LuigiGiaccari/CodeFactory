@@ -16,7 +16,14 @@
       <button id="returnToRestart" type="button" hidden></button>
     </nav>
   </div>
-  <button id="troubleshoot" type="button" aria-label="Troubleshoot conversation" aria-haspopup="dialog" aria-controls="reportDialog" title="Troubleshoot conversation"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-bug"/></svg></button>
+  <div class="conversation-buttons" role="group" aria-label="Active conversation actions">
+    <button id="copyPrompt" type="button" aria-label="Copy original prompt" title="Copy original prompt" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg></button>
+    <button id="renameChat" type="button" aria-label="Rename conversation" title="Rename conversation" aria-haspopup="dialog" aria-controls="renameChatDialog" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg></button>
+    <button id="exportChat" type="button" aria-label="Export conversation as Markdown" title="Export conversation as Markdown" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-export"/></svg></button>
+    <button id="deleteChat" type="button" aria-label="Delete conversation" title="Delete conversation" aria-haspopup="dialog" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-delete"/></svg></button>
+    <button id="troubleshoot" type="button" aria-label="Report a bug" aria-haspopup="dialog" aria-controls="reportDialog" title="Report a bug"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-bug"/></svg></button>
+    <span id="conversationRef" hidden></span>
+  </div>
   <button id="toolsToggle" type="button" popovertarget="toolsMenu">Tools<span class="disclosure-arrow" aria-hidden="true"></span></button>
   <div id="toolsMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="toolsToggle">
     <button id="openCommandPalette" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+P">Find an action…</button>
@@ -38,7 +45,7 @@
     </div>
     <div class="menu-section">
       <button id="report" type="button" hidden>Report conversation</button>
-      <button id="exportChat" type="button" hidden>Save conversation as Markdown…</button>
+      <button id="menuExportChat" type="button" hidden>Save conversation as Markdown…</button>
       <button id="showReport" type="button" hidden>Show report file</button>
       <button id="previewIssue" type="button" hidden>Preview GitHub issue</button>
       <button id="openIssue" type="button" hidden>Open GitHub issue</button>

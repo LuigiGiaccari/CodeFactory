@@ -474,6 +474,7 @@ async function initialize() {
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   const workspaceMentions = await import(pathToFileURL(path.join(__dirname,"engine/workspace-mentions.js")).href);
   const {draftAttachmentStore} = await import(pathToFileURL(path.join(__dirname,"engine/draft-attachments.js")).href);
+  const primaryAttachments = draftAttachmentStore(data);
   function standaloneFolders() {
     const folders = [];
     const candidates = [...(settings.standaloneWorkspaces || []), ...(settings.recentWorkspaces || []),
@@ -863,7 +864,7 @@ async function initialize() {
       savePromptDrafts:parallel ? undefined : promptDrafts => save({promptDrafts}),
       getSetupPermissions:parallel ? undefined : key => settings.setupActPermissions?.[key],
       setSetupPermissions:parallel ? undefined : (key,value) => save(s=>({setupActPermissions:{...s.setupActPermissions,[key]:value}})),
-      draftAttachments: parallel ? undefined : draftAttachmentStore(data),
+      draftAttachments: parallel ? undefined : primaryAttachments,
       imageDrafts: true,
       getEngineScope: sessionHome,
       getWorkspaceIdentity: locationIdentity,
@@ -950,6 +951,22 @@ async function initialize() {
       openWorkspaces: () => Array.from(conversations.values(),chat=>chat.host.activeWorkspace()).filter(Boolean),
       chooseTranscript: () => pick("Import conversation",["openFile"],[{name:"Conversation",extensions:["json","jsonl","md","markdown"]}]),
       saveTranscript: markdown => saveMarkdown(markdown,"Save conversation as Markdown","Conversation.md"),
+      copyPrompt: text => clipboard.writeText(text),
+      deleteConversationDraft: async (draftKey,workspace) => {
+        for (const other of conversations.values()) {
+          if (other === chat) continue;
+          other.host.discardAttachmentDraft(draftKey);
+          other.send({type:"deletedChatDraft",draftKey});
+        }
+        await primaryAttachments.save(draftKey,workspace,new Map());
+      },
+      checkDeleteConversation: ({workspace,sessionId}) => {
+        for (const other of conversations.values()) {
+          if (other !== chat && other.host.activeSession() === sessionId && other.sessionHome() === sessionHome() &&
+              sameFolder(other.host.activeWorkspace(),workspace))
+            throw Error("Close this conversation in the other window before deleting it.");
+        }
+      },
       saveUsageSummary: markdown => saveMarkdown(markdown,"Save conversation usage summary","Conversation usage.md"),
       copyUsageSummary: markdown => clipboard.writeText(markdown),
       confirmAction: async (message,detail) => (await dialog.showMessageBox(win,{type:"question",message,detail,buttons:["Cancel","Confirm"],defaultId:0,cancelId:0})).response===1,
