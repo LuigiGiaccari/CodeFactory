@@ -1,3 +1,5 @@
+const reviewLimits = {change:400, general:1000};
+
 // Use the proposal already on screen. The main process resolves each submitted
 // block number against that same proposal before returning feedback to the tool.
 function hunkRange(proposal,index) {
@@ -41,10 +43,10 @@ function hunkFeedback(proposal,comments) {
   const notes = [];
   for (const item of comments) {
     const hunk = reviewHunk(proposal,item?.index);
-    if (!hunk || typeof item.text !== "string" || !item.text.trim() || item.text.length > 400) return;
+    if (!hunk || typeof item.text !== "string" || !item.text.trim() || item.text.length > reviewLimits.change) return;
     notes.push("Old lines " + hunk.oldLines + " · New lines " + hunk.newLines + "\n" + hunk.excerpt + "\nComment: " + item.text.trim());
   }
   return notes.join("\n\n");
 }
 
-if (typeof module !== "undefined") module.exports = {reviewHunk,hunkRange,hunkFeedback};
+if (typeof module !== "undefined") module.exports = {reviewHunk,hunkRange,hunkFeedback,reviewLimits};

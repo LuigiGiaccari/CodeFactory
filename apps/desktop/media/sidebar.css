@@ -160,6 +160,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileTextResults small { min-width:5ch; font:400 var(--type-meta) var(--mono) }
 #fileTextResults code { font:400 var(--type-code) var(--mono) }
 #fileTextResults mark { color:var(--text); font-weight:600 }
+#fileTextResults mark[aria-current="true"] { outline:2px solid currentColor; outline-offset:1px }
 #fileTextStatus, #quickOpenStatus { font:500 var(--type-meta) var(--ui) }
 #fileTextStatus:not(:empty) { margin:6px 0 0 }
 @media (forced-colors:active) {
@@ -172,6 +173,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar #sideFilterToggle[aria-expanded="true"] { background:var(--hover) }
 .side-search { display:flex; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); padding:0 6px; margin:2px 0 }
 .side-search input { font:inherit; font-size:.79rem; flex:1; min-width:0; border:0; background:transparent; padding:7px 3px }
+.side-search-scope { display:flex; align-items:center; gap:6px; margin:4px 0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+.side-search-scope select { min-width:0; flex:1 }
+.side-match-location { display:block; padding:0 8px; overflow-wrap:anywhere; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 .side-session-list,#sideTree,#sideTree ul { padding:0; margin:0; list-style:none }
 .side-session-list,#sideTree { min-height:0; overflow:auto }
 .side-session-list { flex:0 1 auto }

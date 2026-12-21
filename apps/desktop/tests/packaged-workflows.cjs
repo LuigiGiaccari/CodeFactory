@@ -218,6 +218,8 @@ async function main() {
     await require("./attachment-batch-and-revision.cjs").verify({app,page,root:one,calls,openReview,send,waitIdle,pass});
     await require("./scheduled-draft.cjs")(page,()=>selectPath(app,page,"#attach",attached));
     pass("Scheduling keeps the folded draft, checks its length and shows which attachments stay in the composer");
+    await require("./customization-rescan.cjs")(page,one);
+    pass("Rescanning preserves pending skills and agent, identifies removed files and keeps cancelled choices private");
 
     const denied=path.join(one,"existing.txt"); await fs.writeFile(denied,priorText);
     for (const dismiss of ["Decline", "Escape", "Close", "Stop"]) {
@@ -452,6 +454,7 @@ async function main() {
         page=await app.firstWindow();
         return page;
       }});
+    await require("./mention-attachments.cjs")({app,page,home,calls,selectPath,waitIdle,pass});
     await require("./attachments.cjs")({app,page,home,port:server.address().port,calls,selectPath,send,waitIdle});
     pass("Vision routing retained incompatible drafts and delivered captioned and image-only turns by explicit Send");
     await selectPath(app,page,"#setup",profile);
