@@ -128,7 +128,9 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
       selectedPath.split("/").some(part => !part || excludedPart(part) || /[\\:\p{Cc}]/u.test(part))))
     throw new Error("Choose a visible file in the current workspace.");
   const scope = await searchFolder(root, selectedPath ? path.posix.dirname(selectedPath) : folder);
-  const lowerQuery = query.toLowerCase();
+  // Both Git and the directory walker return slash-delimited relative names.
+  const pathQuery = query.split(path.sep).join("/");
+  const lowerQuery = (pathQuery.replace(/^(?:\.\/)+/,"") || pathQuery).toLowerCase();
   // Only rank identifiers or qualified identifiers. Other queries stay literal.
   const isSymbol = /^[$_\p{ID_Start}][$\p{ID_Continue}]*(?:(?:\.|::)[$_\p{ID_Start}][$\p{ID_Continue}]*)*$/u.test(query);
   const exactSymbol = mode === "text" && isSymbol
