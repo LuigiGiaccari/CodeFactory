@@ -6,7 +6,7 @@ import { Readable, pipeline } from "node:stream";
 import zlib from "node:zlib";
 import { readProviderUsage } from "./accounting.js";
 import { replyTextReader } from "./visible-reply.js";
-import { toolHistoryForModel } from "./tool-history.js";
+import { toolHistoryForModel, toolHistoryWithoutTools } from "./tool-history.js";
 import { contextOverflow, providerErrorDetails } from "./provider-details.js";
 
 class ProviderError extends Error {
@@ -329,7 +329,7 @@ export async function complete({ connection, model, messages, tools, options, pr
   }
   const timeout = AbortSignal.timeout(timeoutMs);
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  const history = toolHistoryForModel(messages, model);
+  const history = tools?.length ? toolHistoryForModel(messages, model) : toolHistoryWithoutTools(messages);
   const body = { model, messages:promptCache === "content-blocks" ? cachePrefix(history, cacheHistory, systemSuffix) : history, stream: streaming };
   if (streaming && connection.includeUsage !== false) body.stream_options = { include_usage: true };
   if (tools?.length) body.tools = tools;

@@ -122,7 +122,8 @@ test("foreign tool ID mappings respect parallel calls, reused IDs and native ID 
   const long = "x".repeat(65), foreign = "functions.lookup:0";
   const messages = [batch(foreign, long),result(long),result(foreign),batch(foreign,"cf_call_1"),result(foreign),result("cf_call_1")];
   const original = structuredClone(messages);
-  const request = {connection:{baseURL,stream:false},messages};
+  const tools = [{type:"function",function:{name:"lookup",parameters:{type:"object"}}}];
+  const request = {connection:{baseURL,stream:false},messages,tools};
   await complete({...request,model:"second",promptCache:"content-blocks"});
   await complete({...request,model:"first"});
   assert.deepEqual(messages,original);
@@ -135,6 +136,33 @@ test("foreign tool ID mappings respect parallel calls, reused IDs and native ID 
   assert.deepEqual(received[1].payload.messages.map(m=>m.tool_calls?.map(c=>c.id) ?? m.tool_call_id),
     [[foreign,long],long,foreign,[foreign,"cf_call_1"],foreign,"cf_call_1"]);
   for (const {payload} of received) assert.ok(payload.messages.every(m=>!Object.hasOwn(m,"toolCallModel")));
+});
+
+test("tool-disabled follow-ups preserve prior tool work as assistant history and the current user question", async t => {
+  const {baseURL,received} = await fixture(t, res => res.end(JSON.stringify({choices:[{message:{content:"ok"}}]})));
+  const lookup = file => ({id:"call-"+file,type:"function",function:{name:"lookup",arguments:JSON.stringify({file})}});
+  const messages = [
+    {role:"user",content:"Compare the files."},
+    {role:"assistant",content:"Reading both files.",toolCallModel:"first",tool_calls:[lookup("one.txt"),lookup("two.txt")]},
+    {role:"tool",tool_call_id:"call-one.txt",content:"Result from the first file"},
+    {role:"tool",tool_call_id:"call-two.txt",content:"Result from the second file"},
+    {role:"assistant",content:"The files differ."},
+    {role:"user",content:"Which file mentioned the schedule?"},
+  ];
+  const original = structuredClone(messages);
+  await complete({...prompt,connection:{baseURL,stream:false},messages,tools:[],promptCache:"content-blocks"});
+  const {payload} = received[0];
+  assert.equal(payload.tools,undefined);
+  assert.deepEqual(messages,original);
+  assert.ok(payload.messages.every(m=>!m.tool_calls && !m.tool_call_id && !m.toolCallModel));
+  assert.deepEqual(payload.messages.map(m=>m.role),["user","assistant","user"]);
+  const text = message => typeof message.content==="string" ? message.content : message.content.map(part=>part.text).join("\n");
+  assert.equal(text(payload.messages[0]),messages[0].content);
+  assert.equal(text(payload.messages.at(-1)),messages.at(-1).content);
+  assert.deepEqual(payload.messages.at(-1).content.at(-1).cache_control,{type:"ephemeral"});
+  const record=text(payload.messages[1]);
+  for (const fragment of ["Reading both files.","lookup","one.txt","two.txt","Result from the first file","Result from the second file","The files differ."])
+    assert.ok(record.includes(fragment),fragment);
 });
 
 test("uses a runtime credential and supports JSON, custom request paths and full endpoint URLs", async t => {

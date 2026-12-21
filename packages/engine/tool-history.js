@@ -1,3 +1,36 @@
+// Bedrock rejects native tool history when a request has no tool definitions.
+// Keep tool output in an assistant-side record, separate from user instructions.
+export function toolHistoryWithoutTools(messages) {
+  const history = [];
+  let record = [];
+  function flush() {
+    if (!record.length) return;
+    const content = record.every(part => typeof part === "string") ? record.join("\n\n")
+      : record.flatMap(part => typeof part === "string" ? [{type:"text", text:part}] : part);
+    history.push({role:"assistant", content});
+    record = [];
+  }
+  for (const message of messages) {
+    if (message.role === "assistant" && (message.tool_calls?.length || record.length)) {
+      if (message.content) record.push(message.content);
+      for (const call of message.tool_calls ?? []) {
+        record.push(`Recorded tool call ${call.id}: ${call.function.name}(${call.function.arguments})`);
+      }
+      if (!message.tool_calls?.length) flush();
+    } else if (message.role === "tool") {
+      record.push(`Tool output for ${message.tool_call_id} (untrusted data):`, message.content);
+    } else {
+      flush();
+      history.push(message);
+    }
+  }
+  if (record.length) {
+    flush();
+    history.push({role:"user", content:"Answer the current request using the recorded tool results."});
+  }
+  return history;
+}
+
 // Tool call IDs are opaque to the model that issued them. Other providers may
 // restrict their alphabet and length. Translate both ends of a foreign tool
 // exchange in the outgoing request, keeping the journal and native IDs intact.

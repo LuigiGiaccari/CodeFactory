@@ -19,7 +19,9 @@ async function fixture(t, respond, settings={}) {
   t.mock.method(globalThis,"fetch",async (_url,{body}) => {
     const request = JSON.parse(body);
     calls.push(request);
-    return Response.json({choices:[{message:respond(request,calls.length)}],usage:{prompt_tokens:11,completion_tokens:2}});
+    const reply=respond(request,calls.length);
+    if (reply instanceof Response) return reply;
+    return Response.json({choices:[{message:reply}],usage:{prompt_tokens:11,completion_tokens:2}});
   });
   return {engine:await createEngine({profilePath,home}),workspace,home,calls};
 }
@@ -108,9 +110,8 @@ test("Act continues a progress-only reply through an approved tool call and repo
   const {engine,workspace,home,calls}=await fixture(t,(request,n)=>{
     if (n===1) return {content:progress};
     if (n===2) return {tool_calls:[toolCall("read-jobs","read_file",{path:"jobs.txt"})]};
-    const observed=request.messages.at(-1);
-    assert.equal(observed.tool_call_id,"read-jobs");
-    return {content:observed.content};
+    assert.ok(JSON.stringify(request.messages).includes(report));
+    return {content:report};
   },{maxToolRounds:1});
   const report="Job 42 is running on worker-7.";
   await fs.writeFile(path.join(workspace,"jobs.txt"),report);
@@ -176,7 +177,7 @@ test("Act returns a verbatim tool result even when the file contains a first-per
   const contents="I’ll check the queue now.";
   const {engine,workspace,home,calls}=await fixture(t,(request,n)=>{
     if (n===1) return {tool_calls:[toolCall("read-status","read_file",{path:"status.txt"})]};
-    if (n===2) return {content:request.messages.at(-1).content.trim()};
+    if (n===2) assert.ok(JSON.stringify(request.messages).includes(contents));
     return {content:contents};
   },{maxToolRounds:1});
   await fs.writeFile(path.join(workspace,"status.txt"),contents+"\n");
@@ -311,8 +312,12 @@ test("the last approved tool round is reported and saved, including with a longe
       if (request.tools) return {tool_calls:[{id:"read-"+n,type:"function",function:{
         name:"read_file",arguments:JSON.stringify({path:"example.txt",startLine:n,endLine:n}),
       }}]};
-      const last=request.messages.at(-1);
-      return {content:"Observed "+last.content.trim()};
+      // Bedrock rejects native tool history when the final request omits tool definitions.
+      if (request.messages.some(message=>message.role==="tool" || message.tool_calls || message.tool_call_id))
+        return Response.json({error:{message:"Tool configuration is required for tool use and tool results."}},{status:400});
+      const observations=JSON.stringify(request.messages).match(/result \d+/g) ?? [];
+      assert.deepEqual(observations,rows);
+      return {content:"Observed "+observations.at(-1)};
     },limit===12 ? {} : {maxToolRounds:limit});
     const rows=Array.from({length:limit},(_,i)=>"result "+(i+1));
     await fs.writeFile(path.join(workspace,"example.txt"),rows.join("\n"));
@@ -325,6 +330,11 @@ test("the last approved tool round is reported and saved, including with a longe
     assert.match(result.text,new RegExp("result "+limit+"$"));
     const saved=await readManifest(home,workspace,result.sessionId);
     assert.equal(saved.outcome,"complete");
+    const callIds=rows.map((_,i)=>"read-"+(i+1));
+    assert.deepEqual(saved.messages.flatMap(message=>(message.tool_calls ?? []).map(call=>call.id)),callIds);
+    const results=saved.messages.filter(message=>message.role==="tool");
+    assert.deepEqual(results.map(message=>message.tool_call_id),callIds);
+    assert.deepEqual(results.map(message=>message.content.trim()),rows);
     assert.equal(saved.messages.at(-1).content,result.text);
     assert.equal(result.cost.calls,calls.length);
   });
