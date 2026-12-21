@@ -43,6 +43,7 @@ function createFileTabs(by,storage,open) {
       const qualified=location.repositoryLabel ? location.repositoryLabel+" / "+location.path : location.path;
       node.setAttribute("aria-label",(isPin ? "Pinned" : "Preview")+" · "+qualified);
       node.title=qualified+(isPin ? " (pinned)" : " (preview)");
+      if (key===active) node.id="sideFileTitle";
       node.setAttribute("aria-selected",String(key===active));
       node.dataset.path=location.path; node.dataset.key=key; node.dataset.pinned=String(isPin);
       node.tabIndex=key===focusKey ? 0 : -1;
@@ -59,7 +60,6 @@ function createFileTabs(by,storage,open) {
       else if (tabBounds.left < stripBounds.left) strip.scrollLeft+=tabBounds.left-stripBounds.left;
     }
     const pinned=!!current && pins.has(active);
-    pin.textContent=pinned ? "Unpin" : "Pin";
     pin.title=pinned ? "Unpin this file preview" : "Pin this file preview";
     pin.setAttribute("aria-pressed",String(pinned));
     pin.disabled=!current || (!pinned && !current.revision);

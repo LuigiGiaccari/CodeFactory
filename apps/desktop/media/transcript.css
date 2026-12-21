@@ -60,9 +60,15 @@
   overflow-wrap: anywhere;
 }
 #chat .turn-body :not(pre) > code {
-  padding: .1em .3em;
-  border-radius: 4px;
-  background: var(--side-selected);
+  padding: 0 .12em;
+  border-radius: 2px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+#chat .turn-body :not(pre) > code:has(.reply-file) {
+  background: transparent;
+}
+#chat .reply-file:hover {
+  text-decoration-thickness: 2px;
 }
 #chat .code-block {
   max-width: 100%;
@@ -107,6 +113,7 @@
   overflow-wrap: normal;
 }
 @media (forced-colors: active) {
+  #chat .reply-file { color: LinkText }
   #chat .chat-turn[data-role="user"], #chat .code-block { border: 1px solid CanvasText }
   #chat .transcript-copy { border-color: ButtonText }
 }

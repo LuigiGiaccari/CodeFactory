@@ -13,6 +13,19 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await fs.writeFile(name(receipt),"export const receipt = 6;\n");
   await page.locator("#sideFilesRefresh").click();
   await row(ledger).click();
+  const search=page.getByRole("button",{name:"Search this file",exact:true});
+  await search.waitFor();
+  const panel=page.getByRole("tabpanel",{name:"Preview · "+ledger,exact:true});
+  assert.ok(await panel.isVisible());
+  const tabBox=await tab(ledger).boundingBox();
+  for (const action of [search,pin,page.getByRole("button",{name:"Close file preview"})]) {
+    const box=await action.boundingBox();
+    assert.ok(box && box.x>=tabBox.x+tabBox.width-1 && Math.abs(box.y+box.height/2-tabBox.y-tabBox.height/2)<=2,
+      "Active file tab and preview actions share one row");
+  }
+  await tab(ledger).press("Control+f");
+  await page.getByRole("heading",{name:"Find in "+ledger,exact:true}).waitFor();
+  await page.locator("#fileTextInput").press("Escape");
   await page.locator("#sideNextLines:enabled").click();
   await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.startsWith("const total129 ="));
   await preview.focus();

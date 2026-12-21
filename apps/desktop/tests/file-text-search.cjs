@@ -111,7 +111,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
     await page.locator("#sideFindFile").click();
     await page.locator("#quickOpenInput").fill(name);
     await page.locator("#quickOpenInput").press("Enter");
-    await page.waitForFunction(name=>document.getElementById("sideFileTitle").textContent===name &&
+    await page.waitForFunction(name=>document.getElementById("sideFileTitle")?.dataset.path===name &&
       document.activeElement===document.getElementById("sideFilePreview"),name);
     await field.press("Control+a");
     await page.locator("#sideSelectionCount").filter({hasText:notice}).waitFor();

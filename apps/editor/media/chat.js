@@ -905,6 +905,7 @@ function conversationCitation(label,target) {
       if (m.error) status.textContent = m.error;
       estimateDraft();
     } else if (m.type === "location") {
+      transcript?.setWorkspace(m.workspaceKey);
       by("location").textContent = m.workspace;
       selectDraft(m);
       estimateDraft();
