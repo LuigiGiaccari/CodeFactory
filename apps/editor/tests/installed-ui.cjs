@@ -46,7 +46,7 @@ async function reply(frame,text) {
   await frame.waitForFunction(expected=>{
     const row=document.querySelector("#chat article:last-child");
     return !document.querySelector("#send").disabled && row?.querySelector("b")?.textContent==="CodeFactory"
-      && row.querySelector("span")?.textContent===expected;
+      && row.querySelector(".reply-markdown")?.textContent===expected;
   },text,{timeout:20000});
 }
 async function fresh(frame) {
@@ -234,8 +234,10 @@ exports.advanced = async function(browser,vscode,probe) {
   const workspace=vscode.workspace.workspaceFolders[0].uri.fsPath;
   await vscode.commands.executeCommand("codefactory.open");
   const frame=await chatFrame(browser);
-  let phase="restart";
+  let phase="conversation Markdown";
   try {
+    await require("./markdown-ui.cjs")(frame,false);
+    phase="restart";
     await require("./restart-ui.cjs").verify(frame,{
       workspace,send:text=>send(frame,text),reply:text=>reply(frame,text),fresh:()=>fresh(frame),
       approveEdit:async action=>{await action();await native(phase,"ApproveEdit");},

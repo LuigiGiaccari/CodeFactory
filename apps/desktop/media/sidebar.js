@@ -1065,6 +1065,13 @@
     navigating = true;
     api.browser({ action:"navigate", url });
   };
+  by("chat").addEventListener("open-chat-link", event => {
+    expanded = true;
+    views.browser[0].click();
+    navigating = true;
+    api.browser({action:"navigate", url:event.detail});
+    address.focus();
+  });
   for (const action of ["back", "forward", "reload"]) {
     by("side" + action[0].toUpperCase() + action.slice(1)).onclick = () => api.browser({ action });
   }

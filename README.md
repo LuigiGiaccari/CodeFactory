@@ -56,6 +56,8 @@ In Desktop or VS Code, open **Automatic model** in the chat controls. Choose **F
 
 To change which model a router tries first, open **Settings → Router settings** in Desktop or **Router settings** in the VS Code chat. Choose a routing preset, move your first choice to the top, arrange any preferred fallbacks, and choose **Save order**. The next automatic request on that preset tries the first eligible model in your list. Other models in the preset remain available if needed. A model you select explicitly in chat takes precedence.
 
+The **Routing profile** selector in Desktop and VS Code remembers your choice for each provider configuration file across chats and app restarts. If the provider removes that preset, select an available preset or **Default routing profile** to send again.
+
 Each preset has its own order. Choose **Restore automatic order** and save to return to its configured routing rules.
 
 For a manual model-generated conversation summary, choose a concrete model in the picker before clicking **Compact context**, or run `codefactory compact --session <id> --model <id>`. This selection applies to that summary. A profile configured for basic compaction summarizes locally.
@@ -121,7 +123,7 @@ When a targeted edit misses, CodeFactory suggests a nearby line range and identi
 
 ### Act permissions
 
-In Desktop or VS Code, choose **Act → Permissions**. Select **Current conversation** to change this chat or **Defaults for new conversations** to set the starting permissions for future chats. Each conversation keeps its own settings when you reopen it.
+In Desktop or VS Code, choose **Act → Permissions**. A fresh chat opens with **This and future conversations** selected. Choose **Full Automatic** and **Apply** to remember that choice across workspaces and app restarts. Choose **Only this conversation** for a chat-specific override. After a chat has its own settings, the dialog opens on that scope. You can still select **Defaults for new conversations** to change how future chats start. Saved chats and their overrides retain their permissions when reopened.
 
 | Allow without asking | What the model can do in Act |
 | --- | --- |
@@ -238,6 +240,12 @@ In Act, ask the agent to investigate independent questions in parallel. It can d
 Choose **Open parallel conversation** for a second Desktop window or VS Code panel. In the CLI, start a separate `chat` or `run` process. Conversations can work in the same workspace at the same time. Each conversation owns its own history, costs and stop control.
 
 Open **Conversation messages** to send a note to another saved conversation in the same workspace. The recipient can inspect its inbox immediately. On its next user-initiated turn, the engine delivers up to eight unread notes as quoted context. Sending a note starts no model request. Use `message send --session <sender> --to <recipient> --text <message>` and `message inbox --session <recipient>` from the CLI.
+
+### Conversation usage and account budget
+
+The conversation view shows token consumption, context usage and conversation cost. Open the usage details for the model breakdown, cache reads and writes, and the share of requests for which the provider returned usage. Estimated charges use the prices in the selected provider profile.
+
+For Pliny connections, the same view shows the remaining account budget returned by the configured gateway. Choose **Refresh** to check it immediately. CodeFactory recognizes a Pliny credential environment-variable name or gateway hostname. For a custom gateway or credential name, set `"budgetProvider": "pliny"` inside the external profile’s `connection` object. Set it to `"none"` to disable the lookup.
 
 ### Long histories and prompt suggestions
 
