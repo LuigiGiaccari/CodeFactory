@@ -44,7 +44,8 @@ try {
     $source = Join-Path $expanded 'application'
     $package = Get-Content -LiteralPath (Join-Path $source $metadata) -Raw | ConvertFrom-Json
     if ($package.name -ne 'codefactory-desktop' -or $package.version -ne $Version) { throw 'Unexpected application identity or version in the release.' }
-    & (Join-Path $directory 'install.ps1') -Source $source -Destination $Destination -NoShortcut | Out-Null
+    # Electron subprocesses can still be exiting after the main process has stopped.
+    & (Join-Path $directory 'install.ps1') -Source $source -Destination $Destination -NoShortcut -WaitForExitSeconds 15 | Out-Null
     $result = @{ ok = $true; version = $Version; message = "Installed CodeFactory $Version." }
 } catch {
     if (!$ready) {

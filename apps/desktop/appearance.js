@@ -47,8 +47,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const version = document.getElementById("desktop-version");
   version.textContent = "v" + window.codefactory.currentVersion;
   const updateStatus = document.getElementById("desktop-update-status");
+  const restartStatus = document.getElementById("desktop-restart-status");
   function renderUpdate(state) {
     if (!state) return;
+    if (state.phase !== "staged") restartStatus.textContent = "";
     updateButton.disabled = ["checking", "downloading", "staged", "restarting"].includes(state.phase);
     installButton.hidden = !state.canInstall || state.phase !== "staged";
     settingsInstall.hidden = installButton.hidden;
@@ -72,7 +74,9 @@ document.addEventListener("DOMContentLoaded", () => {
     settingsInstall.disabled = true;
     try {
       await action();
-      renderUpdate(await window.codefactory.updateState());
+      const state = await window.codefactory.updateState();
+      renderUpdate(state);
+      return state;
     } catch { showUpdateError(); }
     finally { installButton.disabled = false; settingsInstall.disabled = false; }
   }
@@ -87,8 +91,10 @@ document.addEventListener("DOMContentLoaded", () => {
     showUpdateSettings();
     void runUpdate(window.codefactory.checkForUpdates);
   });
-  for (const button of [installButton, settingsInstall]) button.addEventListener("click", () => {
-    showUpdateSettings();
-    void runUpdate(window.codefactory.installUpdate);
+  for (const button of [installButton, settingsInstall]) button.addEventListener("click", async () => {
+    if (button === settingsInstall) settings.close();
+    restartStatus.textContent = "";
+    const state = await runUpdate(window.codefactory.installUpdate);
+    if (state?.phase !== "restarting") restartStatus.textContent = updateStatus.textContent;
   });
 });

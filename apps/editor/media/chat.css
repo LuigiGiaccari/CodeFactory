@@ -3,6 +3,8 @@
 #mentionOptions { margin:.25rem 0 0; padding:0; list-style:none }
 #mentionOptions li { padding:.2rem .4rem; overflow-wrap:anywhere; cursor:pointer }
 #mentionOptions [aria-selected=true] { background:Highlight; color:HighlightText }
+#mentionAttachmentChoice { padding:.35rem .5rem; border-inline-start:2px solid GrayText; overflow-wrap:anywhere }
+#mentionAttachmentChoice button { margin:.15rem }
 .context-help[popover] {
   position:fixed; inset:auto; margin:0; max-width:min(36ch,calc(100vw - 12px));
   padding:.45rem .65rem; border:1px solid var(--vscode-editorHoverWidget-border,var(--border,GrayText));

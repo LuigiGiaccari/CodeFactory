@@ -35,33 +35,63 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       if (!groups.has(key)) groups.set(key,[]);
       groups.get(key).push(match);
     }
+    let lines = 0;
     for (const fileMatches of groups.values()) {
       const {path,repositoryLabel} = fileMatches[0];
       const group = document.createElement("section"), heading = document.createElement("h3");
       group.className = "file-text-group";
       heading.textContent = repositoryLabel ? repositoryLabel + " · " + path : path;
       group.append(heading);
-      for (const match of fileMatches.sort((a,b) => a.line-b.line)) {
+      const byLine = new Map();
+      for (const match of fileMatches) {
+        if (!byLine.has(match.line)) byLine.set(match.line,[]);
+        byLine.get(match.line).push(match);
+      }
+      lines += byLine.size;
+      for (const [line,occurrences] of [...byLine].sort((a,b) => a[0]-b[0])) {
         const row = document.createElement("button"), number = document.createElement("small");
-        const snippet = document.createElement("code"), highlight = document.createElement("mark");
+        const snippet = document.createElement("code");
         row.type = "button";
         row.dataset.path = path;
-        row.dataset.line = match.line;
-        row.setAttribute("aria-label",heading.textContent + ", line " + match.line + ", " + match.text);
-        number.textContent = match.line;
-        highlight.textContent = query;
-        snippet.append(match.text.slice(0,match.snippetOffset),highlight,match.text.slice(match.snippetOffset+query.length));
+        row.dataset.line = line;
+        number.textContent = line;
+        const first = matches.length;
+        let last, cursor;
+        for (const match of occurrences.sort((a,b) => a.column-b.column)) {
+          const start = match.column-1, left = start-match.snippetOffset;
+          if (cursor === undefined) {
+            if (left) snippet.append("…");
+            cursor = left;
+          } else if (cursor < left) {
+            const end = Math.min(left,last.left+last.text.length);
+            snippet.append(last.text.slice(cursor-last.left,end-last.left));
+            if (end < left) snippet.append("…");
+            cursor = left;
+          }
+          const mark = document.createElement("mark");
+          mark.textContent = query;
+          mark.dataset.occurrence = matches.length;
+          mark.title = "Column " + match.column;
+          snippet.append(match.text.slice(cursor-left,match.snippetOffset),mark);
+          matches.push({row,mark,match,query});
+          cursor = start+query.length;
+          last = {left,text:match.text};
+        }
+        snippet.append(last.text.slice(cursor-last.left));
+        row.setAttribute("aria-label",heading.textContent + ", line " + line + ", " + snippet.textContent);
         row.append(number,snippet);
-        const index = matches.length;
-        matches.push({row, match, query});
-        row.onclick = () => choose(index);
+        row.onclick = event => {
+          const occurrence = event.target.closest("mark")?.dataset.occurrence;
+          choose(occurrence !== undefined ? Number(occurrence) : matches[selected]?.row === row ? selected : first);
+        };
         group.append(row);
       }
       results.append(group);
     }
-    const count = found.matches.length, fileCount = groups.size;
-    status.textContent = count ? count + " matching line" + (count === 1 ? "" : "s") +
+    const count = matches.length, fileCount = groups.size;
+    status.textContent = count ? lines + " matching line" + (lines === 1 ? "" : "s") +
       " in " + fileCount + " file" + (fileCount === 1 ? "." : "s.") : "No matching lines.";
+    if (count > lines) status.textContent += " " + count + " occurrences.";
     if (found.limitReason === "entry") status.textContent += " Workspace scan stopped at the 20,000-entry limit.";
     else if (found.limitReason === "bytes") status.textContent += " Workspace scan stopped at the 32 MiB read limit.";
     else if (found.truncated && !found.byteLimited) status.textContent += " Search limit reached.";
@@ -113,8 +143,10 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     const item = matches[index];
     if (!item) return;
     matches[selected]?.row.removeAttribute("aria-current");
+    matches[selected]?.mark.removeAttribute("aria-current");
     selected = index;
     item.row.setAttribute("aria-current","true");
+    item.mark.setAttribute("aria-current","true");
     if (dialog.open) {
       scrollTop = results.scrollTop;
       dialog.close();

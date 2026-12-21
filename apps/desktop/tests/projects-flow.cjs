@@ -142,7 +142,48 @@ module.exports = async function verifyProjects(app,page,home) {
   await emptyGroup.getByText("No saved conversations.",{exact:true}).waitFor();
   await emptyToggle.press("Space");
   assert.equal(await emptyToggle.getAttribute("aria-expanded"),"false");
-  await standalone.getByRole("button",{name:"Archived design discussion",exact:true}).click();
+  const archived = standalone.getByRole("button",{name:"Archived design discussion",exact:true});
+  const archivedKey = await archived.locator("..").getAttribute("data-key");
+  const duplicateCheck = await standalone.evaluateHandle((group,key)=>{
+    const sessionId = JSON.parse(key)[2];
+    let duplicate = false;
+    const observer = new MutationObserver(()=>{
+      if (group.closest("[hidden]")) return;
+      const local = group.querySelector('[data-session-id="'+sessionId+'"]');
+      if (local && [...group.querySelectorAll(".side-scoped-row")].some(row=>row.dataset.key===key)) duplicate = true;
+    });
+    observer.observe(group,{childList:true,subtree:true});
+    return () => { observer.disconnect(); return duplicate; };
+  },archivedKey);
+  await page.keyboard.press("Control+Shift+f");
+  const globalInput = page.locator("#sideSessionFilter"), globalScope = page.getByRole("combobox",{name:"Search in chats",exact:true});
+  assert.equal(await globalScope.inputValue(),"all");
+  await globalInput.fill("Maintenance record");
+  const matchLocation = page.locator(".side-match-location");
+  await matchLocation.filter({hasText:design+" · "+path.basename(second)+" · maintenance"}).waitFor();
+  assert.equal(await matchLocation.getAttribute("title"),second);
+  await globalInput.fill("reference pressure");
+  await matchLocation.filter({hasText:design+" · "+path.basename(second)}).waitFor();
+  for (const scope of ["folder","project"]) {
+    await globalScope.selectOption(scope);
+    await page.getByText("No matching conversations.",{exact:true}).waitFor();
+  }
+  await globalScope.selectOption("all");
+  await matchLocation.filter({hasText:design+" · "+path.basename(second)}).waitFor();
+  await globalInput.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await page.locator('#chat article.search-hit:focus[data-message-index="17"]').waitFor();
+  assert.equal(await page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"reference pressure");
+  await page.keyboard.press("Control+Shift+f");
+  await globalInput.fill("archived compass");
+  await matchLocation.filter({hasText:"Without a project"}).waitFor();
+  await globalInput.press("Enter");
+  await page.locator('#chat article.search-hit:focus').getByText("The archived compass is brass.",{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"archived compass");
+  console.log("Sidebar search distinguished folder, project and all chats, labeled a worktree and opened exact message matches across project and standalone history.");
+  await archived.click();
+  assert.equal(await duplicateCheck.evaluate(finish=>finish()),false,"The same saved chat appeared in both local and scoped history");
+  await duplicateCheck.dispose();
   await page.locator("#conversationTitle").filter({hasText:"Archived design discussion"}).waitFor();
   await projectGroup.getByRole("button",{name:"Review the measurements",exact:true}).click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the measurements",{exact:true}).waitFor();

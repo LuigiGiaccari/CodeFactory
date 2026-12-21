@@ -369,6 +369,7 @@ async function main() {
   }
   async function runTurn(prompt,executePlan) {
     const collect = artifactOutput ? await trackArtifacts(values.workspace,values["artifacts-dir"]) : undefined;
+    let pendingText="";
     const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, sideQuestion:values["side-question"],
       mode:executePlan?"act":mode,executePlan,approveMemory,approveBudget,profile: values.profile, model: values.model,
       outputFormat, reviewModel:values["review-model"], customizations,
@@ -379,9 +380,14 @@ async function main() {
         else if (!values.json && activity.phase==="skillsLoaded")
           process.stderr.write("Loaded skills: "+activity.skills.map(skill=>terminalValue(skill.name)).join(", ")+"\n");
       },
-      onText: values.json || outputFormat || (artifactOutput && !streaming) ? undefined : text => {
+      onToolCommentary() { pendingText=""; },
+      onText: values.json || outputFormat || (artifactOutput && !streaming) ? undefined : (text,pendingToolDecision) => {
         if (streaming) output({type:"text", text});
-        else process.stdout.write(text);
+        else if (pendingToolDecision) pendingText+=text;
+        else {
+          process.stdout.write(pendingText+text);
+          pendingText="";
+        }
       } }).catch(async error => {
         if (collect) {
           try { error.artifacts = await collect(); }
@@ -402,7 +408,7 @@ async function main() {
       process.stdout.write(result.text.trim() + "\n");
       if (result.diffReview) process.stderr.write(result.diffReview.text + "\n");
     } else if (values.json) output(result);
-    else { process.stdout.write("\n"); process.stderr.write("Session " + sessionId + "\n" + result.cost.display + "\n"); }
+    else { process.stdout.write(pendingText+"\n"); process.stderr.write("Session " + sessionId + "\n" + result.cost.display + "\n"); }
   }
   try {
     if (command !== "chat") {

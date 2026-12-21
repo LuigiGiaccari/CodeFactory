@@ -36,7 +36,7 @@ import { trackTurn } from "./turn-activity.js";
 import { runSideQuestion } from "./side-question.js";
 import { projectContext } from "./project-context.js";
 import { chatEvidence, chatEvidenceTool } from "./chat-evidence.js";
-import { cancelScheduledFollowup, claimScheduledFollowup, scheduleFollowup, scheduledFollowup, stopScheduleTool } from "./scheduled-followups.js";
+import { cancelScheduledFollowup, claimScheduledFollowup, editScheduledFollowup, scheduleFollowup, scheduledFollowup, stopScheduleTool } from "./scheduled-followups.js";
 import { modelFavorites } from "./model-favorites.js";
 import { consultModel, consultModelTool, requireModel, turnModel, workerRoute } from "./model-operation.js";
 import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, readActDefaults, sessionPermissions, writeActDefaults } from "./act-permissions.js";
@@ -988,6 +988,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       : withWorktreeRun(home,input.workspace,() => followupPreference(home,input)),
     scheduledFollowup: input => scheduledFollowup(home,input),
     scheduleFollowup: input => withWorktreeRun(home,input.workspace,() => scheduleFollowup(home,input)),
+    editScheduledFollowup: input => withWorktreeRun(home,input.workspace,() => editScheduledFollowup(home,input)),
     cancelScheduledFollowup: input => withWorktreeRun(home,input.workspace,() => cancelScheduledFollowup(home,input,input.id)),
     savedFollowup: input => replyFollowup(home,input),
     dismissFollowup: input => withWorktreeRun(home,input.workspace,() => replyFollowup(home,input,{dismissed:true})),

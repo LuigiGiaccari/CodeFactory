@@ -1,13 +1,64 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
+const { watch } = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
-const { spawn, execFileSync } = require("node:child_process");
+const { spawn, execFile, execFileSync } = require("node:child_process");
+const { promisify } = require("node:util");
 const { once } = require("node:events");
 const { createHash } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
-const { createDesktopUpdater, hasUpdateWorker } = require("../updates.cjs");
+const { createDesktopUpdater, hasUpdateWorker, checkRestartBlocker } = require("../updates.cjs");
+
+test("restart identifies the blocking window, dialog, job, or action and rechecks after async work", async () => {
+  let flushed = 0, dialog = null, child, enabled = true, worker = false, onDialogCheck = () => {};
+  const win = {
+    isDestroyed: () => false, isEnabled: () => enabled, getChildWindows: () => child ? [child] : [],
+    webContents: {
+      async executeJavaScript(script) {
+        onDialogCheck();
+        return require("node:vm").runInNewContext(script, {document: {querySelector: () => dialog}});
+      },
+      session: {flushStorageData: () => flushed++},
+    },
+  };
+  const conversations = new Map([[1, {win}]]);
+  const pending = new Map();
+  const check = () => checkRestartBlocker(conversations, pending, () => worker);
+  conversations.set(2, {secondary: true});
+  assert.match(await check(), /other conversation window/);
+  conversations.delete(2);
+  enabled = false;
+  child = {getTitle: () => "Review file change"};
+  assert.match(await check(), /“Review file change”/);
+  child = undefined;
+  assert.match(await check(), /system dialog/);
+  enabled = true;
+  pending.set(1, "attachJobOutput");
+  assert.match(await check(), /“Attach job output”/);
+  pending.set(1, "run");
+  assert.match(await check(), /reply or select Stop/);
+  pending.clear();
+  worker = true;
+  assert.match(await check(), /cancel it in Background jobs/);
+  worker = false;
+  dialog = {getAttribute: () => null, querySelector: () => ({textContent: "Saved plan"})};
+  assert.match(await check(), /Close the “Saved plan” dialog/);
+  dialog = null;
+  assert.match(await checkRestartBlocker(conversations, pending, async () => {
+    conversations.set(2, {secondary: true});
+    return false;
+  }), /other conversation window/);
+  conversations.delete(2);
+  onDialogCheck = () => pending.set(1, "run");
+  assert.match(await check(), /select Stop/);
+  assert.equal(flushed, 0);
+  pending.clear();
+  onDialogCheck = () => {};
+  assert.equal(await check(), undefined);
+  assert.equal(flushed, 1);
+});
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "cf-desktop-update-"));
@@ -67,6 +118,7 @@ test("consuming a failed or successful update receipt does not stage or restart 
     await fs.writeFile(path.join(paths.data,"update-result.json"),JSON.stringify({ok,version:"1.0.1",message:"Prior update failed"}));
     await updater.start();
     assert.equal(updater.getState().phase,ok ? "current" : "error");
+    if (!ok) assert.match(updater.getState().message,/1\.0\.1.*Prior update failed/);
   }
 });
 
@@ -96,6 +148,40 @@ test("Windows PowerShell installs from the extracted ZIP layout without an expli
   execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", script, "-Destination", destination, "-NoShortcut"],
     { windowsHide: true, cwd: data });
   assert.equal(await fs.readFile(path.join(destination, "CodeFactory.exe"), "utf8"), "packaged application");
+});
+
+test("Windows installer reports a persistent process and waits for a closing process", {
+  skip: process.platform !== "win32", timeout: 30_000,
+}, async t => {
+  const { root, destination } = await fixture(t);
+  const source = path.join(root, "new");
+  await fs.mkdir(source);
+  await fs.mkdir(destination);
+  await fs.writeFile(path.join(source, "CodeFactory.exe"), "updated");
+  const exe = path.join(destination, "CodeFactory.exe");
+  await fs.copyFile(process.execPath, exe);
+  const child = spawn(exe, ["-e", 'process.stdout.write("ready"); process.stdin.resume()'], { windowsHide: true });
+  const closed = once(child, "close");
+  try {
+    await once(child.stdout, "data");
+    const install = (...extra) => promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-File",
+      path.join(__dirname, "../install.ps1"), "-Source", source, "-Destination", destination, "-NoShortcut", ...extra],
+      { windowsHide: true });
+    await assert.rejects(install("-WaitForExitSeconds", "1"), error => {
+      assert.match(error.stderr, new RegExp(`process IDs:\\s*${child.pid}\\b`));
+      assert.ok(error.stderr.includes(destination));
+      return true;
+    });
+    const changes = watch(root, (_event, name) => {
+      if (name?.startsWith("install.staging-")) {
+        changes.close();
+        setTimeout(() => child.stdin.end(), 350);
+      }
+    });
+    try { await install("-WaitForExitSeconds", "5"); }
+    finally { changes.close(); }
+    assert.equal(await fs.readFile(exe, "utf8"), "updated");
+  } finally { child.stdin.end(); await closed; }
 });
 
 for (const mode of ["exit","restart","background job"]) test("Windows update handoff on " + mode, {

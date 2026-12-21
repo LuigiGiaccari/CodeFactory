@@ -69,6 +69,38 @@ test("overdue schedules survive reopening, claim at most once and keep their int
   assert.equal(await engine.scheduledFollowup(scope),null);
 });
 
+test("editing a schedule invalidates stale offers and rejects stale edits after another client claims a run",async t=>{
+  const {engine,scope,calls,open}=await fixture(t,async ()=>({content:"Done."}));
+  const other=await open();
+  let now=Date.now();
+  t.mock.method(Date,"now",()=>now);
+  const original=await engine.scheduleFollowup({...scope,prompt:"Original",nextAt:now+60000,remaining:2,intervalMinutes:5,model:"sample"});
+  const edit={...scope,prompt:"Edited",nextAt:now+120000,remaining:3,intervalMinutes:12,expected:original};
+  await assert.rejects(engine.editScheduledFollowup({...edit,remaining:20}),/1 and 10 runs/);
+  assert.deepEqual(await other.scheduledFollowup(scope),original);
+  const edits=await Promise.allSettled([engine.editScheduledFollowup(edit),other.editScheduledFollowup(edit)]);
+  assert.equal(edits.filter(result=>result.status==="fulfilled").length,1);
+  assert.match(edits.find(result=>result.status==="rejected").reason.message,/schedule changed/);
+  const updated=await other.scheduledFollowup(scope);
+  assert.notEqual(updated.id,original.id);
+  assert.equal(updated.model,"sample");
+  assert.equal(updated.intervalMinutes,12);
+  now=edit.nextAt;
+  assert.equal((await other.run({...scope,scheduledId:original.id})).skippedSchedule,true);
+  await engine.run({...scope,scheduledId:updated.id});
+  assert.equal(calls.length,2);
+  assert.equal(calls.at(-1).messages.at(-1).content,"Edited");
+  const afterRun=await other.scheduledFollowup(scope);
+  assert.equal(afterRun.remaining,2);
+  assert.equal(afterRun.nextAt,now+12*60000);
+  await assert.rejects(other.editScheduledFollowup({...edit,expected:updated,nextAt:now+60000}),/schedule changed/);
+  assert.deepEqual(await engine.scheduledFollowup(scope),afterRun);
+  assert.equal((await other.run({...scope,scheduledId:updated.id})).skippedSchedule,true);
+  await engine.cancelScheduledFollowup({...scope,id:updated.id});
+  await assert.rejects(other.editScheduledFollowup({...edit,expected:afterRun}),/schedule changed/);
+  assert.equal(await engine.scheduledFollowup(scope),null);
+});
+
 test("a reopened chat dispatches its saved prompt and can stop when the scheduled condition is met",{timeout:8000},async t=>{
   const {engine,scope,calls} = await fixture(t,async (request,n)=>{
     if (n===2) {

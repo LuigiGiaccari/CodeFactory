@@ -82,6 +82,20 @@ for (const client of ["desktop","editor"]) test(client+" manages workspace avail
   assert.equal(ui.get("resourceFields").disabled,false);
   assert.equal(bulk.checked,true);
   assert.equal(controls("Audit")[1].checked,true,"An availability change preserves staged chat selections");
+  ui.click("refreshCustomizations");
+  const scan=ui.sent.at(-1).scan;
+  ui.receive({type:"customizations",conversationKey:key,scan:scan-1,items:[]});
+  assert.equal(ui.get("resourceFields").disabled,true,"Ignore stale scans");
+  const withoutAudit=items.filter(item=>item.id!=="s");
+  ui.receive({type:"customizations",conversationKey:key,scan,items:withoutAudit});
+  assert.equal(controls("Audit")[1].checked,true,"A removed file stays visible until deselected");
+  assert.match(ui.get("customizationsStatus").textContent,/0 added, 1 removed.*Unavailable selections: Audit/);
+  assert.equal(ui.get("saveCustomizations").disabled,true);
+  ui.click("refreshCustomizations");
+  ui.receive({type:"customizations",conversationKey:key,scan:ui.sent.at(-1).scan,items});
+  assert.match(ui.get("customizationsStatus").textContent,/1 added, 0 removed/);
+  assert.equal(controls("Audit")[1].checked,true);
+  assert.equal(ui.get("saveCustomizations").disabled,false);
   change(controls("Lint")[2],false);
   assert.equal(ui.sent.at(-1).id,"l");
   ui.receive({type:"customizationsError",conversationKey:key,error:"Unable to save."});
@@ -356,6 +370,32 @@ for (const client of ["desktop","editor"]) test(client+" schedules follow-ups, s
   assert.equal(ui.get("scheduleAttachmentNote").hidden,true);
   assert.equal(ui.get("scheduleAttachmentNote").textContent,"");
   assert.equal(ui.get("schedulePrompt")["aria-describedby"],"scheduleLength");
+});
+
+for (const client of ["desktop","editor"]) test(client+" keeps a stale edit visible and lets the user review a concurrently advanced schedule",()=>{
+  const ui=view(client), conversationKey="editing";
+  ui.receive({type:"ready",sessions:[{sessionId:"saved"}],sessionId:"saved",conversationKey,modelCatalog:[],favoriteModels:[],presets:[]});
+  const item={id:"saved",prompt:"Saved follow-up",nextAt:Date.now()+60000,remaining:2,intervalMinutes:6};
+  ui.receive({type:"scheduleState",conversationKey,item});
+  ui.click("manageSchedule");
+  ui.click("editSchedule");
+  const prompt=ui.get("schedulePrompt");
+  prompt.value="An in-progress edit";
+  prompt.oninput({target:prompt});
+  ui.receive({type:"scheduleState",conversationKey,item});
+  assert.equal(prompt.value,"An in-progress edit");
+  const latest={...item,nextAt:item.nextAt+360000,remaining:1};
+  ui.receive({type:"scheduleState",conversationKey,item:latest});
+  assert.equal(prompt.value,"An in-progress edit");
+  assert.equal(ui.get("saveSchedule").disabled,true);
+  assert.match(ui.get("scheduleStatus").textContent,/schedule changed/);
+  ui.get("scheduleForm").onsubmit({preventDefault(){}});
+  assert.ok(!ui.sent.some(message=>message.type==="editSchedule"));
+  ui.click("cancelScheduleEdit");
+  assert.match(ui.get("scheduledDetails").textContent,/1 remaining/);
+  ui.click("editSchedule");
+  assert.equal(prompt.value,"Saved follow-up");
+  assert.equal(ui.get("scheduleCount").value,1);
 });
 
 for (const client of ["desktop","editor"]) test(client+" reserves one composer for a scheduled or foreground turn in either arrival order",()=>{

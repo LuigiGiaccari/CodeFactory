@@ -61,6 +61,37 @@ test("installed CLI emits live tool and text events and one terminal result", as
   await assert.rejects(fs.stat(path.join(root, "note.txt")), {code:"ENOENT"});
 });
 
+test("plain CLI hides tool commentary and preserves the complete streamed answer",async t=>{
+  const {workspace,run,stream}=await setup(t);
+  const root=await workspace("concise");
+  const args=["run","--workspace",root,"--prompt","stream"];
+  stream.reply=body=>{
+    if (body.messages.at(-1).role==="user")
+      return {choices:[{finish_reason:"tool_calls",message:{content:"Checking the file.",tool_calls:[{
+        id:"read",type:"function",function:{name:"read_file",arguments:'{"path":"note.txt"}'},
+      }]}}]};
+  };
+  await fs.writeFile(path.join(root,"note.txt"),"Test data.");
+  const plain=await run(args);
+  assert.equal(plain.code,0,plain.err);
+  assert.equal(plain.out.trimEnd(),"first second");
+  assert.doesNotMatch(plain.err,/Checking the file/);
+  stream.sentTail=false;
+  const machine=events(await run([...args,"--stream"],{
+    onStdout(stdout) { if (stdout.includes('"text":"first "')) stream.finish(); },
+  }),"succeeded",0);
+  assert.deepEqual(machine.filter(row=>row.type==="text").map(row=>row.text),["Checking the file.","first ","second"]);
+  stream.reply=undefined;
+  stream.sentTail=false;
+  let live=false;
+  const noTools=await run([...args,"--no-tools"],{onStdout(stdout) {
+    if (!stream.sentTail && stdout==="first ") { live=true; stream.finish(); }
+  }});
+  assert.equal(noTools.code,0,noTools.err);
+  assert.equal(noTools.out.trimEnd(),"first second");
+  assert.ok(live);
+});
+
 test("installed CLI lists, toggles, selects and reports loaded resources",async t=>{
   const {workspace,run,json,fail,requests}=await setup(t);
   const root=await workspace("resources");

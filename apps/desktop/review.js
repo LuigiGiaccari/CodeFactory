@@ -199,11 +199,20 @@ function reviewComments(change,openChange) {
   const comments = new Map();
   const field = by("hunk-note"), action = by("comment-hunk"), editor = by("hunk-fields");
   const general = by("revision-note"), request = by("request-revision"), send = by("send-revision");
-  const entries = () => [...comments.entries()].sort(([a],[b]) => a-b).map(([index,text]) => ({index,text:text.trim()}));
+  const entries = () => [...comments.entries()].sort(([a],[b]) => a-b).map(([index,text]) => ({index,text}));
   let selected = null;
   let lastNote = null;
   field.onfocus = () => { lastNote = selected; };
   general.onfocus = () => { lastNote = null; };
+  function lengthHint(text,limit) {
+    const excess = text.length - limit;
+    return excess > 0 ? "Trim " + excess.toLocaleString("en-US") + (excess === 1 ? " character" : " characters") + " to send." : "";
+  }
+  function showLength(input,hint,limit) {
+    const message = lengthHint(input.value,limit);
+    input.setAttribute("aria-invalid",String(Boolean(message)));
+    if (hint.textContent !== message) hint.textContent = message;
+  }
   function refresh() {
     const option=by("change-picker").options[selected];
     if (option) option.textContent=option.dataset.label+(comments.has(selected) ? " · Comment" : "");
@@ -211,7 +220,12 @@ function reviewComments(change,openChange) {
     by("comment-count").textContent = count ? count + (count === 1 ? " change comment" : " change comments") : "";
     action.disabled = count >= 8 && !comments.has(selected);
     action.textContent = action.disabled ? "8-comment limit reached" : "Comment on this change";
-    send.disabled = !count && !general.value.trim();
+    showLength(field,by("hunk-length"),reviewLimits.change);
+    showLength(general,by("revision-length"),reviewLimits.general);
+    const tooLong = general.value.length > reviewLimits.general ||
+      [...comments.values()].some(text => text.length > reviewLimits.change);
+    send.disabled = tooLong || (!count && !general.value.trim());
+    by("send-unsent").disabled = send.disabled;
     const summary = by("revision-summary");
     summary.hidden = !count;
     summary.replaceChildren();
@@ -219,7 +233,7 @@ function reviewComments(change,openChange) {
       const item = document.createElement("li");
       const button=document.createElement("button");
       button.type="button";
-      button.textContent = "Change " + (index+1) + " · " + text;
+      button.textContent = "Change " + (index+1) + " · " + (lengthHint(text,reviewLimits.change) || text.trim());
       button.onclick=()=>{
         editFeedback(false);
         openChange(index);
@@ -277,9 +291,12 @@ function reviewComments(change,openChange) {
   function confirmDecision(apply) {
     if (unsent.open) return;
     if (!comments.size && !general.value.trim()) return window.fileReview.decide(apply);
-    by("unsent-description").textContent = apply
+    const description = apply
       ? "Applying this proposal will discard your unsent comments."
       : "Send your feedback to request a revised proposal, or keep editing it.";
+    by("unsent-description").textContent = send.disabled
+      ? "Your feedback exceeds a character limit. Choose Keep reviewing to shorten it, or discard the feedback."
+      : description;
     const discard = by("discard-unsent");
     discard.textContent = apply ? "Apply and discard comments" : "Discard feedback and decline";
     discard.onclick = () => window.fileReview.decide(apply);
@@ -287,7 +304,11 @@ function reviewComments(change,openChange) {
   }
   function keepReviewing() {
     unsent.close();
-    const index = comments.has(lastNote) ? lastNote : general.value.trim() ? null : comments.keys().next().value;
+    let index = comments.has(lastNote) ? lastNote : general.value.trim() ? null : comments.keys().next().value;
+    if (send.disabled) {
+      const oversized = entries().find(comment => comment.text.length > reviewLimits.change);
+      index = general.value.length > reviewLimits.general ? null : oversized?.index;
+    }
     if (index == null) editFeedback(true);
     else {
       editFeedback(false);

@@ -5,6 +5,7 @@ function customizationControls(by,post,estimateDraft) {
   const kinds={skill:by("showSkills"),agent:by("showAgents")};
   let key, enabled=false, locked=false, loaded=false, saving=false, kind="skill", catalog=[];
   let chosenAgent="", chosenSkills=new Set(), restoreFocus;
+  let scan=0, preserveChoices=false, rescanSummary="";
   const available=item=>!item.disabled && item.enabled!==false;
   const tokens=item=>Number.isFinite(item.tokens) ? "~"+item.tokens.toLocaleString()+" tokens" : "Token estimate unavailable";
   function summarize(selection) {
@@ -20,10 +21,11 @@ function customizationControls(by,post,estimateDraft) {
   }
   function catalogRequest(type,extra={}) {
     scanning(true);
-    post(type,{conversationKey:key,model:by("models").value,profile:by("presets").value,
+    post(type,{conversationKey:key,scan:++scan,model:by("models").value,profile:by("presets").value,
       sideQuestion:by("sideQuestion").checked,...extra});
   }
-  function request() {
+  function request(preserve) {
+    preserveChoices=preserve;
     loaded=false;
     restoreFocus=undefined;
     rows.replaceChildren();
@@ -33,12 +35,14 @@ function customizationControls(by,post,estimateDraft) {
   }
   button.onclick=()=>{
     dialog.showModal();
-    request();
+    catalog=[];
+    rescanSummary="";
+    request(false);
   };
-  refresh.onclick=request;
+  refresh.onclick=()=>request(loaded || preserveChoices);
   by("cancelCustomizations").onclick=()=>dialog.close();
   apply.onclick=()=>{
-    if (!loaded || locked || saving) return;
+    if (!loaded || locked || apply.disabled) return;
     scanning(true);
     post("setCustomizations",{conversationKey:key,selection:{agent:chosenAgent,skills:[...chosenSkills]}});
   };
@@ -49,6 +53,28 @@ function customizationControls(by,post,estimateDraft) {
     catalogRequest("setCustomizationEnabled",{kind,enabled:checked,...(id && {id})});
   }
   bulk.onchange=()=>setAvailability(bulk.checked);
+  function checkChoices() {
+    const invalid=catalog.filter(item=>item.disabled && (item.id===chosenAgent || chosenSkills.has(item.id)));
+    apply.disabled=saving || !loaded || invalid.length>0;
+    status.textContent=[rescanSummary,invalid.length ? "Unavailable selections: "+invalid.map(item=>item.name).join(", ")+
+      ". Change or clear these choices before applying." : ""].filter(Boolean).join(" ");
+  }
+  function updateCatalog(items,reportChanges) {
+    const previous=new Map(catalog.map(item=>[item.id,item]));
+    const next=new Set(items.map(item=>item.id));
+    if (reportChanges) {
+      const added=items.filter(item=>!previous.has(item.id) || previous.get(item.id).missing).length;
+      const removed=catalog.filter(item=>!item.missing && !next.has(item.id)).length;
+      rescanSummary="Rescan complete. "+added+" added, "+removed+" removed.";
+    }
+    catalog=[...items];
+    for (const id of [chosenAgent,...chosenSkills]) {
+      if (!id || next.has(id)) continue;
+      const old=previous.get(id);
+      catalog.push({id,kind:id===chosenAgent ? "agent" : "skill",name:old?.name || id,source:old?.source || id,
+        disabled:true,missing:true,problem:"File no longer available."});
+    }
+  }
   for (const [type,tab] of Object.entries(kinds)) tab.onclick=()=>{
     kind=type;
     for (const [name,control] of Object.entries(kinds)) control.setAttribute("aria-pressed",String(name===type));
@@ -83,6 +109,7 @@ function customizationControls(by,post,estimateDraft) {
       else if (pick.checked) chosenSkills.add(item.id);
       else chosenSkills.delete(item.id);
       if (!available(item)) pick.disabled=!pick.checked;
+      checkChoices();
     };
     toggle.type="checkbox";
     toggle.className="resource-switch";
@@ -99,16 +126,12 @@ function customizationControls(by,post,estimateDraft) {
     const items=catalog.filter(item=>item.kind===kind);
     const usable=items.filter(item=>!item.disabled), active=usable.filter(available);
     const total=active.reduce((sum,item)=>sum+item.tokens,0);
-    by("resourceCount").textContent=active.length+" of "+items.length+" enabled"+
+    by("resourceCount").textContent=active.length+" of "+items.filter(item=>!item.missing).length+" enabled"+
       (Number.isFinite(total) ? " · ~"+total.toLocaleString()+" tokens available" : "");
     bulk.disabled=usable.length===0;
     bulk.checked=active.length>0 && active.length===usable.length;
     bulk.indeterminate=active.length>0 && active.length<usable.length;
     bulk.setAttribute("aria-label","Enable all "+kind+"s in this workspace");
-    const saved=kind==="skill" ? [...chosenSkills] : chosenAgent ? [chosenAgent] : [];
-    for (const id of saved) {
-      if (!items.some(item=>item.id===id)) items.push({id,name:"Unavailable",source:id,disabled:true,problem:"File no longer found."});
-    }
     const scroll=rows.scrollTop;
     rows.replaceChildren();
     if (kind==="agent") {
@@ -118,7 +141,7 @@ function customizationControls(by,post,estimateDraft) {
       pick.type="radio";
       pick.name="conversationAgent";
       pick.checked=!chosenAgent;
-      pick.onchange=()=>{chosenAgent="";};
+      pick.onchange=()=>{chosenAgent="";checkChoices();};
       row.append(label,pick);
       rows.append(row);
     }
@@ -156,25 +179,26 @@ function customizationControls(by,post,estimateDraft) {
         button.disabled=locked || !enabled;
         summarize(message.customizations);
       } else if (key && key===message.conversationKey) {
+        if (message.scan!==undefined && message.scan!==scan) return;
         if (message.type==="customizations") {
           if (message.availabilityChanged) estimateDraft();
           if (!dialog.open) return;
-          if (!message.availabilityChanged || !loaded) {
+          if (!message.availabilityChanged && !preserveChoices) {
             chosenAgent=message.selection?.agent || "";
             chosenSkills=new Set(message.selection?.skills || []);
           }
-          catalog=message.items;
+          updateCatalog(message.items,preserveChoices && !message.availabilityChanged);
           loaded=true;
           scanning(false);
-          status.textContent="";
           render();
+          checkChoices();
         } else if (message.type==="customizationsSaved") {
           summarize(message.selection);
           if (dialog.open) dialog.close();
           estimateDraft();
         } else if (message.type==="customizationsError" && dialog.open) {
           scanning(false);
-          if (loaded) render();
+          if (loaded) {render();checkChoices();}
           status.textContent=message.error;
         }
       }
@@ -205,7 +229,8 @@ function conversationCitation(label,target) {
   const savedActions = ["copyPrompt","renameChat","exportChat","deleteChat"];
   const workflow = workflowUI(by,post);
   const plans = planControls(by,post,readDraft,saveDraft);
-  const context = attachmentControls(by,post);
+  const context = attachmentControls(by,post,{read:readDraft,save:saveDraft,text:()=>composerText(),
+    offset:at=>pastes ? pastes.sourceOffset(at) : at,select:selectDraftRange,refresh:updateSend});
   const insights = conversationInsights(by,post,estimateDraft);
   const budgetLine = by("providerBudgetInline"), budgetDetails = by("providerBudgetDetails");
   const budgetText = by("providerBudgetText"), budgetRefresh = by("refreshProviderBudget");
@@ -269,7 +294,7 @@ function conversationCitation(label,target) {
   let presetLabels = new Map();
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
   let schedule, reservedSchedule;
-  let scheduleDraft = "";
+  let scheduleDraft = "", editingSchedule, savingScheduleEdit=false;
   const defaultScheduleHelp=by("saveSchedule").ariaDescription;
   function updateScheduleDraft(text) {
     scheduleDraft = text;
@@ -278,37 +303,87 @@ function conversationCitation(label,target) {
       ? "Shorten by " + excess.toLocaleString() + (excess === 1 ? " character" : " characters") + " to schedule (8,000 maximum)."
       : text.length.toLocaleString() + " of 8,000 characters";
     by("schedulePrompt").setAttribute("aria-invalid",String(excess > 0));
-    by("saveSchedule").disabled = excess > 0 || !text.trim();
+    by("saveSchedule").disabled = excess > 0 || !text.trim() || savingScheduleEdit ||
+      Boolean(editingSchedule && !matchesSchedule(editingSchedule,schedule));
   }
   by("schedulePrompt").oninput = event => updateScheduleDraft(event.target.value);
+  function matchesSchedule(previous,item) {
+    return !!item && previous.id===item.id && previous.remaining===item.remaining && previous.nextAt===item.nextAt;
+  }
+  function localScheduleTime(time) {
+    const date=new Date(time);
+    return new Date(time-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
+  }
+  function fillScheduleForm(item) {
+    updateScheduleDraft(item ? item.prompt : composerText());
+    by("schedulePrompt").value=scheduleDraft;
+    by("scheduleAt").value=localScheduleTime(item?.nextAt ?? Date.now()+20*60000);
+    by("scheduleCount").value=item?.remaining ?? 1;
+    by("scheduleInterval").value=item?.intervalMinutes ?? 20;
+  }
   function drawSchedule(item) {
     schedule = item;
-    by("scheduleForm").hidden = !!item;
-    by("cancelSchedule").hidden = !item;
+    by("scheduleForm").hidden = !!item && !editingSchedule;
+    by("cancelSchedule").hidden = !item || !!editingSchedule;
+    by("editSchedule").hidden = !item || !!editingSchedule;
+    by("cancelScheduleEdit").hidden = !editingSchedule;
+    by("cancelScheduleEdit").disabled=savingScheduleEdit;
+    by("saveSchedule").textContent=editingSchedule ? "Save changes" : "Schedule";
+    if (editingSchedule && !matchesSchedule(editingSchedule,item)) {
+      by("scheduleStatus").textContent="The schedule changed while you were editing. Cancel edit to review its latest details.";
+      by("saveSchedule").disabled=true;
+    }
     const summary = item ? new Date(item.nextAt).toLocaleString()+" · "+item.remaining+" remaining" : "";
-    by("scheduledDetails").textContent = item ? item.prompt+" — "+summary : "";
+    by("scheduledDetails").hidden=!!editingSchedule;
+    by("scheduledDetails").textContent = item ? item.prompt+" — "+summary+(item.remaining>1 ? " · every "+item.intervalMinutes+" min" : "") : "";
     by("manageSchedule").textContent = summary ? "Scheduled follow-up · "+summary : "Scheduled follow-up";
   }
   by("manageSchedule").onclick = () => {
     by("scheduleStatus").textContent = "";
-    updateScheduleDraft(composerText());
-    by("schedulePrompt").value = scheduleDraft;
-    const next = new Date(Date.now()+20*60000);
-    by("scheduleAt").value = new Date(next.getTime()-next.getTimezoneOffset()*60000).toISOString().slice(0,19);
+    editingSchedule=undefined;
+    savingScheduleEdit=false;
+    fillScheduleForm();
+    drawSchedule(schedule);
     by("scheduleDialog").showModal();
     post("getSchedule",{conversationKey:reportingKey});
+  };
+  by("editSchedule").onclick = () => {
+    if (!schedule) return;
+    editingSchedule=schedule;
+    by("scheduleStatus").textContent="";
+    fillScheduleForm(schedule);
+    drawSchedule(schedule);
+    by("schedulePrompt").focus();
+  };
+  by("cancelScheduleEdit").onclick = () => {
+    editingSchedule=undefined;
+    by("scheduleStatus").textContent="";
+    fillScheduleForm();
+    drawSchedule(schedule);
+    by(schedule ? "editSchedule" : "schedulePrompt").focus();
   };
   by("scheduleForm").onsubmit = event => {
     event.preventDefault();
     if (by("saveSchedule").disabled) return;
-    if (missingPreset || savingPreset) {
+    if (!editingSchedule && (missingPreset || savingPreset)) {
       by("scheduleStatus").textContent = savingPreset ? "Wait for the routing profile to finish saving." : "Choose an available routing profile before scheduling.";
       return;
     }
     by("scheduleStatus").textContent = "";
-    post("createSchedule",{conversationKey:reportingKey,prompt:scheduleDraft,
-      nextAt:new Date(by("scheduleAt").value).getTime(),remaining:Number(by("scheduleCount").value),
-      intervalMinutes:Number(by("scheduleInterval").value),model:by("models").value,profile:by("presets").value});
+    const at=by("scheduleAt").value;
+    const fields={conversationKey:reportingKey,prompt:scheduleDraft,remaining:Number(by("scheduleCount").value),
+      intervalMinutes:Number(by("scheduleInterval").value),nextAt:new Date(at).getTime()};
+    if (editingSchedule) {
+      const {id,nextAt,remaining}=editingSchedule;
+      // datetime-local omits precision and timezone. Keep the saved instant if the field is unchanged.
+      if (at===localScheduleTime(nextAt) || at+":00"===localScheduleTime(nextAt)) fields.nextAt=nextAt;
+      savingScheduleEdit=true;
+      by("saveSchedule").disabled=true;
+      by("cancelScheduleEdit").disabled=true;
+      post("editSchedule",{...fields,expected:{id,nextAt,remaining}});
+    } else {
+      post("createSchedule",{...fields,model:by("models").value,profile:by("presets").value});
+    }
   };
   by("cancelSchedule").onclick = () => {
     if (schedule) post("cancelSchedule",{conversationKey:reportingKey,id:schedule.id});
@@ -452,7 +527,7 @@ function conversationCitation(label,target) {
         by("chooseImageModel").hidden = !incompatible || !!requested || !imageRoutes?.models.length;
       }
     }
-    by("send").disabled = blocked || !!imagePastePending?.() || incompatible ||
+    by("send").disabled = blocked || !!context.links?.blocked() || !!imagePastePending?.() || incompatible ||
       hasMissingAttachments || !!checking || !!unknown || (imageNames.length > 0 && !imageRoutes);
     if (by("retryDialog").open) by("sendRetry").disabled = by("send").disabled;
   }
@@ -508,6 +583,8 @@ function conversationCitation(label,target) {
     if (legacy) saveDraft(location.workspaceKey,"");
     if (draftKey && location.firstWorkspace && !readDraft(location.draftKey)) {
       saveComposer(location.draftKey);
+      saveDraft(location.draftKey+".mentions",readDraft(draftKey+".mentions"));
+      saveDraft(draftKey+".mentions","");
       saveDraft(draftKey,"");
       saveDraft(draftKey+".pastes","");
       if (!editor && !readDraft(location.draftKey+".model")) {
@@ -518,6 +595,8 @@ function conversationCitation(label,target) {
     }
     if (draftKey && location.adoptFrom===draftKey) {
       saveComposer(location.draftKey);
+      saveDraft(location.draftKey+".mentions",readDraft(draftKey+".mentions"));
+      saveDraft(draftKey+".mentions","");
       saveDraft(draftKey,"");
       saveDraft(draftKey+".pastes","");
       if (!editor) {
@@ -549,6 +628,7 @@ function conversationCitation(label,target) {
     desktopQueue?.selectScope(location.draftKey,location.adoptFrom);
     queueRevision++;
     draftKey=location.draftKey;
+    context.links?.load(draftKey);
     drawWaiting();
     placeRetry();
   }
@@ -842,7 +922,20 @@ function conversationCitation(label,target) {
       startNext(false);
     }
     if (m.type === "scheduleState" && m.conversationKey === reportingKey) drawSchedule(m.item);
+    if (m.type === "scheduleEdited" && m.conversationKey===reportingKey && editingSchedule && matchesSchedule(editingSchedule,m.expected)) {
+      savingScheduleEdit=false;
+      editingSchedule=undefined;
+      fillScheduleForm();
+      drawSchedule(m.item);
+      by("scheduleStatus").textContent="Schedule updated.";
+      if (by("scheduleDialog").open) by("editSchedule").focus();
+    }
     if (m.type === "scheduleError" && m.conversationKey === reportingKey) {
+      if (editingSchedule && matchesSchedule(editingSchedule,m.expected)) {
+        savingScheduleEdit=false;
+        by("cancelScheduleEdit").disabled=false;
+        updateScheduleDraft(scheduleDraft);
+      }
       (by("scheduleDialog").open ? by("scheduleStatus") : status).textContent = m.message;
     }
     if (routerSettings(m) || mcpSettings(m) || plans(m)) return;
@@ -1027,13 +1120,15 @@ function conversationCitation(label,target) {
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "deletedChatDraft") {
-      for (const suffix of ["",".failed",".failedSide",".failedIndex",".plan",".pastes",".model",".pending",".queuePaused",".queueEdit"]) {
+      for (const suffix of ["",".failed",".failedSide",".failedIndex",".plan",".pastes",".mentions",".model",".pending",".queuePaused",".queueEdit"]) {
         saveDraft(m.draftKey+suffix,"");
         if (!editor && transport.secondary) localStorage.removeItem("codefactory.draft."+m.draftKey+suffix);
       }
     } else if (m.type === "clear") {
       submittedDraft=undefined;
       if (reservedSchedule) { reservedSchedule = undefined; lock(false); }
+      editingSchedule=undefined;
+      savingScheduleEdit=false;
       drawSchedule(null);
       by("manageSchedule").hidden = true;
       if (by("scheduleDialog").open) by("scheduleDialog").close();
@@ -1202,6 +1297,7 @@ function conversationCitation(label,target) {
       // Recorded failures and cancellations remain accessible through Edit and retry.
       if (!Number.isSafeInteger(m.index) && submittedDraft && !prompt.value) {
         setComposer(submittedDraft.text,submittedDraft.pastes);
+        context.links?.restore(submittedDraft.mentions);
         by("sideQuestion").checked=failedSide;
         prompt.oninput();
       }
@@ -1402,6 +1498,7 @@ function conversationCitation(label,target) {
     if (e.target.value) post("resume", { sessionId: e.target.value });
   };
   prompt.oninput = () => {
+    context.links?.sync();
     submittedDraft=undefined;
     workflowInput=expandedWorkflow=undefined;
     suggestions.invalidate();
@@ -1428,7 +1525,7 @@ function conversationCitation(label,target) {
     }
     placeRetry();
     if (clearComposer) {
-      const draft={text:composerText(),pastes:JSON.stringify(pastes?.ranges())};
+      const draft={text:composerText(),pastes:JSON.stringify(pastes?.ranges()),mentions:context.links?.take()};
       setComposer("");
       prompt.oninput();
       submittedDraft=draft;

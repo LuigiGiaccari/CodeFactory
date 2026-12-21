@@ -14,7 +14,7 @@ export async function scheduledFollowup(home, scope) {
   return (await readJson(await fileFor(home,scope),{})).schedule ?? null;
 }
 
-export async function scheduleFollowup(home, input) {
+function scheduleFields(input) {
   const {prompt,nextAt,remaining,intervalMinutes,model,profile} = input;
   if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 8000)
     throw Error("Enter a follow-up of 1 to 8,000 characters.");
@@ -27,11 +27,25 @@ export async function scheduleFollowup(home, input) {
   for (const route of [model,profile]) {
     if (route != null && (typeof route !== "string" || route.length > 256)) throw Error("Select a valid model or profile.");
   }
-  const schedule = {id:randomUUID(),prompt:prompt.trim(),nextAt,remaining,intervalMinutes,
+  return {id:randomUUID(),prompt:prompt.trim(),nextAt,remaining,intervalMinutes,
     ...(model && {model}),...(profile && {profile})};
+}
+
+export async function scheduleFollowup(home, input) {
+  const schedule = scheduleFields(input);
   return withSessionMetadata(home,input.workspace,input.sessionId,stem=>updateFile(stem+".schedule",{},data=>{
     if (data.schedule) throw Error("Cancel the existing follow-up before scheduling another.");
     return data.schedule = schedule;
+  },"Scheduled follow-up",1000));
+}
+
+export async function editScheduledFollowup(home, input) {
+  return withSessionMetadata(home,input.workspace,input.sessionId,stem=>updateFile(stem+".schedule",{},data=>{
+    const current=data.schedule, expected=input.expected;
+    if (!current || current.id!==expected?.id || current.nextAt!==expected.nextAt || current.remaining!==expected.remaining)
+      throw Error("The schedule changed while you were editing. Review its latest details.");
+    // A replacement gets a new ID so any timer already offering the old run cannot claim it.
+    return data.schedule=scheduleFields({...input,model:current.model,profile:current.profile});
   },"Scheduled follow-up",1000));
 }
 
