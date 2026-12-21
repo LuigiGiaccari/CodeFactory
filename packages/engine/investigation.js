@@ -1,5 +1,4 @@
 import { excerpt } from "./continuity.js";
-import { estimateTokens } from "./context.js";
 
 const maxTasks = 3;
 const rounds = 4;
@@ -34,13 +33,14 @@ export function turnInvestigations({tools,read,callModel,rules,select,signal}) {
 
   async function investigate(question,requestedModel) {
     const history = [{role:"user",content:question}];
-    let calls = 0, inspections = 0;
+    let calls = 0, inspections = 0, priorRoute;
     try {
       for (let turn=0;turn<rounds;turn++) {
         signal?.throwIfAborted();
         const definitions = turn+1 < rounds ? allowed : [];
         const messages = [{role:"system",content:[instruction,await rules()].filter(Boolean).join("\n\n")},...history];
-        const selected = select(question,requestedModel,estimateTokens(messages)+estimateTokens(definitions));
+        const selected = await select(question,requestedModel,messages,definitions,priorRoute);
+        priorRoute = selected.route;
         calls++;
         const response = await callModel(messages,definitions,selected);
         const requested = response.toolCalls ?? [];

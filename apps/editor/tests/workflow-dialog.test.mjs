@@ -235,7 +235,9 @@ for (const client of ["editor","desktop"]) {
   test(client+" edits one router's preferred models and preserves drafts on a concurrent change",()=>{
     const ui=view(client), conversationKey="scope";
     const catalog=[{id:"a",displayName:"Alpha",priceTier:"paid"},{id:"b",displayName:"Beta"}];
-    ui.receive({type:"ready",sessions:[],modelCatalog:catalog,presets:["fast","smart"],favoriteModels:[],conversationKey});
+    ui.receive({type:"ready",sessions:[],modelCatalog:catalog,presets:["fast","smart"],presetLabels:{smart:"Project review"},favoriteModels:[],conversationKey});
+    assert.deepEqual(Array.from(ui.get("presets").children,option=>[option.text,option.value]),
+      [["Default routing profile",""],["fast","fast"],["Project review","smart"]]);
     ui.get("presets").value="smart";
     const profiles=[{id:"fast",pool:["a"],priority:[],defaultOrder:["a"]},
       {id:"smart",pool:["a","b"],priority:[],defaultOrder:["a","b"]}];
@@ -250,6 +252,7 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("routerSave").disabled,true);
     respond(open);
     assert.equal(ui.get("routerPreset").value,"smart");
+    assert.equal(ui.get("routerPreset").children[1].text,"Project review · smart");
     assert.equal(ui.get("routerSave").disabled,true);
     const rows=()=>Array.from(ui.get("routerOrder").children,row=>row.dataset.model);
     const moves=i=>ui.get("routerOrder").children[i].children[0].children[1].children;
