@@ -717,10 +717,43 @@ test("Desktop retries a failed queued follow-up without consuming an attachment-
   assert.equal(ui.get("prompt").value,"");
 });
 
+test("desktop separates the next-request share from exact input and conversation spending",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const ui=view("desktop"), button=ui.get("openInsights"), summary=ui.get("usageContextLabel");
+  ui.receive({type:"location",workspaceKey:"project",draftKey:"project.new",conversationKey:"scope"});
+  ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey:"scope"});
+  ui.click("openInsights");
+  function report(estimate) {
+    ui.get("prompt").value="Check this draft.";
+    ui.get("prompt").oninput();
+    t.mock.timers.tick(300);
+    ui.receive({type:"contextEstimate",ticket:ui.sent.at(-1).ticket,...estimate});
+  }
+  report({estimatedTokens:1845,inputLimit:64000});
+  assert.equal(summary.textContent,"~3% of context");
+  assert.match(button["aria-label"],/~3% of context.*View conversation usage/);
+  assert.equal(ui.get("insightContext").textContent,"1,845 estimated input tokens of 64,000 usable");
+  assert.equal(ui.get("insightCost").textContent,"No charges recorded");
+  report({estimatedTokens:5,inputLimit:10000});
+  assert.equal(summary.textContent,"<1% of context");
+  report({estimatedTokens:1200,inputLimit:null});
+  assert.equal(summary.textContent,"~1,200 tokens");
+  assert.match(ui.get("insightContext").textContent,/limit unknown/);
+  report({estimatedTokens:1200,inputLimit:1000});
+  assert.equal(summary.textContent,"Over context limit");
+  report({estimatedTokens:1200,inputLimit:null,overBudget:true});
+  assert.equal(summary.textContent,"Over context limit");
+  report({unavailable:true});
+  assert.equal(summary.textContent,"Unavailable");
+  assert.equal(button.dataset.overBudget,"false");
+});
+
 for (const client of ["editor","desktop"]) {
   test(client+" keeps its current draft preview during estimation and ignores superseded replies",t=>{
     t.mock.timers.enable({apis:["setTimeout"]});
-    const ui=view(client), prompt=ui.get("prompt"), count=ui.get("contextEstimate"), expected=ui.get("expectedModel");
+    const ui=view(client), prompt=ui.get("prompt"), expected=ui.get("expectedModel");
+    const count=ui.get(client==="desktop" ? "usageContextLabel" : "contextEstimate");
+    const busy=client==="desktop" ? ui.get("openInsights") : count;
     const location=id=>ui.receive({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id});
     location("first");
     ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:[],conversationKey:"first"});
@@ -736,21 +769,21 @@ for (const client of ["editor","desktop"]) {
     ui.click("copySummary");
     assert.equal(ui.sent.at(-1).context.model,"original");
     assert.equal(ui.sent.at(-1).context.estimatedTokens,120);
-    assert.equal(count.textContent,"120 estimated input tokens");
-    assert.equal(count["aria-busy"],"true");
+    assert.equal(count.textContent,client==="desktop" ? "~120 tokens" : "120 estimated input tokens");
+    assert.equal(busy["aria-busy"],"true");
     if (client==="desktop") {
       assert.equal(expected.hidden,false);
       assert.equal(expected.textContent,"Expected model · original");
     }
     report(third,"new-model",140);
-    assert.equal(count.textContent,"140 estimated input tokens");
-    assert.equal(count["aria-busy"],"false");
+    assert.equal(count.textContent,client==="desktop" ? "~140 tokens" : "140 estimated input tokens");
+    assert.equal(busy["aria-busy"],"false");
     if (client==="desktop") assert.equal(expected.textContent,"Expected model · new-model");
     const pending=edit("Continue.");
     ui.receive({type:"clear"});
     report(pending,"prior-conversation",1500);
     location("second");
-    assert.equal(count.textContent,"");
+    assert.equal(count.textContent,client==="desktop" ? "Unavailable" : "");
     if (client==="desktop") assert.equal(expected.hidden,true);
   });
   test(client+" checks the model named in an image draft and ignores stale estimates",async t=>{
@@ -772,8 +805,8 @@ for (const client of ["editor","desktop"]) {
     const first=estimate("Please use camera to review.");
     reply(first,"camera");
     assert.equal(ui.get("send").disabled,false);
-    assert.equal(ui.get("usageContextMeter").value,.25);
-    assert.equal(ui.get("usageContextLabel").textContent,"200 estimated input tokens of 800 usable");
+    if (client==="editor") assert.equal(ui.get("usageContextMeter").value,.25);
+    assert.equal(ui.get("usageContextLabel").textContent,client==="desktop" ? "~25% of context" : "200 estimated input tokens of 800 usable");
     ui.get("models").value="camera";
     const second=estimate("/model text review.");
     reply(first,"camera");
@@ -851,7 +884,8 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("insightLastTurn").textContent,"None recorded");
     assert.equal(ui.get("usageTokens").textContent,"0 tokens");
     assert.equal(ui.get("usageHits")["aria-description"],"No provider calls recorded.");
-    assert.equal(ui.get("usageContextMeter").hidden,true);
+    if (client==="editor") assert.equal(ui.get("usageContextMeter").hidden,true);
+    else assert.equal(ui.get("usageContextLabel").textContent,"Unavailable");
   });
 
   test(client+" updates the open next-request breakdown when the draft estimate changes", t => {
