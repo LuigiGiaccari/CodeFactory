@@ -4,8 +4,11 @@ function outputLocations(text) {
   const locations = [];
   const quoted = String.raw`"([^"\r\n]+)"|'([^'\r\n]+)'`;
   // Stack frames and quoted diagnostics may enclose a location containing spaces.
-  const frame = String.raw`[("'\x60]((?:[a-z]:[\\/])?[^():"'\x60\r\n]+)(?=:\d+(?::\d+)?[)"'\x60])`;
-  const token = String.raw`((?:file:\/\/\/?)?(?:[a-z]:[\\/])?[^\s:;=<>()\[\]{}"',]+)`;
+  const framedPath = String.raw`(?:[^():"'\x60\r\n]|\([^():\r\n]*\))+`;
+  const frame = String.raw`[("'\x60]((?:[a-z]:[\\/])?${framedPath})(?=:\d+(?::\d+)?[)"'\x60])`;
+  // Keep balanced route groups and dynamic segments inside an unquoted filename.
+  const barePath = String.raw`(?:[^\s:;=<>()\[\]{}"',]|\([^():\s]*\)|\[[^\[\]:\s]*\])+`;
+  const token = String.raw`((?:file:\/\/\/?)?(?:[a-z]:[\\/])?${barePath})`;
   const pattern = new RegExp(String.raw`(?:^|[\s(\[{=])(?:${quoted}|${frame}|${token}):(\d+)(?::(\d+))?(?=$|[\s:;)\]},"'\x60]|\.(?:\s|$))`,"gi");
   for (const match of text.matchAll(pattern)) {
     const path = match[1] ?? match[2] ?? match[3] ?? match[4];

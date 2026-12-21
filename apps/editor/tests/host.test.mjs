@@ -179,25 +179,73 @@ test("an editor panel keeps its current chat on renderer refresh and restores it
   await fs.mkdir(workspace);
   await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
     defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
-  t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content:"Inspect the source files."}}]}));
+  const started=Promise.withResolvers(),reply=Promise.withResolvers();
+  t.mock.method(globalThis,"fetch",async()=>{
+    started.resolve();
+    await reply.promise;
+    return Response.json({choices:[{message:{content:"Inspect the source files."}}]});
+  });
   const engine=await createEngine({profilePath,home}), events=[];
   const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>profilePath,
     post:m=>events.push(m)});
   t.after(()=>host.cancel());
   const last=type=>events.findLast(m=>m.type===type);
   await host.handle({type:"ready"});
-  await host.handle({type:"run",prompt:"Existing chat."});
+  const firstTurn=host.handle({type:"run",prompt:"Existing chat."});
+  await started.promise;
+  const reloading=host.handle({type:"ready"});
+  reply.resolve();
+  await Promise.all([firstTurn,reloading]);
   const savedId=last("ready").sessionId;
+  const expectedHistory=[["user","Existing chat."],["assistant","Inspect the source files."]];
+  const restoredHistory=()=>last("resumed")?.history.map(entry=>[entry.role,entry.text]);
+  assert.deepEqual(restoredHistory(),expectedHistory);
   await host.handle({type:"new"});
   await host.handle({type:"suggest",draft:"Read this project.",promptAction:"improve",ticket:1,conversationKey:last("ready").conversationKey});
   const improvedKey=last("location").draftKey;
   assert.ok(!improvedKey.endsWith(".new"));
   await host.handle({type:"resume",sessionId:savedId});
+  events.length=0; // A reloaded webview starts with an empty transcript.
   await host.handle({type:"ready"});
   assert.equal(last("ready").sessionId,savedId);
+  assert.deepEqual(restoredHistory(),expectedHistory);
   await host.handle({type:"new"});
   assert.equal(last("location").draftKey,improvedKey);
   assert.equal(last("ready").sessionId,undefined);
+  events.length=0;
+  await host.handle({type:"ready"});
+  assert.equal(last("location").draftKey,improvedKey);
+  assert.equal(last("ready").sessionId,undefined);
+  assert.equal(last("resumed"),undefined);
+});
+
+test("a renderer reload respects a project's New selection and an editor workspace change",async t=>{
+  for (const client of ["desktop","editor"]) await t.test(client,async t=>{
+    const first=path.join(os.tmpdir(),"first"), second=path.join(os.tmpdir(),"second");
+    let workspace=first, selected="chat";
+    const events=[], lookups=[];
+    const engine={
+      models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],actPermissions:async()=>({current:{}}),
+      sessions:async(root,id)=>{lookups.push([root,id]);return root===first ? [{sessionId:"chat"}] : [];},
+      conversationHistory:async()=>[{role:"user",index:0,text:"First workspace"}],
+    };
+    const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>null,
+      post:m=>events.push(m),...(client==="desktop" && {
+        getSelectedSession:()=>selected,setSelectedSession:(_root,id)=>{selected=id;},
+      })});
+    t.after(()=>host.cancel());
+    await host.handle({type:"ready"});
+    if (client==="editor") await host.handle({type:"resume",sessionId:"chat"});
+    assert.equal(host.activeSession(),"chat");
+    events.length=lookups.length=0;
+    if (client==="desktop") selected=undefined; // Another project sharing the folder has New selected.
+    else workspace=second;
+    await host.handle({type:"ready"});
+    assert.equal(events.findLast(m=>m.type==="ready").sessionId,undefined);
+    assert.ok(events.findLast(m=>m.type==="location").draftKey.endsWith(".new"));
+    assert.equal(events.some(m=>m.type==="resumed"),false);
+    assert.ok(lookups.every(([,id])=>id===undefined));
+  });
 });
 
 test("chat host handles setup, write consent, failed runs, reporting and workspace-bound resume",async t=>{
