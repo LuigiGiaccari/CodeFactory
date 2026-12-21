@@ -26,7 +26,10 @@ export async function readJson(file, fallback) {
 // block. The kernel removes exactly the file created by this writer.
 export async function openWriterLock(lock) {
   const windows = process.platform === "win32";
-  const flags = windows ? constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.UV_FS_O_TEMPORARY : "wx";
+  // Some Electron versions omit the JS export. Their Windows libuv still
+  // accepts its UV_FS_O_TEMPORARY flag (0x0040) on numeric opens.
+  const temporary = constants.UV_FS_O_TEMPORARY ?? 0x0040;
+  const flags = windows ? constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | temporary : "wx";
   const handle = await fs.open(lock,flags,0o600);
   return async () => {
     await handle.close();
