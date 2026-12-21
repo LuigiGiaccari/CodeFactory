@@ -10,6 +10,25 @@ import unittest
 from unittest.mock import patch
 
 
+def wait_for_holder(root):
+    deadline = time.monotonic() + 30
+    while not (root / "held").exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError("descendant never opened its file")
+        time.sleep(.025)
+
+
+def stop_holders(root):
+    # Let the fixture clean up even when the runner under test leaves a holder alive.
+    (root / "stop").touch()
+    for _ in range(100):
+        try:
+            (root / "held").unlink(missing_ok=True)
+            return
+        except PermissionError:
+            time.sleep(.05)
+
+
 @unittest.skipUnless(os.name == "nt", "Windows acceptance runner")
 class RunnerCommands(unittest.TestCase):
     command = staticmethod(runpy.run_path(str(Path(__file__).resolve().parents[1] / "check-pr.py"))["command"])
@@ -35,15 +54,12 @@ class RunnerCommands(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             script = str(Path(__file__).resolve())
-            stop, held = root / "stop", root / "held"
+            held = root / "held"
             with subprocess.Popen([sys.executable, script, "sentinel", str(root)]) as sentinel:
                 communicate = subprocess.Popen.communicate
                 def after_holder_starts(process, *args, **kwargs):
                     if kwargs.get("timeout") is not None:
-                        deadline = time.monotonic() + 30
-                        while not held.exists() and time.monotonic() < deadline:
-                            time.sleep(.025)
-                        self.assertTrue(held.exists(), "descendant never opened its file")
+                        wait_for_holder(root)
                     return communicate(process, *args, **kwargs)
                 try:
                     # Measure a real timeout only after fixture startup, even on a busy runner.
@@ -53,26 +69,37 @@ class RunnerCommands(unittest.TestCase):
                     held.unlink()
                     self.assertIsNone(sentinel.poll())
                 finally:
-                    stop.touch()
-                    # The stop file also releases the holder when run against the unfixed launcher.
+                    stop_holders(root)
                     sentinel.wait(timeout=10)
-                    for _ in range(100):
-                        if not held.exists():
-                            break
-                        try:
-                            held.unlink()
-                        except PermissionError:
-                            time.sleep(.05)
+
+    def test_completed_launcher_releases_descendant_file(self):
+        for status in (0, 23):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                args = [sys.executable, __file__, "parent", directory, str(status)]
+                try:
+                    if status:
+                        with self.assertRaises(subprocess.CalledProcessError) as failure:
+                            self.command(*args, timeout=40)
+                        self.assertEqual(failure.exception.returncode, status)
+                    else:
+                        self.command(*args, timeout=40)
+                    (root / "held").unlink()
+                finally:
+                    stop_holders(root)
 
 
 if __name__ == "__main__":
     if len(sys.argv) == 1:
         unittest.main()
     else:
-        role, directory = sys.argv[1:]
+        role, directory = sys.argv[1:3]
         root = Path(directory)
         if role == "parent":
             subprocess.run([sys.executable, __file__, "intermediate", directory], check=True)
+            if len(sys.argv) > 3:
+                wait_for_holder(root)
+                sys.exit(int(sys.argv[3]))
             time.sleep(20)
         elif role == "intermediate":
             subprocess.Popen([sys.executable, __file__, "holder", directory],
