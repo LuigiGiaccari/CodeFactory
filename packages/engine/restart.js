@@ -164,7 +164,8 @@ async function inspect(home,root,source,turn,sourceRevision) {
   const point=pointAt(source,turn);
   const unavailable=new Set();
   const changes=new Map();
-  if (!(source.restartTurns || []).some(entry=>entry.start===point.start))
+  const checkpointed=(source.restartTurns || []).some(entry=>entry.start===point.start);
+  if (!checkpointed)
     unavailable.add("This turn predates file checkpoints.");
   for (const edit of source.checkpointEdits || []) {
     if (edit.start<point.start) continue;
@@ -176,6 +177,7 @@ async function inspect(home,root,source,turn,sourceRevision) {
   const files=[];
   const remaining=[];
   const revisionParts=[source.sessionId,sourceRevision,turn,key(root)];
+  const unavailablePaths=new Set([...unavailable].map(key));
   for (const edit of changes.values()) {
     if (same(edit.before,edit.after)) continue;
     let current, desired, conflict=false, satisfied=false, detail;
@@ -189,13 +191,22 @@ async function inspect(home,root,source,turn,sourceRevision) {
       desired=await blob(home,root,edit.before);
       detail=satisfied ? "Already at the checkpoint. No write is needed." : diff(current,desired);
     } catch { conflict=true; detail="Cannot safely read this file or its private checkpoint."; }
-    files.push({path:edit.path,action:edit.before?"restore":"remove",diff:detail,conflict,alreadyRestored:satisfied});
+    files.push({path:edit.path,action:edit.before?"restore":"remove",diff:detail,conflict,alreadyRestored:satisfied,
+      selectable:checkpointed && !unavailablePaths.has(key(edit.path)) && !conflict && !satisfied});
     if (!satisfied) remaining.push(edit);
   }
   const preview={turn,prompt:point.text,files,unavailable:[...unavailable],
     canRestore:unavailable.size===0 && files.every(file=>!file.conflict),
     revision:digest(JSON.stringify([revisionParts,files,[...unavailable]]))};
   return {point,preview,remaining};
+}
+
+function selectedRestoreFiles(preview,paths) {
+  if (!Array.isArray(paths) || !paths.length) throw Error("Select at least one available file from the preview.");
+  const chosen=new Set(paths);
+  const files=preview.files.filter(file=>file.selectable && chosen.has(file.path));
+  if (files.length!==paths.length) throw Error("The selection contains an unavailable or repeated file. Review the current files.");
+  return files;
 }
 
 async function apply(home,root,edit,reverse=false) {
@@ -220,6 +231,7 @@ async function apply(home,root,edit,reverse=false) {
 
 export function restartActions(home,preferencesHome=home) {
   return {
+    selectedRestoreFiles,
     async restartPoints({workspace,sessionId,includeIndices=false}) {
       return turnPoints(await readSession(home,workspace,sessionId)).map(({turn,start,text})=>({
         turn,text:text.length>160?text.slice(0,159)+"…":text,...(includeIndices && {index:start})
@@ -230,20 +242,27 @@ export function restartActions(home,preferencesHome=home) {
       const source=await readSession(home,root,sessionId);
       return (await inspect(home,root,source,turn,restartSourceRevision(source))).preview;
     },
-    async restart({workspace,sessionId,turn,restore=false,revision}) {
-      if (!sessionId || typeof restore!=="boolean") throw Error("Select a conversation and restart option.");
+    async restart({workspace,sessionId,turn,restore=false,revision,selectedPaths}) {
+      if (!sessionId || typeof restore!=="boolean" || !restore && selectedPaths!==undefined)
+        throw Error("Select a conversation and restart option.");
       return withWorktreeRun(home,workspace,()=>withSession(home,workspace,sessionId,async (source,root)=>{
         const point=pointAt(source,turn), restored=[], locks=[];
         try {
           if (restore) {
             const sourceRevision=restartSourceRevision(source);
             const review=await inspect(home,root,source,turn,sourceRevision);
-            if (!revision || revision!==review.preview.revision || !review.preview.canRestore)
+            if (!revision || revision!==review.preview.revision || selectedPaths===undefined && !review.preview.canRestore)
               throw Error("Restore is unavailable or the preview changed. Review the current files.");
-            for (const file of review.preview.files) locks.push(await lockEdit((await targetFile(root,file.path)).file));
+            const files=selectedPaths===undefined ? review.preview.files : selectedRestoreFiles(review.preview,selectedPaths);
+            const chosen=new Set(files.map(file=>file.path));
+            for (const file of files) locks.push(await lockEdit((await targetFile(root,file.path)).file));
             const checked=await inspect(home,root,source,turn,sourceRevision);
-            if (checked.preview.revision!==revision || !checked.preview.canRestore) throw Error("Files changed during review.");
-            for (const edit of checked.remaining) { await apply(home,root,edit); restored.push(edit); }
+            if (checked.preview.revision!==revision) throw Error("Files changed during review.");
+            for (const edit of checked.remaining) {
+              if (!chosen.has(edit.path)) continue;
+              await apply(home,root,edit);
+              restored.push(edit);
+            }
           }
           return await withSession(home,root,undefined,async (fork,_root,save)=>{
             fork.messages=source.messages.slice(0,point.start);

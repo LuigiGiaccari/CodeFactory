@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const {listDirectory, previewFile, findFiles, findText} = require("../workspace-files.cjs");
+const {listDirectory, previewFile, findFiles, findText, searchRepositories, findInRepositories} = require("../workspace-files.cjs");
 
 async function fixture(t) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-tree-"));
@@ -77,6 +77,46 @@ test("content results return previewable lines in the active workspace and skip 
   const found = await findText(workspace,"runTask",searchWorkspace);
   assert.deepEqual(found,{matches:[{path:"tasks.js",line:2,column:1,snippetOffset:0,text:"runTask(first);"}],truncated:false});
   await assert.rejects(findText(workspace,"runTask",searchWorkspace,AbortSignal.abort()),/abort/i);
+});
+
+test("chat repository search distinguishes identical paths, respects authorized roots and scopes large-file selections", async t => {
+  const {workspace,other} = await fixture(t);
+  const {searchWorkspace} = await import("../../../packages/engine/search.js");
+  const roots = [workspace,other].map(root => path.join(root,"shared"));
+  const missing = path.join(other,"disconnected");
+  const folders = searchRepositories(roots[0],[roots[1],missing]).map(entry => ({...entry,root:entry.repository || roots[0]}));
+  assert.deepEqual(folders.map(entry => entry.repositoryLabel),["project/shared","other/shared","disconnected"]);
+  const run = (request,signal = new AbortController().signal) =>
+    findInRepositories(request,folders,searchWorkspace,signal,root => fs.stat(root));
+  for (const root of roots) {
+    await fs.mkdir(path.join(root,"src"),{recursive:true});
+    await fs.writeFile(path.join(root,"src","example.ts"),"// marker\n");
+    await fs.writeFile(path.join(root,"src","large.ts"),"marker\n"+"x\n".repeat(265000));
+  }
+  const quick = await run({action:"find",allRepositories:true,query:"example.ts:1"});
+  assert.deepEqual(quick.files,folders.slice(0,2).map(({repository,repositoryLabel}) => ({path:"src/example.ts",repository,repositoryLabel})));
+  assert.equal(quick.line,1);
+  assert.deepEqual(quick.unavailable,["disconnected"]);
+  const request = {action:"findText",query:"marker",folder:"src",fileGlob:"*.ts"};
+  const combined = await run({...request,allRepositories:true});
+  assert.deepEqual(combined.matches.map(({path,line,repository}) => [repository,path,line]),
+    [["","src/example.ts",1],[roots[1],"src/example.ts",1]]);
+  assert.deepEqual(combined.skippedFiles.map(({repository,path})=>[repository,path]),[["","src/large.ts"],[roots[1],"src/large.ts"]]);
+  const one = await run({action:"findText",query:"marker",repository:roots[1],selectedPath:"src/large.ts"});
+  assert.deepEqual(one.matches.map(({repository,path,line}) => [repository,path,line]),[[roots[1],"src/large.ts",1]]);
+  await assert.rejects(run({...request,repository:other}),/from this conversation/);
+  await assert.rejects(run({...request,allRepositories:true,selectedPath:"src/large.ts"}),/from this conversation/);
+  await assert.rejects(run({...request,allRepositories:true},AbortSignal.abort()),/abort/i);
+});
+
+test("repository labels remain usable as relative selection paths for drive roots and duplicate drive suffixes", async () => {
+  const {selectionFromPreview} = await import("../../../packages/engine/attachments.js");
+  const folders = searchRepositories("C:/shared",["D:/shared","E:/","/"]);
+  assert.deepEqual(folders.map(entry=>entry.repositoryLabel),["Drive C/shared","Drive D/shared","Drive E","Filesystem root"]);
+  for (const {repositoryLabel} of folders) {
+    const name=repositoryLabel+"/example.ts";
+    assert.equal(selectionFromPreview(name,"test",0,4).name,name);
+  }
 });
 
 test("preview bounds bytes, handles UTF-8 boundaries and rejects binary or invalid text", async t => {

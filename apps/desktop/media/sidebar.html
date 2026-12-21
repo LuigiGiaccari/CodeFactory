@@ -68,6 +68,7 @@
       <button id="sideFilesRefresh" type="button" class="side-small">Refresh</button>
     </div></div>
     <div id="sideFileWorkspace" class="side-path"></div>
+    <div id="sideFileTabs" role="tablist" aria-label="File previews" hidden></div>
     <div class="side-actions">
       <button id="sideFindFile" type="button" class="side-small" aria-haspopup="dialog" aria-keyshortcuts="Control+P" title="Find file (Ctrl+P)" disabled>Find file</button>
       <button id="sideFindText" type="button" class="side-small" aria-haspopup="dialog" disabled>Find in files</button>
@@ -86,8 +87,11 @@
       <p class="side-muted" id="sideTurnStatus" role="status"></p>
     </section>
     <ul id="sideTree" aria-label="Workspace files"></ul>
-    <section id="sidePreviewPane" aria-label="File preview" hidden>
-      <div class="side-heading"><strong id="sideFileTitle"></strong><button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview">×</button></div>
+    <section id="sidePreviewPane" role="tabpanel" aria-label="File preview" hidden>
+      <div class="side-heading"><strong id="sideFileTitle"></strong><div class="side-actions">
+        <button id="sidePinFile" type="button" class="side-small" aria-pressed="false" disabled>Pin</button>
+        <button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview">×</button>
+      </div></div>
       <div id="sidePreviewStatus" class="side-muted" role="status"></div>
       <div id="matchNavigation" class="side-actions" role="group" aria-label="File search matches" hidden>
         <button id="previousMatch" type="button" class="side-small" aria-keyshortcuts="Shift+F3" title="Previous match (Shift+F3)">Previous match</button>
@@ -154,6 +158,7 @@
   </div>
   <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search for exact text in this workspace" maxlength="256" autocomplete="off" spellcheck="false">
   <div id="fileTextScope">
+    <label class="file-repository" hidden>Search in<select id="fileTextRepository"></select></label>
     <label>Folder<input id="fileTextFolder" placeholder="Entire workspace" maxlength="1024" autocomplete="off" spellcheck="false"></label>
     <label>Filename pattern<input id="fileTextPattern" placeholder="All files (e.g. *.ts)" maxlength="256" autocomplete="off" spellcheck="false"></label>
   </div>
@@ -170,6 +175,7 @@
     <form method="dialog"><button class="side-small" aria-label="Close Quick Open" title="Close">×</button></form>
   </div>
   <input id="quickOpenInput" role="combobox" aria-label="Filename or path and optional line number" aria-autocomplete="list" aria-expanded="false" aria-controls="quickOpenResults" placeholder="Filename or path:line" maxlength="256" autocomplete="off" spellcheck="false">
+  <label class="file-repository" hidden>Search in<select id="quickOpenRepository"></select></label>
   <ul id="quickOpenResults" role="listbox" aria-label="Matching files"></ul>
   <p id="quickOpenStatus" class="side-muted" role="status"></p>
 </dialog>

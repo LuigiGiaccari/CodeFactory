@@ -464,6 +464,8 @@ function conversationActions(by,post) {
   const say=(dialog,text)=>{by(dialog).querySelector("[role=status]").textContent=text;};
   const draft=text=>{by("prompt").value=text; by("prompt").oninput(); by("prompt").focus();};
   const dialogs=["jobsDialog","restartDialog","mailDialog"];
+  const restoreSelection=window.createRestoreSelection?.(by);
+  let restoreNotice="";
   let review, jobTimer, selectedJob, reuseId, mailCursor, running=false, jobTicket=0, jobPending=false;
   let jobWorkspace, jobDialogVisit=0;
   let restartScope, restartTicket=0, requestedIndex;
@@ -474,6 +476,8 @@ function conversationActions(by,post) {
   function preview() {
     review=undefined;
     by("summarizeThrough").disabled=!by("restartTurn").value;
+    restoreNotice="";
+    restoreSelection?.reset();
     by("forkKeep").disabled=by("forkRestore").disabled=true;
     by("restoreDiff").textContent="";
     if (by("restartTurn").value) post("previewRestart",{turn:Number(by("restartTurn").value),
@@ -497,8 +501,12 @@ function conversationActions(by,post) {
   });
   for (const [id,restore] of [["forkKeep",false],["forkRestore",true]]) click(id,()=>{
     if (!review) return;
+    const selectedPaths=restore && restoreSelection ? restoreSelection.selectedPaths() : undefined;
+    if (selectedPaths && !selectedPaths.length) return;
+    restoreSelection?.lock();
     by("forkKeep").disabled=by("forkRestore").disabled=true;
-    post("fork",{turn:review.turn,restore,revision:review.revision,conversationKey:restartScope});
+    post("fork",{turn:review.turn,restore,revision:review.revision,conversationKey:restartScope,
+      ...(selectedPaths && {selectedPaths})});
   });
   function jobControls(pending) {
     jobPending=pending;
@@ -673,9 +681,15 @@ function conversationActions(by,post) {
     } else if (m.type==="restartReview" && m.restartTicket===restartTicket &&
         by("restartDialog").open && Number(by("restartTurn").value)===m.turn) {
       review=m;
-      by("restoreDiff").textContent=m.files.map(f=>[f.action+" "+f.path+(f.conflict?" (changed since edit)":""),f.diff].join("\n")).concat(m.unavailable).join("\n\n");
-      say("restartDialog",m.files.length?"Review each file before restoring.":"No recorded file changes to restore.");
-      by("forkKeep").disabled=false; by("forkRestore").disabled=!m.canRestore||!m.files.length;
+      if (restoreSelection) {
+        restoreSelection.render(m);
+        say("restartDialog",restoreNotice || (m.files.length || m.unavailable.length ? "" : "No recorded file changes to restore."));
+      } else {
+        by("restoreDiff").textContent=m.files.map(f=>[f.action+" "+f.path+(f.conflict?" (changed since edit)":""),f.diff].join("\n")).concat(m.unavailable).join("\n\n");
+        say("restartDialog",m.files.length?"Review each file before restoring.":"No recorded file changes to restore.");
+        by("forkRestore").disabled=!m.canRestore||!m.files.length;
+      }
+      by("forkKeep").disabled=false;
       if (requestedIndex!==undefined && document.activeElement===by("restartTurn")) by("forkKeep").focus();
       requestedIndex=undefined;
     } else if (m.type==="restartDraft") {draft(m.prompt);}
@@ -727,7 +741,10 @@ function conversationActions(by,post) {
         jobControls(false);
         say("jobsDialog",m.message);
       }
-      if (review && by("restartDialog").open) preview();
+      if (review && by("restartDialog").open) {
+        preview();
+        restoreNotice=m.message;
+      }
     }
   }
   return {receive,openRestart};

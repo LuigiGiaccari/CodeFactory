@@ -214,6 +214,8 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     fresh:async()=>{await page.locator("#new").click();await page.waitForFunction(()=>!document.querySelector("#sessions").value);},
   });
   pass("Restart preview, dismissal, history-only fork and reviewed file restoration");
+  await require("./restore-files.cjs").verify(page,second,home);
+  pass("A changed restore preview cleared the file selection and only the reviewed CSV was removed");
   await require("../../editor/tests/jobs-ui.cjs").verify(page,{workspace:second,
     inspectMonitor:data=>require("./job-monitor.cjs")(app,page,{...data,calls}),approveJob:async action=>{
     const review=await openReview(app,action);

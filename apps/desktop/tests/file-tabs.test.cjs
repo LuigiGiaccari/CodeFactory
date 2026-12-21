@@ -1,0 +1,71 @@
+const assert = require("node:assert/strict");
+const {test} = require("node:test");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+const source = fs.readFileSync(require.resolve("../media/file-tabs.js"),"utf8");
+
+function openWindow(storage) {
+  const document = {createElement:()=>({
+    dataset:{}, children:[], setAttribute(name,value) { this[name]=value; },
+    replaceChildren(...children) { this.children=children; },
+    contains(node) { return this.children.includes(node); },
+    focus() { document.activeElement=this; }
+  })};
+  const strip=document.createElement(), pin=document.createElement(), opened=[];
+  const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout});
+  const tabs=createFileTabs(id=>id==="sideFileTabs" ? strip : pin,{
+    getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)
+  },location=>opened.push(location));
+  return {tabs,strip,pin,opened};
+}
+
+test("pins reopen in their own workspace with selection and page metadata, reading content on activation",()=>{
+  const storage=new Map(), first=openWindow(storage);
+  first.tabs.scope("main");
+  const location={path:"src/keep.js",revision:"1",atLine:140,page:{startLine:129,endLine:256,revision:"1"},
+    start:12,end:27,direction:"backward",top:115,left:20,pagePositions:new Map([[1,{top:75}]]),
+    text:"this file content must never enter pin storage"};
+  first.tabs.show(location);
+  first.pin.onclick();
+  first.tabs.show({path:"scratch.txt",revision:"2"});
+  first.tabs.show({path:"another.txt",revision:"3"});
+  assert.deepEqual(first.strip.children.map(tab=>tab.dataset.path),["src/keep.js","another.txt"]);
+  first.tabs.scope("other");
+  assert.equal(first.strip.hidden,true);
+  assert.ok(![...storage.values()].join("").includes(location.text));
+  const restored=openWindow(storage);
+  restored.tabs.scope("main");
+  assert.equal(restored.opened.length,0);
+  assert.deepEqual(restored.strip.children.map(tab=>tab.dataset.path),["src/keep.js"]);
+  restored.strip.children[0].onclick();
+  const saved=restored.opened[0];
+  assert.equal(saved.page.startLine,129);
+  assert.equal(saved.pagePositions.get(1).top,75);
+  assert.deepEqual([saved.start,saved.end,saved.direction,saved.top,saved.left],[12,27,"backward",115,20]);
+});
+
+test("pins with the same relative path respect each chat's repository selection",()=>{
+  const {tabs,strip,pin,opened}=openWindow(new Map());
+  tabs.scope("workspace");
+  tabs.roots(["other"]);
+  const primary={path:"README.md",repository:"",repositoryLabel:"app",revision:"a"};
+  const secondary={path:primary.path,repository:"other",repositoryLabel:"library",revision:"b"};
+  for (const file of [primary,secondary]) { tabs.show(file); pin.onclick(); }
+  assert.deepEqual(strip.children.map(tab=>tab.textContent),["app / README.md","library / README.md"]);
+  tabs.show(undefined);
+  tabs.roots([]);
+  assert.equal(strip.children.length,1);
+  strip.children[0].onclick();
+  assert.equal(opened.at(-1),primary);
+  tabs.roots(["other"]);
+  strip.children[1].onclick();
+  assert.equal(opened.at(-1),secondary);
+  tabs.show(primary);
+  pin.onclick();
+  tabs.show(secondary);
+  assert.equal(tabs.close(),primary);
+  tabs.show(primary);
+  assert.equal(tabs.close(),undefined);
+  assert.equal(strip.hidden,true);
+});

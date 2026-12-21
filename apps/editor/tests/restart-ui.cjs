@@ -48,6 +48,11 @@ exports.verify=async function verify(frame,{workspace,send,reply,approveEdit,fre
   assert.equal(await fs.readFile(file,"utf8"),fixture.after);
   await sourceAgain();
   await review();
+  if (inline) {
+    const file=frame.getByRole("checkbox",{name:"Restore "+fixture.path,exact:true});
+    assert.equal(await frame.locator("#forkRestore").isDisabled(),true);
+    await file.check();
+  }
   const restored=await fork("#forkRestore");
   assert.notEqual(kept,restored);
   assert.deepEqual(await fs.readFile(file),Buffer.from(fixture.before));
