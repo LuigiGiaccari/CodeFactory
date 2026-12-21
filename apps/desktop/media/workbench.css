@@ -377,24 +377,28 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 [data-kind="selection"] .attachment-symbol::before { content: "‹›"; color: var(--accent); font: bold .95rem monospace }
 .attachment-thumbnail { flex: none; width: 21px; height: 21px; object-fit: contain; border-radius: 3px }
 .composer-actions, .composer-options { display: flex; align-items: center; min-width: 0 }
-.composer-actions { gap: 8px; margin-top: 7px; border-top:1px solid var(--side-edge); padding-top:7px }
+.composer-actions { container:composer-toolbar / inline-size; gap:6px; margin-top:5px; border-top:1px solid var(--side-edge); padding-top:5px }
 .composer-options {
-  flex: 1;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-left: 7px;
-  border-left: 1px solid var(--side-edge);
+  flex:1; gap:4px;
+  padding-inline-start:6px; border-inline-start:1px solid var(--side-edge);
 }
-.composer-options select, .composer-options #models, .composer-options #actPermissions, .composer-options #customizations, #attachToggle {
-  color: var(--secondary);
-  background: transparent;
-  border: 1px solid transparent;
+.composer-options :is(select,button), .composer-actions > #customizations, #attachToggle {
+  color:var(--secondary); background:transparent; border:1px solid transparent;
+  max-width:100%; min-width:0; min-height:30px; padding:4px 5px;
+  font:500 var(--type-control) var(--ui); white-space:nowrap;
 }
-.composer-options select, .composer-options #models, .composer-options #actPermissions, .composer-options #customizations {
-  max-width: 100%; min-width:0; min-height:30px; padding:4px;
-  font:500 var(--type-control) var(--ui); overflow-wrap:anywhere;
+.composer-options option { color:var(--text); background:var(--surface) }
+.composer-options #actPermissions {
+  display:inline-flex; align-items:center; gap:4px; flex:none; padding-inline:5px;
+  border:1px solid var(--side-edge); border-radius:5px; font:500 var(--type-meta) var(--ui);
 }
-.composer-options option { color: var(--text); background: var(--surface) }
+.composer-options #actPermissions .ui-icon { width:13px; height:13px }
+body #actPermissions[data-automatic="true"] { color:var(--mode-color); border-color:currentColor }
+body #actPermissions[data-automatic="true"]::before { content:none }
+.composer-actions > #customizations { flex:none }
+#writingTools:has(+ #writingMenu #customizations[data-active="true"])::after {
+  content:""; width:6px; height:6px; border-radius:50%; background:var(--accent);
+}
 #mode { flex-shrink: 0 }
 #attachToggle { anchor-name: --attach-trigger; min-height:30px; padding:4px 5px }
 #writingTools { display:inline-flex; gap:7px; align-items:center; anchor-name:--writing-trigger;
@@ -475,11 +479,29 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   .composer-dock:has(#expandPrompt[aria-expanded="true"]) { padding-block:4px }
   #composer:has(#expandPrompt[aria-expanded="true"]) { padding-block:6px }
 }
-@container (max-width:760px) {
-  .composer-actions { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:3px 8px }
-  .composer-options { grid-column:1/-1; grid-row:1; border:0; padding-left:0; gap:8px }
-  #attachToggle,#writingTools { justify-self:start }
-  #send,#cancel { grid-column:3; justify-self:end }
+@container (max-width:900px) {
+  #prompt { min-height:2.8em }
+  #composer { padding-block-start:8px }
+  .composer-actions { gap:4px }
+  .composer-dock { padding-bottom:10px }
+}
+@container (max-width:580px) {
+  .composer-dock { width:calc(100% - 20px) }
+  .composer-actions { gap:3px }
+}
+@container composer-toolbar (max-width:40rem) {
+  .composer-options { padding-inline-start:3px; gap:2px }
+  #attachToggle, #writingTools { min-width:30px; min-height:30px; justify-content:center }
+  .composer-actions .toolbar-label, #writingTools .disclosure-arrow, #send kbd { display:none }
+  #models[data-automatic="true"] { font-size:0 }
+  #models[data-automatic="true"]::before { content:"Auto model" / ""; font:500 .8rem/1 var(--ui) }
+  #models[data-automatic="true"]::after { font-size:.8rem }
+  #writingTools::before { content:"⋯" / ""; font:600 1.1rem/1 var(--ui) }
+  #send, #cancel { min-width:48px; padding-inline:7px }
+}
+@container composer-toolbar (max-width:26rem) {
+  #models[data-automatic="true"]::before { content:"Auto" / "" }
+  #actPermissions .ui-icon { display:none }
 }
 @media (max-width:620px) and (max-height:520px) {
   .conversation-heading { flex-basis:4rem }

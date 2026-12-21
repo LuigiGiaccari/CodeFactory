@@ -11,6 +11,10 @@
   --canvas: #181d21;
   --surface: #232a30;
   --field: #1b2227;
+  --syntax-keyword: #a7c7f5;
+  --syntax-string: #dfc395;
+  --syntax-number: #cbb6e9;
+  --syntax-comment: #9daea7;
   --text: #eaf0f3;
   --secondary: #b1bec4;
   --border: #626e79;
@@ -32,6 +36,10 @@
   --canvas: #fbfcfc;
   --surface: #ffffff;
   --field: #ffffff;
+  --syntax-keyword: #275b97;
+  --syntax-string: #814b16;
+  --syntax-number: #69428b;
+  --syntax-comment: #536d62;
   --text: #202d33;
   --secondary: #52636c;
   --border: #75818b;
@@ -44,6 +52,10 @@
   --modal-backdrop: rgb(22 35 42 / 26%);
 }
 body { font: var(--type-body) var(--ui); color: var(--text); background: var(--canvas); }
+.syntax-keyword { color:var(--syntax-keyword) }
+.syntax-string { color:var(--syntax-string) }
+.syntax-number { color:var(--syntax-number) }
+.syntax-comment { color:var(--syntax-comment) }
 header { gap: .75rem; border-color: var(--border); }
 header strong { margin-right: auto; }
 body > header { flex-wrap: wrap; }

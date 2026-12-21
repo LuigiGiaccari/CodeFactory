@@ -135,6 +135,13 @@ module.exports = async function verifyProjects(app,page,home) {
   const standalone = hierarchy.locator('[data-project=""]');
   const projectGroup = hierarchy.locator('[data-project="'+id+'"]');
   await projectGroup.getByRole("button",{name:"Review the calibration",exact:true}).waitFor();
+  const emptyGroup = hierarchy.locator('[data-project="'+otherId+'"]');
+  const emptyToggle = emptyGroup.getByRole("button",{name:other,exact:true});
+  await emptyGroup.locator('.side-group-toggle[aria-expanded="false"]').waitFor();
+  await emptyToggle.press("Enter");
+  await emptyGroup.getByText("No saved conversations.",{exact:true}).waitFor();
+  await emptyToggle.press("Space");
+  assert.equal(await emptyToggle.getAttribute("aria-expanded"),"false");
   await page.keyboard.press("Control+Shift+f");
   const globalInput = page.locator("#sideSessionFilter"), globalScope = page.getByRole("combobox",{name:"Search in chats",exact:true});
   assert.equal(await globalScope.inputValue(),"all");

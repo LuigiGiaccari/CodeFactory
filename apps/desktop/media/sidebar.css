@@ -103,7 +103,7 @@ body.side-collapsed #workspaceSidebar { display:none }
   #sideHierarchy .side-rename-button { opacity:0 }
   #sideHierarchy :is(.side-group-heading,.side-scoped-row):is(:hover,:focus-within) .side-rename-button { opacity:1 }
 }
-#sideConversationPane { gap:4px }
+#sideConversationPane { gap:4px; container:conversation-pane / inline-size }
 .side-actions { display:flex; align-items:center; gap:3px }
 #workspaceSidebar .file-history-button { min-width:28px; min-height:28px; padding:2px 6px; font-size:1rem }
 #quickOpenDialog, #fileTextDialog {
@@ -181,7 +181,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-session-list { flex:0 1 auto }
 .side-session-row { position:relative }
 #workspaceSidebar .side-session-list button { display:flex; align-items:baseline; gap:6px; width:100%; padding:6px 8px 6px 12px; text-align:left; background:transparent; color:var(--secondary); font:400 var(--type-control) var(--ui) }
-#workspaceSidebar .side-session-list button[aria-current="true"] { border-radius:4px; box-shadow:inset 2px 0 var(--accent); background:var(--side-selected); color:var(--text); font-weight:600 }
+#workspaceSidebar .side-session-list:where(:not(#sideActiveList)) button[aria-current="true"] { border-radius:4px; box-shadow:inset 2px 0 var(--accent); background:var(--side-selected); color:var(--text); font-weight:600 }
+#workspaceSidebar #sideActiveList button[aria-current="true"] { --open-indicator:currentColor; color:var(--text); font-weight:600 }
 #workspaceSidebar .side-session-list button:focus-visible { outline-offset:-2px }
 #workspaceSidebar .side-session-list button:not(:disabled):hover { background:var(--hover) }
 #workspaceSidebar .side-session-list .side-row-actions {
@@ -222,6 +223,14 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideTree button[aria-current="true"] { box-shadow:inset 2px 0 var(--accent); background:var(--side-selected) }
 .side-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .side-session-list time { font:400 var(--type-meta) var(--ui); color:var(--secondary); white-space:nowrap }
+@container conversation-pane (max-width: 17rem) {
+  /* The row's hover and keyboard-focus help includes its full update time. */
+  .side-session-list time { display:none }
+  #workspaceSidebar .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > button[data-session-id] { padding-inline-end:32px }
+  @media (hover:none) {
+    #workspaceSidebar .side-session-row > button[data-session-id] { padding-inline-end:32px }
+  }
+}
 .side-draft-marker { font:500 var(--type-meta) var(--ui); color:var(--accent); white-space:nowrap }
 .side-footer { flex:none; display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; padding-top:8px }
 #workspaceSidebar .side-footer button,#workspaceSidebar .side-small { min-height:28px; padding:4px 6px; color:var(--secondary); background:transparent; font:500 var(--type-meta) var(--ui) }
@@ -277,9 +286,17 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideCloseFile { padding:3px 6px; background:transparent }
 .side-code-preview { --gutter-width:4ch; position:relative; padding-left:var(--gutter-width); margin:5px 0; background:var(--field); border:1px solid var(--side-edge); border-radius:7px; font:400 var(--type-code) var(--mono) }
 .side-code-preview:focus-within { outline:2px solid var(--focus); outline-offset:1px }
-#sideLineNumbers { position:absolute; inset:0 auto 0 0; width:var(--gutter-width); margin:0; padding:8px 1ch 28px 0; overflow:hidden; border-right:1px solid var(--side-edge); color:var(--secondary); font:inherit; text-align:right; user-select:none; pointer-events:none }
-#sideFilePreview { display:block; width:100%; field-sizing:content; resize:none; white-space:pre; tab-size:4; margin:0; padding:8px 10px; min-height:min(155px,26vh); max-height:32vh; overflow:auto; background:transparent; border:0; font:inherit }
+#sideLineNumbers { position:absolute; inset:0 auto 0 0; width:var(--gutter-width); margin:0; padding:8px 1ch 28px 0; overflow:hidden; border-right:1px solid var(--side-edge); color:color-mix(in srgb,var(--secondary) 84%,var(--field)); font:inherit; text-align:right; user-select:none; pointer-events:none }
+#sidePreviewInk { position:absolute; inset:0 0 0 var(--gutter-width); overflow:hidden; pointer-events:none; user-select:none }
+#sidePreviewInk::before { content:""; position:absolute; inset-inline:0; top:calc(8px + var(--selection-row,0)*1lh - var(--scroll-y,0px)); height:calc(var(--selection-lines,0)*1lh); background:color-mix(in srgb,var(--accent) 15%,transparent) }
+#sideSyntax { position:relative; margin:0; padding:8px 10px; white-space:pre; tab-size:4; font:inherit; unicode-bidi:plaintext }
+#sideFilePreview { position:relative; display:block; width:100%; field-sizing:content; resize:none; white-space:pre; tab-size:4; margin:0; padding:8px 10px; min-height:min(155px,26vh); max-height:32vh; overflow:auto; background:transparent; border:0; font:inherit }
 #sideFilePreview:focus-visible { outline:none }
+@media (forced-colors:none) {
+  #sideFilePreview.syntax-visible { color:transparent; caret-color:var(--text) }
+  #sideFilePreview.syntax-visible::selection { color:transparent; background:color-mix(in srgb,var(--accent) 32%,transparent) }
+}
+@media (forced-colors:active) { #sidePreviewInk { visibility:hidden } }
 .file-column-measure { position:absolute; inset:0 auto auto 0; visibility:hidden; pointer-events:none; white-space:pre; tab-size:4 }
 #sideRange { font-size:.8rem; margin:.4rem 0 }
 #sideRange summary { cursor:pointer }

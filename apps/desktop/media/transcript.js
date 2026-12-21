@@ -57,6 +57,7 @@ function createDesktopTranscript(chat, openRestart) {
     const bar = element("div", "code-toolbar");
     const pre = element("pre");
     const code = element("code");
+    code.dataset.language = language;
     const [copy, feedback] = copyControl("Copy", "Copy code", () => code.textContent);
     bar.append(element("span", "code-language", language || "Code"), feedback, copy);
     pre.append(code);
@@ -239,6 +240,8 @@ function createDesktopTranscript(chat, openRestart) {
         },
         finish(summary, replyIndex) {
           markdown.append("", true);
+          for (const code of body.querySelectorAll(".code-block code[data-language]"))
+            desktopSyntax.paint(code, code.textContent, code.dataset.language);
           if (Number.isSafeInteger(replyIndex)) article.dataset.messageIndex = String(replyIndex);
           if (summary || (source && Number.isSafeInteger(replyIndex))) workSummary(article, summary || {files:[],commands:[]});
           if (source) {

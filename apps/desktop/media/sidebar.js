@@ -75,6 +75,8 @@
   const dateFormat = new Intl.DateTimeFormat(undefined, { month:"short", day:"numeric" });
   const fileTree = by("sideTree");
   const filePreview = by("sideFilePreview");
+  const previewInk = by("sidePreviewInk");
+  const syntaxText = by("sideSyntax");
   const lineNumbers = by("sideLineNumbers");
   const turnReview = by("sideTurnReview");
   const turnDiff = by("sideTurnDiff");
@@ -91,7 +93,12 @@
   let shownLocation, selectionCleared = false;
   let filePage, largeFile = false, pagePositions = new Map();
   const pageControls = by("sideFilePages");
-  filePreview.addEventListener("scroll", () => { lineNumbers.scrollTop = filePreview.scrollTop; rememberFileLocation(); });
+  function alignPreviewInk() {
+    lineNumbers.scrollTop = filePreview.scrollTop;
+    previewInk.style.setProperty("--scroll-y", filePreview.scrollTop + "px");
+    syntaxText.style.transform = "translate(" + -filePreview.scrollLeft + "px," + -filePreview.scrollTop + "px)";
+  }
+  filePreview.addEventListener("scroll", () => { alignPreviewInk(); rememberFileLocation(); });
   window.addEventListener("pagehide",()=>{ rememberFileLocation(); fileTabs.flush(); });
   const addSelection = by("sideAddSelection");
   const askSelection = by("sideAskSelection");
@@ -679,7 +686,6 @@
       if (text.textContent !== name) text.textContent = name;
       const draftHelp = hasText && hasAttachments ? "Unsent text and attachments. Open to continue your message."
         : hasText ? "Unsent text. Open to continue writing." : hasAttachments ? "Unsent attachments. Open to review them." : "";
-      showSidebarStatus(row,hierarchy.status(id) || session,draftHelp);
       const oldMarker = row.querySelector(".side-draft-marker");
       if (draft && !oldMarker) {
         const marker = document.createElement("span");
@@ -689,6 +695,7 @@
       } else if (!draft) oldMarker?.remove();
       const date = new Date(session.updatedAt);
       const oldTime = row.querySelector("time");
+      let updated = "";
       if (Number.isFinite(date.getTime())) {
         const time = oldTime || document.createElement("time");
         if (time.dateTime !== date.toISOString()) {
@@ -696,8 +703,10 @@
           time.textContent = dateFormat.format(date);
           time.title = date.toLocaleString();
         }
+        updated = time.title;
         if (!oldTime) row.append(time);
       } else oldTime?.remove();
+      showSidebarStatus(row,hierarchy.status(id) || session,draftHelp,updated);
       label(item.lastElementChild,"Actions for "+name);
       if (id === menuFor && rowMenu.matches(":popover-open")) by("sidePinAction").textContent = session.pinned ? "Unpin" : "Pin";
       (session.pinned ? pinned : recent).push(item);
@@ -807,11 +816,13 @@
   function updateSelection() {
     const start=filePreview.selectionStart, end=filePreview.selectionEnd;
     let message=previewId ? "Highlight text to attach · 0 of 256 lines" : "";
-    let valid=false;
+    let valid=false, selectedRows=0;
     if (previewId && highlighted && start < end && previewLines) {
       const {first,offsets}=previewLines;
       const firstIndex=offsets.findLastIndex(offset=>offset<=start), lastIndex=offsets.findLastIndex(offset=>offset<end);
       const count=lastIndex-firstIndex+1;
+      selectedRows=count;
+      previewInk.style.setProperty("--selection-row",firstIndex);
       message="Lines "+(first+firstIndex)+"–"+(first+lastIndex)+" · "+count+" of 256 lines";
       valid=count<=256;
       if (!valid) message+=" · Shorten the selection.";
@@ -824,6 +835,7 @@
         }
       }
     }
+    previewInk.style.setProperty("--selection-lines",selectedRows);
     by("sideSelectionCount").textContent=message;
     addSelection.disabled = !expanded || view !== "files" || !previewId || !conversationKey ||
       locked || addingSelection || !valid;
@@ -1002,6 +1014,16 @@
     (by("sideChangedList").querySelector('[aria-current="true"]') || by("sideFilesRefresh")).focus();
   };
   by("sideOpenCurrent").onclick = () => preview(recordedFile.path,{diff:recordedFile.diffs[0]});
+  function setPreviewText(text, path = "") {
+    filePreview.textContent = text;
+    // The overlay follows the textarea's normalized line endings and scroll position.
+    // Selection offsets and attachments continue to use the original source above.
+    const language = /\.([\w+]+)$/.exec(path)?.[1] || "";
+    const painted = desktopSyntax.paint(syntaxText, filePreview.value, language);
+    if (!painted) syntaxText.replaceChildren();
+    filePreview.classList.toggle("syntax-visible", painted);
+    alignPreviewInk();
+  }
   function closePreview() {
     pickerOrigin=undefined;
     rememberFileLocation();
@@ -1019,7 +1041,7 @@
     pagePositions = new Map();
     largeFile = false;
     by("sidePreviewPane").hidden = true;
-    filePreview.textContent = "";
+    setPreviewText("");
     lineNumbers.textContent = "";
     markSelected();
   }
@@ -1089,7 +1111,7 @@
     }
     by("sideFileTitle").textContent = repositoryLabel ? repositoryLabel+" / "+path : path;
     if (!refresh && !paging) {
-      filePreview.textContent = "";
+      setPreviewText("");
       lineNumbers.textContent = "";
     }
     const status = by("sidePreviewStatus");
@@ -1118,7 +1140,7 @@
       }
       status.textContent = result.truncated ? (result.firstLine > 1 ? "Partial preview" : "Showing the beginning of this file.") : result.text ? "" : "Empty file.";
       const top = refresh && !pageMoved ? filePreview.scrollTop : 0, left = refresh && !pageMoved ? filePreview.scrollLeft : 0;
-      filePreview.textContent = result.text;
+      setPreviewText(result.text, path);
       const lines = filePreview.value.split("\n");
       const lineCount = result.lastLine ? result.lastLine-result.firstLine+1 : lines.length;
       const firstLine = result.firstLine ?? 1;
@@ -1213,6 +1235,7 @@
       if (highlightRange && !highlightLines(page.startLine,page.endLine))
         by("sideRangeHelp").textContent=previewLines.eof ? "This file ends at line "+previewLines.last+"." :
           "The requested lines exceed the preview limit. Choose a smaller range.";
+      alignPreviewInk();
       updateSelection();
     } catch (error) {
       if (request !== previewRequest) return;
@@ -1234,7 +1257,7 @@
         status.textContent = "Lines " + filePage.startLine + "–" + filePage.endLine + " · " + message;
       } else {
         if (!saved) fileHistory.hide();
-        filePreview.textContent = "";
+        setPreviewText("");
         lineNumbers.textContent = "";
         status.textContent = message;
       }

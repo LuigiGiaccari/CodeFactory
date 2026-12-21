@@ -9,7 +9,7 @@ function sidebarGlyph(symbol) {
   return svg;
 }
 
-function showSidebarStatus(button,row,draftHelp="") {
+function showSidebarStatus(button,row,draftHelp="",updated="") {
   const live = {"Running":"running","Approval needed":"waiting","Answer needed":"waiting"};
   const outcomes = {complete:["complete",row.reviewed ? "Reviewed" : "Ready for review"],
     failed:["failed","Failed"],cancelled:["stopped","Stopped"]};
@@ -24,7 +24,8 @@ function showSidebarStatus(button,row,draftHelp="") {
     if (existing) existing.replaceWith(icon);
     else button.prepend(icon);
   }
-  button.setAttribute("aria-description",draftHelp || label);
+  const description = draftHelp || label;
+  button.setAttribute("aria-description",updated ? description+" · Updated "+updated : description);
   if (draftHelp) button.removeAttribute("title");
   else button.title = [button.getAttribute("aria-label"),label,row.folder,row.treeLabel].filter(Boolean).join(" · ");
 }
@@ -95,11 +96,13 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
     group.append(header,children);
     button.setAttribute("aria-expanded","true");
     button.setAttribute("aria-controls",children.id);
-    button.onclick = () => {
-      children.hidden = !children.hidden;
-      button.setAttribute("aria-expanded",String(!children.hidden));
-    };
-    return {group,header,button,name,children,list,notice};
+    function setExpanded(expanded) {
+      if (!expanded && children.contains(document.activeElement)) button.focus({preventScroll:true});
+      button.setAttribute("aria-expanded",String(expanded));
+      children.hidden = !expanded;
+    }
+    button.onclick = () => setExpanded(children.hidden);
+    return {group,header,button,name,children,list,notice,setExpanded};
   }
   function updateRows(list,rows,activeList) {
     // Keep controls connected during background refreshes so keyboard focus
@@ -184,6 +187,13 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
       if (isCurrent) attachLocal(state.children);
       const rows = (project.sessions || []).filter(row=>!isCurrent || !row.currentWorkspace);
       updateRows(state.list,rows,false);
+      if (project.sessions) {
+        const empty = !rows.length && !(isCurrent && localCount) && !project.missing?.length;
+        // Keep the user's choice on refresh. Reconsider the default only when
+        // the group gains its first conversation or loses its last one.
+        if (state.empty !== empty) state.setExpanded(!empty);
+        state.empty = empty;
+      }
       state.notice.textContent = project.missing?.length ? "Reconnect missing folders in Projects." :
         rows.length || (isCurrent && localCount) ? "" : project.sessions ? "No saved conversations." : "Loading…";
     }

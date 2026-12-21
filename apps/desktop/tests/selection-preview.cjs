@@ -4,6 +4,9 @@ module.exports=async function verifySelectionPreview(page,selected,origin) {
   const field=page.locator("#sideFilePreview"), add=page.locator("#sideAddSelection");
   await page.waitForFunction(()=>document.activeElement===document.querySelector("#sideFilePreview"));
   assert.equal(await page.locator("#sideLineNumbers").innerText(),"1\n2\n3");
+  const ink=page.locator("#sideSyntax");
+  assert.equal(await ink.textContent(),await field.inputValue());
+  assert.equal(await ink.locator(".syntax-string").textContent(),"'copper'");
   assert.ok(await page.locator("#sideSearchCurrentFile").isVisible());
   await field.press("Control+f");
   await page.locator("#fileTextHeading").filter({hasText:"Find in swatch.js"}).waitFor();
@@ -15,6 +18,8 @@ module.exports=async function verifySelectionPreview(page,selected,origin) {
   });
   const count=page.locator("#sideSelectionCount");
   await count.filter({hasText:"Lines 2–2 · 1 of 256 lines"}).waitFor();
+  assert.deepEqual(await page.locator("#sidePreviewInk").evaluate(node=>[
+    node.style.getPropertyValue("--selection-row"),node.style.getPropertyValue("--selection-lines")]),["1","1"]);
   await field.press("Shift+ArrowRight");
   assert.equal(await field.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),"copper'");
   assert.equal(await add.isEnabled(),true);
