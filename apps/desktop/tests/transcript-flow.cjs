@@ -21,6 +21,8 @@ module.exports = async function verifyTranscript(app, page) {
   await emit({type:"delta", text:"\n``"}, {type:"delta", text:last.slice(2)}, {type:"finished"});
   await body.getByText("Done.", {exact:true}).waitFor();
   assert.equal(await block.textContent(), code);
+  assert.equal(await block.locator(".syntax-keyword").textContent(),"const");
+  assert.equal(await block.locator(".syntax-string").textContent(),'"<button>literal text</button>"');
   assert.equal(await block.locator("button").count(), 0);
   assert.equal(await body.getByRole("heading", {name:"Example"}).count(), 1);
   assert.deepEqual(await body.locator("li").allTextContents(), ["One", "Two"]);

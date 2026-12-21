@@ -38,6 +38,27 @@ async function checkComposerLayout(app, page) {
         });
         assert.ok(hit.visible, "Header control unavailable at " + size.join("×") + ": " + JSON.stringify(hit));
       }
+      const toolbar = page.locator(".composer-actions");
+      const skills = page.locator("#customizations");
+      const compact = await toolbar.evaluate(node => node.clientWidth < 760);
+      await page.locator((compact ? "#writingMenu" : ".composer-actions")+" > #customizations").waitFor({state:"attached"});
+      const centers = await toolbar.locator("#attachToggle,#mode,#actPermissions:visible,#models,#writingTools,#send")
+        .evaluateAll(controls=>controls.map(control=>{
+          const rect=control.getBoundingClientRect();
+          return rect.y+rect.height/2;
+        }));
+      assert.ok(Math.max(...centers)-Math.min(...centers)<1, "Primary composer row wrapped at "+size.join("×"));
+      if (size[0]===460) {
+        const options=page.locator("#writingTools");
+        await options.focus();
+        await options.press("Enter");
+        await options.press("Tab");
+        assert.ok(await skills.evaluate(node=>node===document.activeElement));
+        await skills.press("Enter");
+        await page.locator("#customizationsDialog[open]").waitFor();
+        await page.keyboard.press("Escape");
+        assert.ok(await options.evaluate(node=>node===document.activeElement));
+      }
       const clipped = await page.locator(".composer-options button:visible").evaluateAll(buttons =>
         buttons.filter(button => button.scrollWidth > button.clientWidth || button.scrollHeight > button.clientHeight)
           .map(button => button.textContent));
