@@ -41,7 +41,8 @@
   <button type="button" id="comment-hunk" aria-controls="hunk-fields">Comment on this change</button>
   <div id="hunk-fields" hidden>
     <label for="hunk-note" id="hunk-label">Comment on this change</label>
-    <textarea id="hunk-note" rows="2" maxlength="400"></textarea>
+    <textarea id="hunk-note" rows="2" aria-describedby="hunk-length"></textarea>
+    <p id="hunk-length" class="review-length" role="status"></p>
     <button type="button" id="remove-hunk-note">Remove comment</button>
   </div>
 </div></section>
@@ -54,7 +55,8 @@
   <div id="revision-fields" hidden>
     <ul id="revision-summary" aria-label="Comments to send" hidden></ul>
     <label for="revision-note">What should change in this proposal?</label>
-    <textarea id="revision-note" rows="2" maxlength="1000"></textarea>
+    <textarea id="revision-note" rows="2" aria-describedby="revision-length"></textarea>
+    <p id="revision-length" class="review-length" role="status"></p>
     <button type="button" id="cancel-revision">Back to review</button>
     <button type="button" id="send-revision" disabled>Send feedback</button>
   </div>

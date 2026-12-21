@@ -173,5 +173,9 @@ function compactPasteControls(prompt,list,status) {
     }
     prompt.setSelectionRange(start-delta,finish-delta);
   }
-  return {text,ranges,restore,selectSource,hasPastes:()=>blocks.length>0};
+  function sourceOffset(at) {
+    reconcile();
+    return slice(0,at).length;
+  }
+  return {text,ranges,restore,selectSource,sourceOffset,hasPastes:()=>blocks.length>0};
 }

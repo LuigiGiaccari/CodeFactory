@@ -135,6 +135,32 @@ module.exports = async function verifyProjects(app,page,home) {
   const standalone = hierarchy.locator('[data-project=""]');
   const projectGroup = hierarchy.locator('[data-project="'+id+'"]');
   await projectGroup.getByRole("button",{name:"Review the calibration",exact:true}).waitFor();
+  await page.keyboard.press("Control+Shift+f");
+  const globalInput = page.locator("#sideSessionFilter"), globalScope = page.getByLabel("Search in",{exact:true});
+  assert.equal(await globalScope.inputValue(),"all");
+  await globalInput.fill("Maintenance record");
+  const matchLocation = page.locator(".side-match-location");
+  await matchLocation.filter({hasText:design+" · "+path.basename(second)+" · maintenance"}).waitFor();
+  assert.equal(await matchLocation.getAttribute("title"),second);
+  await globalInput.fill("reference pressure");
+  await matchLocation.filter({hasText:design+" · "+path.basename(second)}).waitFor();
+  for (const scope of ["folder","project"]) {
+    await globalScope.selectOption(scope);
+    await page.getByText("No matching conversations.",{exact:true}).waitFor();
+  }
+  await globalScope.selectOption("all");
+  await matchLocation.filter({hasText:design+" · "+path.basename(second)}).waitFor();
+  await globalInput.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await page.locator('#chat article.search-hit:focus[data-message-index="17"]').waitFor();
+  assert.equal(await page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"reference pressure");
+  await page.keyboard.press("Control+Shift+f");
+  await globalInput.fill("archived compass");
+  await matchLocation.filter({hasText:"Without a project"}).waitFor();
+  await globalInput.press("Enter");
+  await page.locator('#chat article.search-hit:focus').getByText("The archived compass is brass.",{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"archived compass");
+  console.log("Sidebar search distinguished folder, project and all chats, labeled a worktree and opened exact message matches across project and standalone history.");
   await standalone.getByRole("button",{name:"Archived design discussion",exact:true}).click();
   await page.locator("#conversationTitle").filter({hasText:"Archived design discussion"}).waitFor();
   await projectGroup.getByRole("button",{name:"Review the measurements",exact:true}).click();

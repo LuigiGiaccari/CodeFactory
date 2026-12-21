@@ -45,6 +45,7 @@
   let treeGeneration = 0, previewRequest = 0, selectedFile, treeRequested = false;
   let nativeBounds = "", navigating = false, currentURL = "";
   const filter = by("sideSessionFilter");
+  const chatScope = by("sideChatScope");
   const search = by("sideSearch");
   const filterToggle = by("sideFilterToggle");
   const draftStorage = api.secondary ? sessionStorage : localStorage;
@@ -223,6 +224,8 @@
     if (message.type === "desktopSetup") {
       hierarchy.setSetup(message);
       const project = message.projects?.find(item => item.id === message.projectId);
+      chatScope.querySelector('[value="project"]').disabled = !project;
+      if (!project && chatScope.value === "project") chatScope.value = "all";
       by("attentionScope").textContent = project?.name || message.activePath || message.workspace || "";
     }
     if (["desktopSetup","attentionChanged","projectHistoryChanged","sidebarSessions","sidebarHistoryChanged","ready"].includes(message.type))
@@ -547,26 +550,38 @@
       item.className = "side-match-group";
       const name = group.title || "Untitled conversation";
       item.setAttribute("aria-label",name);
-      const heading = group.titleMatch ? button("",() => resumeSession(group.sessionId)) : document.createElement("span");
+      const key = JSON.stringify([group.projectId,group.folder,group.treeId,group.sessionId]);
+      function open(hit) {
+        if (group.currentWorkspace) return resumeSession(group.sessionId,hit);
+        if (locked) return;
+        api.postMessage({type:group.projectId ? "openProject" : "openSidebarConversation",id:group.projectId,
+          folder:group.folder,treeId:group.treeId,sessionId:group.sessionId,focusIndex:hit?.index,focusText:hit?.snippet.match});
+        if (narrow.matches) collapse();
+      }
+      const heading = group.titleMatch ? button("",() => open()) : document.createElement("span");
       heading.className = "side-match-heading";
       heading.title = name;
       if (group.titleMatch) {
         matchText(heading,group.titleMatch);
         heading.disabled = locked;
-        heading.dataset.searchKey = group.sessionId;
-        if (group.sessionId === oldFocus) refocus = heading;
+        heading.dataset.searchKey = key;
+        if (key === oldFocus) refocus = heading;
       } else heading.textContent = name;
       const groupHeader = document.createElement("div");
       groupHeader.className = "side-session-row";
-      const session = sessionItems.find(item => item.sessionId === group.sessionId);
+      const session = group.currentWorkspace && sessionItems.find(item => item.sessionId === group.sessionId);
       groupHeader.append(heading);
       if (session) groupHeader.append(actionsButton(session));
-      item.append(groupHeader);
+      const location = document.createElement("small");
+      location.className = "side-match-location";
+      location.textContent = [group.projectName || "Without a project",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
+      location.title = group.folder;
+      item.append(groupHeader,location);
       for (const hit of group.matches) {
-        const row = button("",() => resumeSession(group.sessionId,hit));
+        const row = button("",() => open(hit));
         row.className = "side-match";
         row.disabled = locked;
-        row.dataset.searchKey = group.sessionId+"."+hit.index;
+        row.dataset.searchKey = key+"."+hit.index;
         if (row.dataset.searchKey === oldFocus) refocus = row;
         const role = document.createElement("span");
         role.className = "side-match-role";
@@ -587,7 +602,7 @@
     const ticket = ++searchTicket;
     searchResult = undefined;
     searchNotice = "Searching…";
-    if (!query || !workspaceKey) {
+    if (!query) {
       if (pendingSearch && pendingSearch.workspaceKey === workspaceKey)
         void api.searchConversations({workspaceKey,query:""}).catch(() => {});
       renderSessions();
@@ -595,7 +610,7 @@
     }
     renderSessions();
     searchTimer = setTimeout(async () => {
-      const request = {workspaceKey,query};
+      const request = {workspaceKey,query,scope:chatScope.value};
       pendingSearch = request;
       try {
         const results = await api.searchConversations(request);
@@ -725,6 +740,7 @@
     (oldAction ? triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
   }
   filter.oninput = () => { openFirst = undefined; clearSearchHit(); updateSearch(); };
+  chatScope.onchange = filter.oninput;
   function closeFilter() {
     openFirst = undefined;
     clearSearchHit();

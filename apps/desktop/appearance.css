@@ -16,6 +16,7 @@
   --border: #626e79;
   --accent: #9ce0cd;
   --on-accent: #142a24;
+  --review-error: #ffb4a9;
   --focus: #a5c9ff;
   --hover: #303a42;
   --scroll: #75828c;
@@ -36,6 +37,7 @@
   --border: #75818b;
   --accent: #216753;
   --on-accent: #ffffff;
+  --review-error: #9c3025;
   --focus: #195da5;
   --hover: #e4efed;
   --scroll: #727f88;
@@ -74,6 +76,9 @@ dialog::backdrop { background: var(--modal-backdrop); }
 .review #hunk-fields label { display:block; font-size:.82rem; font-weight:600; }
 .review #hunk-note { box-sizing:border-box; width:100%; margin:.4rem 0; padding:.4rem .55rem; font:inherit; border:1px solid var(--border); border-radius:4px; resize:vertical; }
 .review #remove-hunk-note { font-size:.78rem; }
+.review .review-length { margin:.2rem 0 .45rem; text-align:left; font-size:.82rem; color:var(--review-error); }
+.review .review-length:empty { margin:0; }
+.review textarea[aria-invalid="true"] { border-color:var(--review-error); }
 .review #revision-summary { max-height:16vh; overflow:auto; margin:0 0 .45rem; padding-left:1.2rem; color:var(--secondary); text-align:left; font-size:.82rem; overflow-wrap:anywhere; }
 .review #file-operation { color:var(--secondary); }
 .review .review-view-bar { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem 1rem; }

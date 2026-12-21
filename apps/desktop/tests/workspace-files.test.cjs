@@ -151,8 +151,8 @@ test("Find in files returns previewable literal matches with exact source and sn
   await fs.writeFile(path.join(workspace,"binary.dat"),"book\u0003");
   const {matches,truncated} = await findText(workspace,"book",searchWorkspace);
   assert.equal(truncated,false);
-  assert.equal(matches.length,1);
-  assert.deepEqual(matches[0],{path:"report.txt",line:2,column:prefix.length+1,
+  assert.deepEqual(matches.map(match=>match.column),[prefix.indexOf("book")+1,prefix.length+1]);
+  assert.deepEqual(matches[1],{path:"report.txt",line:2,column:prefix.length+1,
     text:prefix.slice(-80) + "book confirmed",snippetOffset:80});
   await assert.rejects(findText(workspace,"x\ny",searchWorkspace),/single-line literal/);
 });

@@ -44,6 +44,7 @@
 </section></div>
 <form id="composer"><label for="prompt">Message</label><textarea id="prompt" rows="2" maxlength="200000" aria-describedby="promptHint" aria-autocomplete="list" aria-controls="mentionOptions" placeholder="Message or @mention a file or symbol"></textarea>
 <div id="mentionPicker" hidden><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
+<div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <button type="button" id="mentionKeep">Keep attachment</button> <button type="button" id="mentionRemove">Remove attachment</button></div>
 <div class="pending-input">
   <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
     <input type="checkbox" id="sideQuestion"> Side question
@@ -256,13 +257,15 @@
   <form id="scheduleForm">
     <label>Message <textarea id="schedulePrompt" rows="3" required aria-describedby="scheduleLength"></textarea></label>
     <p id="scheduleLength" role="status"></p>
-    <label>First run (local time) <input id="scheduleAt" type="datetime-local" step="1" required></label>
-    <div class="tools"><label>Runs <input id="scheduleCount" type="number" min="1" max="10" value="1" required></label>
+    <label>Next run (local time) <input id="scheduleAt" type="datetime-local" step="1" required></label>
+    <div class="tools"><label>Remaining runs <input id="scheduleCount" type="number" min="1" max="10" value="1" required></label>
       <label>Minutes between runs <input id="scheduleInterval" type="number" min="1" max="43200" value="20" required></label></div>
     <p id="scheduleAttachmentNote" role="status" hidden></p>
     <button id="saveSchedule" type="submit" aria-description="Schedule only the message text shown here. Attachments stay in your draft.">Schedule</button>
+    <button id="cancelScheduleEdit" type="button" hidden>Cancel edit</button>
   </form>
   <p id="scheduledDetails"></p><p id="scheduleStatus" role="status"></p>
+  <button type="button" id="editSchedule" hidden>Edit schedule</button>
   <button type="button" id="cancelSchedule" hidden>Cancel remaining runs</button>
   <button type="button" id="closeSchedule">Close</button>
 </dialog>
