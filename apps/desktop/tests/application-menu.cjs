@@ -26,8 +26,8 @@ module.exports = async function checkApplicationMenu(app, page) {
   const updatesCategory = settings.getByRole("button",{name:"Updates",exact:true});
   await updatesCategory.press("Enter");
   assert.equal(await updatesCategory.getAttribute("aria-current"),"true");
-  const size = await app.evaluate(({BrowserWindow}) => {
-    const window = BrowserWindow.getAllWindows()[0], previous = window.getContentSize();
+  const bounds = await app.evaluate(({BrowserWindow}) => {
+    const window = BrowserWindow.getAllWindows()[0], previous = window.getBounds();
     window.setContentSize(560,480);
     return previous;
   });
@@ -41,8 +41,8 @@ module.exports = async function checkApplicationMenu(app, page) {
     const close = await settings.getByRole("button",{name:"Close settings"}).boundingBox();
     assert.ok(close && close.y >= 0 && close.y + close.height <= 480);
   } finally {
-    await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),size);
-    await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,size);
+    await app.evaluate(({BrowserWindow},bounds)=>BrowserWindow.getAllWindows()[0].setBounds(bounds),bounds);
+    await updatesCategory.waitFor();
   }
   assert.equal(await settings.locator("#desktop-version").innerText(), "v"+require("../package.json").version);
   assert.ok(await settings.getByRole("button",{name:"Check for updates"}).isVisible());

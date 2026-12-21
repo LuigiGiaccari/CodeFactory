@@ -110,7 +110,8 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     return previous;
   });
   try {
-    await page.waitForFunction(()=>innerWidth===960 && document.body.classList.contains("side-rail-only"));
+    await page.waitForFunction(()=>matchMedia("(min-width:761px) and (max-width:1199px)").matches &&
+      document.body.classList.contains("side-rail-only"));
     const send = await page.locator("#send").boundingBox(), tools = await drawer.boundingBox();
     assert.ok(send && tools && send.x+send.width <= tools.x);
     await page.locator("#closeProjectTool").click();
