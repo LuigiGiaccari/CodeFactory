@@ -9,7 +9,7 @@ const { promisify } = require("node:util");
 const { once } = require("node:events");
 const { createHash } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
-const { createDesktopUpdater, hasUpdateWorker, checkRestartBlocker } = require("../updates.cjs");
+const { createDesktopActivity, createDesktopUpdater, hasUpdateWorker, checkRestartBlocker } = require("../updates.cjs");
 
 test("restart identifies the blocking window, dialog, job, or action and rechecks after async work", async () => {
   let flushed = 0, dialog = null, child, enabled = true, worker = false, onDialogCheck = () => {};
@@ -23,11 +23,19 @@ test("restart identifies the blocking window, dialog, job, or action and recheck
       session: {flushStorageData: () => flushed++},
     },
   };
-  const conversations = new Map([[1, {win}]]);
+  let running = false;
+  const host = {isRunning: () => running};
+  const conversations = new Map([[1, {win, host}]]);
   const pending = new Map();
   const check = () => checkRestartBlocker(conversations, pending, () => worker);
-  conversations.set(2, {secondary: true});
+  conversations.set(2, {secondary: true, host});
   assert.match(await check(), /other conversation tab/);
+  conversations.delete(2);
+  running = true;
+  assert.match(await check(), /reply or select Stop/);
+  running = false;
+  conversations.set(2, {secondary:true,host:{isRunning:()=>true}});
+  assert.match(await check(), /reply or select Stop/);
   conversations.delete(2);
   enabled = false;
   child = {getTitle: () => "Review file change"};
@@ -47,7 +55,7 @@ test("restart identifies the blocking window, dialog, job, or action and recheck
   assert.match(await check(), /Close the “Saved plan” dialog/);
   dialog = null;
   assert.match(await checkRestartBlocker(conversations, pending, async () => {
-    conversations.set(2, {secondary: true});
+    conversations.set(2, {secondary: true, host});
     return false;
   }), /other conversation tab/);
   conversations.delete(2);
@@ -58,6 +66,24 @@ test("restart identifies the blocking window, dialog, job, or action and recheck
   onDialogCheck = () => {};
   assert.equal(await check(), undefined);
   assert.equal(flushed, 1);
+});
+
+test("normal quit drains turn writes across tabs and arms install-on-exit only after cleanup", async () => {
+  const activity = createDesktopActivity();
+  const first = Promise.withResolvers(), second = Promise.withResolvers();
+  const writes = [activity.track("run", first.promise), activity.track("executePlan", second.promise)];
+  let prevented = 0, quits = 0, installs = 0;
+  const event = { preventDefault() { prevented++; } };
+  const willQuit = () => activity.willQuit(event, () => { quits++; willQuit(); }, () => installs++);
+  willQuit();
+  willQuit();
+  first.resolve();
+  await writes[0];
+  assert.deepEqual([prevented, quits, installs], [2,0,0]);
+  second.reject(Error("cancelled after saving the journal"));
+  await assert.rejects(writes[1], /after saving/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([prevented, quits, installs], [2,1,1]);
 });
 
 async function fixture(t) {
@@ -108,6 +134,24 @@ test("packaged checks stage a verified release and restart only on request when 
   assert.deepEqual(exits, []);
   updater.exiting();
   assert.deepEqual(exits, [true]);
+});
+
+test("restart rechecks work that began and settled during the native activity probe", async t => {
+  const paths = await fixture(t);
+  const activity = createDesktopActivity();
+  let duringCheck = true, quits = 0;
+  const updater = createDesktopUpdater({...paths,currentVersion:"1.0.0",publish(){},jobRevision:activity.jobRevision,
+    checkUpdate:async () => ({available:true,version:"1.0.1"}),downloadUpdate:async () => "verified.zip",
+    schedule:async () => () => {},quit:() => quits++,
+    async restartBlocker() { if (duringCheck) await activity.track("jobStart", Promise.resolve()); },
+  });
+  await updater.check();
+  await updater.act();
+  assert.equal(quits,0);
+  assert.match(updater.getState().message,/background job started/);
+  duringCheck = false;
+  await updater.act();
+  assert.equal(quits,1);
 });
 
 test("consuming a failed or successful update receipt does not stage or restart again at launch", async t => {

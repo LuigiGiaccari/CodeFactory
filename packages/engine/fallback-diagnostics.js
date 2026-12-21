@@ -1,4 +1,4 @@
-import { safeTransportDiagnostics } from "./provider-details.js";
+import { safeFinishReason, safeProviderDetails, safeTransportDiagnostics } from "./provider-details.js";
 
 const reasons = new Set(["non_retryable", "partial_response", "fixed_model", "no_remaining_candidates",
   "continuation_failed", "cancelled", "no_eligible_backup", "next_candidate", "resume_with_backup",
@@ -9,6 +9,20 @@ export function safeFallbackDecision(value) {
   const count = value?.remainingCandidates;
   if (reasons.has(value?.reason) && Number.isSafeInteger(count) && count >= 0 && count <= 65535)
     return {reason:value.reason, remainingCandidates:count};
+}
+
+// A process can exit after the failed request is metered but before routing
+// selects a fallback or the turn reaches a terminal state.
+export function safeCallFailure(value) {
+  if (value?.type !== "provider" && value?.type !== "caller_cancelled") return;
+  const providerDetails = safeProviderDetails(value.providerDetails);
+  const finishReason = safeFinishReason(value.finishReason);
+  const fallbackDecision = safeFallbackDecision(value.fallbackDecision);
+  return {type:value.type, ...safeTransportDiagnostics(value),
+    ...(Number.isInteger(value.httpStatus) && value.httpStatus >= 100 && value.httpStatus <= 599 && {httpStatus:value.httpStatus}),
+    ...(typeof value.retryable === "boolean" && {retryable:value.retryable}),
+    ...(providerDetails && {providerDetails}), ...(finishReason && {finishReason}),
+    ...(fallbackDecision && {fallbackDecision})};
 }
 
 export function terminalFallbackDiagnostics(value, outcome, provider) {

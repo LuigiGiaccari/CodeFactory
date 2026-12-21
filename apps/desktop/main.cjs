@@ -147,31 +147,27 @@ async function initialize() {
     path.basename(process.execPath).toLowerCase() === "codefactory.exe" &&
     path.resolve(__dirname) === path.join(path.dirname(process.execPath), "resources", "app");
   const { checkUpdate, downloadUpdate } = await import(pathToFileURL(path.join(__dirname, "engine/updates.js")).href);
-  const {createDesktopUpdater,checkRestartBlocker,hasUpdateWorker} = require("./updates.cjs");
-  const pendingActions = new Map();
-  async function trackAction(type, action) {
-    pendingActions.set(action, type);
-    try { return await action; }
-    finally { pendingActions.delete(action); }
-  }
+  const {createDesktopActivity,createDesktopUpdater,checkRestartBlocker,hasUpdateWorker} = require("./updates.cjs");
+  const activity = createDesktopActivity();
+  const trackAction = activity.track;
   async function restartBlocker() {
     await writing;
-    return checkRestartBlocker(conversations, pendingActions, () => hasUpdateWorker(path.dirname(process.execPath)));
+    return checkRestartBlocker(conversations, activity.pending, () => hasUpdateWorker(path.dirname(process.execPath)));
   }
   const updater = createDesktopUpdater({
     currentVersion, destination: packagedWindows ? path.dirname(process.execPath) : null,
-    data, checkUpdate, downloadUpdate, restartBlocker, quit:() => app.quit(),
+    data, checkUpdate, downloadUpdate, restartBlocker, jobRevision:activity.jobRevision, quit:() => app.quit(),
     publish: state => {
       for (const { contents } of conversations.values())
         if (!contents.isDestroyed()) contents.send("codefactory:update-state", state);
     },
   });
-  if (packagedWindows) {
-    app.once("will-quit", () => {
+  app.on("will-quit", event => activity.willQuit(event, () => app.quit(), () => {
+    if (packagedWindows) {
       try { updater.exiting(); }
       catch (error) { dialog.showErrorBox("CodeFactory update", error.message + " Retry the update or contact your administrator."); }
-    });
-  }
+    }
+  }));
   ipcMain.handle("codefactory:update-state", event => fromChat(event) ? updater.getState() : undefined);
   ipcMain.handle("codefactory:installation", async event => {
     const chat = fromChat(event);
@@ -561,7 +557,7 @@ async function initialize() {
   });
   ipcMain.on("codefactory:request", (event,msg) => {
     const chat = fromChat(event);
-    if (!chat) return;
+    if (!chat || updater.getState().phase === "restarting") return;
     if (msg?.type === "ready") {
       chat.crashMonitor.ready();
       if (chat.initialSession) msg = {...msg,focusIndex:chat.initialSession.focusIndex,focusText:chat.initialSession.focusText};

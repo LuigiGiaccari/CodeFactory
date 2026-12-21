@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -21,10 +22,22 @@ export async function readJson(file, fallback) {
   catch (error) { if (error.code === "ENOENT") return fallback; throw error; }
 }
 
+// Windows closes this handle even if the application exits before its finally
+// block. The kernel removes exactly the file created by this writer.
+export async function openWriterLock(lock) {
+  const windows = process.platform === "win32";
+  const flags = windows ? constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.UV_FS_O_TEMPORARY : "wx";
+  const handle = await fs.open(lock,flags,0o600);
+  return async () => {
+    await handle.close();
+    if (!windows) await fs.unlink(lock);
+  };
+}
+
 async function acquireLock(lock,label,waitMs) {
   const deadline=performance.now()+waitMs;
   for (let pause=10;;pause=Math.min(100,pause*2)) {
-    try { return await fs.open(lock,"wx",0o600); }
+    try { return await openWriterLock(lock); }
     catch (error) {
       // On Windows a lock being unlinked can briefly deny CREATE_NEW before it disappears.
       if (error.code !== "EEXIST" && !(waitMs && process.platform==="win32" && error.code==="EPERM")) throw error;
@@ -40,9 +53,9 @@ async function acquireLock(lock,label,waitMs) {
 
 export async function withFileLock(file, label, action, waitMs=0) {
   const lock = file + ".lock";
-  const handle = await acquireLock(lock,label,waitMs);
+  const release = await acquireLock(lock,label,waitMs);
   try { return await action(); }
-  finally { await handle.close(); await fs.unlink(lock); }
+  finally { await release(); }
 }
 
 export async function updateFile(file, initial, change, label, waitMs=0) {
