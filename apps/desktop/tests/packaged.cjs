@@ -63,15 +63,15 @@ async function checkComposerLayout(app, page) {
       assert.ok(await actions.evaluate(node => node === document.activeElement));
       const toolbar = page.locator(".composer-actions");
       const skills = page.locator("#customizations");
-      const compact = await toolbar.evaluate(node => node.clientWidth < 760);
-      await page.locator((compact ? "#writingMenu" : ".composer-actions")+" > #customizations").waitFor({state:"attached"});
+      assert.equal(await toolbar.locator("#writingMenu > #customizations").count(),1);
+      assert.ok(await skills.isHidden());
       const centers = await toolbar.locator("#attachToggle,#mode,#actPermissions:visible,#models,#writingTools,#send")
         .evaluateAll(controls=>controls.map(control=>{
           const rect=control.getBoundingClientRect();
           return rect.y+rect.height/2;
         }));
       assert.ok(Math.max(...centers)-Math.min(...centers)<1, "Primary composer row wrapped at "+size.join("×"));
-      if (size[0]===460) {
+      if (size[0]===460 || size[0]===1180) {
         const options=page.locator("#writingTools");
         await options.focus();
         await options.press("Enter");

@@ -36,15 +36,25 @@ function showSidebarStatus(button,row,draftHelp="",updated="") {
   const [symbol,label] = live[row.status] ? [live[row.status],row.status] :
     draftHelp ? ["draft","Unsent"] : outcomes[row.outcome] ||
     (row.status === "Open" ? ["open","Open"] : ["saved","Saved"]);
-  const existing = button.querySelector(".side-status-icon");
+  let status = button.querySelector(".side-row-status");
+  if (!status) {
+    status = document.createElement("span");
+    status.className = "side-row-status";
+    status.setAttribute("aria-hidden","true");
+    button.prepend(status);
+  }
+  const existing = status.firstElementChild;
   if (existing?.dataset.status !== symbol) {
     const icon = sidebarGlyph("status-"+symbol);
     icon.classList.add("side-status-icon");
     icon.dataset.status = symbol;
     if (existing) existing.replaceWith(icon);
-    else button.prepend(icon);
+    else status.append(icon);
   }
-  const description = draftHelp || label;
+  // The existing draft marker already spells out Unsent.
+  if (symbol === "draft") delete status.dataset.label;
+  else status.dataset.label = label;
+  const description = draftHelp && live[row.status] ? label+" · "+draftHelp : draftHelp || label;
   button.setAttribute("aria-description",updated ? description+" · Updated "+updated : description);
   if (draftHelp) button.removeAttribute("title");
   else button.title = [button.getAttribute("aria-label"),label,row.folder,row.treeLabel].filter(Boolean).join(" · ");

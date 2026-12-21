@@ -43,6 +43,15 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await expand.press("Enter");
   const reader=page.getByRole("region",{name:"Expanded file preview"});
   await reader.waitFor();
+  await reader.getByRole("heading",{level:1,name:"pinned-ledger.js",exact:true}).waitFor();
+  assert.ok((await reader.locator("#readerFolder").innerText()).endsWith(" / src"));
+  assert.ok(await page.locator("body > header").isHidden());
+  const back=reader.getByRole("button",{name:"Back to chat",exact:true});
+  const backBox=await back.boundingBox();
+  for (const action of [search,pin,reader.getByRole("button",{name:"Close file preview"})]) {
+    const box=await action.boundingBox();
+    assert.ok(box && Math.abs(box.y-backBox.y)<=2,"Expanded reader controls share one toolbar");
+  }
   const wide=await preview.boundingBox();
   assert.ok(wide.width>docked.width && wide.height>docked.height);
   assert.equal(await preview.evaluate(node=>node===document.activeElement),true);
@@ -60,12 +69,18 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   // the reader and ensure its exact range survives a second trip to the sidebar.
   await expand.click();
   await preview.focus();
+  await preview.evaluate(node=>node.setSelectionRange(0,0));
+  const ask=reader.getByRole("button",{name:"Ask about these lines"});
+  await ask.waitFor({state:"hidden"});
+  assert.ok(await reader.locator("#sideRange summary").isVisible());
   await preview.evaluate((node,expected)=>{
     node.setSelectionRange(expected.start,expected.start+14,"backward");
     node.scrollTop=expected.top;
   },location);
+  await ask.waitFor();
   await page.keyboard.press("Escape");
   await reader.waitFor({state:"hidden"});
+  assert.ok(await page.locator("body > header").isVisible());
   assert.deepEqual(await preview.evaluate(node=>[node.selectionStart,node.selectionEnd,node.selectionDirection,node.scrollTop]),
     [location.start,location.start+14,"backward",location.top]);
   await pin.click();
@@ -75,6 +90,12 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.includes("const receipt"));
   assert.equal(await tab(example).count(),0);
   assert.equal(await page.locator('#sideFileTabs [role="tab"]').count(),2);
+  await expand.click();
+  await tab(ledger).click();
+  await reader.getByRole("heading",{name:"pinned-ledger.js",level:1}).waitFor();
+  await tab(receipt).click();
+  await reader.getByRole("heading",{name:"pinned-receipt.js",level:1}).waitFor();
+  await back.click();
   // Narrow the actual Files pane with the last tab active. The divider keeps focus.
   const divider=page.locator("#sideDivider");
   const widthKey="codefactory.paneWidth.files";

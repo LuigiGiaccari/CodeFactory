@@ -116,6 +116,14 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     await waitForGenerated();
     const preview=await readSuggestion();
     assert.equal(preview,quality.followup);
+    if (isDesktop && action==="type") {
+      const field=await draft.boundingBox(), suggestion=await desktopPreview.boundingBox(), button=await useFollowup.boundingBox();
+      assert.ok(suggestion.y >= field.y+field.height, "The suggestion must appear below the message field.");
+      assert.ok(button.y <= suggestion.y && button.y+button.height >= suggestion.y+suggestion.height,
+        "The suggestion and its action must fit on one line.");
+      assert.equal(await desktopPreview.getAttribute("title"),preview);
+      assert.equal(await useFollowup.getAttribute("aria-describedby"),"suggestionText");
+    }
     assert.equal(await draft.inputValue(),"");
     if (action==="type") {
       const before=await meteredCalls(),providerBefore=followupCount?.();
