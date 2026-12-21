@@ -62,6 +62,23 @@ module.exports = async function verifyFileRefresh(page, workspace) {
   await page.locator("#quickOpenInput").press("Enter");
   const status = page.locator("#sidePreviewStatus");
   await status.filter({hasText:"Lines 880–1007"}).waitFor();
+  await preview.focus();
+  const pagePosition = await preview.evaluate(node => {
+    node.setSelectionRange(32,70,"backward");
+    node.scrollTop = 128;
+    return [node.selectionStart,node.selectionEnd,node.selectionDirection,node.scrollTop];
+  });
+  await page.locator("#sideNextLines").click();
+  await status.filter({hasText:"Lines 1008–1135"}).waitFor();
+  await fs.unlink(path.join(folder,"new.js"));
+  await refresh.click();
+  await page.locator('#sideTree [data-path="src/orders/new.js"]').waitFor({state:"detached"});
+  await status.filter({hasText:"Lines 1008–1135"}).waitFor();
+  await page.locator("#sidePreviousLines").click();
+  await status.filter({hasText:"Lines 880–1007"}).waitFor();
+  assert.deepEqual(await preview.evaluate(node => [
+    node.selectionStart,node.selectionEnd,node.selectionDirection,node.scrollTop
+  ]),pagePosition);
   await fs.writeFile(file,("Updated quote".padEnd(180,".")+"\n").repeat(500));
   await refresh.click();
   await status.filter({hasText:"previous page no longer exists"}).waitFor();
