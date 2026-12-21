@@ -43,10 +43,13 @@ function modelPicker(by, post, onSelect, desktop) {
   function choose(id) {
     trigger.value = id;
     showSelection();
-    dialog.close();
+    closePicker();
     render();
     onSelect();
-    if (imageChoices) by("prompt").focus();
+  }
+  function closePicker() {
+    dialog.close();
+    by("prompt").focus();
   }
 
   function span(className, text) {
@@ -171,7 +174,34 @@ function modelPicker(by, post, onSelect, desktop) {
       render();
     }
   };
-  by("closeModels").onclick = () => dialog.close();
+  by("closeModels").onclick = closePicker;
+  dialog.oncancel = event => {
+    event.preventDefault();
+    closePicker();
+  };
+  dialog.onkeydown = event => {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closePicker();
+      return;
+    }
+    const fromSearch = event.target === search;
+    if (!fromSearch && !event.target.matches(".model-choice")) return;
+    if (event.key === "Enter" && fromSearch) {
+      event.preventDefault();
+      list.querySelector(".model-choice")?.click();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const choices = Array.from(list.querySelectorAll(".model-choice"));
+    if (!choices.length) return;
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    const index = fromSearch ? (step === 1 ? 0 : choices.length - 1) :
+      (choices.indexOf(event.target) + step + choices.length) % choices.length;
+    choices[index].focus();
+  };
   search.oninput = render;
   automatic.onclick = () => choose("");
   filters.onclick = event => {

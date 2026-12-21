@@ -125,6 +125,23 @@
   border: 1px solid transparent;
 }
 #chat .transcript-copy:hover { color: var(--text); background: var(--hover) }
+#chat .table-toolbar {
+  position: sticky;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  color: var(--secondary);
+  font: var(--type-meta) var(--ui);
+}
+#chat .table-toolbar .transcript-copy { display: inline-flex; align-items: center; gap: .45rem }
+#chat .table-copy-menu {
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+}
+@media (hover: hover) {
+  #chat .reply-table:not(:hover,:focus-within,:has(:popover-open)) .table-toolbar .transcript-copy { opacity: 0 }
+}
 #chat .code-block pre {
   padding: .65rem .8rem;
   margin: 0;

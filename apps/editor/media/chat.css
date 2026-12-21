@@ -210,10 +210,11 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
   --model-line: var(--side-edge, color-mix(in srgb, currentColor 24%, transparent));
   --model-muted: var(--secondary, var(--vscode-descriptionForeground, GrayText));
   --model-accent: var(--accent, var(--vscode-textLink-foreground, LinkText));
-  width: 34rem; padding: 1.15rem; color: inherit;
+  width: 34rem; height:min(42rem, calc(100dvh - 2rem)); padding: 1.15rem; color: inherit;
   background: var(--surface, var(--vscode-editor-background, Canvas));
 }
 #modelDialog[open] { display:flex; flex-direction:column; gap:.75rem }
+#modelDialog > :not(#modelList) { flex-shrink:0 }
 .model-top { display:flex; align-items:center; justify-content:space-between; gap:1rem }
 .model-top h2 { margin:0 }
 #closeModels { padding:.3rem .6rem; font-size:.88em }
@@ -228,6 +229,8 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
   border:1px solid var(--model-line); border-radius:5px;
 }
 #modelList { list-style:none; overflow:auto; overscroll-behavior:contain; min-height:0; padding:0; margin:0 }
+#modelList:not(:empty) { min-height:3rem }
+#modelKeys { font-size:.8em; margin:-.45rem 0 0; color:var(--model-muted) }
 .model-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.25rem; padding:.18rem 0; border-top:1px solid var(--model-line) }
 .model-choice, .model-star { background:transparent; border-color:transparent }
 .model-choice:hover, .model-star:hover, #modelAutomatic:hover { background:var(--hover, var(--vscode-list-hoverBackground, color-mix(in srgb, currentColor 9%, transparent))) }
@@ -242,6 +245,7 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
 .model-star { font-size:1.4rem; line-height:1; padding:.45rem; color:var(--model-muted) }
 .model-star[aria-pressed=true] { color:var(--model-accent) }
 #modelList button:focus-visible { outline-offset:-2px }
+#modelList .model-choice:focus-visible { outline:2px solid var(--model-accent); background:var(--hover,var(--vscode-list-hoverBackground, color-mix(in srgb, currentColor 9%, transparent))) }
 #modelEmpty, #modelStatus { font-size:.9em; margin:0; color:var(--model-muted) }
 #modelStatus:empty { display:none }
 
@@ -281,6 +285,8 @@ body #mode, body #actPermissions[data-automatic="true"] {
 #routerCandidate { flex:1 1 10rem; min-width:0 }
 #routerDialog .router-footer { margin-bottom:0; justify-content:flex-end }
 #routerStatus:empty { display:none }
+.settings-unsaved { margin:.3rem 0; color:var(--accent,var(--vscode-textLink-foreground,LinkText)); font-weight:600; font-size:.85em }
+#settingsDiscardDialog .tools { justify-content:flex-end; margin-bottom:0 }
 #mcpDialog { width:35rem; max-width:92vw; color:inherit; background:var(--surface,var(--vscode-editor-background,Canvas)) }
 #mcpDialog .mcp-help { margin:.3rem 0 1rem }
 #mcpOverview .tools, #mcpForm .tools { justify-content:flex-end; margin-bottom:0 }

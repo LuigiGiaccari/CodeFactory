@@ -11,7 +11,7 @@ function transcriptMatches(body, pattern) {
   }
   for (let node=walker.nextNode(); node; node=walker.nextNode()) {
     const parent = node.parentElement;
-    if (!node.length || parent.closest(".code-toolbar,.code-excerpt,.code-disclosure")) continue;
+    if (!node.length || parent.closest(".code-toolbar,.code-excerpt,.code-disclosure,.table-toolbar")) continue;
     const next = parent.closest("p,li,h1,h2,h3,h4,h5,h6,pre,td,th,summary") || body;
     if (next !== block) {
       finish();

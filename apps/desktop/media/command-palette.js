@@ -19,6 +19,9 @@
       ["sideFilterToggle","Search conversations","find chat titles messages",undefined,"Control+Shift+F"],
       ["findInConversation","Find in this conversation","search transcript current chat messages"],
       ["expandPrompt","","expand collapse prompt composer editor"],
+      ["attach","Attach files…","attachment upload text file document browse"],
+      ["attachImage","Attach image…","attachment upload image picture photo screenshot"],
+      ["sideAddSelection","Attach selected code","attachment selected lines snippet excerpt file preview","Select lines in a file first."],
       ["manageSchedule","Scheduled follow-up","schedule later reminder",conversation],
       ["parallel","Open parallel conversation","second chat window"],
       ["importChat","Import conversation","chat history"],
@@ -60,7 +63,7 @@
   function unavailable({target,requirement}) {
     if (target.hidden) return requirement || "Unavailable in this view.";
     if (target.disabled && !by("cancel").disabled) return "Wait for the current turn to finish.";
-    return target.disabled ? requirement || "Currently unavailable." : "";
+    return target.disabled ? target.dataset.unavailableReason || requirement || "Currently unavailable." : "";
   }
   function select(index) {
     const options = list.querySelectorAll('[role="option"]');
@@ -149,7 +152,7 @@
     select(matches.length ? Math.max(0,matches.indexOf(previous)) : -1);
   }
   const observer = new MutationObserver(() => { if (dialog.open) render(true); });
-  for (const {target} of actions) observer.observe(target,{attributes:true,attributeFilter:["hidden","disabled"]});
+  for (const {target} of actions) observer.observe(target,{attributes:true,attributeFilter:["hidden","disabled","data-unavailable-reason"]});
   input.oninput = () => render();
   input.onkeydown = event => {
     if (event.isComposing || !matches.length) return;

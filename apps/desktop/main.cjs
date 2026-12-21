@@ -156,6 +156,11 @@ async function initialize() {
     });
   }
   ipcMain.handle("codefactory:update-state", event => fromChat(event) ? updater.getState() : undefined);
+  ipcMain.handle("codefactory:installation", async event => {
+    const chat = fromChat(event);
+    if (!chat) throw Error("Open About in a conversation window.");
+    return {executable:process.execPath, dataFolder:app.getPath("userData"), profile:await chat.settingsFile("profile")};
+  });
   ipcMain.handle("codefactory:update", (event, action) => {
     const chat = fromChat(event);
     if (!chat) return;
@@ -818,8 +823,13 @@ async function initialize() {
       }
       selectedSessions.set(locationIdentity(sessionRoot),initialSession.sessionId);
     }
+    function conversationTitle() {
+      const project = currentProject()?.name;
+      const folder = currentWorkspace && (path.basename(currentWorkspace) || currentWorkspace);
+      return ["CodeFactory " + currentVersion, project, folder !== project && folder].filter(Boolean).join(" — ");
+    }
     const win = new BrowserWindow({
-      title: "CodeFactory",
+      title: conversationTitle(),
       icon: windowIcon,
       minWidth: 430,
       minHeight: 420,
@@ -845,6 +855,7 @@ async function initialize() {
         relaunchDisplayName: app.getName(),
       });
     }
+    win.on("page-title-updated", event => event.preventDefault());
     mainWindow = win;
     win.on("focus",()=>{mainWindow=win;});
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -985,6 +996,7 @@ async function initialize() {
       return recent.slice(0,8);
     }
     function reportSetup() {
+      if (!win.isDestroyed()) win.setTitle(conversationTitle());
       send({type:"desktopSetup", profileName:activeProfile ? path.basename(activeProfile.file) : "",
         projectMemoryAvailable:!!currentProjectId && activeProfile?.scope === sessionHome(),
         workspace:currentWorkspace, activePath:host.activeWorkspace(),
