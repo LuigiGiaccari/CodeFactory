@@ -84,6 +84,15 @@ module.exports = async function verifyQuickOpen(page,workspace) {
   assert.equal(recent[0],"src/example.js");
   assert.equal(recent[1],contentFile);
   assert.equal(new Set(recent).size,recent.length);
+  await page.locator("#quickOpenDialog").evaluate(async dialog => {
+    // Reopen before Chromium delivers the preceding dialog's close event.
+    const closed = new Promise(resolve => dialog.addEventListener("close",resolve,{once:true}));
+    dialog.querySelector('[aria-label="Close Quick Open"]').click();
+    document.getElementById("sideFindFile").click();
+    await closed;
+  });
+  assert.equal(await input.getAttribute("aria-expanded"),"true");
+  assert.deepEqual(await options.evaluateAll(nodes => nodes.map(n => n.dataset.path)),recent);
   await input.press("ArrowDown");
   await input.press("Enter");
   await page.waitForFunction(({start,end,top,left})=>{
