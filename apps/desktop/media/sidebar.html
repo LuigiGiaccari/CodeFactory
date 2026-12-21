@@ -59,9 +59,10 @@
       <div class="side-heading"><h3>Conversations</h3><button id="projectNewChat" class="project-action" type="button" aria-label="New project conversation">+ New chat</button></div>
       <button id="projectMultiChat" type="button" aria-haspopup="dialog" hidden>New multi-folder chat…</button>
       <p class="side-muted" id="projectChatScope" hidden></p>
-      <label id="projectSearchLocation" class="side-muted" for="projectSearchScope" hidden>Search location
+      <div id="projectSearchLocation" hidden>
+        <label class="side-muted" for="projectSearchScope">Search location</label>
         <select id="projectSearchScope"><option value="">All project folders</option></select>
-      </label>
+      </div>
       <input id="projectChatSearch" type="search" aria-label="Search project conversations" placeholder="Search titles and messages" maxlength="256" autocomplete="off" aria-controls="projectChats">
       <ul id="projectChats" aria-label="Project conversations"></ul>
       <p id="projectChatStatus" class="side-muted" role="status"></p>
