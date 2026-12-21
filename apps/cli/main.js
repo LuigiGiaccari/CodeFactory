@@ -157,6 +157,9 @@ async function main() {
   }
   if (streaming) process.once("SIGTERM", cancel);
   if (values.workspace === "") throw Error("Choose a directory with --workspace.");
+  for (const selector of ["model","profile"]) {
+    if (values[selector] !== undefined && !values[selector].trim()) throw Error("Choose an ID with --" + selector + ".");
+  }
   if ("source" in values && command !== "history") throw Error("Use --source with history.");
   if ("through-turn" in values && command !== "compact") throw Error("Use --through-turn with compact.");
   if ("budget" in values && command !== "cost") throw Error("Use --budget with cost.");
