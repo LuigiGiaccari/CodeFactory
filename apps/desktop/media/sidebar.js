@@ -277,7 +277,7 @@
   }
   const openQuickFile = createQuickOpen(by,
     (query,repo) => api.files({action:"find",query,workspaceKey,...searchScope(repo)}),
-    (path,line,saved,repository,repositoryLabel) => openWorkspaceFile(path,line,undefined,{
+    (path,line,column,saved,repository,repositoryLabel) => openWorkspaceFile(path,line,column,{
       saved:saved && {...saved,changed:false},repository,repositoryLabel}),
     fileHistory.recent);
   by("chat").addEventListener("open-workspace-file", event => {

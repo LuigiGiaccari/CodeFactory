@@ -22,12 +22,13 @@ function scheduleFields(input) {
     throw Error("Choose a first run in the future.");
   if (!Number.isInteger(remaining) || remaining < 1 || remaining > 10)
     throw Error("Choose between 1 and 10 runs.");
-  if (!Number.isInteger(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 43200)
+  const validInterval=Number.isInteger(intervalMinutes) && intervalMinutes>=1 && intervalMinutes<=43200;
+  if (remaining>1 && !validInterval)
     throw Error("Choose an interval of 1 minute to 30 days.");
   for (const route of [model,profile]) {
     if (route != null && (typeof route !== "string" || route.length > 256)) throw Error("Select a valid model or profile.");
   }
-  return {id:randomUUID(),prompt:prompt.trim(),nextAt,remaining,intervalMinutes,
+  return {id:randomUUID(),prompt:prompt.trim(),nextAt,remaining,intervalMinutes:validInterval ? intervalMinutes : 20,
     ...(model && {model}),...(profile && {profile})};
 }
 

@@ -4,7 +4,8 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const {createProject, projectById, extendProject, selectedFolders, availableFolder,
-  workspaceIdentity, projectHome, projectSessions, searchProjectSessions, reconnectProjectFolder} = require("../projects.cjs");
+  workspaceIdentity, projectHome, projectSessions, searchProjectSessions, reconnectProjectFolder,
+  removeProjectFolder,undoProjectFolderRemoval} = require("../projects.cjs");
 
 test("projects own their chat history across folders, including folders shared with other projects", async t => {
   const {createEngine} = await import("../../../packages/engine/index.js");
@@ -76,6 +77,16 @@ test("projects own their chat history across folders, including folders shared w
   const {setWorkspaceStorageAliases} = await import("../../../packages/engine/workspace-storage.js");
   setWorkspaceStorageAliases(home,reconnected.folderIdentities);
   assert.equal(workspaceIdentity(reconnected,replacement),workspaceIdentity(research,roots[0]));
+  const detached = removeProjectFolder(reconnected,replacement);
+  assert.equal(detached.lastFolder,roots[1]);
+  assert.deepEqual(detached.folders,[roots[1]]);
+  assert.throws(()=>undoProjectFolderRemoval(detached,"stale"),/changed/);
+  const restored = undoProjectFolderRemoval(detached,detached.removedFolder.token);
+  assert.deepEqual(restored.folders,reconnected.folders);
+  assert.equal(workspaceIdentity(restored,replacement),workspaceIdentity(research,roots[0]));
+  const addedAgain = extendProject(detached,[replacement]);
+  assert.equal(addedAgain.removedFolder,undefined);
+  assert.equal(workspaceIdentity(addedAgain,replacement),workspaceIdentity(research,roots[0]));
   assert.deepEqual((await (await engineFor(reconnected)).sessions(replacement)).map(row=>row.sessionId),[imported.sessionId]);
   assert.throws(()=>reconnectProjectFolder(research,roots[0],roots[1]),/already in this project/);
   await fs.mkdir(shared);

@@ -116,23 +116,25 @@ async function findFiles(workspace, input, searchWorkspace, signal) {
     throw Error("Enter a filename or relative path of up to 256 characters.");
   const query = input.trim().replaceAll("\\","/").replace(/^(?:\.\/)+/,"");
   if (!query) return {paths:[],truncated:false};
-  const [name, number, ...extra] = query.split(":");
-  if (number !== undefined && (!/^[0-9]+$/.test(number) || Number(number) < 1 ||
-      Number(number) > Number.MAX_SAFE_INTEGER-128 || extra.length))
+  const [name, number, column, ...extra] = query.split(":");
+  const positive = value => /^[0-9]+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0;
+  if (number !== undefined && (!positive(number) || Number(number) > Number.MAX_SAFE_INTEGER-128))
     throw Error("Enter a positive line number after the colon.");
+  if (column !== undefined && (!positive(column) || extra.length))
+    throw Error("Enter a positive column number after the second colon.");
   if (!name || !name.replace(/\/$/,"").split("/").every(allowedName)) throw Error("Enter a workspace-relative filename or path.");
-  const line = number === undefined ? undefined : Number(number);
+  const location = {line:number === undefined ? undefined : Number(number), ...(column !== undefined && {column:Number(column)})};
   const root = (await locate(workspace,"",true)).file;
   signal?.throwIfAborted();
   // An exact path is usable even for an ignored file or a very large project.
   const exact = await locate(root,name,false).then(
     async ({file}) => path.relative(root,await fs.realpath(file)).split(path.sep).join("/"),() => undefined);
-  if (exact && name.includes("/")) return {paths:[exact],line,truncated:false};
+  if (exact && name.includes("/")) return {paths:[exact],...location,truncated:false};
   let listing;
   try { listing = await searchWorkspace({query:name,mode:"path"},root,signal); }
   catch (error) {
     signal?.throwIfAborted();
-    if (exact) return {paths:[exact],line,truncated:true};
+    if (exact) return {paths:[exact],...location,truncated:true};
     throw error;
   }
   const {matches,truncated} = JSON.parse(listing);
@@ -143,7 +145,7 @@ async function findFiles(workspace, input, searchWorkspace, signal) {
     if (paths.includes(match.path) || !await locate(root,match.path,false).then(() => true,() => false)) continue;
     paths.push(match.path);
   }
-  return {paths,line,truncated};
+  return {paths,...location,truncated};
 }
 
 async function findText(workspace, query, searchWorkspace, signal, selectedPath, {folder,fileGlob} = {}, cursor, pageSize) {
@@ -222,6 +224,7 @@ async function findInRepositories(request,folders,searchWorkspace,signal,checkRo
     } else {
       combined.files.push(...found.paths.map(path => ({path,...tag})));
       combined.line = found.line;
+      if (found.column !== undefined) combined.column = found.column;
     }
     combined.truncated ||= found.truncated;
     if (combined.nextCursor) break;

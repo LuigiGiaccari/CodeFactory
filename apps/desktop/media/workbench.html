@@ -20,6 +20,7 @@
   <button id="conversationActionsToggle" type="button" popovertarget="conversationActionsMenu" aria-label="Conversation actions" title="Conversation actions">Actions<span class="disclosure-arrow" aria-hidden="true"></span></button>
   <div id="conversationActionsMenu" class="workbench-menu" popover="auto" role="group" aria-label="Conversation actions">
     <div class="conversation-reference"><span>Conversation ID</span><code id="conversationRef" hidden></code></div>
+    <button id="findInConversation" type="button" aria-controls="transcriptFind" aria-keyshortcuts="Control+F">Find in this conversation</button>
     <button id="copyPrompt" type="button" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg>Copy original prompt</button>
     <button id="renameChat" type="button" aria-haspopup="dialog" aria-controls="renameChatDialog" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg>Rename conversation</button>
     <button id="exportChat" type="button" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-export"/></svg>Export conversation as Markdown</button>
@@ -70,6 +71,13 @@
   <select id="sessions" aria-label="Saved conversations" hidden><option value="">Conversations</option></select>
   <div class="conversation-content">
     <div class="transcript-pane">
+      <div id="transcriptFind" role="search" aria-label="Find in this conversation" hidden>
+        <input id="transcriptQuery" type="text" placeholder="Find in this conversation" aria-label="Find in this conversation" autocomplete="off" maxlength="512">
+        <span id="transcriptMatchCount" role="status"></span>
+        <button id="transcriptPrevious" type="button" aria-label="Previous conversation match" title="Previous match (Shift+Enter)">↑</button>
+        <button id="transcriptNext" type="button" aria-label="Next conversation match" title="Next match (Enter)">↓</button>
+        <button id="transcriptFindClose" type="button" aria-label="Close conversation search" title="Close (Esc)">×</button>
+      </div>
       <button id="earlier" type="button" hidden>Load earlier messages</button>
       <section id="chat" aria-label="Conversation" role="log" tabindex="0"></section>
       <button id="jumpLatest" type="button" hidden>Jump to latest</button>

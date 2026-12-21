@@ -9,7 +9,7 @@ import { summarizeCosts } from "../packages/engine/accounting.js";
 import { restartActions } from "../packages/engine/restart.js";
 import { compactContext, estimateTokens, projected } from "../packages/engine/context.js";
 import { secondaryText, suggest } from "../packages/engine/suggestions.js";
-import { expandJournal, historyPage, openingPrompt, packJournal, saveTurnWork } from "../packages/engine/history.js";
+import { expandJournal, historyPage, inferencePage, openingPrompt, packJournal, saveTurnWork } from "../packages/engine/history.js";
 
 test("copy recovers the first main prompt from archived and legacy conversations",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-opening-prompt-"));
@@ -33,6 +33,16 @@ test("copy recovers the first main prompt from archived and legacy conversations
   await assert.rejects(openingPrompt(home,{messages:[]}),/no opening prompt/);
   await assert.rejects(openingPrompt(home,{messages:[{role:"user",content:"Image: a.png"}],
     restartTurns:[{start:0,attachments:{promptLength:0}}]}),/no prompt text/);
+});
+
+test("failed-call pages preserve ledger positions across successes and page boundaries",async ()=>{
+  const ledger=Array.from({length:304},(_,index)=>({status:index%2 ? "failed" : "success",model:"review"}));
+  const first=await inferencePage(null,{ledger},undefined,{});
+  const older=await inferencePage(null,{ledger},first.before,{});
+  assert.equal(first.inferences.length,100);
+  assert.equal(older.before,null);
+  assert.deepEqual([...older.inferences,...first.inferences].map(call=>call.index),
+    Array.from({length:152},(_,index)=>2*(index+1)));
 });
 
 test("usage insights page archived calls and export full accounting without transcript or preview data",async t=>{
@@ -62,6 +72,10 @@ test("usage insights page archived calls and export full accounting without tran
   assert.ok(Number.isFinite(Date.parse(newest.startedAt)));
   assert.deepEqual(newest.inferences.map(call=>call.index),Array.from({length:100},(_,i)=>i+114));
   const middle=await engine.requestInsights({...scope,before:newest.before});
+  assert.equal(newest.cost.failedCalls,71);
+  const failed=await engine.requestInsights({...scope,failures:{model:"b"}});
+  assert.equal(failed.before,null);
+  assert.deepEqual(failed.inferences.map(call=>call.index),Array.from({length:36},(_,index)=>2+6*index));
   const oldest=await engine.requestInsights({...scope,before:middle.before});
   assert.equal(oldest.before,null);
   assert.equal(oldest.inferences.length,12);

@@ -358,7 +358,7 @@ export function createChatHost(api) {
         await activateWorkspace();
       } else if (message.type === "addProjectFolder") {
         await api.addProjectFolder?.(message.id);
-      } else if (["chooseWorkspace","openProject","openSidebarConversation","createProject","reconnectProjectFolder"].includes(message.type)) {
+      } else if (["chooseWorkspace","openProject","openSidebarConversation","createProject","reconnectProjectFolder","removeProjectFolder","undoProjectFolderRemoval"].includes(message.type)) {
         const firstWorkspace = !baseWorkspace;
         const setupKey = firstWorkspace && locationKey();
         if (message.workspaceKey && message.workspaceKey !== locationKey()) return;
@@ -465,8 +465,14 @@ export function createChatHost(api) {
           post("subagentConversation",{conversationKey:key,id:message.id,error:"Could not load this conversation. Reopen it to try again."});
         }
       } else if (message.type === "historyPage") {
-        const page=await (await getEngine()).conversationPage({workspace,sessionId,before:message.before});
-        post("historyPage",{...page,prepend:message.before!=null,gapAfter:message.gapAfter});
+        const key=conversationKey, scope={workspace,sessionId,before:message.before};
+        if (message.conversationKey!==undefined && message.conversationKey!==key) return;
+        try {
+          const page=await (await getEngine()).conversationPage(scope);
+          if (key===conversationKey) post("historyPage",{...page,conversationKey:key,prepend:message.before!=null,gapAfter:message.gapAfter});
+        } catch (error) {
+          if (key===conversationKey) post("historyPageError",{conversationKey:key,message:"Could not load earlier messages. "+error.message});
+        }
       } else if (message.type === "openRestartOrigin" || message.type === "returnToRestart") {
         if (!sessionId || message.conversationKey !== conversationKey || message.workspaceKey !== locationKey()) return;
         const instance = await getEngine();
@@ -556,7 +562,11 @@ export function createChatHost(api) {
         if (key!==conversationKey || !scope.sessionId) return;
         const instance=await getEngine();
         if (key!==conversationKey || lifetime.signal.aborted) return;
-        if (sent) await instance.sendMessage({...scope,to:message.to,text:message.text});
+        if (sent) {
+          const draftKey=locationKey()+"."+scope.sessionId;
+          await instance.sendMessage({...scope,to:message.to,text:message.text});
+          post("mailDelivered",{draftKey,to:message.to,text:message.text,ticket:message.ticket});
+        }
         let result;
         try {
           const page=await instance.inbox({...scope,before:message.before});
@@ -640,7 +650,8 @@ export function createChatHost(api) {
               ...(!sessionId && {mode,actPermissions:await permissionsForNewTurn(instance)})});
             if (!sessionId) await refreshSession(result.sessionId);
           }
-          const state=await instance.requestInsights({workspace,sessionId:activeUsageSession || sessionId,before:message.before});
+          const state=await instance.requestInsights({workspace,sessionId:activeUsageSession || sessionId,
+            before:message.before,failures:message.failures});
           if (key===conversationKey) post("requestInsights",{conversationKey:key,requestedBefore:message.before,ticket:message.ticket,...state});
         } catch (error) {
           if (key===conversationKey) post("requestInsightsError",{conversationKey:key,ticket:message.ticket,message:error.message});
@@ -1262,7 +1273,7 @@ export function createChatHost(api) {
     }
     const foreground = !["ready","historyPage","jobList","inbox",...usageReads].includes(message.type);
     const changesContext = startsRun ||
-      ["new","resume","fork","openRestartOrigin","returnToRestart","chooseWorkspace","openProject","openSidebarConversation","createProject","reconnectProjectFolder","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
+      ["new","resume","fork","openRestartOrigin","returnToRestart","chooseWorkspace","openProject","openSidebarConversation","createProject","reconnectProjectFolder","removeProjectFolder","undoProjectFolderRemoval","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
     if (changesContext || (foreground && suggestionRequest?.automatic)) suggestionRequest?.controller.abort();
     if (changesContext || ["saveMcpServer","setMcpServerEnabled"].includes(message.type)) connectionTest?.controller.abort();
     // Keep reports, previews and workspace changes in arrival order, including

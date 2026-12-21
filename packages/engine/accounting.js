@@ -137,6 +137,7 @@ function accumulateGroup(entries, previous) {
     tokenCoverage: Object.fromEntries(counters.map(key => [key, 0])), currencies: []
   };
   const {tokens, tokenCoverage} = summary;
+  summary.failedCalls ??= 0;
   summary.cacheHitCalls ??= 0;
   summary.tokenMix ??= {...emptyTokenMix(),unclassified:tokens.totalTokens ?? 0,
     incompleteCalls:Math.max(0,summary.calls-(tokenCoverage.totalTokens ?? 0))};
@@ -153,6 +154,7 @@ function accumulateGroup(entries, previous) {
     const aggregate=entry.kind==="import-total";
     if (aggregate) summary.importedTotals=true;
     else summary.calls++;
+    if (!aggregate && entry.status === "failed") summary.failedCalls++;
     const usage = normalizedUsage(entry.usage) ?? {};
     addTokenMix(summary.tokenMix,usage,aggregate);
     if (!aggregate && usage.cachedInputTokens > 0) summary.cacheHitCalls++;

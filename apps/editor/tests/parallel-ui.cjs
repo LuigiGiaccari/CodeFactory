@@ -182,6 +182,22 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     assert.equal(await address.inputValue(),senderId);
     assert.equal(await text.inputValue(),"Draft reply to the sender");
     await recipient.locator("#closeMail").click();
+    const switchWriter=async id=>{
+      await recipient.locator("#sessions").selectOption(id,{force:true});
+      await recipient.waitForFunction(value=>document.querySelector("#sessions").value===value &&
+        document.querySelector("#status").textContent.includes("Conversation selected"),id);
+      await clickTool(recipient,"#mail");
+      await recipient.waitForFunction(()=>!document.querySelector("#refreshMail").disabled);
+    };
+    await switchWriter(senderId);
+    assert.equal(await text.inputValue(),"");
+    await recipient.locator("#closeMail").click();
+    await switchWriter(recipientId);
+    assert.equal(await address.inputValue(),senderId);
+    assert.equal(await text.inputValue(),"Draft reply to the sender");
+    await address.selectOption("");
+    assert.equal(await text.inputValue(),"Draft for another conversation");
+    await recipient.locator("#closeMail").click();
     await send(recipient,follow);
     await reply(recipient,"Confirmed the widget suite passed.");
     await require("./conversation-tools.cjs").openWritingTools(recipient);

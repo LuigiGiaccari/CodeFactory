@@ -55,7 +55,8 @@ test("Quick Open ranks filenames, accepts scoped paths and line numbers, and ski
     assert.deepEqual(await find(relative),{paths:["src/total.js"],line:8,truncated:false});
   }
   assert.deepEqual((await find("src/")).paths,["src/total.js"]);
-  for (const query of ["../","/absolute",".git/config","total.js:0","total.js:-2","total.js:2:3"]) await assert.rejects(find(query));
+  assert.deepEqual(await find("src/total.js:2:3"),{paths:["src/total.js"],line:2,column:3,truncated:false});
+  for (const query of ["../","/absolute",".git/config","total.js:0","total.js:-2","total.js:2:0","total.js:2:3:4"]) await assert.rejects(find(query));
 });
 
 test("Quick Open can open a root filename when the checkout cannot be searched", async t => {

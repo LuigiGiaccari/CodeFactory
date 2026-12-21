@@ -255,7 +255,7 @@ function conversationCitation(label,target) {
     budgetText.title = budgetDetails.textContent;
     budgetDetails.hidden = false;
   }
-  const actions = conversationActions(by,post);
+  const actions = conversationActions(by,post,mailDraftStorage(editor));
   const prompt = by("prompt");
   const pastes = !editor && by("pastedText") ? compactPasteControls(prompt,by("pastedText"),by("status"),by) : undefined;
   const composerText = () => pastes ? pastes.text() : prompt.value;
@@ -287,7 +287,7 @@ function conversationCitation(label,target) {
   const mcpSettings = mcpServerControls(by, post, estimateDraft);
   const routerSettings = routerSettingsControls(by, post, estimateDraft);
   let before;
-  by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before});};
+  by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before,conversationKey:reportingKey});};
   const chat = by("chat"),
     status = by("status");
   let selectedPreset = "", missingPreset = false, savingPreset = false;
@@ -316,12 +316,34 @@ function conversationCitation(label,target) {
     const date=new Date(time);
     return new Date(time-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
   }
+  function scheduleInstant() {
+    const at=by("scheduleAt").value;
+    // Keep precision and the original side of a daylight-saving overlap when editing.
+    if (editingSchedule && [at,at+":00"].includes(localScheduleTime(editingSchedule.nextAt))) return editingSchedule.nextAt;
+    return new Date(at).getTime();
+  }
+  function drawSchedulePreview() {
+    const repeat=by("scheduleFrequency").value==="repeat";
+    by("scheduleRecurrence").hidden=!repeat;
+    by("scheduleCount").disabled=by("scheduleInterval").disabled=!repeat;
+    const count=repeat ? Number(by("scheduleCount").value) : 1;
+    const minutes=repeat ? Number(by("scheduleInterval").value) : 0;
+    const start=scheduleInstant();
+    const valid=Number.isFinite(start) && (!repeat || (Number.isInteger(count) && count>=2 && count<=10 &&
+      Number.isInteger(minutes) && minutes>=1 && minutes<=43200));
+    const times=valid ? Array.from({length:count},(_,i)=>new Date(start+i*minutes*60000).toLocaleString()) : [];
+    by("schedulePreview").textContent=times.length ? (repeat ? "Planned local runs · " : "Runs once · ")+times.join(" · ") : "";
+  }
+  by("scheduleFrequency").onchange=drawSchedulePreview;
+  for (const id of ["scheduleCount","scheduleAt","scheduleInterval"]) by(id).oninput=drawSchedulePreview;
   function fillScheduleForm(item) {
     updateScheduleDraft(item ? item.prompt : composerText());
     by("schedulePrompt").value=scheduleDraft;
     by("scheduleAt").value=localScheduleTime(item?.nextAt ?? Date.now()+20*60000);
-    by("scheduleCount").value=item?.remaining ?? 1;
+    by("scheduleFrequency").value=item?.remaining>1 ? "repeat" : "once";
+    by("scheduleCount").value=item?.remaining>1 ? item.remaining : 2;
     by("scheduleInterval").value=item?.intervalMinutes ?? 20;
+    drawSchedulePreview();
   }
   function drawSchedule(item) {
     schedule = item;
@@ -372,13 +394,11 @@ function conversationCitation(label,target) {
       return;
     }
     by("scheduleStatus").textContent = "";
-    const at=by("scheduleAt").value;
-    const fields={conversationKey:reportingKey,prompt:scheduleDraft,remaining:Number(by("scheduleCount").value),
-      intervalMinutes:Number(by("scheduleInterval").value),nextAt:new Date(at).getTime()};
+    const repeat=by("scheduleFrequency").value==="repeat";
+    const fields={conversationKey:reportingKey,prompt:scheduleDraft,remaining:repeat ? Number(by("scheduleCount").value) : 1,
+      ...(repeat && {intervalMinutes:Number(by("scheduleInterval").value)}),nextAt:scheduleInstant()};
     if (editingSchedule) {
       const {id,nextAt,remaining}=editingSchedule;
-      // datetime-local omits precision and timezone. Keep the saved instant if the field is unchanged.
-      if (at===localScheduleTime(nextAt) || at+":00"===localScheduleTime(nextAt)) fields.nextAt=nextAt;
       savingScheduleEdit=true;
       by("saveSchedule").disabled=true;
       by("cancelScheduleEdit").disabled=true;
@@ -474,7 +494,7 @@ function conversationCitation(label,target) {
       historyGap.onclick = () => {
         if (historyGap.getAttribute("aria-busy") === "true") return;
         historyGap.setAttribute("aria-busy","true");
-        post("historyPage",{before:Number(historyGap.dataset.before),gapAfter:index});
+        post("historyPage",{before:Number(historyGap.dataset.before),gapAfter:index,conversationKey:reportingKey});
       };
       target.after(historyGap);
     }
@@ -1169,6 +1189,7 @@ function conversationCitation(label,target) {
         if (!editor && transport.secondary) localStorage.removeItem("codefactory.draft."+m.draftKey+suffix);
       }
     } else if (m.type === "clear") {
+      transcript?.search.close(false);
       agents.reset();
       submittedDraft=undefined;
       if (reservedSchedule) { reservedSchedule = undefined; lock(false); }
@@ -1222,7 +1243,14 @@ function conversationCitation(label,target) {
       if (m.returnedToRestart) prompt.focus({preventScroll:true});
       by("sessions").value = m.sessionId;
       by("report").hidden = false;
+    } else if (m.type === "historyPageError") {
+      if (m.conversationKey!==reportingKey) return;
+      by("earlier").disabled=locked;
+      historyGap?.removeAttribute("aria-busy");
+      transcript?.search.failed(m.message);
+      status.textContent=m.message;
     } else if (m.type === "historyPage") {
+      if (m.conversationKey!==undefined && m.conversationKey!==reportingKey) return;
       if (m.gapAfter != null) {
         if (!historyGap?.isConnected) return;
         const next = historyGap.nextSibling;
