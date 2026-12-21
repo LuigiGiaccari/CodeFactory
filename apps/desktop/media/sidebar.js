@@ -275,6 +275,7 @@
     searchFolderKey = key;
     for (const id of ["quickOpenRepository","fileTextRepository"]) {
       const picker = by(id);
+      const selected = picker.value;
       picker.parentElement.hidden = folders.length < 2;
       picker.replaceChildren();
       if (folders.length > 1) {
@@ -283,12 +284,13 @@
         picker.add(primary);
         picker.add(new Option("All chat folders","*"));
         for (const entry of folders.slice(1)) picker.add(new Option(entry.repositoryLabel,entry.repository));
+        if ([...picker.options].some(option => option.value === selected)) picker.value = selected;
       }
     }
-    if (by("quickOpenDialog").open) by("quickOpenDialog").close();
     textSearch.changeWorkspace(!!workspaceKey);
+    return true;
   }
-  const openQuickFile = createQuickOpen(by,
+  const quickOpen = createQuickOpen(by,
     (query,repo) => api.files({action:"find",query,workspaceKey,...searchScope(repo)}),
     (path,line,column,saved,repository,repositoryLabel) => openWorkspaceFile(path,line,column,{
       saved:saved && {...saved,changed:false},repository,repositoryLabel}),
@@ -1553,7 +1555,7 @@
     if (m.type === "showProjects") {
       showProjects();
     } else if (m.type === "openQuickFile") {
-      openQuickFile();
+      quickOpen.open();
     } else if (m.type === "openSelectionPreview" && m.conversationKey === conversationKey) {
       const origin={view,expanded,path:m.path,repository:m.repository || ""};
       openWorkspaceFile(m.path,undefined,undefined,{repository:m.repository,
@@ -1568,14 +1570,17 @@
       }
       conversationKey = m.conversationKey;
       updateSelection();
+      const sessionChanged = activeId !== m.sessionId;
       activeId = m.sessionId;
       fileHistory.scope(workspaceKey,activeId);
+      if (sessionChanged || quickOpen.awaitingWorkspace) quickOpen.changeScope();
       changedFiles.setScope(workspaceKey,activeId);
       refreshSessions(m.sessions);
     } else if (m.type === "workflowState" && conversationKey && conversationKey === m.conversationKey) {
       fileSessionId = m.sessionId;
-      setSearchRepositories(m.fileRepositories);
+      const changedSearchScope = setSearchRepositories(m.fileRepositories);
       setPreviewRepositories(m.state.projectRoots || []);
+      if (changedSearchScope) quickOpen.changeScope();
       restartOrigin = m.state.forkedFrom;
       returnToRestart = m.returnToRestart;
       showRestartLinks();
@@ -1592,12 +1597,12 @@
       for (const button of [railButtons.diffs, railButtons.files, by("railTerminal")]) button.disabled = !m.hasWorkspace;
       if (!m.hasWorkspace && (projectTool === "files" || projectTool === "diffs")) closeProjectTool();
       hierarchy.setWorkspace(workspaceKey,m.projectId);
+      fileSessionId = undefined;
       setSearchRepositories();
       textDrafts.clear();
       attachmentDrafts.clear();
       textSearch.changeWorkspace(!!workspaceKey);
       by("sideFindFile").disabled = !workspaceKey;
-      if (by("quickOpenDialog").open) by("quickOpenDialog").close();
       if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();
       if (renameDialog.open) closeRename();
       by("sideOrganizeStatus").textContent = "";
@@ -1613,12 +1618,15 @@
       fileTabs.scope(workspaceKey);
       setPreviewRepositories([]);
       fileHistory.scope(workspaceKey,undefined);
+      quickOpen.changeScope();
       fileTree.replaceChildren();
       delete fileTree.dataset.pages;
       treeRequested = false;
       if (isPaneVisible("files") && workspaceKey) reloadTree();
     } else if (m.type === "resumed" || m.type === "clear") {
       pickerOrigin=undefined;
+      fileSessionId = undefined;
+      quickOpen.changeScope(true);
       setSearchRepositories();
       CSS.highlights.delete("conversation-match");
       if (m.type === "resumed" && Number.isSafeInteger(m.focusIndex) && m.focusText)

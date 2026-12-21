@@ -80,13 +80,43 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.waitForFunction(()=>!document.querySelector("#prompt").readOnly);
   await page.getByText("This chat can also read " + [first,extra].join(", "),{exact:true}).waitFor();
   await send("Review the measurements");
-  await folders.getByTitle(first,{exact:true}).click();
-  await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
-  await page.waitForFunction(() => !document.querySelector("#chat article"));
-  await page.keyboard.press("Control+p");
-  await page.locator("#quickOpenDialog[open]").waitFor();
+  await fs.writeFile(path.join(first,"calibration-reference.txt"),"Calibration reference");
+  // Exercise an accelerator between clearing the transcript and delivering the new location and roots.
+  const resumeScope = await app.evaluateHandle(({BrowserWindow})=>{
+    const contents = BrowserWindow.getAllWindows()[0].webContents, send = contents.send;
+    const queued = [];
+    let hold = false;
+    contents.send = function(channel,message,...args) {
+      if (channel === "codefactory:response") {
+        if (hold) { queued.push([channel,message,...args]); return; }
+        if (message.type === "clear") hold = true;
+      }
+      return send.call(this,channel,message,...args);
+    };
+    return () => {
+      contents.send = send;
+      for (const args of queued) send.apply(contents,args);
+    };
+  });
+  const quickInput = page.locator("#quickOpenInput");
+  try {
+    await folders.getByTitle(first,{exact:true}).click();
+    await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
+    await page.waitForFunction(() => !document.querySelector("#chat article"));
+    await page.keyboard.press("Control+p");
+    await page.locator("#quickOpenDialog[open]").waitFor();
+    await page.getByText("Loading workspace…",{exact:true}).waitFor();
+    assert.equal(await page.locator("#quickOpenResults [role=option]").count(),0);
+    await quickInput.fill("calibration-reference");
+  } finally {
+    await resumeScope.evaluate(resume=>resume());
+    await resumeScope.dispose();
+  }
+  await page.waitForFunction(()=>document.querySelector("#quickOpenRepository").options.length > 1);
+  await page.locator("#quickOpenResults [data-path='calibration-reference.txt']").waitFor();
+  assert.equal(await quickInput.inputValue(),"calibration-reference");
   assert.equal(await page.locator("#quickOpenResults [data-path='results.txt']").count(),0);
-  await page.locator("#quickOpenInput").press("Escape");
+  await quickInput.press("Escape");
   await send("Review the calibration");
   assert.equal(await chats.locator("button[data-chat]").count(),2);
   const calibrationId = await chats.locator("button[data-chat]").filter({hasText:"Review the calibration"}).getAttribute("data-chat");

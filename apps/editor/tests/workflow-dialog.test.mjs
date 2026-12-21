@@ -456,6 +456,29 @@ for (const client of ["desktop","editor"]) test(client+" schedules follow-ups, s
   assert.equal(ui.get("schedulePrompt")["aria-describedby"],"scheduleLength");
 });
 
+for (const client of ["desktop","editor"]) test(client+" refuses a nonexistent local time and preserves an existing DST overlap",t=>{
+  const previousZone=process.env.TZ;
+  process.env.TZ="America/New_York";
+  t.after(()=>{if (previousZone===undefined) delete process.env.TZ; else process.env.TZ=previousZone;});
+  const ui=view(client), conversationKey="dst";
+  ui.receive({type:"ready",sessions:[{sessionId:"saved"}],sessionId:"saved",conversationKey,modelCatalog:[],favoriteModels:[],presets:[]});
+  // The second 01:30 after the clocks fall back is one hour later than the default interpretation.
+  const item={id:"saved",prompt:"Saved follow-up",nextAt:Date.parse("2030-11-03T01:30:00.250-05:00"),remaining:1,intervalMinutes:20};
+  ui.receive({type:"scheduleState",conversationKey,item});
+  ui.click("manageSchedule");
+  ui.click("editSchedule");
+  const at=ui.get("scheduleAt"), submit=()=>ui.get("scheduleForm").onsubmit({preventDefault(){}});
+  at.value="2030-03-10T02:30";
+  at.oninput();
+  submit();
+  assert.ok(!ui.sent.some(message=>message.type==="editSchedule"));
+  assert.match(ui.get("scheduleStatus").textContent,/local time/i);
+  at.value="2030-11-03T01:30";
+  at.oninput();
+  submit();
+  assert.equal(ui.sent.at(-1).nextAt,item.nextAt);
+});
+
 for (const client of ["desktop","editor"]) test(client+" keeps a stale edit visible and lets the user review a concurrently advanced schedule",()=>{
   const ui=view(client), conversationKey="editing";
   ui.receive({type:"ready",sessions:[{sessionId:"saved"}],sessionId:"saved",conversationKey,modelCatalog:[],favoriteModels:[],presets:[]});

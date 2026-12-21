@@ -14,7 +14,6 @@ async function reviewCrash({ parent, report, file, preview, publish, keep }) {
     webPreferences: {
       preload: path.join(__dirname, "crash-review-preload.cjs"),
       sandbox: true, contextIsolation: true, nodeIntegration: false,
-      additionalArguments: ["--codefactory-theme=" + (nativeTheme.shouldUseDarkColors ? "dark" : "light")],
     },
   });
   const contents = win.webContents;
