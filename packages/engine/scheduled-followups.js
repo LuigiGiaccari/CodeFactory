@@ -1,0 +1,55 @@
+import { randomUUID } from "node:crypto";
+import { readJson, updateFile } from "./private-json.js";
+import { preferenceStem } from "./sessions.js";
+
+export const stopScheduleTool = {type:"function",function:{name:"finish_scheduled_followups",
+  description:"Cancel the remaining runs of this schedule when the user's stated stop condition is satisfied.",
+  parameters:{type:"object",properties:{},additionalProperties:false}}};
+
+async function fileFor(home, {workspace,sessionId}) {
+  return (await preferenceStem(home,workspace,sessionId))+".schedule";
+}
+
+export async function scheduledFollowup(home, scope) {
+  return (await readJson(await fileFor(home,scope),{})).schedule ?? null;
+}
+
+export async function scheduleFollowup(home, input) {
+  const {prompt,nextAt,remaining,intervalMinutes,model,profile} = input;
+  if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 8000)
+    throw Error("Enter a follow-up of 1 to 8,000 characters.");
+  if (!Number.isSafeInteger(nextAt) || nextAt <= Date.now() || nextAt > 8640000000000000)
+    throw Error("Choose a first run in the future.");
+  if (!Number.isInteger(remaining) || remaining < 1 || remaining > 10)
+    throw Error("Choose between 1 and 10 runs.");
+  if (!Number.isInteger(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 43200)
+    throw Error("Choose an interval of 1 minute to 30 days.");
+  for (const route of [model,profile]) {
+    if (route != null && (typeof route !== "string" || route.length > 256)) throw Error("Select a valid model or profile.");
+  }
+  const schedule = {id:randomUUID(),prompt:prompt.trim(),nextAt,remaining,intervalMinutes,
+    ...(model && {model}),...(profile && {profile})};
+  return updateFile(await fileFor(home,input),{},data=>{
+    if (data.schedule) throw Error("Cancel the existing follow-up before scheduling another.");
+    return data.schedule = schedule;
+  },"Scheduled follow-up",1000);
+}
+
+export async function cancelScheduledFollowup(home, scope, id) {
+  return updateFile(await fileFor(home,scope),{},data=>{
+    if (!data.schedule || data.schedule.id !== id) throw Error("The schedule changed. Open it again.");
+    delete data.schedule;
+  },"Scheduled follow-up",1000);
+}
+
+// Called only after obtaining the conversation writer lock. Commit the occurrence
+// before dispatch so reopening the same chat cannot repeat an external action.
+export async function claimScheduledFollowup(home, scope, id) {
+  return updateFile(await fileFor(home,scope),{},data=>{
+    const now = Date.now(), current = data.schedule;
+    if (!current || current.id !== id || current.nextAt > now) return null;
+    if (current.remaining === 1) delete data.schedule;
+    else data.schedule = {...current,remaining:current.remaining-1,nextAt:now + current.intervalMinutes*60000};
+    return current;
+  },"Scheduled follow-up",1000);
+}

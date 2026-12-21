@@ -165,5 +165,14 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
 .mcp-env-row { border-left:2px solid var(--side-edge,GrayText); padding-left:.6rem; margin-bottom:.65rem }
 .mcp-env-row input, .mcp-env-row select { flex:1 1 8rem; min-width:0 }
 #mcpStatus:empty { display:none }
+.chat-citation {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 #rewriteDialog { max-width:min(42rem,90vw) }
 #rewriteDialog pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:24vh; overflow:auto }

@@ -7,6 +7,7 @@ import { runCommand } from "./command.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { relativeRulePath } from "./rules.js";
 import { projectRootPaths } from "./workspace-storage.js";
+import { sessionPermissions } from "./act-permissions.js";
 
 export function validMode(mode) {
   if (!["ask", "plan", "act"].includes(mode)) throw new Error("Choose Ask, Plan or Act.");
@@ -141,5 +142,5 @@ export async function modeCall(call, {home, root, session, approveEdit, approveC
       return workspaceCall({...call,arguments:JSON.stringify({...JSON.parse(call.arguments),path:name})},dir,undefined,signal);
     }
   }
-  return workspaceCall(call, root, approveEdit, signal, approveCommand, checkpoint);
+  return workspaceCall(call, root, approveEdit, signal, approveCommand, checkpoint,sessionPermissions(session).read);
 }

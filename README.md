@@ -115,6 +115,10 @@ The model can read up to 256 lines at a time using 1-based inclusive line number
 
 ## Conversation workflows
 
+With memory enabled, the assistant can search for a phrase in earlier conversations in the same workspace and read the exchange around a match. Side questions, tool output, and unsent drafts are excluded. Open a cited message directly in Desktop or VS Code, or pass its link to `codefactory history --source <conversation-link> --workspace <dir>`.
+
+When a targeted edit misses, CodeFactory suggests a nearby line range and identifies the first difference if it finds a similar passage. With automatic reads enabled, the feedback includes short excerpts of the expected and current lines. A write still requires a unique exact match.
+
 ### Act permissions
 
 In Desktop or VS Code, choose **Act → Permissions**. Select **Current conversation** to change this chat or **Defaults for new conversations** to set the starting permissions for future chats. Each conversation keeps its own settings when you reopen it.
@@ -218,6 +222,12 @@ codefactory job list --session <id>
 codefactory job output --session <id> --id <job-id>
 codefactory job cancel --session <id> --id <job-id>
 ```
+
+### Schedule a follow-up
+
+Open **Tools → Scheduled follow-up** in Desktop or **Conversation actions → Scheduled follow-up** in VS Code. In a saved conversation, enter the message, choose a first run in local time, and select 1–10 runs spaced 1 minute to 30 days apart. For example, schedule “Check the build. Stop following up when it finishes.” The scheduled turn can cancel the remaining runs once that condition is met. It uses the selected model and routing profile, the conversation's current mode and its normal tool permissions.
+
+The menu shows the next run and remaining count. Open it to see the message or choose **Cancel remaining runs**. Each conversation supports one schedule. Dispatch requires an open chat and waits for the current turn. Closing the chat preserves the schedule. Reopening it sends at most one overdue occurrence and spaces subsequent runs from that dispatch. Each occurrence counts when it starts, including one interrupted by a failure or shutdown.
 
 ### Parallel conversations and messages
 
@@ -356,6 +366,10 @@ Each message accepts up to eight attachments. Each selection can span up to 256 
 
 In a trusted VS Code workspace, **Diagnostics and symbols** lets you inspect file or workspace problems, look up symbols, jump to definitions and references, and inspect hover text and incoming or outgoing calls. Choose a result to open its source or attach it to the conversation. These operations use the installed language providers. The assistant can also query them and receive newly reported diagnostics after an approved edit. CLI and Desktop support selected lines and images independently of an editor language service.
 
+After an approved edit, VS Code compares diagnostics from before and after the write. It reports up to twelve new problems in the edited file and new errors in other workspace files that the language service has analyzed. Providers can report additional diagnostics later.
+
+In Act mode, ask the assistant to rename a symbol and its references. The editor uses the installed language provider to find occurrences, then shows the path, position, original text, and replacement for each occurrence in a single preview. Choose **Apply** to commit the reviewed rename. Save dirty documents first. Renames support text edits in up to sixteen existing workspace files. **Restart from a message** can restore the affected files together.
+
 ### Draft context and turn activity
 
 The **Response detail** dropdown controls subsequent replies. **Compact** requests a concise answer and reduces reasoning effort on models configured to support it. Choose **Default detail** to use the profile's usual behavior or **Detailed** for a fuller explanation. During a request, **Thinking…** and the elapsed timer show that the model is working. The status changes as the response arrives or a tool runs.
@@ -413,3 +427,21 @@ py -3 scripts/check-pr.py --pr <number> --publish
 The command tests an archive of the commit and uses disposable settings, conversations, and loopback providers. Four GitHub statuses cover engine tests, the portable CLI, the installed Windows desktop app, and the installed VSIX in VS Code. Each package is also checked against the engine in the tested commit and scanned for the private test marker. The desktop and editor tests open isolated windows. Logs, package checksums, and a receipt are saved in `dist/pr-checks/<commit>/`.
 
 The publishing mode verifies that the commit is the open PR head and contains its current base. A new push needs a fresh run. Maintainers can require the four `local/*` statuses listed in the PR template in the default branch's protection settings.
+
+## Structured CLI answers
+
+`codefactory run --prompt "Count the failing tests" --output-schema result.schema.json` writes one validated JSON value to stdout. Supply a local JSON Schema up to 64 KiB. Draft-07 is the default. A schema can select 2020-12 with `$schema` and reuse definitions with local `$ref` pointers. Validation runs locally, including in the portable CLI.
+
+Numbers in the schema and the answer must round-trip through the JavaScript number representation without changing their decimal value. Supply arbitrary-precision identifiers as strings. For example, this schema requires a nonnegative integer count.
+
+```json
+{"type":"object","properties":{"count":{"type":"integer","minimum":0}},"required":["count"],"additionalProperties":false}
+```
+
+If the final answer fails validation, CodeFactory sends the schema, validation error and redacted draft to the same model for one tool-free formatting attempt. The original turn's tools run once. A remaining validation failure writes the diagnostic to stderr, leaves stdout empty and exits with status 4. Costs for the formatting call appear in the conversation.
+
+## Optional diff review
+
+Use `--review-model <model-id>` with CLI `run`, `chat` or `execute-plan` to select a second model for an invocation. To enable review for all clients using a trusted external profile, add `"diffReview":{"model":"<model-id>"}` at its top level. Choose a concrete model from the profile.
+
+Before completing an editing turn, CodeFactory sends the reviewer redacted excerpts of recorded edits. The reviewer can flag up to five possible defects. If it flags any, a separate tool-free verification call checks them against the same excerpts. The reply names the reviewer, reports coverage, and lists findings that survived verification. Shell changes are outside the recorded file diffs. The conversation ledger includes both calls when verification runs. When combined with `--output-schema`, the CLI writes review feedback to stderr.

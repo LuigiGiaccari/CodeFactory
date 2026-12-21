@@ -69,7 +69,7 @@ async function fileBytes(file,stat) {
 
 // Persist the intended change before replacing the workspace file. An
 // interrupted edit remains explicitly unverified rather than authorizing a restore.
-export async function captureEdit({home,root,session,start,save,recordChange,clean},{file,stat,content,mode}) {
+async function prepareEdit({home,root,start,recordChange,clean},{file,stat,content,mode}) {
   const edit={start,path:path.relative(root,file).split(path.sep).join("/"),root:digest(key(root)),pending:true};
   let bytes;
   if (stat && (stat.size>replacementFileLimit || stat.nlink!==1)) edit.unavailable=true;
@@ -79,16 +79,35 @@ export async function captureEdit({home,root,session,start,save,recordChange,cle
     edit.before=bytes && {hash:await storeBlob(home,root,bytes),mode:modeOf(stat.mode)};
     edit.after={hash:await storeBlob(home,root,Buffer.from(content)),mode:modeOf(mode)};
   }
-  (session.checkpointEdits ??= []).push(edit);
-  await save();
-  return async () => {
+  return {edit,finish() {
     delete edit.pending;
     if (recordChange && (edit.unavailable || !same(edit.before,edit.after))) {
       const preview=edit.unavailable ? "Diff unavailable for this file." : diff(bytes,Buffer.from(content),clean);
       recordChange(edit.path,preview);
     }
-    await save();
+  }};
+}
+
+export async function captureEdits(context,files) {
+  const prepared=[];
+  for (const file of files) prepared.push(await prepareEdit(context,file));
+  const edits=prepared.map(item=>item.edit);
+  (context.session.checkpointEdits ??= []).push(...edits);
+  await context.save();
+  return {
+    finish:async()=>{
+      for (const item of prepared) item.finish();
+      await context.save();
+    },
+    cancel:async()=>{
+      context.session.checkpointEdits=context.session.checkpointEdits.filter(edit=>!edits.includes(edit));
+      await context.save();
+    },
   };
+}
+
+export async function captureEdit(context,file) {
+  return (await captureEdits(context,[file])).finish;
 }
 
 function points(session) {

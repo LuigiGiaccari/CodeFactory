@@ -5,6 +5,7 @@ import { defaultProfilePath, loadProfile, listModels, modelCatalog } from "./pro
 import { writeReport } from "./reports.js";
 import { automaticInputLimit, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
+import { formatAnswer, reviewEdits } from "./finish-turn.js";
 import { routerPreferences } from "./router-settings.js";
 import { dataHome, followupPreference, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { complete } from "./transport.js";
@@ -16,7 +17,8 @@ import { withWorktreeRun, worktreeActions } from "./worktrees.js";
 import { jobActions } from "./jobs.js";
 import { jobTools, turnJobTools } from "./agent-jobs.js";
 import { investigationTool, turnInvestigations } from "./investigation.js";
-import { captureEdit, restartActions } from "./restart.js";
+import {applySemanticRename} from "./semantic-rename.js";
+import { captureEdit, captureEdits, restartActions } from "./restart.js";
 import { collectRules, focusOn, instructionsChanged, privateRuleFilter, privateToolArguments, rulePaths } from "./rules.js";
 import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
@@ -24,6 +26,8 @@ import { attachmentLayout, readSelection, readImage, turnAttachments } from "./a
 import { trackTurn } from "./turn-activity.js";
 import { runSideQuestion } from "./side-question.js";
 import { projectContext } from "./project-context.js";
+import { chatEvidence, chatEvidenceTool } from "./chat-evidence.js";
+import { cancelScheduledFollowup, claimScheduledFollowup, scheduleFollowup, scheduledFollowup, stopScheduleTool } from "./scheduled-followups.js";
 import { modelFavorites } from "./model-favorites.js";
 import { consultModel, consultModelTool, requireModel, turnModel, workerRoute } from "./model-operation.js";
 import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, readActDefaults, sessionPermissions, writeActDefaults } from "./act-permissions.js";
@@ -73,7 +77,7 @@ function meteredProvider(config, session, save) {
   };
 }
 
-const readTools = new Set(["read_file","search_workspace","editor_context","recall_memory","project_read","project_search","list_jobs","job_output"]);
+const readTools = new Set(["read_file","search_workspace","editor_context","recall_memory","chat_evidence","project_read","project_search","list_jobs","job_output"]);
 // Tool IDs belong to one assistant message. Some providers reuse them in later turns.
 function interruptedToolResults(messages, end = messages.length) {
   const answered = new Set();
@@ -106,6 +110,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const { profile, onText, signal, features = {}, toolsEnabled = true } = input;
   const directive = input.executePlan ? undefined : turnModel(config,input.prompt);
   const model = directive?.model ?? input.model;
+  const reviewer = input.reviewModel ?? config.diffReview?.model;
+  if (reviewer !== undefined && !config.models.some(entry => entry.id === reviewer)) throw Error("Unknown diff review model.");
   const approveEdit = approvalFor(permissions?.edit,input.approveEdit,input.allowAutoEdit);
   const approveCommand = approvalFor(permissions?.commands,input.approveCommand,input.allowAutoCommand);
   const attachment=input.prepared;
@@ -163,10 +169,13 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const editor = toolsEnabled && input.editorTools;
   const project = projectContext(toolsEnabled ? session.projectRoots : [],home,input.preferencesHome);
   const editorDefinition=editor?.definitions?.find(tool=>tool.type==="function" && tool.function?.name==="editor_context");
+  const renameDefinition = permissions && !input.sideQuestion && editor?.prepareRename &&
+    editor.definitions.find(tool=>tool.function?.name==="rename_symbol");
   const permittedMemory = input.sideQuestion ? memoryTools.filter(tool => tool.function.name === "recall_memory") : memoryTools;
-  const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? permittedMemory : []),
+  const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? [...permittedMemory,chatEvidenceTool] : []),
     ...(config.models.length > 1 ? [consultModelTool] : []),
-    ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools,investigationTool] : [])] : [];
+    ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(renameDefinition?[renameDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools,investigationTool] : [])] : [];
+  if (toolsEnabled && input.stopSchedule) tools.push(stopScheduleTool);
   const effectiveRequest = directive ? {...request,content:request.content.slice(directive.prefix)} : request;
   const live = new Map([[storedRequest,effectiveRequest]]);
   const liveMessage = message => {
@@ -178,7 +187,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     return message;
   };
   const systemMessages = () => {
-    const instructions = [modeInstruction(session.mode),detailInstruction(input.responseDetail),notes,visible.prompt,project.prompt].filter(Boolean).join("\n\n");
+    const instructions = [modeInstruction(session.mode),detailInstruction(input.responseDetail),notes,visible.prompt,project.prompt,input.outputFormat?.instruction].filter(Boolean).join("\n\n");
     return instructions ? [{role:"system",content:instructions}] : [];
   };
   const providerMessages = (includeImages=false) => {
@@ -256,6 +265,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }),
   });
   const changedFiles=new Map();
+  let reviewerEdited = false;
   function recordCommand(proposal,result,cancelled) {
     const redact=secondaryText(config,privateLines);
     const reviewText=text=>redact(clean(text));
@@ -292,6 +302,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     const redact=secondaryText(config,privateLines);
     const reviewText=text=>redact(clean(text));
     const recordChange=(name,preview)=>{
+      if (choice.candidates[current] === reviewer) reviewerEdited = true;
       const key=process.platform==="win32" ? name.toLowerCase() : name;
       let file=changedFiles.get(key);
       if (!file) {
@@ -301,6 +312,18 @@ async function runTurn(config, home, session, root, save, request, input, permis
       }
       file.diffs.push(preview);
     };
+    if (call.name==="rename_symbol" && renameDefinition) {
+      const plan=await editor.prepareRename(JSON.parse(call.arguments),editorContext);
+      const verifyRules=async names=>{
+        paths=rulePaths(names);
+        session.rulePaths=paths.filter(name=>clean(name)===name);
+        const rules=await loadRules();
+        if (names.some(name=>instructionsChanged(visible,rules,name)))
+          throw Error("Workspace instructions changed or now apply. Review them and submit a fresh rename.");
+      };
+      return {content:await applySemanticRename({root,plan,approve:input.approveEdit,verifyRules,signal,
+        checkpoint:files=>captureEdits({home,root,session,start,save,recordChange,clean:reviewText},files)})};
+    }
     let content = await modeCall(call, {home,root,session,approveEdit:approval,approveCommand,signal,onCommand:recordCommand,
       checkpoint: edit => captureEdit({home,root,session,start,save,recordChange,clean:reviewText},edit)});
     if (baseline!==undefined && target?.edit) {
@@ -320,6 +343,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const threshold = config.compaction?.threshold ?? 0.9;
   const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
   async function dispatchTool(call, known) {
+    if (known && call.name === "finish_scheduled_followups" && input.stopSchedule) {
+      await input.stopSchedule();
+      return {content:"Cancelled the remaining scheduled follow-ups."};
+    }
     if (input.sideQuestion && (!known || call.name === "save_memory"))
       throw new Error("Side questions allow read-only inspection.");
     if (known && call.name === "consult_model") {
@@ -347,6 +374,11 @@ async function runTurn(config, home, session, root, save, request, input, permis
       const output = call.name === "investigate" ? await investigate(call) : await runJob(call);
       const redact = secondaryText(config,privateLines);
       return {content:JSON.stringify(output,(_,value)=>typeof value==="string" ? redact(clean(value)) : value)};
+    }
+    if (call.name === "chat_evidence") {
+      if (!known || !memoryAllowed || !(await memoryEnabled(scope))) throw Error("Conversation lookup is disabled.");
+      const evidence = await chatEvidence(home,root,session.sessionId,JSON.parse(call.arguments),signal);
+      return {content:JSON.stringify(evidence),persisted:"Earlier conversation lookup completed."};
     }
     if (isMemory(call)) {
       if (!memoryAllowed) throw new Error("Private memory is disabled.");
@@ -422,15 +454,37 @@ async function runTurn(config, home, session, root, save, request, input, permis
       }
     }
     if (!result) throw new Error("The selected route has no available provider.");
-    if (!directive) session.lastModel = choice.candidates[current];
+    const respondingModel = choice.candidates[current];
+    if (!directive) session.lastModel = respondingModel;
     if (!result.toolCalls?.length) {
-      messages.push({ role: "assistant", content: clean(result.text || "") });
+      let answer = result.text || "";
+      const redact = secondaryText(config,privateLines);
+      let diffReview;
+      if (!input.steering?.pending().length && reviewer && !input.sideQuestion &&
+        (input.reviewModel || input.work.files.length || input.work.commands.length)) {
+        if (reviewerEdited && reviewer !== respondingModel)
+          diffReview = {model:reviewer,status:"skipped",text:"Diff review skipped. The selected reviewer authored edits in this turn."};
+        else diffReview = await reviewEdits({config, model:reviewer, primary:respondingModel, work:input.work, trackedCall,
+          clean:text => redact(clean(text)), signal});
+      }
+      if (input.outputFormat && !input.steering?.pending().length) {
+        answer = await formatAnswer({config, model:respondingModel, answer, format:input.outputFormat,
+          clean:text => redact(clean(text)), trackedCall, signal});
+        fullText = answer;
+      } else if (diffReview) {
+        const note = "\n\n" + diffReview.text;
+        answer += note;
+        fullText += note;
+        onText?.(note);
+      }
+      messages.push({ role: "assistant", content: clean(answer) });
       if (await applySteering()) continue;
       session.outcome = "complete";
       session.restartTurns.at(-1).metrics = activity.finish("complete");
       const review=await saveTurnWork(home,root,session,input.work);
       await save();
-      return { text: fullText, model: choice.candidates[current], sessionId: session.sessionId, userMessageIndex:start, attempted,
+      return { text: fullText, model: respondingModel, sessionId: session.sessionId, userMessageIndex:start, attempted,
+        ...(diffReview && {diffReview}),
         ...(review ?? {replyIndex:lastMessageIndex(session)}), cost: conversationCost(session), ...stateOf(home, root, session) };
     }
     if (!toolsEnabled || result.toolCalls.length > 16) throw new Error("The provider requested unsupported tool use.");
@@ -538,6 +592,9 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     conversationPage: input => readHistoryPage(home,input),
     followupPreference: input => input.enabled === undefined ? followupPreference(home,input)
       : withWorktreeRun(home,input.workspace,() => followupPreference(home,input)),
+    scheduledFollowup: input => scheduledFollowup(home,input),
+    scheduleFollowup: input => withWorktreeRun(home,input.workspace,() => scheduleFollowup(home,input)),
+    cancelScheduledFollowup: input => withWorktreeRun(home,input.workspace,() => cancelScheduledFollowup(home,input,input.id)),
     savedFollowup: input => replyFollowup(home,input),
     dismissFollowup: input => withWorktreeRun(home,input.workspace,() => replyFollowup(home,input,{dismissed:true})),
     async suggestPrompt(input) {
@@ -633,10 +690,19 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       if (input.paths !== undefined) rulePaths(input.paths);
       if (input.executePlan === true && !input.sessionId) throw new Error("Select a conversation with a saved plan.");
       const prepared=turnAttachments(input.attachments ?? []);
-      let request = input.executePlan === true ? null : userMessage(input.prompt, prepared);
+      let request = input.executePlan === true || input.scheduledId ? null : userMessage(input.prompt, prepared);
       input.signal?.throwIfAborted();
       const activity = trackTurn(input.onActivity);
       return withWorktreeRun(home, input.workspace, () => withActiveSession(home, input.workspace, input.sessionId, async (session, root, save) => {
+        if (input.scheduledId) {
+          input.signal?.throwIfAborted();
+          const item = await claimScheduledFollowup(home,input,input.scheduledId);
+          if (!item) return {skippedSchedule:true};
+          const stopSchedule = item.remaining > 1 ? () => cancelScheduledFollowup(home,{workspace:root,sessionId:session.sessionId},item.id) : undefined;
+          input = {...input,prompt:item.prompt,model:item.model,profile:item.profile,mode:session.mode,stopSchedule};
+          request = userMessage(item.prompt,prepared);
+          input.onScheduledStart?.(item.prompt);
+        }
         if (input.sideQuestion) {
           if (!input.sessionId || input.executePlan) throw Error("Ask a side question in a saved conversation.");
           const routeConfig = await routingConfig(root);

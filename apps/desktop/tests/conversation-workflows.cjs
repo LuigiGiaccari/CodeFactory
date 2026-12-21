@@ -83,12 +83,23 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await fs.writeFile(path.join(project,"workflow.txt"),baseline);
   await git("add","workflow.txt");
   await git("-c","user.name=Tester","-c","user.email=tester@example.invalid","commit","-qm","Complete plan");
-  await clickTool(page,"#compact");
-  await page.waitForFunction(()=>document.querySelector("#workflowState").textContent.includes("Compactions: 1"));
   const id = await page.locator("#sessions").inputValue();
+  assert.ok(id);
+  const before = Number(/Compactions: (\d+)/.exec(await page.locator("#workflowState").textContent())?.[1] || 0);
+  async function waitForCompaction(manual) {
+    await page.waitForFunction(({id,expected,manual}) =>
+      document.querySelector("#sessions").value === id &&
+      Number(/Compactions: (\d+)/.exec(document.querySelector("#workflowState").textContent)?.[1]) === expected &&
+      (!manual || document.querySelector("#status").textContent === "Context compacted."),
+    {id,expected:before+1,manual});
+  }
+  await clickTool(page,"#compact");
+  await waitForCompaction(true);
   await page.locator("#new").click();
+  await page.waitForFunction(()=>document.querySelector("#sessions").value === "" &&
+    document.querySelector("#workflowState").textContent === "");
   await page.locator('[data-session-id="'+id+'"]').click();
-  await page.waitForFunction(()=>document.querySelector("#workflowState").textContent.includes("Compactions: 1"));
+  await waitForCompaction(false);
   assert.ok((await page.locator("#chat").innerText()).includes(fixture.prompts.ask));
   pass("Ask guarded an edit, Plan saved private Markdown, explicit execution applied it, and compaction preserved history");
 
