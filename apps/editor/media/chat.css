@@ -71,7 +71,11 @@ button { cursor:pointer } button:disabled { opacity:.55 } button:focus-visible,s
   body:has(.chat-toolbar) > header button,.chat-toolbar button,.chat-toolbar select,main:has(> .chat-toolbar) .composer-actions button { padding:.22rem .35rem; font-size:.8rem }
   main:has(> .chat-toolbar) { padding:.4rem .6rem; gap:.2rem }
   .chat-toolbar { max-height:2.5rem }
-  main:has(> .chat-toolbar) #prompt { max-height:2.6rem }
+  main:has(> .chat-toolbar) .usage-strip { gap:.15rem .65rem; padding-block:.2rem }
+  main:has(> .chat-toolbar) #composer { width:100% }
+  main:has(> .chat-toolbar) #prompt { max-height:2.25rem; padding-block:.2rem; margin-top:.12rem }
+  main:has(> .chat-toolbar) .prompt-tools { margin-block:.12rem }
+  main:has(> .chat-toolbar) #contextEstimate:empty { display:none }
 }
 #insightsDialog { width:50rem; max-width:94vw; max-height:90vh; overflow:auto }
 .usage-table { max-width:100%; overflow:auto }

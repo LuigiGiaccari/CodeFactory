@@ -317,6 +317,19 @@ body > main {
   .composer-actions #send, .composer-actions #cancel { margin-left:auto }
   #composer { padding-inline: 9px }
 }
+@media (max-width:620px) and (max-height:520px) {
+  .conversation-heading { flex-basis:4rem }
+  #chat { padding-block:8px }
+  .composer-dock { padding-block:3px 6px }
+  .composer-dock #status,.composer-dock #turnActivity:not(:empty) { max-height:2.8em; margin-bottom:3px }
+  .usage-strip { gap:.15rem .65rem; padding-block:.2rem }
+  #composer { padding-block:6px }
+  #prompt { min-height:2em; max-height:3em }
+  .prompt-tools #contextEstimate:empty { display:none }
+  .composer-options { flex:1 1 8rem; flex-wrap:nowrap }
+  .composer-options #actPermissions,.composer-options #models { overflow:hidden; white-space:nowrap }
+  #send kbd { display:none }
+}
 @media (forced-colors: active) {
   #composer:has(#prompt:focus-visible) { border-color: Highlight }
   .workbench-menu { border-color: ButtonText }
