@@ -146,6 +146,24 @@ test("Act reports unfinished work when a progress update arrives after the last 
   assert.deepEqual(calls.map(request=>!!request.tools),[true,false]);
 });
 
+test("Act returns a verbatim tool result even when the file contains a first-person progress update",async t=>{
+  const contents="I’ll check the queue now.";
+  const {engine,workspace,home,calls}=await fixture(t,(request,n)=>{
+    if (n===1) return {tool_calls:[toolCall("read-status","read_file",{path:"status.txt"})]};
+    if (n===2) return {content:request.messages.at(-1).content.trim()};
+    return {content:contents};
+  },{maxToolRounds:1});
+  await fs.writeFile(path.join(workspace,"status.txt"),contents+"\n");
+  const result=await engine.run({workspace,prompt:"Read status.txt and return its contents verbatim."});
+  assert.equal(result.text,contents);
+  assert.equal(result.lastTurn.outcome,"complete");
+  assert.equal((await readManifest(home,workspace,result.sessionId)).messages.at(-1).content,contents);
+  assert.equal(calls.length,2);
+  await assert.rejects(engine.run({workspace,sessionId:result.sessionId,prompt:"Check the queue status again."}),
+    /announced an action twice/);
+  assert.equal(calls.length,4);
+});
+
 test("manual read approvals stay sequential across adjacent reads",async t=>{
   const reads=["a","b"].map(name=>toolCall(name,"read_file",{path:name}));
   const {engine,workspace,calls}=await fixture(t,(_request,n)=>n===1 ? {tool_calls:reads} : {content:"Done"});
