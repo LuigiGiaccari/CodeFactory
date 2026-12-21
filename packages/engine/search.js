@@ -210,12 +210,16 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
           if (selectedPath) throughLine = number;
           let at = line.indexOf(query);
           if (at < 0) continue;
-          const whole = exactSymbol?.exec(line);
+          const whole = !previewLocations && exactSymbol?.exec(line);
           if (whole) at = whole.index;
-          const snippetStart = Math.max(at - 80, 0);
-          const match = { path: name, line: number, text: line.slice(snippetStart, at + query.length + 80) };
-          if (previewLocations) Object.assign(match,{column:at+1, snippetOffset:at-snippetStart});
-          add(exactSymbol && !whole ? 1 : 0, match);
+          do {
+            const snippetStart = Math.max(at - 80, 0);
+            const match = { path: name, line: number, text: line.slice(snippetStart, at + query.length + 80) };
+            if (previewLocations) Object.assign(match,{column:at+1,snippetOffset:at-snippetStart});
+            add(!previewLocations && exactSymbol && !whole ? 1 : 0, match);
+            if (!previewLocations || full()) break;
+            at = line.indexOf(query,at + query.length);
+          } while (at >= 0);
           if (full()) break;
         }
       } else if (previewLocations) {

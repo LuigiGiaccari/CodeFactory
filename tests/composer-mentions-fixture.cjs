@@ -30,5 +30,6 @@ module.exports=async function verifyMention(page,{query,option,reference,expecte
   await page.waitForFunction(text=>document.getElementById("attachmentText").textContent.includes(text),expected);
   await page.locator("#removeAttachment").click();
   await page.locator("#attachmentsDialog").waitFor({state:"hidden"});
+  assert.equal(await prompt.inputValue(),"Inspect ");
   await prompt.fill(initial);
 };

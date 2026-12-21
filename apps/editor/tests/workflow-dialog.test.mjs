@@ -397,6 +397,32 @@ for (const client of ["desktop","editor"]) test(client+" schedules follow-ups, s
   assert.equal(ui.get("schedulePrompt")["aria-describedby"],"scheduleLength");
 });
 
+for (const client of ["desktop","editor"]) test(client+" keeps a stale edit visible and lets the user review a concurrently advanced schedule",()=>{
+  const ui=view(client), conversationKey="editing";
+  ui.receive({type:"ready",sessions:[{sessionId:"saved"}],sessionId:"saved",conversationKey,modelCatalog:[],favoriteModels:[],presets:[]});
+  const item={id:"saved",prompt:"Saved follow-up",nextAt:Date.now()+60000,remaining:2,intervalMinutes:6};
+  ui.receive({type:"scheduleState",conversationKey,item});
+  ui.click("manageSchedule");
+  ui.click("editSchedule");
+  const prompt=ui.get("schedulePrompt");
+  prompt.value="An in-progress edit";
+  prompt.oninput({target:prompt});
+  ui.receive({type:"scheduleState",conversationKey,item});
+  assert.equal(prompt.value,"An in-progress edit");
+  const latest={...item,nextAt:item.nextAt+360000,remaining:1};
+  ui.receive({type:"scheduleState",conversationKey,item:latest});
+  assert.equal(prompt.value,"An in-progress edit");
+  assert.equal(ui.get("saveSchedule").disabled,true);
+  assert.match(ui.get("scheduleStatus").textContent,/schedule changed/);
+  ui.get("scheduleForm").onsubmit({preventDefault(){}});
+  assert.ok(!ui.sent.some(message=>message.type==="editSchedule"));
+  ui.click("cancelScheduleEdit");
+  assert.match(ui.get("scheduledDetails").textContent,/1 remaining/);
+  ui.click("editSchedule");
+  assert.equal(prompt.value,"Saved follow-up");
+  assert.equal(ui.get("scheduleCount").value,1);
+});
+
 for (const client of ["desktop","editor"]) test(client+" reserves one composer for a scheduled or foreground turn in either arrival order",()=>{
   const ui = view(client), conversationKey = "selected";
   ui.receive({type:"ready",sessions:[{sessionId:"saved"}],sessionId:"saved",conversationKey,modelCatalog:[],favoriteModels:[],presets:[]});

@@ -143,6 +143,8 @@ body > header {
 .conversation-buttons button:hover:enabled { color:var(--text); background:var(--hover) }
 .conversation-buttons #conversationRef { margin-inline:4px; font:400 var(--type-meta) var(--mono); color:var(--secondary) }
 #desktop-install, #desktop-update-notice { color:var(--accent); border:1px solid currentColor; padding:5px 9px; font:600 var(--type-control) var(--ui) }
+#desktop-restart-status { flex-basis:100%; color:var(--text); font:400 var(--type-control) var(--ui); overflow-wrap:anywhere }
+#desktop-restart-status:empty { display:none }
 .disclosure-arrow {
   width: 6px; height: 6px;
   border: solid currentColor;

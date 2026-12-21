@@ -16,13 +16,31 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await hit.waitFor();
   assert.deepEqual((await results.locator("h3").allTextContents()).sort(),["examples/diagnostics.txt",file]);
   assert.equal(await hit.getAttribute("data-line"),"6301");
-  assert.equal(await hit.locator("mark").textContent(),query);
-  await hit.click();
+  assert.deepEqual(await hit.locator("mark").allTextContents(),[query,query]);
+  await page.locator("#fileTextStatus").filter({hasText:"3 occurrences."}).waitFor();
+  await hit.locator("mark").nth(1).click();
   await page.waitForFunction(({line,query})=>{
     const field = document.getElementById("sideFilePreview");
     const start = field.value.indexOf(line) + line.lastIndexOf(query);
     return document.activeElement === field && field.selectionStart === start &&
       field.value.slice(start,field.selectionEnd) === query;
+  },{line,query});
+  const fieldAtMatch = page.locator("#sideFilePreview");
+  await fieldAtMatch.press("Shift+F3");
+  await page.waitForFunction(({line,query})=>{
+    const field = document.getElementById("sideFilePreview");
+    const start = field.value.indexOf(line)+line.indexOf(query);
+    return document.activeElement===field && field.selectionStart===start && field.selectionEnd===start+query.length;
+  },{line,query});
+  await page.locator("#backToMatches").click();
+  assert.ok(await hit.evaluate(row=>row===document.activeElement));
+  assert.equal(await hit.locator("mark").first().getAttribute("aria-current"),"true");
+  await hit.press("Enter");
+  await fieldAtMatch.press("F3");
+  await page.waitForFunction(({line,query})=>{
+    const field = document.getElementById("sideFilePreview");
+    const start = field.value.indexOf(line)+line.lastIndexOf(query);
+    return field.selectionStart===start && field.selectionEnd===start+query.length;
   },{line,query});
   await page.locator("#sideAddSelection").click();
   await page.getByRole("button",{name:"Preview "+file+" · lines 6301–6301",exact:true}).click();

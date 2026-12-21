@@ -85,20 +85,20 @@ export function contextPanel(api,getEngine,post) {
       if (!controller.signal.aborted) post("mentionResults",{items:[],error:error.message,draftKey,request:message.request});
     }
   }
-  function report() {
+  function report(change) {
     const names=attachmentNames(attachments);
     const items=Array.from(attachments,([id,a],i)=>({
       id,kind:a.kind || "text",name:names[i],
       label:a.kind==="selection"?names[i]+" · lines "+a.startLine+"–"+a.endLine:names[i],
     }));
-    post("attached",{draftKey,name:items.map(item=>item.label).join(", "),items,
+    post("attached",{draftKey,name:items.map(item=>item.label).join(", "),items,...change,
       ...(removedAttachment && {undoRemoval:{id:removedAttachment.id,label:removedAttachment.label}})});
   }
-  async function replace(next,removed) {
+  async function replace(next,removed,change) {
     if (store && draftKey) await store.save(draftKey,draftWorkspace,next,attachments);
     attachments=next;
     removedAttachment=removed;
-    report();
+    report(change);
   }
   function append(next,item) {
     if (next.size>=8) throw Error("Remove an attachment before adding another (maximum eight).");
@@ -107,13 +107,22 @@ export function contextPanel(api,getEngine,post) {
       for (const other of next.values()) if (other.kind==="image") total+=other.bytes.length;
       if (total>8*1024*1024) throw Error("The attached images exceed 8 MiB.");
     }
-    next.set(randomUUID(),item);
+    const id=randomUUID();
+    next.set(id,item);
+    return id;
   }
   async function addAll(items,replacing) {
     const next=new Map(attachments);
     if (replacing) next.delete(replacing);
-    for (const item of items) append(next,item);
-    await replace(next);
+    let change;
+    for (const item of items) {
+      const id=append(next,item);
+      if (replacing) {
+        const reference=item.kind==="selection" ? item.name+"#L"+item.startLine : item.sourcePath;
+        change={replacedId:replacing,replacementId:id,reference:reference && "@"+reference};
+      }
+    }
+    await replace(next,undefined,change);
   }
   async function addFiles(files,imagesOnly=false) {
     if (!files.length) return;
@@ -198,8 +207,10 @@ export function contextPanel(api,getEngine,post) {
             throw Error("Search again before attaching this mention.");
           const item=found.items[message.index];
           clearMentions();
-          await add(await api.workspaceMentions.snapshotMention(workspace,item,api.editorContext));
-          post("mentionAttached",{token:found.token,draftKey});
+          const next=new Map(attachments);
+          const id=append(next,await api.workspaceMentions.snapshotMention(workspace,item,api.editorContext));
+          await replace(next);
+          post("mentionAttached",{id,token:found.token,draftKey});
           break;
         }
         case "adoptSetupAttachments":
@@ -253,13 +264,14 @@ export function contextPanel(api,getEngine,post) {
             const next=new Map(attachments);
             next.delete(message.id);
             const index=Array.from(attachments.keys()).indexOf(message.id);
-            await replace(next,api.imageDrafts ? {id:message.id,label:attachmentNames(attachments)[index],previous:attachments} : undefined);
+            await replace(next,api.imageDrafts ? {id:message.id,label:attachmentNames(attachments)[index],previous:attachments} : undefined,
+              {removedId:message.id});
           }
           break;
         }
         case "undoAttachmentRemoval": {
           if (removedAttachment && message.draftKey===draftKey && message.id===removedAttachment.id)
-            await replace(removedAttachment.previous);
+            await replace(removedAttachment.previous,undefined,{restoredId:message.id});
           break;
         }
         case "reattach": {

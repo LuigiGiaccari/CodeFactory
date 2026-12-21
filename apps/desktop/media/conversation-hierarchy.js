@@ -32,14 +32,22 @@ function showSidebarStatus(button,row,draftHelp="",updated="") {
 
 function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer) {
   const groups = by("sideGroups"), local = by("sideLocalHistory"), active = by("sideActiveList");
-  let projectId = null, projects = [], snapshot = {active:[],projects:[],unassigned:[]};
+  let workspaceKey, projectId = null, projects = [], snapshot = {active:[],projects:[]};
   let visible = false, loading = false, dirty = true, locked = false;
   let localStatuses = new Map();
   const states = new Map();
 
   function setSetup(setup) {
-    projectId = setup.projectId || null;
     projects = setup.projects || [];
+  }
+  function setWorkspace(key,id) {
+    workspaceKey = key;
+    projectId = id;
+    // The snapshot's currentWorkspace flags describe the previous folder.
+    // Drop them before rendering the new folder's editable local history.
+    snapshot = {active:[],projects:[]};
+    localStatuses.clear();
+    void refresh();
   }
   async function refresh() {
     dirty = true;
@@ -49,7 +57,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
       do {
         dirty = false;
         const next = await api.sidebarConversations();
-        if (dirty || !visible) continue;
+        if (dirty || !visible || next.workspaceKey !== workspaceKey) continue;
         snapshot = next;
         localStatuses = new Map([...next.unassigned,...next.projects.flatMap(project=>project.sessions)]
           .filter(row=>row.currentWorkspace).map(row=>[row.sessionId,row]));
@@ -200,5 +208,5 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
     const ids = new Set(all.map(project=>project.id));
     for (const [id,state] of states) if (!ids.has(id)) { state.group.remove(); states.delete(id); }
   }
-  return {setSetup,refresh,setVisible,render,status:id=>localStatuses.get(id)};
+  return {setSetup,setWorkspace,refresh,setVisible,render,status:id=>localStatuses.get(id)};
 }

@@ -53,8 +53,9 @@
       <output id="cost" aria-label="Conversation cost"></output>
     </div>
   </div>
-  <button id="desktop-install" type="button" hidden>Restart to update</button>
+  <button id="desktop-install" type="button" aria-describedby="desktop-restart-status" hidden>Restart to update</button>
   <button id="desktop-update-notice" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" hidden>Update available</button>
+  <span id="desktop-restart-status" role="status"></span>
 </header>
 <dialog id="commandPalette" aria-labelledby="commandHeading">
   <div class="side-heading"><h2 id="commandHeading">Find an action</h2>
@@ -134,6 +135,7 @@
       </div>
       <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
       <div id="mentionPicker" hidden><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
+      <div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <button type="button" id="mentionKeep">Keep attachment</button> <button type="button" id="mentionRemove">Remove attachment</button></div>
       <div class="pending-input">
         <button type="button" id="steerTurn" hidden title="Deliver a correction before the next agent action">Steer task</button>
         <button type="button" id="queueTurn" hidden title="Send a separate turn after this one completes">Queue follow-up</button>

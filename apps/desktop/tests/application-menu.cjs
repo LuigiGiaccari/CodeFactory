@@ -35,8 +35,35 @@ module.exports = async function checkApplicationMenu(app, page) {
     await setUpdate({phase:"staged",message:"Ready to restart.",canInstall:true});
     await page.locator("header #desktop-install").waitFor();
     await click("settingsToggle");
-    await settings.getByRole("button",{name:"Restart to update"}).waitFor();
-    await page.locator("#closeSettings").click();
+    const blocker = "Wait for the file attachment to finish, then select Restart to update.";
+    await app.evaluate(({BrowserWindow}, blocker) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      let state, attempts = 0;
+      contents.ipc.handle("codefactory:update", async (_event, action) => {
+        if (action !== "install") throw Error("Expected a restart request");
+        const dialog = await contents.executeJavaScript('document.querySelector("dialog[open]")?.id');
+        state = dialog ? {phase:"staged", message:"Unexpected open dialog: " + dialog} :
+          ++attempts === 1 ? {phase:"staged", message:blocker} : {phase:"restarting",message:"Restarting…"};
+      });
+      contents.ipc.handle("codefactory:update-state", () => ({...state, canInstall:true}));
+    }, blocker);
+    try {
+      await settings.getByRole("button",{name:"Restart to update"}).click();
+      const status = page.locator("#desktop-restart-status");
+      await status.waitFor();
+      assert.equal(await status.innerText(), blocker);
+      assert.equal(await settings.count(), 0);
+      await page.locator("header #desktop-install").click();
+      await page.locator("header #desktop-install").waitFor({state:"hidden"});
+      await status.waitFor({state:"hidden"});
+      assert.equal(await settings.count(), 0);
+    } finally {
+      await app.evaluate(({BrowserWindow}) => {
+        const {ipc} = BrowserWindow.getAllWindows()[0].webContents;
+        ipc.removeHandler("codefactory:update");
+        ipc.removeHandler("codefactory:update-state");
+      });
+    }
     await setUpdate({phase:"error",message:"Update check failed.",canInstall:true});
     await page.getByRole("button",{name:"Update issue"}).click();
     await settings.getByText("Update check failed.").waitFor();

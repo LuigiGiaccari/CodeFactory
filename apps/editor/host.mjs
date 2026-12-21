@@ -29,7 +29,7 @@ export function createChatHost(api) {
   let restartReview, restartOrigin, restartTrail = [];
   const lifetime=new AbortController();
   const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights"]);
-  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule"]);
+  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","editSchedule"]);
   const post = (type, data = {}) => api.post({ type, ...data });
   const contextQueryError = (message,error) => post("contextResults",{request:message.request,items:[],error});
   function onUsageChanged({sessionId:owner}) {
@@ -367,7 +367,7 @@ export function createChatHost(api) {
         tree=undefined;
         changeConversation(undefined);
         draftPermissions=adoptedPermissions;
-        await activateWorkspace(firstWorkspace,message.type === "openProject" && message.sessionId ? message : undefined);
+        await activateWorkspace(firstWorkspace,message.sessionId && ["openProject","openSidebarConversation"].includes(message.type) ? message : undefined);
         if (workspace && !sessionId && draftPermissions) {
           const result = await (await getEngine()).setActPermissions({workspace,scope:"conversation",permissions:draftPermissions,draftMode:mode});
           await refreshSession(result.draftSessionId);
@@ -506,7 +506,7 @@ export function createChatHost(api) {
         const result=await instance.restart({workspace,sessionId,turn:review.turn,restore:message.restore===true,revision:review.revision,selectedPaths});
         await resume(instance,result.sessionId);
         post("restartDraft",{prompt:result.prompt});
-      } else if (["getSchedule","createSchedule","cancelSchedule"].includes(message.type)) {
+      } else if (["getSchedule","createSchedule","editSchedule","cancelSchedule"].includes(message.type)) {
         const key = conversationKey;
         if (!sessionId || message.conversationKey !== key) return;
         const scope = {workspace,sessionId};
@@ -515,11 +515,15 @@ export function createChatHost(api) {
           if (message.type === "createSchedule") {
             const {prompt,nextAt,remaining,intervalMinutes,model,profile} = message;
             await instance.scheduleFollowup({...scope,prompt,nextAt,remaining,intervalMinutes,model,profile});
+          } else if (message.type === "editSchedule") {
+            const {prompt,nextAt,remaining,intervalMinutes,expected} = message;
+            const item=await instance.editScheduledFollowup({...scope,prompt,nextAt,remaining,intervalMinutes,expected});
+            if (key===conversationKey) post("scheduleEdited",{conversationKey:key,expected,item});
           } else if (message.type === "cancelSchedule") {
             await instance.cancelScheduledFollowup({...scope,id:message.id});
           }
         } catch (error) {
-          if (key === conversationKey) post("scheduleError",{conversationKey:key,message:error.message});
+          if (key === conversationKey) post("scheduleError",{conversationKey:key,message:error.message,expected:message.expected});
         }
         if (key === conversationKey) await showSchedule(instance);
       } else if (message.type === "dismissFollowup") {
@@ -658,9 +662,9 @@ export function createChatHost(api) {
             const items=await instance.customizationCatalog({workspace,sessionId,mode,model:message.model || undefined,
               profile:message.profile || undefined,editorTools:api.editorContext?.tools,sideQuestion:message.sideQuestion===true});
             const selection=draftCustomizations ?? await instance.customizationSelection({workspace,sessionId});
-            post("customizations",{conversationKey,items,selection});
+            post("customizations",{conversationKey:message.conversationKey,scan:message.scan,items,selection});
           }
-        } catch (error) { post("customizationsError",{conversationKey,error:error.message}); }
+        } catch (error) { post("customizationsError",{conversationKey:message.conversationKey,scan:message.scan,error:error.message}); }
       } else if (message.type === "setResponseDetail") {
         const instance = await getEngine();
         try { responseDetail = await instance.responseDetail({workspace,value:message.value}); }

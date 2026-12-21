@@ -1,4 +1,150 @@
-function composerMentions(by,post) {
+// A picked mention owns one attachment ID, even when another snapshot has the
+// same name. Store offsets in the expanded draft so folding a paste is harmless.
+function mentionAttachmentLinks(by,post,draft) {
+  const field=by("prompt"), choice=by("mentionAttachmentChoice");
+  let scope, records=[], previous="", selection, removed, undoEdit, pendingId;
+  const unresolved=()=>records.find(item=>item.at===null);
+  function draw() {
+    const item=unresolved();
+    choice.hidden=!item;
+    by("mentionAttachmentMessage").textContent=item ? "The mention "+item.token+" was edited or removed. Send its attachment anyway?" : "";
+  }
+  function save() {
+    if (scope) draft.save(scope+".mentions",records.length ? JSON.stringify(records) : "");
+    draw();
+  }
+  function load(key) {
+    scope=key;
+    try { records=JSON.parse(draft.read(key+".mentions") || "[]"); } catch { records=[]; }
+    if (!Array.isArray(records)) records=[];
+    records=records.filter(item=>item && typeof item.id==="string" && typeof item.token==="string" &&
+      item.token.startsWith("@") && (item.at===null || Number.isSafeInteger(item.at) && item.at>=0));
+    previous=draft.text();
+    for (const item of records) if (item.at!==null && previous.slice(item.at,item.at+item.token.length)!==item.token) item.at=null;
+    selection=removed=undoEdit=pendingId=undefined;
+    draw();
+  }
+  function remember(from,to,type) {
+    selection={from:draft.offset(from),to:draft.offset(to),type};
+  }
+  field.addEventListener("beforeinput",event=>{
+    if (!records.length) return;
+    let from=field.selectionStart, to=field.selectionEnd;
+    if (from===to && event.inputType==="deleteContentBackward") from=Math.max(0,from-1);
+    if (from===to && event.inputType==="deleteContentForward") to=Math.min(field.value.length,to+1);
+    remember(from,to,event.inputType);
+  });
+  function sync() {
+    const next=draft.text(), edit=selection;
+    selection=undefined;
+    if (next===previous) return;
+    if (!records.length) {previous=next;return;}
+    // Constrain the common prefix and suffix to the native edit range. An
+    // identical, manually typed @path elsewhere in the draft never takes over.
+    let first=0, suffix=0;
+    const end=Math.min(previous.length,next.length,edit?.from ?? previous.length);
+    while (first<end && previous[first]===next[first]) first++;
+    const tail=Math.min(previous.length-(edit?.to ?? 0),Math.min(previous.length,next.length)-first);
+    while (suffix<tail && previous[previous.length-1-suffix]===next[next.length-1-suffix]) suffix++;
+    let changed=false;
+    const lost=[];
+    for (const item of records) {
+      if (item.at===null) continue;
+      const old=item.at;
+      if (old>=previous.length-suffix) item.at+=next.length-previous.length;
+      else if (old+item.token.length>first) item.at=null;
+      if (item.at!==null && (item.at && !/\s/.test(next[item.at-1]) ||
+          /[\w/\\.#-]/u.test(next[item.at+item.token.length] || ""))) item.at=null;
+      if (item.at===null) lost.push([item.id,old]);
+      changed ||= old!==item.at;
+    }
+    if (edit?.type==="historyUndo" && undoEdit?.text===next) {
+      for (const [id,at] of undoEdit.lost) {
+        const item=records.find(item=>item.id===id);
+        if (item) {item.at=at;changed=true;}
+      }
+      undoEdit=undefined;
+    }
+    if (lost.length) undoEdit={text:previous,lost};
+    previous=next;
+    if (changed) save();
+  }
+  function add(id,token,at) {
+    sync();
+    records.push({id,token,at});
+    save();draft.refresh();
+  }
+  function replace(start,end,value) {
+    draft.select(start,end);
+    remember(field.selectionStart,field.selectionEnd);
+    field.setRangeText(value,field.selectionStart,field.selectionEnd,"end");
+    field.dispatchEvent(new Event("input",{bubbles:true}));
+  }
+  function attached(message) {
+    if (message.draftKey!==scope) return;
+    if (message.removedId===pendingId || message.restoredId===pendingId) pendingId=undefined;
+    if (message.replacedId) {
+      sync();
+      const item=records.find(item=>item.id===message.replacedId);
+      if (!item) return;
+      records=records.filter(link=>link!==item);
+      if (item.at!==null && item.token!==message.reference)
+        replace(item.at,item.at+item.token.length,message.reference || "");
+      if (message.reference) records.push({...item,id:message.replacementId,token:message.reference});
+      save();
+    } else if (message.removedId) {
+      sync();
+      const item=records.find(item=>item.id===message.removedId);
+      removed=undefined;
+      if (!item) return;
+      records=records.filter(link=>link!==item);
+      let cut="";
+      if (item.at!==null) {
+        const end=item.at+item.token.length;
+        cut=item.token+(previous[end]===" " ? " " : "");
+        replace(item.at,item.at+cut.length,"");
+      }
+      removed={item,cut,after:draft.text()};
+      save();
+    } else if (message.restoredId && removed?.item.id===message.restoredId) {
+      const {item,cut,after}=removed;
+      removed=undefined;
+      if (cut && draft.text()===after) replace(item.at,item.at,cut);
+      else item.at=null;
+      records.push(item);
+      save();
+    } else {
+      const ids=new Set((message.items || []).map(item=>item.id));
+      const retained=records.filter(item=>ids.has(item.id));
+      if (retained.length!==records.length) {records=retained;save();}
+    }
+  }
+  function sendAction(type,payload) {
+    if (type==="removeAttachment" && records.some(item=>item.id===payload.id) ||
+        type==="undoAttachmentRemoval" && removed?.item.id===payload.id) {
+      pendingId=payload.id;
+      draft.refresh();
+    }
+    post(type,payload);
+  }
+  by("mentionKeep").onclick=()=>{
+    const item=unresolved();
+    if (!item) return;
+    records=records.filter(link=>link!==item);
+    save();draft.refresh();field.focus();
+  };
+  by("mentionRemove").onclick=()=>{
+    const item=unresolved();
+    if (item) sendAction("removeAttachment",{id:item.id});
+    field.focus();
+  };
+  return {sync,load,remember,add,attached,sendAction,blocked:()=>!!pendingId || !!unresolved(),
+    failed() {if (pendingId) {pendingId=undefined;draft.refresh();}},
+    take() {const saved=records;records=[];save();return saved;},
+    restore(saved) {records=saved || [];previous=draft.text();save();}};
+}
+
+function composerMentions(by,post,links,draft) {
   const field=by("prompt"), panel=by("mentionPicker"), list=by("mentionOptions"), status=by("mentionStatus");
   let draftKey, request=0, timer, token, items=[], index=0, active, attaching;
   function close() {
@@ -68,10 +214,14 @@ function composerMentions(by,post) {
     if (m.type==="mentionAttached" && attaching?.token===m.token && m.draftKey===draftKey) {
       const {start,end,original,text}=attaching;
       attaching=undefined;
+      let at=null;
       if (field.value===original) {
+        at=draft.offset(start);
+        links.remember(start,end);
         field.setRangeText(text,start,end,"end");
         field.dispatchEvent(new Event("input",{bubbles:true}));
       }
+      links.add(m.id,text.trimEnd(),at);
     }
     if (m.type!=="mentionResults" || m.request!==request || m.draftKey!==draftKey || panel.hidden) return;
     token=m.token; items=m.items;
@@ -90,12 +240,13 @@ function composerMentions(by,post) {
   };
 }
 
-function attachmentControls(by,post) {
+function attachmentControls(by,post,draft) {
   const click=(id,fn)=>{by(id).onclick=fn;};
   const say=(dialog,text)=>{by(dialog).querySelector("[role=status]").textContent=text;};
   let items=[],sourceToken,resultToken,matches=[],pendingQuery,conversationKey;
   const chosen=()=>matches[Number(by("contextResults").value)];
-  const mentions=composerMentions(by,post);
+  const links=mentionAttachmentLinks(by,post,draft);
+  const mentions=composerMentions(by,post,links,draft);
   function showResult() {
     const item=chosen();
     by("openContext").disabled=by("attachContext").disabled=!item;
@@ -147,7 +298,7 @@ function attachmentControls(by,post) {
   click("attachSelection",()=>post("attachSelection"));
   click("attachImage",()=>post("attachImage"));
   function review(id) { by("attachmentsDialog").showModal(); list(id); }
-  const chips=window.createAttachmentChips?.(by,post,review);
+  const chips=window.createAttachmentChips?.(by,links.sendAction,review);
   if (!chips) click("reviewAttachments",()=>review());
   by("pendingAttachments").onchange=preview;
   by("attachmentsDialog").onclose=()=>{
@@ -155,7 +306,7 @@ function attachmentControls(by,post) {
     if (chips && document.activeElement===document.body)
       (by("attachment").querySelector("button") || by("prompt")).focus();
   };
-  click("removeAttachment",()=>post("removeAttachment",{id:by("pendingAttachments").value}));
+  click("removeAttachment",()=>links.sendAction("removeAttachment",{id:by("pendingAttachments").value}));
   click("closeAttachments",()=>by("attachmentsDialog").close());
   click("addLines",()=>{
     const startLine=Number(by("selectionStart").value),endLine=Number(by("selectionEnd").value);
@@ -174,12 +325,13 @@ function attachmentControls(by,post) {
     if (chosen()) post(action,{index:Number(by("contextResults").value),token:resultToken});
   });
   click("closeContext",()=>by("editorContextDialog").close());
-  return m=>{
+  function receive(m) {
     mentions(m);
     if (m.conversationKey && ["location","ready","running"].includes(m.type) && m.conversationKey!==conversationKey) {
       conversationKey=m.conversationKey;
       clearResults();
     }
+    if (m.type==="error") links.failed();
     if (m.type==="ready") by("editorContext").hidden=!m.editorContext;
     else if (m.type==="clear") {
       items=[];conversationKey=undefined;
@@ -193,6 +345,7 @@ function attachmentControls(by,post) {
       say("selectionDialog","");by("selectionDialog").showModal();
     } else if (m.type==="linesAdded" && by("selectionDialog").open) by("selectionDialog").close();
     else if (m.type==="attached") {
+      links.attached(m);
       items=m.items||[];
       if (chips) chips.update(items,m.undoRemoval,m.draftKey);
       else {
@@ -218,5 +371,6 @@ function attachmentControls(by,post) {
       say("editorContextDialog",m.error || summary);
       showResult();
     } else if (m.type==="contextAttached" && by("editorContextDialog").open) by("editorContextDialog").close();
-  };
+  }
+  return Object.assign(receive,{links});
 }
