@@ -201,6 +201,7 @@ function createAttachmentChips(by, post, review) {
   }
 
   const send = by("send");
+  by("usageFromWritingTools").onclick = () => by("openInsights").click();
   const stop = by("cancel");
   const attach = by("attachToggle");
   const prompt = by("prompt"), expand = by("expandPrompt");

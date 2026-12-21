@@ -7,6 +7,16 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   const input=page.locator("#prompt"), list=page.locator("#pastedText");
   const raw="  ## Assistant\r\n"+Array.from({length:18},(_,i)=>"trace "+i+"  ").join("\r\n")+"\r\n";
   const saved=await page.locator("#sessions").inputValue();
+  await page.locator("#new").click();
+  await page.waitForFunction(()=>!document.querySelector("#sessions").value && !document.querySelector("#prompt").readOnly);
+  const preset=page.locator("#presets"), originalPreset=await preset.inputValue();
+  async function setPreset(value) {
+    await page.locator("#settingsToggle").click();
+    await preset.selectOption(value);
+    await page.waitForFunction(value=>{const picker=document.querySelector("#presets");return !picker.disabled && picker.value===value;},value);
+    await page.locator("#closeSettings").click();
+  }
+  await setPreset("default");
   async function paste(value,at) {
     await input.evaluate((node,{value,at})=>{
       node.setSelectionRange(at,at);
@@ -48,10 +58,17 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   await paste(raw,0);
   await list.locator("summary").first().click();
   await list.locator("details").first().getByRole("button",{name:/^Remove paste /}).click();
-  await page.locator("#new").click();
-  await page.waitForFunction(()=>document.querySelector("#prompt").value==="");
+  await page.locator("#actPermissions").click();
+  await page.locator("#permissionScope").selectOption("conversation");
+  const read=page.locator("#permissionRead");
+  await read.setChecked(!await read.isChecked());
+  await page.locator("#savePermissions").click();
+  await page.locator("#actPermissionsDialog").waitFor({state:"hidden"});
   await page.locator('[data-session-id="'+saved+'"]').click();
+  await page.waitForFunction(id=>document.querySelector("#sessions").value===id,saved);
+  await page.locator('[data-session-id="new"]').click();
   await list.locator("summary").waitFor();
+  assert.equal(await preset.inputValue(),"default");
   assert.equal(await copyDraft(),expected);
   await page.locator("#sideDrafts").click();
   await page.getByRole("searchbox",{name:"Search unsent draft text"}).fill("trace 15");
@@ -75,5 +92,6 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   const markdown=await fs.readFile(file,"utf8");
   assert.ok(markdown.includes(expected));
   assert.match(markdown,/## Assistant\n\nReply delivered/);
-  pass("The expanded editor preserves pasted logs across edits, collapse, draft restore, copy, send and Markdown export");
+  await setPreset(originalPreset);
+  pass("A folded draft survived conversation adoption and preset restore, then copied, sent and exported verbatim");
 };

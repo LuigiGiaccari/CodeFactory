@@ -91,9 +91,13 @@ test("a conversation threshold pauses the next paid request and explicit approva
   await reopened.setConversationBudget({...scope,budget:{currency:"EUR",amount:1}});
   await reopened.run({...scope,prompt:"Other currency",model:"sample"});
   assert.equal(sent.length,4);
-  const cost=await reopened.conversationCost(scope);
+  const cost=await reopened.conversationCost({...scope,includeModels:true});
   assert.equal(cost.unknownCalls,2);
   assert.equal(cost.currencies[0].currency,"USD");
+  assert.deepEqual(cost.budget,{currency:"EUR",amount:1});
+  assert.equal(cost.models.find(row=>row.model==="sample").currencies[0].total,2.25);
+  assert.equal(cost.models.find(row=>row.model==="local").unknownCalls,1);
+  assert.equal((await reopened.conversationCost(scope)).models,undefined);
   await reopened.setConversationBudget({...scope,budget:null});
   assert.equal((await reopened.requestInsights(scope)).budget,null);
 });

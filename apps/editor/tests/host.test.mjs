@@ -8,6 +8,98 @@ import { createChatHost } from "../host.mjs";
 import { readSession } from "../../../packages/engine/sessions.js";
 import hostFlow from "./host-flow.cjs";
 
+test("Act defaults survive restart and a private draft keeps its override through its first send",async t=>{
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-permissions-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const profilePath = path.join(tmp,"profile.json"), workspace = path.join(tmp,"project");
+  const preferencesHome = path.join(tmp,"private"), home = path.join(preferencesHome,"project-data");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:["default","alternate"].map(id=>({id,pool:["sample"],rules:[]}))}));
+  t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content:"Done."}}]}));
+  const openEngine = () => createEngine({profilePath,home,preferencesHome});
+  const events = [], full = {read:true,edit:true,commands:true,mcp:true,web:true};
+  const initial = {...full,edit:false,commands:false,mcp:false,web:false}, manual = {...initial,read:false};
+  const setupPermissions = new Map();
+  let promptDrafts, selected, folder = workspace;
+  const open = async()=>{
+    const host = createChatHost({createEngine:openEngine,getProfile:()=>profilePath,getWorkspace:()=>folder,
+      chooseWorkspace:()=>{folder=workspace;return true;},getSetupPermissions:key=>setupPermissions.get(key),
+      setSetupPermissions:(key,value)=>value ? setupPermissions.set(key,value) : setupPermissions.delete(key),
+      promptDrafts,savePromptDrafts:next=>{promptDrafts=next;},getSelectedSession:()=>selected,
+      setSelectedSession:(_,id)=>{selected=id;},post:event=>events.push(event)});
+    await host.handle({type:"ready"});
+    return host;
+  };
+  const ready = () => events.findLast(event=>event.type==="ready");
+  const permissions = (host,scope,value,previous) => host.handle({type:"setActPermissions",scope,permissions:value,
+    previousPermissions:previous,conversationKey:ready().conversationKey});
+  let host = await open();
+  assert.deepEqual(ready().actPermissions.current,initial);
+  assert.equal(ready().actPermissions.inheritsDefaults,true);
+  await permissions(host,"defaults",full,initial);
+  assert.deepEqual(events.at(-1).current,full);
+  await host.handle({type:"setRoutingPreset",preset:"alternate",previousPreset:"",conversationKey:ready().conversationKey});
+  assert.equal(events.at(-1).preset,"alternate");
+  host.cancel();
+  host = await open();
+  assert.deepEqual(ready().actPermissions.current,full);
+  assert.equal(ready().selectedPreset,"alternate");
+  await host.handle({type:"run",prompt:"Create saved chat."});
+  const saved = ready().sessionId;
+  await host.handle({type:"new"});
+  await permissions(host,"conversation",manual,full);
+  const privateDraft = ready().newDraftSessionId;
+  assert.ok(privateDraft);
+  assert.deepEqual(ready().sessions.map(chat=>chat.sessionId),[saved]);
+  host.cancel();
+  host = await open();
+  t.after(()=>host.cancel());
+  assert.equal(ready().newDraftSessionId,privateDraft);
+  assert.deepEqual(ready().actPermissions.current,manual);
+  assert.deepEqual(ready().actPermissions.defaults,full);
+  await host.handle({type:"run",prompt:"Send only this draft."});
+  assert.equal(ready().sessionId,privateDraft);
+  assert.deepEqual(ready().actPermissions.current,manual);
+  await host.handle({type:"new"});
+  assert.deepEqual(ready().actPermissions.current,full);
+  const peer = await openEngine();
+  await peer.setActPermissions({workspace,scope:"defaults",permissions:initial});
+  await host.handle({type:"run",prompt:"Honor a revocation in the other window."});
+  assert.deepEqual(ready().actPermissions.current,initial);
+  await host.handle({type:"new"});
+  await peer.setActPermissions({workspace,scope:"defaults",permissions:full});
+  await host.handle({type:"run",prompt:"Keep the displayed permissions."});
+  assert.deepEqual(ready().actPermissions.current,initial);
+  await peer.setActPermissions({workspace,scope:"defaults",permissions:initial});
+  await host.handle({type:"new"});
+  await peer.setActPermissions({workspace,scope:"defaults",permissions:full});
+  await host.handle({type:"setConversationBudget",conversationKey:ready().conversationKey,budget:{currency:"USD",amount:2},previousBudget:null});
+  const budgetDraft=ready().newDraftSessionId;
+  assert.ok(budgetDraft);
+  assert.deepEqual(ready().actPermissions.current,initial);
+  await host.handle({type:"run",prompt:"Use the budgeted draft."});
+  assert.equal(ready().sessionId,budgetDraft);
+  const budgetedCost=events.findLast(event=>event.type==="cost").cost;
+  assert.deepEqual(budgetedCost.budget,{currency:"USD",amount:2});
+  assert.equal(budgetedCost.models[0].model,"sample");
+  await host.handle({type:"resume",sessionId:saved});
+  assert.deepEqual(ready().actPermissions.current,full);
+  host.cancel();
+  folder=selected=undefined;
+  host = await open();
+  await permissions(host,"conversation",manual,full);
+  host.cancel();
+  host = await open();
+  assert.deepEqual(ready().actPermissions.current,manual);
+  await host.handle({type:"chooseWorkspace"});
+  assert.equal(setupPermissions.size,0);
+  assert.ok(ready().newDraftSessionId);
+  assert.deepEqual(ready().actPermissions.current,manual);
+  assert.deepEqual(ready().actPermissions.defaults,full);
+  assert.equal(events.some(event=>event.type==="error"),false);
+});
+
 test("a foreground turn preempts an automatic suggestion and accounts for its dispatched call",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-followup-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));

@@ -22,6 +22,29 @@ function conversationCitation(label,target) {
   const plans = planControls(by,post,readDraft,saveDraft);
   const context = attachmentControls(by,post);
   const insights = conversationInsights(by,post,estimateDraft);
+  const budgetLine = by("providerBudgetInline"), budgetDetails = by("providerBudgetDetails");
+  const budgetText = by("providerBudgetText"), budgetRefresh = by("refreshProviderBudget");
+  const dollars = new Intl.NumberFormat(undefined,{style:"currency",currency:"USD"});
+  budgetRefresh.onclick = () => {
+    budgetRefresh.disabled = true;
+    budgetText.textContent = "Refreshing Pliny budget…";
+    post("refreshProviderBudget");
+  };
+  function showProviderBudget(budget) {
+    budgetRefresh.disabled = false;
+    if (budgetLine.hidden) return;
+    if (budget.state === "available") {
+      budgetText.textContent = "Pliny budget: "+dollars.format(budget.remaining)+" left of "+dollars.format(budget.limit)+" per "+budget.period;
+      if (budget.blocked) budgetText.textContent += " · blocked";
+      budgetDetails.textContent = budgetText.textContent+" · "+dollars.format(budget.used)+" spent";
+    } else {
+      budgetText.textContent = budget.state === "none" ? "No Pliny spending budget applies" : "Pliny budget unavailable";
+      budgetDetails.textContent = [budgetText.textContent,budget.message].filter(Boolean).join(" · ");
+    }
+    budgetDetails.textContent += " · Checked "+new Date(budget.checkedAt).toLocaleTimeString();
+    budgetText.title = budgetDetails.textContent;
+    budgetDetails.hidden = false;
+  }
   const actions = conversationActions(by,post);
   const prompt = by("prompt");
   const pastes = !editor && by("pastedText") ? compactPasteControls(prompt,by("pastedText"),by("status")) : undefined;
@@ -54,6 +77,8 @@ function conversationCitation(label,target) {
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before});};
   const chat = by("chat"),
     status = by("status");
+  let selectedPreset = "", missingPreset = false, savingPreset = false;
+  let presetLabels = new Map();
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
   let schedule, reservedSchedule;
   function drawSchedule(item) {
@@ -74,6 +99,10 @@ function conversationCitation(label,target) {
   };
   by("scheduleForm").onsubmit = event => {
     event.preventDefault();
+    if (missingPreset || savingPreset) {
+      by("scheduleStatus").textContent = savingPreset ? "Wait for the routing profile to finish saving." : "Choose an available routing profile before scheduling.";
+      return;
+    }
     by("scheduleStatus").textContent = "";
     post("createSchedule",{conversationKey:reportingKey,prompt:by("schedulePrompt").value,
       nextAt:new Date(by("scheduleAt").value).getTime(),remaining:Number(by("scheduleCount").value),
@@ -178,7 +207,8 @@ function conversationCitation(label,target) {
     // only the engine decides whether the text names a model or is an ordinary instruction.
     const needsEstimate = imageNames.length && /^\s*(?:\/model|(?:please\s+)?use)(?:\s|$)/i.test(draftText());
     const requested = needsEstimate && imageEstimate?.requestedModel;
-    const blocked = draftBlocked(requested);
+    const blocked = draftBlocked(requested) || missingPreset || savingPreset;
+    by("executePlan").disabled = locked || missingPreset || savingPreset;
     suggestions.updateButtons(blocked);
     const checking = needsEstimate && !imageEstimate;
     const unknown = needsEstimate && imageEstimate?.unavailable;
@@ -311,13 +341,36 @@ function conversationCitation(label,target) {
     if (estimateTimer) clearTimeout(estimateTimer);
     by("contextEstimate").textContent = "";
     if (!editor) by("expectedModel").hidden = true;
-    insights.estimate(undefined);
     const contextOnly = !draftText().trim() && !imageNames.length;
-    if (locked || !draftKey || hasMissingAttachments || (contextOnly && !by("insightsDialog").open)) return;
+    if (missingPreset || savingPreset || !draftKey || hasMissingAttachments) { insights.estimate(undefined); return; }
+    if (locked) return;
     estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:draftText(),sideQuestion:by("sideQuestion").checked,
       model:by("models").value,profile:by("presets").value,contextOnly}),300);
   }
-  by("presets").onchange = estimateDraft;
+  function showPresets(presets,selected) {
+    selectedPreset = selected;
+    savingPreset = false;
+    missingPreset = !!selected && !presets.includes(selected);
+    const picker = by("presets"), notice = by("routingPresetNotice");
+    picker.replaceChildren(new Option("Default routing profile",""));
+    for (const id of presets) picker.add(new Option(presetLabels.get(id) || id,id));
+    if (missingPreset) {
+      const option = new Option(selected+" (unavailable)",selected);
+      option.disabled = true;
+      picker.add(option);
+    }
+    picker.value = selected;
+    picker.disabled = locked;
+    notice.hidden = !missingPreset;
+    notice.textContent = missingPreset ? (editor ? "Choose a routing profile" : "Choose a routing profile in Settings")+
+      " before sending. The saved preset “"+selected+"” is unavailable." : "";
+  }
+  by("presets").onchange = () => {
+    savingPreset = true;
+    by("presets").disabled = true;
+    updateSend();
+    post("setRoutingPreset",{conversationKey:reportingKey,preset:by("presets").value,previousPreset:selectedPreset});
+  };
   function showMetrics(metrics, firstShownMs) {
     const seconds = ms => (ms/1000).toFixed(2)+" s";
     const outcome = {complete:"Completed",failed:"Failed",cancelled:"Cancelled"}[metrics.outcome];
@@ -397,6 +450,13 @@ function conversationCitation(label,target) {
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
     insights.receive(m);
+    if (m.type === "clear" || m.type === "ready") {
+      budgetLine.hidden = !m.hasProviderBudget;
+      budgetDetails.hidden = true;
+      budgetText.textContent = m.hasProviderBudget ? "Checking Pliny budget…" : "";
+      budgetText.title = "";
+      budgetRefresh.disabled = Boolean(m.hasProviderBudget);
+    } else if (m.type === "providerBudget") showProviderBudget(m.budget);
     if (m.conversationKey && ["location","ready","running"].includes(m.type)) reportingKey = m.conversationKey;
     if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !draftBlocked() && !by("rewriteDialog").open) {
       reservedSchedule = {key:m.conversationKey,id:m.id};
@@ -469,11 +529,8 @@ function conversationCitation(label,target) {
       by("manageSchedule").hidden = !savedSession;
       // Resuming can render user messages before the restart scope is ready.
       transcript?.syncRestart();
-      const preset = by("presets").value;
-      const presetLabels = new Map(Object.entries(m.presetLabels ?? {}));
-      by("presets").replaceChildren(new Option("Default routing profile", ""));
-      for (const id of m.presets) by("presets").add(new Option(presetLabels.get(id) || id, id));
-      if (m.presets.includes(preset)) by("presets").value = preset;
+      presetLabels = new Map(Object.entries(m.presetLabels ?? {}));
+      showPresets(m.presets,m.selectedPreset ?? "");
       imageRoutes = m.imageRoutes;
       by("sessions").replaceChildren(new Option("Conversations", ""));
       for (const s of m.sessions) by("sessions").add(new Option(s.title || s.sessionId, s.sessionId));
@@ -481,6 +538,10 @@ function conversationCitation(label,target) {
       by("report").hidden = !m.sessionId;
       if (by("exportChat")) by("exportChat").hidden = !m.sessionId;
       by("compact").hidden = !m.sessionId;
+      estimateDraft();
+    } else if (m.type === "routingPreset" && m.conversationKey === reportingKey) {
+      showPresets(m.presets,m.preset);
+      if (m.error) status.textContent = m.error;
       estimateDraft();
     } else if (m.type === "location") {
       by("location").textContent = m.workspace;
@@ -783,7 +844,8 @@ function conversationCitation(label,target) {
     estimateDraft();
   };
   function submit(text,clearComposer,{queued=false}={}) {
-    if ((!text.trim() && (editor || !imageNames.length)) || (queued ? draftBlocked() : by("send").disabled)) return false;
+    if ((!text.trim() && (editor || !imageNames.length)) || missingPreset || savingPreset ||
+        (queued ? draftBlocked() : by("send").disabled)) return false;
     const sideQuestion = !queued && savedSession && by("sideQuestion").checked;
     if (sideQuestion) by("sideQuestion").checked=false;
     submittedAt = clock();

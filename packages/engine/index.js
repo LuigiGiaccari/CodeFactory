@@ -1,4 +1,5 @@
 import { accountCall, formatCostSummary, summarizeCosts } from "./accounting.js";
+import { accountBudgetReader } from "./provider-budget.js";
 import { classifyRequest, completionOptions } from "./classify.js";
 import { decideRoute, decisionCompletion } from "./decision-router.js";
 import { fileTurnFailure, issueReporting, prepareIssue, publishIssue } from "./issues.js";
@@ -47,11 +48,12 @@ function userMessage(prompt, attachments) {
   return { role: "user", content };
 }
 
-function conversationCost(session) {
-  const summary = summarizeCosts(session.ledger || [],session.archivedCosts);
+function conversationCost(session, includeModels = false) {
+  const {models,...summary} = summarizeCosts(session.ledger || [],session.archivedCosts);
   const partialHistory = session.partialCostHistory || !Array.isArray(session.ledger);
   const display = formatCostSummary(summary) + (partialHistory ? " Earlier calls have no accounting data." : "");
-  return { ...summary, partialHistory, display, ...(session.spendingBudget && {budget:session.spendingBudget}) };
+  return { ...summary, partialHistory, display, ...(includeModels && {models}),
+    ...(session.spendingBudget && {budget:session.spendingBudget}) };
 }
 
 function meteredProvider(config, session, save, {inspector,root,previewFilter,approveBudget}) {
@@ -604,7 +606,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       await save();
       return { text: fullText, model: respondingModel, sessionId: session.sessionId, userMessageIndex:start, attempted,
         ...(diffReview && {diffReview}),
-        ...(review ?? {replyIndex:lastMessageIndex(session)}), cost: conversationCost(session), ...stateOf(home, root, session) };
+        ...(review ?? {replyIndex:lastMessageIndex(session)}), cost: conversationCost(session,input.includeModels), ...stateOf(home, root, session) };
     }
     if (!toolsEnabled || result.toolCalls.length > 16) throw new Error("The provider requested unsupported tool use.");
     const assistant = {role:"assistant", content:result.text || null,
@@ -681,6 +683,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         return {sessionId:session.sessionId,budget:next};
       },preferencesHome));
     },
+    providerBudget: accountBudgetReader(config.connection),
     responseDetail: ({workspace,value}={}) => responseDetail(preferencesHome,workspace,value),
     ...mcpSettings.actions,
     ...router.actions,
@@ -694,7 +697,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       const defaults = await readActDefaults(preferencesHome,workspace);
       return {defaults,current:sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : {...defaults}};
     },
-    async setActPermissions({workspace,sessionId,scope,permissions,previousPermissions}) {
+    async setActPermissions({workspace,sessionId,scope,permissions,previousPermissions,draftMode}) {
       if (scope === "defaults") {
         const current = sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : undefined;
         const defaults = await writeActDefaults(preferencesHome,workspace,permissions,previousPermissions);
@@ -702,15 +705,19 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       }
       if (scope !== "conversation") throw new Error("Choose default or conversation Act permissions.");
       const defaults = await readActDefaults(preferencesHome,workspace);
-      if (!sessionId) return {defaults,current:checkedPermissions(permissions,defaults.web)};
+      if (!sessionId && draftMode === undefined) return {defaults,current:checkedPermissions(permissions,defaults.web)};
       return withWorktreeRun(home,workspace,() => withActiveSession(home,workspace,sessionId,async (session,root,save) => {
         const current = sessionPermissions(session);
         checkPreviousPermissions(current,previousPermissions);
         const next = checkedPermissions(permissions,current.web);
         session.actPermissions = next;
+        if (!sessionId) {
+          session.mode = validMode(draftMode);
+          session.promptDraft = true;
+        }
         await save();
-        return {defaults,current:next};
-      }));
+        return {defaults,current:next,...(!sessionId && {draftSessionId:session.sessionId})};
+      },preferencesHome));
     },
     async effectiveRules({ workspace, paths, sessionId }) {
       const active = paths ?? (sessionId ? (await readManifest(home,workspace,sessionId)).rulePaths : []) ?? [];
@@ -777,14 +784,14 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
             result.suggestion=state.text;
             result.dismissed=state.dismissed;
           }
-          return {...result,sessionId:session.sessionId,cost:conversationCost(session)};
+          return {...result,sessionId:session.sessionId,cost:conversationCost(session,input.includeModels)};
         } catch (error) {
           if (session.ledger?.length) error.sessionId = session.sessionId;
           throw error;
         }
       },preferencesHome));
     },
-    async compact({ workspace, sessionId, profile, model: requestedModel, signal, approveBudget }) {
+    async compact({ workspace, sessionId, profile, model: requestedModel, signal, includeModels, approveBudget }) {
       if (!sessionId) throw new Error("Select a conversation.");
       return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
         const config = await routingConfig(root);
@@ -796,7 +803,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         const compacted = await compactContext({config, model, requestedSummaryModel:summaryModel, session, reason:"manual", trackedCall, save, signal,
           allowSummary:(id,messages)=>withinWorkerBudget(selection,id,messages),
           clean:secondaryText(config,privateLines)});
-        return {compacted, ...stateOf(home, root, session), cost:conversationCost(session)};
+        return {compacted, ...stateOf(home, root, session), cost:conversationCost(session,includeModels)};
       }));
     },
     models: () => listModels(config),
@@ -827,7 +834,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         .filter(m => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.length)
         .map(m => ({role:m.role, text:m.content,...(m.sideQuestion && {sideQuestion:true})}));
     },
-    conversationCost: async ({ workspace, sessionId }) => conversationCost(await readAccounting(home, workspace, sessionId)),
+    conversationCost: async ({ workspace, sessionId, includeModels }) => conversationCost(await readAccounting(home, workspace, sessionId),includeModels),
     async reportConversation({ workspace, sessionId, description, includeTranscript }) {
       const session = await readSession(home, workspace, sessionId);
       const root = await fs.realpath(workspace || process.cwd());

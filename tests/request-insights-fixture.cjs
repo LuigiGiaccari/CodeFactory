@@ -1,10 +1,7 @@
-const {openWritingTools}=require("../apps/editor/tests/conversation-tools.cjs");
-
 module.exports = async function verifyRequestInsights(frame) {
   const dialog=frame.locator("#insightsDialog");
   async function openUsage() {
-    await openWritingTools(frame);
-    await frame.getByRole("button",{name:"Usage",exact:true}).click();
+    await frame.locator("#openInsights").click();
     await dialog.locator("#saveBudget:enabled").waitFor();
   }
   await openUsage();

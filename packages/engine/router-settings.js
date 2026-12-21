@@ -16,6 +16,12 @@ export function routerPreferences(home, profilePath, config) {
   const identity = process.platform === "win32" ? profilePath.toLowerCase() : profilePath;
   const key = createHash("sha256").update(identity).digest("hex");
   const file = path.resolve(home,"settings","routers",key + ".json");
+  const selectionFile = path.resolve(home,"settings","routers",key + ".selection.json");
+
+  function selected(data) {
+    if (typeof data?.preset !== "string") throw Error("Invalid saved routing preset.");
+    return data.preset;
+  }
 
   function settings(orders) {
     const profiles = config.profiles.map(group => {
@@ -43,6 +49,17 @@ export function routerPreferences(home, profilePath, config) {
       catch (error) { if (error.code === "ENOENT") return {}; throw error; }
     },
     actions:{
+      async routingPreset({workspace,preset,previousPreset} = {}) {
+        const target = await outsideWorkspace(selectionFile,workspace);
+        if (preset === undefined) return selected(await readJson(target,{preset:""}));
+        if (preset !== "" && !config.profiles.some(group=>group.id === preset))
+          throw Error("Choose an available routing preset.");
+        return updateFile(target,{preset:""},data=>{
+          if (selected(data) !== previousPreset) throw Error("Routing preset changed in another window. Select it again.");
+          data.preset = preset;
+          return preset;
+        },"Routing preset",2000);
+      },
       async routerSettings({workspace} = {}) { return settings(await read(workspace)); },
       async saveRouterPriority({workspace,profile,priority,previousPriority}) {
         return updateFile(await outsideWorkspace(file,workspace),{},data => {

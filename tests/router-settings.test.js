@@ -24,6 +24,24 @@ async function setup(t) {
   return {workspace,open,profilePath,bytes,raw,first:await open(),second:await open()};
 }
 
+test("the selected routing preset survives restart, stays with its provider, and can be replaced after removal",async t=>{
+  const {workspace,open,profilePath,raw,first,second} = await setup(t);
+  assert.equal(await first.routingPreset({workspace}),"");
+  await first.routingPreset({workspace,preset:"alternate",previousPreset:""});
+  assert.equal(await (await open()).routingPreset({workspace}),"alternate");
+  await assert.rejects(second.routingPreset({workspace,preset:"main",previousPreset:""}),/changed/);
+  const other = path.join(workspace,"other.json");
+  await fs.copyFile(profilePath,other);
+  assert.equal(await (await open(other)).routingPreset({workspace}),"");
+  raw.profiles.pop();
+  await fs.writeFile(profilePath,JSON.stringify(raw));
+  const reopened = await open();
+  assert.equal(await reopened.routingPreset({workspace}),"alternate");
+  await assert.rejects(reopened.routingPreset({workspace,preset:"alternate",previousPreset:"alternate"}),/available/);
+  await reopened.routingPreset({workspace,preset:"",previousPreset:"alternate"});
+  assert.equal(await (await open()).routingPreset({workspace}),"");
+});
+
 test("router priorities are scoped by preset and provider profile, merge concurrent updates, and reset to rules",async t=>{
   const {workspace,open,profilePath,bytes,raw,first,second} = await setup(t);
   const initial = await first.routerSettings({workspace});
