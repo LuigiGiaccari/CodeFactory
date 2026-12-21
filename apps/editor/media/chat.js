@@ -320,7 +320,10 @@ function conversationCitation(label,target) {
     const at=by("scheduleAt").value;
     // Keep precision and the original side of a daylight-saving overlap when editing.
     if (editingSchedule && [at,at+":00"].includes(localScheduleTime(editingSchedule.nextAt))) return editingSchedule.nextAt;
-    return new Date(at).getTime();
+    const date=new Date(at);
+    // A spring-forward gap is normalized to a different wall-clock time by Date.
+    const wallTime=date.getTime()-date.getTimezoneOffset()*60000;
+    return wallTime===Date.parse(at+"Z") ? date.getTime() : NaN;
   }
   function drawSchedulePreview() {
     const repeat=by("scheduleFrequency").value==="repeat";
@@ -395,8 +398,14 @@ function conversationCitation(label,target) {
     }
     by("scheduleStatus").textContent = "";
     const repeat=by("scheduleFrequency").value==="repeat";
+    const nextAt=scheduleInstant();
+    if (!Number.isFinite(nextAt)) {
+      by("scheduleStatus").textContent="Choose a valid local time. That time is unavailable in your time zone.";
+      by("scheduleAt").focus();
+      return;
+    }
     const fields={conversationKey:reportingKey,prompt:scheduleDraft,remaining:repeat ? Number(by("scheduleCount").value) : 1,
-      ...(repeat && {intervalMinutes:Number(by("scheduleInterval").value)}),nextAt:scheduleInstant()};
+      ...(repeat && {intervalMinutes:Number(by("scheduleInterval").value)}),nextAt};
     if (editingSchedule) {
       const {id,nextAt,remaining}=editingSchedule;
       savingScheduleEdit=true;
