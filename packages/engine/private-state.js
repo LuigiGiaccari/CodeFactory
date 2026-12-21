@@ -85,8 +85,10 @@ function checkedText(text) {
   return text.trim();
 }
 
+const noteScopes = projectMemoryHome => projectMemoryHome ? ["project","workspace","user"] : ["workspace","user"];
+
 export function privateActions({home,config,sessionHome=home,projectMemoryHome}) {
-  const memoryScopes = projectMemoryHome ? ["project","workspace","user"] : ["workspace","user"];
+  const memoryScopes = noteScopes(projectMemoryHome);
   const settings = async ({workspace,enabled}={}) => {
     const file = await outsideWorkspace(path.join(home,"memory","settings.json"),workspace);
     const defaults = {enabled:config.memory?.enabled !== false};
@@ -192,7 +194,8 @@ export async function memoryPrompt({home,workspace,config,projectMemoryHome,prom
   if (!notes) {
     const dir=await outsideWorkspace(path.join(home,"memory"),workspace);
     const available=await fs.stat(dir).catch(error=>{ if (error.code!=="ENOENT") throw error; });
-    const candidates=available || projectMemoryHome ? await api.listMemory({workspace}) : [];
+    const candidates=available ? await api.listMemory({workspace}) :
+      projectMemoryHome ? await api.listMemory({workspace,scope:"project"}) : [];
     notes=fittingNotes(ranked(candidates.filter(note=>note.text.length<=budget),prompt,matchesOnly),budget);
     if (session && save) {
       let file;
@@ -213,12 +216,14 @@ export async function memoryPrompt({home,workspace,config,projectMemoryHome,prom
   return notes.length ? header+notes.map(noteLine).join("") : "";
 }
 
-export const memoryToolsFor = scopes => [
+export const memoryToolsFor = projectMemoryHome => [
   {type:"function",function:{name:"save_memory",description:"Propose a private note to remember. The user must approve it.",
-    parameters:{type:"object",properties:{scope:{type:"string",enum:scopes},text:{type:"string"}},required:["text"],additionalProperties:false}}},
+    parameters:{type:"object",properties:{scope:{type:"string",enum:noteScopes(projectMemoryHome)},text:{type:"string"}},required:["text"],additionalProperties:false}}},
   {type:"function",function:{name:"recall_memory",description:"Look up relevant notes from the memory scopes available in this conversation.",
     parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false}}},
 ];
+
+export const memoryTools = memoryToolsFor();
 
 export async function memoryCall({home,config,workspace,projectMemoryHome,call,approveMemory,signal,model}) {
   signal?.throwIfAborted();

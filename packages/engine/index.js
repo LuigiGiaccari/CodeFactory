@@ -9,7 +9,7 @@ import { turnDiagnostics, writeReport } from "./reports.js";
 import { safeProviderDetails } from "./provider-details.js";
 import { automaticInputLimit, isModelExcluded, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
-import { agentTools, customizationCatalog, selectedInstructions } from "./customizations.js";
+import { agentTools, customizationCatalog, selectedInstructions, setCustomizationEnabled } from "./customizations.js";
 import { announcesToolAction, formatAnswer, generateConversationTitle, reviewEdits } from "./finish-turn.js";
 import { reviewChanges } from "./git-review.js";
 import { routerPreferences } from "./router-settings.js";
@@ -208,7 +208,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     : rulePaths([...new Set([...rulePaths(input.paths), ...selectionPaths])]);
   const loadRules = () => collectRules({config,root,paths,signal,includeProject:toolsEnabled});
   let visible = await loadRules();
-  const custom = await selectedInstructions(root,input.customizations ?? session.customizations);
+  const custom = await selectedInstructions(root,input.customizations ?? session.customizations,undefined,input.preferencesHome);
   if (save && input.customizations) session.customizations = custom.selection;
   const privateLines = new Set([...visible.privateLines,...custom.privateLines]);
   const makeFilter=()=>{
@@ -267,7 +267,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const editorDefinition=editor?.definitions?.find(tool=>tool.type==="function" && tool.function?.name==="editor_context");
   const renameDefinition = permissions && !input.sideQuestion && editor?.prepareRename &&
     editor.definitions.find(tool=>tool.function?.name==="rename_symbol");
-  const memoryTools = memoryToolsFor(privateActions(scope).memoryScopes);
+  const memoryTools = memoryToolsFor(scope.projectMemoryHome);
   const permittedMemory = input.sideQuestion ? memoryTools.filter(tool => tool.function.name === "recall_memory") : memoryTools;
   const availableTools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? [...permittedMemory,chatEvidenceTool] : []),
     investigationTool, consultModelTool,
@@ -395,6 +395,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};
   }
   const { activity } = input;
+  if (custom.loadedSkills.length) activity.phase("skillsLoaded",{skills:custom.loadedSkills});
   const trackedCall = meteredProvider(config, session, save, {inspector:input.inspector,root,approveBudget:input.approveBudget,onUsageChanged:input.onUsageChanged,
     previewFilter:()=>{
       const redact=secondaryText(config,[...privateLines,...(notes ? [notes] : [])]);
@@ -631,6 +632,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
       current = 0;
     }
     const roundTools = remainingToolRounds ? tools : [];
+    const checkActionAnnouncement = Boolean(permissions && tools.length);
+    let provisionalText = false;
     let result, providerFailure;
     let recoveredOverflow = false;
     let retryingSmallerRequest = false;
@@ -679,14 +682,26 @@ async function runTurn(config, home, session, root, save, request, input, permis
         const response = await trackedCall("completion", {
           connection: config.connection, model: selected, messages:messagesToSend, options: completionOptions(config, choice, selected,input.responseDetail),
           tools:roundTools, systemSuffix:turnInstructions, signal,
-          onText(text) { if (text) { activity.text(); emitted = true; fullText += text; onText?.(text); } },
+          onText(text,pendingToolDecision) {
+            if (!text) return;
+            activity.text();
+            emitted = true;
+            fullText += text;
+            provisionalText = Boolean(pendingToolDecision || checkActionAnnouncement);
+            onText?.(text,provisionalText);
+          },
         });
         if (!response.text?.trim() && !response.toolCalls?.length) {
           throw Object.assign(new Error("The provider returned no text or tool calls."), { retryable: true });
         }
         result = response;
         if (externalChanges) session.fileObservations=externalChanges.observations;
-        if (!emitted && result.text) { activity.text(); fullText += result.text; onText?.(result.text); }
+        if (!emitted && result.text) {
+          activity.text();
+          fullText += result.text;
+          provisionalText = Boolean(result.toolCalls?.length || checkActionAnnouncement);
+          onText?.(result.text,provisionalText);
+        }
         break;
       } catch (error) {
         if (signal?.aborted || emitted) throw error;
@@ -707,7 +722,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (!directive) session.lastModel = respondingModel;
     if (!result.toolCalls?.length) {
       let answer = result.text || "";
-      if (permissions && tools.length && !input.steering?.pending().length && announcesToolAction(answer,activeRequest) &&
+      if (checkActionAnnouncement && !input.steering?.pending().length && announcesToolAction(answer,activeRequest) &&
           !repeatsToolResult(answer)) {
         input.onToolCommentary?.();
         if (!roundTools.length) throw Error("The tool round limit was reached and the model returned only a progress update.");
@@ -716,6 +731,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         continuingAction = true;
         continue;
       }
+      if (provisionalText) input.onAnswerConfirmed?.();
       const redact = secondaryText(config,privateLines);
       let diffReview;
       if (!input.steering?.pending().length && reviewer && !input.sideQuestion &&
@@ -749,6 +765,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         const overBudget = session.spendingBudget && priceTier(entry) !== "free" &&
           budgetPause(session.spendingBudget,conversationCost(session));
         if (!overBudget && !isModelExcluded(config,routing,titleModel) && !await hasConversationRename(home,root,session.sessionId)) {
+          activity.phase("naming");
           const title = await generateConversationTitle({config,model:titleModel,prompt:input.prompt.slice(directive?.prefix ?? 0),
             trackedCall,clean:text=>redact(clean(text)),signal});
           if (title) session.title = title;
@@ -762,7 +779,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       completedTurn.endIndex = lastMessageIndex(session);
       const review=await saveTurnWork(home,root,session,input.work);
       await save();
-      return { text: fullText, model: respondingModel, sessionId: session.sessionId, userMessageIndex:start, attempted,
+      return { text: fullText, model: respondingModel, sessionId: session.sessionId, userMessageIndex:start, attempted, loadedSkills:custom.loadedSkills,
         ...(diffReview && {diffReview}),
         ...(review ?? {replyIndex:lastMessageIndex(session)}), cost: conversationCost(session,input.includeModels), ...stateOf(home, root, session) };
     }
@@ -924,7 +941,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     providerBudget: accountBudgetReader(config.connection),
     responseDetail: ({workspace,value}={}) => responseDetail(preferencesHome,workspace,value),
     async customizationCatalog({workspace,sessionId,mode,model,profile,editorTools,sideQuestion}) {
-      const items=await customizationCatalog({workspace});
+      const items=await customizationCatalog({workspace,preferencesHome});
       if (items.some(item=>item.tools)) {
         const available=await this.estimateContext({workspace,sessionId,mode,model,profile,editorTools,sideQuestion,
           prompt:"",contextOnly:true,customizations:{},catalogPreview:true});
@@ -937,9 +954,10 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     async customizationSelection({workspace,sessionId}) {
       return sessionId ? (await readManifest(home,workspace,sessionId)).customizations : undefined;
     },
+    setCustomizationEnabled: input => setCustomizationEnabled(preferencesHome,input),
     async setCustomizations({workspace,sessionId,selection}) {
       const root=await fs.realpath(workspace);
-      const checked=(await selectedInstructions(root,selection)).selection;
+      const checked=(await selectedInstructions(root,selection,undefined,preferencesHome)).selection;
       if (sessionId) await withActiveSession(home,root,sessionId,async(session,_root,save)=>{
         session.customizations=checked;
         await save();
@@ -1195,7 +1213,6 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           const turn = session.restartTurns?.at(-1);
           if (turn && turn !== previousTurn) {
             error.lastTurn = turn.metrics = activity.finish(session.outcome);
-            delete turn.endIndex;
             error.userMessageIndex = turn.start;
           }
           const provider = error.name === "ProviderError";
@@ -1204,7 +1221,10 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
             ...(Number.isInteger(error.status) && { httpStatus: error.status }), retryable: Boolean(error.retryable),
             ...(providerDetails && {providerDetails}) };
           session.messages.push(...interruptedToolResults(session.messages));
-          if (turn && turn !== previousTurn) Object.assign(error,await saveTurnWork(home,root,session,work));
+          if (turn && turn !== previousTurn) {
+            turn.endIndex = lastMessageIndex(session);
+            Object.assign(error,await saveTurnWork(home,root,session,work));
+          }
           await save();
           error.sessionId = session.sessionId;
           throw error;

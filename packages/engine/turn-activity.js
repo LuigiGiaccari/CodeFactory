@@ -1,4 +1,4 @@
-// Only timing, model IDs and known tool names leave the engine through this channel.
+// Activity carries timing and display metadata. Skill instruction bodies stay in the model request.
 export function trackTurn(onActivity) {
   const start = performance.now();
   const elapsed = () => Math.round(performance.now() - start);

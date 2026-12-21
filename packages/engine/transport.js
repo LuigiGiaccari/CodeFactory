@@ -341,12 +341,12 @@ export async function complete({ connection, model, messages, tools, options, pr
   const pieces = [], calls = new Map();
   const visible = replyTextReader();
   let finishReason, sawChoice = false, delivered = false, requestStarted = false, usage;
-  async function emit(text) {
+  async function emit(text, pendingToolDecision = false) {
     if (!text) return;
     pieces.push(text);
     if (onText) {
       delivered = true;
-      try { await onText(text); }
+      try { await onText(text, pendingToolDecision); }
       catch { throw new ProviderError("The response text callback failed."); }
       signal?.throwIfAborted();
     }
@@ -370,7 +370,10 @@ export async function complete({ connection, model, messages, tools, options, pr
       throw new ProviderError("The provider returned an invalid completion choice.");
     }
     const text = contentText(part.content) || (typeof part.refusal === "string" ? part.refusal : "");
-    if (text) await emit(visible(text));
+    // A provider can stream public commentary before announcing its tool call.
+    // A complete message without calls, or a request without tools, is an answer.
+    const pendingToolDecision = Boolean(calls.size || part.tool_calls?.length || (tools?.length && streamingPacket && !finishReason));
+    if (text) await emit(visible(text),pendingToolDecision);
     if (part.tool_calls == null) return;
     if (!Array.isArray(part.tool_calls)) throw new ProviderError("The provider returned an invalid tool call.");
     for (const [position, fragment] of part.tool_calls.entries()) {
@@ -413,7 +416,7 @@ export async function complete({ connection, model, messages, tools, options, pr
       await accept(parseJSON(await response.text()), false);
     }
     if (!sawChoice) throw new ProviderError("The model provider returned no completion.");
-    await emit(visible("", true));
+    await emit(visible("", true),calls.size > 0);
     const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
     if (toolCalls.some(call => !call.id || !call.name) ||
         (toolCalls.length && ["length", "content_filter"].includes(finishReason))) {

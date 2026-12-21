@@ -5,12 +5,12 @@ const path = require("node:path");
 const prompt = "Show the transcript formatting fixture";
 const code = 'const tag = "<img src=x>";\nconsole.log(tag);\n';
 const list = Array.from({length: 90}, (_, index) => "- Result " + (index + 1)).join("\n");
-let sendMore, finish, sourceId;
+let sendList, sendMore, finish, sourceId;
 
 exports.respond = function respond(request, send, response) {
   if (request.messages.at(-1)?.content !== prompt) return false;
   send("## Test results\n\n``");
-  send("`js\n" + code + "```\n\n" + list + "\n");
+  sendList = () => send("`js\n" + code + "```\n\n" + list + "\n");
   sendMore = () => send("1. Check the output\n2. Compare results\n");
   finish = () => {
     send("### Finished\n\nSee [the retry guide](<docs/Retry guide (current).md>) and `src/retry.js:42`. Compare src/retry.js:2.\n\n");
@@ -36,12 +36,19 @@ exports.verify = async function verify({ page, workspace, sourceSession }) {
   const last = chat.locator("article").last();
   const jump = page.locator("#jumpLatest");
   try {
+    const thinking = chat.locator(".turn-thinking");
+    const summary = thinking.locator("summary");
+    await summary.waitFor();
+    assert.equal(await thinking.getAttribute("open"), null);
+    await summary.click();
+    await thinking.getByRole("heading", {name: "Test results"}).waitFor();
+    sendList();
     await last.getByText("Result 90", {exact: true}).waitFor();
     assert.equal(await last.getByRole("heading", {name: "Test results"}).count(), 1);
     assert.equal(await last.locator("ul > li").count(), 90);
     assert.equal(await last.locator("pre code").textContent(), code);
     assert.equal(await last.locator("img").count(), 0);
-    assert.ok(await chat.evaluate(element => element.scrollTop > 0));
+    assert.ok(await chat.evaluate(element => element.scrollTop > 0 && element.scrollHeight - element.scrollTop - element.clientHeight <= 2));
     await chat.evaluate(element => { element.scrollTop = 0; });
     await jump.waitFor();
     sendMore();
@@ -50,12 +57,15 @@ exports.verify = async function verify({ page, workspace, sourceSession }) {
     await jump.click();
     assert.ok(await chat.evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight <= 2));
   } finally { finish?.(); }
-  await last.getByRole("heading", {name: "Finished"}).waitFor();
+  const answer = chat.locator(":scope > article").last();
+  await answer.getByRole("heading", {name: "Finished"}).waitFor();
+  assert.equal(await chat.locator(".turn-thinking").count(), 0);
   await page.waitForFunction(() => !document.querySelector("#send").disabled && document.querySelector("#sessions").value);
   const id = await page.locator("#sessions").inputValue();
   await page.locator("#new").click();
   await page.locator('[data-session-id="' + id + '"]').click();
   await last.getByRole("heading", {name: "Finished"}).waitFor();
+  assert.equal(await chat.locator(".turn-thinking").count(), 0);
   assert.equal(await last.locator("ul > li").count(), 90);
   assert.equal(await last.locator("pre code").first().textContent(), code);
   assert.equal(await last.getByRole("button", {name: "Copy code"}).count(), 2);

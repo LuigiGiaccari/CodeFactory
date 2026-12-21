@@ -311,10 +311,13 @@ async function initialize() {
     const home = chat.sessionHome();
     const manifest = id && await readManifest(home,workspace,id);
     const scope = chat.fileScope;
-    const roots = !manifest || (manifest.promptDraft && !manifest.projectRoots)
-      ? (scope?.workspace === workspace && scope.sessionId === id && scope.home === home ? scope.roots : [])
-      : projectRootPaths(home,manifest.projectRoots || []);
-    if (chat.host.activeSession() !== id || publishedWorkspace(chat) !== workspace || (!allowPrimaryOnly && !roots.length))
+    let roots = projectRootPaths(home,manifest?.projectRoots);
+    if ((!manifest || manifest.promptDraft && !manifest.projectRoots) && chat.projectId() &&
+        scope?.workspace === workspace && scope.sessionId === id && scope.home === home) {
+      const current = projectById(settings,chat.projectId());
+      roots = scope.roots.filter(folder => current.folders.includes(folder));
+    }
+    if (chat.host.activeSession() !== id || chat.sessionHome() !== home || publishedWorkspace(chat) !== workspace || (!allowPrimaryOnly && !roots.length))
       throw Error("This conversation has no additional read folders.");
     return searchRepositories(workspace,roots).map(entry => ({...entry,root:entry.repository || workspace}));
   }
