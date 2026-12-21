@@ -7,7 +7,8 @@ function conversationInsights(by,post,estimateDraft) {
     return currency + " " + value.toLocaleString(undefined,{maximumSignificantDigits:6});
   }
   let cost, compact, estimate;
-  const requests=requestUsage(by,post);
+  const history=inferenceHistory(by);
+  const requests=requestUsage(by,post,history,()=>estimate);
   const mixModel = by("usageMixModel");
   let mixModels;
   const classes = [
@@ -135,7 +136,7 @@ function conversationInsights(by,post,estimateDraft) {
       : "Unavailable";
     by("insightContext").textContent = estimate?.estimatedTokens != null ? format(estimate.estimatedTokens) +
       (estimate.inputLimit != null ? " / "+format(estimate.inputLimit) : "") + " input tokens" : "Unavailable";
-    by("insightWindow").textContent = estimate?.contextWindow != null ? format(estimate.contextWindow)+" tokens" : "Unspecified";
+    by("insightWindow").textContent = estimate?.contextWindow != null ? format(estimate.contextWindow)+" tokens"+(estimate.model ? " · "+estimate.model : "") : "Unspecified";
     by("insightWindow").title = estimate?.model || "";
     by("insightThreshold").textContent = estimate?.compactAt != null ? format(estimate.compactAt)+" estimated input tokens" : "Unavailable";
     by("insightCompact").textContent = compact ? format(compact.beforeTokens)+" → "+format(compact.afterTokens)+" estimated history tokens" : "None recorded";
@@ -147,7 +148,8 @@ function conversationInsights(by,post,estimateDraft) {
   return {
     estimate(value) { estimate=value; render(); },
     receive(message) {
-      requests.receive(message);
+      const snapshot=requests.receive(message);
+      if (snapshot) { cost=snapshot; render(); }
       if (message.type === "clear") { cost=compact=estimate=undefined; }
       if (message.type === "cost") cost=message.cost;
       if (message.type === "workflowState") compact=message.state?.compaction;
@@ -160,9 +162,136 @@ function conversationInsights(by,post,estimateDraft) {
   };
 }
 
-function requestUsage(by,post) {
+function inferenceHistory(by) {
+  const selector=by("inferenceModel"), chart=by("inferenceChart");
+  const groups=[["read","Cache read"],["write","Cache write"],["input","Uncached input"],["output","Output"],["unclassified","Unclassified"]];
+  const modelKey=model => model == null ? "unknown" : "model:"+model;
+  const number=value=>Number.isFinite(value)?value.toLocaleString():"unreported";
+  let cost, page=[], selected, cursor, earlier, back=[], currentModels;
+  function describe(call) {
+    const mix=call.tokenMix, usage=call.usage;
+    const values=[usage?.cachedInputTokens,usage?.cacheWriteTokens,mix?.inputReported ? mix.input : undefined,usage?.outputTokens,mix?.unclassified];
+    return "Call "+call.index+" · "+(call.model || "Unattributed")+" · "+call.kind+" · "+call.status+" · "+
+      groups.map(([,label],i)=>label+" "+number(values[i])).join(" · ")+
+      " · "+(Number.isFinite(call.cost?.amount) ? call.cost.currency+" "+call.cost.amount+" "+call.cost.source : "Cost unknown");
+  }
+  function select(call) {
+    selected=call?.index;
+    for (const button of chart.children) {
+      const current=Number(button.dataset.index)===selected;
+      button.tabIndex=current?0:-1;
+      button.setAttribute("aria-pressed",String(current));
+    }
+    by("inferenceDetails").textContent=call ? describe(call) : "";
+    by("inferenceDebug").hidden=!call;
+    by("inferenceJson").textContent=call ? JSON.stringify(call,null,2) : "";
+  }
+  function draw() {
+    if (currentModels!==cost?.models) {
+      const previous=selector.value;
+      currentModels=cost?.models;
+      selector.replaceChildren(new Option("All models",""),...(currentModels || []).map(m=>new Option(m.model || "Unattributed",modelKey(m.model))));
+      if (currentModels?.some(m=>modelKey(m.model)===previous)) selector.value=previous;
+    }
+    const row=currentModels?.find(m=>modelKey(m.model)===selector.value) ?? cost;
+    const sample=row?.cacheSample;
+    by("inferenceTotals").textContent=row ? number(row.calls)+" recorded calls · "+
+      number(row.tokens?.totalTokens)+" total tokens · "+
+      (sample?.input>0 ? (sample.hits/sample.input).toLocaleString(undefined,{style:"percent",maximumFractionDigits:1})+" cache hit rate" : "Cache hit rate unavailable") : "";
+    by("inferenceMix").textContent=row?.calls ? [
+      "Cache read "+number(row.tokens?.cachedInputTokens),"Cache write "+number(row.tokens?.cacheWriteTokens),
+      "Uncached input "+number(row.tokenMix?.inputReported ? row.tokenMix.input : undefined),"Output "+number(row.tokens?.outputTokens)
+    ].join(" · ") : "";
+    const visible=page.filter(call=>!selector.value || modelKey(call.model)===selector.value);
+    const total=call=>groups.reduce((sum,[key])=>sum+(call.tokenMix?.[key] || 0),0);
+    const peak=Math.max(1,...visible.map(total));
+    chart.replaceChildren();
+    for (const call of visible) {
+      const button=document.createElement("button");
+      button.type="button";
+      button.dataset.index=String(call.index);
+      button.title=describe(call);
+      button.setAttribute("aria-label",button.title);
+      for (const [key] of groups) {
+        const value=call.tokenMix?.[key];
+        if (!value) continue;
+        const segment=document.createElement("i");
+        segment.className="mix-"+(key==="unclassified"?"unknown":key);
+        segment.style.height=(100*value/peak)+"%";
+        button.append(segment);
+      }
+      if (!button.childElementCount) {
+        const marker=document.createElement("i");
+        marker.className="missing";
+        button.append(marker);
+      }
+      button.onclick=()=>select(call);
+      chart.append(button);
+    }
+    select(visible.find(call=>call.index===selected) ?? visible.at(-1));
+    by("inferencePage").textContent=page.length ? "Calls "+page[0].index+"–"+page.at(-1).index+
+      (selector.value ? " · "+visible.length+" matching" : "") : "No individual calls recorded.";
+    by("olderInferences").hidden=earlier==null;
+    by("newerInferences").hidden=!back.length;
+  }
+  chart.onkeydown=e=>{
+    if (!["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
+    const buttons=Array.from(chart.children), i=buttons.indexOf(e.target);
+    if (i<0) return;
+    e.preventDefault();
+    const next=e.key==="Home"?0:e.key==="End"?buttons.length-1:Math.max(0,Math.min(buttons.length-1,i+(e.key==="ArrowLeft"?-1:1)));
+    buttons[next].focus();
+    buttons[next].click();
+  };
+  selector.onchange=draw;
+  return {
+    latest() { return cursor==null; },
+    connect(fetchPage) {
+      by("olderInferences").onclick=()=>fetchPage(earlier,"older");
+      by("newerInferences").onclick=()=>fetchPage(back.at(-1),"newer");
+    },
+    setCost(value) { cost=value; draw(); },
+    reset() { cost=currentModels=cursor=earlier=selected=undefined; back=[];page=[]; selector.replaceChildren(new Option("All models",""));draw(); },
+    show(m,direction) {
+      if (direction==="older") back.push(cursor);
+      else if (direction==="newer") back.pop();
+      else back=[];
+      if (m.cost) cost=m.cost;
+      cursor=m.requestedBefore; earlier=m.before;page=m.inferences ?? [];draw();
+    },
+  };
+}
+
+function requestUsage(by,post,history,displayedEstimate) {
   const dialog=by("insightsDialog"), output=by("requestPreviews"), search=by("requestSearch");
-  let conversationKey, budget=null, requests=[], running=false, loaded=false;
+  let conversationKey, budget=null, requests=[], running=false, loaded=false, cost, ticket=0, direction, pending=false, changed=false;
+  function refreshBudget() {
+    const group=cost?.currencies?.find(item=>item.currency===budget?.currency);
+    by("insightBudget").textContent=loaded ? (budget ? budget.currency+" "+budget.amount : "Unlimited") : "Unavailable";
+    by("thresholdSpending").textContent=budget ? budget.currency+" "+(group?.total ?? 0)+" recorded toward "+budget.currency+" "+budget.amount+
+      ". Unpriced calls do not contribute. A call in progress can exceed the threshold." : cost?.display ?? "";
+  }
+  function page(before,nav) {
+    if (!conversationKey || (nav && (!loaded || pending))) return;
+    direction=nav; pending=true;
+    post("getRequestInsights",{conversationKey,before,ticket:++ticket});
+  }
+  function updateLive() {
+    if (!dialog.open || !changed || pending) return;
+    changed=false;
+    page(undefined,history.latest() ? undefined : "totals");
+  }
+  history.connect(page);
+  for (const [id,type] of [["copySummary","copyUsageSummary"],["saveSummary","saveUsageSummary"]]) {
+    by(id).onclick=()=>{ if (loaded && conversationKey) {
+      by("summaryStatus").textContent=id==="copySummary" ? "Copying…" : "Exporting…";
+      // Copy the same estimate the dialog displays while a new estimate is pending.
+      const estimate=displayedEstimate();
+      const context=estimate && {model:estimate.model,estimatedTokens:estimate.estimatedTokens,
+        contextWindow:estimate.contextWindow,compactAt:estimate.compactAt};
+      post(type,{conversationKey,...(context && {context})});
+    }};
+  }
   function draw() {
     const query=search.value.trim().toLowerCase();
     output.replaceChildren();
@@ -187,13 +316,15 @@ function requestUsage(by,post) {
   }
   function open() {
     loaded=false;
+    by("copySummary").disabled=by("saveSummary").disabled=true;
+    by("summaryStatus").textContent="";
     by("saveBudget").disabled=true;
-    if (conversationKey) post("getRequestInsights",{conversationKey});
+    page(undefined,undefined);
   }
   search.oninput=draw;
   by("budgetForm").onsubmit=event=>{
     event.preventDefault();
-    if (!loaded || running || !conversationKey) return;
+    if (!loaded || pending || running || !conversationKey) return;
     const raw=by("budgetAmount").value.trim();
     const next=raw ? {currency:by("budgetCurrency").value.toUpperCase(),amount:Number(raw)} : null;
     if (next && (!Number.isFinite(next.amount) || next.amount<=0 || !/^[A-Z]{3}$/.test(next.currency))) {
@@ -201,11 +332,16 @@ function requestUsage(by,post) {
       return;
     }
     if (!next && !budget) return;
-    post("setConversationBudget",{conversationKey,budget:next,previousBudget:budget});
+    direction=undefined; pending=true;
+    post("setConversationBudget",{conversationKey,budget:next,previousBudget:budget,ticket:++ticket});
     by("saveBudget").disabled=true;
   };
   return {open,receive(m) {
     if (m.type==="clear") {
+      ticket++; pending=changed=false; cost=undefined; history.reset(); by("inferenceDebug").open=false;
+      by("insightStart").textContent=by("insightBudget").textContent="Unavailable";
+      by("summaryStatus").textContent="";
+      by("copySummary").disabled=by("saveSummary").disabled=true;
       conversationKey=undefined; budget=null; requests=[]; loaded=false; running=false;
       search.value=""; by("budgetAmount").value=""; by("budgetCurrency").value="USD";
       by("thresholdSpending").textContent=by("budgetStatus").textContent="";
@@ -216,21 +352,37 @@ function requestUsage(by,post) {
     if (m.type==="running" || m.type==="finished") {
       running=m.type==="running";
       by("saveBudget").disabled=running || !loaded;
-      if (!running && dialog.open) open();
+      if (dialog.open) open();
     }
     if (m.type==="ready" && dialog.open) open();
-    if (m.type==="cost") by("thresholdSpending").textContent=m.cost?.display ?? "";
+    if (m.type==="cost") { cost=m.cost;history.setCost(cost);refreshBudget(); }
     if (!conversationKey || m.conversationKey!==conversationKey) return;
+    if (m.type==="usageChanged") { changed=true;updateLive(); }
+    if (m.type==="usageSummaryStatus") by("summaryStatus").textContent=m.text;
+    if (m.ticket!=null && m.ticket!==ticket) return;
     if (m.type==="requestInsightsError") {
+      pending=false; direction=undefined;
       by("budgetStatus").textContent=m.message;
       by("saveBudget").disabled=running || !loaded;
     }
     if (m.type!=="requestInsights") return;
+    pending=false;
+    const navigation=direction; direction=undefined;
+    if (m.cost) cost=m.cost;
+    if (navigation==="totals") history.setCost(cost);
+    else history.show(m,navigation);
+    if (navigation==="older" || navigation==="newer") { updateLive();return m.cost; }
     requests=m.requests; budget=m.budget; loaded=true;
+    by("copySummary").disabled=by("saveSummary").disabled=false;
+    const start=Date.parse(m.startedAt);
+    by("insightStart").textContent=Number.isFinite(start) ? new Date(start).toLocaleString() : "Unavailable";
+    refreshBudget();
     by("saveBudget").disabled=running;
     by("budgetCurrency").value=budget?.currency ?? "USD";
     by("budgetAmount").value=budget ? String(budget.amount) : "";
-    by("budgetStatus").textContent=budget ? "Pause before the next paid call at "+budget.currency+" "+budget.amount+"." : "Unlimited";
+    by("budgetStatus").textContent=budget ? "Pause before the next potentially paid call at "+budget.currency+" "+budget.amount+"." : "Unlimited";
     draw();
+    updateLive();
+    return m.cost;
   }};
 }

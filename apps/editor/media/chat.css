@@ -81,6 +81,21 @@ main:has(> .chat-toolbar) { overflow-y:auto }
   main:has(> .chat-toolbar) #contextEstimate:empty { display:none }
 }
 #insightsDialog { width:50rem; max-width:94vw; max-height:90vh; overflow:auto }
+#insightsDialog .summary-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.4rem 1rem }
+.summary-header h2,.summary-header h3 { margin:.3rem 0 }
+#summaryStatus:empty { display:none }
+.inference-section { min-width:0; margin:1.2rem 0; padding-block:.8rem; border-block:1px solid color-mix(in srgb,currentColor 22%,transparent) }
+#inferenceModel { max-width:100% }
+#inferenceChart { display:flex; align-items:stretch; overflow-x:auto; gap:3px; padding:.3rem 2px; min-height:4rem }
+#inferenceChart button { display:flex; flex-direction:column; justify-content:flex-end; padding:0; border:0; flex:0 0 .85rem; height:4rem; border-radius:0; background:color-mix(in srgb,currentColor 7%,transparent) }
+#inferenceChart button[aria-pressed=true] { outline:2px solid currentColor }
+#inferenceChart button:focus-visible { outline:2px solid Highlight; outline-offset:1px }
+#inferenceChart i { display:block; width:100%; min-height:1px }
+#inferenceChart i.missing { height:3px; background:GrayText }
+#inferenceChart:empty { min-height:0 }
+.inference-section .tools { margin:.5rem 0 }
+#inferencePage,#inferenceDetails,#inferenceTotals { font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+#inferenceDebug pre { max-height:16rem; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
 .usage-table { max-width:100%; overflow:auto }
 .usage-table table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:.88rem }
 .usage-table caption { text-align:left; font-size:1rem; font-weight:600; padding:.45rem 0 }

@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setImmediate as yieldToIO } from "node:timers/promises";
 import { outsideWorkspace } from "./private-directory.js";
-import { accumulateCosts } from "./accounting.js";
+import { accumulateCosts, inferenceUsage } from "./accounting.js";
 import { visibleReplyText } from "./visible-reply.js";
 
 // Seal append-only prefixes before replacing the small journal manifest.
@@ -103,6 +103,28 @@ export async function recordedFileAtTurn(home,manifest,start,path) {
 }
 
 const partCount = parts => parts.reduce((count,part) => count + part.count,0);
+
+// The cursor is an absolute ledger offset. Appends and segment sealing can
+// proceed between reads without changing the meaning of an older page.
+export async function inferencePage(home,manifest,before) {
+  const parts = descriptors(manifest,"ledger"), tail = manifest.ledger ?? [];
+  let end = partCount(parts) + tail.length;
+  const upper = before === undefined ? end : before;
+  if (!Number.isSafeInteger(upper) || upper < 0 || upper > end) throw Error("Choose a valid inference history cursor.");
+  const lower = Math.max(0,upper - 100), inferences = [];
+  for (let i=parts.length;i>=0 && end>lower;i--) {
+    const part = parts[i], start = end - (part?.count ?? tail.length);
+    if (start < upper) {
+      const entries = part ? await readPart(home,part) : tail;
+      for (let j=Math.min(end,upper)-1;j>=Math.max(lower,start);j--) {
+        const entry = entries[j-start];
+        if (entry.kind !== "import-total") inferences.push(inferenceUsage(entry,j+1));
+      }
+    }
+    end = start;
+  }
+  return {inferences:inferences.reverse(),before:lower || null};
+}
 
 function visibleText(row) {
   return (row?.role === "assistant" || row?.role === "user") && typeof row.content === "string" && row.content.length > 0;

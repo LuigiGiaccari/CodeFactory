@@ -111,6 +111,23 @@ function addTokenMix(mix, usage, aggregate) {
   else mix.unclassified += remaining;
 }
 
+function emptyTokenMix() {
+  return {read:0,write:0,input:0,output:0,unclassified:0,incompleteCalls:0,inputReported:false};
+}
+
+// Expose accounting data only. Request bodies and response text are not part
+// of the persistent usage ledger or a conversation summary export.
+export function inferenceUsage(entry,index) {
+  const usage = normalizedUsage(entry.usage);
+  const tokenMix = emptyTokenMix();
+  addTokenMix(tokenMix,usage ?? {},false);
+  const {source,amount:price,currency} = entry.cost ?? {};
+  const cost = ["estimated","measured"].includes(source) && amount(price) !== undefined && currencyCode(currency)
+    ? {source,amount:price,currency:currencyCode(currency)} : {source:"unknown",amount:null,currency:null};
+  return {index,model:entry.model ?? null,kind:entry.kind ?? "completion",status:entry.status ?? "success",
+    usage:usage ?? null,cost,tokenMix};
+}
+
 // Keep unrounded prefix sums so continuing from an archived checkpoint uses
 // the same arithmetic, including mixed currencies, as replaying every call.
 function accumulateGroup(entries, previous) {
@@ -121,7 +138,7 @@ function accumulateGroup(entries, previous) {
   };
   const {tokens, tokenCoverage} = summary;
   summary.cacheHitCalls ??= 0;
-  summary.tokenMix ??= {read:0,write:0,input:0,output:0,inputReported:false,unclassified:tokens.totalTokens ?? 0,
+  summary.tokenMix ??= {...emptyTokenMix(),unclassified:tokens.totalTokens ?? 0,
     incompleteCalls:Math.max(0,summary.calls-(tokenCoverage.totalTokens ?? 0))};
   // For older archive checkpoints a paired sample is exact only when every
   // call reported both counters. Other checkpoints still contribute token totals.
