@@ -57,6 +57,8 @@ def build(dist):
         app=appdir/'resources'/'app'; app.mkdir()
         for filename in ('main.cjs','menu.cjs','projects.cjs','browser.cjs','workspace-files.cjs','preload.cjs','review-preload.cjs','review-revisions.cjs','updates.cjs','package.json'):
             shutil.copyfile(HERE/filename,app/filename)
+        for filename in ('crash-monitor.cjs','crash-records.cjs','crash-review.cjs','crash-review-preload.cjs'):
+            shutil.copyfile(HERE/filename,app/filename)
         if windows:
             for filename in ('launch-update.vbs','apply-update.ps1','update-worker.ps1','install.ps1'):
                 shutil.copyfile(HERE/filename,app/filename)
@@ -72,6 +74,8 @@ def build(dist):
         for suffix in ('js','css'):
             shutil.copyfile(EDITOR/'media'/f'transcript.{suffix}', media/f'markdown.{suffix}')
         for filename in ('appearance.css','appearance.js','review.html','review.js'):
+            shutil.copyfile(HERE/filename,media/filename)
+        for filename in ('crash-review.html','crash-review.js','crash-review.css'):
             shutil.copyfile(HERE/filename,media/filename)
         shutil.copyfile(HERE/'media'/'review-anchors.js',media/'review-anchors.js')
         for filename in ('sidebar.css','pane-size.js','turn-diff.js','quick-open.js','preview-annotation.js','source-locations.js','file-text-search.js','changed-files.js','file-history.js','file-tabs.js','projects.js','conversation-hierarchy.js','syntax.js','sidebar.js','workbench.css','workbench.js','compact-paste.js','command-palette.js','job-monitor.js','followup-queue.js','restore-selection.js','transcript.css','transcript.js'):

@@ -1,0 +1,21 @@
+* { box-sizing: border-box; }
+body { margin: 0; display: grid; grid-template-rows: 1fr auto; height: 100vh; }
+main { min-height: 0; overflow: auto; padding: 1.5rem; }
+h1 { margin: 0; font: 600 var(--type-title) var(--ui); }
+p { margin: .65rem 0 1.25rem; }
+summary { cursor: pointer; }
+details { border: 1px solid var(--border); padding: .65rem .8rem; border-radius: .35rem; margin: 1rem 0; }
+pre { font: var(--type-code) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+label, dt { display: block; font-weight: 600; }
+label span { color: var(--secondary); font-weight: normal; }
+textarea { width: 100%; padding: .5rem; margin-top: .35rem; resize: vertical; }
+#file, #issue-url, dd { overflow-wrap: anywhere; }
+dt { margin-top: 1rem; }
+dd { margin: .25rem 0; }
+#issue-body { background: var(--field); padding: .8rem; margin: 0; }
+#status { color: var(--review-error); }
+#status:empty { margin: 0; }
+footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; border-top: 1px solid var(--border); padding: .75rem 1rem; }
+button { padding: .4rem .8rem; border: 1px solid var(--border); border-radius: .3rem; }
+.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.primary:not(:disabled):hover { background: var(--accent); filter: brightness(1.08); }
