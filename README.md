@@ -56,6 +56,8 @@ In Desktop or VS Code, open **Automatic model** in the chat controls. Choose **F
 
 To change which model a router tries first, open **Settings → Router settings** in Desktop or **Router settings** in the VS Code chat. Choose a routing preset, move your first choice to the top, arrange any preferred fallbacks, and choose **Save order**. The next automatic request on that preset tries the first eligible model in your list. Other models in the preset remain available if needed. A model you select explicitly in chat takes precedence.
 
+The **Routing profile** selector in Desktop and VS Code remembers your choice for each provider configuration file across chats and app restarts. If the provider removes that preset, select an available preset or **Default routing profile** to send again.
+
 Each preset has its own order. Choose **Restore automatic order** and save to return to its configured routing rules.
 
 For a manual model-generated conversation summary, choose a concrete model in the picker before clicking **Compact context**, or run `codefactory compact --session <id> --model <id>`. This selection applies to that summary. A profile configured for basic compaction summarizes locally.
@@ -85,6 +87,28 @@ Add `routerModels` to your private profile and map each role to a distinct ID in
 Select **frontier** in the routing profile picker or pass `--profile frontier` in the CLI. Frontier prefers the planner for design and review, and the coder for implementation. Balanced prefers the coder for both. Both presets favor the small worker for delegated tasks through 100,000 estimated input tokens, the large worker above that, and the long-context model from 180,000 tokens. Configure `promptCache` on individual model entries according to their gateway's protocol.
 
 Existing named presets take precedence. To upgrade the coder in an existing `balance` preset, add `"previousBalancedCoders": ["lab/old-coder"]` inside `routerModels`. CodeFactory replaces those references in that preset when loading the profile. A fresh profile can omit `profiles` and choose `"defaultProfile": "balance"` or `"defaultProfile": "frontier"`.
+
+#### Use a decision model for ambiguous Frontier tasks
+
+Add `frontierDecision` to the private provider profile to offer a separate `frontier-decision` routing preset. The example uses the five roles already mapped by `routerModels`. If you maintain a custom named `frontier` preset, you can instead supply those same five role mappings inside `frontierDecision.roles`. The selector is a decision endpoint on the configured gateway and can be separate from the catalog of chat models.
+
+```json
+{
+  "frontierDecision": {
+    "model": "lab/decision-model",
+    "path": "v1/decisions",
+    "displayName": "Frontier with decision routing"
+  }
+}
+```
+
+Choose the new preset in Desktop or VS Code, or pass `--profile frontier-decision` to CLI `run` or `chat`. The regular Frontier preset and the configured default keep their original behavior. The endpoint path is relative to the connection base URL. It must accept a named `choice` question and return a selected choice and its probability.
+
+An explicit model assignment wins for that operation. The engine can handle clear tasks locally when their intent agrees with the existing route. For ambiguous work, it filters candidates by capability and input size, then offers the selector a short task description and the eligible roles. Tool rounds reuse the operation’s choice while it remains eligible. Identical decisions share one call within a turn, with a maximum of four new decision calls per turn. The ordinary rules handle large-context workers, low-confidence replies and gateway outages. A rate-limited decision service observes its retry delay or a one-minute cooldown in the running engine.
+
+The small worker has a ceiling of 100,000 estimated input tokens. Actual automatic dispatch also checks the serialized text and tool schemas with a conservative byte allowance, and excludes uncounted images. Requests can therefore move to another model below the estimated ceiling. Explicit assignments retain the target model’s own context limit.
+
+The usage ledger records decision requests separately from completions. The selector receives a bounded task excerpt and coarse context size. Completion prompts retain their usual cacheable prefixes. The CLI’s `route` command and draft previews inspect the deterministic candidates locally. Use `run` or `chat` to exercise the live selector.
 
 ## Search and run a project test
 
@@ -121,7 +145,7 @@ When a targeted edit misses, CodeFactory suggests a nearby line range and identi
 
 ### Act permissions
 
-In Desktop or VS Code, choose **Act → Permissions**. Select **Current conversation** to change this chat or **Defaults for new conversations** to set the starting permissions for future chats. Each conversation keeps its own settings when you reopen it.
+In Desktop or VS Code, choose **Act → Permissions**. A fresh chat opens with **This and future conversations** selected. Choose **Full Automatic** and **Apply** to remember that choice across workspaces and app restarts. Choose **Only this conversation** for a chat-specific override. After a chat has its own settings, the dialog opens on that scope. You can still select **Defaults for new conversations** to change how future chats start. Saved chats and their overrides retain their permissions when reopened.
 
 | Allow without asking | What the model can do in Act |
 | --- | --- |
@@ -240,6 +264,12 @@ In Act, ask the agent to investigate independent questions in parallel. It can d
 Choose **Open parallel conversation** for a second Desktop window or VS Code panel. In the CLI, start a separate `chat` or `run` process. Conversations can work in the same workspace at the same time. Each conversation owns its own history, costs and stop control.
 
 Open **Conversation messages** to send a note to another saved conversation in the same workspace. The recipient can inspect its inbox immediately. On its next user-initiated turn, the engine delivers up to eight unread notes as quoted context. Sending a note starts no model request. Use `message send --session <sender> --to <recipient> --text <message>` and `message inbox --session <recipient>` from the CLI.
+
+### Conversation usage and account budget
+
+The conversation view shows token consumption, context usage and conversation cost. Open the usage details for the model breakdown, cache reads and writes, and the share of requests for which the provider returned usage. Estimated charges use the prices in the selected provider profile.
+
+For Pliny connections, the same view shows the remaining account budget returned by the configured gateway. Choose **Refresh** to check it immediately. CodeFactory recognizes a Pliny credential environment-variable name or gateway hostname. For a custom gateway or credential name, set `"budgetProvider": "pliny"` inside the external profile’s `connection` object. Set it to `"none"` to disable the lookup.
 
 ### Long histories and prompt suggestions
 

@@ -1,5 +1,4 @@
-// Convert only the formatting the desktop view supports. All message content
-// enters the document as text, including HTML-looking source in code blocks.
+// Desktop-specific controls for the shared conversation renderer.
 function createDesktopTranscript(chat, openRestart) {
   const brandmark = document.querySelector("#workspaceSidebar .side-brandmark");
   function element(tag, className, text) {
@@ -30,32 +29,6 @@ function createDesktopTranscript(chat, openRestart) {
     control.setAttribute("aria-controls","sidePreviewPane");
     control.onclick = () => control.dispatchEvent(new CustomEvent("open-workspace-file",{bubbles:true,detail:{path,line}}));
     return control;
-  }
-
-  function inline(parent, text) {
-    // Keep an unsupported Markdown destination together so a URL or an absolute
-    // path cannot produce a clickable substring. Never assign a destination to href.
-    const tokens = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|(!?)\[([^\[\]\n]+)\]\((<[^<>\n]+>|(?:[^()\s]|\([^()\s]*\))+)\)|(?<![^\s("'“‘])((?:\.[/\\])?[\p{L}\p{N}_.-]+(?:[/\\][\p{L}\p{N}_.-]+)*:[1-9]\d*)(?=$|[\s.,!?;)"'’”])/gu;
-    let start = 0;
-    for (const match of text.matchAll(tokens)) {
-      parent.append(text.slice(start, match.index));
-      if (match[1] !== undefined) {
-        const code = element("code");
-        code.append(fileReference(match[1],match[1],true) || match[1]);
-        parent.append(code);
-      } else if (match[2] !== undefined) {
-        const strong = element("strong");
-        inline(strong,match[2]);
-        parent.append(strong);
-      } else if (match[4] !== undefined) {
-        const target = match[5].replace(/^<|>$/g,"");
-        parent.append((!match[3] && (conversationCitation(match[4],target) || fileReference(match[4],target,false))) || match[0]);
-      } else {
-        parent.append(fileReference(match[6],match[6],true) || match[0]);
-      }
-      start = match.index + match[0].length;
-    }
-    parent.append(text.slice(start));
   }
 
   function copyControl(label, description, readText) {
@@ -90,100 +63,6 @@ function createDesktopTranscript(chat, openRestart) {
     block.append(bar, pre);
     body.append(block);
     return code;
-  }
-
-  function assistantWriter(body) {
-    let paragraph, list, fence, code, preview;
-    // Keep the unfinished line visible. Only completed lines are formatted,
-    // so receiving a token never rebuilds earlier text or focused Copy buttons.
-    let pending = "";
-
-    function line(text, ending) {
-      const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text);
-      if (fence) {
-        if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) {
-          fence = code = undefined;
-        } else {
-          code.append(text + ending);
-        }
-        return;
-      }
-      if (marker) {
-        paragraph = list = undefined;
-        fence = marker[1];
-        code = codeBlock(body, marker[2].trim());
-        return;
-      }
-      if (/^( {4}|\t)/.test(text) && !list && !paragraph) {
-        if (!code) code = codeBlock(body, "");
-        code.append(text.replace(/^( {4}|\t)/, "") + ending);
-        return;
-      }
-      code = undefined;
-      if (!text.trim()) {
-        paragraph = list = undefined;
-        return;
-      }
-      const heading = /^(#{1,6})\s+(.+)$/.exec(text);
-      if (heading) {
-        paragraph = list = undefined;
-        const title = element("h" + Math.min(heading[1].length + 2, 6));
-        inline(title, heading[2]);
-        body.append(title);
-        return;
-      }
-      const item = /^(?:[-*+] |(\d{1,9})[.)] )(.+)$/.exec(text);
-      if (item) {
-        paragraph = undefined;
-        const kind = item[1] ? "ol" : "ul";
-        if (list?.localName !== kind) {
-          list = element(kind);
-          if (item[1]) list.start = Number(item[1]);
-          body.append(list);
-        }
-        const entry = element("li");
-        inline(entry, item[2]);
-        list.append(entry);
-        return;
-      }
-      list = undefined;
-      if (!paragraph) {
-        paragraph = element("p");
-        body.append(paragraph);
-      }
-      inline(paragraph, text);
-      if (ending) paragraph.append(ending);
-    }
-
-    function append(text) {
-      let start = 0;
-      for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n", start)) {
-        preview?.remove();
-        preview = undefined;
-        pending += text.slice(start, end);
-        const crlf = pending.endsWith("\r");
-        line(crlf ? pending.slice(0, -1) : pending, crlf ? "\r\n" : "\n");
-        pending = "";
-        start = end + 1;
-      }
-      const tail = text.slice(start);
-      if (tail) {
-        pending += tail;
-        if (!preview) {
-          preview = document.createTextNode("");
-          (code || paragraph || body).append(preview);
-        }
-        preview.appendData(tail);
-      }
-    }
-
-    function finish() {
-      preview?.remove();
-      preview = undefined;
-      if (pending) line(pending, "");
-      pending = "";
-    }
-    return { append, finish };
   }
 
   function deliverySection(commands) {
@@ -345,7 +224,11 @@ function createDesktopTranscript(chat, openRestart) {
       showUserTurn(article,text,attachments);
       if (restartable && Number.isSafeInteger(index)) setUserIndex(article,index);
     } else {
-      const markdown = assistantWriter(body);
+      body.classList.add("reply-markdown");
+      const markdown = markdownReply(body, {
+        fileReference, codeBlock, headingOffset:2,
+        openLink:url => body.dispatchEvent(new CustomEvent("open-chat-link", {bubbles:true, detail:url})),
+      });
       // The rendered DOM drops Markdown delimiters and contains UI labels.
       // Preserve the original stream, including its line endings, for copying.
       let source = "";
@@ -355,7 +238,7 @@ function createDesktopTranscript(chat, openRestart) {
           markdown.append(chunk);
         },
         finish(summary, replyIndex) {
-          markdown.finish();
+          markdown.append("", true);
           if (Number.isSafeInteger(replyIndex)) article.dataset.messageIndex = String(replyIndex);
           if (summary || (source && Number.isSafeInteger(replyIndex))) workSummary(article, summary || {files:[],commands:[]});
           if (source) {

@@ -43,7 +43,7 @@ function refreshBalanced(group, previous, coder) {
   return result;
 }
 
-export function withRouterPresets(raw, modelIds) {
+function withStandardPresets(raw, modelIds) {
   const mapping = raw.routerModels;
   if (mapping === undefined) return raw;
   const exact = raw.aliases?.exact ?? {};
@@ -73,4 +73,31 @@ export function withRouterPresets(raw, modelIds) {
     profiles.push(preset(id,mapping));
   }
   return {...raw, profiles};
+}
+
+export function withRouterPresets(raw, modelIds) {
+  const config = withStandardPresets(raw,modelIds);
+  const settings = config.frontierDecision;
+  if (settings === undefined) return config;
+  if (!settings || typeof settings !== "object" || Array.isArray(settings) ||
+      Object.keys(settings).some(key => !["model","path","roles","displayName"].includes(key)) ||
+      (settings.displayName !== undefined && (typeof settings.displayName !== "string" ||
+        !settings.displayName.trim() || settings.displayName.length > 128 || /[\p{Cc}]/u.test(settings.displayName))))
+    throw Error("Invalid profile: invalid frontierDecision configuration");
+  const id = "frontier-decision";
+  const profiles = config.profiles ?? [];
+  if (!Array.isArray(profiles)) throw Error("Invalid profile: invalid routing profiles");
+  if (modelIds.has(id) || profiles.some(group => group?.id === id || group?.modelId === id) ||
+      Object.keys(config.aliases?.exact ?? {}).some(alias => alias.toLowerCase() === id) ||
+      config.aliases?.prefixes?.some(prefix => typeof prefix?.from === "string" && id.startsWith(prefix.from))) return config;
+  const base = profiles.find(group => group?.id === "frontier");
+  if (!base) throw Error("Invalid profile: frontierDecision requires a Frontier routing preset");
+  const mapping = settings.roles ?? config.routerModels;
+  if (!mapping) throw Error("Invalid profile: frontierDecision requires five Frontier model roles");
+  // Keep the existing preset's virtual ID on its original route. Both choices
+  // share the administrator's pool and constraints and have separate user priorities.
+  const {modelId:originalModelId,...frontier} = base;
+  const decisionRouter = {model:settings.model, ...(settings.path !== undefined && {path:settings.path}),
+    roles:Object.fromEntries(roles.map(role => [role,mapping[role]]))};
+  return {...config,profiles:[...profiles,{...frontier,id,displayName:settings.displayName ?? "Frontier with decision routing",decisionRouter}]};
 }

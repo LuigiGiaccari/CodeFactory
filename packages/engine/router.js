@@ -55,8 +55,17 @@ export function modelInputCapacity(model) {
 
 // Automatic routes can enforce a cost threshold below the provider's context window.
 export function automaticInputLimit({group,fixed}, modelId) {
+  if (fixed) return Infinity;
   const limits = group.automaticInputLimits;
-  return !fixed && limits && Object.hasOwn(limits,modelId) ? limits[modelId] : Infinity;
+  const configured = limits && Object.hasOwn(limits,modelId) ? limits[modelId] : Infinity;
+  return group.decisionRouter?.roles.smallWorker === modelId ? Math.min(configured,100000) : configured;
+}
+
+export function hasRoutingPreference(config,group,request,eligible = selectRoute(config,{...request,diagnostic:true}).candidates) {
+  const orders = config[routerPriorities] ?? {};
+  const preferred = Object.hasOwn(orders,group.id) ? orders[group.id] : [];
+  return preferred.some(id => eligible.includes(id)) ||
+    Boolean(group.sticky && eligible.includes(canonicalId(config,request.stickyModelId)));
 }
 
 export function resolveSelection(profile, request = {}) {

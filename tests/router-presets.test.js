@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {normalizeProfile} from "../packages/engine/profile.js";
 import {selectRoute} from "../packages/engine/router.js";
+import {decideRoute} from "../packages/engine/decision-router.js";
 
 function fixture() {
   const routerModels = {planner:"lab/planner", coder:"lab/coder", smallWorker:"lab/fast",
@@ -84,4 +85,65 @@ test("role assignments require valid, distinct private catalog IDs", () => {
   const shadowed = fixture();
   shadowed.aliases = {exact:{"lab/planner":"lab/fast"}};
   assert.throws(() => normalizeProfile(shadowed),/Invalid profile/);
+});
+
+test("the optional decision preset inherits Frontier and preserves the original and the default", () => {
+  const raw = fixture();
+  raw.defaultProfile = "balance";
+  raw.frontierDecision = {model:"lab/selector",path:"v1/decisions",displayName:"Frontier with lab selector"};
+  const original = structuredClone(raw);
+  const config = normalizeProfile(raw);
+  assert.deepEqual(raw,original);
+  assert.equal(config.defaultProfile,"balance");
+  const frontier = config.profiles.find(p => p.id === "frontier");
+  const optIn = config.profiles.find(p => p.id === "frontier-decision");
+  assert.equal(frontier.decisionRouter,undefined);
+  assert.deepEqual(optIn.rules,frontier.rules);
+  assert.deepEqual(optIn.pool,frontier.pool);
+  assert.equal(optIn.displayName,raw.frontierDecision.displayName);
+  assert.deepEqual(optIn.decisionRouter,{model:"lab/selector",path:"v1/decisions",roles:raw.routerModels});
+  assert.deepEqual(normalizeProfile(config),config);
+  assert.ok(!selectRoute(config,{profile:optIn.id,estimatedTokens:100001}).candidates.includes(raw.routerModels.smallWorker));
+  assert.equal(selectRoute(config,{profile:optIn.id,model:raw.routerModels.smallWorker,estimatedTokens:100001}).model,raw.routerModels.smallWorker);
+});
+
+test("a private named Frontier can add the decision option without a routerModels map or duplicated virtual ID", () => {
+  const raw = fixture();
+  const base = normalizeProfile(raw).profiles[1];
+  raw.profiles = [{...base,modelId:"provider/frontier"}];
+  const roles = raw.routerModels;
+  delete raw.routerModels;
+  raw.frontierDecision = {model:"decision-only",roles};
+  const config = normalizeProfile(raw);
+  assert.deepEqual(config.profiles.map(p => p.id),["frontier","frontier-decision"]);
+  assert.equal(config.profiles[1].modelId,undefined);
+  assert.equal(config.profiles[1].displayName,"Frontier with decision routing");
+  assert.deepEqual(config.profiles[0],raw.profiles[0]);
+  raw.aliases = {exact:{"Frontier-Decision":roles.coder}};
+  assert.deepEqual(normalizeProfile(raw).profiles,raw.profiles);
+  delete raw.aliases;
+  delete raw.frontierDecision.roles;
+  assert.throws(() => normalizeProfile(raw),/requires five Frontier model roles/);
+});
+
+test("only ambiguous work in the opt-in preset uses a decision call", async () => {
+  const raw = fixture();
+  raw.frontierDecision = {model:"lab/selector"};
+  const config = normalizeProfile(raw);
+  let calls = 0;
+  const complete = async () => {
+    calls++;
+    return {data:{answers:[{type:"choice",name:"route",choice:"planner",probabilities:[{value:"planner",probability:.92}]}]}};
+  };
+  async function run(profile,prompt,extras = {}) {
+    const request = {profile,mode:"act",prompt,decisionPrompt:prompt,estimatedTokens:2000,...extras};
+    return (await decideRoute(config,request,selectRoute(config,request),{complete})).model;
+  }
+  const mixed = "Fix the retry handler and compare the alternatives.";
+  assert.equal(await run("frontier",mixed),raw.routerModels.coder);
+  assert.equal(await run("frontier-decision","Fix the retry handler."),raw.routerModels.coder);
+  assert.equal(await run("frontier-decision",mixed,{model:raw.routerModels.smallWorker,estimatedTokens:100001}),raw.routerModels.smallWorker);
+  assert.equal(calls,0);
+  assert.equal(await run("frontier-decision",mixed),raw.routerModels.planner);
+  assert.equal(calls,1);
 });

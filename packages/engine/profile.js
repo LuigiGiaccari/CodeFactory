@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { validateDecisionRouter } from "./decision-router.js";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { withRouterPresets } from "./router-presets.js";
@@ -106,6 +107,7 @@ function validateConnection(info) {
   const relative = info.chatPath ?? "chat/completions";
   requireValue(typeof relative === "string" && /^(?:[A-Za-z0-9_~-]+\/)*[A-Za-z0-9_~-]+$/.test(relative), "invalid relative chat path");
   const headers = info.headers ?? {};
+  requireValue(info.budgetProvider === undefined || ["pliny","none"].includes(info.budgetProvider), "invalid budget provider");
   const field = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
   requireValue(record(headers) && Object.entries(headers).every(([name, value]) =>
     field.test(name) && typeof value === "string" && !/[\r\n]/.test(value)), "invalid request headers");
@@ -202,6 +204,7 @@ export function normalizeProfile(raw) {
     requireValue(Array.isArray(group.rules), "routing rules must be an array");
     group.rules.forEach(rule => checkRule(rule, modelIds));
     if (group.classifier !== undefined) validateClassifier(group.classifier,group,modelIds);
+    if (group.decisionRouter !== undefined) validateDecisionRouter(group,modelIds);
     requireValue(new Set(group.rules.map(rule => rule.name)).size === group.rules.length, "duplicate routing rule");
     requireValue(["sticky","allowContextOverflow"].every(key => group[key] === undefined || typeof group[key] === "boolean"), "invalid routing flag");
     requireValue(group.categoryFallbacks === undefined || record(group.categoryFallbacks), "invalid category fallback");

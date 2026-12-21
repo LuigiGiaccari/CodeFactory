@@ -88,7 +88,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(requests.length,requestCount,"Draft estimates, model choices and editor controls must be local");
     await page.locator("#writingTools").click();
     await page.getByLabel("Response detail").selectOption("default");
-    await page.getByRole("button",{name:"Usage",exact:true}).click();
+    await page.locator("#writingMenu").getByRole("button",{name:"Usage",exact:true}).click();
     await page.locator("#insightsDialog[open]").waitFor();
     await page.locator("#closeInsights").click();
     console.log("Expanded and collapsed the same prompt with its selection and attachment at two sizes; local model previews, override, unavailable and over-budget states passed.");

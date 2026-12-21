@@ -1,4 +1,5 @@
 import { budget, estimateTokens } from "./context.js";
+import { withinWorkerBudget } from "./worker-budget.js";
 import { excerpt } from "./continuity.js";
 import { classifyRequest, completionOptions } from "./classify.js";
 import { mcpPrivacyFilter, scrub } from "./reports.js";
@@ -113,14 +114,15 @@ export async function suggest({config,session,input,trackedCall,clean}) {
   const initial=selectRoute(config,{...params,diagnostic:true});
   if (!eligible(initial).length)
     throw Error("The draft exceeds the available suggestion context. Shorten it or select a larger model.");
-  params.classification = await classifyRequest(config,params,{complete:options=>trackedCall("classification",options),signal});
+  if (!group.decisionRouter)
+    params.classification = await classifyRequest(config,params,{complete:options=>trackedCall("classification",options),signal});
   const route = params.classification ? selectRoute(config,params) : initial;
   const candidates = eligible(route);
   const history = session.readSuggestionEntries ? await session.readSuggestionEntries(visibleOnly,signal) : await suggestionEntries(session,visibleOnly,signal);
   if (followup && !history.dialogue.size) return {suggestion:""};
   for (const [index,model] of candidates.entries()) {
     const messages = messagesFor(safe,session,clean,limitFor(model),system,visibleOnly,history);
-    if (!messages) continue;
+    if (!messages || !withinWorkerBudget(selection,model,messages)) continue;
     try {
       const answer = await trackedCall("suggestion",{model,connection:config.connection,messages,
         options:completionOptions(config,followup ? {thinking:false} : route,model),signal});

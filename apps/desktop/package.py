@@ -68,6 +68,8 @@ def build(dist):
         shutil.copyfile(BRAND/icon,media/icon)
         for filename in ('chat.css','chat.js','actions.js','context.js','model-picker.js','act-permissions.js','mcp-settings.js','router-settings.js','insights.js'):
             shutil.copyfile(EDITOR/'media'/filename,media/filename)
+        for suffix in ('js','css'):
+            shutil.copyfile(EDITOR/'media'/f'transcript.{suffix}', media/f'markdown.{suffix}')
         for filename in ('appearance.css','appearance.js','review.html','review.js'):
             shutil.copyfile(HERE/filename,media/filename)
         shutil.copyfile(HERE/'media'/'review-anchors.js',media/'review-anchors.js')
@@ -82,10 +84,10 @@ def build(dist):
         workbench=(HERE/'media'/'workbench.html').read_text(encoding='utf-8')
         revision, modified = source_revision()
         workbench=workbench.replace('{{sourceCommit}}',revision).replace('{{modified}}',str(modified).lower())
-        styles=''.join(f'<link rel="stylesheet" href="{name}.css">' for name in ('appearance','sidebar','workbench','transcript'))
+        styles=''.join(f'<link rel="stylesheet" href="{name}.css">' for name in ('appearance','sidebar','workbench','markdown','transcript'))
         head=head.replace('{{source}}',"'self'").replace('{{css}}','chat.css').replace('<link rel="stylesheet" href="{{transcriptCss}}">',styles)
         head=head.replace('</head>','<script src="appearance.js"></script></head>')
-        scripts=''.join(f'<script src="{name}.js"></script>' for name in ('pane-size','turn-diff','quick-open','source-locations','file-text-search','changed-files','file-history','projects','sidebar','workbench','command-palette','job-monitor','followup-queue','transcript'))
+        scripts=''.join(f'<script src="{name}.js"></script>' for name in ('pane-size','turn-diff','quick-open','source-locations','file-text-search','changed-files','file-history','projects','sidebar','workbench','command-palette','job-monitor','followup-queue','markdown','transcript'))
         dialogs=dialogs.replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('<script src="{{transcript}}"></script>',scripts).replace('{{modelPicker}}','model-picker.js').replace('{{actPermissions}}','act-permissions.js').replace('{{mcpSettings}}','mcp-settings.js').replace('{{routerSettings}}','router-settings.js').replace('{{insights}}','insights.js').replace('{{js}}','chat.js')
         page=head+'<body>'+sidebar+workbench+dialogs
         (media/'index.html').write_text(page,encoding='utf-8')

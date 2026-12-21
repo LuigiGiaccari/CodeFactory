@@ -39,7 +39,7 @@ function requestTarget(connection) {
   }
 }
 
-function requestHeaders(connection, streaming) {
+export function requestHeaders(connection, streaming) {
   try {
     const headers = new Headers(connection.headers);
     headers.set("Content-Type", "application/json");
@@ -115,7 +115,8 @@ function providerResponse(message) {
   } else if (encodings.length && status >= 200 && status < 300) {
     throw new ProviderError("Unsupported model provider response compression.");
   }
-  return new Response(Readable.toWeb(body), { status, headers: { "content-type": message.headers["content-type"] ?? "" } });
+  return new Response(Readable.toWeb(body), { status, headers: { "content-type": message.headers["content-type"] ?? "",
+    ...(message.headers["retry-after"] && {"retry-after":message.headers["retry-after"]}) } });
 }
 
 export function fetchWithSystemCertificates(url, {method, headers, body, signal}) {
@@ -208,7 +209,7 @@ function contextOverflow(error) {
     typeof error?.message === "string" && /maximum context length|context (?:window|length).{0,30}exceed|exceed.{0,30}context (?:window|length)/i.test(error.message);
 }
 
-async function errorResponseInfo(response, currency) {
+async function boundedJSON(response) {
   const body = response.body;
   if (!body) return undefined;
   if (!/\bjson\b/i.test(response.headers.get("content-type") ?? "")) {
@@ -225,15 +226,47 @@ async function errorResponseInfo(response, currency) {
       if (bytes > 65536) return undefined;
       chunks.push(value);
     }
-    // Error diagnostics are never retained. Only return bounded, numeric
-    // accounting fields if the provider supplied any alongside its error.
-    const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    return {usage:readProviderUsage(data?.usage ?? data?.error?.usage, currency),
-      contextOverflow:contextOverflow(data?.error ?? data)};
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch { return undefined; }
   finally {
     try { await reader.cancel(); } catch { /* Response may already be closed. */ }
     reader.releaseLock();
+  }
+}
+
+async function errorResponseInfo(response, currency) {
+  const data = await boundedJSON(response);
+  return {usage:readProviderUsage(data?.usage ?? data?.error?.usage, currency),
+    contextOverflow:contextOverflow(data?.error ?? data)};
+}
+
+// Decision questions use the same trusted origin, credentials and certificate
+// store as completions. Their answers never become part of the chat history.
+export async function decisionCompletion({connection,path,body,signal,timeoutMs}) {
+  const url = requestTarget({...connection,chatPath:path});
+  const headers = requestHeaders(connection,false);
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const requestSignal = signal ? AbortSignal.any([signal,timeout]) : timeout;
+  signal?.throwIfAborted();
+  try {
+    const response = await fetchWithSystemCertificates(url,{method:"POST",headers,body:JSON.stringify(body),signal:requestSignal});
+    const data = await boundedJSON(response);
+    const usage = readProviderUsage(data?.usage ?? data?.error?.usage,connection.usageCurrency);
+    if (!response.ok || !Array.isArray(data?.answers)) {
+      const error = response.ok ? new ProviderError("Invalid decision response.") : statusError(response.status);
+      error.usage = usage;
+      if (response.status === 429) {
+        const retryAfter = response.headers.get("retry-after")?.trim();
+        const delay = /^\d+$/.test(retryAfter ?? "") ? Number(retryAfter)*1000 : Date.parse(retryAfter)-Date.now();
+        if (Number.isFinite(delay) && delay > 0) error.retryAfterMs = delay;
+      }
+      throw error;
+    }
+    return {data,usage};
+  } catch (error) {
+    const failure = error instanceof ProviderError ? error : networkError(error);
+    failure.requestStarted = true;
+    throw failure;
   }
 }
 

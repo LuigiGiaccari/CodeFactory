@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { readJson } from "./private-json.js";
 import { publishJournal } from "./sessions.js";
 
 export const terminal = state => ["succeeded","failed","cancelled","interrupted"].includes(state);
@@ -39,12 +40,9 @@ export async function publish(dir, state) {
 }
 
 export async function snapshot(dir, request) {
-  let state;
-  try { state = await read(path.join(dir,"state.json")); }
-  catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    state = {state:"starting",updatedAt:request.startedAt};
-  }
+  const file = path.join(dir,"state.json");
+  const starting = {state:"starting",updatedAt:request.startedAt};
+  const state = await readJson(file,starting);
   if (!terminal(state.state)) {
     // The worker refreshes every five seconds. Never signal a PID from disk.
     // A vanished worker or stale lease after a restart is reported explicitly.
@@ -53,7 +51,13 @@ export async function snapshot(dir, request) {
       try { process.kill(state.pid,0); }
       catch (error) { if (error.code === "ESRCH") interrupted=true; }
     }
-    if (interrupted) state = {...state,state:"interrupted"};
+    if (interrupted) {
+      // The worker can publish its final state and exit between the file read
+      // and the PID check. A renewed heartbeat also supersedes a stale lease.
+      const latest = await readJson(file,state);
+      if (latest.state !== state.state || latest.updatedAt !== state.updatedAt || latest.pid !== state.pid) return latest;
+      return {...latest,state:"interrupted"};
+    }
   }
   return state;
 }
