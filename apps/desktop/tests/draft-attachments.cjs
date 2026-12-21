@@ -53,7 +53,7 @@ module.exports.verify = async function({app,page,home,model,selectPath,pass}) {
   await page.getByRole("button",{name:"Preview check.txt"}).waitFor();
   assert.equal(await page.locator("#send").isEnabled(),true);
   for (const name of ["check.txt","notes.txt"]) await page.getByRole("button",{name:"Remove "+name}).click();
-  await page.locator(".attachment-chip").waitFor({state:"detached"});
+  await page.waitForFunction(()=>document.querySelectorAll(".attachment-chip").length === 0);
   assert.deepEqual(await fs.readdir(path.join(home,"desktop","draft-attachments")),[]);
   const originalProfile = path.join(home,"profile.json");
   const replacementProfile = path.join(home,"replacement-model.json");

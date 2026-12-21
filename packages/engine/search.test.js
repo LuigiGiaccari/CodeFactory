@@ -35,6 +35,20 @@ test("literal text yields relative paths, line numbers and snippets; path search
   assert.deepEqual(await search(root, "totally absent"), { matches: [], truncated: false });
 });
 
+test("desktop search options preserve source offsets across pages and respect Unicode identifier boundaries",async t=>{
+  const {root}=await fixture(t);
+  await write(root,"choices.txt","Worker, workerPool, éworker, worker_1, $worker, worker. WORKER\r\n[a+b]");
+  const find=async(query,options)=>JSON.parse(await searchWorkspace({query},root,undefined,{previewLocations:true,...options}));
+  const options={matchCase:false,wholeWord:true,pageSize:2};
+  const first=await find("worker",options);
+  assert.deepEqual(first.matches.map(hit=>hit.column),[1,49]);
+  const second=await find("worker",{...options,cursor:first.nextCursor});
+  assert.deepEqual(second.matches.map(hit=>hit.column),[57]);
+  assert.equal(second.nextCursor,undefined);
+  assert.deepEqual((await find("worker",{wholeWord:true})).matches.map(hit=>hit.column),[49]);
+  assert.deepEqual((await find("[A+B]",options)).matches.map(hit=>hit.line),[2]);
+});
+
 test("path search accepts native relative paths while text search keeps separators literal", async t => {
   const { root } = await fixture(t);
   const native = path.join("lib","widget.ts");

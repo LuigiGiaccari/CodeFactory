@@ -87,16 +87,15 @@ function modelPicker(by, post, onSelect, desktop) {
     choice.title = model.id;
     const limit = inputLimit(model);
     const capacity = span("model-capacity", "");
+    capacity.dataset.unknown = String(limit === null);
     capacity.append(span("model-limit", limit === null ? "Limit unknown" : limit.toLocaleString() + " tokens"));
     capacity.title = limit === null ? "Usable input capacity unknown" : limit.toLocaleString() + " usable input tokens";
     if (draft) {
       let fit = "";
       if (!supportsImages(model)) fit = "No image support";
-      else if (limit !== null) fit = limit >= draft.tokens ? "Fits draft" : "Too small";
+      else if (limit !== null && limit < draft.tokens) fit = "Draft too large";
       if (fit) {
-        const status = span("model-fit", fit);
-        status.dataset.fits = String(fits(model));
-        capacity.append(status);
+        capacity.append(span("model-fit", fit));
       }
     }
     choice.append(identity, span("model-price", labels[model.priceTier] || labels.unknown), capacity);
@@ -140,6 +139,7 @@ function modelPicker(by, post, onSelect, desktop) {
     visible.sort((a, b) => (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
     const rows = visible.map(model => rowFor(model, ranks.has(model.id)));
     list.replaceChildren(...rows);
+    if (desktop) by("modelColumns").hidden = !rows.length;
     const empty = by("modelEmpty");
     empty.hidden = rows.length > 0;
     empty.textContent = query ? "No matching models in this view." : filter === "favorites" ? "Star a model to see it here."

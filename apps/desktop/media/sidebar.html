@@ -59,15 +59,18 @@
       <div class="side-heading"><h3>Conversations</h3><button id="projectNewChat" class="project-action" type="button" aria-label="New project conversation">+ New chat</button></div>
       <button id="projectMultiChat" type="button" aria-haspopup="dialog" hidden>New multi-folder chat…</button>
       <p class="side-muted" id="projectChatScope" hidden></p>
-      <label class="side-muted" for="projectSearchScope">Search location</label>
-      <select id="projectSearchScope"><option value="">All project folders</option></select>
+      <div id="projectSearchLocation" hidden>
+        <label class="side-muted" for="projectSearchScope">Search location</label>
+        <select id="projectSearchScope"><option value="">All project folders</option></select>
+      </div>
       <input id="projectChatSearch" type="search" aria-label="Search project conversations" placeholder="Search titles and messages" maxlength="256" autocomplete="off" aria-controls="projectChats">
       <ul id="projectChats" aria-label="Project conversations"></ul>
       <p id="projectChatStatus" class="side-muted" role="status"></p>
     </div>
     <details id="projectWatches">
       <summary>Watched pull requests</summary>
-      <form id="prWatchForm"><label for="prWatchUrl">GitHub pull request URL</label>
+      <button id="prWatchToggle" type="button" class="project-action" aria-expanded="false" aria-controls="prWatchForm">Pin a PR</button>
+      <form id="prWatchForm" hidden><label for="prWatchUrl">GitHub pull request URL</label>
         <input id="prWatchUrl" type="url" required placeholder="https://github.com/owner/repo/pull/42">
         <button type="submit">Pin PR</button>
       </form>
@@ -89,10 +92,14 @@
       <label class="side-search-scope">Search in <select id="sideChatScope" aria-label="Search in chats"><option value="all">All chats</option><option value="project" disabled>This project</option><option value="folder">Current folder</option></select></label>
     </div>
     <div id="sideHierarchy">
-      <section aria-labelledby="sideActiveHeading">
+      <details id="sideAttentionReview">
+        <summary>Needs attention <span id="sideAttentionCount"></span></summary>
+        <ul id="sideAttentionRows" aria-label="Conversations needing attention"></ul>
+        <p id="sideAttentionEmpty" class="side-muted" role="status">No conversations need attention.</p>
+      </details>
+      <section id="sideActiveSection" aria-labelledby="sideActiveHeading" hidden>
         <h3 id="sideActiveHeading">Active conversations</h3>
         <ul id="sideActiveList" class="side-session-list" aria-label="Open conversations"></ul>
-        <p id="sideActiveEmpty" class="side-muted">No open conversations.</p>
       </section>
       <section aria-labelledby="sideGroupsHeading">
         <h3 id="sideGroupsHeading">Projects</h3>
@@ -132,6 +139,7 @@
     <template id="sideFileGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file"/></svg></template>
     <template id="sideDirectoryGlyph"><svg class="ui-icon tree-disclosure" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></template>
     <ul id="sideTree" aria-label="Workspace files"></ul>
+    <div id="fileTreeDivider" role="separator" aria-label="File tree height" aria-controls="sideTree" aria-orientation="horizontal" tabindex="0" hidden></div>
     <template id="sideTabPin"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></template>
   </section>
   <section id="sideBrowserPane" class="side-pane" aria-labelledby="sideBrowserHeading" hidden>
@@ -166,7 +174,18 @@
       <button id="projectDiffRawToggle" type="button" class="side-small" aria-expanded="false" aria-controls="projectDiffRaw" hidden>Raw patch</button>
       <button id="projectDiffRefresh" type="button" class="side-small" aria-label="Refresh file diffs" title="Refresh file diffs"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
     </div>
+    <div class="project-diff-filters">
+      <input id="projectDiffFilter" type="search" aria-label="Filter changes by path" placeholder="Filter by path" aria-controls="projectDiffList">
+      <select id="projectDiffKind" aria-label="Filter by change type" aria-controls="projectDiffList">
+        <option value="all">All changes</option><option value="staged">Staged</option><option value="unstaged">Unstaged</option><option value="untracked">Untracked</option>
+      </select>
+    </div>
     <ul id="projectDiffList" aria-label="Changed files"></ul>
+    <div id="projectDiffPages" hidden>
+      <button id="projectDiffPrevious" type="button" class="side-small" aria-label="Previous page of changes">Previous</button>
+      <span id="projectDiffPage"></span>
+      <button id="projectDiffNext" type="button" class="side-small" aria-label="Next page of changes">Next</button>
+    </div>
     <p id="projectDiffStatus" class="side-muted" role="status"></p>
     <div id="projectDiffPatch" role="region" aria-label="Selected file diff" tabindex="0" hidden>
       <div id="projectDiffReview"></div>
@@ -188,6 +207,7 @@
         <span id="readerFolder"></span>
       </div>
       <div id="sidePreviewActions" role="group" aria-label="File preview actions">
+        <button id="toggleFileDock" type="button" aria-label="Preview below tree" title="Preview below tree" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M3 9h14"/></svg></button>
         <button id="backToChat" type="button" aria-label="Back to chat" aria-keyshortcuts="Escape" title="Back to chat (Escape)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg><span>Back to chat</span></button>
         <button id="sideSearchCurrentFile" type="button" aria-label="Search this file" aria-haspopup="dialog" aria-keyshortcuts="Control+F" title="Search this file (Ctrl+F)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
         <button id="sidePinFile" type="button" aria-label="Pin file preview" aria-pressed="false" title="Pin this file preview" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></button>
@@ -248,8 +268,12 @@
     <form method="dialog"><button class="side-small" aria-label="Close Find in files" title="Close">×</button></form>
   </div>
   <div class="file-text-query">
-    <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search for exact text in this workspace" maxlength="256" autocomplete="off" spellcheck="false">
+    <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search file contents" maxlength="256" autocomplete="off" spellcheck="false">
     <button id="fileTextFilters" type="button" aria-expanded="false" aria-controls="fileTextScope">Filters</button>
+  </div>
+  <div class="file-text-options">
+    <label><input id="fileTextMatchCase" type="checkbox" checked>Match case</label>
+    <label><input id="fileTextWholeWord" type="checkbox">Whole word</label>
   </div>
   <div id="fileTextWorkspaceScope">
     <label class="file-repository" hidden>Search in<select id="fileTextRepository"></select></label>

@@ -85,6 +85,21 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
       await page.locator("#projectDiffRaw").waitFor();
       const expected = await git("diff","--no-color","--cached","--","rail notes.txt");
       assert.equal(await page.locator("#projectDiffRaw").textContent(),expected.stdout);
+      const filter = page.getByRole("searchbox",{name:"Filter changes by path"});
+      const type = page.getByRole("combobox",{name:"Filter by change type"});
+      await filter.fill("RAIL ");
+      assert.deepEqual(await type.locator("option").allTextContents(),["All changes (4)","Staged (2)","Unstaged (1)","Untracked (1)"]);
+      await type.selectOption("staged");
+      assert.equal(await diffList.locator("button").count(),2);
+      assert.equal(await diffList.locator('[aria-current=true]').getAttribute("data-path"),file);
+      assert.ok(await page.locator("#projectDiffRaw").isVisible());
+      await type.selectOption("untracked");
+      await page.locator("#projectDiffPatch .diff-add").filter({hasText:"untracked version"}).waitFor();
+      await filter.fill("absent-rail-file");
+      await page.getByText("No changes match these filters.",{exact:true}).waitFor();
+      assert.ok(await page.locator("#projectDiffPatch").isHidden());
+      await filter.fill("");
+      await type.selectOption("all");
     }
   }
   assert.ok(await page.locator("#projectDiffPatch").evaluate(patch => patch.scrollWidth === patch.clientWidth));
@@ -103,6 +118,25 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.waitForFunction(()=>document.querySelector('#sideTree [data-path="rail notes.txt"]')?.dataset.change==="Edited");
   assert.match(await changedRow.getAttribute("aria-description"),/staged, unstaged/);
   assert.equal(await page.locator('#sideTree [data-path="rail draft.txt"]').getAttribute("data-change"),"New");
+  await page.locator("#backToChat").click();
+  const originalSize = await app.evaluate(({BrowserWindow})=>{
+    const window=BrowserWindow.getAllWindows()[0], previous=window.getContentSize();
+    window.setContentSize(960,720);
+    return previous;
+  });
+  try {
+    await page.waitForFunction(()=>matchMedia("(min-width:761px) and (max-width:1199px)").matches &&
+      document.body.classList.contains("side-rail-only"));
+    const send = await page.locator("#send").boundingBox(), tools = await drawer.boundingBox();
+    assert.ok(send && tools && send.x+send.width <= tools.x);
+    await page.locator("#closeProjectTool").click();
+    assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"true");
+    await page.locator("#railFiles").click();
+    await changedRow.click();
+    await page.locator("#sideFilePreview:focus").waitFor();
+  } finally {
+    await app.evaluate(({BrowserWindow},previous)=>BrowserWindow.getAllWindows()[0].setContentSize(...previous),originalSize);
+  }
   const size=await app.evaluate(({BrowserWindow})=>{
     const window=BrowserWindow.getAllWindows()[0], previous=window.getContentSize();
     window.setContentSize(660,500);

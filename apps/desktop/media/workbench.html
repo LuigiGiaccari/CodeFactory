@@ -29,15 +29,17 @@
   </div>
   <button id="toolsToggle" type="button" popovertarget="toolsMenu">Tools<span class="disclosure-arrow" aria-hidden="true"></span></button>
   <div id="toolsMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="toolsToggle">
-    <button id="openCommandPalette" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+P">Find an action…</button>
-    <div class="menu-section">
+    <button id="openCommandPalette" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+P">Find an action…<kbd aria-hidden="true">Ctrl+Shift+P</kbd></button>
+    <div class="menu-section" role="group" aria-labelledby="workspaceToolsHeading">
+      <h3 id="workspaceToolsHeading">Workspace</h3>
       <button id="rules" type="button">Instructions</button>
       <button id="memory" type="button">Memory</button>
-      <button id="toggleSuggestions" type="button" aria-pressed="true" title="Generate follow-ups for this conversation using the model in Router settings">Inline suggestions: on</button>
       <button id="trees" type="button">Worktrees</button>
       <button id="gitReview" type="button">Review Git changes</button>
     </div>
-    <div class="menu-section">
+    <div class="menu-section" role="group" aria-labelledby="conversationToolsHeading">
+      <h3 id="conversationToolsHeading">Conversation</h3>
+      <button id="toggleSuggestions" type="button" aria-pressed="true" title="Generate follow-ups for this conversation using the model in Router settings">Inline suggestions</button>
       <button id="showPlan" type="button" hidden>View plan</button>
       <button id="executePlan" type="button" hidden>Execute plan</button>
       <button id="compact" type="button" aria-description="Summarize older messages for the model’s next request. You can still read the full conversation." hidden>Compact context</button>
@@ -46,11 +48,14 @@
       <button id="manageSchedule" type="button" aria-haspopup="dialog" aria-controls="scheduleDialog" aria-description="Schedule a text follow-up for this conversation. Attachments stay in your draft." hidden>Scheduled follow-up</button>
       <button id="mail" type="button" hidden>Conversation messages</button>
     </div>
-    <div class="menu-section">
+    <div class="menu-section" role="group" aria-labelledby="reportToolsHeading">
+      <h3 id="reportToolsHeading">Reports</h3>
       <button id="report" type="button" hidden>Report conversation</button>
       <button id="showReport" type="button" hidden>Show report file</button>
       <button id="previewIssue" type="button" hidden>Preview GitHub issue</button>
       <button id="openIssue" type="button" hidden>Open GitHub issue</button>
+    </div>
+    <div class="tool-status">
       <span id="workflowState"></span>
       <output id="cost" aria-label="Conversation cost"></output>
     </div>
@@ -134,7 +139,11 @@
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
     <details id="loadedSkills" hidden><summary><span id="loadedSkillsSummary" role="status"></span></summary><ul id="loadedSkillsList"></ul></details>
     <div id="desktopUsageDetails" hidden>
-      <dl id="nextRequestOverview"><dt>Next request</dt></dl>
+      <dl id="nextRequestOverview">
+        <dt>Next request</dt>
+        <dd id="usageContextShare" hidden></dd>
+        <dd id="usageContextTrack" hidden><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated share of usable input capacity"></meter></dd>
+      </dl>
       <span id="providerBudgetInline" hidden><span id="providerBudgetText"></span> <button type="button" id="refreshProviderBudget" aria-label="Refresh Pliny budget">Refresh</button></span>
       <section class="usage-mix" id="usageMix" aria-labelledby="usageMixHeading">
         <h3 id="usageMixHeading">Token mix</h3><span id="usageMixBar" class="usage-mix-bar" role="img" aria-label="No token data"><i class="mix-read" id="mixReadBar"></i><i class="mix-write" id="mixWriteBar"></i><i class="mix-input" id="mixInputBar"></i><i class="mix-output" id="mixOutputBar"></i><i class="mix-unknown" id="mixUnknownBar"></i></span>
@@ -195,7 +204,9 @@
         <button id="attachToggle" type="button" popovertarget="attachMenu" aria-label="Attach" title="Attach"><span class="attachment-icon" aria-hidden="true"></span><span class="toolbar-label">Attach</span></button>
         <div id="attachMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="attachToggle">
           <button id="attach" type="button">Attach files…</button>
-          <button id="attachSelection" type="button">Attach selected code</button>
+          <button id="attachSelection" type="button">Choose file and lines…</button>
+          <button id="attachHighlighted" aria-describedby="attachHighlightDetail" type="button" disabled>Attach highlighted lines</button>
+          <small id="attachHighlightDetail">Select lines in a file first.</small>
           <button id="attachImage" type="button">Attach image</button>
           <button id="editorContext" type="button" hidden>Diagnostics and symbols</button>
           <small>Drop files onto the message or paste a screenshot with Ctrl+V.</small>
@@ -238,8 +249,14 @@
   <p id="buildCopyStatus" role="status"></p>
 </dialog>
 <dialog id="settingsDialog" aria-labelledby="settingsHeading">
-  <h2 id="settingsHeading">Settings</h2>
-  <section class="settings-group" aria-labelledby="settingsModelHeading">
+  <div class="settings-header">
+    <h2 id="settingsHeading">Settings</h2>
+    <form method="dialog"><button id="closeSettings" type="submit" aria-label="Close settings" title="Close settings"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
+  </div>
+  <div class="settings-layout">
+  <nav id="settingsCategories" aria-label="Settings categories"></nav>
+  <select id="settingsCategory" aria-label="Settings category"></select>
+  <section id="settingsModels" class="settings-group" aria-labelledby="settingsModelHeading">
     <h3 id="settingsModelHeading">Models and tools</h3>
     <div class="settings-row"><span>Provider profile <strong id="activeProfile">None selected</strong></span><button id="setup" type="button">Choose profile</button></div>
     <button class="settings-row settings-link" id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers<span class="disclosure-arrow" aria-hidden="true"></span></button>
@@ -248,20 +265,20 @@
     </label>
     <button class="settings-row settings-link" id="routerSettings" type="button" aria-haspopup="dialog" aria-controls="routerDialog" disabled>Router settings<span class="disclosure-arrow" aria-hidden="true"></span></button>
   </section>
-  <section class="settings-group" aria-labelledby="settingsFilesHeading">
+  <section id="settingsFiles" class="settings-group" aria-labelledby="settingsFilesHeading" hidden>
     <h3 id="settingsFilesHeading">Files</h3>
     <button class="settings-row settings-link" data-settings-file="profile" type="button" aria-haspopup="dialog">Provider profile file<span class="disclosure-arrow" aria-hidden="true"></span></button>
     <button class="settings-row settings-link" data-settings-file="user" type="button" aria-haspopup="dialog">Global memory file<span class="disclosure-arrow" aria-hidden="true"></span></button>
     <button class="settings-row settings-link" data-settings-file="project" type="button" aria-haspopup="dialog" hidden><span>Project memory file<small id="memoryProject"></small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
     <button class="settings-row settings-link" data-settings-file="workspace" type="button" aria-haspopup="dialog" disabled><span>Workspace memory file<small id="memoryWorkspace">Choose a workspace</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
   </section>
-  <section class="settings-group" aria-labelledby="settingsAppearanceHeading">
+  <section id="settingsAppearance" class="settings-group" aria-labelledby="settingsAppearanceHeading" hidden>
     <h3 id="settingsAppearanceHeading">Appearance</h3>
     <label class="settings-row">Theme
       <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select>
     </label>
   </section>
-  <section class="settings-group" aria-labelledby="settingsUpdatesHeading">
+  <section id="settingsUpdates" class="settings-group" aria-labelledby="settingsUpdatesHeading" hidden>
     <h3 id="settingsUpdatesHeading">Updates</h3>
     <div class="settings-row"><span>Installed version <strong id="desktop-version"></strong></span>
       <button id="desktop-update" type="button" aria-describedby="desktop-version">Check for updates</button>
@@ -269,7 +286,7 @@
     </div>
     <p id="desktop-update-status" role="status"></p>
   </section>
-  <form method="dialog"><button id="closeSettings" type="submit">Done</button></form>
+  </div>
 </dialog>
 <dialog id="settingsFileDialog" aria-labelledby="settingsFileHeading">
   <h2 id="settingsFileHeading"></h2>

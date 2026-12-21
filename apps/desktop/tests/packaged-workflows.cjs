@@ -131,6 +131,7 @@ async function selectPath(app,page,button,candidate) {
 }
 async function selectSetting(page,selector,value) {
   await page.locator("#settingsToggle").click();
+  if (selector === "#theme") await page.locator('#settingsCategories [value="settingsAppearance"]').click();
   await page.locator(selector).selectOption(value);
   await page.locator("#closeSettings").click();
 }
@@ -342,7 +343,7 @@ async function main() {
     await page.locator("#sideConversations").click();
     const refused = await openReview(app, () => send(page, repair.prompt));
     await checkCommandReview(refused, root);
-    const waiting = page.locator('#sideActiveList [aria-description^="Approval needed"] [data-status="waiting"]');
+    const waiting = page.locator('#sideHierarchy [aria-current="true"] [data-status="waiting"]');
     await waiting.waitFor({state:"attached"});
     await refused.getByRole("button", {name: "Decline"}).click();
     await waiting.waitFor({state:"detached"});

@@ -36,7 +36,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideProjectsPane ul { list-style:none; margin:0; padding:0 }
 #sideProjectsPane li { min-width:0 }
 #sideProjectsPane li button { display:flex; align-items:center; gap:9px; width:100%; min-width:0; padding:6px 8px; text-align:left; background:transparent; font:400 var(--type-control) var(--ui) }
-#sideProjectsPane li button[aria-current="true"] { color:var(--accent); background:var(--side-selected); font-weight:600 }
+#sideProjectsPane li button[aria-current="true"] { font-weight:600 }
+#projectFolders [aria-current] svg { color:var(--accent) }
 #sideProjectsPane li button > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #projectList button[data-key]::before { content:""; flex:none; width:6px; height:6px; border:1.5px solid currentColor; border-radius:2px }
 #projectList button[aria-current]::before { background:var(--accent) }
@@ -48,12 +49,23 @@ body.side-collapsed #workspaceSidebar { display:none }
 #prWatchList { padding:0; list-style:none }
 #prWatchList li, #prWatchForm { display:grid; gap:4px; padding:6px 0 }
 #projectWatches { margin-top:1rem }
-#projectWatches summary { cursor:pointer }
+#projectWatches summary { cursor:pointer; padding:6px 0; color:var(--secondary); font:600 var(--type-control) var(--ui) }
+#prWatchToggle { margin-block:4px }
+#prWatchForm[hidden] { display:none }
 #prWatchForm input { min-width:0 }
 #prWatchList li { border-bottom:1px solid var(--border); overflow-wrap:anywhere }
 #prWatchList li button { text-align:left; overflow-wrap:anywhere; white-space:normal }
 #prWatchList details > :not(summary) { display:block; margin-top:.3em }
 #prWatchList small { color:var(--secondary) }
+#sideAttentionReview > summary { cursor:pointer; padding:6px 8px; color:var(--secondary); font:600 var(--type-control) var(--ui) }
+#sideAttentionCount { font-variant-numeric:tabular-nums }
+#sideAttentionReview[open] ~ section { display:none }
+#sideAttentionRows { margin:0; padding:0; list-style:none }
+#sideAttentionRows li { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; padding:5px 6px; border-block-end:1px solid var(--side-edge) }
+#workspaceSidebar .attention-open { flex:1 0 100%; min-width:0; padding:2px 0; background:transparent; text-align:start; font:500 var(--type-control) var(--ui) }
+.attention-open span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; white-space:normal; overflow-wrap:anywhere }
+#sideAttentionRows small { flex:1 1 13ch; min-width:0; font:400 var(--type-meta) var(--ui); color:var(--secondary); overflow-wrap:anywhere }
+#workspaceSidebar .attention-review { flex:none; padding:3px 5px; background:transparent; border:1px solid var(--side-edge); font:500 var(--type-meta) var(--ui) }
 #projectReadFolders label { display:block; margin:.4rem 0; overflow-wrap:anywhere }
 #multiFolderDialog { max-width:min(36rem,90vw) }
 #multiFolderDialog fieldset { margin-bottom:1rem }
@@ -80,7 +92,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-history-heading { padding-left:8px }
 .side-history-heading h2 { font:600 var(--type-control) var(--ui); color:var(--secondary) }
 #sideHierarchy { flex:none }
-#sideHierarchy section + section { margin-top:16px; border-top:1px solid var(--side-edge) }
+#sideHierarchy section:not([hidden]) + section { margin-top:16px; border-top:1px solid var(--side-edge) }
+.side-open-here { width:14px; height:14px; color:var(--accent); align-self:center }
 #sideHierarchy h3 { margin:12px 8px 5px; font:600 var(--type-meta) var(--ui); color:var(--secondary) }
 #sideHierarchy .side-muted { padding:4px 8px }
 #sidePinnedHeading { margin:5px 8px 0; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
@@ -149,6 +162,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileTextSkipped:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
 .file-text-query { display:flex; align-items:stretch; gap:6px }
 .file-text-query input { flex:1; min-width:0 }
+.file-text-options { display:flex; flex-wrap:wrap; gap:4px 14px; margin:6px 0 }
+.file-text-options label { display:inline-flex; align-items:center; gap:5px; font-size:var(--type-control) }
 #fileTextFilters { display:inline-flex; align-items:center; gap:7px; background:var(--field); color:var(--secondary); font:500 var(--type-control) var(--ui) }
 #fileTextFilters[hidden] { display:none }
 #fileTextFilters::after { content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg) }
@@ -303,7 +318,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideFindFile .ui-icon,#sideFindText .ui-icon,.side-browser-tools .ui-icon,.file-history-button .ui-icon { width:15px; height:15px }
 #sidePreviewPane { flex:none; min-width:0; min-height:0 }
 #sidePreviewHeader { display:flex; flex:none; align-items:center; min-width:0; gap:4px; margin-top:4px; border-bottom:1px solid var(--side-edge) }
-body:has(#fileReader:not([hidden])) > main { visibility:hidden }
+body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 #fileReader:has(#sideTurnReview:not([hidden])) #sidePreviewHeader { display:none }
 #sideFileTabs { display:flex; flex:1; min-width:min(8rem,40%); align-self:stretch; overflow-x:auto; scrollbar-width:thin }
 #sidePreviewActions { display:flex; flex:none; gap:2px }
@@ -356,6 +371,17 @@ body:has(#fileReader:not([hidden])) > main { visibility:hidden }
 #fileReader #sideFilePreview { height:100%; min-height:0; max-height:none; field-sizing:fixed }
 #fileReader .side-selection-actions { display:flex; flex-wrap:wrap; gap:5px }
 #fileReader .side-small { font:500 var(--type-control) var(--ui) }
+#sideFilesPane:has(> #fileReader[data-docked]) { overflow:hidden }
+#sideFilesPane:has(> #fileReader[data-docked]) #sideTree { flex:0 0 var(--tree-height,36%) }
+#sideFilesPane > #fileReader[data-docked] {
+  flex:1 1 0; min-height:0; padding:0; background:transparent;
+}
+#fileTreeDivider {
+  flex:none; height:12px; margin-block:-4px; cursor:row-resize; touch-action:none;
+  display:grid; place-items:center; background:linear-gradient(var(--side-edge),var(--side-edge)) center / 100% 1px no-repeat;
+}
+#fileTreeDivider::before { content:""; width:26px; height:4px; border-radius:3px; background:var(--secondary) }
+#fileTreeDivider:is(:hover,:focus-visible)::before { background:var(--accent) }
 #sideRangeForm { display:flex; flex-wrap:wrap; align-items:end; gap:.4rem; margin:.4rem 0 }
 #sideRangeForm label { display:grid; gap:.15rem }
 #sideRangeForm input { width:8ch }
@@ -370,6 +396,10 @@ body:has(#fileReader:not([hidden])) > main { visibility:hidden }
 
 #projectDiffList { flex:none; max-height:40%; overflow:auto; list-style:none; margin:0; padding:0 }
 #projectDiffList:empty { display:none }
+.project-diff-filters { display:flex; flex-wrap:wrap; gap:4px; margin-block:6px }
+.project-diff-filters input { flex:1 1 11ch; min-width:0 }
+.project-diff-filters select { max-width:100% }
+#projectDiffPages:not([hidden]) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:var(--type-meta) }
 #projectToolDrawer #projectDiffList button {
   display:flex; align-items:baseline; gap:8px; width:100%; min-width:0; padding:5px 8px; text-align:left;
   font:500 var(--type-control) var(--ui); overflow-wrap:anywhere; background:transparent;
@@ -418,7 +448,23 @@ body:has(#fileReader:not([hidden])) > main { visibility:hidden }
 #projectToolDrawer #closeProjectTool {
   position:absolute; z-index:1; top:12px; right:8px; width:28px; height:28px;
 }
-@media (max-width:1199px) {
+@media (min-width:761px) and (max-width:1199px) {
+  #projectToolDrawer[data-tool="files"]:not([hidden]) { width:clamp(240px,34vw,400px) }
+  #projectToolDrawer:not([data-tool="files"]):not([hidden]) {
+    grid-area:chat; justify-self:end; z-index:2; width:min(440px,100%); box-shadow:-8px 0 24px #0002;
+  }
+  body.side-rail-only { --left-track:48px }
+  body.side-rail-only #workspaceSidebar { display:flex; background:var(--side-rail) }
+  body.side-rail-only #workspaceSidebar > :is(.side-pane,.side-brand) { display:none }
+  body.side-rail-only .side-nav { display:flex; flex:1; flex-direction:column; gap:4px; padding:8px 3px }
+  body.side-rail-only #workspaceSidebar :is(.side-nav button,#settingsToggle) {
+    display:grid; place-items:center; gap:0; width:100%; min-height:40px; padding:4px 0; color:var(--secondary); background:transparent;
+  }
+  body.side-rail-only #sideSettingsSlot { padding:3px }
+  body.side-rail-only .side-nav-label { font:500 .625rem/.875rem var(--ui) }
+}
+@media (max-width:760px) {
+  #toggleFileDock { display:none !important }
   #projectToolDrawer:not([hidden]) {
     grid-area:chat; justify-self:end; z-index:2; width:min(440px,100%); box-shadow:-8px 0 24px #0002;
   }

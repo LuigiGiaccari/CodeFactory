@@ -100,7 +100,7 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   await page.locator("#closeAttachments").click();
   await prompt.fill("");
   assert.equal(await savedDraft.getAttribute("aria-description"),
-    "Unsent attachments. Open to review them. · Updated "+await savedDraft.locator("time").getAttribute("title"));
+    "Open here · Unsent attachments. Open to review them. · Updated "+await savedDraft.locator("time").getAttribute("title"));
   await page.getByRole("button",{name:"Remove context.txt",exact:true}).click();
   await savedDraft.locator(".side-draft-marker").waitFor({state:"detached"});
   await prompt.fill(newer);

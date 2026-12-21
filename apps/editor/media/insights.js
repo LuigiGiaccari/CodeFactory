@@ -107,14 +107,23 @@ function conversationInsights(by,post,estimateDraft,desktop) {
     const explanation = known ? format(estimatedTokens)+" estimated input tokens"+
       (capacity ? " of "+format(inputLimit)+" usable" : " · limit unknown") : "Input estimate unavailable";
     if (desktop) {
+      const share = ratio === undefined ? "" : (ratio > 0 && ratio < .01 ? "<1%" : "~"+ratio.toLocaleString(undefined,{style:"percent",maximumFractionDigits:0}))+" of context";
+      const overLimit = !!estimate?.overBudget || ratio > 1;
       let summary = "Unavailable";
-      if (estimate?.overBudget || ratio > 1) summary = "Over context limit";
-      else if (ratio !== undefined) summary = (ratio > 0 && ratio < .01 ? "<1%" : "~"+ratio.toLocaleString(undefined,{style:"percent",maximumFractionDigits:0}))+" of context";
+      if (overLimit) summary = "Over context limit";
+      else if (share) summary = share;
       else if (known) summary = "~"+format(estimatedTokens)+" tokens";
       label.textContent = summary;
-      openButton.dataset.overBudget = String(!!estimate?.overBudget || ratio > 1);
+      openButton.dataset.overBudget = String(overLimit);
       openButton.setAttribute("aria-label","Next request · "+summary+". View conversation usage");
       openButton.title = explanation+". View conversation usage";
+      const meter = by("usageContextMeter"), shareLabel = by("usageContextShare");
+      shareLabel.textContent = [share, overLimit && "Over context limit"].filter(Boolean).join(" · ");
+      shareLabel.hidden = !shareLabel.textContent;
+      by("nextRequestOverview").dataset.overBudget = String(overLimit);
+      by("usageContextTrack").hidden = ratio === undefined;
+      meter.value = Math.min(1,ratio ?? 0);
+      meter.setAttribute("aria-valuetext",[shareLabel.textContent,explanation].filter(Boolean).join(". "));
       return explanation;
     }
     const meter = by("usageContextMeter");
