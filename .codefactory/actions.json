@@ -1,0 +1,6 @@
+{
+  "actions": {
+    "Build CLI": {"command": "python", "args": ["scripts/package-cli.py"]},
+    "Test": {"command": "node", "args": ["scripts/run-tests.js"]}
+  }
+}

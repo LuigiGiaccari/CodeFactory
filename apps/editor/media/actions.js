@@ -430,6 +430,7 @@ function conversationActions(by,post) {
   click("parallel",()=>post("parallel"));
   function preview() {
     review=undefined;
+    by("summarizeThrough").disabled=!by("restartTurn").value;
     by("forkKeep").disabled=by("forkRestore").disabled=true;
     by("restoreDiff").textContent="";
     if (by("restartTurn").value) post("previewRestart",{turn:Number(by("restartTurn").value),
@@ -445,6 +446,12 @@ function conversationActions(by,post) {
   }
   click("restart",()=>openRestart());
   by("restartTurn").onchange=preview;
+  click("summarizeThrough",()=>{
+    const throughTurn=Number(by("restartTurn").value);
+    if (!throughTurn) return;
+    by("restartDialog").close();
+    post("compact",{conversationKey:restartScope,throughTurn,model:by("models").value,profile:by("presets").value});
+  });
   for (const [id,restore] of [["forkKeep",false],["forkRestore",true]]) click(id,()=>{
     if (!review) return;
     by("forkKeep").disabled=by("forkRestore").disabled=true;
@@ -540,23 +547,30 @@ function conversationActions(by,post) {
   function requestJobs() {
     if (!jobPending && by("jobsDialog").open) post("jobList",{ticket:++jobTicket,id:by("jobList").value});
   }
+  function clearJobOutput() {
+    selectedJob=undefined;
+    by("jobState").textContent="";
+    by("jobOutput").textContent="";
+  }
   function openJobs(id,reuse=false) {
     delete by("jobs").dataset.inspectedJob;
-    selectedJob=undefined;
+    const requested=id || by("jobList").value;
+    clearJobOutput();
+    by("jobList").replaceChildren();
     reuseId=reuse ? id : undefined;
     jobDialogVisit++;
     jobWorkspace=undefined;
     jobPending=false;updateJobPreview();
     by("jobsDialog").showModal(); say("jobsDialog","Loading jobs…");
     jobControls(true);
-    post("jobList",{ticket:++jobTicket,id:id || by("jobList").value});
+    post("jobList",{ticket:++jobTicket,id:requested});
   }
   click("jobs",()=>openJobs(by("jobs").dataset.inspectedJob));
   if (by("jobMonitorReuse")) click("jobMonitorReuse",()=>openJobs(by("jobMonitorSelect").value,true));
   by("jobsDialog").onclose=()=>clearTimeout(jobTimer);
   click("jobRefresh",requestJobs);
   by("jobList").onchange=()=>{
-    selectedJob=undefined;
+    clearJobOutput();
     jobControls(jobPending);
     requestJobs();
   };
@@ -587,7 +601,8 @@ function conversationActions(by,post) {
       running=m.type==="running";jobControls(jobPending);
     } else if (m.type==="ready") {
       restartScope=m.conversationKey;
-      for (const id of ["restart","jobs","mail"]) by(id).hidden=!m.sessionId;
+      by("jobs").hidden=!(m.hasJobSession || m.sessionId);
+      for (const id of ["restart","mail"]) by(id).hidden=!m.sessionId;
     } else if (m.type==="clear") {
       restartScope=undefined;
       restartTicket++;

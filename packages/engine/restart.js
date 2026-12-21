@@ -110,7 +110,7 @@ export async function captureEdit(context,file) {
   return (await captureEdits(context,[file])).finish;
 }
 
-function points(session) {
+export function turnPoints(session) {
   const result=[];
   const drafts=new Map((session.restartTurns || []).filter(mark=>typeof mark.draft==="string").map(mark=>[mark.start,mark.draft]));
   session.messages.forEach((m,index)=>{
@@ -120,7 +120,7 @@ function points(session) {
 }
 
 function pointAt(session,turn) {
-  const point=points(session)[turn-1];
+  const point=turnPoints(session)[turn-1];
   if (!Number.isSafeInteger(turn) || !point) throw Error("Select an existing user turn.");
   return point;
 }
@@ -221,7 +221,7 @@ async function apply(home,root,edit,reverse=false) {
 export function restartActions(home,preferencesHome=home) {
   return {
     async restartPoints({workspace,sessionId,includeIndices=false}) {
-      return points(await readSession(home,workspace,sessionId)).map(({turn,start,text})=>({
+      return turnPoints(await readSession(home,workspace,sessionId)).map(({turn,start,text})=>({
         turn,text:text.length>160?text.slice(0,159)+"…":text,...(includeIndices && {index:start})
       }));
     },

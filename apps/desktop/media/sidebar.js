@@ -148,8 +148,59 @@
       status.textContent = rows.length ? "" : "No conversations need attention.";
     } catch (error) { if (ticket === attentionTicket) status.textContent = error.message; }
   }
-  by("attentionRefresh").onclick = refreshAttention;
+  let watchRequest = 0;
+  async function displayWatches() {
+    const ticket = ++watchRequest;
+    const rows = await api.prWatches({action:"list"});
+    if (ticket !== watchRequest) return;
+    const list = by("prWatchList");
+    const opened = new Set([...list.querySelectorAll("details[open]")].map(el=>el.dataset.url));
+    const text = (tag,value) => {
+      const node = document.createElement(tag);
+      node.textContent = value;
+      return node;
+    };
+    list.replaceChildren(...rows.map(pin=>{
+      const item = document.createElement("li"), snap = pin.snapshot;
+      const name = pin.url.slice("https://github.com/".length).replace("/pull/","#");
+      const open = checkId => watchAction("open",{url:pin.url,checkId});
+      item.append(button(name,()=>open()),text("span",snap?.title || ""));
+      if (snap) {
+        item.append(text("small",snap.state+" · "+snap.mergeable.toLowerCase()+" · "+snap.head));
+        item.append(text("small","Last checked "+new Date(pin.checkedAt).toLocaleString()));
+        const details = document.createElement("details");
+        details.dataset.url = pin.url;
+        details.open = opened.has(pin.url);
+        details.append(text("summary",snap.checks.length+" reported checks"));
+        for (const check of snap.checks) {
+          const label = check.name+" · "+check.state;
+          details.append(check.url ? button(label,()=>open(check.id)) : text("span",label));
+        }
+        item.append(details);
+      }
+      if (pin.error) item.append(text("small",(snap ? "Showing last known results. " : "")+pin.error));
+      else if (!snap) item.append(text("small","Checking…"));
+      item.append(button("Unpin",()=>watchAction("remove",{url:pin.url})));
+      return item;
+    }));
+  }
+  async function watchAction(action,args={}) {
+    const status = by("prWatchStatus");
+    try {
+      status.textContent = action === "refresh" ? "Refreshing…" : "";
+      await api.prWatches({action,...args});
+      if (action === "pin" && by("prWatchUrl").value === args.url) by("prWatchUrl").value = "";
+      if (action !== "open") await displayWatches();
+      status.textContent = "";
+    } catch (error) { status.textContent = error.message; }
+  }
+  by("prWatchForm").onsubmit = event => {
+    event.preventDefault();
+    void watchAction("pin",{url:by("prWatchUrl").value});
+  };
+  by("attentionRefresh").onclick = () => { void refreshAttention(); void watchAction("refresh"); };
   api.onMessage(message => {
+    if (message.type === "pullWatchlistChanged" && expanded && view === "attention") void displayWatches();
     if (message.type === "attentionChanged" || message.type === "location" || message.type === "ready") void refreshAttention();
     if (message.type === "desktopSetup") {
       const project = message.projects?.find(item => item.id === message.projectId);
@@ -212,7 +263,10 @@
     if (!expanded || view !== "files") clearHighlight();
     selectResizablePane(expanded && !narrow.matches ? view : null);
     setProjectsVisible(expanded && view === "projects");
-    if (view === "attention") void refreshAttention();
+    if (view === "attention") {
+      void refreshAttention();
+      if (expanded) void displayWatches();
+    }
     updateBrowserBounds();
   }
   function collapse() {

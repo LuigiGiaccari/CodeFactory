@@ -8,7 +8,7 @@ export const terminal = state => ["succeeded","failed","cancelled","interrupted"
 export const tailBytes = 32 * 1024;
 export const read = async file => JSON.parse(await fs.readFile(file,"utf8"));
 
-export async function jobDirectory(workspace, folder = "") {
+export function relativeJobFolder(folder = "") {
   if (typeof folder !== "string" || /^[\\/]/.test(folder) || /[:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(folder) ||
       folder.split(/[\\/]/).includes("..")) {
     throw Error("Enter a folder relative to the workspace, without '..'.");
@@ -18,7 +18,11 @@ export async function jobDirectory(workspace, folder = "") {
     throw Error("Choose a working folder outside Git metadata.");
   if (process.platform==="win32" && parts.some(part=>/[. ]$/.test(part) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part)))
     throw Error("Choose a working folder without Windows path aliases.");
-  const cwd = path.join(workspace,...parts);
+  return parts.join("/");
+}
+
+export async function jobDirectory(workspace, folder = "") {
+  const cwd = path.join(workspace,relativeJobFolder(folder));
   let actual;
   try {
     actual = await fs.realpath(cwd);

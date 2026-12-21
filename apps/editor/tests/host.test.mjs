@@ -197,6 +197,38 @@ test("saved follow-ups survive a host restart and another window can dismiss a p
   assert.equal(requests,3);
 });
 
+test("reopening an unsent project-action draft restores the same background jobs",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-project-action-reopen-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data"),profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(path.join(workspace,".codefactory"),{recursive:true});
+  await fs.writeFile(path.join(workspace,".codefactory","actions.json"),JSON.stringify({setup:{command:process.execPath,args:["--version"]}}));
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  const events=[];
+  let selected,promptDrafts;
+  const api={createEngine:()=>createEngine({profilePath,home}),getWorkspace:()=>workspace,getProfile:()=>profilePath,
+    get promptDrafts(){return promptDrafts;},savePromptDrafts:value=>{promptDrafts=value;},approveCommand:()=>true,
+    post:m=>events.push(m),getSelectedSession:()=>selected,setSelectedSession:(_root,id)=>{selected=id;}};
+  const ready=()=>events.findLast(m=>m.type==="ready");
+  let host=createChatHost(api);
+  await host.handle({type:"ready"});
+  assert.equal(ready().hasJobSession,false);
+  await host.handle({type:"startProjectAction",name:"Setup",workspace,conversationKey:ready().conversationKey});
+  const job=events.findLast(m=>m.type==="projectActionResult");
+  assert.ok(job?.id,job?.error);
+  host.cancel();
+  host=createChatHost(api);
+  try {
+    await host.handle({type:"ready"});
+    assert.equal(ready().hasJobSession,true);
+    assert.equal(ready().sessionId,undefined);
+    assert.deepEqual(ready().sessions,[]);
+    await host.handle({type:"jobList",id:job.id,ticket:1});
+    assert.equal(events.findLast(m=>m.type==="jobs").output.id,job.id);
+  } finally { host.cancel(); }
+});
+
 test("improving an unsent draft preserves its ledger through reopen and lists the chat only on send",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-prompt-draft-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));

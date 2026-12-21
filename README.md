@@ -48,6 +48,8 @@ A minimal external profile for a local service can use this shape. Replace the s
 
 For a remote service, use HTTPS and set `connection.apiKeyEnv` to your credential variable name. Streamed OpenAI-compatible chat completions and non-streaming JSON responses are supported. The provider connection uses the system trust store where the runtime supports it.
 
+Use `codefactory run --workspace . --prompt "Generate the reports" --artifacts-dir reports` to collect outputs for CI. The terminal JSON result lists new and content-changed files in `artifacts`, each with a workspace-relative `path`, byte `size`, and `sha256`. Combine it with `--stream` to receive progress and one final result. A run that fails after writing files can still report partial outputs. The snapshots compare regular files under the selected directory and skip symbolic links. Give concurrent runs separate output directories to distinguish their files.
+
 ### Choose and favorite models
 
 For a single turn, type `Use <model name> to <task>` or `/model <id> <task>` in any chat client. Quote names containing spaces after `/model`. For example, `/model sample-model Review this change` sends the review and its tool follow-ups to that model. A failed pinned request reports the error. The next ordinary turn resumes the previous routing selection.
@@ -141,6 +143,8 @@ The model can read up to 256 lines at a time using 1-based inclusive line number
 
 ## Conversation workflows
 
+Put reusable prompts in `.codefactory/workflows/<name>.md`. For example, the included `release-check.md` uses `$ARGUMENTS` for the release tag. Type `/workflows` in interactive chat to list procedures or `/release-check v0.1.12` to expand one. CLI, Desktop, and VS Code let you edit the expanded request before sending it. Only the invoked procedure enters the prompt.
+
 With memory enabled, the assistant can search for a phrase in earlier conversations in the same workspace and read the exchange around a match. Side questions, tool output, and unsent drafts are excluded. Open a cited message directly in Desktop or VS Code, or pass its link to `codefactory history --source <conversation-link> --workspace <dir>`.
 
 When a targeted edit misses, CodeFactory suggests a nearby line range and identifies the first difference if it finds a similar passage. With automatic reads enabled, the feedback includes short excerpts of the expected and current lines. A write still requires a unique exact match.
@@ -213,6 +217,8 @@ codefactory compact --workspace . --session <id>
 In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Compact context** shortens the history sent to the model. It retains conversation evidence by message number, including goals, constraints, decisions, tool actions, results and open work. When a large tool result would crowd out the conversation, the model can receive a marked excerpt with the beginning and end of the output. The saved journal keeps the full original record and cost ledger. Automatic compaction budgets for instructions, tools and images, and can retry a context overflow. The external profile accepts `compaction.strategy` (`summary` or `basic`), `threshold` (a fraction), `inputTokens`, and an optional `summaryModel`. Provider-generated summaries are metered. Basic compaction and the fallback for a summary request too large for its model run locally.
 
 ### Restart and review file changes
+
+To keep recent requirements verbatim after a long investigation, open **Restart or summarize from a message**, select the last turn of the investigation, and choose **Summarize through this turn**. In the CLI use `codefactory compact --workspace . --session <id> --through-turn 8`. The next request uses the summary followed by the later turns. The saved conversation and its original message links remain available.
 
 Choose **Restart from a message** in Desktop or VS Code, select a user turn, and review the proposed file changes. **Restart and keep files** opens a new conversation with the earlier history and an editable draft. **Restart and restore reviewed files** also restores the recorded file contents and removes files that the conversation created during those turns. Changes made by shell commands are outside these checkpoints. A conflicting file or a turn without checkpoints still allows a conversation-only restart. Costs already incurred stay with the original session.
 
@@ -302,6 +308,20 @@ Linked Git worktrees share workspace notes. To share them across independent clo
 
 ### Task worktrees
 
+Check in `.codefactory/actions.json` to offer setup and named commands in **Task worktrees**. For example:
+
+```json
+{
+  "setup": {"command": "node", "args": ["scripts/setup.js"]},
+  "actions": {
+    "Build": {"command": "node", "args": ["scripts/build.js"]},
+    "Test": {"command": "node", "args": ["--test"], "folder": "tests"}
+  }
+}
+```
+
+Select **Review and run action** to see the command and its working directory. After approval, the Jobs dialog shows output and exit status. Reopen **Task worktrees** to retry setup in that checkout. In the CLI, use `codefactory job actions --worktree <id>` to list commands and `codefactory job action --worktree <id> --title Setup` to run one. The result identifies the conversation and job for `job output`. This repository provides **Build CLI** and **Test** in its [project actions](.codefactory/actions.json).
+
 Open **Worktrees** in a Git project to start a conversation in an isolated branch from the current commit or a selected local branch, commit or fetched remote-tracking ref. The CLI accepts the same selection with `--base`. Use **Use primary workspace** to return. **Apply changes** stages the task's changes in the original checkout after checking for conflicts and overlapping local edits. **Remove worktree** retains unmerged commits on the branch and preserves the conversation. Discarding local files requires explicit confirmation. **Publish pull request** previews the GitHub destination and changes before committing and pushing.
 
 ```sh
@@ -315,6 +335,8 @@ codefactory worktree remove --workspace . --id <id>
 The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees.branchPrefix`. The default branch prefix comes from the operating system username. Desktop and VS Code periodically check for clean, merged, idle managed worktrees. Set `worktrees.keepDays` to change the seven-day retention period or to `0` to turn cleanup off.
 
 ### Desktop sidebar
+
+In **Attention inbox → Watched pull requests**, pin a GitHub PR URL from any repository you can access. Each entry shows its head commit, checks and available run links. A new failure or merge conflict triggers one notification. If GitHub is unavailable, the last successful refresh time identifies the cached result.
 
 In a project with several folders, choose **New multi-folder chat…** and select the additional repositories the conversation may read. Edits and commands use the primary folder. Secondary repositories have their own scoped project instructions. Each chat retains the folders you selected when it was created.
 
@@ -485,6 +507,8 @@ Numbers in the schema and the answer must round-trip through the JavaScript numb
 If the final answer fails validation, CodeFactory sends the schema, validation error and redacted draft to the same model for one tool-free formatting attempt. The original turn's tools run once. A remaining validation failure writes the diagnostic to stderr, leaves stdout empty and exits with status 4. Costs for the formatting call appear in the conversation.
 
 ## Optional diff review
+
+For code changed outside the chat, run `codefactory review --uncommitted`, `codefactory review --base <branch>`, or `codefactory review --commit <sha>`. Desktop and VS Code offer the same scopes under **Review Git changes**. The report links verified findings to files and lines and identifies changes the reviewer could only partially cover or had to skip. Use `--session <id>` to charge the review to an existing conversation.
 
 Use `--review-model <model-id>` with CLI `run`, `chat` or `execute-plan` to select a second model for an invocation. To enable review for all clients using a trusted external profile, add `"diffReview":{"model":"<model-id>"}` at its top level. Choose a concrete model from the profile.
 

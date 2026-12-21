@@ -137,6 +137,13 @@ exports.activate = (context) => {
       showReport: async (filename) =>
         vscode.window.showTextDocument(await vscode.workspace.openTextDocument(filename)),
       openIssue: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+      openGitReviewLine:async (root,name,line,expected)=>{
+        const uri=vscode.Uri.joinPath(vscode.Uri.file(root),...name.split("/"));
+        const document=await vscode.workspace.openTextDocument(uri);
+        const range=document.lineAt(line-1).range;
+        if (document.getText(range)!==expected) throw Error("The current editor line differs from the reviewed line.");
+        await vscode.window.showTextDocument(document,{viewColumn:vscode.ViewColumn.Beside,preserveFocus:true,selection:range});
+      },
       canAutoAct: canAct,
       canAutoEdit: canEdit,
       approveTool: async (title, proposal, signal) => {

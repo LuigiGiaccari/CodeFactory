@@ -31,6 +31,34 @@ async function setup(t,respond) {
   return {engine:await createEngine(options),workspace,options,sent};
 }
 
+test("summarizing through a selected turn preserves later context, citations and journal",async t=>{
+  const {engine,workspace,sent,options}=await setup(t,request=>({message:{role:"assistant",content:"Answer for "+request.messages.at(-1).content}}));
+  const run={workspace,model:"sample",toolsEnabled:false};
+  const {sessionId}=await engine.run({...run,prompt:"Investigate the old build."});
+  const scope={workspace,sessionId};
+  await engine.run({...run,sessionId,prompt:"Decision B: preserve  trailing spaces."});
+  await engine.run({...run,sessionId,prompt:"Decision C: retain λ."});
+  const before=await engine.conversationHistory(scope);
+  const original=await readManifest(options.home,workspace,sessionId);
+  await assert.rejects(engine.compact({...scope,throughTurn:0}),/existing main conversation turn/);
+  const result=await engine.compact({...scope,throughTurn:1});
+  assert.ok(result.compacted);
+  const compacted=await readManifest(options.home,workspace,sessionId);
+  assert.equal(compacted.compaction.covered,2);
+  assert.deepEqual(compacted.messages,original.messages);
+  assert.deepEqual(compacted.ledger,original.ledger);
+  assert.deepEqual(await engine.conversationHistory(scope),before);
+  await assert.rejects(engine.compact({...scope,throughTurn:1}),/already covered/);
+  await engine.run({...run,sessionId,prompt:"Continue."});
+  const wire=sent.at(-1).messages;
+  const summary=wire.findIndex(message=>message.content?.startsWith("Earlier conversation summary:"));
+  assert.ok(summary>=0);
+  assert.deepEqual(wire.slice(summary+1,-1).map(message=>message.content),original.messages.slice(2).map(message=>message.content));
+  const {requests}=await engine.requestInsights(scope);
+  assert.ok(requests[0].sections.some(section=>section.text.startsWith("Earlier conversation summary:")));
+  assert.ok(requests[0].sections.some(section=>section.text==="Decision C: retain λ."));
+});
+
 test("private tool results stay hidden when a provider reuses a tool-call ID",()=>{
   const inspector=requestInspector(), messages=[];
   for (const [name,text] of [["recall_memory","personal note"],["read_file","project file"]]) {

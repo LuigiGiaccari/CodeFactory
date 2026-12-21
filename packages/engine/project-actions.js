@@ -1,0 +1,33 @@
+import fs from "node:fs/promises";
+import { targetFile } from "./workspace.js";
+import { commandProposal } from "./command.js";
+import { readText } from "./text-file.js";
+import { relativeJobFolder } from "./job-store.js";
+
+export async function projectActions({workspace}) {
+  const root=await fs.realpath(workspace || process.cwd());
+  let manifest;
+  try {
+    const {file,stat}=await targetFile(root,".codefactory/actions.json");
+    if (!stat) return [];
+    manifest=JSON.parse(await readText(file,stat,{},undefined,65536));
+  } catch (error) {
+    if (error.code==="ENOENT") return [];
+    throw Error("Cannot load .codefactory/actions.json. "+error.message);
+  }
+  if (!manifest || typeof manifest!=="object" || Array.isArray(manifest) ||
+      Object.keys(manifest).some(key=>!["setup","actions"].includes(key)) ||
+      (manifest.actions!==undefined && (!manifest.actions || typeof manifest.actions!=="object" || Array.isArray(manifest.actions))))
+    throw Error("Define an optional setup command and an actions object in .codefactory/actions.json.");
+  const entries=Object.entries(manifest.actions ?? {});
+  if (entries.length>32 || entries.some(([name])=>name.toLowerCase()==="setup" || !name.trim() || name.length>64 || /[\p{Cc}\p{Cf}]/u.test(name)))
+    throw Error("Choose up to 32 short action names. Setup is reserved.");
+  if (manifest.setup!==undefined) entries.unshift(["Setup",manifest.setup]);
+  return entries.map(([name,spec])=>{
+    if (!spec || Object.keys(spec).some(key=>!["command","args","folder"].includes(key))) throw Error("Invalid project action "+name);
+    const {command,args}=commandProposal({command:spec.command,args:spec.args ?? []},root);
+    // Validate the working folder again at launch. Job approval always receives the actual cwd.
+    const folder=relativeJobFolder(spec.folder);
+    return {name,command,args,folder};
+  });
+}

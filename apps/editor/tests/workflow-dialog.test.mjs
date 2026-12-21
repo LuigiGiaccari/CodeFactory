@@ -52,6 +52,23 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
 
+for (const client of ["desktop","editor"]) test(client+" reviews a workflow in its composer and retains newer typing",()=>{
+  const ui=view(client), conversationKey="selected", prompt=ui.get("prompt");
+  ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});
+  const enter=text=>{prompt.value=text;prompt.oninput();ui.get("send").disabled=false;prompt.form.onsubmit({preventDefault(){}});};
+  enter("/release-check v2");
+  const {ticket}=ui.sent.at(-1);
+  assert.equal(ui.sent.at(-1).type,"expandWorkflow");
+  const result={draft:"Verify v2.",source:".codefactory/workflows/release-check.md"};
+  prompt.value="Newer typing";prompt.oninput();
+  ui.receive({type:"workflowDraft",ticket,conversationKey,result});
+  assert.equal(prompt.value,"Newer typing");
+  enter("/release-check v2");
+  ui.receive({type:"workflowDraft",ticket:ui.sent.at(-1).ticket,conversationKey,result});
+  assert.equal(prompt.value,"Verify v2.");
+  assert.ok(!ui.sent.some(message=>message.type==="run"));
+});
+
 for (const client of ["desktop","editor"]) test(client+" searches request snapshots and scopes threshold changes to the selected conversation",()=>{
   const ui=view(client), conversationKey="selected";
   ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});

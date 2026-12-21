@@ -126,7 +126,7 @@ async function memory(frame) {
   await click(dialog,"Close memory");
 }
 
-async function worktree(frame,workspace) {
+async function worktree(frame,workspace,vscode) {
   const gitEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith("GIT_")));
   const git=(...args)=>execFile("git",["-C",workspace,"-c","user.name=Tester","-c","user.email=tester@example.invalid",...args],
     {env:gitEnv,windowsHide:true});
@@ -135,8 +135,12 @@ async function worktree(frame,workspace) {
   await git("config","core.autocrlf","false");
   await git("add","--","workflow.txt");
   await git("commit","-qm","Fixture baseline");
-  await click(frame,"Conversation actions");
-  await click(frame,"Worktrees");
+  await require("./git-review-ui.cjs").verify(frame,"task baseline");
+  const opened=vscode.window.visibleTextEditors.find(editor=>editor.document.uri.fsPath===target);
+  assert.ok(opened,"The review finding opens the source file in VS Code.");
+  assert.equal(opened.selection.start.line,0);
+  assert.equal(opened.document.getText(opened.selection),"task baseline");
+  await require("./conversation-tools.cjs").clickTool(frame,"#trees");
   const dialog=frame.locator("#treesDialog[open]");
   await dialog.getByRole("textbox",{name:"Worktree title",exact:true}).fill("Workflow isolation");
   await click(dialog,"Create worktree");
@@ -172,7 +176,7 @@ async function worktree(frame,workspace) {
   await dialog.waitFor({state:"hidden"});
 }
 
-async function exercise(phase,frame,workspace) {
+async function exercise(phase,frame,workspace,vscode) {
   if (phase==="Report") {
     await report(frame);
   } else if (phase==="Deny" || phase==="Approve") {
@@ -208,7 +212,7 @@ async function exercise(phase,frame,workspace) {
     await send(frame,flow.prompts.continue);
     await reply(frame,"Amber confirmed.");
   } else if (phase==="TaskWorktree") {
-    await worktree(frame,workspace);
+    await worktree(frame,workspace,vscode);
   } else if (phase==="DeclineEdit" || phase==="AcceptEdit") {
     await fresh(frame);
     if (phase==="DeclineEdit") {
@@ -271,7 +275,7 @@ exports.interact = async function(phase,browser,vscode,requests) {
     frame=await chatFrame(browser);
     const workspace=vscode.workspace.workspaceFolders[0].uri.fsPath;
     await frame.waitForFunction(base=>document.querySelector("#location").textContent===base,path.basename(workspace));
-    await exercise(phase,frame,workspace);
+    await exercise(phase,frame,workspace,vscode);
   } catch (error) {
     const status=await frame?.locator("#status").textContent({timeout:1500}).catch(()=>"");
     const dialog=await frame?.locator("dialog[open]").getAttribute("id",{timeout:500}).catch(()=>"");

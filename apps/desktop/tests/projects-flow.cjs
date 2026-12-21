@@ -124,6 +124,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await send("Compare the drawing specification");
   await page.locator('#chat article[data-role="assistant"]').getByText("Drawing fixture uses 14 mm bolts.",{exact:false}).waitFor();
   await page.locator("#sideAttention").click();
+  await require("./pr-watchlist-flow.cjs")(app,page);
   const inbox = page.locator("#attentionList");
   const reviewed = inbox.locator("li").filter({hasText:"Compare the drawing specification"});
   const scoped = inbox.locator("li").filter({hasText:"Maintenance record"});

@@ -47,11 +47,16 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     await origin.click();
     await frame.locator("#returnToRestart:enabled").waitFor();
   }
-  await clickTool(frame,"#compact");
-  await frame.waitForFunction(()=>document.querySelector("#status").textContent==="Context compacted.");
+  const throughTurn=quality.count/2-1;
+  await clickTool(frame,"#restart");
+  await frame.locator("#restartTurn option[value='"+throughTurn+"']").waitFor({state:"attached"});
+  await frame.locator("#restartTurn").selectOption(String(throughTurn));
+  await frame.locator("#summarizeThrough").click();
+  await frame.waitForFunction(turn=>document.querySelector("#status").textContent==="Summarized through turn "+turn+".",throughTurn);
   const after = JSON.parse(await fs.readFile(file,"utf8"));
   assert.ok(after.historyParts.messages.length>1);
   assert.equal(after.compaction.strategy,"summary");
+  assert.equal(after.compaction.covered,throughTurn*2);
   assert.match(after.compaction.summary,/comet manifest/);
   const chat = await rows.count();
   const draft = frame.locator("#prompt");
@@ -86,6 +91,16 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     await regenerate.waitFor();
   }
   for (const action of ["type","tab","click"]) {
+    if (action==="type") {
+      const path=require("node:path"), directory=path.join(workspace,".codefactory","workflows");
+      await fs.mkdir(directory,{recursive:true});
+      await fs.writeFile(path.join(directory,"release-check.md"),"Review release $ARGUMENTS against the catalog.");
+      const before=await meteredCalls();
+      await draft.fill("/release-check v2");
+      await frame.locator("#send").click();
+      await frame.waitForFunction(()=>document.querySelector("#prompt").value==="Review release v2 against the catalog.");
+      assert.equal(await meteredCalls(),before);
+    }
     await draft.fill(quality.progress);
     await frame.locator("#send").click();
     await useFollowup.waitFor({state:"visible"});
