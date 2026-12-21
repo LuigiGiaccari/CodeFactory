@@ -35,7 +35,7 @@ main:has(> .chat-toolbar) { overflow-y:auto }
 #pendingTurns { list-style:none; max-height:15vh; overflow:auto; margin:.3rem 0; padding:0 }
 #pendingTurns li { display:flex; align-items:center; gap:.35rem }
 #pendingTurns li span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.prompt-tools #contextEstimate { flex:1 1 4rem; overflow-wrap:anywhere; font-size:.8rem }
+.prompt-tools #contextEstimate { flex:1 1 4rem; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.8rem; font-variant-numeric:tabular-nums }
 .prompt-tools button { background:transparent; color:inherit; border-color:transparent; font-size:.8rem; padding:.25rem .4rem }
 .prompt-tools button:hover:enabled { text-decoration:underline }
 #responseDetail { font:inherit; font-size:.8rem; max-width:9rem; padding:.17rem .3rem }
@@ -95,7 +95,6 @@ main:has(> .chat-toolbar) { overflow-y:auto }
 #requestPreviews { max-height:18rem; overflow:auto }
 #requestPreviews summary { cursor:pointer; padding:.4rem 0 }
 #requestPreviews pre { white-space:pre-wrap; overflow-wrap:anywhere }
-#turnActivity[data-elapsed]:not([data-elapsed=""])::after { content:" · " attr(data-elapsed); font-variant-numeric:tabular-nums }
 #prompt::placeholder, #promptHint { color:var(--vscode-input-placeholderForeground,GrayText); opacity:1 }
 #promptHint { font-size:.8rem; overflow-wrap:anywhere }
 .pending-attachments { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem; max-height:8vh; overflow:auto }
@@ -108,6 +107,10 @@ textarea { display:block; width:100%; margin-top:.3rem; resize:vertical }
 dialog { max-width:min(500px,90vw); width:28rem; border:1px solid GrayText; border-radius:8px; padding:1.2rem }
 dialog h2 { margin-top:0; font-size:1.15rem }
 #cost { margin-right:auto }
+.troubleshoot-button { flex:none; padding:.25rem .4rem; line-height:1.2; font-size:1rem }
+.chat-brand { display:flex; align-items:center; gap:.4rem }
+#diagnosticSummary { font-weight:600 }
+#diagnosticGuidance { margin-top:.3rem }
 #issueTitle { display:block;width:100%;margin-top:.3rem;font:inherit; }
 [hidden] { display:none !important }
 #planDialog { width:42rem; max-width:90vw }

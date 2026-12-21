@@ -10,7 +10,7 @@ const summary = "Keep the comet manifest format [m1]. Validate catalog.csv again
 const suggestion = "Validate catalog.csv against the sample rows while preserving the comet manifest format. Report any incompatible rows and the exact check used.";
 const progress = "Summarize the remaining catalog check.";
 const pendingCheck = "Two sample rows still need validation.";
-const followup = "Validate the two remaining sample rows in catalog.csv.";
+const followup = "Validate the two remaining sample rows in catalog.csv. Preserve the comet manifest format and report any incompatible row.";
 const count = 1400;
 const messages = () => Array.from({length:count},(_,index) => ({
   role:index%2 ? "assistant" : "user",

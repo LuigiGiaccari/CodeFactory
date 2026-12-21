@@ -123,12 +123,15 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
       await sender.locator("#chat").getByText("Settlement reference verified.",{exact:true}).waitFor();
     }
     for (const [frame,count] of [[sender,0],[recipient,1]]) {
-      const completed=frame.locator("#turnActivity").filter({hasText:/completed/i});
+      assert.equal(await frame.locator("#turnActivity").textContent(),"");
+      await frame.locator("#openInsights").click();
+      const completed=frame.locator("#insightLastTurn").filter({hasText:/completed/i});
       await completed.waitFor();
       const summary=await completed.innerText();
       assert.match(summary,/\bsample\b/i);
       assert.match(summary,new RegExp("\\b"+count+" tool calls?\\b","i"));
       assert.match(summary,/first (?:text|token|output)/i);
+      await frame.locator("#closeInsights").click();
     }
     const recipientId=await recipient.locator("#sessions").inputValue();
     assert.ok(recipientId && recipientId!==await sender.locator("#sessions").inputValue());

@@ -138,7 +138,8 @@ async function main() {
     await page.waitForFunction(() =>
       document.querySelector("#cost").textContent.startsWith("Conversation cost: "),
     );
-    await clickTool(page, "#report");
+    await page.getByRole("button",{name:"Troubleshoot conversation",exact:true}).click();
+    await page.locator("#diagnosticSummary").filter({hasText:/Latest turn completed/}).waitFor();
     assert.equal(await page.locator("#includeTranscript").isChecked(), false);
     await page.locator("#description").fill("Review the displayed answer.");
     await page.getByRole("button", { name: "Save local report" }).click();

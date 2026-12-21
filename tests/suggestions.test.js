@@ -59,7 +59,7 @@ test("follow-ups use the visible exchange including an archived user, skip class
   assert.equal(result.suggestion,"");
 });
 
-test("automatic follow-ups return only the final structured sentence",async()=>{
+test("automatic follow-ups return a short, usable paragraph from the final structured response",async()=>{
   const session={messages:[{role:"assistant",content:"Which CSV case should we try next?"}]};
   const sentence='Test the quoted name "Doe, Jane" in catalog.v2.csv.';
   const final=JSON.stringify({suggestion:sentence});
@@ -76,7 +76,10 @@ test("automatic follow-ups return only the final structured sentence",async()=>{
     {text:"<think>\n"+candidate},
     {text:final+"\nFurther commentary."},
     {text:'{"suggestion":"Test the missing score."'},
-    {text:JSON.stringify({suggestion:"Test the missing score. Then try the quoted name."})},
+    {text:JSON.stringify({suggestion:"Test the missing score. Then try the quoted name."}),expected:"Test the missing score. Then try the quoted name."},
+    {text:JSON.stringify({suggestion:"Check column two. Preserve its header. Report mismatches."}),expected:"Check column two. Preserve its header. Report mismatches."},
+    {text:JSON.stringify({suggestion:"Check column two. Preserve its header. Report mismatches. Publish it."})},
+    {text:JSON.stringify({suggestion:"Continue. What should we do next?"})},
     {text:JSON.stringify({suggestion:"Test the missing score.\nQuoted names come later."})},
     {text:JSON.stringify({suggestion:"Try "+"each possible value ".repeat(100)+"next."})},
     {text:JSON.stringify({suggestion:sentence,explanation:prefix})},
@@ -92,6 +95,42 @@ test("automatic follow-ups return only the final structured sentence",async()=>{
     assert.equal(result.suggestion,expected);
     assert.equal(calls,1);
   }
+});
+
+test("automatic ideas prefer a planning model in the eligible pool and report the model that answered after fallback",async()=>{
+  const config={connection:{baseURL:"http://localhost"},models:["quick","plan","build"].map(id=>({id})),
+    profiles:[{id:"pool",pool:["quick","build","plan"],sticky:true,rules:[]}],defaultProfile:"pool",
+    routerModels:{planner:"plan",coder:"build"}};
+  const session={mode:"ask",lastModel:"quick",messages:[{role:"user",content:"Use the catalog fixture."},
+    {role:"assistant",content:"Only the second row is unchecked."}]};
+  const calls=[];
+  const answer=await suggest({config,session,input:{followup:true},clean:t=>t,trackedCall:async(_kind,request)=>{
+    calls.push(request.model);
+    if (request.model==="plan") throw Object.assign(Error("busy"),{retryable:true});
+    return {text:JSON.stringify({suggestion:"Check the second catalog row."})};
+  }});
+  assert.deepEqual(calls,["plan","build"]);
+  assert.equal(answer.model,"build");
+  const pin=await suggest({config,session,input:{model:"quick",followup:true},clean:t=>t,trackedCall:async(_kind,request)=>{
+    assert.equal(request.model,"quick");
+    return {text:JSON.stringify({suggestion:null})};
+  }});
+  assert.equal(pin.model,"quick");
+});
+
+test("context for follow-ups preserves earlier user constraints and decisions while excluding command and private summaries",async()=>{
+  const session={mode:"plan",compaction:{summary:"raw tool contents",evidence:{
+    Goal:[{number:1,text:"Compare the two releases."}],Constraint:[{number:1,text:"Keep the old format."}],
+    Decision:[{number:9,text:"Use the staging fixture."}],Open:[{number:12,text:"One row remains."}],
+    Result:[{number:4,text:"private command output"}],
+  }},messages:[{role:"user",content:"Keep working on the row."},{role:"assistant",content:"The staging row is still unchecked."}]};
+  await suggest({config,session,input:{followup:true},clean:t=>t,trackedCall:async(_kind,request)=>{
+    const data=JSON.parse(request.messages[1].content);
+    assert.deepEqual(data.earlier.map(row=>row.kind),["Goal","Constraint","Decision","Open"]);
+    assert.equal(data.earlier[1].text,"Keep the old format.");
+    assert.doesNotMatch(JSON.stringify(request.messages),/private command output|raw tool contents/);
+    return {text:JSON.stringify({suggestion:"Check the staging row against the old format."})};
+  }});
 });
 
 test("manual rewrites retain the provider's complete multiline draft",async()=>{
@@ -192,6 +231,7 @@ test("suggestions select recent evidence from an uncompacted archive and preserv
     const history=calls[1].history;
     assert.ok(history.some(m=>m.message===8191 && m.text===messages[8190].content));
     assert.ok(history.some(m=>m.message===8192 && m.text===messages[8191].content));
+    if (followup) assert.ok(history.some(m=>m.message===1 && m.text===messages[0].content));
     assert.equal(history.some(m=>m.text==="tool result 4095"),!followup);
     return result.cost.calls;
   }

@@ -5,6 +5,7 @@ import tls from "node:tls";
 import { Readable, pipeline } from "node:stream";
 import zlib from "node:zlib";
 import { readProviderUsage } from "./accounting.js";
+import { replyTextReader } from "./visible-reply.js";
 
 class ProviderError extends Error {
   constructor(message, retryable = false, status) {
@@ -329,7 +330,18 @@ export async function complete({ connection, model, messages, tools, options, pr
   catch { throw new ProviderError("The model request could not be encoded as JSON."); }
 
   const pieces = [], calls = new Map();
+  const visible = replyTextReader();
   let finishReason, sawChoice = false, delivered = false, requestStarted = false, usage;
+  async function emit(text) {
+    if (!text) return;
+    pieces.push(text);
+    if (onText) {
+      delivered = true;
+      try { await onText(text); }
+      catch { throw new ProviderError("The response text callback failed."); }
+      signal?.throwIfAborted();
+    }
+  }
   async function accept(packet, streamingPacket) {
     const snapshot = readProviderUsage(packet?.usage, connection.usageCurrency);
     if (snapshot) {
@@ -349,15 +361,7 @@ export async function complete({ connection, model, messages, tools, options, pr
       throw new ProviderError("The provider returned an invalid completion choice.");
     }
     const text = contentText(part.content) || (typeof part.refusal === "string" ? part.refusal : "");
-    if (text) {
-      pieces.push(text);
-      if (onText) {
-        delivered = true;
-        try { await onText(text); }
-        catch { throw new ProviderError("The response text callback failed."); }
-        signal?.throwIfAborted();
-      }
-    }
+    if (text) await emit(visible(text));
     if (part.tool_calls == null) return;
     if (!Array.isArray(part.tool_calls)) throw new ProviderError("The provider returned an invalid tool call.");
     for (const [position, fragment] of part.tool_calls.entries()) {
@@ -400,6 +404,7 @@ export async function complete({ connection, model, messages, tools, options, pr
       await accept(parseJSON(await response.text()), false);
     }
     if (!sawChoice) throw new ProviderError("The model provider returned no completion.");
+    await emit(visible("", true));
     const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
     if (toolCalls.some(call => !call.id || !call.name) ||
         (toolCalls.length && ["length", "content_filter"].includes(finishReason))) {

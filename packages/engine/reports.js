@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { privateRuleFilter } from "./rules.js";
+import { visibleReplyText } from "./visible-reply.js";
 
-export const productVersion = "0.1.10";
+export const productVersion = "0.1.12";
 
 // Environment values can reach free text through tools, user messages, or a
 // provider response. Keep profile-supplied credentials out of secondary uses.
@@ -40,6 +41,23 @@ function reportSanitizer(config, workspace, home, privateLines) {
   return text => scrub(filterMcp(filterRules(text)),tokens);
 }
 
+// Only bounded metadata belongs in diagnostics by default. A journal can
+// contain imported content and a turn's metrics can include private model IDs.
+export function turnDiagnostics(session) {
+  const outcome = ["complete","failed","cancelled","in_progress"].includes(session.outcome) ? session.outcome : "unrecorded";
+  const mode = ["ask","plan","act"].includes(session.mode) ? session.mode : undefined;
+  const metrics = session.restartTurns?.at(-1)?.metrics;
+  const failure = session.failure;
+  const detail = outcome === "failed" || outcome === "cancelled" ? {
+    type:failure?.type === "provider" ? "provider" : outcome,
+    ...(Number.isInteger(failure?.httpStatus) && failure.httpStatus >= 100 && failure.httpStatus < 600 && {httpStatus:failure.httpStatus}),
+    ...(typeof failure?.retryable === "boolean" && {retryable:failure.retryable}),
+  } : undefined;
+  return {outcome,mode,...(detail && {failure:detail}),
+    ...(metrics?.outcome === outcome && Number.isSafeInteger(metrics.elapsedMs) && metrics.elapsedMs >= 0 && {elapsedMs:metrics.elapsedMs}),
+    ...(metrics?.outcome === outcome && Number.isSafeInteger(metrics.toolCalls) && metrics.toolCalls >= 0 && {toolCalls:metrics.toolCalls})};
+}
+
 export async function writeReport({ home, config, workspace, session, cost, description, includeTranscript = false, privateLines = [] }) {
   if (typeof description !== "string" || !description.trim() || description.length > 8000) throw new Error("Describe the issue in 1 to 8,000 characters.");
   if (typeof includeTranscript !== "boolean") throw new Error("Transcript consent must be explicit.");
@@ -48,16 +66,21 @@ export async function writeReport({ home, config, workspace, session, cost, desc
   const turns = session.messages;
   const roles = {};
   for (const message of turns) roles[message.role] = (roles[message.role] || 0) + 1;
+  const diagnostics = turnDiagnostics(session);
   const report = {
     formatVersion: 2, product: "CodeFactory", version: productVersion, reportId,
     createdAt: new Date().toISOString(), sessionId: session.sessionId,
     description: clean(description.trim()), platform: process.platform, architecture: process.arch,
-    messagesByRole: roles, lastOutcome: session.outcome || "unrecorded", lastUpdated: session.updatedAt,
-    ...(session.failure && { failure: session.failure }), cost,
+    messagesByRole: roles, lastOutcome: diagnostics.outcome, lastUpdated: session.updatedAt,
+    ...(diagnostics.failure && {failure:diagnostics.failure}), mode:diagnostics.mode,
+    elapsedMs:diagnostics.elapsedMs, toolCalls:diagnostics.toolCalls, cost,
   };
   if (includeTranscript) {
     report.transcript = turns.filter(m => m.role === "user" || m.role === "assistant")
-      .map(m => ({ role: m.role, text: clean(typeof m.content === "string" ? m.content : "") }));
+      .map(m => {
+        const text = typeof m.content === "string" ? m.content : "";
+        return {role:m.role,text:clean(m.role === "assistant" ? visibleReplyText(text) : text)};
+      });
   }
   const dir = path.join(home, "reports");
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
