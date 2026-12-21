@@ -198,8 +198,7 @@ export function contextPanel(api,getEngine,post) {
           else if (api.chooseSelectionPreview) {
             const preview=await api.chooseSelectionPreview(workspace);
             if (preview) post("openSelectionPreview",preview);
-          }
-          else {
+          } else {
             const file=await api.chooseSelectionFile();
             if (!file) break;
             const name=path.relative(workspace,file);

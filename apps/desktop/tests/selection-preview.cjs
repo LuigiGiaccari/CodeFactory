@@ -18,6 +18,12 @@ module.exports=async function verifySelectionPreview(page,selected) {
   await field.press("Shift+ArrowRight");
   assert.equal(await field.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),"copper'");
   assert.equal(await add.isEnabled(),true);
+  const word=await field.evaluate(node=>{
+    const box=node.getBoundingClientRect(), style=getComputedStyle(node);
+    return {x:box.x+parseFloat(style.paddingLeft)+8,y:box.y+parseFloat(style.paddingTop)+parseFloat(style.lineHeight)*1.5};
+  });
+  await page.mouse.dblclick(word.x,word.y);
+  assert.equal(await field.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),"const");
   await page.locator("#sideRange summary").click();
   await page.locator("#sideRangeStart").fill("2");
   const end=page.locator("#sideRangeEnd"), show=page.getByRole("button",{name:"Highlight lines"});

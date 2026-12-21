@@ -793,7 +793,8 @@
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start<1 || end<start)
       error="Enter a first and last line in ascending order, starting at 1.";
     else if (end-start+1>256) error="Choose at most 256 lines.";
-    else if (previewLines?.eof && end>previewLines.last) error="This file ends at line "+previewLines.last+".";
+    else if (previewLines?.eof && end>previewLines.last)
+      error=previewLines.last ? "This file ends at line "+previewLines.last+"." : "This file is empty.";
     rangeForm.querySelector("button").disabled=!!error || !previewId;
     by("sideRangeHelp").textContent=rangeStart.value || rangeEnd.value ? error : "";
     return !error && !!previewId;
@@ -1186,6 +1187,7 @@
         lineNumbers.textContent = "";
         status.textContent = message;
       }
+      if (highlightRange) by("sideRangeHelp").textContent=message;
     }
   }
   by("sideCloseFile").onclick = () => {

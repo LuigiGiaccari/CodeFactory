@@ -228,13 +228,13 @@ async function initialize() {
     if (path.relative(await fs.realpath(root),root) !== "") throw Error("The selected repository has moved.");
     await outsideWorkspace(dataHome(),root);
   }
-  async function permittedRepositories(chat,workspace,request) {
+  async function permittedRepositories(chat,workspace,request,allowPrimaryOnly=false) {
     const id = request.sessionId;
     if (!id || id !== chat.host.activeSession()) throw Error("Choose a repository from the active conversation.");
     const home = chat.sessionHome();
     const manifest = await readManifest(home,workspace,id);
     const roots = projectRootPaths(home,manifest.projectRoots || []);
-    if (chat.host.activeSession() !== id || publishedWorkspace(chat) !== workspace || !roots.length)
+    if (chat.host.activeSession() !== id || publishedWorkspace(chat) !== workspace || (!allowPrimaryOnly && !roots.length))
       throw Error("This conversation has no additional read folders.");
     return searchRepositories(workspace,roots).map(entry => ({...entry,root:entry.repository || workspace}));
   }
@@ -831,8 +831,8 @@ async function initialize() {
         };
         const primary=relativeTo(workspace);
         if (primary) return {path:primary,conversationKey:key};
-        const repositories=sessionId && await permittedRepositories(chat,workspace,{sessionId}).catch(()=>[]);
-        for (const entry of repositories || []) {
+        const repositories=sessionId ? await permittedRepositories(chat,workspace,{sessionId},true) : [];
+        for (const entry of repositories) {
           const name=relativeTo(entry.root);
           if (name && host.selectionTarget()===key) return {path:name,repository:entry.repository,
             repositoryLabel:entry.repositoryLabel,conversationKey:key};
