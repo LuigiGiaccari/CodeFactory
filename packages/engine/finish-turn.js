@@ -6,6 +6,21 @@ const verifyInstructions = 'Independently verify each candidate against the quot
 const conversation = (instruction, data) => [{role:"system",content:instruction},{role:"user",content:JSON.stringify(data)}];
 class ReviewUnavailable extends Error {}
 
+// Some tool-capable providers end a generation with a status update in plain
+// text. Be conservative: first-person prose can itself be the requested output.
+export function announcesToolAction(text, request) {
+  const reply = text.trim();
+  const task = request.trim();
+  if (!/^(?:(?:please|could you|can you|would you)[,\s]+)*(?:lists?|show|check|inspect|verify|run|execute|fetch|pull|query|read|retrieve|find|search|open|look up|continue|go on)\b/i.test(task) ||
+      task.includes(reply)) return false;
+  if (!/^(?:the user (?:wants|asked|is asking)|i (?:need|should|will|am)|i['’](?:ll|m)|let me|let['’]s)\b/i.test(reply)) return false;
+  const closing = reply.split(/\n|(?<=[.!])\s+/u).at(-1).trim();
+  const timing = closing.replace(/\bcheck(?:ing)? (?:if|when)\b/gi, "");
+  if (closing.includes("?") || /\b(?:if|when|once|unless|after you|tomorrow|later)\b/i.test(timing)) return false;
+  return /^(?:let me|i will|i['’]ll) (?:just )?(?:run|check|fetch|pull|query|inspect|read|look up|retrieve|execute)\b/i.test(closing) ||
+    /^(?:i am|i['’]m) (?:now )?(?:running (?:the|a|an|this|that|tests|commands|checks)|checking|fetching|pulling|querying|inspecting|reading|looking up|retrieving|executing)\b/i.test(closing);
+}
+
 export async function reviewEdits({config, model, primary, work, trackedCall, clean, signal}) {
   const skipped = reason => ({model, status:"skipped", text:"Diff review skipped. " + reason});
   if (!work.files.length) return skipped("There are no recorded file edits to review.");
