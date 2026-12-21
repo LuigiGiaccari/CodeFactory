@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { privateRuleFilter } from "./rules.js";
-import { maxReportedFinishReasons, safeFinishReason, safeProviderDetails } from "./provider-details.js";
+import { maxReportedFinishReasons, safeFinishReason, safeProviderDetails, safeTransportDiagnostics } from "./provider-details.js";
 import { visibleReplyText } from "./visible-reply.js";
+import { reportedProviderFailures, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
 
-export const productVersion = "0.1.42";
+export const productVersion = "0.1.43";
 
 // Environment values can reach free text through tools, user messages, or a
 // provider response. Keep profile-supplied credentials out of secondary uses.
@@ -56,9 +57,11 @@ export function turnDiagnostics(session) {
     type:failure?.type === "provider" ? "provider" : outcome,
     ...(Number.isInteger(failure?.httpStatus) && failure.httpStatus >= 100 && failure.httpStatus < 600 && {httpStatus:failure.httpStatus}),
     ...(typeof failure?.retryable === "boolean" && {retryable:failure.retryable}),
+    ...terminalFallbackDiagnostics(failure?.fallbackDecision, outcome, failure?.type === "provider"),
+    ...(failure?.type === "provider" && safeTransportDiagnostics(failure)),
     ...(providerDetails && {providerDetails}),
   } : undefined;
-  return {outcome,mode,...(detail && {failure:detail}),
+  return {outcome,mode,...(detail && {failure:detail}), ...reportedProviderFailures(turn),
     ...(Array.isArray(reasons) && reasons.length > 0 && {
       providerFinishReasons:reasons.slice(-maxReportedFinishReasons).map(reason => safeFinishReason(reason) ?? null),
       ...((turn.earlierFinishReasonsOmitted === true || reasons.length > maxReportedFinishReasons) && {earlierFinishReasonsOmitted:true}),
@@ -82,6 +85,8 @@ export async function writeReport({ home, config, workspace, session, cost, desc
     description: clean(description.trim()), platform: process.platform, architecture: process.arch,
     messagesByRole: roles, lastOutcome: diagnostics.outcome, lastUpdated: session.updatedAt,
     ...(diagnostics.failure && {failure:diagnostics.failure}), mode:diagnostics.mode,
+    ...(diagnostics.providerFailures && {providerFailures:diagnostics.providerFailures}),
+    ...(diagnostics.earlierProviderFailuresOmitted && {earlierProviderFailuresOmitted:true}),
     ...(diagnostics.providerFinishReasons && {providerFinishReasons:diagnostics.providerFinishReasons}),
     ...(diagnostics.earlierFinishReasonsOmitted && {earlierFinishReasonsOmitted:true}),
     elapsedMs:diagnostics.elapsedMs, toolCalls:diagnostics.toolCalls, cost,

@@ -6,7 +6,8 @@ import { fileTurnFailure, issueReporting, issueRepository, prepareIssue, publish
 import { defaultProfilePath, loadProfile, listModels, modelCatalog, priceTier } from "./profile.js";
 import { budgetPause, checkedBudget, DEFAULT_CONVERSATION_BUDGET, requestInspector } from "./request-insights.js";
 import { turnDiagnostics, writeReport } from "./reports.js";
-import { maxReportedFinishReasons, safeProviderDetails } from "./provider-details.js";
+import { recordProviderFailure, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
+import { maxReportedFinishReasons, safeProviderDetails, safeTransportDiagnostics } from "./provider-details.js";
 import { automaticInputLimit, isModelExcluded, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
 import { agentTools, customizationCatalog, selectedInstructions, setCustomizationEnabled } from "./customizations.js";
@@ -144,7 +145,10 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
       await pendingApproval;
     }
     let response;
-    const onRequest=body=>inspector.capture(root,session.sessionId,kind,body,previewFilter());
+    const onRequest = body => {
+      inspector.capture(root,session.sessionId,kind,body,previewFilter());
+      options.onDispatch?.();
+    };
     try {
       response = kind === "routing-decision" ? await decisionCompletion({...options,onRequest}) :
         await complete({ ...options, onRequest, promptCache, cacheHistory: kind === "completion" || kind === "investigation" });
@@ -668,42 +672,97 @@ async function runTurn(config, home, session, root, save, request, input, permis
   let current = 0;
   let fullText = "";
 
-  // A length-limited reply has already been billed and streamed. Give that
-  // model one tool-free request for the missing suffix, under the same budget.
-  async function finishLimitedAnswer(response, model) {
+  function fallbackDecision(error, reason, remainingCandidates = choice.candidates.length - current - 1) {
+    if (error.name !== "ProviderError" && !(error.name === "AbortError" && error.requestStarted)) return;
+    error.fallbackDecision = {reason, remainingCandidates};
+    recordProviderFailure(session.restartTurns.at(-1), error, error.fallbackDecision);
+  }
+
+  function recordBlockedFallback(previous, error, count) {
+    const reason = error.code === "BUDGET_REACHED" ? "budget_declined" :
+      signal?.aborted ? "cancelled" : "no_eligible_backup";
+    fallbackDecision(previous, reason, count);
+    if (reason === "budget_declined" || reason === "cancelled") error.fallbackDecision = previous.fallbackDecision;
+  }
+
+  async function generate(options, retry, fallback) {
+    let dispatched = false;
+    try {
+      return await trackedCall("completion", {...options, onDispatch() {
+        dispatched = true;
+        if (fallback) fallbackDecision(fallback.error, fallback.reason, fallback.remainingCandidates);
+        current = choice.candidates.indexOf(options.model);
+        if (attempted.at(-1) !== options.model) attempted.push(options.model);
+        activity.phase("generation",{model:options.model, retry});
+      }});
+    } catch (error) {
+      if (fallback && !dispatched) recordBlockedFallback(fallback.error, error, fallback.remainingCandidates);
+      throw error;
+    }
+  }
+
+  function savePartialAnswer(answer, error) {
+    if (!answer) return;
+    messages.push({role:"assistant", content:clean(answer)});
+    if (!input.sideQuestion) error.replyIndex = lastMessageIndex(session);
+  }
+
+  // Both an explicit output limit and a broken answer stream can leave a
+  // visible prefix. Request only its missing suffix, once, without tools.
+  async function finishPartialAnswer(response, model) {
     let answer = response.text || "";
-    const filtered = () => Object.assign(Error("The provider stopped the answer with its content filter."), {name:"ProviderError"});
+    const interrupted = response.interruption;
+    const filtered = () => {
+      const error = Object.assign(Error("The provider stopped the answer with its content filter."), {name:"ProviderError"});
+      fallbackDecision(error, "non_retryable");
+      return error;
+    };
     try {
       if (response.finishReason === "content_filter") throw filtered();
       if (!answer.trim()) throw Error("The provider reached its output limit before returning a visible answer.");
-      if (input.steering?.pending().length) return answer;
       const tail = [
         {role:"assistant", content:answer},
         {role:"user", content:"Your answer was cut off. Continue from the exact last character. Return only the missing text, preserving whitespace and Markdown. Use the existing results."},
       ];
       const request = () => [...providerMessages(true,false), ...tail];
       const tailTokens = estimateTokens(tail);
-      const fits = wire => estimateInput(false) - (remainingToolRounds ? toolTokens : 0) + tailTokens <= inputLimitFor(model) &&
-        withinWorkerBudget(selection,model,wire,[],routing.hasImages);
       let wire = request();
-      if (!fits(wire)) {
+      let tokens = estimateInput(false) - (remainingToolRounds ? toolTokens : 0) + tailTokens;
+      const fits = id => tokens <= inputLimitFor(id) && withinWorkerBudget(selection,id,wire,[],routing.hasImages);
+      const nextModel = () => interrupted ? choice.candidates.slice(current+1).find(fits) : undefined;
+      let backup = nextModel();
+      if (!backup && !fits(model) && !input.steering?.pending().length) {
         // Overflow compaction is local and cannot dispatch a paid summarizer.
-        if (await compact("overflow",model)) wire = request();
-        if (!fits(wire)) throw Error("The remaining answer could not fit in the model's input budget.");
+        if (await compact("overflow",model)) {
+          wire = request();
+          tokens = estimateInput(false) - (remainingToolRounds ? toolTokens : 0) + tailTokens;
+          backup = nextModel();
+        }
       }
       signal?.throwIfAborted();
-      if (input.steering?.pending().length) return answer;
-      activity.phase("generation",{model,retry:true});
-      const next = await trackedCall("completion", {
-        connection:config.connection, model, messages:wire, tools:[], signal, systemSuffix:turnInstructions,
-        options:completionOptions(config,choice,model,input.responseDetail),
+      if (input.steering?.pending().length) {
+        if (interrupted) fallbackDecision(interrupted, "user_steered");
+        return answer;
+      }
+      if (!backup && !fits(model)) {
+        if (interrupted) {
+          fallbackDecision(interrupted, "no_eligible_backup");
+          throw interrupted;
+        }
+        throw Error("The remaining answer could not fit in the model's input budget.");
+      }
+      const recovery = interrupted && {error:interrupted, reason:backup ? "resume_with_backup" : "resume_same_model",
+        remainingCandidates:choice.candidates.length - current - 1};
+      const next = await generate({
+        connection:config.connection, model:backup ?? model, messages:wire, tools:[], signal, systemSuffix:turnInstructions,
+        options:completionOptions(config,choice,backup ?? model,input.responseDetail),
         onText(text) {
           answer += text;
           fullText += text;
           activity.text();
           onText?.(text,false);
         },
-      });
+      }, true, recovery);
       signal?.throwIfAborted();
       if (next.finishReason === "content_filter") throw filtered();
       if (next.finishReason === "length" && !next.toolCalls?.length && input.steering?.pending().length) return answer;
@@ -714,10 +773,9 @@ async function runTurn(config, home, session, root, save, request, input, permis
     } catch (error) {
       // Append once even on a budget refusal, cancellation or partial stream
       // failure. Saved history chunks are immutable after journal compaction.
-      if (answer) {
-        messages.push({role:"assistant",content:clean(answer)});
-        if (!input.sideQuestion) error.replyIndex = lastMessageIndex(session);
-      }
+      if (interrupted && !interrupted.fallbackDecision) recordBlockedFallback(interrupted, error);
+      if (error !== interrupted && error.requestStarted) fallbackDecision(error, signal?.aborted ? "cancelled" : "continuation_failed");
+      savePartialAnswer(answer, error);
       throw error;
     }
   }
@@ -732,7 +790,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     const roundTools = remainingToolRounds ? tools : [];
     const checkActionAnnouncement = Boolean(permissions && tools.length);
     let provisionalText = false;
-    let result, providerFailure;
+    let result, pendingFallback;
     let recoveredOverflow = false;
     let retryingSmallerRequest = false;
     while (current < choice.candidates.length) {
@@ -772,12 +830,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
         }
       }
       let emitted = false;
+      const answerStart = fullText.length;
       const switchingModel = attempted.length > 0 && attempted.at(-1) !== selected;
-      if (attempted.at(-1) !== selected) attempted.push(selected);
-      activity.phase("generation",{model:selected,retry:retryingSmallerRequest || switchingModel});
+      const retry = retryingSmallerRequest || switchingModel;
       retryingSmallerRequest = false;
       try {
-        const response = await trackedCall("completion", {
+        const response = await generate({
           connection: config.connection, model: selected, messages:messagesToSend, options: completionOptions(config, choice, selected,input.responseDetail),
           tools:roundTools, systemSuffix:turnInstructions, signal,
           onText(text,pendingToolDecision) {
@@ -788,7 +846,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
             provisionalText = Boolean(pendingToolDecision || checkActionAnnouncement);
             onText?.(text,provisionalText);
           },
-        });
+        }, retry, pendingFallback);
         if (!response.text?.trim() && !response.toolCalls?.length && !["length","content_filter"].includes(response.finishReason)) {
           throw Object.assign(new Error("The provider returned no text or tool calls."), { retryable: true });
         }
@@ -802,28 +860,62 @@ async function runTurn(config, home, session, root, save, request, input, permis
         }
         break;
       } catch (error) {
-        if (signal?.aborted || emitted) throw error;
-        providerFailure = error;
+        pendingFallback = undefined;
+        if (signal?.aborted || emitted) {
+          const partial = emitted && !roundTools.length && !error.receivedToolCalls && fullText.slice(answerStart);
+          if (partial && partial.trim() && !signal?.aborted && error.providerFinishReason === undefined &&
+              ["stream_ended","connection_lost","timeout"].includes(error.transportReason)) {
+            result = {text:partial, interruption:error};
+            break;
+          }
+          fallbackDecision(error, signal?.aborted ? "cancelled" : "partial_response");
+          if (partial) savePartialAnswer(partial, error);
+          throw error;
+        }
+        if (error.providerFinishReason === "content_filter" || (!roundTools.length && error.receivedToolCalls)) {
+          fallbackDecision(error, "non_retryable");
+          throw error;
+        }
         if (error.contextOverflow && !recoveredOverflow) {
           recoveredOverflow = true;
           if (await compact("overflow", selected)) {
+            fallbackDecision(error, "compact_and_retry");
             retryingSmallerRequest = true;
             continue;
           }
         }
-        if ((!error.retryable && !error.contextOverflow) || current + 1 >= choice.candidates.length) throw error;
+        // A malformed success response on a tool-free handoff contains no
+        // completed action. Another eligible provider can answer the request.
+        const malformed = !roundTools.length && !error.receivedToolCalls && error.providerFinishReason === undefined &&
+          ["invalid_json","invalid_response"].includes(error.transportReason);
+        if (!error.retryable && !error.contextOverflow && !malformed) {
+          fallbackDecision(error, "non_retryable");
+          throw error;
+        }
+        const remainingCandidates = choice.candidates.length - current - 1;
+        if (!remainingCandidates) {
+          fallbackDecision(error, selection.fixed ? "fixed_model" : "no_remaining_candidates");
+          throw error;
+        }
+        pendingFallback = {error, reason:"next_candidate", remainingCandidates};
         current++;
       }
     }
-    if (!result) throw providerFailure ?? new Error("The request exceeds the input limit of the available models in this route.");
-    const respondingModel = choice.candidates[current];
+    if (!result && pendingFallback) {
+      fallbackDecision(pendingFallback.error, "no_eligible_backup", pendingFallback.remainingCandidates);
+      throw pendingFallback.error;
+    }
+    if (!result) throw new Error("The request exceeds the input limit of the available models in this route.");
+    let respondingModel = choice.candidates[current];
     if (!directive) session.lastModel = respondingModel;
     if (!result.toolCalls?.length) {
       let answer = result.text || "";
-      if (result.finishReason === "length" || result.finishReason === "content_filter") {
+      if (result.interruption || result.finishReason === "length" || result.finishReason === "content_filter") {
         if (provisionalText) input.onAnswerConfirmed?.();
         provisionalText = false;
-        answer = await finishLimitedAnswer(result, respondingModel);
+        answer = await finishPartialAnswer(result, respondingModel);
+        respondingModel = choice.candidates[current];
+        if (!directive) session.lastModel = respondingModel;
       }
       if (checkActionAnnouncement && !input.steering?.pending().length && announcesToolAction(answer,activeRequest) &&
           !repeatsToolResult(answer)) {
@@ -1324,7 +1416,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           const providerDetails = provider && safeProviderDetails(error.providerDetails);
           session.failure = { type: provider ? "provider" : session.outcome,
             ...(Number.isInteger(error.status) && { httpStatus: error.status }), retryable: Boolean(error.retryable),
-            ...(providerDetails && {providerDetails}) };
+            ...terminalFallbackDiagnostics(error.fallbackDecision, session.outcome, provider),
+            ...(provider && safeTransportDiagnostics(error)), ...(providerDetails && {providerDetails}) };
           session.messages.push(...interruptedToolResults(session.messages));
           if (turn && turn !== previousTurn) {
             turn.endIndex = lastMessageIndex(session);

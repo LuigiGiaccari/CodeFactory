@@ -6,14 +6,15 @@ import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { readSession } from "../packages/engine/sessions.js";
 
-async function setup(t, respond, model = {}) {
+async function setup(t, respond, model = {}, {backups = [], ...profile} = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "cf-answer-continuation-"));
   t.after(() => fs.rm(root, {recursive:true, force:true, maxRetries:3}));
   const home = path.join(root, "data"), workspace = path.join(root, "repo"), profilePath = path.join(root, "profile.json");
   await fs.mkdir(workspace);
   await fs.writeFile(profilePath, JSON.stringify({
     version:1, defaultProfile:"main", connection:{baseURL:"http://localhost"},
-    models:[{id:"sample", ...model}], profiles:[{id:"main", pool:["sample"], rules:[]}]
+    models:[{id:"sample", ...model}, ...backups], profiles:[{id:"main", pool:["sample", ...backups.map(m => m.id)], rules:[]}],
+    ...profile
   }));
   const calls = [];
   t.mock.method(globalThis, "fetch", async (_url, {body}) => {
@@ -171,4 +172,232 @@ test("a cancelled side-question continuation saves its partial reply and leaves 
   assert.equal(resumed.text, "Resumed primary answer.");
   assert.equal(calls.length, 4);
   assert.doesNotMatch(JSON.stringify(calls[3].messages), /side question|Partial side|cut off/);
+});
+
+function incompleteStream(text, trailing = "") {
+  const data = {choices:[{delta:{content:text}}]};
+  return new Response("data: " + JSON.stringify(data) + "\n\n" + trailing,
+    {headers:{"content-type":"text/event-stream"}});
+}
+
+test("a broken final stream after twelve tool rounds continues without repeating any reads", async t => {
+  const prefix = "The final count is ", suffix = "20.";
+  const {workspace, calls, run, saved} = await setup(t, n => {
+    if (n <= 12) {
+      const tool_calls = Array.from({length:n <= 8 ? 2 : 1}, (_, i) => ({
+        id:`functions.read_file:${n}-${i}`, type:"function",
+        function:{name:"read_file", arguments:JSON.stringify({path:"sample.txt"})},
+      }));
+      return completion({content:n === 1 ? "Checking the samples. " : "", tool_calls}, "tool_calls");
+    }
+    if (n === 13) return incompleteStream(prefix);
+    return completion({content:suffix}, "stop");
+  });
+  await fs.writeFile(path.join(workspace, "sample.txt"), "synthetic observation");
+  const result = await run({prompt:"Read the sample and summarize all observations.", approveRead:() => true});
+  assert.equal(calls.length, 14);
+  assert.equal(calls[12].tools, undefined);
+  assert.equal(calls[13].tools, undefined);
+  assert.equal(calls[13].model, calls[12].model);
+  assert.ok(calls[13].messages.at(-2).content.endsWith(prefix));
+  const session = await saved(result.sessionId);
+  assert.equal(session.outcome, "complete");
+  assert.equal(session.messages.filter(m => m.role === "tool").length, 20);
+  assert.equal(session.messages.at(-1).content, prefix + suffix);
+  assert.deepEqual(session.ledger.slice(-2).map(c => [c.status,c.finishReason]), [["failed",undefined],["success","stop"]]);
+});
+
+test("an invalid final response preserves its streamed text without requesting a continuation", async t => {
+  const {calls, run, saved} = await setup(t, () => incompleteStream("Three observations", "data: {bad json}\n\n"));
+  let id;
+  await assert.rejects(run({prompt:"Describe the observations.", toolsEnabled:false}), error => {
+    id = error.sessionId;
+    return /invalid JSON/.test(error.message);
+  });
+  const session = await saved(id);
+  assert.equal(calls.length, 1);
+  assert.equal(session.outcome, "failed");
+  assert.equal(session.messages.at(-1).content, "Three observations");
+});
+
+test("an eligible backup finishes the interrupted answer without repeating the primary's approved write", async t => {
+  const prefix = "The saved count is ", suffix = "three.";
+  const {calls, run, saved, workspace} = await setup(t, n => {
+    if (n === 1) return completion({tool_calls:[{id:"write",type:"function",
+      function:{name:"write_file",arguments:JSON.stringify({path:"count.txt",content:"3"})}}]}, "tool_calls");
+    if (n === 2) return incompleteStream(prefix);
+    return completion({content:suffix}, "stop");
+  }, {}, {maxToolRounds:1, backups:[{id:"backup"},{id:"reserve"}]});
+  let approvals = 0, visible = "";
+  const result = await run({prompt:"Write count.txt and tell me the count.",
+    approveEdit:() => { approvals++; return true; }, onText:text => { visible += text; }});
+  assert.equal(approvals, 1);
+  assert.equal(await fs.readFile(path.join(workspace,"count.txt"),"utf8"), "3");
+  assert.deepEqual(calls.map(c => c.model), ["sample","sample","backup"]);
+  assert.ok(calls.slice(1).every(c => c.tools === undefined));
+  assert.ok(calls[2].messages.at(-2).content.endsWith(prefix));
+  assert.equal(visible, prefix + suffix);
+  assert.equal(result.text, visible);
+  assert.equal(result.model, "backup");
+  assert.deepEqual(result.attempted, ["sample","backup"]);
+  const session = await saved(result.sessionId);
+  assert.equal(session.lastModel, "backup");
+  assert.deepEqual(session.ledger.map(c => [c.model,c.status]), [["sample","success"],["sample","failed"],["backup","success"]]);
+  assert.deepEqual(session.messages.map(m => m.role), ["user","assistant","tool","assistant"]);
+  assert.equal(session.messages[1].toolCallModel, "sample");
+  assert.equal(session.messages.at(-1).content, visible);
+  const turn = session.restartTurns.at(-1);
+  assert.equal(turn.metrics.model, "backup");
+  assert.deepEqual(turn.providerFailures, [{transportReason:"stream_ended",responseHttpStatus:200,visibleTextEmitted:true,
+    fallbackDecision:{reason:"resume_with_backup",remainingCandidates:2}}]);
+});
+
+test("a fixed selection permits one same-model suffix but prevents switching after an invalid response", async t => {
+  const {calls, run, saved} = await setup(t, n => {
+    if (n === 1) return incompleteStream("The count is ");
+    if (n === 2) return completion({content:"three."}, "stop");
+    return Response.json({choices:null});
+  }, {}, {backups:[{id:"backup"}]});
+  const result = await run({model:"sample",toolsEnabled:false,prompt:"What is the count?"});
+  const turn = (await saved(result.sessionId)).restartTurns[0];
+  assert.deepEqual(turn.providerFailures[0].fallbackDecision, {reason:"resume_same_model",remainingCandidates:0});
+  assert.equal(result.text, "The count is three.");
+  let id;
+  await assert.rejects(run({model:"sample",toolsEnabled:false,prompt:"What is the total?"}),
+    error => { id = error.sessionId; return Boolean(id); });
+  assert.deepEqual(calls.map(c => c.model), ["sample","sample","sample"]);
+  assert.deepEqual((await saved(id)).failure.fallbackDecision, {reason:"fixed_model",remainingCandidates:0});
+});
+
+test("a partial answer larger than every eligible model's input is saved without dispatching a backup", async t => {
+  const prefix = "A measured value. ".repeat(1200);
+  const {calls, run, saved} = await setup(t, () => incompleteStream(prefix),
+    {maxInputTokens:1600}, {backups:[{id:"backup",maxInputTokens:1400}]});
+  let id;
+  await assert.rejects(run({toolsEnabled:false,prompt:"Give the measurements."}),
+    error => { id = error.sessionId; return Boolean(id); });
+  assert.deepEqual(calls.map(c => c.model), ["sample"]);
+  const session = await saved(id);
+  assert.equal(session.messages.at(-1).content, prefix);
+  assert.equal(session.failure.transportReason, "stream_ended");
+  const decision = {reason:"no_eligible_backup",remainingCandidates:1};
+  assert.deepEqual(session.failure.fallbackDecision, decision);
+  assert.deepEqual(session.restartTurns[0].providerFailures.map(f => f.fallbackDecision), [decision]);
+});
+
+for (const partial of [false,true]) {
+  test(`declining a budget increase before a backup dispatch preserves its decision (partial=${partial})`, async t => {
+    const pricing = {currency:"USD",inputPerMillion:100000,outputPerMillion:0};
+    const usage = {prompt_tokens:12,completion_tokens:2};
+    const prefix = "The measured value was ";
+    const {calls, run, saved, engine, workspace} = await setup(t, () => partial
+      ? incompleteStream(prefix,"data: " + JSON.stringify({choices:[],usage}) + "\n\n")
+      : Response.json({error:{message:"private-provider-details"},usage},{status:503}),
+    {pricing}, {backups:[{id:"backup",pricing}]});
+    const {sessionId} = await engine.setConversationBudget({workspace,budget:{currency:"USD",amount:1}});
+    let approvals = 0;
+    await assert.rejects(run({sessionId,prompt:"Give the measurement.",toolsEnabled:false,
+      approveBudget:() => { approvals++; return false; }}), {code:"BUDGET_REACHED"});
+    assert.equal(approvals, 1);
+    assert.deepEqual(calls.map(c => c.model), ["sample"]);
+    const session = await saved(sessionId);
+    assert.equal(session.outcome, "cancelled");
+    assert.deepEqual(session.messages.filter(m => m.role === "assistant").map(m => m.content), partial ? [prefix] : []);
+    assert.deepEqual(session.ledger.map(c => [c.model,c.status,c.cost.amount]), [["sample","failed",1.2]]);
+    assert.equal(session.restartTurns[0].metrics.model, "sample");
+    const decision = {reason:"budget_declined",remainingCandidates:1};
+    assert.deepEqual(session.failure.fallbackDecision, decision);
+    assert.deepEqual(session.restartTurns[0].providerFailures.map(f => f.fallbackDecision), [decision]);
+  });
+}
+
+test("cancelling while a backup awaits budget approval saves the prefix and records the undispatched recovery", async t => {
+  const controller = new AbortController();
+  const pricing = {currency:"USD",inputPerMillion:100000,outputPerMillion:0};
+  const {calls, run, saved, engine, workspace} = await setup(t, () => incompleteStream("Visible prefix",
+    "data: " + JSON.stringify({choices:[],usage:{prompt_tokens:12,completion_tokens:2}}) + "\n\n"),
+  {pricing}, {backups:[{id:"backup",pricing}]});
+  const {sessionId} = await engine.setConversationBudget({workspace,budget:{currency:"USD",amount:1}});
+  await assert.rejects(run({sessionId,prompt:"Describe the result.",toolsEnabled:false,signal:controller.signal,
+    approveBudget() { controller.abort(); return true; }}), {name:"AbortError"});
+  const session = await saved(sessionId);
+  assert.deepEqual(calls.map(c => c.model), ["sample"]);
+  assert.deepEqual(session.ledger.map(c => c.model), ["sample"]);
+  assert.equal(session.restartTurns[0].metrics.model, "sample");
+  assert.equal(session.messages.at(-1).content, "Visible prefix");
+  const decision = {reason:"cancelled",remainingCandidates:1};
+  assert.deepEqual(session.failure.fallbackDecision, decision);
+  assert.deepEqual(session.restartTurns[0].providerFailures.map(f => f.fallbackDecision), [decision]);
+});
+
+test("an interrupted backup saves both visible spans once and accounts for the untried reserve", async t => {
+  const {calls, run, saved} = await setup(t, n => incompleteStream(n === 1 ? "Visible " : "suffix"),
+    {}, {backups:[{id:"backup"},{id:"reserve"}]});
+  let id;
+  await assert.rejects(run({toolsEnabled:false,prompt:"Describe the result."}), error => {
+    id = error.sessionId;
+    return Boolean(id);
+  });
+  assert.deepEqual(calls.map(c => c.model), ["sample","backup"]);
+  const session = await saved(id);
+  assert.equal(session.outcome, "failed");
+  assert.deepEqual(session.ledger.map(c => [c.model,c.status]), [["sample","failed"],["backup","failed"]]);
+  assert.deepEqual(session.messages.filter(m => m.role === "assistant").map(m => m.content), ["Visible suffix"]);
+  assert.equal(session.restartTurns[0].metrics.model, "backup");
+  const decisions = [{reason:"resume_with_backup",remainingCandidates:2},{reason:"continuation_failed",remainingCandidates:1}];
+  assert.deepEqual(session.restartTurns[0].providerFailures.map(f => f.fallbackDecision), decisions);
+  assert.deepEqual(session.failure.fallbackDecision, decisions[1]);
+});
+
+test("a tool-free malformed response can switch providers before any visible answer", async t => {
+  const {calls, run, saved} = await setup(t, n => n === 1 ? Response.json({choices:null})
+    : completion({content:"Three."}, "stop"), {}, {backups:[{id:"backup"}]});
+  const result = await run({toolsEnabled:false,prompt:"Give the total."});
+  assert.deepEqual(calls.map(c => c.model), ["sample","backup"]);
+  assert.equal(result.text, "Three.");
+  const failure = (await saved(result.sessionId)).restartTurns[0].providerFailures[0];
+  assert.deepEqual(failure, {transportReason:"invalid_response",responseHttpStatus:200,visibleTextEmitted:false,
+    fallbackDecision:{reason:"next_candidate",remainingCandidates:1}});
+});
+
+for (const [label, response, visible] of [
+  ["a content filter", () => completion({content:"Filtered answer."}, "content_filter"), ["Filtered answer."]],
+  ["an authentication error", () => Response.json({error:{message:"private-provider-details",code:"private-code"}},{status:401}), []],
+  ["unexpected native tool fragments", () => incompleteStream("", "data: " + JSON.stringify({
+    choices:[{delta:{tool_calls:[{id:"private-call",function:{name:"private-tool",arguments:"private-arguments"}}]}}]}) + "\n\n"), []],
+  ["malformed native tool fragments", () => Response.json({choices:[{message:{tool_calls:"private-call"}}]}), []],
+]) {
+  test(`a tool-free request stops after ${label} with an available backup`, async t => {
+    const {calls, run, saved} = await setup(t, response, {}, {backups:[{id:"private-backup"}]});
+    let id;
+    await assert.rejects(run({toolsEnabled:false,prompt:"Give the result."}), error => {
+      id = error.sessionId;
+      return Boolean(id);
+    });
+    const session = await saved(id);
+    assert.deepEqual(calls.map(c => c.model), ["sample"]);
+    assert.deepEqual(session.messages.filter(m => m.role === "assistant").map(m => m.content), visible);
+    assert.deepEqual(session.failure.fallbackDecision, {reason:"non_retryable",remainingCandidates:1});
+    const diagnostics = JSON.stringify([session.failure,session.restartTurns[0].providerFailures]);
+    assert.doesNotMatch(diagnostics, /private-|Give the result|Filtered answer/);
+  });
+}
+
+test("steering supersedes a broken answer without dispatching its backup or continuation prompt", async t => {
+  let pending = [];
+  const {calls, run, saved} = await setup(t, n => {
+    if (n === 1) {
+      pending = [{id:"correction",text:"Just the total."}];
+      return incompleteStream("There were three groups");
+    }
+    return completion({content:"Three."}, "stop");
+  }, {}, {backups:[{id:"backup"}]});
+  const result = await run({toolsEnabled:false,prompt:"Describe the groups.",
+    steering:{pending:() => pending,received:() => { pending = []; }}});
+  assert.deepEqual(calls.map(c => c.model), ["sample","sample"]);
+  assert.equal(calls[1].messages.at(-1).content, "Just the total.");
+  assert.equal(result.text, "Three.");
+  const session = await saved(result.sessionId);
+  assert.deepEqual(session.restartTurns[0].providerFailures[0].fallbackDecision, {reason:"user_steered",remainingCandidates:1});
+  assert.equal(session.messages.filter(m => m.content === "There were three groups").length, 1);
 });

@@ -4,15 +4,43 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { productVersion, turnDiagnostics, writeReport } from "../packages/engine/reports.js";
+import { recordProviderFailure, safeFallbackDecision } from "../packages/engine/fallback-diagnostics.js";
 import { secondaryText } from "../packages/engine/suggestions.js";
 import { fileTurnFailure, issueReporting, prepareIssue, publishIssue } from "../packages/engine/issues.js";
-import { withSession } from "../packages/engine/sessions.js";
+import { createEngine } from "../packages/engine/index.js";
+import { readSession, withSession } from "../packages/engine/sessions.js";
 
 test("the engine advertises the same release version as every packaged client",async () => {
   for (const name of ["package.json","apps/desktop/package.json","apps/editor/package.json"]) {
     const manifest = JSON.parse(await fs.readFile(new URL("../"+name,import.meta.url),"utf8"));
     assert.equal(productVersion,manifest.version,name);
   }
+});
+
+test("a statusless in-band provider error is identified in the session and default private report",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-transport-report-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:3}));
+  const home=path.join(root,"data"), workspace=path.join(root,"repo"), profilePath=path.join(root,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost"},
+    models:[{id:"sample"}],defaultProfile:"main",profiles:[{id:"main",pool:["sample"],rules:[]}]}));
+  t.mock.method(globalThis,"fetch",async()=>Response.json({error:{message:"private-gateway-detail"}}));
+  const engine=await createEngine({home,profilePath});
+  let sessionId;
+  await assert.rejects(engine.run({workspace,prompt:"Private user request."}),error=>{
+    sessionId=error.sessionId;
+    return error.name==="ProviderError";
+  });
+  const session=await readSession(home,workspace,sessionId);
+  assert.equal(session.failure.transportReason,"provider_error");
+  assert.equal(session.failure.responseHttpStatus,200);
+  assert.equal(session.failure.httpStatus,undefined);
+  assert.equal(session.failure.retryable,false);
+  assert.equal(session.failure.visibleTextEmitted,false);
+  const report=await engine.reportConversation({workspace,sessionId,description:"Provider request failed."});
+  const serialized=await fs.readFile(report.path,"utf8");
+  assert.deepEqual(JSON.parse(serialized).failure,session.failure);
+  assert.doesNotMatch(serialized,/private-gateway-detail|Private user request/i);
 });
 
 test("private reports omit messages and tool output by default, redact explicit transcripts, and require reviewed contents for GitHub", async t => {
@@ -57,11 +85,77 @@ test("imported failure metadata only exposes recognized provider fields", () => 
   const failure = {type:"provider",httpStatus:400,retryable:false};
   const session = {outcome:"failed",failure};
   assert.deepEqual(turnDiagnostics(session).failure,failure);
+  for (const unsafe of [
+    {transportReason:"private/raw-response",visibleTextEmitted:"true",responseHttpStatus:"200"},
+    {transportReason:{reason:"timeout"},visibleTextEmitted:1,responseHttpStatus:999,receivedToolCalls:true},
+  ]) assert.deepEqual(turnDiagnostics({...session,failure:{...failure,...unsafe}}).failure,failure);
   const providerDetails = {code:"invalid_value",type:"synthetic-private-model",
     param:"/private/home/.config/profile.json",reason:"prompt ".repeat(12000),raw:"private response"};
   assert.deepEqual(turnDiagnostics({...session,failure:{...failure,providerDetails}}).failure,
     {...failure,providerDetails:{code:"invalid_value"}});
   assert.deepEqual(turnDiagnostics({...session,failure:{...failure,providerDetails:["private response"]}}).failure,failure);
+});
+
+test("fallback diagnostics expose only recognized decisions and integer candidate counts", () => {
+  const valid = {reason:"fixed_model", remainingCandidates:0};
+  assert.deepEqual(safeFallbackDecision({...valid, model:"private-model"}), valid);
+  for (const reason of ["__proto__", "private-model", 0, null]) assert.equal(safeFallbackDecision({...valid,reason}), undefined);
+  for (const count of [NaN, Infinity, -1, 1.5, 65536, "3", null]) {
+    assert.equal(safeFallbackDecision({...valid,remainingCandidates:count}), undefined);
+  }
+  const decision = (outcome, type, fallbackDecision) =>
+    turnDiagnostics({outcome, failure:{type,fallbackDecision}}).failure?.fallbackDecision;
+  assert.deepEqual(decision("failed","provider",{...valid, message:"private"}), valid);
+  assert.equal(decision("failed","failed",valid), undefined);
+  assert.equal(decision("complete","provider",valid), undefined);
+  const cancelled = {reason:"cancelled", remainingCandidates:2};
+  assert.deepEqual(decision("cancelled","cancelled",cancelled), cancelled);
+  assert.equal(decision("failed","provider",cancelled), undefined);
+  assert.equal(decision("cancelled","cancelled",valid), undefined);
+  const declined = {reason:"budget_declined", remainingCandidates:1};
+  assert.deepEqual(decision("cancelled","cancelled",declined), declined);
+  assert.equal(decision("failed","provider",declined), undefined);
+});
+
+test("recovered turns report their bounded, sanitized provider fallback history", async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(),"cf-fallback-report-"));
+  t.after(() => fs.rm(home,{recursive:true,force:true}));
+  const turn = {};
+  const error = {name:"ProviderError", transportReason:"stream_ended", visibleTextEmitted:false,
+    responseHttpStatus:200, message:"private-message", model:"private-model"};
+  const decision = {reason:"next_candidate", remainingCandidates:1, model:"private-model"};
+  recordProviderFailure(turn, Error("private-message"), decision);
+  recordProviderFailure(turn, {name:"AbortError"}, decision);
+  recordProviderFailure(turn, error, {...decision,reason:"private-reason"});
+  assert.deepEqual(turn, {});
+  for (let count = 18; count >= 2; count--) {
+    recordProviderFailure(turn, error, {...decision, remainingCandidates:count});
+  }
+  assert.equal(turn.providerFailures.length, 16);
+  assert.equal(turn.providerFailures[0].fallbackDecision.remainingCandidates, 17);
+  assert.equal(turn.earlierProviderFailuresOmitted, true);
+  assert.ok(!JSON.stringify(turn).includes("private-"));
+
+  // An imported journal can bypass recordProviderFailure, including its length limit.
+  const dirty = {...turn.providerFailures.at(-1), fallbackDecision:decision, message:"private-message",
+    model:"private-model", responseHttpStatus:600, transportReason:"private-reason", visibleTextEmitted:"yes"};
+  const session = {sessionId:"example", outcome:"complete", messages:[], restartTurns:[{
+    providerFailures:[...turn.providerFailures,dirty], earlierProviderFailuresOmitted:"private-marker"
+  }]};
+  const config = {connection:{baseURL:"https://service.example.invalid"},models:[]};
+  const saved = await writeReport({home, config, session, cost:{calls:17}, description:"Recovered"});
+  const text = await fs.readFile(saved.path, "utf8");
+  const report = JSON.parse(text);
+  assert.ok(!text.includes("private-"));
+  assert.equal(report.failure, undefined);
+  assert.equal(report.providerFailures.length, 16);
+  assert.equal(report.earlierProviderFailuresOmitted, true);
+  assert.deepEqual(report.providerFailures[0], {transportReason:"stream_ended", responseHttpStatus:200,
+    visibleTextEmitted:false, fallbackDecision:{reason:"next_candidate", remainingCandidates:16}});
+  assert.deepEqual(report.providerFailures.at(-1), {fallbackDecision:{reason:"next_candidate", remainingCandidates:1}});
+  session.restartTurns.push({});
+  assert.equal(turnDiagnostics(session).providerFailures, undefined);
+  assert.equal(turnDiagnostics(session).earlierProviderFailuresOmitted, undefined);
 });
 
 test("large report previews keep the issue small and bind consented local files to the review", async t => {
