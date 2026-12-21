@@ -307,6 +307,7 @@ function conversationCitation(label,target) {
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before,conversationKey:reportingKey});};
   const chat = by("chat"),
     status = by("status");
+  if (editor) chat.addEventListener("open-chat-link",event=>post("openConversationLink",{url:event.detail}));
   let selectedPreset = "", missingPreset = false, savingPreset = false;
   let presetLabels = new Map();
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
@@ -893,7 +894,7 @@ function conversationCitation(label,target) {
     title.textContent = label + (sideQuestion ? " · Side question" : "");
     const body = document.createElement(label === "You" ? "span" : "div");
     let renderer;
-    if (label === "You") body.textContent = text || "";
+    if (label === "You") showConversationPrompt(body,text || "");
     else {
       body.className = "reply-markdown";
       renderer = markdownReply(body);

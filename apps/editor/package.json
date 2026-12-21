@@ -5,7 +5,7 @@
   "description": "Chat with configured models in your workspace.",
   "publisher": "codefactory-tools",
   "license": "Apache-2.0",
-  "version": "0.1.41",
+  "version": "0.1.42",
   "engines": { "vscode": "^1.95.0" },
   "extensionKind": ["workspace"],
   "categories": ["Machine Learning"],
@@ -15,7 +15,7 @@
   "contributes": {
     "commands": [
       { "command": "codefactory.open", "title": "CodeFactory: Open Chat" },
-      { "command": "codefactory.parallel", "title": "CodeFactory: Open Parallel Conversation" },
+      { "command": "codefactory.newConversationTab", "title": "CodeFactory: New Conversation Tab" },
       { "command": "codefactory.attachSelection", "title": "CodeFactory: Attach Selected Code" },
       { "command": "codefactory.chooseProfile", "title": "CodeFactory: Choose Profile" },
       { "command": "codefactory.checkForUpdates", "title": "CodeFactory: Check for Updates" }

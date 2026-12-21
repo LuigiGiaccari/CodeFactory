@@ -58,14 +58,14 @@ function pendingActionMessage(type) {
 }
 
 async function checkRestartBlocker(conversations, pendingActions, checkWorker) {
-  const chat = [...conversations.values()].find(item => !item.secondary);
+  const chat = conversations.values().next().value;
   function windowBlocker() {
     if (!chat || chat.win.isDestroyed())
       return "The main conversation window is closed. Close the remaining Desktop windows to install on exit.";
     const others = conversations.size - 1;
     if (others) {
-      const windows = others === 1 ? "the other conversation window" : `the ${others} other conversation windows`;
-      return `Close ${windows}, then retry the update in the main window.`;
+      const tabs = others === 1 ? "the other conversation tab" : `the ${others} other conversation tabs`;
+      return `Close ${tabs}, then retry the update.`;
     }
     const [child] = chat.win.getChildWindows();
     if (child) return `Finish or close the “${child.getTitle()}” window, then retry the update.`;
@@ -79,11 +79,12 @@ async function checkRestartBlocker(conversations, pendingActions, checkWorker) {
   // Both the worker probe and the renderer round trip can race with opening a window or starting a turn.
   blocker = windowBlocker();
   if (blocker) return blocker;
-  const name = await chat.win.webContents.executeJavaScript(`(${openDialogName})()`);
+  const contents = chat.contents || chat.win.webContents;
+  const name = await contents.executeJavaScript(`(${openDialogName})()`);
   blocker = windowBlocker();
   if (blocker) return blocker;
   if (name !== null) return `Close ${name ? `the “${name}” dialog` : "the open dialog in the conversation window"}, then retry the update.`;
-  chat.win.webContents.session.flushStorageData();
+  contents.session.flushStorageData();
 }
 
 function createDesktopUpdater({ currentVersion, destination, data, checkUpdate, downloadUpdate, publish,

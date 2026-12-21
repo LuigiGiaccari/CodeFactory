@@ -1,3 +1,4 @@
+const {openTab,focusTab,closeTab} = require("./conversation-tab.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -96,7 +97,12 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   const drawer = page.locator("#projectToolDrawer");
   await drawer.locator('#sideTree [data-path="rail notes.txt"]').click();
   await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value.includes("working version"));
-  await drawer.locator("#sideExpandFile").press("Enter");
+  assert.ok(await page.locator("#fileReader #sideFilePreview").isVisible());
+  assert.equal(await drawer.locator("#sideFilePreview").count(),0);
+  const changedRow=page.locator('#sideTree [data-path="rail notes.txt"]');
+  await page.waitForFunction(()=>document.querySelector('#sideTree [data-path="rail notes.txt"]')?.dataset.change==="Edited");
+  assert.match(await changedRow.getAttribute("aria-description"),/staged, unstaged/);
+  assert.equal(await page.locator('#sideTree [data-path="rail draft.txt"]').getAttribute("data-change"),"New");
   const size=await app.evaluate(({BrowserWindow})=>{
     const window=BrowserWindow.getAllWindows()[0], previous=window.getContentSize();
     window.setContentSize(660,500);
@@ -112,7 +118,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     await app.evaluate(({BrowserWindow},previous)=>BrowserWindow.getAllWindows()[0].setContentSize(...previous),size);
   }
   await page.locator("#railFiles").click();
-  await drawer.locator("#sidePreviewPane").waitFor();
+  await drawer.locator("#sideTree").waitFor();
   await page.locator("#railFiles").click();
   await drawer.waitFor({state:"hidden"});
   await git("rm","-q","--cached","-f","--","rail notes.txt","rail image.bin");
@@ -203,7 +209,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.equal(await page.locator("#sessions").inputValue(),imported);
   pass("Explicit conversation import preserved its source and resumed the same local session");
   await require("./deleted-drafts.cjs")({app,page,file,openReview,selectPath,queueApproval});
-  pass("Deleting and reimporting a conversation cleared its parked text and attachments in both Desktop windows");
+  pass("Deleting and reimporting a conversation cleared its parked text and attachments in both Desktop tabs");
 
   await clickTool(page,"#trees");
   await page.locator("#treeTitle").fill("Workflow isolation");
@@ -286,11 +292,12 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await require("./agent-job-links.cjs").verify({app,page,workspace:second,openReview,send,waitIdle});
   pass("Background build and watch command, persisted output, status and cancellation");
   await require("../../editor/tests/parallel-ui.cjs").verify(page,{probe,openSecond:async()=>{
-    const recipient=await openReview(app,()=>page.locator("#parallel").click());
+    const recipient=await openTab(app,()=>page.locator("#newConversationTab").click());
     await recipient.locator("#modelList [data-model=sample]").waitFor({state:"attached"});
-    return {recipient,close:()=>recipient.close()};
+    return {recipient,focusSender:()=>focusTab(app,page),focusRecipient:()=>focusTab(app,recipient),
+      close:async()=>{ await focusTab(app,recipient); await closeTab(recipient); }};
   }});
-  pass("Two concurrent Desktop windows completed overlapping requests and exchanged a message");
+  pass("Two concurrent Desktop tabs completed overlapping requests and exchanged a message");
   await require("../../editor/tests/quality-ui.cjs").verify(page,{workspace:second,home,selectSession,inlineRestart:true,followupCount,restartDesktop,
     async attachForReview() {
       const file=path.join(second,"rewrite-evidence.txt");

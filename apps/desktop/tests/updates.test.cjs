@@ -27,7 +27,7 @@ test("restart identifies the blocking window, dialog, job, or action and recheck
   const pending = new Map();
   const check = () => checkRestartBlocker(conversations, pending, () => worker);
   conversations.set(2, {secondary: true});
-  assert.match(await check(), /other conversation window/);
+  assert.match(await check(), /other conversation tab/);
   conversations.delete(2);
   enabled = false;
   child = {getTitle: () => "Review file change"};
@@ -49,7 +49,7 @@ test("restart identifies the blocking window, dialog, job, or action and recheck
   assert.match(await checkRestartBlocker(conversations, pending, async () => {
     conversations.set(2, {secondary: true});
     return false;
-  }), /other conversation window/);
+  }), /other conversation tab/);
   conversations.delete(2);
   onDialogCheck = () => pending.set(1, "run");
   assert.match(await check(), /select Stop/);

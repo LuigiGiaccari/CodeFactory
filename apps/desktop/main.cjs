@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, Notification, session, shell } = require("electron");
+const { app, BrowserWindow, WebContentsView, clipboard, dialog, ipcMain, nativeTheme, Notification, session, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
@@ -87,10 +87,10 @@ async function reviewProposal(parent, title, proposal, signal) {
 }
 
 async function initialize() {
-  const {createBrowserPane} = require("./browser.cjs");
+  const {createBrowserPane,chooseConversationBrowser} = require("./browser.cjs");
   const {revisionReviews} = require("./review-revisions.cjs");
   const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-    workspaceIdentity, projectLocations, projectSessions, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder, attentionItems,
+    workspaceIdentity, projectLocations, projectSessions, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder,
     removeProjectFolder, undoProjectFolderRemoval} = require("./projects.cjs");
   const {listDirectory, previewFile, findFiles, findText, resolveLocations,searchRepositories,findInRepositories} = require("./workspace-files.cjs");
   await fs.mkdir(data, { recursive: true });
@@ -116,8 +116,16 @@ async function initialize() {
   };
   const page = path.join(__dirname, "media", "index.html");
   const conversations = new Map();
-  require("./menu.cjs").installApplicationMenu(win => conversations.has(win?.webContents), win => {
-    const report = conversations.get(win.webContents).crashMonitor.blank();
+  let activeTab;
+  function publishTabs() {
+    const tabs = Array.from(conversations.values(), chat => ({
+      id:chat.contents.id, title:chat.title || chat.attention?.title || "New conversation",
+      status:chat.attention?.status, running:chat.host.isRunning(),
+    }));
+    for (const chat of conversations.values()) chat.send({type:"conversationTabs",tabs,current:chat.contents.id,active:activeTab?.contents.id});
+  }
+  require("./menu.cjs").installApplicationMenu(win => win === mainWindow ? activeTab?.contents : undefined, win => {
+    const report = activeTab.crashMonitor.blank();
     void dialog.showMessageBox(win,{type:report ? "info" : "error", message:report
       ? "The blank-window report is saved. You can review it when you next open CodeFactory."
       : "CodeFactory could not save the blank-window report."});
@@ -145,8 +153,8 @@ async function initialize() {
     currentVersion, destination: packagedWindows ? path.dirname(process.execPath) : null,
     data, checkUpdate, downloadUpdate, restartBlocker, quit:() => app.quit(),
     publish: state => {
-      for (const { win } of conversations.values())
-        if (!win.isDestroyed()) win.webContents.send("codefactory:update-state", state);
+      for (const { contents } of conversations.values())
+        if (!contents.isDestroyed()) contents.send("codefactory:update-state", state);
     },
   });
   if (packagedWindows) {
@@ -320,7 +328,8 @@ async function initialize() {
         throw Error("Choose a workspace to organize its conversations.");
       home = chat.sessionHome();
     }
-    await withWorktreeRun(home,workspace,() => organizeSession(home,workspace,request));
+    await withWorktreeRun(home,workspace,() => request.action === "reviewed"
+      ? acknowledgeAttention(home,workspace,request) : organizeSession(home,workspace,request));
     announceProjectHistory(projectId);
     attentionChanged();
     await Promise.all([...conversations.values()].filter(other => other.sessionHome() === home && publishedWorkspace(other) === workspace)
@@ -360,19 +369,20 @@ async function initialize() {
     const workspace = publishedWorkspace(chat);
     if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
       throw Error("Choose a workspace to browse its files.");
-    if (request.action === "projectDiffs" || request.action === "projectDiff") {
-      chat.projectDiffRequest?.abort();
+    if (["projectDiffs","projectDiff","treeChanges"].includes(request.action)) {
+      const slot = request.action === "treeChanges" ? "treeChangesRequest" : "projectDiffRequest";
+      chat[slot]?.abort();
       const controller = new AbortController();
-      chat.projectDiffRequest = controller;
+      chat[slot] = controller;
       try {
-        const result = request.action === "projectDiffs" ? await listProjectDiffs(workspace,controller.signal) :
+        const result = request.action !== "projectDiff" ? await listProjectDiffs(workspace,controller.signal) :
           await readProjectDiff(workspace,request.kind,request.path,controller.signal);
         controller.signal.throwIfAborted();
         if (workspace !== publishedWorkspace(chat) || request.workspaceKey !== chat.workspaceKey)
           throw Error("The project changed. Open the diff again.");
         return result;
       } finally {
-        if (chat.projectDiffRequest === controller) chat.projectDiffRequest = undefined;
+        if (chat[slot] === controller) chat[slot] = undefined;
       }
     }
     if (request.action === "chatChanges" || request.action === "turnFile") {
@@ -516,6 +526,10 @@ async function initialize() {
     const items=images.map(({name,bytes})=>reviewImage(name,bytes));
     await trackAction("attachImages", chat.host.attachPastedImages(items,request.conversationKey));
   });
+  ipcMain.handle("codefactory:conversation-link", (event, url) => {
+    const chat = fromChat(event);
+    if (chat) return chooseConversationBrowser(chat.win, url, dialog, shell);
+  });
   ipcMain.on("codefactory:browser", (event, request) => {
     const chat = fromChat(event);
     if (chat) chat.browser.handle(request);
@@ -533,6 +547,7 @@ async function initialize() {
       win.setBackgroundColor(colors[theme]);
       win.webContents.send("codefactory:theme-changed",theme);
     }
+    for (const {view,contents} of conversations.values()) if (view) contents.send("codefactory:theme-changed",theme);
   });
   ipcMain.on("codefactory:request", (event,msg) => {
     const chat = fromChat(event);
@@ -541,8 +556,15 @@ async function initialize() {
       chat.crashMonitor.ready();
       if (chat.initialSession) msg = {...msg,focusIndex:chat.initialSession.focusIndex,focusText:chat.initialSession.focusText};
     }
-    if (msg?.type === "parallel") {
-      void trackAction("openConversationWindow", openConversation(chat.workspace(),true,chat.projectId())).catch(error=>chat.win.webContents.send("codefactory:response",{type:"error",message:error.message}));
+    if (msg?.type === "ready") publishTabs();
+    if (msg?.type === "newConversationTab") {
+      void trackAction("openConversationTab",openConversation(chat.workspace(),true,chat.projectId())).catch(error =>
+        chat.send({type:"error",background:true,message:error.message}));
+    } else if (msg?.type === "selectConversationTab") {
+      const target = Array.from(conversations.values()).find(item => item.contents.id === msg.id);
+      if (target) focusChat(target);
+    } else if (msg?.type === "closeConversationTab") {
+      if (chat === activeTab && !chat.host.isRunning() && conversations.size > 1) closeTab(chat);
     } else if (msg?.sessionId && ["resume","openProject","openSidebarConversation"].includes(msg.type)) {
       void trackAction("openConversation",navigateSavedConversation(chat,msg)).catch(error =>
         chat.send({type:"error",background:true,message:error.message}));
@@ -662,20 +684,46 @@ async function initialize() {
       const key = rowKey(location.projectId,roots[index],location.sessionId), row = saved.get(key);
       if (!row && !chat.attention) continue;
       if (row && chat.attention) row.status = chat.attention.status;
-      const activeKey = row ? key : chat.win.id;
+      const activeKey = row ? key : chat.contents.id;
       const previous = active.get(activeKey);
       // When two windows show the same chat, focus the one running the turn.
       // Among idle windows, prefer the one whose sidebar was clicked.
       if (previous && !chat.attention && (previous.status !== "Open" || chat !== origin)) continue;
-      active.set(activeKey,{...location,...row,sessionId:row?.sessionId,windowId:chat.win.id,currentWindow:chat === origin,
+      active.set(activeKey,{...location,...row,sessionId:row?.sessionId,windowId:chat.contents.id,currentWindow:chat === origin,
         title:row?.title || chat.attention?.title || "New conversation",status:chat.attention?.status || "Open"});
     }
     return {workspaceKey,unassigned:standalone.sessions,projects,active:[...active.values()]};
   });
   function focusChat(chat) {
+    if (activeTab !== chat) {
+      if (activeTab) {
+        activeTab.browser.setActive(false);
+        if (activeTab.view) chat.win.contentView.removeChildView(activeTab.view);
+      }
+      activeTab = chat;
+      chat.win.setTitle(chat.conversationTitle());
+      if (chat.view) {
+        const [width,height] = chat.win.getContentSize();
+        chat.view.setBounds({x:0,y:0,width,height});
+        chat.win.contentView.addChildView(chat.view);
+      }
+      chat.browser.setActive(true);
+      publishTabs();
+    }
     if (chat.win.isMinimized()) chat.win.restore();
     chat.win.show();
-    (chat.win.getChildWindows().find(child => child.isVisible()) || chat.win).focus();
+    const child = chat.win.getChildWindows().find(child => child.isVisible());
+    if (child) child.focus();
+    else chat.contents.focus();
+    chat.send({type:"showConversationTab"});
+    void chat.refreshHistory();
+  }
+  function closeTab(chat) {
+    const tabs = [...conversations.values()], index = tabs.indexOf(chat);
+    focusChat(tabs[index+1] || tabs[index-1]);
+    chat.dispose();
+    if (chat.view) chat.contents.close();
+    else void chat.contents.loadURL("about:blank").catch(() => {});
   }
   const openingConversations = new Map();
   async function navigateSavedConversation(origin,request) {
@@ -692,7 +740,7 @@ async function initialize() {
       !chat.win.isDestroyed() && chat.workspace() && sameFolder(chat.workspace(),folder) &&
       chat.projectId() === projectId && (chat.host.activeTree()?.id ?? chat.initialSession?.treeId) === treeId &&
       (chat.host.activeSession({includeRunning:true}) ?? chat.initialSession?.sessionId) === sessionId);
-    const peer = matches.find(chat => chat.host.isRunning()) || (busy && matches[0]);
+    const peer = matches.find(chat => chat.host.isRunning()) || matches.find(chat => chat !== origin) || (busy && matches[0]);
     if (peer) {
       peer.send({type:"showAttentionConversation"});
       focusChat(peer);
@@ -700,7 +748,10 @@ async function initialize() {
         await peer.host.handle({type:"resume",sessionId,focusIndex,focusText});
       return;
     }
-    if (!busy) return origin.host.handle(request);
+    if (!busy) {
+      origin.send({type:"showConversationTab"});
+      return origin.host.handle(request);
+    }
     const target = {projectId,folder,treeId,sessionId,focusIndex,focusText};
     const key = JSON.stringify([projectId,folder,treeId,sessionId]);
     if (openingConversations.has(key)) return openingConversations.get(key);
@@ -716,8 +767,8 @@ async function initialize() {
   }
   ipcMain.handle("codefactory:focus-sidebar-conversation",(event,windowId) => {
     if (!fromChat(event)) throw Error("Open a Desktop window to select a conversation.");
-    const chat = [...conversations.values()].find(item => item.win.id === windowId);
-    if (!chat || chat.win.isDestroyed()) throw Error("This conversation window has closed.");
+    const chat = [...conversations.values()].find(item => item.contents.id === windowId);
+    if (!chat || chat.win.isDestroyed()) throw Error("This conversation tab has closed.");
     focusChat(chat);
   });
   ipcMain.handle("codefactory:project-sessions", async (event, id) => {
@@ -750,49 +801,9 @@ async function initialize() {
     }
   }
   function attentionChanged() {
+    publishTabs();
     for (const other of conversations.values()) other.send({type:"attentionChanged"});
   }
-  ipcMain.handle("codefactory:attention",async (event,request) => {
-    const origin = fromChat(event), workspace = publishedWorkspace(origin);
-    if (!origin || !workspace) return request?.action === "pending" ? 0 : [];
-    const projectId = origin.projectId(), home = origin.sessionHome();
-    const sameScope = chat => chat.projectId() === projectId && (projectId || chat.host.activeWorkspace() === workspace);
-    const peers = [...conversations.values()].filter(sameScope);
-    if (request?.action === "pending") return peers.filter(chat =>
-      ["Approval needed","Answer needed"].includes(chat.attention?.status)).length;
-    const list = (h,w) => listSessions(h,w,undefined,true);
-    const saved = projectId ? await projectSessions(projectById(settings,projectId),home,list,worktreeActions({home}).worktrees) :
-      (await list(home,workspace)).map(row => ({...row,...chatLocation(origin)}));
-    if (origin.projectId() !== projectId || publishedWorkspace(origin) !== workspace) return [];
-    const live = peers.filter(chat => chat.attention && sameScope(chat)).map(chat => {
-      const sessionId = chat.host.activeSession({includeRunning:true});
-      const title = saved.find(row => row.sessionId === sessionId)?.title || chat.attention.title || "New conversation";
-      return {windowId:chat.win.id,sessionId,...chatLocation(chat),...chat.attention,title};
-    });
-    const rows = attentionItems(saved,live);
-    if (request?.action === "list") return rows;
-    const row = rows.find(item => request?.windowId ? item.windowId === request.windowId :
-      !item.windowId && item.folder === request?.folder && item.sessionId === request?.sessionId && item.treeId === request?.treeId);
-    if (!row) throw Error("The inbox changed. Select the conversation again.");
-    if (request.action === "reviewed" && !row.windowId) {
-      let root = row.folder;
-      if (row.treeId) {
-        const tree = (await worktreeActions({home}).worktrees({workspace:root})).find(t => t.id === row.treeId);
-        if (!tree) throw Error("The worktree is unavailable.");
-        root = tree.workspace;
-      }
-      await withWorktreeRun(home,root,() => acknowledgeAttention(home,root,{sessionId:row.sessionId,updatedAt:request.updatedAt}));
-      attentionChanged();
-      return;
-    }
-    if (request.action !== "open") throw Error("Choose an inbox action.");
-    const peer = peers.find(chat => row.windowId ? chat.win.id === row.windowId :
-      chat.host.activeSession() === row.sessionId && sameScope(chat));
-    if (peer && !peer.win.isDestroyed()) {
-      peer.send({type:"showAttentionConversation"});
-      focusChat(peer);
-    } else await trackAction("openConversationWindow", openConversation(row.folder,true,projectId,row));
-  });
   const initialProject = settings.projects?.find(item => item.id === settings.projectId);
   const initialWorkspace = initialProject ?
     await availableFolder({...initialProject,lastFolder:settings.workspace}) : settings.workspace;
@@ -804,15 +815,15 @@ async function initialize() {
     app.once("will-quit", () => clearInterval(checks));
   }
 
-  async function openConversation(initialWorkspace,parallel,currentProjectId,initialSession) {
+  async function openConversation(initialWorkspace,secondary,currentProjectId,initialSession) {
     let currentWorkspace=initialWorkspace;
     const currentProject = () => currentProjectId ? projectById(settings,currentProjectId) : undefined;
     const sessionHome = () => projectHome(dataHome(),currentProject());
     const locationIdentity = root => workspaceIdentity(currentProject(),root);
     let activeProfile;
     const trees=new Map(Object.entries(settings.taskTrees || {}));
-    const selectedSessions=new Map(Object.entries(parallel ? {} : settings.selectedSessions || {}));
-    let newDraftModes = new Map(Object.entries(parallel ? {} : settings.newDraftModes || {}));
+    const selectedSessions=new Map(Object.entries(secondary ? {} : settings.selectedSessions || {}));
+    let newDraftModes = new Map(Object.entries(secondary ? {} : settings.newDraftModes || {}));
     if (initialSession) {
       trees.set(locationIdentity(initialWorkspace),initialSession.treeId || null);
       let sessionRoot = initialWorkspace;
@@ -828,44 +839,52 @@ async function initialize() {
       const folder = currentWorkspace && (path.basename(currentWorkspace) || currentWorkspace);
       return ["CodeFactory " + currentVersion, project, folder !== project && folder].filter(Boolean).join(" — ");
     }
-    const win = new BrowserWindow({
-      title: conversationTitle(),
-      icon: windowIcon,
-      minWidth: 430,
-      minHeight: 420,
-      width: 1180,
-      height: 720,
-      backgroundColor: colors[nativeTheme.themeSource],
-      autoHideMenuBar: false,
-      webPreferences: {
-        preload: path.join(__dirname, "preload.cjs"),
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-        additionalArguments: ["--codefactory-version="+currentVersion,
-          ...(parallel?["--codefactory-secondary"]:[])],
-      },
+    const webPreferences = {
+      preload:path.join(__dirname,"preload.cjs"), contextIsolation:true, nodeIntegration:false, sandbox:true,
+      additionalArguments:["--codefactory-version="+currentVersion,...(secondary ? ["--codefactory-secondary"] : [])],
+    };
+    const view = secondary ? new WebContentsView({webPreferences}) : undefined;
+    const win = secondary ? mainWindow : new BrowserWindow({
+      title:conversationTitle(), icon:windowIcon, minWidth:430, minHeight:420, width:1180, height:720,
+      backgroundColor:colors[nativeTheme.themeSource], autoHideMenuBar:false, webPreferences,
     });
-    if (process.platform === "win32") {
-      win.once("session-end", () => crashStore.endRun());
-      win.setAppDetails({
-        appId,
-        appIconPath: windowIcon,
-        relaunchCommand: '"' + process.execPath + '"',
-        relaunchDisplayName: app.getName(),
+    const contents = view?.webContents || win.webContents;
+    if (!secondary) {
+      mainWindow = win;
+      win.on("page-title-updated", event => event.preventDefault());
+      win.on("resize",() => {
+        if (activeTab?.view) {
+          const [width,height] = win.getContentSize();
+          activeTab.view.setBounds({x:0,y:0,width,height});
+        }
       });
+      win.on("focus",() => { if (activeTab) void activeTab.refreshHistory(); });
+      win.on("close",() => { for (const tab of conversations.values()) tab.crashMonitor.stop(); });
+      win.once("closed",() => {
+        mainWindow = activeTab = undefined;
+        for (const tab of [...conversations.values()]) {
+          tab.dispose();
+          if (tab.view && !tab.contents.isDestroyed()) tab.contents.close();
+        }
+      });
+      if (process.platform === "win32") {
+        win.once("session-end",() => crashStore.endRun());
+        win.setAppDetails({appId,appIconPath:windowIcon,relaunchCommand:'"' + process.execPath + '"',relaunchDisplayName:app.getName()});
+      }
     }
-    win.on("page-title-updated", event => event.preventDefault());
-    mainWindow = win;
-    win.on("focus",()=>{mainWindow=win;});
-    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    win.webContents.on("will-navigate", (e) => e.preventDefault());
+    contents.setWindowOpenHandler(() => ({action:"deny"}));
+    contents.on("will-navigate",e => e.preventDefault());
     const pick = async (label, properties, filters) => {
       const res = await dialog.showOpenDialog(win, { buttonLabel: label, properties, filters });
       return res.canceled ? undefined : res.filePaths[0];
     };
     const send = msg => {
-      if (!win.isDestroyed()) win.webContents.send("codefactory:response",msg);
+      if (msg.type === "ready" || msg.type === "sidebarSessions") {
+        const id = msg.type === "ready" ? msg.sessionId : host.activeSession({includeRunning:true});
+        const title = msg.sessions?.find(row => row.sessionId === id)?.title;
+        if (title !== chat.title) { chat.title = title; publishTabs(); }
+      }
+      if (!contents.isDestroyed()) contents.send("codefactory:response",msg);
     };
     async function pickFolders() {
       const result = await dialog.showOpenDialog(win,{buttonLabel:"Add folders",properties:["openDirectory","multiSelections"]});
@@ -891,9 +910,9 @@ async function initialize() {
         await save(s => {
           if (projectById(s,project.id) !== project) throw Error("The project changed. Try again.");
           if (affected.some(other => other.attention || (other.host.activeWorkspace() && !other.host.selectionTarget())))
-            throw Error("Finish the turn in the other window before removing its folder.");
+            throw Error("Finish the turn in the other tab before removing its folder.");
           return {projects:s.projects.map(item=>item.id === project.id ? updated : item),
-            ...(!parallel && {workspace:folder})};
+            ...(!secondary && {workspace:folder})};
         });
         const changed = currentWorkspace !== folder;
         currentWorkspace = folder;
@@ -907,7 +926,7 @@ async function initialize() {
         const {home,workspace} = await sidebarConversationLocation({projectId:null,folder,treeId});
         if (!(await listSessions(home,workspace)).some(row => row.sessionId === sessionId))
           throw Error("This conversation is no longer available in the selected folder.");
-        await save(s => ({recentWorkspaces:recentFolders(s,folder),...(!parallel && {projectId:null,workspace:folder,
+        await save(s => ({recentWorkspaces:recentFolders(s,folder),...(!secondary && {projectId:null,workspace:folder,
           taskTrees:{...s.taskTrees,[folder]:treeId || null},selectedSessions:{...s.selectedSessions,[workspace]:sessionId}})}));
         currentProjectId = undefined;
         currentWorkspace = folder;
@@ -934,7 +953,7 @@ async function initialize() {
         project = reconnectProjectFolder(project,request.folder,replacement);
         for (const other of conversations.values()) {
           if (other !== chat && other.projectId() === project.id && other.workspace() === request.folder && !other.host.selectionTarget())
-            throw Error("Finish the conversation in the other window before reconnecting its folder.");
+            throw Error("Finish the conversation in the other tab before reconnecting its folder.");
         }
       }
       const folder = await availableFolder(project,replacement ?? request.folder);
@@ -968,8 +987,8 @@ async function initialize() {
           s.projects.map(item=>item.id===project.id ? {
             ...(replacement ? reconnectProjectFolder(item,request.folder,replacement) : item),lastFolder:folder ?? item.lastFolder
           } : item),
-        ...(!parallel && {projectId:project.id,workspace:folder}),
-        ...(!parallel && choosingChat && {
+        ...(!secondary && {projectId:project.id,workspace:folder}),
+        ...(!secondary && choosingChat && {
           taskTrees:{...s.taskTrees,[key]:treeId},selectedSessions:{...s.selectedSessions,[sessionKey]:selected}
         })
       }));
@@ -996,7 +1015,7 @@ async function initialize() {
       return recent.slice(0,8);
     }
     function reportSetup() {
-      if (!win.isDestroyed()) win.setTitle(conversationTitle());
+      if (activeTab === chat && !win.isDestroyed()) win.setTitle(conversationTitle());
       send({type:"desktopSetup", profileName:activeProfile ? path.basename(activeProfile.file) : "",
         projectMemoryAvailable:!!currentProjectId && activeProfile?.scope === sessionHome(),
         workspace:currentWorkspace, activePath:host.activeWorkspace(),
@@ -1011,7 +1030,7 @@ async function initialize() {
     }, () => send({type:"openQuickFile"}), () => {
       const key=host.selectionTarget(), workspace=host.activeWorkspace();
       if (key) return (bytes, caption) => host.attachSelection(reviewImage("Preview region.png",bytes,caption),workspace,key);
-    });
+    },contents);
     let revision = 0, locationRevision = 0;
     async function refreshHistory() {
       const workspace = publishedWorkspace(chat), key = chat.workspaceKey, ticket = ++revision;
@@ -1047,11 +1066,11 @@ async function initialize() {
     }
     const host = createChatHost({
       workspaceMentions,
-      promptDrafts:parallel ? undefined : settings.promptDrafts,
-      savePromptDrafts:parallel ? undefined : promptDrafts => save({promptDrafts}),
-      getSetupPermissions:parallel ? undefined : key => settings.setupActPermissions?.[key],
-      setSetupPermissions:parallel ? undefined : (key,value) => save(s=>({setupActPermissions:{...s.setupActPermissions,[key]:value}})),
-      draftAttachments: parallel ? undefined : primaryAttachments,
+      promptDrafts:secondary ? undefined : settings.promptDrafts,
+      savePromptDrafts:secondary ? undefined : promptDrafts => save({promptDrafts}),
+      getSetupPermissions:secondary ? undefined : key => settings.setupActPermissions?.[key],
+      setSetupPermissions:secondary ? undefined : (key,value) => save(s=>({setupActPermissions:{...s.setupActPermissions,[key]:value}})),
+      draftAttachments: secondary ? undefined : primaryAttachments,
       imageDrafts: true,
       getEngineScope: sessionHome,
       getWorkspaceIdentity: locationIdentity,
@@ -1084,6 +1103,7 @@ async function initialize() {
           }
         }
         if (msg.type === "finished") { chat.attention = undefined; attentionChanged(); }
+        if (msg.type === "runSettled") publishTabs();
         if (msg.type === "clear") chat.changeRequest?.abort();
         if (msg.type === "location") {
           msg.projectId = currentProjectId || null;
@@ -1098,6 +1118,7 @@ async function initialize() {
           chat.searchController?.abort();
           chat.fileSearch?.abort();
           chat.projectDiffRequest?.abort();
+          chat.treeChangesRequest?.abort();
           chat.workspaceKey = msg.workspaceKey;
           chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
@@ -1125,7 +1146,7 @@ async function initialize() {
         const next = new Map(newDraftModes);
         if (mode) next.set(key,mode);
         else next.delete(key);
-        if (!parallel) await save({newDraftModes:Object.fromEntries(next)});
+        if (!secondary) await save({newDraftModes:Object.fromEntries(next)});
         newDraftModes = next;
       },
       setSelectedSession: async (root,id) => {
@@ -1133,14 +1154,14 @@ async function initialize() {
         const key=locationIdentity(root);
         const selected=id || null;
         if (selectedSessions.get(key)===selected) return;
-        if (!parallel) await save(s=>({selectedSessions:{...s.selectedSessions,[key]:selected}}));
+        if (!secondary) await save(s=>({selectedSessions:{...s.selectedSessions,[key]:selected}}));
         selectedSessions.set(key,selected);
       },
       getTree: root => trees.get(locationIdentity(root)),
       setTree: (root,id) => {
         const key=locationIdentity(root);
         trees.set(key,id);
-        if (!parallel) return save(s=>({taskTrees:{...s.taskTrees,[key]:id}}));
+        if (!secondary) return save(s=>({taskTrees:{...s.taskTrees,[key]:id}}));
       },
       openWorkspaces: () => Array.from(conversations.values(),chat=>chat.host.activeWorkspace()).filter(Boolean),
       chooseTranscript: () => pick("Import conversation",["openFile"],[{name:"Conversation",extensions:["json","jsonl","md","markdown"]}]),
@@ -1158,7 +1179,7 @@ async function initialize() {
         for (const other of conversations.values()) {
           if (other !== chat && other.host.activeSession() === sessionId && other.sessionHome() === sessionHome() &&
               sameFolder(other.host.activeWorkspace(),workspace))
-            throw Error("Close this conversation in the other window before deleting it.");
+            throw Error("Close this conversation in the other tab before deleting it.");
         }
       },
       saveUsageSummary: markdown => saveMarkdown(markdown,"Save conversation usage summary","Conversation usage.md"),
@@ -1185,7 +1206,7 @@ async function initialize() {
       startStandalone:async () => {
         if (!currentProjectId) return false;
         const folder = currentWorkspace;
-        await save(s => ({...(!parallel && {projectId:null,workspace:folder,
+        await save(s => ({...(!secondary && {projectId:null,workspace:folder,
           ...(folder && {taskTrees:{...s.taskTrees,[folder]:null},selectedSessions:{...s.selectedSessions,[folder]:null}})}),
           ...(folder && {standaloneWorkspaces:[...new Set([...(s.standaloneWorkspaces || []),folder])],
             recentWorkspaces:recentFolders(s,folder)})}));
@@ -1206,7 +1227,7 @@ async function initialize() {
         if (!picked || (standaloneProjectId === undefined && currentWorkspace && sameFolder(currentWorkspace,picked))) return false;
         const folder = [...choices,...[...selectedSessions.keys()].filter(dir=>path.isAbsolute(dir))].find(dir=>sameFolder(dir,picked)) || picked;
         if (!(await fs.stat(folder).catch(() => undefined))?.isDirectory()) throw Error("Workspace unavailable. Browse for its folder.");
-        await save(s => ({...(!parallel && {workspace:folder,projectId:null}), recentWorkspaces:recentFolders(s,folder),
+        await save(s => ({...(!secondary && {workspace:folder,projectId:null}), recentWorkspaces:recentFolders(s,folder),
           standaloneWorkspaces:[...new Set([...(s.standaloneWorkspaces || []),folder])]}));
         currentProjectId=undefined;
         currentWorkspace=folder;
@@ -1247,7 +1268,7 @@ async function initialize() {
       showIssueAttachment: filename => shell.showItemInFolder(filename),
       openIssue: (url) => shell.openExternal(url),
       copyIssueBody: text => clipboard.writeText(text),
-      canAutoAct: (_proposal, signal) => !win.isDestroyed() && !signal?.aborted,
+      canAutoAct: (_proposal, signal) => !contents.isDestroyed() && !signal?.aborted,
       approveTool: (title,proposal,signal) => reviewProposal(win,title,{kind:"tool",title,proposal},signal),
       approveCommand: (proposal, signal) => reviewProposal(win, "Review command", {...proposal, kind:"command"}, signal),
       approve: async (change, signal, compare) => {
@@ -1256,9 +1277,8 @@ async function initialize() {
           reviewProposal(win,"Review file change",{...proposal,previous},signal));
       },
     });
-    const contents=win.webContents;
-    const crashMonitor = monitorChatWindow(win, crashStore);
-    const chat = {win,host,browser,crashMonitor,initialSession,secondary:parallel,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
+    const crashMonitor = monitorChatWindow(contents, crashStore);
+    const chat = {win,view,contents,conversationTitle,host,browser,crashMonitor,initialSession,secondary,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
       hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined,
       settingsFile(kind) {
         if (kind === "profile") return path.resolve(activeProfile?.file || settings.profile || process.env.CODEFACTORY_PROFILE || defaultProfilePath());
@@ -1270,22 +1290,23 @@ async function initialize() {
         return files.memoryFilePath({workspace,scope:kind});
       }};
     conversations.set(contents,chat);
-    win.on("focus",refreshHistory);
-    win.once("closed", () => {
+    chat.dispose = () => {
       chat.projectSearch?.abort();
       chat.changeRequest?.abort();
       chat.projectDiffRequest?.abort();
+      chat.treeChangesRequest?.abort();
       chat.searchController?.abort();
       chat.fileSearch?.abort();
       conversations.delete(contents);
-      attentionChanged();
+      crashMonitor.stop();
       browser.dispose();
-      if (mainWindow===win) mainWindow=Array.from(conversations.values()).at(-1)?.win;
       host.cancel();
-    });
-    // did-fail-load carries the main-frame flag and Chromium error code.
-    // The promise also rejects when the user closes a window mid-navigation.
-    await win.loadFile(page).catch(() => {});
+      if (activeTab) {
+        attentionChanged();
+      }
+    };
+    focusChat(chat);
+    await contents.loadFile(page).catch(() => {});
   }
 }
 if (!app.requestSingleInstanceLock()) {

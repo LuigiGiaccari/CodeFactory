@@ -5,7 +5,7 @@ import { privateRuleFilter } from "./rules.js";
 import { maxReportedFinishReasons, safeFinishReason, safeProviderDetails } from "./provider-details.js";
 import { visibleReplyText } from "./visible-reply.js";
 
-export const productVersion = "0.1.41";
+export const productVersion = "0.1.42";
 
 // Environment values can reach free text through tools, user messages, or a
 // provider response. Keep profile-supplied credentials out of secondary uses.

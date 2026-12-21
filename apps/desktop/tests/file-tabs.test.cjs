@@ -33,6 +33,11 @@ test("pins reopen in their own workspace with selection and page metadata, readi
   first.tabs.show(location);
   assert.equal(first.readerFilename.textContent,"keep.js");
   assert.equal(first.readerFolder.textContent,"ledger / src");
+  first.tabs.setVisible(false);
+  assert.equal(first.strip.children[0]["aria-selected"],"false");
+  assert.equal(first.strip.hidden,false);
+  first.tabs.setVisible(true);
+  assert.equal(first.strip.children[0]["aria-selected"],"true");
   first.pin.onclick();
   first.tabs.show({path:"scratch.txt",revision:"2"});
   first.tabs.show({path:"another.txt",revision:"3"});

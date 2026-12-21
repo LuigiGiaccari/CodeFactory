@@ -1,9 +1,9 @@
 const { Menu } = require("electron");
 
-function installApplicationMenu(isConversationWindow, reportBlankWindow) {
+function installApplicationMenu(conversationContents, reportBlankWindow) {
   function command(id, label, accelerator) {
     return { id, label, accelerator, click(_item, win) {
-      if (isConversationWindow(win)) win.webContents.send("codefactory:response", { type: "desktopMenu", id });
+      conversationContents(win)?.send("codefactory:response", { type: "desktopMenu", id });
     } };
   }
 
@@ -31,7 +31,7 @@ function installApplicationMenu(isConversationWindow, reportBlankWindow) {
     { label: "&Help", submenu: [
       command("report", "Report a Conversation Problem…"),
       { id:"reportBlankWindow", label:"Report a Blank Chat Window…", click(_item, win) {
-        if (isConversationWindow(win)) reportBlankWindow(win);
+        if (conversationContents(win)) reportBlankWindow(win);
       } },
       command("desktop-update", "Check for Updates"),
       command("about", "About CodeFactory"),

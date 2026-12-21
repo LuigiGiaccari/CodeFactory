@@ -74,13 +74,16 @@ exports.verify = async function verify({ page, workspace, sourceSession }) {
   assert.equal(await last.locator("pre .reply-file").count(),0);
   await last.getByRole("button",{name:"the retry guide"}).press("Enter");
   await page.waitForFunction(() => document.getElementById("sideFilePreview").value === "Retry guide\n");
+  await page.locator("#backToChat").click();
   await last.getByRole("button",{name:"archived notes",exact:true}).click();
   await page.waitForFunction(() => {
     const field = document.getElementById("sideFilePreview");
     return field.value.slice(field.selectionStart,field.selectionEnd) === "Older behavior";
   });
+  await page.locator("#backToChat").click();
   await last.getByRole("button",{name:"src/retry.js:2",exact:true}).click();
   await page.getByText("Line 2",{exact:true}).waitFor();
+  await page.locator("#backToChat").click();
   await last.getByRole("button",{name:"src/retry.js:42",exact:true}).press("Enter");
   await page.waitForFunction(() => {
     const field = document.getElementById("sideFilePreview");

@@ -604,3 +604,17 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #removedPaste, #attachmentMessageHint { margin:.25rem 0; font-size:.9em; }
 #pastedText summary { cursor:pointer; font-size:.9em; }
 #pastedText pre { white-space: pre-wrap; overflow-wrap:anywhere; }
+
+#centralTabs {
+  grid-area:tabs; min-width:0; display:flex; align-items:stretch; gap:4px;
+  overflow-x:auto; scrollbar-width:thin; padding:2px 6px 0; border-bottom:1px solid var(--side-edge);
+}
+#conversationTabBar,#openConversationTabs,#openConversationTabs > span { display:flex; align-items:center; flex:none }
+#conversationTabBar button { min-height:28px; border:0; background:transparent; color:var(--secondary); border-radius:4px }
+#openConversationTabs > span { border-bottom:2px solid transparent }
+#openConversationTabs > span:has([aria-selected="true"]) { border-bottom-color:var(--accent); background:var(--side-selected) }
+#openConversationTabs [role="tab"] { max-width:clamp(7rem,15vw,16rem); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#openConversationTabs .running [role="tab"]::before { content:""; display:inline-block; width:.5em; height:.5em; margin-right:5px; background:var(--accent); border-radius:50% }
+#conversationTabBar button:hover { color:var(--fg); background:var(--hover) }
+#openConversationTabs .close-conversation-tab { padding-inline:6px; font-size:1rem }
+#newConversationTab { width:30px; padding:0; font-size:1.15rem }

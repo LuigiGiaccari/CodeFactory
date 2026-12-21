@@ -4,8 +4,7 @@ const { pathToFileURL } = require("node:url");
 
 // Only the chat's own main frame participates. Browser previews and child
 // frames can fail independently of the conversation window.
-function monitorChatWindow(win, store) {
-  const contents = win.webContents;
+function monitorChatWindow(contents, store) {
   let recorded, ready = false, closing = false, timer;
   function record(reason, details = {}) {
     clearTimeout(timer);
@@ -40,9 +39,9 @@ function monitorChatWindow(win, store) {
     recorded = store.record({processType:"renderer", reason, exitCode}, recorded?.reportId) || recorded;
   });
   const stop = () => { closing = true; clearTimeout(timer); };
-  win.on("close", stop);
-  win.on("closed", stop);
+  contents.once("destroyed",stop);
   return {
+    stop,
     ready() { ready = true; clearTimeout(timer); },
     blank() { return record("blank-window"); },
   };
