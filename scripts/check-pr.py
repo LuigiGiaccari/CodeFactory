@@ -186,11 +186,8 @@ def main():
                         command(*cmd,cwd=snapshot,env=env,stdout=file,stderr=subprocess.STDOUT,timeout=timeout)
 
                     if group == "engine":
-                        # These tests also launch CLI, Git and PowerShell processes. On
-                        # large Windows hosts a worker per CPU exhausts their startup timeouts.
-                        workers = max(1, min(8, (os.cpu_count() or 2) - 1))
-                        run(sys.executable, "scripts/tests/test_check_pr_timeout.py")
-                        run("npm.cmd","test","--",f"--test-concurrency={workers}")
+                        run(sys.executable, "-m", "unittest", "discover", "-s", "scripts/tests")
+                        run("node","scripts/run-tests.js","--suite=engine")
                     else:
                         if group == "cli":
                             run(sys.executable,"scripts/package-cli.py")

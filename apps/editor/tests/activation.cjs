@@ -95,6 +95,16 @@ exports.run = async function run(vscode = require("vscode")) {
     // process and an already-open webview may be missing from the frame tree.
     const browser=port ? await require(process.env.CODEFACTORY_PLAYWRIGHT).chromium.connectOverCDP(
       "http://127.0.0.1:"+port,{timeout:10000}) : undefined;
+    if (browser && process.env.CODEFACTORY_QA_NATIVE_UI) {
+      // The debugger is attached to the editor launched with this run's private profile.
+      const session = await browser.newBrowserCDPSession();
+      try {
+        const {processInfo} = await session.send("SystemInfo.getProcessInfo");
+        const pid = processInfo.find(process=>process.type==="browser")?.id;
+        assert.ok(Number.isSafeInteger(pid) && pid>0,"Missing isolated editor process ID");
+        process.env.CODEFACTORY_QA_EDITOR_PID = String(pid);
+      } finally { await session.detach(); }
+    }
     await vscode.commands.executeCommand("codefactory.open");
     await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT + ".commands", "activated");
     phase="model and tool settings";
