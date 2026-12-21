@@ -45,9 +45,12 @@ exports.chatFiles = async function chatFiles(page,{primary,secondary,excluded}) 
   await page.locator("#nextMatch").click();
   await attach(secondaryName);
   for (const name of [primaryName,secondaryName]) {
-    await page.getByRole("button",{name:"Preview "+name+"/"+file+" · lines 2–2",exact:true}).click();
+    const chip=page.getByRole("button",{name:"Preview "+name+"/"+file+" · lines 2–2",exact:true});
+    await chip.click();
     assert.equal(await page.locator("#attachmentText").innerText(),word);
     await page.locator("#removeAttachment").click();
+    await chip.waitFor({state:"detached"});
+    if (name===primaryName) await page.locator("#closeAttachments").click();
   }
   await page.locator("#sideProjects").click();
   await page.locator("#projectChats").getByText("Review the measurements",{exact:true}).click();
