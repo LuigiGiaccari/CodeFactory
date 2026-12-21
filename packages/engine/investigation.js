@@ -55,7 +55,7 @@ export function turnInvestigations({tools,read,callModel,rules,select,signal}) {
         }
         if (!definitions.length || requested.length>3 || requested.some(tool=>tool.arguments.length>5000))
           throw Error("The investigation exceeded its inspection limit.");
-        history.push({role:"assistant",content:null,tool_calls:requested.map(({id,name,arguments:args})=>
+        history.push({role:"assistant",content:null,toolCallModel:id,tool_calls:requested.map(({id,name,arguments:args})=>
           ({id,type:"function",function:{name,arguments:args}}))});
         for (const call of requested) {
           let result = "This investigation permits only the listed read tools.";

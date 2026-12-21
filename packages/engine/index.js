@@ -6,6 +6,7 @@ import { fileTurnFailure, issueReporting, issueRepository, prepareIssue, publish
 import { defaultProfilePath, loadProfile, listModels, modelCatalog, priceTier } from "./profile.js";
 import { budgetPause, checkedBudget, DEFAULT_CONVERSATION_BUDGET, requestInspector } from "./request-insights.js";
 import { turnDiagnostics, writeReport } from "./reports.js";
+import { safeProviderDetails } from "./provider-details.js";
 import { automaticInputLimit, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
 import { formatAnswer, reviewEdits } from "./finish-turn.js";
@@ -63,6 +64,29 @@ function conversationCost(session, includeModels = false) {
   const display = formatCostSummary(summary) + (partialHistory ? " Earlier calls have no accounting data." : "");
   return { ...summary, partialHistory, display, ...(includeModels && {models}),
     ...(session.spendingBudget && {budget:session.spendingBudget}) };
+}
+
+// Earlier tool calls did not record their source. A cost checkpoint combines
+// all operation kinds and statuses, so every archived model is a possible owner.
+function legacyToolOwner(session) {
+  if (session.partialCostHistory || !Array.isArray(session.ledger)) return;
+  const archive = session.archivedCosts;
+  let owner;
+  if (archive) {
+    const row = archive.models?.[0];
+    if (archive.importedTotals || archive.models?.length !== 1 || !row || row.importedTotals ||
+        !Number.isSafeInteger(archive.calls) || archive.calls < 1 || row.calls !== archive.calls ||
+        (session.ledgerOffset !== undefined && session.ledgerOffset !== archive.calls) ||
+        typeof row.model !== "string" || !row.model) return;
+    owner = row.model;
+  }
+  for (const entry of session.ledger) {
+    if (!entry || entry.kind === "import" || entry.kind === "import-total") return;
+    if ((entry.kind && entry.kind !== "completion") || entry.status === "failed") continue;
+    if (typeof entry.model !== "string" || !entry.model || (owner && owner !== entry.model)) return;
+    owner = entry.model;
+  }
+  return owner;
 }
 
 function meteredProvider(config, session, save, {inspector,root,previewFilter,approveBudget,onUsageChanged}) {
@@ -231,8 +255,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
   if (toolsEnabled && imageRoute(config,{...features,model,profile,mode:session.mode,prompt:effectiveRequest.content,
     estimatedTokens:0}).candidates.length) tools.push(viewImageTool);
   const live = new Map([[storedRequest,effectiveRequest]]);
+  const legacyToolModel = messages.some(message => message.tool_calls && !message.toolCallModel)
+    ? legacyToolOwner(session) : undefined;
   const liveMessage = message => {
     if (live.has(message)) return live.get(message);
+    if (message.tool_calls && !message.toolCallModel && legacyToolModel)
+      return {...message,toolCallModel:legacyToolModel};
     // Keep the journal's original draft for display and restart. Replay its
     // original task even if the configured model aliases have since changed.
     if (message.role === "user" && Number.isSafeInteger(message.modelDirectiveLength))
@@ -633,7 +661,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     if (!roundTools.length || result.toolCalls.length > 16) throw new Error("The provider requested unsupported tool use.");
     remainingToolRounds--;
-    const assistant = {role:"assistant", content:result.text || null,
+    const assistant = {role:"assistant", content:result.text || null, toolCallModel:respondingModel,
       tool_calls:result.toolCalls.map(c => ({id:c.id,type:"function",function:{name:c.name,arguments:c.arguments}}))};
     const stored = {...assistant,content:clean(assistant.content),tool_calls:assistant.tool_calls.map((c,i) => {
       if (isMemory(result.toolCalls[i])) return {...c,function:{...c.function,arguments:"{}"}};
@@ -990,8 +1018,11 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
             turn.metrics = activity.finish(session.outcome);
             error.userMessageIndex = turn.start;
           }
-          session.failure = { type: error.name === "ProviderError" ? "provider" : session.outcome,
-            ...(Number.isInteger(error.status) && { httpStatus: error.status }), retryable: Boolean(error.retryable) };
+          const provider = error.name === "ProviderError";
+          const providerDetails = provider && safeProviderDetails(error.providerDetails);
+          session.failure = { type: provider ? "provider" : session.outcome,
+            ...(Number.isInteger(error.status) && { httpStatus: error.status }), retryable: Boolean(error.retryable),
+            ...(providerDetails && {providerDetails}) };
           session.messages.push(...interruptedToolResults(session.messages));
           if (turn && turn !== previousTurn) Object.assign(error,await saveTurnWork(home,root,session,work));
           await save();

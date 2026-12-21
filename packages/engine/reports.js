@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { privateRuleFilter } from "./rules.js";
+import { safeProviderDetails } from "./provider-details.js";
 import { visibleReplyText } from "./visible-reply.js";
 
 export const productVersion = "0.1.15";
@@ -48,10 +49,12 @@ export function turnDiagnostics(session) {
   const mode = ["ask","plan","act"].includes(session.mode) ? session.mode : undefined;
   const metrics = session.restartTurns?.at(-1)?.metrics;
   const failure = session.failure;
+  const providerDetails = failure?.type === "provider" && safeProviderDetails(failure.providerDetails);
   const detail = outcome === "failed" || outcome === "cancelled" ? {
     type:failure?.type === "provider" ? "provider" : outcome,
     ...(Number.isInteger(failure?.httpStatus) && failure.httpStatus >= 100 && failure.httpStatus < 600 && {httpStatus:failure.httpStatus}),
     ...(typeof failure?.retryable === "boolean" && {retryable:failure.retryable}),
+    ...(providerDetails && {providerDetails}),
   } : undefined;
   return {outcome,mode,...(detail && {failure:detail}),
     ...(metrics?.outcome === outcome && Number.isSafeInteger(metrics.elapsedMs) && metrics.elapsedMs >= 0 && {elapsedMs:metrics.elapsedMs}),
