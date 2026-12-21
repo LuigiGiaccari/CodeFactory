@@ -68,5 +68,23 @@ module.exports = async function verifyTranscript(app, page) {
       delete globalThis.transcriptTestClipboard;
     });
   }
+  const firstStep = {role:"assistant",index:3,text:"Read the fixture.",thinking:true};
+  const middleStep = {role:"assistant",index:5,text:"Checked the fixture.",thinking:true};
+  const lastStep = {role:"assistant",index:7,text:"Verified the fixture.",thinking:true};
+  const answer = {role:"assistant",index:9,text:"Ready."};
+  await emit({type:"clear"},{type:"resumed",sessionId:"fixture",focusIndex:3,gapBefore:7,
+    history:[firstStep,lastStep,answer]});
+  const groups = page.locator("#chat details.turn-thinking");
+  await groups.nth(1).waitFor();
+  assert.ok(await groups.first().getByText(firstStep.text,{exact:true}).isVisible());
+  assert.equal(await groups.last().getByText(lastStep.text,{exact:true}).isVisible(),false);
+  await emit({type:"historyPage",gapAfter:3,before:null,entries:[middleStep]});
+  await groups.first().getByText(middleStep.text,{exact:true}).waitFor();
+  assert.equal(await groups.count(),1,"Filling the gap joins contiguous progress under the open disclosure");
+  assert.deepEqual(await groups.locator("article").evaluateAll(rows=>rows.map(row=>row.dataset.messageIndex)),["3","5","7"]);
+  await groups.locator("summary").press("Space");
+  assert.equal(await groups.getByText(middleStep.text,{exact:true}).isVisible(),false);
+  assert.equal(await page.locator("#chat").getByText(answer.text,{exact:true}).isVisible(),true);
+  await emit({type:"clear"});
   console.log("Copy reply preserves the original Markdown for streamed, restored and earlier messages.");
 };

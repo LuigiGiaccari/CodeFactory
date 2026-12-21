@@ -11,7 +11,7 @@ function customizationControls(by,post,estimateDraft) {
     loaded=false;
     status.textContent="Scanning for skills and agents…";
     apply.disabled=true;
-    post("getCustomizations",{conversationKey:key});
+    post("getCustomizations",{conversationKey:key,model:by("models").value,profile:by("presets").value,sideQuestion:by("sideQuestion").checked});
   }
   button.onclick=()=>{
     dialog.showModal();
@@ -30,7 +30,9 @@ function customizationControls(by,post,estimateDraft) {
     agent.replaceChildren(new Option("Generic agent",""));
     for (const item of agents) {
       const option=new Option([item.name,item.scope+" "+item.source,item.problem].filter(Boolean).join(" · "),item.id);
-      option.title=item.problem || item.description;
+      const restriction=item.effectiveTools && "Available tools in this mode: "+(item.effectiveTools.join(", ") || "none")+
+        ". Delegated investigations share this agent’s inspection limits.";
+      option.title=[item.problem || item.description,restriction].filter(Boolean).join(" ");
       option.disabled=item.disabled;
       agent.add(option);
     }
@@ -292,8 +294,6 @@ function conversationCitation(label,target) {
   function focusHistoryMessage(index,gapBefore,sessionId,sourceTurn) {
     const target = chat.querySelector('article[data-message-index="'+index+'"]');
     if (!target) return;
-    const thinking = target.querySelector(".turn-thinking");
-    if (thinking) thinking.open = true;
     if (gapBefore != null) {
       historyGap = document.createElement("button");
       historyGap.type = "button";
@@ -307,6 +307,9 @@ function conversationCitation(label,target) {
       };
       target.after(historyGap);
     }
+    groupThinkingRows();
+    const thinking = target.closest(".turn-thinking");
+    if (thinking) thinking.open = true;
     target.tabIndex = -1;
     target.focus({preventScroll:true});
     target.scrollIntoView({block:"center"});
@@ -584,23 +587,40 @@ function conversationCitation(label,target) {
     const label = labels[event.phase] || "";
     if (by("turnActivity").textContent !== label) by("turnActivity").textContent = label;
   }
-  function foldThinking(article,index) {
+  // Keep the journal index on each article so search, citations and paging
+  // can still target one step within a turn.
+  function markThinking(article,index) {
     if (Number.isSafeInteger(index)) article.dataset.messageIndex = String(index);
-    const panel = document.createElement("details");
-    panel.className = "turn-thinking";
-    const summary = document.createElement("summary");
-    summary.textContent = "Thinking";
-    panel.append(summary);
-    const body = article.querySelector(".reply-markdown");
-    article.firstElementChild.replaceWith(panel);
-    panel.append(body);
-    const actions = article.querySelector(".reply-actions");
-    if (actions) panel.append(actions);
+    article.dataset.thinking = "true";
+  }
+  function groupThinkingRows() {
+    let group;
+    for (const node of [...chat.children]) {
+      if (node.className === "turn-thinking") {
+        if (!group) { group = node; continue; }
+        // Filling a history gap can bring two existing groups together.
+        group.open ||= node.open;
+        const focused = node.firstElementChild === document.activeElement;
+        group.append(...node.querySelectorAll(":scope > article"));
+        node.remove();
+        if (focused) group.firstElementChild.focus({preventScroll:true});
+      } else if (node.dataset?.thinking) {
+        if (!group) {
+          group = document.createElement("details");
+          group.className = "turn-thinking";
+          const summary = document.createElement("summary");
+          summary.textContent = "Thinking";
+          group.append(summary);
+          node.before(group);
+        }
+        group.append(node);
+      } else group = undefined;
+    }
   }
   function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,thinking}={}) {
     if (transcript) {
       const result = transcript.row(label, text, prepend, thinking ? undefined : index, work, attachments,!sideQuestion && !steering);
-      if (thinking) foldThinking(prepend ? chat.firstElementChild : chat.lastElementChild,index);
+      if (thinking) markThinking(prepend ? chat.firstElementChild : chat.lastElementChild,index);
       if (sideQuestion) (prepend ? chat.firstElementChild : chat.lastElementChild)?.querySelector(".turn-author")?.append(" · Side question");
       return result;
     }
@@ -617,7 +637,7 @@ function conversationCitation(label,target) {
       if (text) renderer.append(text, true);
     }
     article.append(title, body);
-    if (thinking) foldThinking(article,index);
+    if (thinking) markThinking(article,index);
     if (prepend) chat.prepend(article);
     else chat.append(article);
     return renderer;
@@ -826,7 +846,8 @@ function conversationCitation(label,target) {
       // round is known, keep that preamble out of the subsequent answer.
       const article = chat.lastElementChild;
       finishReply();
-      foldThinking(article,m.index);
+      markThinking(article,m.index);
+      groupThinkingRows();
       reply = row("CodeFactory","",false,undefined,undefined,{sideQuestion:activeSide});
       replyHasText = false;
     } else if (m.type === "steeringReceived" && runningKey===m.conversationKey) {
@@ -916,6 +937,7 @@ function conversationCitation(label,target) {
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
       for (const entry of m.history || []) row(entry.role === "user" ? "You" : "CodeFactory", entry.text,false,entry.index,entry.work,entry);
+      if (!Number.isSafeInteger(m.focusIndex)) groupThinkingRows();
       placeRetry();
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
@@ -941,6 +963,7 @@ function conversationCitation(label,target) {
           historyGap.dataset.before = m.before;
           historyGap.removeAttribute("aria-busy");
         }
+        groupThinkingRows();
         placeRetry();
         return;
       }
@@ -953,6 +976,7 @@ function conversationCitation(label,target) {
       if (!m.prepend) chat.replaceChildren();
       for (const entry of m.prepend?[...m.entries].reverse():m.entries)
         row(entry.role==="user"?"You":"CodeFactory",entry.text,m.prepend,entry.index,entry.work,entry);
+      groupThinkingRows();
       placeRetry();
       if (retryFocused) retryButton.focus({preventScroll:true});
       if (m.prepend) chat.scrollTop = previousTop + chat.scrollHeight - height;

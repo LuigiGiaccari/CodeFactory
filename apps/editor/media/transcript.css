@@ -2,6 +2,8 @@
   cursor:pointer; font-size:.88rem; font-weight:550;
   color:var(--secondary,var(--vscode-descriptionForeground,currentColor));
 }
+#chat .turn-thinking > article > b:first-child { display:none }
+#chat .turn-thinking > article { margin:.35em 0; padding:0; border:0 }
 #chat .turn-thinking[open] > summary { margin-bottom:.45em }
 #chat .turn-thinking > summary:focus-visible { outline:2px solid var(--focus,var(--vscode-focusBorder,Highlight)) }
 .reply-markdown { display:flow-root; min-width:0; white-space:normal; line-height:1.55; }

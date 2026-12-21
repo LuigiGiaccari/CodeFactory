@@ -83,6 +83,9 @@ exports.verify = async function verify({ page, workspace, sourceSession }) {
     document.activeElement?.dataset.messageIndex === "0",sourceId);
   await page.locator('[data-session-id="'+id+'"]').click();
   await last.getByRole("heading",{name:"Finished"}).waitFor();
+  // The host posts the saved conversation controls after rendering its transcript.
+  await page.waitForFunction(id => document.getElementById("sessions").value === id &&
+    !document.getElementById("copyPrompt").hidden, id);
   console.log("Workspace Markdown references and inline path:line controls opened the current file at the requested line.");
   console.log("Desktop formats streaming and restored replies and respects the reader's scroll position.");
 };

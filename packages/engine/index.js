@@ -9,7 +9,7 @@ import { turnDiagnostics, writeReport } from "./reports.js";
 import { safeProviderDetails } from "./provider-details.js";
 import { automaticInputLimit, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
-import { customizationCatalog, selectedInstructions } from "./customizations.js";
+import { agentTools, customizationCatalog, selectedInstructions } from "./customizations.js";
 import { formatAnswer, reviewEdits } from "./finish-turn.js";
 import { reviewChanges } from "./git-review.js";
 import { routerPreferences } from "./router-settings.js";
@@ -254,13 +254,17 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const renameDefinition = permissions && !input.sideQuestion && editor?.prepareRename &&
     editor.definitions.find(tool=>tool.function?.name==="rename_symbol");
   const permittedMemory = input.sideQuestion ? memoryTools.filter(tool => tool.function.name === "recall_memory") : memoryTools;
-  const tools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? [...permittedMemory,chatEvidenceTool] : []),
+  const availableTools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? [...permittedMemory,chatEvidenceTool] : []),
     investigationTool, consultModelTool,
     ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(renameDefinition?[renameDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools] : [])] : [];
-  if (toolsEnabled && input.stopSchedule) tools.push(stopScheduleTool);
+  if (toolsEnabled && input.stopSchedule) availableTools.push(stopScheduleTool);
   const effectiveRequest = directive ? {...request,content:request.content.slice(directive.prefix)} : request;
   if (toolsEnabled && imageRoute(config,{...features,model,profile,mode:session.mode,prompt:effectiveRequest.content,
-    estimatedTokens:0}).candidates.length) tools.push(viewImageTool);
+    estimatedTokens:0}).candidates.length) availableTools.push(viewImageTool);
+  const availableNames=availableTools.map(tool=>tool.function.name);
+  if (!save && input.catalogPreview) return availableNames;
+  const permittedNames=new Set(agentTools(custom.tools,availableNames));
+  const tools=availableTools.filter(tool=>permittedNames.has(tool.function.name));
   const live = new Map([[storedRequest,effectiveRequest]]);
   const legacyToolModel = messages.some(message => message.tool_calls && !message.toolCallModel)
     ? legacyToolOwner(session) : undefined;
@@ -487,6 +491,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const threshold = config.compaction?.threshold ?? 0.9;
   const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
   async function dispatchTool(call, known) {
+    if (custom.tools && !permittedNames.has(call.name))
+      throw Error("The selected agent cannot use this tool in the current mode.");
     if (known && call.name === "finish_scheduled_followups" && input.stopSchedule) {
       await input.stopSchedule();
       return {content:"Cancelled the remaining scheduled follow-ups."};
@@ -680,7 +686,9 @@ async function runTurn(config, home, session, root, save, request, input, permis
       return {...c,function:{...c.function,arguments:args}};
     })};
     messages.push(stored);
-    if (result.text) input.onToolCommentary?.(lastMessageIndex(session));
+    // Side questions retain only the final visible exchange in the parent
+    // journal, so their transient tool commentary has no persistent index.
+    if (result.text) input.onToolCommentary?.(input.sideQuestion ? undefined : lastMessageIndex(session));
     live.set(stored, assistant);
     async function executeTool(call) {
       signal?.throwIfAborted();
@@ -808,7 +816,17 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     },
     providerBudget: accountBudgetReader(config.connection),
     responseDetail: ({workspace,value}={}) => responseDetail(preferencesHome,workspace,value),
-    customizationCatalog: ({workspace}) => customizationCatalog({workspace}),
+    async customizationCatalog({workspace,sessionId,mode,model,profile,editorTools,sideQuestion}) {
+      const items=await customizationCatalog({workspace});
+      if (items.some(item=>item.tools)) {
+        const available=await this.estimateContext({workspace,sessionId,mode,model,profile,editorTools,sideQuestion,
+          prompt:"",contextOnly:true,customizations:{},catalogPreview:true});
+        for (const item of items) {
+          if (item.tools) item.effectiveTools=agentTools(item.tools,available);
+        }
+      }
+      return items;
+    },
     async customizationSelection({workspace,sessionId}) {
       return sessionId ? (await readManifest(home,workspace,sessionId)).customizations : undefined;
     },

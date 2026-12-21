@@ -22,7 +22,9 @@ exports.provider=function provider() {
     async reply(body) {
       const last=body.messages.at(-1);
       if (last.role==="tool" && last.tool_call_id==="parallel-search")
-        return completion("Test conversation finished.");
+        return {choices:[{message:{role:"assistant",content:"Checking the test configuration.",tool_calls:[{id:"parallel-config",type:"function",
+          function:{name:"search_workspace",arguments:JSON.stringify({query:"config",mode:"path"})}}]},finish_reason:"tool_calls"}]};
+      if (last.role==="tool" && last.tool_call_id==="parallel-config") return completion("Test conversation finished.");
       if (last.role!=="user") return;
       if ([steer,revised+pastedLog,queued].includes(last.content)) followups.push(last.content);
       if (last.content===first) {
@@ -114,6 +116,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
       assert.equal(await note.isVisible(),false);
       await thinking.locator("summary").press("Enter");
       assert.equal(await note.isVisible(),true);
+      assert.equal(await thinking.getByText("Checking the test configuration.",{exact:true}).isVisible(),true);
       await thinking.locator("summary").press("Space");
       assert.equal(await note.isVisible(),false);
     };
@@ -133,7 +136,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
       assert.equal(await sender.locator("#prompt").inputValue(),composerDraft);
       await sender.locator("#chat").getByText("Settlement reference verified.",{exact:true}).waitFor();
     }
-    for (const [frame,count] of [[sender,0],[recipient,1]]) {
+    for (const [frame,count] of [[sender,0],[recipient,2]]) {
       assert.equal(await frame.locator("#turnActivity").textContent(),"");
       await frame.locator("#openInsights").click();
       const history=frame.locator("#usageInferenceDetails");

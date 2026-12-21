@@ -8,14 +8,42 @@ const MAX_FILE = 64 * 1024;
 const safeName = name => name.length <= 160 && !name.startsWith(".") && !/[\\/:\p{Cc}]/u.test(name);
 const supportedFile = (name,kind) => /\.mdc?$/i.test(name) || (kind==="agent" && /\.ya?ml$/i.test(name));
 const trimQuotes = value => value?.trim().replace(/^(["'])(.*)\1$/,"$2");
+const families = new Map([
+  ["read",["read_file","project_read","editor_context","view_image"]],
+  ["search",["search_workspace","project_search"]],
+  ["edit",["write_file","replace_text","rename_symbol"]],
+  ["execute",["run_command","start_job","list_jobs","job_output","cancel_job"]],
+]);
+const helpers=["consult_model","investigate"];
 
-// Read the small metadata subset used by instruction-only definitions. Leave
+export function agentTools(names, available) {
+  if (names===undefined) return available;
+  const allowed=new Set([...helpers,...names.flatMap(name=>families.get(name) ?? [name])]);
+  return available.filter(name=>allowed.has(name));
+}
+
+function toolName(value) {
+  const name=trimQuotes(value);
+  return /^[\w][\w./-]{0,159}$/.test(name) ? name : undefined;
+}
+
+// Read the supported metadata subset. Leave
 // incompatible profiles visible in the picker without applying partial constraints.
-function metadata(header) {
+function metadata(header,isAgent) {
   const fields=new Map();
   let blockKey;
   for (const line of header.split(/\r?\n/)) {
     if (!line.trim() || line.trimStart().startsWith("#")) continue;
+    if (blockKey==="tools") {
+      const entry=/^\s*-\s+(.+)$/.exec(line);
+      if (entry) {
+        const name=toolName(entry[1].replace(/\s+#.*$/,""));
+        if (!name) return {problem:"Use a list of tool names."};
+        fields.get("tools").push(name);
+        continue;
+      }
+      blockKey=undefined;
+    }
     if (blockKey && /^\s/.test(line)) {
       if (blockKey!=="metadata") fields.set(blockKey,fields.get(blockKey)+" "+line.trim());
       continue;
@@ -23,29 +51,38 @@ function metadata(header) {
     const field=/^([\w-]+):(?:[ \t]+(.*))?$/.exec(line);
     if (!field) return {problem:"Unsupported frontmatter syntax."};
     const [,key,raw=""]=field;
-    if (!["name","description","disabled","metadata","license","compatibility"].includes(key))
+    if (!["name","description","disabled","metadata","license","compatibility"].includes(key) && !(isAgent && key==="tools"))
       return {problem:"Unsupported frontmatter field: "+key+"."};
     if (fields.has(key)) return {problem:"Repeated frontmatter field: "+key+"."};
     const value=raw.replace(/\s+#.*$/,"").trim();
+    if (key==="tools") {
+      if (value && !/^\[.*\]$/.test(value)) return {problem:"Use a list of tool names."};
+      const contents=value.slice(1,-1).trim();
+      const names=contents ? contents.split(",").map(toolName) : [];
+      if (names.includes(undefined)) return {problem:"Use a list of tool names."};
+      fields.set(key,names);
+      blockKey=value ? undefined : key;
+      continue;
+    }
     blockKey=key==="metadata" || /^[|>][-+]?$/.test(value) ? key : undefined;
     fields.set(key,blockKey ? "" : trimQuotes(value));
   }
   const disabled=fields.get("disabled")?.toLowerCase();
   if (disabled!==undefined && !["true","false"].includes(disabled))
     return {problem:"The disabled field must be true or false."};
-  return {name:fields.get("name")?.trim(),description:fields.get("description")?.trim(),
+  return {name:fields.get("name")?.trim(),description:fields.get("description")?.trim(),tools:fields.get("tools"),
     problem:disabled==="true" ? "Disabled in frontmatter." : undefined};
 }
 
 function definition(text, source) {
   const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-  const meta = metadata(front?.[1] || "");
+  const meta = metadata(front?.[1] || "",source.split("/")[1]==="agents");
   if (!front && (/^---\r?\n/.test(text) || /\.ya?ml$/i.test(source)))
     meta.problem="Use a Markdown prompt body with a complete frontmatter header.";
   const body = text.slice(front?.[0].length || 0).trim();
   const fallback = /\/SKILL\.md$/i.test(source) ? path.posix.basename(path.posix.dirname(source)) :
     path.posix.basename(source).replace(/(?:\.agent)?\.(?:mdc?|ya?ml)$/i,"");
-  return {body,name:(meta.name || fallback).slice(0,160),description:meta.description?.slice(0,500) || "",problem:meta.problem};
+  return {body,name:(meta.name || fallback).slice(0,160),description:meta.description?.slice(0,500) || "",tools:meta.tools,problem:meta.problem};
 }
 
 async function children(dir) {
@@ -95,7 +132,7 @@ export async function customizationCatalog({workspace,personal=os.homedir()}) {
         for (const source of paths) {
           const item=await readDefinition(root,source,8192);
           if (item) items.push({id:scope+":"+source,kind,scope,source,name:item.name,description:item.description,
-            disabled:Boolean(item.problem),problem:item.problem});
+            disabled:Boolean(item.problem),problem:item.problem,tools:item.tools});
         }
       }
     }
@@ -105,6 +142,7 @@ export async function customizationCatalog({workspace,personal=os.homedir()}) {
 
 export async function selectedInstructions(workspace,selection,personal=os.homedir()) {
   const sections=[], privateLines=[];
+  let tools;
   const agent=selection?.agent ?? "", skills=selection?.skills ?? [];
   if (typeof agent!=="string" || !Array.isArray(skills) || skills.length>16)
     throw Error("Choose one agent and up to 16 skills.");
@@ -116,10 +154,11 @@ export async function selectedInstructions(workspace,selection,personal=os.homed
     if (item?.problem) throw Error("Review Skills & agents. "+source+" — "+item.problem);
     if (!item || !item.body || item.clipped)
       throw Error("Review Skills & agents. "+source+" is missing, empty, or larger than 64 KiB.");
+    if (kind==="agent") tools=item.tools;
     sections.push("Selected "+kind+" — "+item.name+" ("+scope+" "+source+")\n"+item.body);
     if (scope==="personal") privateLines.push(...item.body.split(/\r?\n/).map(line=>line.trim()).filter(Boolean));
   }
   const prompt=sections.join("\n\n");
   if (Buffer.byteLength(prompt)>128*1024) throw Error("Choose fewer skills. Selected instructions exceed 128 KiB.");
-  return {prompt,privateLines,selection:{agent,skills:[...new Set(skills)]}};
+  return {prompt,privateLines,tools,selection:{agent,skills:[...new Set(skills)]}};
 }

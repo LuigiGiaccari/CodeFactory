@@ -23,13 +23,13 @@ test("composer applies chosen definitions, restores them per chat and allows rem
   await write(".codefactory/skills/extra.md","This unselected skill must stay out.");
   await write(".codefactory/skills/disabled.md","---\ndisabled: true\n---\nSkip this.");
   const restricted=".github/agents/limited.yaml";
-  await write(restricted,"---\nname: Audit\ntools: [read_file]\n---\nAudit the changes.");
+  await write(restricted,"---\nname: Audit\nmodelId: custom\n---\nAudit the changes.");
   const options=await customizationCatalog({workspace,personal:tmp});
   assert.equal(options.find(option=>option.source===agent).name,"Project reviewer");
   assert.equal(options.find(option=>option.source===skill).name,"check");
   assert.equal(options.find(option=>option.source.endsWith("disabled.md")).disabled,true);
   assert.equal(options.find(option=>option.source===restricted).disabled,true);
-  await assert.rejects(selectedInstructions(workspace,{agent:"workspace:"+restricted}),/Unsupported frontmatter field: tools/);
+  await assert.rejects(selectedInstructions(workspace,{agent:"workspace:"+restricted}),/Unsupported frontmatter field: modelId/);
   await assert.rejects(selectedInstructions(workspace,{agent:"workspace:.github/agents/../../private.md"}),/Choose an entry/);
   await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
     defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));

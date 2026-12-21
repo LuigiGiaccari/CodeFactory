@@ -654,7 +654,8 @@ export function createChatHost(api) {
             if (!sessionId) draftCustomizations=selection;
             post("customizationsSaved",{conversationKey,selection});
           } else {
-            const items=await instance.customizationCatalog({workspace});
+            const items=await instance.customizationCatalog({workspace,sessionId,mode,model:message.model || undefined,
+              profile:message.profile || undefined,editorTools:api.editorContext?.tools,sideQuestion:message.sideQuestion===true});
             const selection=draftCustomizations ?? await instance.customizationSelection({workspace,sessionId});
             post("customizations",{conversationKey,items,selection});
           }
