@@ -205,6 +205,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideNameForm { display:grid; gap:8px }
 #projectList li,#projectChats li { display:flex; align-items:center }
 #workspaceSidebar button.side-rename-button { display:grid; place-items:center; width:26px; height:26px; flex:none; padding:3px; background:transparent; color:var(--secondary) }
+#workspaceSidebar button.side-new-chat { display:grid; place-items:center; flex:none; width:26px; height:26px; padding:0; background:transparent; color:var(--secondary); font-size:1.15rem }
 #workspaceSidebar .side-rename-button .ui-icon { width:14px; height:14px }
 #sideNameForm label { font-size:.85rem; color:var(--secondary) }
 #sideNameInput { width:100%; padding:7px 9px }

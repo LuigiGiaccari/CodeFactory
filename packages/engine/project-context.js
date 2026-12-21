@@ -8,7 +8,7 @@ import { projectRootPaths, workspaceStorageIdentity } from "./workspace-storage.
 
 // Store the user's folder selection with the chat. A later addition to a
 // project must not broaden an existing conversation's file access.
-export async function createProjectConversation({home, preferencesHome, workspace, folders}) {
+export async function selectedProjectRoots({home, preferencesHome, workspace, folders}) {
   const primary = await fs.realpath(workspace);
   const secondary = [];
   for (const folder of folders) {
@@ -18,9 +18,14 @@ export async function createProjectConversation({home, preferencesHome, workspac
     await outsideWorkspace(preferencesHome,root);
     if (path.relative(primary,root) && !secondary.some(item => !path.relative(item,root))) secondary.push(root);
   }
-  if (!secondary.length) throw Error("Select at least one other project folder.");
-  return withSession(home,primary,undefined,async (session, _, save) => {
-    session.projectRoots = secondary.map(folder => workspaceStorageIdentity(home,folder));
+  return secondary.map(folder => workspaceStorageIdentity(home,folder));
+}
+
+export async function createProjectConversation({home, preferencesHome, workspace, folders}) {
+  const roots = await selectedProjectRoots({home,preferencesHome,workspace,folders});
+  if (!roots.length) throw Error("Select at least one other project folder.");
+  return withSession(home,workspace,undefined,async (session, _, save) => {
+    session.projectRoots = roots;
     await save();
     return session.sessionId;
   },false,preferencesHome);

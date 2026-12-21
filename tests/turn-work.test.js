@@ -71,7 +71,9 @@ test("turn review retains applied diffs and observed command results at the same
   });
   const reopened=await createEngine(options);
   const {entries}=await reopened.conversationPage({...session,before:result.replyIndex+1,limit:1});
-  assert.deepEqual(entries,[{role:"assistant",text:"Finished.",index:result.replyIndex,work:result.work}]);
+  assert.ok(Number.isFinite(Date.parse(result.lastTurn.endedAt)));
+  assert.deepEqual(entries,[{role:"assistant",text:"Finished.",index:result.replyIndex,work:result.work,
+    turnEnd:{outcome:"complete",endedAt:result.lastTurn.endedAt}}]);
   const prior=await reopened.conversationPage({...session,before:result.replyIndex,limit:1});
   assert.equal(prior.entries[0].work,undefined);
   const revised = await reopened.run({...session,prompt:"Revise",approveEdit:()=>true});
@@ -93,5 +95,7 @@ test("turn review retains applied diffs and observed command results at the same
   assert.equal(stopped.entries[0].role,"assistant");
   assert.equal(stopped.entries[0].index,failure.replyIndex);
   assert.equal(stopped.entries[0].text,"Turn failed.");
+  assert.ok(Number.isFinite(Date.parse(failure.lastTurn.endedAt)));
+  assert.deepEqual(stopped.entries[0].turnEnd,{outcome:"failed",endedAt:failure.lastTurn.endedAt});
   assert.deepEqual(stopped.entries[0].work.files.map(file=>file.path),["kept.txt"]);
 });

@@ -679,8 +679,8 @@ function conversationCitation(label,target) {
       editor_context:"Checking editor context",recall_memory:"Reading memory",save_memory:"Saving memory"};
     const labels = {preparing:"Preparing context",classification:"Choosing a model",compaction:"Compacting context",
       approval:"Waiting for approval",generation:event.retry?"Retrying with the model":"Thinking…",
-      tool:tools[event.tool] || "Running a tool"};
-    const label = labels[event.phase] || "";
+      writing:"Writing reply…",tool:tools[event.tool] || "Running a tool"};
+    const label = labels[event.phase] || "Working…";
     if (by("turnActivity").textContent !== label) by("turnActivity").textContent = label;
   }
   // Keep the journal index on each article so search, citations and paging
@@ -713,11 +713,25 @@ function conversationCitation(label,target) {
       } else group = undefined;
     }
   }
-  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,thinking}={}) {
+  const endTime = new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"medium"});
+  function showTurnEnd(article, end) {
+    const label = {complete:"Finished",failed:"Failed",cancelled:"Cancelled"}[end?.outcome];
+    if (!label || typeof end.endedAt !== "string") return;
+    const date = new Date(end.endedAt);
+    if (!Number.isFinite(date.getTime())) return;
+    const time = document.createElement("time");
+    time.dateTime = date.toISOString();
+    time.className = "turn-end";
+    time.textContent = label+" · "+endTime.format(date);
+    article.append(time);
+  }
+  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,thinking,turnEnd}={}) {
     if (transcript) {
       const result = transcript.row(label, text, prepend, thinking ? undefined : index, work, attachments,!sideQuestion && !steering);
-      if (thinking) markThinking(prepend ? chat.firstElementChild : chat.lastElementChild,index);
-      if (sideQuestion) (prepend ? chat.firstElementChild : chat.lastElementChild)?.querySelector(".turn-author")?.append(" · Side question");
+      const article = prepend ? chat.firstElementChild : chat.lastElementChild;
+      if (thinking) markThinking(article,index);
+      if (sideQuestion) article?.querySelector(".turn-author")?.append(" · Side question");
+      showTurnEnd(article,turnEnd);
       return result;
     }
     const article = document.createElement("article");
@@ -733,21 +747,25 @@ function conversationCitation(label,target) {
       if (text) renderer.append(text, true);
     }
     article.append(title, body);
+    showTurnEnd(article,turnEnd);
     if (thinking) markThinking(article,index);
     if (prepend) chat.prepend(article);
     else chat.append(article);
     return renderer;
   }
-  function finishReply(work, index) {
+  function finishReply(work, index, end) {
     if (!reply) return;
     const follow = !awayFromLatest();
     if (transcript) reply.finish(work,index);
     else reply.append("", true);
+    showTurnEnd(chat.lastElementChild,end);
     reply = undefined;
     if (follow) showLatest();
   }
   function lock(value) {
     locked = value;
+    if (value) by("turnActivity").dataset.running = "true";
+    else delete by("turnActivity").dataset.running;
     customizations.lock(value);
     if (historyGap) historyGap.disabled = value;
     for (const id of [
@@ -993,7 +1011,7 @@ function conversationCitation(label,target) {
       submittedDraft=undefined;
       by("turnActivity").textContent = m.outcome === "cancelled" ? "Cancelled" : "";
       by("reportFailure").hidden = m.outcome !== "failed" || !by("sessions").value;
-      finishReply(m.work,m.replyIndex);
+      finishReply(m.work,m.replyIndex,m);
       if (outgoingRow?.isConnected && Number.isSafeInteger(m.userMessageIndex)) {
         if (activeSide) outgoingRow.dataset.messageIndex=String(m.userMessageIndex);
         else transcript?.setUserIndex(outgoingRow,m.userMessageIndex);
@@ -1032,6 +1050,7 @@ function conversationCitation(label,target) {
       before=null;by("earlier").hidden=true;
       reply = undefined;
       turn = submittedAt = undefined;
+      delete by("turnActivity").dataset.running;
       by("turnActivity").textContent = "";
       clearDraftEstimate();
       updateSend();
@@ -1188,6 +1207,10 @@ function conversationCitation(label,target) {
       if (!m.background) {
         historyGap?.removeAttribute("aria-busy");
         finishReply();
+        if (turn) {
+          turn = undefined;
+          by("turnActivity").textContent = "";
+        }
         lock(false);
       }
       status.textContent = m.message;
@@ -1205,15 +1228,18 @@ function conversationCitation(label,target) {
     "openIssue",
   ])
     by(id).onclick = () => post(id);
-  by("new").onclick = () => {
+  function openDraft(project) {
     if (editor) return post("new");
     if (locked || prompt.readOnly) return;
     // The host may still be saving the selection and loading the next draft.
     // Typing here would otherwise update the conversation being left.
     prompt.readOnly = true;
     updateSend();
-    post("new",{workspaceKey});
-  };
+    if (project) post("openProject",{...project,newChat:true,workspaceKey});
+    else post("new",{workspaceKey});
+  }
+  by("new").onclick = () => openDraft();
+  if (!editor) by("new").addEventListener("projectDraft",event => openDraft(event.detail));
   function issueButtons(busy,uncertain) {
     publishedPreview = undefined;
     by("cancelIssue").textContent = "Cancel";

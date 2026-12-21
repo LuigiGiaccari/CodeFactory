@@ -223,7 +223,8 @@ export async function* visibleMessages(home,manifest,before,signal,workTurns,fir
           yield {index,role:row.role,text,...(row.role === "assistant" && row.tool_calls?.length && {thinking:true}),
             ...(row.sideQuestion && {sideQuestion:true}),
             ...(row.steering && {steering:true}),
-            ...(row.sideQuestion && row.attachments && {attachments:row.attachments})};
+            ...(row.sideQuestion && row.attachments && {attachments:row.attachments}),
+            ...(row.sideQuestion && row.turnEnd && {turnEnd:row.turnEnd})};
         else if (workTurns?.has(index)) {
           // A stopped generation can have confirmed work without a final
           // provider reply. Display that work at its own tool boundary.
@@ -374,6 +375,13 @@ export async function historyPage(home,manifest,{before,limit=50}) {
   const entries = [];
   const workTurns=new Map((manifest.restartTurns ?? []).filter(turn=>turn.work).map(turn=>[turn.work.index,turn]));
   const attachments=new Map((manifest.restartTurns ?? []).filter(turn=>turn.attachments).map(turn=>[turn.start,turn.attachments]));
+  const endings = new Map();
+  for (const turn of manifest.restartTurns ?? []) {
+    if (turn.metrics?.endedAt) {
+      const {endedAt,outcome} = turn.metrics;
+      endings.set(turn.endIndex ?? turn.work?.index ?? turn.start,{endedAt,outcome});
+    }
+  }
   let pageBytes = 0;
   for await (const entry of visibleMessages(home,manifest,before,undefined,workTurns)) {
     const work=workTurns.get(entry.index)?.work;
@@ -385,6 +393,7 @@ export async function historyPage(home,manifest,{before,limit=50}) {
     }
     if (work) [entry.work]=await readPart(home,work.part);
     if (attachments.has(entry.index)) entry.attachments=attachments.get(entry.index);
+    if (endings.has(entry.index)) entry.turnEnd = endings.get(entry.index);
     entries.push(entry);
     pageBytes += bytes;
   }

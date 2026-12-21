@@ -461,7 +461,28 @@ test("successive side questions keep their transcript positions and attachment r
   assert.equal(receipt.index,4);
   const {entries} = await engine.conversationPage(context);
   assert.deepEqual(entries[4],{role:"user",sideQuestion:true,...receipt});
+  for (const turn of [first,side,other,last]) {
+    assert.ok(Number.isFinite(Date.parse(turn.lastTurn.endedAt)));
+    assert.deepEqual(entries[turn.replyIndex].turnEnd,{outcome:"complete",endedAt:turn.lastTurn.endedAt});
+  }
   assert.deepEqual((await engine.restartPoints({...context,includeIndices:true})).map(row=>row.index),[0,6]);
+});
+
+test("cancelling a main turn or side question preserves its end time in history",async t => {
+  const {engine,workspace} = await fixture(t,()=>({content:"Answer"}));
+  const {sessionId} = await engine.run({workspace,prompt:"Start."});
+  for (const sideQuestion of [false,true]) {
+    const controller = new AbortController();
+    let end;
+    await assert.rejects(engine.run({workspace,sessionId,prompt:"Stop this reply.",sideQuestion,
+      signal:controller.signal,onActivity:event=>{if (event.phase==="generation") controller.abort();}}),error=>{
+      end = error.lastTurn;
+      return error.name === "AbortError";
+    });
+    assert.ok(Number.isFinite(Date.parse(end.endedAt)));
+    const page = await engine.conversationPage({workspace,sessionId});
+    assert.deepEqual(page.entries.at(-1).turnEnd,{outcome:"cancelled",endedAt:end.endedAt});
+  }
 });
 
 test("steering suppresses tools proposed before a correction, persists the correction and continues the same turn",async t => {

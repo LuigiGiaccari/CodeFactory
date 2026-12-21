@@ -11,7 +11,7 @@ export function trackTurn(onActivity) {
     },
     text() { firstTextMs ??= elapsed(); },
     finish(outcome) {
-      return { outcome, model, elapsedMs: elapsed(), firstTextMs, toolCalls };
+      return { outcome, endedAt:new Date().toISOString(), model, elapsedMs: elapsed(), firstTextMs, toolCalls };
     },
   };
 }

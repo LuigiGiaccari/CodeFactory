@@ -59,7 +59,9 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#sideProjects").click();
   await pickFolders([extra],() => page.locator("#projectAddFolder").click());
   await folders.getByTitle(extra,{exact:true}).waitFor();
-  await page.locator("#projectNewChat").click();
+  await projects.getByRole("button",{name:"New conversation in "+design,exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector("#prompt").readOnly);
+  await page.getByText("This chat can also read " + [first,extra].join(", "),{exact:true}).waitFor();
   await send("Review the measurements");
   await folders.getByTitle(first,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
@@ -143,6 +145,10 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.getByRole("button",{name:"Review the calibration",exact:true}).click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
   await page.locator("#new").click();
+  await page.locator("#activeProjectName").waitFor({state:"hidden"});
+  await page.waitForFunction(()=>!document.querySelector("#prompt").readOnly && !document.querySelector("#prompt").value);
+  assert.equal(await page.locator("#projectChatScope").isHidden(),true);
+  await page.locator("#sideGroups").getByRole("button",{name:"New conversation in "+design,exact:true}).click();
   await page.waitForFunction(text => document.querySelector("#prompt").value === text && document.querySelector("#mode").value === "ask",draft);
   await page.locator("#sideProjects").click();
   await createProject(other,[first]);
