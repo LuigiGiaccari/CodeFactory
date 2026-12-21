@@ -20,12 +20,29 @@ module.exports = async function verifyTranscript(app, page, workspace) {
   await emit({type:"clear"}, {type:"running"}, {type:"delta", text:first + code.slice(0, -1)});
   const body = page.locator('#chat [data-role="assistant"] .turn-body');
   const copyReply = page.getByRole("button", {name:"Copy reply as Markdown", exact:true});
+  const footerTime = page.locator("#chat .reply-actions time");
   const block = body.locator("pre code");
   await page.waitForFunction(text => document.querySelector("#chat pre code")?.textContent === text, code.slice(0, -1));
   assert.equal(await copyReply.count(), 0, "A streaming reply is still incomplete");
+  assert.equal(await footerTime.count(), 0);
   // Split CRLF and the closing fence across token boundaries.
-  await emit({type:"delta", text:"\n``"}, {type:"delta", text:last.slice(2)}, {type:"finished"});
+  const endedAt = new Date().toISOString();
+  await emit({type:"delta", text:"\n``"}, {type:"delta", text:last.slice(2)}, {type:"finished", outcome:"complete", endedAt});
   await body.getByText("Done.", {exact:true}).waitFor();
+  const formatTime = (iso, dateStyle, timeStyle) => page.evaluate(({iso, dateStyle, timeStyle}) =>
+    new Intl.DateTimeFormat(undefined,{dateStyle,timeStyle}).format(new Date(iso)), {iso, dateStyle, timeStyle});
+  const exact = "Finished · " + await formatTime(endedAt, "medium", "medium");
+  assert.equal(await footerTime.getAttribute("datetime"), endedAt);
+  assert.equal(await footerTime.getAttribute("title"), exact);
+  assert.equal(await footerTime.getAttribute("aria-label"), exact);
+  assert.equal(await footerTime.innerText(), "Finished " + await formatTime(endedAt, undefined, "short"));
+  assert.equal(await copyReply.locator('use[href="#cf-icon-copy"]').count(), 1);
+  const [copyBox, stampBox] = await Promise.all([copyReply.boundingBox(), footerTime.boundingBox()]);
+  assert.ok(copyBox.y < stampBox.y + stampBox.height && stampBox.y < copyBox.y + copyBox.height);
+  await copyReply.focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await footerTime.evaluate(el => el === document.activeElement), true);
+  assert.equal(await footerTime.innerText(), exact);
   assert.equal(await block.textContent(), code);
   assert.equal(await block.locator(".syntax-keyword").textContent(),"const");
   assert.equal(await block.locator(".syntax-string").textContent(),'"<button>literal text</button>"');
@@ -64,9 +81,12 @@ module.exports = async function verifyTranscript(app, page, workspace) {
     await body.getByRole("button",{name:"transcript-fixture/retry.js:42"}).waitFor();
     assert.equal(await body.innerHTML(), rendered);
     assert.equal(await copyReply.count(), 1);
+    assert.equal(await footerTime.count(), 0, "History without a recorded end retains just the copy action");
     const earlier = "# Earlier reply\n\n" + source;
-    await emit({type:"historyPage", prepend:true, entries:[{role:"assistant", text:earlier}]});
+    const earlierEnd = {outcome:"cancelled", endedAt:"2024-01-02T03:04:05.000Z"};
+    await emit({type:"historyPage", prepend:true, entries:[{role:"assistant", text:earlier, turnEnd:earlierEnd}]});
     await copyReply.nth(1).waitFor();
+    assert.equal(await footerTime.innerText(), "Cancelled " + await formatTime(earlierEnd.endedAt, "short", "short"));
     assert.equal(await body.first().locator("pre code").textContent(), code);
     for (const [index, expected] of [earlier, source].entries()) {
       await copyReply.nth(index).click();

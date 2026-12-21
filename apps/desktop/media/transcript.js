@@ -136,6 +136,22 @@ function createDesktopTranscript(chat, openRestart) {
     return bar;
   }
 
+  const shortTime = new Intl.DateTimeFormat(undefined, {timeStyle:"short"});
+  const shortDateTime = new Intl.DateTimeFormat(undefined, {dateStyle:"short", timeStyle:"short"});
+  function showReplyEnd(article, label, date, exactDateTime) {
+    const actions = article.querySelector(".reply-actions") || element("footer", "reply-actions");
+    const format = date.toDateString() === new Date().toDateString() ? shortTime : shortDateTime;
+    const time = element("time", "turn-end");
+    time.dateTime = date.toISOString();
+    time.title = label + " · " + exactDateTime;
+    time.tabIndex = 0;
+    time.setAttribute("aria-label", time.title);
+    time.append(element("span", "reply-end-short", label + " " + format.format(date)),
+      element("span", "reply-end-exact", time.title));
+    actions.append(time);
+    article.append(actions);
+  }
+
   let nextCodeId = 0;
   function codeBlock(body, language) {
     const block = element("div", "code-block");
@@ -359,8 +375,10 @@ function createDesktopTranscript(chat, openRestart) {
           if (Number.isSafeInteger(replyIndex)) article.dataset.messageIndex = String(replyIndex);
           if (summary || (source && Number.isSafeInteger(replyIndex))) workSummary(article, summary || {files:[],commands:[]});
           if (source) {
-            const actions = element("div", "reply-actions");
-            actions.append(...copyControl("Copy reply", "Copy reply as Markdown", () => source));
+            const actions = element("footer", "reply-actions");
+            const [copy, feedback] = copyControl("Copy reply", "Copy reply as Markdown", () => source);
+            copy.prepend(sidebarGlyph("icon-copy"));
+            actions.append(copy, feedback);
             article.append(actions);
           }
         }
@@ -374,5 +392,5 @@ function createDesktopTranscript(chat, openRestart) {
     else chat.append(article);
     return writer;
   }
-  return {row,setUserIndex,syncRestart,showUserTurn,setWorkspace,search};
+  return {row,setUserIndex,syncRestart,showUserTurn,showReplyEnd,setWorkspace,search};
 }
