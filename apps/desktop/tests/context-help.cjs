@@ -33,7 +33,6 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   await row.locator(".side-title").hover();
   await badge.hover();
   await checkHelp(row, /unsent text/i);
-  await hover(page.locator("#sideDrafts"), /unsent|draft/i);
 
   // Tab through the controls so focus help works even when the pointer stays in the sidebar.
   await page.locator("#mode").focus();

@@ -45,7 +45,7 @@ async function send(frame,prompt) {
 }
 async function reply(frame,text) {
   await frame.waitForFunction(expected=>{
-    const row=document.querySelector("#chat article:last-child");
+    const row=document.querySelector("#chat > article:last-child");
     return !document.querySelector("#send").disabled && row?.querySelector("b")?.textContent==="CodeFactory"
       && row.querySelector(".reply-markdown")?.textContent===expected;
   },text,{timeout:20000});

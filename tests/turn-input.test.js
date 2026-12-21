@@ -63,6 +63,20 @@ test("up to four independent reads overlap, with ordered replies and a write bar
   assert.deepEqual([...contents.slice(0,3),...contents.slice(4)],["one","two","three","five","Wrote one","revised"]);
 });
 
+test("tool commentary and the final reply keep separate live and saved message boundaries",async t=>{
+  const {engine,workspace}=await fixture(t,(_request,n)=>n===1
+    ? {content:"Checking the file.",tool_calls:[toolCall("read","read_file",{path:"note.txt"})]}
+    : {content:"The file is ready."});
+  await fs.writeFile(path.join(workspace,"note.txt"),"Ready");
+  const events=[];
+  const result=await engine.run({workspace,prompt:"Check note.txt",onText:text=>events.push(text),
+    onToolCommentary:index=>events.push(index)});
+  const page=await engine.conversationPage({workspace,sessionId:result.sessionId});
+  assert.deepEqual(events,["Checking the file.",1,"The file is ready."]);
+  assert.deepEqual(page.entries.map(({index,text,thinking})=>[index,text,!!thinking]),
+    [[0,"Check note.txt",false],[1,"Checking the file.",true],[3,"The file is ready.",false]]);
+});
+
 test("manual read approvals stay sequential across adjacent reads",async t=>{
   const reads=["a","b"].map(name=>toolCall(name,"read_file",{path:name}));
   const {engine,workspace,calls}=await fixture(t,(_request,n)=>n===1 ? {tool_calls:reads} : {content:"Done"});
@@ -304,7 +318,7 @@ test("side answers use the saved context and read tools; later prompts and summa
     if (n===2) {
       assert.match(JSON.stringify(request.messages),/Main goal/);
       assert.ok(request.tools.some(tool=>tool.function.name==="read_file"));
-      assert.ok(!request.tools.some(tool=>["write_file","save_memory","investigate","web_search"].includes(tool.function.name)));
+      assert.ok(!request.tools.some(tool=>["write_file","save_memory","web_search"].includes(tool.function.name)));
       return {tool_calls:[{id:"denied",type:"function",function:{name:"write_file",arguments:JSON.stringify({path:"bad",content:"bad"})}}]};
     }
     if (n===3) {

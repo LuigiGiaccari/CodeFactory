@@ -71,7 +71,7 @@ async function scopesFor(root, paths) {
   return [...dirs].sort((a,b) => depth(a) - depth(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
-async function readFile(file, limit) {
+export async function readInstructionFile(file, limit) {
   const expected = await optionalStat(file);
   if (!expected?.isFile() || expected.nlink !== 1 || expected.isSymbolicLink()) return null;
   if (path.relative(await fs.realpath(file),file) !== "") return null;
@@ -110,7 +110,7 @@ export async function collectRules({config, root, paths = [], signal, includePro
   async function add(meta, file) {
     signal?.throwIfAborted();
     let record;
-    try { record = await readFile(file,readLimit); }
+    try { record = await readInstructionFile(file,readLimit); }
     catch (error) {
       // Files and parents may move during inspection. Never relay OS errors
       // containing a private absolute filename to a model or diagnostic report.

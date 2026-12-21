@@ -385,12 +385,12 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   padding-left: 7px;
   border-left: 1px solid var(--side-edge);
 }
-.composer-options select, .composer-options #models, .composer-options #actPermissions, #attachToggle {
+.composer-options select, .composer-options #models, .composer-options #actPermissions, .composer-options #customizations, #attachToggle {
   color: var(--secondary);
   background: transparent;
   border: 1px solid transparent;
 }
-.composer-options select, .composer-options #models, .composer-options #actPermissions {
+.composer-options select, .composer-options #models, .composer-options #actPermissions, .composer-options #customizations {
   max-width: 100%; min-width:0; min-height:30px; padding:4px;
   font:500 var(--type-control) var(--ui); overflow-wrap:anywhere;
 }

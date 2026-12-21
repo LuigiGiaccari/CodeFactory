@@ -1,4 +1,5 @@
 import { completionOptions } from "./classify.js";
+import { excerpt } from "./continuity.js";
 import { resolveSelection, selectRoute } from "./router.js";
 
 const normalized = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
@@ -82,7 +83,7 @@ export function turnModel(config, prompt = "") {
 }
 
 export const consultModelTool = {type:"function",function:{name:"consult_model",
-  description:"Delegate a self-contained text analysis or review. Pass the user's requested model name verbatim for a model-specific subtask. Report a failed request to the user. The worker sees only the task and has no tools.",
+  description:"Request a focused text analysis or review when an isolated subtask saves context. Handle simple tasks directly. Include only relevant excerpts. Pass any user-requested model name verbatim and report failed requests. The worker has no tools.",
   parameters:{type:"object",properties:{
     task:{type:"string",description:"The question and the relevant excerpts."},
     model:{type:"string",description:"Requested concrete model ID, display name or alias. Omit for automatic worker selection."},
@@ -117,7 +118,7 @@ export async function consultModel(config, args, {select,trackedCall,clean,signa
   if (typeof args?.task !== "string" || !args.task.trim() || Buffer.byteLength(args.task) > 1024*1024)
     throw Error("Provide a nonempty worker task of at most 1 MiB.");
   const task = clean(args.task);
-  const messages = [{role:"system",content:"Answer the delegated task using only the supplied information."},
+  const messages = [{role:"system",content:"Answer the delegated task concisely using only the supplied information."},
     {role:"user",content:task}];
   const choice = await select(task,args.model,messages);
   return tryWorkerModels(choice.candidates,signal,async id=>{
@@ -125,6 +126,7 @@ export async function consultModel(config, args, {select,trackedCall,clean,signa
       options:completionOptions(config,choice,id),signal});
     if (!answer.text?.trim() || answer.toolCalls?.length)
       throw Object.assign(Error("The consulted model did not return a text response."),{retryable:true});
-    return JSON.stringify({model:id,text:clean(answer.text)});
+    const text = clean(answer.text);
+    return JSON.stringify({model:id,text:excerpt(text,4000),...(text.length > 4000 && {truncated:true})});
   });
 }
