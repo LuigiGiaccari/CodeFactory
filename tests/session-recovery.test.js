@@ -85,6 +85,38 @@ test("overlapping edits to the same conversation cannot lose a turn; an error re
   assert.deepEqual((await listSessions(home,project)).map(row => row.sessionId), [sessionId]);
 });
 
+test("Windows releases the conversation lock when its writer exits during a turn",
+  {skip:process.platform !== "win32",timeout:20000},async t => {
+    const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-interrupted-writer-"));
+    t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:3}));
+    const home=path.join(root,"state"),project=path.join(root,"project");
+    await fs.mkdir(project);
+    const script = `
+      import {withSession} from ${JSON.stringify(new URL("../packages/engine/sessions.js",import.meta.url).href)};
+      await withSession(process.argv[1],process.argv[2],undefined,async (session,_workspace,save) => {
+        session.outcome="in_progress";
+        session.messages.push({role:"user",content:"Keep this request."});
+        await save();
+        process.send(session.sessionId);
+        setInterval(()=>{},1000);
+        await new Promise(()=>{});
+      });
+    `;
+    const child=spawn(process.execPath,["--input-type=module","-e",script,home,project],{
+      windowsHide:true,stdio:["ignore","ignore","inherit","ipc"],
+    });
+    const exited=once(child,"exit");
+    let id;
+    try {
+      [id]=await Promise.race([once(child,"message"),exited.then(()=>{throw Error("Writer exited before saving.");})]);
+      await assert.rejects(withSession(home,project,id,()=>assert.fail("live writer was displaced")),{code:"SESSION_BUSY"});
+    } finally { child.kill("SIGKILL"); await exited; }
+    await withSession(home,project,id,async session=>{
+      assert.equal(session.outcome,"in_progress");
+      assert.deepEqual(session.messages,[{role:"user",content:"Keep this request."}]);
+    });
+  });
+
 test("workspace titles and pins survive a concurrent turn and remain independently searchable",async t => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-organize-"));
   t.after(() => fs.rm(tmp,{recursive:true,force:true}));
