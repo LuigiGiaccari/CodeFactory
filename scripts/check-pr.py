@@ -84,6 +84,7 @@ def command(*args, capture=False, **kwargs):
     kwargs.setdefault("cwd", ROOT)
     if capture:
         kwargs["stdout"] = subprocess.PIPE
+        kwargs["encoding"] = "utf-8"
     args = list(map(str, args))
     if os.name == "nt" and kwargs.get("timeout") is not None:
         result = windows_timed_run(args, text=True, **kwargs)

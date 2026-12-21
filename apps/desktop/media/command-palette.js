@@ -62,9 +62,10 @@
     return target.disabled ? requirement || "Currently unavailable." : "";
   }
   function select(index) {
-    list.children[selected]?.setAttribute("aria-selected","false");
+    const options = list.querySelectorAll('[role="option"]');
+    options[selected]?.setAttribute("aria-selected","false");
     selected = index;
-    const option = list.children[index];
+    const option = options[index];
     if (!option) { input.removeAttribute("aria-activedescendant"); return; }
     option.setAttribute("aria-selected","true");
     input.setAttribute("aria-activedescendant",option.id);
@@ -84,6 +85,42 @@
     }
     action.target.click();
   }
+  function commandOption(action) {
+    const row = document.createElement("div"), name = document.createElement("span");
+    row.id = "command-" + action.target.id;
+    row.setAttribute("role","option");
+    row.setAttribute("aria-selected","false");
+    name.id = row.id + "-name";
+    name.textContent = actionName(action);
+    row.setAttribute("aria-labelledby",name.id);
+    row.append(name);
+
+    const descriptions = [];
+    const shortcut = shortcutText(action);
+    if (shortcut) {
+      const keys = document.createElement("kbd");
+      keys.id = row.id + "-keys";
+      keys.textContent = shortcut;
+      descriptions.push(keys.id);
+      row.append(keys);
+    }
+    const reason = unavailable(action);
+    if (reason) {
+      const detail = document.createElement("small");
+      detail.id = row.id + "-reason";
+      detail.textContent = reason;
+      descriptions.push(detail.id);
+      row.setAttribute("aria-disabled","true");
+      row.append(detail);
+    }
+    if (descriptions.length) row.setAttribute("aria-describedby",descriptions.join(" "));
+    row.onclick = () => {
+      const index = matches.indexOf(action);
+      select(index);
+      choose(index);
+    };
+    return row;
+  }
   function render(keepSelection = false) {
     const previous = keepSelection && matches[selected];
     const terms = input.value.toLowerCase().replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+").trim().split(/\s+/);
@@ -91,25 +128,17 @@
       const text = [actionName(action),action.aliases,action.scope,shortcutText(action)].join(" ").toLowerCase();
       return terms.every(term => text.includes(term));
     });
-    list.replaceChildren(...matches.map((action,index) => {
-      const row = document.createElement("li"), name = document.createElement("span"), detail = document.createElement("small");
-      row.id = "command-" + action.target.id;
-      row.setAttribute("role","option");
-      row.setAttribute("aria-selected","false");
-      const reason = unavailable(action);
-      row.setAttribute("aria-disabled",String(!!reason));
-      name.textContent = actionName(action);
-      detail.textContent = reason || action.scope;
-      const shortcut = shortcutText(action);
-      if (shortcut) {
-        const keys = document.createElement("kbd");
-        keys.textContent = shortcut;
-        detail.append(" · ",keys);
-      }
-      row.append(name,detail);
-      row.onclick = () => { select(index); choose(index); };
-      return row;
+    const sections = Object.groupBy(matches, action => action.scope);
+    list.replaceChildren(...Object.entries(sections).map(([scope,items]) => {
+      const group = document.createElement("div"), heading = document.createElement("h3");
+      heading.id = "command-group-" + scope.toLowerCase();
+      heading.textContent = scope;
+      group.setAttribute("role","group");
+      group.setAttribute("aria-labelledby",heading.id);
+      group.append(heading,...items.map(commandOption));
+      return group;
     }));
+    if (!keepSelection) list.scrollTop = 0;
     by("commandStatus").textContent = matches.length ? "" : "No matching actions.";
     select(matches.length ? Math.max(0,matches.indexOf(previous)) : -1);
   }

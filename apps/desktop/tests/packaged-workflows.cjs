@@ -336,7 +336,7 @@ async function main() {
 
     await page.locator("#new").click();
     // Keep repair accounting deterministic across a restart and exercise the per-chat opt-out.
-    await page.waitForFunction(()=>document.querySelector("#sessions").value==="" && document.querySelector("#promptHint").textContent==="Tab to accept");
+    await page.waitForFunction(()=>document.querySelector("#sessions").value==="" && !!document.querySelector("#suggestionText").textContent);
     await clickTool(page,"#toggleSuggestions");
     await page.waitForFunction(()=>document.querySelector("#toggleSuggestions").getAttribute("aria-pressed")==="false");
     const before = await openReview(app, () => send(page, repair.prompt));

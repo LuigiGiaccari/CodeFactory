@@ -138,9 +138,14 @@ async function main() {
   let args;
   try { args = parseArgs(argumentSpec); }
   catch (error) {
-    // Recognize a requested stream even when another option fails validation.
     const partial = parseArgs({...argumentSpec, strict:false});
-    streaming = partial.positionals[0] === "run" && partial.values.stream === true;
+    if (partial.positionals[0] === "run") {
+      // An option missing its value can swallow the following output flag in
+      // the permissive parse. Read flag names separately for the failure record.
+      const {values:flags} = parseArgs({strict:false,allowPositionals:true});
+      streaming = flags.stream === true;
+      artifactOutput = "artifacts-dir" in flags;
+    }
     if (error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") throw new Error("Unknown option. Use --help to list available flags.");
     throw new Error("Invalid command-line options. Use --help for usage.");
   }
@@ -159,6 +164,7 @@ async function main() {
     artifactOutput = true;
   }
   if (streaming) process.once("SIGTERM", cancel);
+  if (values.workspace === "") throw Error("Choose a directory with --workspace.");
   if ("source" in values && command !== "history") throw Error("Use --source with history.");
   if ("through-turn" in values && command !== "compact") throw Error("Use --through-turn with compact.");
   if ("budget" in values && command !== "cost") throw Error("Use --budget with cost.");
@@ -203,7 +209,7 @@ async function main() {
     console.log(await permissionCommand(engine, values));
     return;
   }
-  if (values.worktree) {
+  if (values.worktree !== undefined) {
     const tree=(await engine.worktrees({workspace:values.workspace})).find(t=>t.id===values.worktree);
     if (!tree) throw new Error("Choose a managed worktree.");
     values.workspace=tree.workspace;

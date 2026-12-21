@@ -294,6 +294,15 @@ async function runTurn(config, home, session, root, save, request, input, permis
       return {role:"user",content:message.content.slice(message.modelDirectiveLength)};
     return message;
   };
+  function repeatsToolResult(answer) {
+    const text=answer.trim();
+    // A file or command can itself contain a first-person status update.
+    // Only match evidence obtained after the user's latest request or correction.
+    for (let i=messages.length-1; i>=0 && messages[i].role!=="user"; i--) {
+      if (messages[i].role==="tool" && liveMessage(messages[i]).content.trim()===text) return true;
+    }
+    return false;
+  }
   let remainingToolRounds = config.maxToolRounds ?? 12;
   let continuingAction = false;
   let activeRequest = effectiveRequest.content;
@@ -710,7 +719,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (!directive) session.lastModel = respondingModel;
     if (!result.toolCalls?.length) {
       let answer = result.text || "";
-      if (checkActionAnnouncement && !input.steering?.pending().length && announcesToolAction(answer,activeRequest)) {
+      if (checkActionAnnouncement && !input.steering?.pending().length && announcesToolAction(answer,activeRequest) &&
+          !repeatsToolResult(answer)) {
         input.onToolCommentary?.();
         if (!roundTools.length) throw Error("The tool round limit was reached and the model returned only a progress update.");
         fullText = fullText.slice(0, fullText.length - answer.length);
