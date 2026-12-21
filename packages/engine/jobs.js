@@ -12,9 +12,9 @@ import { readJobLog } from "./job-log.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { findExecutable, toolEnvironment } from "./program.js";
 import { readManifest, withSession } from "./sessions.js";
-import { withWorktreeRun } from "./worktrees.js";
+import { reserveWorktreeRun, withWorktreeRun } from "./worktrees.js";
 
-const worker = fileURLToPath(new URL("./job-worker.js",import.meta.url));
+const defaultWorker = fileURLToPath(new URL("./job-worker.js",import.meta.url));
 const validId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 async function location(home, root, sessionId) {
@@ -34,7 +34,7 @@ function metadata(request,state) {
 function checkMode(session) {
   if ((session.mode ?? "act") !== "act") throw Error("Switch to Act mode before starting a background command.");
 }
-export function jobActions(home, activeTurn) {
+export function jobActions(home, activeTurn, worker=defaultWorker) {
   async function scope({workspace,sessionId}) {
     const root = await fs.realpath(workspace || process.cwd());
     const session = activeTurn?.root === root && activeTurn.session.sessionId === sessionId
@@ -93,6 +93,16 @@ export function jobActions(home, activeTurn) {
           child.unref();
         } catch (error) {
           await publish(dir,{state:"failed",updatedAt:new Date().toISOString(),error:error.message});
+        }
+        if (child?.pid) {
+          // Keep the worktree busy even when the launcher exits before the worker starts.
+          const reserved = await reserveWorktreeRun(home,root,child.pid,id);
+          if (reserved) {
+            // A fast worker may already have released its own copy of this lease.
+            const release = () => fs.rm(reserved.lease,{force:true}).catch(()=>{});
+            if (child.exitCode !== null || child.signalCode) await release();
+            else child.once("exit",release);
+          }
         }
         for (let i=0;i<80;i++) {
           const state=await snapshot(dir,request);
