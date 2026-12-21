@@ -74,8 +74,8 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await prompt.inputValue(),sample);
     await expected.click();
     await choose("unpriced");
-    const longDraft = "Review the draft. ".repeat(4000);
-    await prompt.fill(longDraft);
+    const overBudgetDraft = "Review the draft. ".repeat(4000);
+    await prompt.fill(overBudgetDraft);
     await expected.filter({hasText:"Model context exceeded"}).waitFor();
     await expected.click();
     const fit = page.getByRole("button",{name:"Fits this draft",exact:true});
@@ -91,7 +91,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await fit.click();
     await choose("quick-edit");
     await expected.filter({hasText:"Expected model · quick-edit"}).waitFor();
-    assert.equal(await prompt.inputValue(),longDraft);
+    assert.equal(await prompt.inputValue(),overBudgetDraft);
     assert.ok(await attachment.isVisible());
     await expected.click();
     await page.locator("#modelAutomatic").click();
