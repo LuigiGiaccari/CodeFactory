@@ -2,9 +2,23 @@ function modelPicker(by, post, onSelect) {
   const trigger = by("models"), dialog = by("modelDialog");
   const filters = by("modelFilters"), list = by("modelList");
   const automatic = by("modelAutomatic"), search = by("modelSearch");
+  const fitFilter = by("modelFitFilter"), draftEstimate = by("modelDraftEstimate");
   const labels = {free: "Free", paid: "Paid", unknown: "Price unknown"};
   let catalog = [], favoriteModels = [], filter = "all";
-  let imageRoutes, imageChoices = false;
+  let imageRoutes, imageChoices = false, draft;
+
+  function setFilter(value) {
+    filter = value;
+    for (const button of filters.children) button.setAttribute("aria-pressed", String(button.dataset.filter === value));
+  }
+
+  const inputLimit = model => Number.isFinite(model.inputCapacity)
+    ? Math.floor(model.inputCapacity / draft.multiplier) : null;
+  const supportsImages = model => !draft.images || imageRoutes.models.includes(model.id);
+  function fits(model) {
+    const limit = inputLimit(model);
+    return limit !== null && limit >= draft.tokens && supportsImages(model);
+  }
 
   function showSelection(keepMissing = false) {
     const selected = catalog.find(model => model.id === trigger.value);
@@ -52,6 +66,14 @@ function modelPicker(by, post, onSelect) {
     choice.append(heading);
     if (name !== model.id) choice.append(span("model-id", model.id));
     choice.append(span("model-description", model.description));
+    if (draft) {
+      const limit = inputLimit(model);
+      let detail = limit === null ? "Input limit unknown" :
+        (limit >= draft.tokens ? "Fits estimated input" : "Too small for estimated input") +
+        " · " + limit.toLocaleString() + " usable input tokens";
+      if (!supportsImages(model)) detail += " · No image support";
+      choice.append(span("model-fit", detail));
+    }
     choice.onclick = () => choose(model.id);
 
     const star = document.createElement("button");
@@ -72,7 +94,7 @@ function modelPicker(by, post, onSelect) {
     const ranks = new Map(favoriteModels.map((id, rank) => [id, rank]));
     const query = search.value.trim().toLowerCase();
     const visible = catalog.filter(model => {
-      const inFilter = imageChoices ? imageRoutes.models.includes(model.id) :
+      const inFilter = imageChoices ? imageRoutes.models.includes(model.id) : filter === "fit" ? fits(model) :
         filter === "all" || model.priceTier === filter || (filter === "favorites" && ranks.has(model.id));
       return inFilter && [model.id, model.displayName].some(name => name?.toLowerCase().includes(query));
     });
@@ -82,7 +104,8 @@ function modelPicker(by, post, onSelect) {
     const empty = by("modelEmpty");
     empty.hidden = rows.length > 0;
     empty.textContent = query ? "No matching models in this view." : filter === "favorites" ? "Star a model to see it here."
-      : filter === "all" ? "No models are configured." : "No " + filter + " models in this profile.";
+      : filter === "fit" ? "No model has a known limit that fits this draft. Choose All to inspect limits." :
+      filter === "all" ? "No models are configured." : "No " + filter + " models in this profile.";
     if (focusedRow) {
       const replacement = rows.find(row => row.dataset.model === focusedRow.dataset.model);
       (replacement?.querySelector("." + focus.className) || filters.querySelector("[aria-pressed=true]")).focus();
@@ -118,11 +141,10 @@ function modelPicker(by, post, onSelect) {
   filters.onclick = event => {
     const button = event.target.closest("button[data-filter]");
     if (!button) return;
-    filter = button.dataset.filter;
-    for (const item of filters.children) item.setAttribute("aria-pressed", String(item === button));
+    setFilter(button.dataset.filter);
     render();
   };
-  return (message,draftModel) => {
+  function receive(message,draftModel) {
     if (message.type === "ready") {
       catalog = message.modelCatalog;
       imageRoutes = message.imageRoutes;
@@ -134,5 +156,18 @@ function modelPicker(by, post, onSelect) {
       favoriteModels = message.favoriteModels;
       render();
     }
-  };
+  }
+  function setDraft(estimate, images = false) {
+    draft = Number.isFinite(estimate?.estimatedTokens) ? {
+      tokens:estimate.estimatedTokens, multiplier:estimate.pickerContextMultiplier ?? 1, images
+    } : undefined;
+    fitFilter.hidden = draftEstimate.hidden = !draft;
+    draftEstimate.textContent = draft ? "Estimated input for this draft: " + draft.tokens.toLocaleString() + " tokens" : "";
+    if (!draft && filter === "fit") setFilter("all");
+    if (dialog.open) render();
+  }
+  return {receive, setDraft, openFits() {
+    if (draft) setFilter("fit");
+    open(false);
+  }};
 }

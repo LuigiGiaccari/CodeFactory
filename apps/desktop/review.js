@@ -201,6 +201,9 @@ function reviewComments(change,openChange) {
   const general = by("revision-note"), request = by("request-revision"), send = by("send-revision");
   const entries = () => [...comments.entries()].sort(([a],[b]) => a-b).map(([index,text]) => ({index,text:text.trim()}));
   let selected = null;
+  let lastNote = null;
+  field.onfocus = () => { lastNote = selected; };
+  general.onfocus = () => { lastNote = null; };
   function refresh() {
     const option=by("change-picker").options[selected];
     if (option) option.textContent=option.dataset.label+(comments.has(selected) ? " · Comment" : "");
@@ -270,12 +273,35 @@ function reviewComments(change,openChange) {
   send.onclick = () => {
     if (!send.disabled) window.fileReview.requestChanges(general.value.trim(),entries());
   };
+  const unsent = by("unsent-feedback");
+  function decline() {
+    if (!comments.size && !general.value.trim()) return window.fileReview.decide(false);
+    if (!unsent.open) unsent.showModal();
+  }
+  function keepReviewing() {
+    unsent.close();
+    const index = comments.has(lastNote) ? lastNote : general.value.trim() ? null : comments.keys().next().value;
+    if (index == null) editFeedback(true);
+    else {
+      editFeedback(false);
+      openChange(index);
+      field.focus();
+    }
+  }
+  by("keep-reviewing").onclick = keepReviewing;
+  unsent.oncancel = event => { event.preventDefault(); keepReviewing(); };
+  by("discard-unsent").onclick = () => window.fileReview.decide(false);
+  by("send-unsent").onclick = send.onclick;
+  by("decline").onclick = decline;
+  window.fileReview.onCloseRequest(decline);
   return {select,has:index=>comments.has(index)};
 }
 
 window.fileReview.receive((change) => {
   const by = id => document.getElementById(id);
   const accept = by("accept");
+  const decline = by("decline");
+  decline.onclick = () => window.fileReview.decide(false);
   if (change.kind === "tool") {
     document.title = by("filename").textContent = change.title;
     by("tool-details").textContent = JSON.stringify(change.proposal,null,2);
@@ -313,11 +339,10 @@ window.fileReview.receive((change) => {
     by("file-review").hidden = false;
     accept.textContent = "Apply change";
   }
-  const decline = by("decline");
-  decline.onclick = () => window.fileReview.decide(false);
   accept.onclick = () => window.fileReview.decide(true);
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && !by("unsent-feedback").open) {
+      event.preventDefault();
       if (by("revision-fields").hidden) decline.click();
       else by("cancel-revision").click();
     }

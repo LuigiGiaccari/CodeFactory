@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const {createHash} = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const {clickTool} = require("../../editor/tests/conversation-tools.cjs");
 
 module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   const project=path.join(home,"draft-scope"), file=path.join(project,"context.txt");
@@ -35,11 +36,28 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   const failedRow=page.locator("#chat article").filter({has:page.getByText("draft recovery fixture",{exact:true})});
   const retry=failedRow.getByRole("button",{name:"Edit and retry"});
   await retry.waitFor();
+  const failedReply=page.getByRole("button",{name:"Last reply failed",exact:true});
+  await failedReply.press("Enter");
+  assert.ok(await retry.evaluate(button=>button === document.activeElement));
+  await clickTool(page,"#jobs");
+  await page.locator("#jobCommand").fill("node");
+  await page.locator("#addJobArg").click();
+  await page.locator("#jobArgs input").first().fill("--version");
+  const [approval]=await Promise.all([app.waitForEvent("window"),page.locator("#jobStart").click()]);
+  await approval.getByRole("button",{name:"Run once"}).click();
+  await page.locator("#jobReuse").waitFor();
+  await page.locator("#closeJobs").click();
+  const passedJob=page.getByRole("button",{name:"Background job passed · exit 0",exact:true});
+  await passedJob.press("Enter");
+  await page.locator("#jobMonitorOutput").filter({hasText:/v\d+\.\d+/}).waitFor();
+  await page.locator("#jobMonitorClose").click();
   await page.locator("#new").click();
   await waitDraft("");
   await page.locator('[data-session-id="'+first+'"]').click();
   await waitDraft(newer);
-  await retry.focus();
+  await failedReply.press("Enter");
+  assert.ok(await retry.evaluate(button=>button === document.activeElement));
+  assert.equal(await prompt.inputValue(),newer);
   await page.keyboard.press("Enter");
   assert.equal(await page.locator("#retryText").inputValue(),"draft recovery fixture");
   assert.equal(await page.evaluate(()=>document.activeElement.id),"retryText");
@@ -50,6 +68,8 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   assert.equal(calls.at(-1).messages.at(-1).content,"Revised first request");
   assert.equal(await prompt.inputValue(),newer);
   assert.equal(await page.locator("#sessions").inputValue(),first);
+  assert.equal(await failedReply.count(),0);
+  pass("A passed background job opens its output and a failed reply focuses its retry action without changing the new draft");
   await selectPath(app,page,"#attach",file);
   const contextChip=page.getByRole("button",{name:"Preview context.txt",exact:true});
   await contextChip.waitFor();

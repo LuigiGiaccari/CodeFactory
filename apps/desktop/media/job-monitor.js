@@ -143,12 +143,12 @@
     const item = latestJob();
     toggle.hidden = !item;
     if (!item) return;
-    const label = running.length > 1 ? running.length + " jobs running" :
-      active(item) ? "Job " + item.state : status(item);
+    const label = running.length > 1 ? running.length + " background jobs running" :
+      "Background job " + status(item).toLowerCase();
     toggle.textContent = label + (active(item) ? " · " + duration(item) : "");
     toggle.dataset.state = item.state;
     toggle.title = "Background jobs · " + formatJobCommand(item);
-    toggle.setAttribute("aria-label","Background jobs · " + label);
+    toggle.setAttribute("aria-label",label);
   }
   function closePanel() {
     jobLink=undefined;

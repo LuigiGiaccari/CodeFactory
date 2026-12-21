@@ -313,7 +313,10 @@ async function main() {
     await page.waitForFunction(()=>document.querySelector("#location").textContent==="repair");
     const refused = await openReview(app, () => send(page, repair.prompt));
     await checkCommandReview(refused, root);
+    await page.locator("#attentionPending").filter({hasText:/^1$/}).waitFor();
+    assert.ok(await page.locator("#sideAttentionPane").isHidden());
     await refused.getByRole("button", {name: "Decline"}).click();
+    await page.locator("#attentionPending").waitFor({state:"hidden"});
     await page.getByText(repair.denied, {exact: true}).waitFor();
     await waitIdle(page);
     await assert.rejects(fs.stat(path.join(root, ".test-runs")), {code: "ENOENT"});

@@ -236,7 +236,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
     const model = preview.model ?? preview.excluded.context[0];
     const entry = config.models.find(item => item.id === model);
     const limit = modelInputCapacity(entry ?? {});
+    // Choosing a concrete picker model keeps the draft's preset, even if a directive names another router.
+    const pickerPreset = resolveSelection(config,{profile}).group;
     return {estimatedTokens:routing.estimatedTokens, toolTokens, imageTokens:attachment.tokens,
+      pickerContextMultiplier:pickerPreset.contextMultiplier ?? 1,
       ...(directive && {requestedModel:directive.model,modelDirectiveRange:directive.range}),
       model,inputLimit:Number.isFinite(limit) ? limit : null,contextWindow:entry?.contextWindow ?? null,
       compactAt:model ? Math.ceil(budget(config,model) * (config.compaction?.threshold ?? .9)) : null,
