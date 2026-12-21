@@ -114,7 +114,7 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
     const send = await page.locator("#send").boundingBox();
     assert.ok(bounds && send && bounds.x>=0 && bounds.width+bounds.x<=460 && bounds.y+bounds.height<=send.y);
     assert.ok(send.y+send.height<=620,"Send must stay inside the narrow window");
-    const obstructed=await page.locator(".conversation-buttons button,#send").evaluateAll(buttons=>buttons
+    const obstructed=await page.locator("#conversationActionsToggle,#toolsToggle,#conversationTitle,#send").evaluateAll(buttons=>buttons
       .filter(button=>{
         const box=button.getBoundingClientRect();
         return !button.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));

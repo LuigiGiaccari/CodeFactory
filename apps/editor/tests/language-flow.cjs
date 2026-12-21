@@ -65,7 +65,8 @@ exports.verify=async function(frame,vscode,{send,reply,fresh,native}) {
   const uri=vscode.Uri.file(join(caller));
   const ts=await vscode.workspace.openTextDocument(uri);
   await vscode.window.showTextDocument(ts,vscode.ViewColumn.Beside);
-  await vscode.workspace.openTextDocument(vscode.Uri.file(join(source)));
+  const declaration=await vscode.workspace.openTextDocument(vscode.Uri.file(join(source)));
+  const originalDeclaration=declaration.getText();
   for (let i=0;i<120 && !vscode.languages.getDiagnostics(uri).some(d=>d.code===2322);i++) await delay(250);
   assert.ok(vscode.languages.getDiagnostics(uri).some(d=>d.code===2322),"The installed TypeScript service should report error 2322.");
   await vscode.commands.executeCommand("codefactory.open");
@@ -76,24 +77,22 @@ exports.verify=async function(frame,vscode,{send,reply,fresh,native}) {
     reference:"@typed/measure.ts#L1",expected:"export function measure"});
   await verifyMention(frame,{query:"measure.ts",option:"File · typed/measure.ts",
     reference:"@typed/measure.ts",expected:"export function measure"});
+  async function setQueryField(id,value) {
+    const field=dialog.locator(id);
+    if (!await field.isVisible() || !await field.isEnabled()) return;
+    // CDP text insertion can go to the source editor if native focus changes.
+    // Dispatch the input event on the webview field that owns this query.
+    await field.evaluate((input,text)=>{
+      input.value=text;
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    },value);
+  }
   async function inspect(kind,file,pattern) {
     if (!await dialog.isVisible()) await frame.locator("#editorContext").click();
     await dialog.locator("#contextKind").selectOption(kind);
-    const pathField=dialog.locator("#contextPath");
-    if (await pathField.isVisible()) {
-      // Revealing the chat moves keyboard focus from the source editor into its webview.
-      // Verify the text after leaving the field, before issuing a single provider query.
-      let entered;
-      for (let attempt=0;attempt<3 && entered!==file;attempt++) {
-        await pathField.fill(file);
-        entered=await pathField.evaluate(field=>{field.blur();return field.value;});
-      }
-      assert.equal(entered,file,"The editor context dialog must contain the requested workspace path.");
-    }
-    for (const [id,value] of [["#contextLine","2"],["#contextColumn","25"]]) {
-      const field=dialog.locator(id);
-      if (await field.isVisible() && await field.isEnabled()) await field.fill(value);
-    }
+    await setQueryField("#contextPath",file);
+    await setQueryField("#contextLine","2");
+    await setQueryField("#contextColumn","25");
     await dialog.locator("#queryContext").click();
     const option=dialog.locator("#contextResults option").filter({hasText:pattern}).first();
     try { await option.waitFor({state:"attached"}); }
@@ -112,8 +111,13 @@ exports.verify=async function(frame,vscode,{send,reply,fresh,native}) {
   for (let i=0;i<30 && path.relative(join(source),vscode.window.activeTextEditor?.document.uri.fsPath || "")!=="";i++) await delay(100);
   assert.equal(path.relative(join(source),vscode.window.activeTextEditor.document.uri.fsPath),"");
   assert.equal(vscode.window.activeTextEditor.selection.start.line,0);
+  assert.equal(vscode.window.activeTextEditor.selection.start.character,16);
   await vscode.commands.executeCommand("codefactory.open");
-  await inspect("symbols",source,/measure/);
+  assert.ok(vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputWebview,
+    "Opening CodeFactory must finish activating the chat before returning to the caller.");
+  await inspect("symbols",source,/^measure(?:\(\))? · typed\/measure\.ts:1:17$/);
+  assert.equal(declaration.getText(),originalDeclaration,"A symbol lookup must leave the open declaration intact.");
+  assert.equal(declaration.isDirty,false,"Looking up a symbol must not edit the source buffer.");
   await inspect("diagnostics",caller,/2322|assignable/);
   await dialog.locator("#attachContext").click();
   await dialog.waitFor({state:"hidden"});

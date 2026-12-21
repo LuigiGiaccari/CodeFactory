@@ -53,6 +53,77 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
 
+test("editor shows only the current context query error and clears it on retry",()=>{
+  const ui=view("editor"), status=ui.get("editorContextDialog[role=status]");
+  ui.get("contextKind").value="diagnostics";
+  ui.click("editorContext");
+  const automatic=ui.sent.at(-1).request;
+  ui.get("contextKind").value="symbols";
+  ui.get("contextKind").onchange();
+  ui.get("contextPath").value="typed/measure.ts";
+  ui.click("queryContext");
+  const explicit=ui.sent.at(-1).request;
+  ui.receive({type:"contextResults",request:automatic,items:[],error:"Old query failed"});
+  assert.equal(status.textContent,"Searching…");
+  ui.receive({type:"contextResults",request:explicit,items:[],error:"Language provider timed out"});
+  assert.equal(status.textContent,"Language provider timed out");
+  assert.equal(ui.get("openContext").disabled,true);
+  assert.equal(ui.get("attachContext").disabled,true);
+
+  ui.click("queryContext");
+  const retry=ui.sent.at(-1).request;
+  const item={path:"typed/measure.ts",line:1,column:17,label:"measure"};
+  ui.receive({type:"contextResults",request:retry,items:[item],token:"retry-results"});
+  ui.receive({type:"contextResults",request:explicit,items:[],error:"Earlier query failed"});
+  assert.equal(status.textContent,"");
+  assert.match(ui.get("contextResults").children[0].text,/measure/);
+  ui.click("openContext");
+  assert.deepEqual({...ui.sent.at(-1)},{type:"openContext",index:0,token:"retry-results"});
+});
+
+test("editor ignores context results queued for a previous renderer",()=>{
+  const previous=view("editor");
+  previous.click("editorContext");
+  const oldRequest=previous.sent.at(-1).request;
+  const current=view("editor"), status=current.get("editorContextDialog[role=status]");
+  current.click("editorContext");
+  const item={path:"typed/measure.ts",line:1,column:17,label:"measure"};
+  current.receive({type:"contextResults",request:oldRequest,items:[]});
+  assert.equal(status.textContent,"Searching…");
+  current.receive({type:"contextResults",request:current.sent.at(-1).request,items:[item],token:"current"});
+  current.receive({type:"contextResults",request:oldRequest,items:[]});
+  assert.match(current.get("contextResults").children[0].text,/measure/);
+  assert.equal(current.get("openContext").disabled,false);
+});
+
+test("editor clears the pending search status when a context query changes",()=>{
+  const ui=view("editor"), status=ui.get("editorContextDialog[role=status]");
+  ui.get("contextKind").value="symbols";
+  ui.click("editorContext");
+  const request=ui.sent.at(-1).request;
+  assert.equal(status.textContent,"Searching…");
+  ui.get("contextPath").value="another-file.ts";
+  ui.get("contextPath").oninput();
+  ui.receive({type:"contextResults",request,items:[],error:"Old query failed"});
+  assert.equal(status.textContent,"");
+  assert.equal(ui.get("contextResults").children.length,0);
+  assert.equal(ui.get("attachContext").disabled,true);
+});
+
+test("editor scopes context queries and pending results to the displayed conversation",()=>{
+  const ui=view("editor");
+  const locate=key=>ui.receive({type:"location",workspaceKey:"project",draftKey:key,conversationKey:key});
+  locate("first");
+  ui.click("editorContext");
+  const first=ui.sent.at(-1);
+  assert.equal(first.conversationKey,"first");
+  locate("second");
+  ui.receive({type:"contextResults",request:first.request,items:[],error:"First query failed"});
+  assert.equal(ui.get("editorContextDialog[role=status]").textContent,"");
+  ui.click("queryContext");
+  assert.equal(ui.sent.at(-1).conversationKey,"second");
+});
+
 for (const client of ["desktop","editor"]) test(client+" manages workspace availability and chooses instructions for this chat",()=>{
   const ui=view(client), key="chat", rows=ui.get("resourceRows"), bulk=ui.get("toggleResourceGroup");
   const controls=name=>rows.children.find(row=>row.children.some(node=>node["aria-label"]==="Use "+name+" in this chat")).children;

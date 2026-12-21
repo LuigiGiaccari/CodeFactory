@@ -380,7 +380,7 @@ In **Conversations**, select a chat under **Active conversations** to focus its 
 
 Use the pencil beside a project or conversation to rename it. For chats in the current folder, the row menu offers **Rename** and **Pin**. Search covers titles and saved messages in the current workspace, including older pages. Select a highlighted snippet to jump to that message, or select a matching title to resume at the latest reply. **Open parallel conversation** opens another window.
 
-In Desktop and VS Code, the conversation header has five actions. **Copy** puts the opening prompt on the clipboard, **Rename** changes the saved title, and **Export** saves the visible conversation as Markdown. **Delete** asks for confirmation before removing the conversation from history. **Report a bug** opens the diagnostics and report dialog for that conversation.
+In Desktop, select the saved conversation title to rename it. Open **Actions** beside **Tools** for the conversation ID, **Copy original prompt**, **Rename conversation**, **Export conversation as Markdown**, **Report a bug**, and **Delete conversation**. In VS Code, these actions are buttons in the chat header. Deleting a conversation asks for confirmation.
 
 Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choose a result and **Enter** to open it. For a message match, Desktop scrolls to the matching words in the transcript.
 
@@ -410,7 +410,7 @@ Choose **Ask about these lines** to attach the highlighted code and move to the 
 
 For newly sent attachments, expand the name beneath your Desktop message to inspect the submitted text or selection. The same receipt is available when you reopen the chat, even if the source file has changed. For images, the receipt identifies the image by name and dimensions.
 
-Long text pasted into the Desktop composer appears as a word-count chip. Expand it to read the paste or remove it from the draft. Copying, reopening the draft, and sending use the original text. For a handoff, choose **Save conversation as Markdown…** in Desktop. The file preserves visible turns, speaker order, and code fences and can be reopened through conversation import.
+Long text pasted into the Desktop composer appears as a word-count chip. Expand it to read the paste or remove it from the draft. Copying, reopening the draft, and sending use the original text. For a handoff, choose **Actions → Export conversation as Markdown** in Desktop. The file preserves visible turns, speaker order, and code fences and can be reopened through conversation import.
 
 In Desktop, select multiple files from the attachment picker or drag text files and images from Explorer onto the composer. Review or remove each attachment before sending. The composer lists any files it skipped and why.
 
@@ -502,7 +502,7 @@ node apps/cli/main.js report --session <id> --description "The reply stopped mid
 
 In chat, use `/cost` or `/report`. The desktop and editor also provide conversation totals and a report dialog. Reports are saved in the external user data directory. They include the description, outcome, aggregate usage and diagnostic counts. Including user and assistant messages requires opting in. Review free text for sensitive information before sharing.
 
-Choose **Report a bug** in the Desktop or VS Code chat header. For a saved chat it shows the latest recorded turn outcome, mode, and any available timing, tool count, or HTTP status. It offers guidance for authentication errors, rate limits, and provider outages. The local error details can help you describe an unexpected result. **Add fix request to draft** appends an editable request to investigate and test a fix in the current workspace. For a new chat, the button shows setup guidance and can open a blank GitHub issue without sharing the unsent draft.
+In Desktop, choose **Actions → Report a bug**. In VS Code, choose **Report a bug** in the chat header. For a saved chat it shows the latest recorded turn outcome, mode, and any available timing, tool count, or HTTP status. It offers guidance for authentication errors, rate limits, and provider outages. The local error details can help you describe an unexpected result. **Add fix request to draft** appends an editable request to investigate and test a fix in the current workspace. For a new chat, the button shows setup guidance and can open a blank GitHub issue without sharing the unsent draft.
 
 Choose **Review GitHub issue…** to inspect the title, body, and destination. **Create GitHub issue** files it using your signed-in GitHub CLI account. **Copy body and open GitHub form** copies the reviewed body and opens a blank form in your browser, where you can paste, edit, and submit it. If GitHub cannot confirm whether an issue was created, **Check issues on GitHub** opens the destination so you can look for the diagnostic ID. The default destination is the public CodeFactory repository. Set `reporting.githubRepository` in the private profile to use another repository. Noninteractive callers can run `issue-preview --report <id> --json`, review the result, then run `issue-create --report <id> --confirm <preview-id>`.
 

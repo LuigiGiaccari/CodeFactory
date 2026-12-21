@@ -27,7 +27,7 @@ async function checkComposerLayout(app, page) {
   try {
     for (const size of [[1180,720], [1024,768], [900,650], [460,440]]) {
       await resize(size);
-      for (const id of ["copyPrompt","renameChat","exportChat","deleteChat","troubleshoot","toolsToggle"]) {
+      const checkHeaderControl = async id => {
         const control = page.locator("#"+id);
         const hit = await control.evaluate(element => {
           const box = element.getBoundingClientRect();
@@ -37,7 +37,15 @@ async function checkComposerLayout(app, page) {
               box.y >= 0 && box.bottom <= innerHeight && element.contains(target)};
         });
         assert.ok(hit.visible, "Header control unavailable at " + size.join("×") + ": " + JSON.stringify(hit));
-      }
+      };
+      for (const id of ["conversationTitle","conversationActionsToggle","toolsToggle"]) await checkHeaderControl(id);
+      const actions = page.locator("#conversationActionsToggle");
+      await actions.focus();
+      await actions.press("Enter");
+      for (const id of ["copyPrompt","renameChat","exportChat","deleteChat","troubleshoot"]) await checkHeaderControl(id);
+      assert.match(await page.locator("#conversationRef").innerText(),/^#[0-9a-f]{8}$/);
+      await page.keyboard.press("Escape");
+      assert.ok(await actions.evaluate(node => node === document.activeElement));
       const toolbar = page.locator(".composer-actions");
       const skills = page.locator("#customizations");
       const compact = await toolbar.evaluate(node => node.clientWidth < 760);
@@ -184,6 +192,7 @@ async function main() {
     await page.waitForFunction(() =>
       document.querySelector("#cost").textContent.startsWith("Conversation cost: "),
     );
+    await page.getByRole("button",{name:"Conversation actions",exact:true}).click();
     await page.getByRole("button",{name:"Report a bug",exact:true}).click();
     await page.locator("#diagnosticSummary").filter({hasText:/Latest turn completed/}).waitFor();
     assert.equal(await page.locator("#includeTranscript").isChecked(), false);
@@ -262,7 +271,7 @@ async function main() {
     assert.equal(requests.length, callsBeforeFollowup + 1);
     assert.equal(requests.at(-1).messages.at(-1).content, "First line\nSecond line");
     await routerSettings.verify(page, {desktop:true,profile,observedModels:priorityRequests,reply:"sample answer"});
-    await require("./transcript-flow.cjs")(app,page);
+    await require("./transcript-flow.cjs")(app,page,workspace);
     await require("./workbench-flow.cjs")(app,page);
     await require("./projects-flow.cjs")(app,page,home);
     console.log(

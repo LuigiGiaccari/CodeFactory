@@ -210,12 +210,14 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   }
   by("sideFindText").onclick = () => showDialog();
   by("sideSearchCurrentFile").onclick = () => showDialog(currentFile());
-  by("sidePreviewPane").addEventListener("keydown",event=>{
+  function findInPreview(event) {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.isComposing ||
         event.key.toLowerCase()!=="f" || !currentFile()) return;
     event.preventDefault();
     showDialog(currentFile());
-  });
+  }
+  by("sidePreviewPane").addEventListener("keydown",findInPreview);
+  by("sidePreviewHeader").addEventListener("keydown",findInPreview);
   dialog.addEventListener("close",() => { if (!dialog.open && selected < 0) invalidate(); });
   function changeWorkspace(available) {
     if (dialog.open) dialog.close();

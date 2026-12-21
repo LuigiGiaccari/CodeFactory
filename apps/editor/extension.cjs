@@ -5,6 +5,7 @@ const { pathToFileURL } = require("node:url");
 const { randomBytes } = require("node:crypto");
 const {createEditorContext}=require("./language.cjs");
 const {updateExtension}=require("./update.cjs");
+const {revealPanel}=require("./panel-activation.cjs");
 
 exports.activate = (context) => {
   const panels = new Map();
@@ -36,8 +37,9 @@ exports.activate = (context) => {
   }
   async function open(parallel=false, initialWorkspace) {
     if (!parallel && current) {
-      current.reveal();
-      return starting.get(current) || panels.get(current);
+      const target=current;
+      await revealPanel(target);
+      return starting.get(target) || panels.get(target);
     }
     const assets = vscode.Uri.joinPath(context.extensionUri, "media");
     const currentPanel = vscode.window.createWebviewPanel(

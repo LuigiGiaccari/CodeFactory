@@ -69,6 +69,7 @@ exports.verify = async function verify({ page, workspace, sourceSession }) {
   assert.equal(await last.locator("ul > li").count(), 90);
   assert.equal(await last.locator("pre code").first().textContent(), code);
   assert.equal(await last.getByRole("button", {name: "Copy code"}).count(), 2);
+  await last.getByRole("button",{name:"the retry guide"}).waitFor();
   assert.equal(await last.locator(".reply-file").count(),4);
   assert.equal(await last.locator("pre .reply-file").count(),0);
   await last.getByRole("button",{name:"the retry guide"}).press("Enter");
