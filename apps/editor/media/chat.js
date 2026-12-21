@@ -23,7 +23,18 @@ function conversationCitation(label,target) {
   const context = attachmentControls(by,post);
   const insights = conversationInsights(by,post,estimateDraft);
   const actions = conversationActions(by,post);
-  const suggestions = suggestionControls(by,post);
+  const prompt = by("prompt");
+  const pastes = !editor && by("pastedText") ? compactPasteControls(prompt,by("pastedText"),by("status")) : undefined;
+  const composerText = () => pastes ? pastes.text() : prompt.value;
+  function outgoingText() {
+    const text=composerText();
+    return pastes?.hasPastes() ? text : text.trim();
+  }
+  function setComposer(text,ranges) {
+    if (pastes) pastes.restore(text,ranges);
+    else prompt.value=text;
+  }
+  const suggestions = suggestionControls(by,post,composerText,setComposer);
   const models = modelPicker(by, post, () => {
     if (!editor && draftKey) saveDraft(draftKey+".model",by("models").value);
     estimateDraft();
@@ -33,8 +44,7 @@ function conversationCitation(label,target) {
   const routerSettings = routerSettingsControls(by, post, estimateDraft);
   let before;
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before});};
-  const prompt = by("prompt"),
-    chat = by("chat"),
+  const chat = by("chat"),
     status = by("status");
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
   let schedule, reservedSchedule;
@@ -48,7 +58,7 @@ function conversationCitation(label,target) {
   }
   by("manageSchedule").onclick = () => {
     by("scheduleStatus").textContent = "";
-    by("schedulePrompt").value = prompt.value.slice(0,8000);
+    by("schedulePrompt").value = composerText().slice(0,8000);
     const next = new Date(Date.now()+20*60000);
     by("scheduleAt").value = new Date(next.getTime()-next.getTimezoneOffset()*60000).toISOString().slice(0,19);
     by("scheduleDialog").showModal();
@@ -98,8 +108,8 @@ function conversationCitation(label,target) {
     }));
   }
   function enqueueInput(kind) {
-    const text = prompt.value.trim();
-    if (!runningKey || !text || waiting.length>=20 || kind==="steer" && activeSide) return;
+    const text = outgoingText();
+    if (!runningKey || !text.trim() || waiting.length>=20 || kind==="steer" && activeSide) return;
     const item = {id:crypto.randomUUID(),kind,text,turnKey:runningKey};
     waiting.push(item);
     if (waiting.length===1) held = false;
@@ -148,7 +158,7 @@ function conversationCitation(label,target) {
   let imageRoutes, imageEstimate, imageNames = [], hasMissingAttachments = false;
   const imagePastePending = editor ? undefined : window.createImagePaste?.(by,updateSend);
   function draftText() {
-    return by("retryDialog").open ? by("retryText").value : prompt.value;
+    return by("retryDialog").open ? by("retryText").value : composerText();
   }
   function draftBlocked(requestedModel) {
     const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
@@ -213,6 +223,12 @@ function conversationCitation(label,target) {
     }
   }
   let awaitingDraftReady = false, currentLocation, workspaceKey;
+  function saveComposer(key) {
+    if (!key) return;
+    saveDraft(key,composerText());
+    const ranges=pastes?.ranges();
+    if (ranges) saveDraft(key+".pastes",ranges.length ? JSON.stringify(ranges) : "");
+  }
   function selectDraft(location) {
     workspaceKey = location.workspaceKey;
     if (!editor && currentLocation !== location.conversationKey) awaitingDraftReady = true;
@@ -226,8 +242,9 @@ function conversationCitation(label,target) {
     if (legacy && !readDraft(newKey)) saveDraft(newKey,legacy);
     if (legacy) saveDraft(location.workspaceKey,"");
     if (draftKey && location.firstWorkspace && !readDraft(location.draftKey)) {
-      saveDraft(location.draftKey,prompt.value);
+      saveComposer(location.draftKey);
       saveDraft(draftKey,"");
+      saveDraft(draftKey+".pastes","");
       if (!editor && !readDraft(location.draftKey+".model")) {
         saveDraft(location.draftKey+".model",readDraft(draftKey+".model"));
         saveDraft(draftKey+".model","");
@@ -235,8 +252,9 @@ function conversationCitation(label,target) {
       post("adoptSetupAttachments",{draftKey:location.draftKey});
     }
     if (draftKey && location.adoptFrom===draftKey) {
-      saveDraft(location.draftKey,prompt.value);
+      saveComposer(location.draftKey);
       saveDraft(draftKey,"");
+      saveDraft(draftKey+".pastes","");
       if (!editor) {
         saveDraft(location.draftKey+".model",readDraft(draftKey+".model"));
         saveDraft(draftKey+".model","");
@@ -248,7 +266,7 @@ function conversationCitation(label,target) {
       saveDraft(location.draftKey+".failedIndex",failedIndex);
       saveDraft(draftKey+".failedIndex","");
     } else {
-      prompt.value=readDraft(location.draftKey);
+      setComposer(readDraft(location.draftKey),readDraft(location.draftKey+".pastes"));
       failedMessage=readDraft(location.draftKey+".failed");
       failedSide=readDraft(location.draftKey+".failedSide")==="1";
       failedIndex=readDraft(location.draftKey+".failedIndex");
@@ -345,6 +363,7 @@ function conversationCitation(label,target) {
   }
   function lock(value) {
     locked = value;
+    if (by("exportChat")) by("exportChat").disabled=value;
     if (historyGap) historyGap.disabled = value;
     for (const id of [
       "setup",
@@ -427,6 +446,7 @@ function conversationCitation(label,target) {
       for (const s of m.sessions) by("sessions").add(new Option(s.title || s.sessionId, s.sessionId));
       if (m.sessionId) by("sessions").value = m.sessionId;
       by("report").hidden = !m.sessionId;
+      if (by("exportChat")) by("exportChat").hidden = !m.sessionId;
       by("compact").hidden = !m.sessionId;
       estimateDraft();
     } else if (m.type === "location") {
@@ -531,6 +551,7 @@ function conversationCitation(label,target) {
       by("attachment").textContent = "";
       by("sessions").value = "";
       by("report").hidden = true;
+      if (by("exportChat")) by("exportChat").hidden = true;
       by("compact").hidden = true;
       by("showReport").hidden = true;
       by("previewIssue").hidden = true;
@@ -671,6 +692,7 @@ function conversationCitation(label,target) {
     post("publishIssue", { confirmed: true });
   };
   let reportingKey = "", lastProblem = "", lastIssueUrl = "", reportingEnabled = false;
+  if (by("exportChat")) by("exportChat").onclick=()=>post("exportChat",{conversationKey:reportingKey,title:by("conversationTitle").textContent});
   by("reportFailure").onclick = () => by("report").click();
   by("report").onclick = () => {
     if (!by("sessions").value) {status.textContent = "Select a conversation to report."; return;}
@@ -701,12 +723,12 @@ function conversationCitation(label,target) {
     if (!problem) return;
     const request = "Investigate this conversation problem: " + problem + (lastIssueUrl ? "\nGitHub issue: " + lastIssueUrl : "") +
       "\nIdentify the cause. If the affected source is in this workspace, implement the fix and run a test that verifies it.";
-    const draft = [prompt.value,request].filter(Boolean).join("\n\n");
-    if (draft.length > prompt.maxLength) {
+    const draft = [composerText(),request].filter(Boolean).join("\n\n");
+    if (draft.length > 200000) {
       by("issueReportingScope").textContent = "Shorten the current draft before adding a fix request."; return;
     }
     by("reportDialog").close();
-    prompt.value = draft;
+    setComposer(draft);
     prompt.oninput();
     prompt.focus();
   };
@@ -723,12 +745,12 @@ function conversationCitation(label,target) {
   };
   prompt.oninput = () => {
     suggestions.invalidate();
-    saveDraft(draftKey,prompt.value);
+    saveComposer(draftKey);
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
     estimateDraft();
   };
   function submit(text,clearComposer,{queued=false}={}) {
-    if ((!text && (editor || !imageNames.length)) || (queued ? draftBlocked() : by("send").disabled)) return false;
+    if ((!text.trim() && (editor || !imageNames.length)) || (queued ? draftBlocked() : by("send").disabled)) return false;
     const sideQuestion = !queued && savedSession && by("sideQuestion").checked;
     if (sideQuestion) by("sideQuestion").checked=false;
     submittedAt = clock();
@@ -754,11 +776,11 @@ function conversationCitation(label,target) {
   }
   prompt.form.onsubmit = (e) => {
     e.preventDefault();
-    submit(prompt.value.trim(),true);
+    submit(outgoingText(),true);
   };
   by("editRetry").onclick=()=>{
     if (!failedMessage || locked) return;
-    if (prompt.value && prompt.value!==failedMessage) {
+    if (prompt.value && composerText()!==failedMessage) {
       by("retryText").value=failedMessage;
       by("retryDialog").showModal();
       estimateDraft();

@@ -7,7 +7,7 @@ import { findExecutable, toolEnvironment } from "./program.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { readJson, updateFile as updatePrivateFile } from "./private-json.js";
 import { modelInputCapacity } from "./router.js";
-import { importConversation } from "./transcript.js";
+import { exportConversation, importConversation } from "./transcript.js";
 import { withWorktreeRun } from "./worktrees.js";
 
 const exec = promisify(execFile);
@@ -128,6 +128,7 @@ export function privateActions({home,config,sessionHome=home}) {
       });
     },
     importConversation:args=>withWorktreeRun(sessionHome,args.workspace,()=>importConversation(sessionHome,config,args,home)),
+    exportConversation:args=>exportConversation(sessionHome,args),
   };
 }
 

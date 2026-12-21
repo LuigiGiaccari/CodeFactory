@@ -25,8 +25,11 @@ export function createChatHost(api) {
   const scheduledTrigger = Symbol("scheduled occurrence");
   let restartReview, restartOrigin, restartTrail = [];
   const lifetime=new AbortController();
-  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule"]);
+  const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","getRequestInsights"]);
   const post = (type, data = {}) => api.post({ type, ...data });
+  const approveBudget = pause => api.confirmAction("Raise the conversation budget and continue?",
+    pause.display+"\n\nCurrent threshold: "+pause.currency+" "+pause.amount+
+    "\nNew threshold: "+pause.currency+" "+pause.next+"\nConfirm to resume this request.");
   function armSchedule(item, retryDelay=0) {
     clearTimeout(scheduleTimer);
     offeredSchedule = undefined;
@@ -496,13 +499,28 @@ export function createChatHost(api) {
         const text = message.type === "readPlan" ? await instance.readPlan({workspace,sessionId})
           : await instance.savePlan({workspace,sessionId,text:message.text,previousText:message.previousText});
         post("plan",{ticket:message.ticket,text});
+      } else if (message.type==="getRequestInsights" || message.type==="setConversationBudget") {
+        const key=message.conversationKey;
+        if (key!==conversationKey || !workspace) return;
+        const instance=await getEngine();
+        try {
+          if (message.type==="setConversationBudget") {
+            const result=await instance.setConversationBudget({workspace,sessionId,budget:message.budget,previousBudget:message.previousBudget,
+              ...(!sessionId && {mode,actPermissions:draftPermissions})});
+            if (!sessionId) await refreshSession(result.sessionId);
+          }
+          const state=await instance.requestInsights({workspace,sessionId});
+          if (key===conversationKey) post("requestInsights",{conversationKey:key,...state});
+        } catch (error) {
+          if (key===conversationKey) post("requestInsightsError",{conversationKey:key,message:error.message});
+        }
       } else if (message.type === "setResponseDetail") {
         const instance = await getEngine();
         try { responseDetail = await instance.responseDetail({workspace,value:message.value}); }
         finally { post("responseDetail",{value:responseDetail}); }
       } else if (message.type === "compact") {
         const instance=await getEngine();
-        const result=await instance.compact({workspace,sessionId,model:message.model || undefined});
+        const result=await instance.compact({workspace,sessionId,model:message.model || undefined,approveBudget});
         await refresh();
         post("notice",{text:result.compacted?"Context compacted.":"No earlier turns to compact."});
       } else if (["memory","memorySave","memoryRemove","memorySetting"].includes(message.type)) {
@@ -512,6 +530,12 @@ export function createChatHost(api) {
         if (message.type==="memoryRemove") await instance.removeMemory(fields);
         if (message.type==="memorySetting") await instance.memorySettings({workspace,enabled:message.enabled});
         post("memories",{ticket:message.ticket,entries:await instance.listMemory({workspace}),settings:await instance.memorySettings({workspace})});
+      } else if (message.type === "exportChat" && api.saveTranscript) {
+        if (!workspace || !sessionId || message.conversationKey!==conversationKey) return;
+        const instance=await getEngine();
+        const markdown=await instance.exportConversation({workspace,sessionId,title:message.title});
+        const name=await api.saveTranscript(markdown);
+        if (name) post("notice",{text:"Saved conversation as "+name+"."});
       } else if (message.type === "importChat" || message.type==="importChoice") {
         if (!workspace) throw Error("Choose a workspace for the imported conversation.");
         const instance=await getEngine();
@@ -670,8 +694,9 @@ export function createChatHost(api) {
           const result = await instance.run({
             workspace,
             sessionId,
-            prompt: message.prompt?.trim(),
+            prompt: message.prompt,
             scheduledId,onScheduledStart:start,
+            approveBudget:scheduledId ? undefined : pause=>approval(()=>approveBudget(pause)),
             sideQuestion:message.sideQuestion === true,
             steering:{
               pending:() => steering.slice(),
@@ -731,7 +756,7 @@ export function createChatHost(api) {
             work = error.work;
             replyIndex = error.replyIndex;
             if (message.type==="run") userMessageIndex = error.userMessageIndex;
-            outcome = controller.signal.aborted ? "cancelled" : "failed";
+            outcome = controller.signal.aborted || error.code==="BUDGET_REACHED" ? "cancelled" : "failed";
             if (outcome === "failed" && engine && error.sessionId)
               void reportFailedTurn(engine,error,error.sessionId,conversationKey);
             if (message.type==="run") post("sendFailed",{prompt:message.prompt,index:error.userMessageIndex,sideQuestion:message.sideQuestion === true,
@@ -791,6 +816,7 @@ export function createChatHost(api) {
         const instance = await getEngine();
         signal.throwIfAborted();
         const result = await instance.suggestPrompt({workspace,sessionId,actPermissions:draftPermissions,mode,hideUntilFirstTurn:true,
+          approveBudget:automatic ? undefined : approveBudget,
           followup:automatic,regenerate:automatic && message.regenerate===true,promptAction:message.promptAction,expectedReplyIndex,
           draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal});
         if (automatic && result.followups === false) {
@@ -865,7 +891,7 @@ export function createChatHost(api) {
           typeof message.id === "string" && message.id.length <= 80 && typeof message.text === "string" &&
           message.text.trim() && message.text.length <= 200000 && steering.length < 20 &&
           !steering.some(item => item.id === message.id))
-        steering.push({id:message.id,text:message.text.trim()});
+        steering.push({id:message.id,text:message.text});
       return Promise.resolve();
     }
     if (message.type === "cancel") {
@@ -895,7 +921,7 @@ export function createChatHost(api) {
       runRequested = true;
       busy = new AbortController();
     }
-    const foreground = !["ready","historyPage","jobList","inbox"].includes(message.type);
+    const foreground = !["ready","historyPage","jobList","inbox","getRequestInsights"].includes(message.type);
     const changesContext = startsRun ||
       ["new","resume","fork","openRestartOrigin","returnToRestart","chooseWorkspace","openProject","createProject","reconnectProjectFolder","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
     if (changesContext || (foreground && suggestionRequest?.automatic)) suggestionRequest?.controller.abort();

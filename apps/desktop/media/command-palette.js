@@ -28,6 +28,7 @@
       ["restart","Restart from a message","fork undo turn",conversation],
       ["compact","Compact context","summarize",conversation],
       ["report","Report conversation","problem diagnostics",conversation],
+      ["exportChat","Save conversation as Markdown…","export transcript handoff",conversation],
       ["showReport","Show report file","open report","Create a conversation report."],
       ["previewIssue","Preview GitHub issue","report issue","Create a conversation report."],
       ["openIssue","Open GitHub issue","report issue","Preview the GitHub issue first."],

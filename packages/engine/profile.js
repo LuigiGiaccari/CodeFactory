@@ -239,7 +239,7 @@ export function listModels(profile) {
   return profile.models.map(model => model.id);
 }
 
-function priceTier(model) {
+export function priceTier(model) {
   if (!model.pricing) return model.priceTier ?? "unknown";
   return priceFields.some(field => model.pricing[field] > 0) ? "paid" : "free";
 }

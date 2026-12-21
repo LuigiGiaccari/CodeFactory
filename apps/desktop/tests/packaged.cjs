@@ -127,6 +127,7 @@ async function main() {
     await page.locator("#modelList [data-model=sample]").waitFor({ state: "attached", timeout: 12000 });
     await require("./application-menu.cjs")(app, page);
     await modelPicker.verify(page, "sample answer");
+    await require("../../../tests/request-insights-fixture.cjs")(page);
     await actPermissions.verify(page, id => page.locator('[data-session-id="'+id+'"]').click());
     assert.equal(requests.at(-1).model, "quick-edit");
     await page.waitForFunction(() => document.querySelector("#sessions").options.length === 2);

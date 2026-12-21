@@ -5,6 +5,7 @@ import vm from "node:vm";
 import { randomUUID } from "node:crypto";
 
 const script = (await Promise.all(["context.js","actions.js","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","insights.js","chat.js"].map(name=>fs.readFile(new URL("../media/"+name,import.meta.url),"utf8")))).join("\n");
+const desktopPaste = await fs.readFile(new URL("../../desktop/media/compact-paste.js",import.meta.url),"utf8");
 
 // Drive the packaged chat script through the two real message interfaces.
 // Hosting only the DOM operations used here lets a test deliver replies in an
@@ -13,6 +14,7 @@ function view(client,{saved=new Map(),transcriptSource}={}) {
   const elements = new Map(), sent = [];
   let active, receive;
   const get = id => {
+    if (client==="editor" && id==="pastedText") return null;
     if (!elements.has(id)) elements.set(id,{
       value:"",open:false,disabled:false,children:[],
       focus(){}, reset(){}, setAttribute(name,value) { this[name]=value; },
@@ -27,6 +29,7 @@ function view(client,{saved=new Map(),transcriptSource}={}) {
     return elements.get(id);
   };
   get("prompt").form=get("form");
+  get("prompt").maxLength=200000;
   const storage = {getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value),removeItem:key=>saved.delete(key)};
   const transport = {postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;},
     getState:()=>saved.get("state"),setState:state=>saved.set("state",state)};
@@ -39,11 +42,39 @@ function view(client,{saved=new Map(),transcriptSource}={}) {
   })};
   if (transcriptSource) window.createDesktopTranscript=vm.runInNewContext(transcriptSource+"\ncreateDesktopTranscript",{document});
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
-  vm.runInNewContext(script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage,CustomEvent,crypto:{randomUUID},
+  vm.runInNewContext(client==="desktop" ? desktopPaste+"\n"+script : script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage,CustomEvent,crypto:{randomUUID},
     markdownReply:()=>({append(){}}),...(client==="editor" && {acquireVsCodeApi:()=>transport})});
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
+
+for (const client of ["desktop","editor"]) test(client+" searches request snapshots and scopes threshold changes to the selected conversation",()=>{
+  const ui=view(client), conversationKey="selected";
+  ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});
+  ui.click("openInsights");
+  assert.ok(ui.sent.some(message=>message.type==="getRequestInsights" && message.conversationKey===conversationKey));
+  const state={type:"requestInsights",conversationKey,requests:[{kind:"completion",model:"model",at:"now",
+    sections:[{label:"system",text:"Workspace instructions"}]}],budget:{currency:"USD",amount:2}};
+  ui.receive(state);
+  ui.receive({...state,conversationKey:"old",budget:null});
+  assert.equal(ui.get("budgetAmount").value,"2");
+  ui.get("requestSearch").value="workspace";
+  ui.get("requestSearch").oninput();
+  assert.equal(ui.get("requestPreviews").children[0].open,true);
+  ui.get("requestSearch").value="unmatched";
+  ui.get("requestSearch").oninput();
+  assert.equal(ui.get("requestPreviews").textContent,"No matching sections.");
+  ui.get("budgetAmount").value="3";
+  ui.get("budgetForm").onsubmit({preventDefault(){}});
+  const message=ui.sent.at(-1);
+  assert.equal(message.type,"setConversationBudget");
+  assert.equal(message.conversationKey,conversationKey);
+  assert.deepEqual({...message.budget},{currency:"USD",amount:3});
+  assert.equal(message.previousBudget.amount,2);
+  ui.receive({type:"clear"});
+  assert.equal(ui.get("budgetAmount").value,"");
+  assert.equal(ui.get("requestPreviews").childElementCount,0);
+});
 
 for (const client of ["desktop","editor"]) test(client+" schedules follow-ups, shows remaining runs and cancels the displayed schedule",()=>{
   const ui = view(client), conversationKey = "selected";

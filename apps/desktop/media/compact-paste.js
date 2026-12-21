@@ -1,0 +1,155 @@
+// The textarea edits the short display. Positions, never a search for label
+// text, identify each paste so literal copies of labels stay literal.
+function compactPasteControls(prompt,list,status) {
+  const limit=prompt.maxLength;
+  let display=prompt.value, blocks=[], sequence=0, editRange;
+  const end=block=>block.start+block.label.length;
+  function slice(from,to) {
+    let start=from, text="";
+    for (const block of blocks) {
+      if (end(block)<=from || block.start>=to) continue;
+      text+=display.slice(start,block.start)+block.text;
+      start=end(block);
+    }
+    return text+display.slice(start,to);
+  }
+  function draw() {
+    list.replaceChildren();
+    list.hidden=!blocks.length;
+    for (const block of blocks) {
+      const details=document.createElement("details"), summary=document.createElement("summary");
+      const preview=document.createElement("pre"), remove=document.createElement("button");
+      summary.textContent=block.label.slice(1,-1);
+      preview.textContent=block.text;
+      remove.type="button";
+      remove.textContent="Remove paste "+block.id;
+      remove.onclick=()=>{replace(block.start,end(block),"");prompt.focus();};
+      details.append(summary,preview,remove);
+      list.append(details);
+    }
+  }
+  function lengthLimit() {
+    prompt.maxLength=Math.max(display.length,limit-blocks.reduce((sum,b)=>sum+b.text.length-b.label.length,0));
+  }
+  function reconcile() {
+    const next=prompt.value;
+    if (display===next) return;
+    // Repeated text near the insertion can make a string diff ambiguous.
+    // Anchor the diff at the actual selection recorded by beforeinput.
+    const [from,to]=editRange || [display.length,0];
+    editRange=undefined;
+    let first=0, suffix=0;
+    while (first<Math.min(from,next.length) && display[first]===next[first]) first++;
+    const maxSuffix=Math.min(display.length-to,Math.min(display.length,next.length)-first);
+    while (suffix<maxSuffix && display.at(-1-suffix)===next.at(-1-suffix)) suffix++;
+    const oldLength=blocks.length;
+    blocks=blocks.filter(block=>{
+      if (end(block)<=first) return true;
+      if (block.start<display.length-suffix) return false;
+      block.start+=next.length-display.length;
+      return true;
+    });
+    display=next;
+    if (oldLength!==blocks.length) draw();
+    lengthLimit();
+  }
+  function text() { reconcile(); return slice(0,display.length); }
+  function selection(from=prompt.selectionStart,to=prompt.selectionEnd) {
+    for (const block of blocks) {
+      if (from===to && from>block.start && from<end(block)) return [end(block),end(block)];
+      if (from<end(block) && to>block.start) {
+        from=Math.min(from,block.start);
+        to=Math.max(to,end(block));
+      }
+    }
+    return [from,to];
+  }
+  function blockFor(raw,start) {
+    const id=++sequence, words=raw.match(/\S+/gu)?.length || 0;
+    return {start,id,text:raw,label:"[Paste "+id+" · "+words+" "+(words===1 ? "word" : "words")+"]"};
+  }
+  function replace(from,to,value,block) {
+    blocks=blocks.filter(item=>end(item)<=from || item.start>=to);
+    for (const item of blocks) if (item.start>=to) item.start+=value.length-(to-from);
+    if (block) { blocks.push(block); blocks.sort((a,b)=>a.start-b.start); }
+    prompt.value=display=display.slice(0,from)+value+display.slice(to);
+    prompt.setSelectionRange(from+value.length,from+value.length);
+    draw(); lengthLimit();
+    prompt.dispatchEvent(new Event("input",{bubbles:true}));
+  }
+  prompt.addEventListener("paste",event=>{
+    const raw=event.clipboardData?.getData("text/plain");
+    if (prompt.readOnly || !raw || (raw.length<1000 && raw.split(/\r\n|\n|\r/).length<8)) return;
+    event.preventDefault();
+    reconcile();
+    const [from,to]=selection();
+    if (text().length-slice(from,to).length+raw.length>limit) {
+      status.textContent="The paste would exceed the "+limit.toLocaleString()+" character message limit.";
+      return;
+    }
+    const block=blockFor(raw,from);
+    replace(from,to,block.label,block);
+  });
+  for (const type of ["copy","cut"]) prompt.addEventListener(type,event=>{
+    if (!blocks.length || prompt.selectionStart===prompt.selectionEnd) return;
+    const [from,to]=selection();
+    if (!blocks.some(block=>block.start<to && end(block)>from)) return;
+    event.preventDefault();
+    event.clipboardData.setData("text/plain",slice(from,to));
+    if (type==="cut" && !prompt.readOnly) replace(from,to,"");
+  });
+  prompt.addEventListener("dragstart",event=>{
+    const [from,to]=selection();
+    if (!blocks.some(block=>from<end(block) && to>block.start)) return;
+    event.dataTransfer.setData("text/plain",slice(from,to));
+    event.dataTransfer.effectAllowed="copy";
+  });
+  prompt.addEventListener("beforeinput",event=>{
+    if (!blocks.length) return;
+    if (event.inputType==="historyUndo" || event.inputType==="historyRedo") { editRange=undefined; return; }
+    let {selectionStart:from,selectionEnd:to}=prompt;
+    if (from===to && event.inputType.startsWith("delete")) {
+      if (event.inputType.endsWith("Backward")) from=Math.max(0,from-1);
+      if (event.inputType.endsWith("Forward")) to=Math.min(display.length,to+1);
+    }
+    const overlaps=blocks.some(block=>from<end(block) && to>block.start);
+    if (overlaps) {
+      [from,to]=selection(from,to);
+      // Expand affected atoms before the native edit. Undo can then restore
+      // their real text even after their button and range have disappeared.
+      if (from<to) {
+        const selected=slice(from,to).replace(/\r\n?/g,"\n");
+        replace(from,to,selected);
+        to=from+selected.length;
+      }
+      prompt.setSelectionRange(from,to);
+    }
+    editRange=[from,to];
+  });
+  function ranges() {
+    reconcile();
+    let offset=0;
+    return blocks.map(block=>{
+      const start=block.start+offset;
+      offset+=block.text.length-block.label.length;
+      return [start,block.text.length];
+    });
+  }
+  function restore(full,metadata) {
+    let saved;
+    try { saved=JSON.parse(metadata); } catch { saved=[]; }
+    let last=0;
+    blocks=[]; sequence=0; display=""; editRange=undefined;
+    for (const range of Array.isArray(saved) ? saved : []) {
+      if (!Array.isArray(range)) break;
+      const [start,length]=range;
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start<last || length<1 || start+length>full.length) break;
+      display+=full.slice(last,start).replace(/\r\n?/g,"\n");
+      const block=blockFor(full.slice(start,start+length),display.length);
+      blocks.push(block); display+=block.label; last=start+length;
+    }
+    prompt.value=display+=full.slice(last).replace(/\r\n?/g,"\n");
+    draw(); lengthLimit();
+  }
+  return {text,ranges,restore,hasPastes:()=>blocks.length>0};
+}

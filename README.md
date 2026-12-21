@@ -318,6 +318,8 @@ Choose **Ask about these lines** to attach the highlighted code and move to the 
 
 For newly sent attachments, expand the name beneath your Desktop message to inspect the submitted text or selection. The same receipt is available when you reopen the chat, even if the source file has changed. For images, the receipt identifies the image by name and dimensions.
 
+Long text pasted into the Desktop composer appears as a word-count chip. Expand it to read the paste or remove it from the draft. Copying, reopening the draft, and sending use the original text. For a handoff, choose **Save conversation as Markdown…** in Desktop. The file preserves visible turns, speaker order, and code fences and can be reopened through conversation import.
+
 In Desktop, select multiple files from the attachment picker or drag text files and images from Explorer onto the composer. Review or remove each attachment before sending. The composer lists any files it skipped and why.
 
 To share a screenshot, paste it into the message box with **Ctrl+V**. Select the thumbnail to preview it or remove it from the draft. You can send the image on its own or add a question. If the current model or routing profile cannot accept images, use **Choose image-capable model** beside the composer. The image reaches the model when you send the message.
@@ -360,6 +362,8 @@ In Desktop, choose **Attach selected code**, pick a workspace file and enter its
 
 Each message accepts up to eight attachments. Each selection can span up to 256 lines and 64 KiB. Static PNG, JPEG and WebP files can be up to 4 MiB each and 8 MiB together, with a limit of 32 megapixels and 16,384 pixels per side. Choose a route or model configured to accept images. The provider receives the pixels on that turn, including retries and tool follow-ups. Saved history retains the selected text and an image receipt with the filename and dimensions. Reattach the image to send its pixels on a later turn.
 
+With workspace tools enabled and a vision-capable model available, the agent can use `view_image` to inspect a workspace screenshot produced by a test during the same run. The tool observes the current read permissions. Saved history records the relative path and dimensions.
+
 In a trusted VS Code workspace, **Diagnostics and symbols** lets you inspect file or workspace problems, look up symbols, jump to definitions and references, and inspect hover text and incoming or outgoing calls. Choose a result to open its source or attach it to the conversation. These operations use the installed language providers. The assistant can also query them and receive newly reported diagnostics after an approved edit. CLI and Desktop support selected lines and images independently of an editor language service.
 
 After an approved edit, VS Code compares diagnostics from before and after the write. It reports up to twelve new problems in the edited file and new errors in other workspace files that the language service has analyzed. Providers can report additional diagnostics later.
@@ -375,6 +379,10 @@ Desktop and VS Code estimate input tokens as you type. The estimate includes act
 During a turn, the status line shows the active model and what it is doing, including searching, waiting for approval, compacting context and retrying. When the turn ends, it shows the total elapsed time, time until reply text first appeared, and tool-call count. Reopening the conversation shows the saved engine timings for its latest turn. Compacted conversations read the summary, the recent messages it needs, and previously accumulated costs. Earlier messages remain available through **Load earlier messages**.
 
 ### Costs and reports
+
+Open **Usage** to search the three most recent model requests for the conversation. Expand a preview to inspect the model, operation, instructions, messages, or tool definitions. Shortened sections are marked. The client keeps previews in memory and masks private content and image bytes.
+
+Set a conversation spending threshold in **Usage** by entering the currency and amount. Once recorded charges in that currency reach the threshold, the next potentially paid call pauses. Confirm the displayed increase to continue, or clear the amount for unlimited spending. Calls already in flight can finish above the threshold, and charges with unknown prices remain visible in the ledger. CLI users can set the same threshold with `codefactory cost --session <id> --budget "USD 1.50"` and remove it with `--budget off`.
 
 Choose **Usage** beside the composer to see input and output tokens, cache reads and writes, and the cache hit rate for calls that reported both input and cached tokens. The panel also shows estimated context occupancy, the configured model window, the compaction threshold, and the estimated history size before and after the last compaction.
 

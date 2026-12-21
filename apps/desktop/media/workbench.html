@@ -36,6 +36,7 @@
     </div>
     <div class="menu-section">
       <button id="report" type="button" hidden>Report conversation</button>
+      <button id="exportChat" type="button" hidden>Save conversation as Markdown…</button>
       <button id="showReport" type="button" hidden>Show report file</button>
       <button id="previewIssue" type="button" hidden>Preview GitHub issue</button>
       <button id="openIssue" type="button" hidden>Open GitHub issue</button>
@@ -108,6 +109,7 @@
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
     <form id="composer" aria-label="Compose a message">
       <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate promptHint" rows="2" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
+      <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
       <div class="pending-input">
         <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
           <input type="checkbox" id="sideQuestion"> Side question

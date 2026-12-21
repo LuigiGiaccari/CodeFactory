@@ -272,7 +272,7 @@ function cachePrefix(messages, cacheHistory) {
   return result;
 }
 
-export async function complete({ connection, model, messages, tools, options, promptCache, cacheHistory = true, signal, onText }) {
+export async function complete({ connection, model, messages, tools, options, promptCache, cacheHistory = true, signal, onText, onRequest }) {
   if (!connection || typeof model !== "string" || !model || !Array.isArray(messages)) {
     throw new ProviderError("A provider connection, model name and message list are required.");
   }
@@ -342,6 +342,7 @@ export async function complete({ connection, model, messages, tools, options, pr
 
   try {
     signal?.throwIfAborted();
+    onRequest?.(body);
     requestStarted = true;
     const response = await fetchWithSystemCertificates(url,{method:"POST", headers, body:encoded, signal:requestSignal});
     if (!response.ok) {

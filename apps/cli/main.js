@@ -12,6 +12,7 @@ import { suggest, history } from "./suggestions.js";
 import { updateCLI } from "./update.js";
 import { listOrStarModels } from "./models.js";
 import { readOutputSchema } from "./output-schema.js";
+import { costCommand } from "./cost.js";
 import { permissionCommand, reviewAccess, terminalValue } from "./permissions.js";
 
 const {version} = JSON.parse(await fs.readFile(new URL("../../package.json", import.meta.url), "utf8"));
@@ -43,7 +44,7 @@ const help = `CodeFactory CLI ${version}
   codefactory message send --session <sender> --to <recipient> --text <message>
   codefactory message inbox --session <recipient> [--before <message-id>]
   codefactory suggest --prompt <draft> [--session <id>] [--model <id>]
-  codefactory cost --session <id> [--workspace <dir>] [--json]
+  codefactory cost --session <id> [--workspace <dir>] [--budget "USD 1.50" | --budget off] [--json]
   codefactory report --session <id> --description <text> [--include-transcript] [--github]
   codefactory issue-preview --report <id> [--json]
   codefactory issue-create --report <id> --confirm <preview-id>
@@ -61,6 +62,7 @@ Use --command-approvals <file> to allow only exact one-use commands, or
 const argumentSpec = {
   allowPositionals: true, options: {
     source: { type: "string" },
+    budget: { type: "string" },
     help: { type: "boolean", short: "h" }, version: { type: "boolean" }, install: { type: "boolean" },
     config: { type: "string" }, profile: { type: "string" }, model: { type: "string" },
     "output-schema": {type:"string"}, "review-model": {type:"string"},
@@ -136,6 +138,7 @@ async function main() {
   if (streaming && values.json) throw Error("Choose one output mode: --stream or --json.");
   if (streaming) process.once("SIGTERM", cancel);
   if ("source" in values && command !== "history") throw Error("Use --source with history.");
+  if ("budget" in values && command !== "cost") throw Error("Use --budget with cost.");
   if ("output-schema" in values && (command !== "run" || !values["output-schema"]))
     throw Error("Use --output-schema <schema.json> with run.");
   if ("review-model" in values && (!["run","chat","execute-plan"].includes(command) || !values["review-model"]))
@@ -193,8 +196,7 @@ async function main() {
   }
   if (command==="execute-plan" && !values.session) throw new Error("Select a conversation with a saved plan.");
   if (command === "cost") {
-    const cost = await engine.conversationCost({workspace:values.workspace,sessionId:values.session});
-    if (values.json) output(cost); else console.log(cost.display);
+    console.log(await costCommand(engine,values));
     return;
   }
   if (command === "issue-preview") {
@@ -305,10 +307,12 @@ async function main() {
   let sessionId = values.session;
   let mode = values.mode;
   const access = reviewAccess(reader, questionOptions);
+  const approveBudget = async pause => !!reader && (await reader.question(pause.display + "\nRaise this conversation budget to " +
+    pause.currency + " " + pause.next + " and continue [y/N] ", questionOptions)).toLowerCase() === "y";
   const approveMemory = async ({scope,text})=>!!reader && (await reader.question("Save private "+scope+" note "+JSON.stringify(text)+"? [y/N] ",questionOptions)).toLowerCase()==="y";
   async function runTurn(prompt,executePlan) {
     const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, sideQuestion:values["side-question"],
-      mode:executePlan?"act":mode,executePlan,approveMemory,profile: values.profile, model: values.model,
+      mode:executePlan?"act":mode,executePlan,approveMemory,approveBudget,profile: values.profile, model: values.model,
       outputFormat, reviewModel:values["review-model"],
       workspace: values.workspace, paths: values.path, attachments, signal: controller.signal, approveEdit, approveCommand, ...access,
       allowAutoCommand: approvalFile ? approveCommand : undefined, toolsEnabled: !values["no-tools"],
@@ -346,7 +350,7 @@ async function main() {
         } else if (!sessionId && ["/compact","/cost","/report"].includes(prompt)) {
           console.log("Start a conversation first.");
         } else if (prompt === "/compact") {
-          console.log(JSON.stringify(await engine.compact({workspace:values.workspace,sessionId,model:values.model,signal:controller.signal}),null,2));
+          console.log(JSON.stringify(await engine.compact({workspace:values.workspace,sessionId,model:values.model,signal:controller.signal,approveBudget}),null,2));
         } else if (prompt.startsWith("/remember ")) {
           const note=prompt.slice(10).trim(), local=note.startsWith("--workspace ");
           await engine.addMemory({workspace:values.workspace,scope:local?"workspace":"user",text:local?note.slice(12):note});

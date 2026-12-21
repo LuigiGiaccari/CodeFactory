@@ -76,3 +76,22 @@ test("schema streams emit the validated value and omit unvalidated text events",
   assert.equal(invalid.at(-1).exitCode, 4);
   assert.doesNotMatch(JSON.stringify(invalid), /unvalidated draft/);
 });
+
+test("a batch caller can inspect, raise and remove its conversation budget", async t => {
+  const {workspace, json, run, requests} = await setup(t);
+  const root = await workspace("conversation budget");
+  const first = await json(["run","--workspace",root,"--prompt","First call"]);
+  const context = ["--workspace",root,"--session",first.sessionId];
+  const cost = ["cost",...context];
+  const next = ["run",...context,"--stream","--prompt","Second call"];
+  const limited = await json([...cost,"--budget","USD 0.001"]);
+  assert.deepEqual(limited.budget,{currency:"USD",amount:0.001});
+  const count = requests.length;
+  assert.match(events(await run(next),"failed",1).at(-1).error,/budget reached/i);
+  assert.equal(requests.length,count);
+  assert.equal((await json(cost)).calls,first.cost.calls);
+  await json([...cost,"--budget","USD 5.00"]);
+  events(await run(next),"succeeded",0);
+  assert.equal(requests.length,count+1);
+  assert.equal((await json([...cost,"--budget","off"])).budget,undefined);
+});
