@@ -113,7 +113,9 @@
     if (narrow.matches) collapse();
     by("prompt").focus();
   },sidebarRenameButton);
-  const hierarchy = createConversationHierarchy(by,api,sidebarRenameButton,renderSessions,() => {
+  const hierarchy = createConversationHierarchy(by,api,sidebarRenameButton,() => {
+    if (!filter.value.trim() && !draftsOnly) renderSessions();
+  },() => {
     if (narrow.matches) collapse();
   });
   let attentionTicket = 0;

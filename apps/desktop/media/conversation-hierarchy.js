@@ -136,7 +136,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
       if (activeList && row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
       showSidebarStatus(open,activeList ? {...row,outcome:undefined} : row);
-      if (row.sessionId && (!activeList || row.folder)) {
+      if (row.sessionId) {
         const renameKey = JSON.stringify([row.projectId,row.folder,row.treeId,row.sessionId,title]);
         if (item.dataset.renameKey !== renameKey) {
           setRenameControl(item,{projectId:row.projectId || null,folder:row.folder,treeId:row.treeId,sessionId:row.sessionId},title);
