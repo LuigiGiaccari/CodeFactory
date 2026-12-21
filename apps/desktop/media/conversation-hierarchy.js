@@ -197,7 +197,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
     }
     for (const item of existing.values()) item.remove();
   }
-  function render(filtered,locked,localCount) {
+  function render(filtered,localCount) {
     by("sideHierarchy").hidden = filtered;
     if (filtered) { attachLocal(by("sideFilteredHistory")); return; }
     updateRows(active,snapshot.active,true);
@@ -218,7 +218,6 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
           setRenameControl(state.header,{projectId:project.id},project.name);
         }
       }
-      if (state.add) state.add.disabled = locked;
       const next = groups.children[index] || null;
       if (state.group !== next) {
         if (state.group.isConnected) groups.moveBefore(state.group,next);

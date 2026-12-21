@@ -1421,7 +1421,7 @@ for (const client of ["editor","desktop"]) {
     ui.click("savePermissions");
     assert.equal(ui.sent.at(-1).scope,"defaults");
   });
-  test(client+" opens troubleshooting from the chat, explains saved failures and keeps a refused issue available for browser review",()=>{
+  test(client+" shows saved failures and the local JSON file beside the save button",()=>{
     const ui=view(client), conversationKey="sample";
     ui.receive({type:"ready",sessions:[],conversationKey,presets:[],modelCatalog:[],favoriteModels:[]});
     ui.click("troubleshoot");
@@ -1439,7 +1439,43 @@ for (const client of ["editor","desktop"]) {
     assert.match(ui.get("diagnosticSummary").textContent,/HTTP 429.*0 tool calls/);
     assert.match(ui.get("diagnosticGuidance").textContent,/rate or usage limit/);
     assert.equal(ui.get("description").value,"Provider request failed (HTTP 429).");
-    assert.equal(ui.get("reviewReportIssue").hidden,false);
+    assert.equal(ui.get("reviewReportIssue").hidden,client==="desktop");
+    const save=()=>ui.get("reportForm").onsubmit({preventDefault(){},submitter:{id:"saveLocalReport"}});
+    save();
+    assert.equal(ui.sent.at(-1).reviewIssue,false);
+    assert.equal(ui.get("saveLocalReport").disabled,true);
+    ui.receive({type:"reportError",conversationKey,message:"Cannot write the report."});
+    assert.equal(ui.get("localReportStatus").textContent,"Cannot write the report.");
+    assert.equal(ui.get("saveLocalReport").disabled,false);
+    save();
+    ui.receive({type:"reported",conversationKey:"previous",path:"other.json"});
+    assert.equal(ui.get("saveLocalReport").disabled,true);
+    ui.receive({type:"reported",conversationKey,path:"/reports/test.json"});
+    assert.equal(ui.active(),"reportDialog");
+    assert.equal(ui.get("localReportPath").textContent,"/reports/test.json");
+    assert.doesNotMatch(ui.get("status").textContent || "",/test\.json/);
+    ui.click("openLocalReport");
+    assert.deepEqual({...ui.sent.at(-1)},{type:"showReport",conversationKey});
+    ui.receive({type:"reportError",conversationKey,message:"Could not open the default JSON app."});
+    assert.equal(ui.get("localReportStatus").textContent,"Could not open the default JSON app.");
+    assert.equal(ui.get("localReportResult").hidden,false);
+    assert.equal(ui.get("localReportPath").textContent,"/reports/test.json");
+    ui.click("dismissReport");
+    ui.receive({type:"running",conversationKey:"running"});
+    ui.click("troubleshoot");
+    assert.equal(ui.get("diagnosticSummary").textContent,"Turn in progress");
+    ui.receive({type:"finished",conversationKey:"running",outcome:"cancelled"});
+    ui.receive({type:"runSettled",conversationKey:"running",outcome:"cancelled"});
+    assert.deepEqual({...ui.sent.at(-1)},{type:"troubleshooting",conversationKey:"running"});
+    ui.receive({type:"clear"});
+    assert.equal(ui.get("localReportResult").hidden,true);
+    assert.equal(ui.get("openLocalReport").hidden,true);
+  });
+  if (client==="editor") test("editor keeps a refused issue available for browser review",()=>{
+    const ui=view(client), conversationKey="sample";
+    ui.receive({type:"ready",sessions:[],conversationKey,presets:[],modelCatalog:[],favoriteModels:[]});
+    ui.click("troubleshoot");
+    ui.receive({type:"troubleshooting",conversationKey,diagnostics:{outcome:"failed"}});
     ui.get("reportForm").onsubmit({preventDefault(){},submitter:{id:"reviewReportIssue"}});
     assert.equal(ui.sent.at(-1).reviewIssue,true);
     assert.equal(ui.sent.some(message=>message.type==="publishIssue"),false);
@@ -1455,14 +1491,8 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("publishIssue").disabled,true);
     assert.equal(ui.get("browserIssue").textContent,"Check issues on GitHub");
     ui.click("cancelIssue");
-    ui.receive({type:"running",conversationKey:"running"});
-    ui.click("troubleshoot");
-    assert.equal(ui.get("diagnosticSummary").textContent,"Turn in progress");
-    ui.receive({type:"finished",conversationKey:"running",outcome:"cancelled"});
-    ui.receive({type:"runSettled",conversationKey:"running",outcome:"cancelled"});
-    assert.deepEqual({...ui.sent.at(-1)},{type:"troubleshooting",conversationKey:"running"});
   });
-  test(client+" prepares attachment files and reveals them before or after creating a summary issue",()=>{
+  if (client==="editor") test("editor prepares attachment files and reveals them before or after creating a summary issue",()=>{
     const ui=view(client), conversationKey="sample";
     ui.receive({type:"ready",sessions:[],conversationKey,presets:[],modelCatalog:[],favoriteModels:[]});
     const preview={type:"issuePreview",conversationKey,repository:"example/help",title:"Failed request",body:"Reviewed diagnostics",previewId:"inline"};

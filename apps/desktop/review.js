@@ -328,6 +328,7 @@ window.fileReview.receive((change) => {
   const by = id => document.getElementById(id);
   const accept = by("accept");
   const decline = by("decline");
+  by("review-later").onclick = () => window.fileReview.reviewLater();
   accept.onclick = () => window.fileReview.decide(true);
   decline.onclick = () => window.fileReview.decide(false);
   if (change.kind === "tool") {

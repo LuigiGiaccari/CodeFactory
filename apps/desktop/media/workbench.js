@@ -396,7 +396,7 @@ function createAttachmentChips(by, post, review) {
       }
       previous.delete(key);
       const [select,dismiss] = group.children;
-      select.textContent = tab.title;
+      select.textContent = tab.status === "Approval needed" ? "Approval needed · "+tab.title : tab.title;
 
       select.title = [tab.title,tab.status].filter(Boolean).join(" · ");
       select.setAttribute("aria-label",select.title);

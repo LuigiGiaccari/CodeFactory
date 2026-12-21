@@ -30,7 +30,7 @@ const windowIcon = path.join(__dirname, "media", process.platform === "win32" ? 
 
 function createReviewWindow(parent, title) {
   const window = new BrowserWindow({
-    parent, modal: true, width: 730, height: 560, title,
+    parent, show:false, width: 730, height: 560, title,
     icon: windowIcon,
     backgroundColor: colors[nativeTheme.themeSource],
     autoHideMenuBar: true,
@@ -44,15 +44,21 @@ function createReviewWindow(parent, title) {
   return window;
 }
 
-async function reviewProposal(parent, title, proposal, signal) {
+async function reviewProposal(parent, title, proposal, signal, onReady) {
   const {hunkFeedback,reviewLimits} = require("./media/review-anchors.js");
   if (parent.isDestroyed() || signal?.aborted) return false;
   const window = createReviewWindow(parent, title);
   let outcome = false;
   const close = () => { if (!window.isDestroyed()) window.destroy(); };
+  const fromReview = event => !window.isDestroyed() && window.isVisible() && event.sender === window.webContents &&
+    event.senderFrame === window.webContents.mainFrame && event.senderFrame.url === pathToFileURL(reviewPage).href;
+  const defer = event => {
+    if (!fromReview(event)) return;
+    window.hide();
+    parent.focus();
+  };
   const decide = (event, decision) => {
-    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
-        event.senderFrame.url !== pathToFileURL(reviewPage).href) return;
+    if (!fromReview(event)) return;
     outcome = decision === true;
     if (title === "Review file change" && typeof decision?.revision === "string") {
       const revision = decision.revision.trim();
@@ -64,6 +70,7 @@ async function reviewProposal(parent, title, proposal, signal) {
   };
   const closed = new Promise(resolve => window.once("closed", resolve));
   ipcMain.on("codefactory:review-decision", decide);
+  ipcMain.on("codefactory:review-later", defer);
   signal?.addEventListener("abort", close, { once: true });
   window.webContents.once("render-process-gone", close);
   try {
@@ -74,6 +81,7 @@ async function reviewProposal(parent, title, proposal, signal) {
       window.webContents.send("codefactory:review-close");
     });
     window.webContents.send("codefactory:proposal", proposal);
+    onReady(window);
     await closed;
     return signal?.aborted || parent.isDestroyed() ? false : outcome;
   } catch (error) {
@@ -81,6 +89,7 @@ async function reviewProposal(parent, title, proposal, signal) {
     throw error;
   } finally {
     ipcMain.off("codefactory:review-decision", decide);
+    ipcMain.off("codefactory:review-later", defer);
     signal?.removeEventListener("abort", close);
     close();
   }
@@ -120,7 +129,7 @@ async function initialize() {
   function publishTabs() {
     const tabs = Array.from(conversations.values(), chat => ({
       id:chat.contents.id, title:chat.title || chat.attention?.title || "New conversation",
-      status:chat.attention?.status, running:chat.host.isRunning(),
+      status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),
     }));
     for (const chat of conversations.values()) chat.send({type:"conversationTabs",tabs,current:chat.contents.id,active:activeTab?.contents.id});
   }
@@ -558,7 +567,7 @@ async function initialize() {
     }
     if (msg?.type === "ready") publishTabs();
     if (msg?.type === "newConversationTab") {
-      void trackAction("openConversationTab",openConversation(chat.workspace(),true,chat.projectId())).catch(error =>
+      void trackAction("openConversationTab",openConversation(chat.workspace(),true,chat.projectId(),chatLocation(chat))).catch(error =>
         chat.send({type:"error",background:true,message:error.message}));
     } else if (msg?.type === "selectConversationTab") {
       const target = Array.from(conversations.values()).find(item => item.contents.id === msg.id);
@@ -570,7 +579,9 @@ async function initialize() {
         chat.send({type:"error",background:true,message:error.message}));
     } else if (msg?.type === "new" || (msg?.type === "openProject" && msg.newChat)) {
       // Restore editing even when the host declines a stale request or setup is incomplete.
-      void trackAction("newConversation", chat.host.handle(msg)).finally(() => chat.send({type:"newDraftSettled"}));
+      const start = chat.host.isRunning() || msg.openInTab ? openDraftTab(chat,msg) : chat.host.handle(msg);
+      void trackAction("newConversation",start).catch(error =>
+        chat.send({type:"error",background:true,message:error.message})).finally(() => chat.send({type:"newDraftSettled"}));
     } else void trackAction(msg?.type, chat.host.handle(msg));
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false));
@@ -658,6 +669,38 @@ async function initialize() {
     const tree = chat.host.activeTree();
     return {folder:chat.workspace(),...(tree && {treeId:tree.id,treeLabel:tree.branch || tree.title || path.basename(tree.workspace)})};
   }
+  async function multiFolderDraft(project,folder,request) {
+    if (request.readFolders === undefined) return;
+    if (!request.newChat || request.sessionId || request.treeId || !Array.isArray(request.readFolders) ||
+        !request.readFolders.length || request.readFolders.some(dir => !project.folders.includes(dir)))
+      throw Error("Choose additional folders from this project for a new conversation.");
+    return createProjectConversation({home:projectHome(dataHome(),project),
+      preferencesHome:dataHome(),workspace:folder,folders:request.readFolders});
+  }
+  async function openDraftTab(origin,request) {
+    if (request.workspaceKey && request.workspaceKey !== origin.workspaceKey) return;
+    if (request.type === "new") {
+      const folder = origin.workspace();
+      if (origin.projectId() && folder) await save(s => standaloneHistory(s,folder));
+      return openConversation(folder,true,undefined,origin.projectId() ? {} : chatLocation(origin));
+    }
+    const project = projectById(settings,request.id);
+    const folder = await availableFolder(project,request.folder);
+    if (!folder) throw Error("Reconnect this project folder before opening a conversation.");
+    const sessionId = await multiFolderDraft(project,folder,request);
+    return openConversation(folder,true,project.id,{sessionId});
+  }
+  function recentFolders(saved, current) {
+    const recent = [];
+    for (const dir of [current, saved.workspace, ...(Array.isArray(saved.recentWorkspaces) ? saved.recentWorkspaces : [])]) {
+      if (typeof dir === "string" && path.isAbsolute(dir) && !recent.some(item => sameFolder(item,dir))) recent.push(dir);
+    }
+    return recent.slice(0,8);
+  }
+  function standaloneHistory(saved,folder) {
+    return {standaloneWorkspaces:[...new Set([...(saved.standaloneWorkspaces || []),folder])],
+      recentWorkspaces:recentFolders(saved,folder)};
+  }
   const rowKey = (projectId,physical,id) => JSON.stringify([projectId,physical,id]);
   let sidebarRead;
   ipcMain.handle("codefactory:sidebar-conversations",async event => {
@@ -697,6 +740,7 @@ async function initialize() {
   function focusChat(chat) {
     if (activeTab !== chat) {
       if (activeTab) {
+        for (const review of activeTab.reviews) review.hide();
         activeTab.browser.setActive(false);
         if (activeTab.view) chat.win.contentView.removeChildView(activeTab.view);
       }
@@ -712,6 +756,7 @@ async function initialize() {
     }
     if (chat.win.isMinimized()) chat.win.restore();
     chat.win.show();
+    for (const review of chat.reviews) review.show();
     const child = chat.win.getChildWindows().find(child => child.isVisible());
     if (child) child.focus();
     else chat.contents.focus();
@@ -959,14 +1004,7 @@ async function initialize() {
       const folder = await availableFolder(project,replacement ?? request.folder);
       const choosingChat = request.sessionId !== undefined || request.newChat === true;
       if (!folder && choosingChat) throw Error("Reconnect this project folder before opening a conversation.");
-      let createdSession;
-      if (request.readFolders !== undefined) {
-        if (!request.newChat || request.sessionId || request.treeId || !Array.isArray(request.readFolders) ||
-            !request.readFolders.length || request.readFolders.some(dir => !project.folders.includes(dir)))
-          throw Error("Choose additional folders from this project for a new conversation.");
-        createdSession = await createProjectConversation({home:projectHome(dataHome(),project),
-          preferencesHome:dataHome(),workspace:folder,folders:request.readFolders});
-      }
+      const createdSession = await multiFolderDraft(project,folder,request);
       const key = workspaceIdentity(project,folder);
       const home = projectHome(dataHome(),project);
       let sessionRoot = folder;
@@ -1006,13 +1044,6 @@ async function initialize() {
       }
       reportSetup();
       return true;
-    }
-    function recentFolders(saved, current) {
-      const recent = [];
-      for (const dir of [current, saved.workspace, ...(Array.isArray(saved.recentWorkspaces) ? saved.recentWorkspaces : [])]) {
-        if (typeof dir === "string" && path.isAbsolute(dir) && !recent.some(item => sameFolder(item,dir))) recent.push(dir);
-      }
-      return recent.slice(0,8);
     }
     function reportSetup() {
       if (activeTab === chat && !win.isDestroyed()) win.setTitle(conversationTitle());
@@ -1063,6 +1094,15 @@ async function initialize() {
           const folders = project.folders.filter(folder => !missing.includes(folder));
           return selectedProjectRoots({home:scope,preferencesHome:dataHome(),workspace,folders});
         }})});
+    }
+    const reviews = new Set();
+    function review(title,proposal,signal) {
+      return reviewProposal(win,title,proposal,signal,window => {
+        reviews.add(window);
+        window.once("closed",() => { reviews.delete(window); publishTabs(); });
+        if (activeTab === chat) window.show();
+        publishTabs();
+      });
     }
     const host = createChatHost({
       workspaceMentions,
@@ -1208,8 +1248,7 @@ async function initialize() {
         const folder = currentWorkspace;
         await save(s => ({...(!secondary && {projectId:null,workspace:folder,
           ...(folder && {taskTrees:{...s.taskTrees,[folder]:null},selectedSessions:{...s.selectedSessions,[folder]:null}})}),
-          ...(folder && {standaloneWorkspaces:[...new Set([...(s.standaloneWorkspaces || []),folder])],
-            recentWorkspaces:recentFolders(s,folder)})}));
+          ...(folder && standaloneHistory(s,folder))}));
         currentProjectId = undefined;
         if (folder) {
           trees.set(folder,null);
@@ -1264,21 +1303,25 @@ async function initialize() {
         }
         throw Error("Choose a file inside this conversation’s workspace or one of its additional read folders.");
       },
-      showReport: async (filename) => shell.showItemInFolder(filename),
-      showIssueAttachment: filename => shell.showItemInFolder(filename),
+      manualReportIssues: false,
+      showReport: async filename => {
+        if (!(await fs.lstat(filename)).isFile() || path.extname(filename).toLowerCase() !== ".json")
+          throw Error("The saved report must be a JSON file.");
+        const error = await shell.openPath(filename);
+        if (error) throw Error("Could not open the report in the default JSON app. "+error);
+      },
       openIssue: (url) => shell.openExternal(url),
-      copyIssueBody: text => clipboard.writeText(text),
       canAutoAct: (_proposal, signal) => !contents.isDestroyed() && !signal?.aborted,
-      approveTool: (title,proposal,signal) => reviewProposal(win,title,{kind:"tool",title,proposal},signal),
-      approveCommand: (proposal, signal) => reviewProposal(win, "Review command", {...proposal, kind:"command"}, signal),
+      approveTool: (title,proposal,signal) => review(title,{kind:"tool",title,proposal},signal),
+      approveCommand: (proposal, signal) => review("Review command", {...proposal, kind:"command"}, signal),
       approve: async (change, signal, compare) => {
         const proposal = compare ? {...change,comparison:await compare()} : change;
         return reviewRevision(proposal,signal,previous =>
-          reviewProposal(win,"Review file change",{...proposal,previous},signal));
+          review("Review file change",{...proposal,previous},signal));
       },
     });
     const crashMonitor = monitorChatWindow(contents, crashStore);
-    const chat = {win,view,contents,conversationTitle,host,browser,crashMonitor,initialSession,secondary,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
+    const chat = {win,view,contents,conversationTitle,host,browser,reviews,crashMonitor,initialSession,secondary,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
       hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined,
       settingsFile(kind) {
         if (kind === "profile") return path.resolve(activeProfile?.file || settings.profile || process.env.CODEFACTORY_PROFILE || defaultProfilePath());

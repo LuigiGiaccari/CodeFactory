@@ -47,7 +47,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     searchScope.value = selected;
   }
   function updateNewChatControls() {
-    const unavailable = running || !workspace || missing.has(workspace);
+    const unavailable = !workspace || missing.has(workspace);
     by("projectNewChat").disabled = unavailable;
     by("projectMultiChat").disabled = unavailable || !project?.folders.some(path => path !== workspace && !missing.has(path));
   }
@@ -212,7 +212,6 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
       const edit = renameButton({projectId:item.id},item.name);
       const add = newProjectConversationButton(item.id,openChat);
       labelProjectConversationButton(add,item.name);
-      add.disabled = running;
       button.parentElement.append(add,edit);
       if (focus?.newProjectChat === item.id) add.focus({preventScroll:true});
       if (focus?.renameKey === edit.dataset.renameKey) edit.focus({preventScroll:true});
@@ -260,7 +259,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
   };
 
   by("projectMultiChat").onclick = () => {
-    if (running || !project) return;
+    if (!project) return;
     const choices = by("projectReadFolders");
     for (const label of choices.querySelectorAll("label")) label.remove();
     by("projectPrimary").textContent = "Edits and commands use " + workspace;
@@ -277,7 +276,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     multiDialog.showModal();
   };
   multiDialog.addEventListener("close",() => {
-    if (multiDialog.returnValue !== "start" || running) return;
+    if (multiDialog.returnValue !== "start") return;
     const readFolders = Array.from(by("projectReadFolders").querySelectorAll(":checked"),input => input.value);
     startProjectDraft({id:project.id,folder:workspace,readFolders},openChat);
   });
@@ -295,7 +294,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     }
     if (message.type === "running" || message.type === "finished" || (message.type === "error" && !message.background)) {
       running = message.type === "running";
-      for (const button of by("sideProjectsPane").querySelectorAll("button:not([data-chat])")) button.disabled = running;
+      for (const button of by("sideProjectsPane").querySelectorAll("button:not([data-chat],[data-new-project-chat])")) button.disabled = running;
       updateNewChatControls();
     }
   });

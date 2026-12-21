@@ -297,6 +297,35 @@ module.exports = async function verifyProjects(app,page,home) {
   const ownerWindows = () => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().map(win=>win.id).sort());
   const originalWindows = await ownerWindows();
   const {openTab,closeTab,focusTab} = require("./conversation-tab.cjs");
+  const projectTab = await openTab(app,() => projectGroup.getByRole("button",{name:"New conversation in "+design,exact:true}).click());
+  try {
+    await projectTab.waitForFunction(title => document.getElementById("activeProjectName").textContent === title &&
+      !document.getElementById("prompt").readOnly,design);
+    assert.equal(await projectTab.locator("#sessions").inputValue(),"");
+    const prompt = "Run the second project conversation";
+    await projectTab.locator("#prompt").fill(prompt);
+    await projectTab.locator("#send").click();
+    await projectTab.locator("#chat").getByText("Second project request is streaming",{exact:true}).waitFor();
+    await focusTab(app,page);
+    assert.ok(await page.locator("#cancel").isEnabled());
+    assert.equal(await page.locator("#chat").getByText(prompt,{exact:true}).count(),0);
+    await focusTab(app,projectTab);
+    await projectTab.locator("#cancel").click();
+    await projectTab.waitForFunction(() => document.getElementById("cancel").disabled);
+    assert.equal(await projectTab.locator("#chat").getByText("pending",{exact:true}).count(),0);
+  } finally { await closeTab(projectTab); }
+  assert.ok(await page.locator("#cancel").isEnabled(),"Stopping the second conversation must leave the first running");
+  const standaloneTab = await openTab(app,() => page.locator("#new").click());
+  try {
+    await standaloneTab.waitForFunction(() => !document.getElementById("prompt").readOnly && !document.getElementById("sessions").value);
+    assert.ok(await standaloneTab.locator("#activeProjectName").isHidden());
+  } finally { await closeTab(standaloneTab); }
+  const centralTab = await openTab(app,() => page.locator("#newConversationTab").click());
+  try {
+    await centralTab.waitForFunction(title => document.getElementById("activeProjectName").textContent === title &&
+      !document.getElementById("prompt").readOnly && !document.getElementById("sessions").value,design);
+  } finally { await closeTab(centralTab); }
+  console.log("The project + opened a second streaming chat. Stopping it and opening a standalone chat left the first request running.");
   const targetId = await saved.getAttribute("data-session-id");
   const target = await openTab(app,() => saved.click());
   try {

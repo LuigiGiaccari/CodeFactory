@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld("fileReview", {
   decide(approved) {
     ipcRenderer.send("codefactory:review-decision", approved === true);
   },
+  reviewLater() {
+    ipcRenderer.send("codefactory:review-later");
+  },
   requestChanges(note,comments) {
     ipcRenderer.send("codefactory:review-decision", {revision:note,comments});
   },

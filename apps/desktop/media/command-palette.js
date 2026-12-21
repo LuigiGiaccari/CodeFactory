@@ -36,9 +36,8 @@
       ["compact","Compact context","summarize",conversation],
       ["report","Report conversation","problem diagnostics",conversation],
       ["exportChat","Save conversation as Markdown…","export transcript handoff",conversation],
-      ["showReport","Show report file","open report","Create a conversation report."],
-      ["previewIssue","Preview GitHub issue","report issue","Create a conversation report."],
-      ["openIssue","Open GitHub issue","report issue","Preview the GitHub issue first."],
+      ["showReport","Open report file","open report","Create a conversation report."],
+      ["openIssue","Open GitHub issue","report issue","Available after an automatic failure report."],
       ["toggleSuggestions","","inline follow-up suggestions"],
     ],
     Settings: [

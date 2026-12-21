@@ -816,7 +816,7 @@
     by("sidePinnedHeading").hidden = !hasPins;
     by("sideHistoryHeading").textContent = query ? "Search results" : "Chats";
     list.setAttribute("aria-label",query ? "Matching conversations" : "Saved conversations");
-    hierarchy.render(!!query,locked,list.childElementCount + pinnedList.childElementCount);
+    hierarchy.render(!!query,list.childElementCount + pinnedList.childElementCount);
     if (rowMenu.matches(":popover-open") && !triggerFor(menuFor)) rowMenu.hidePopover();
     const notice = query ? searchNotice : "";
     by("sideSessionEmpty").hidden = !notice;

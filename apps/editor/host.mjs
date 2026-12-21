@@ -71,6 +71,7 @@ export function createChatHost(api) {
     if (!lifetime.signal.aborted && engine === instance) post("providerBudget",{budget});
   }
   async function showIssuePreview(instance,attachmentMode=false) {
+    if (api.manualReportIssues === false) return;
     issuePreview = {...await instance.prepareIssue({reportId,attachmentMode}),conversationKey};
     const {repository,title,body,previewId,attachments=[]} = issuePreview;
     post("issuePreview",{repository,title,body,previewId,conversationKey,uncertain:uncertainSubmission,
@@ -886,9 +887,10 @@ export function createChatHost(api) {
         issuePreview = undefined;
         issueUrl = undefined;
         uncertainSubmission = undefined;
-        post("reported", { path: report.path });
+        post("reported", { path: report.path, conversationKey });
         if (message.reviewIssue === true) await showIssuePreview(instance);
       } else if (message.type === "showReport") {
+        if (message.conversationKey !== undefined && message.conversationKey !== conversationKey) return;
         if (reportPath) await api.showReport(reportPath);
       } else if (message.type === "previewIssue") {
         if (!reportId) throw Error("Save a local report first.");
@@ -1111,6 +1113,10 @@ export function createChatHost(api) {
         return;
       }
       const description=error.name==="AbortError" ? "Request cancelled." : String(error.message || "The request failed.");
+      if (message.type==="report" || (message.type==="showReport" && message.conversationKey !== undefined)) {
+        post("reportError",{conversationKey,message:description});
+        return;
+      }
       if (message.type==="queryContext") {
         contextQueryError(message,description);
         return;

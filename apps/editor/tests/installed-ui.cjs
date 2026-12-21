@@ -125,7 +125,8 @@ async function report(frame) {
   assert.equal(await form.locator("#automaticIssues").isChecked(),false);
   await form.getByRole("textbox",{name:"Describe the problem",exact:true}).fill("Review this answer.");
   await click(form,"Save local report");
-  await frame.getByRole("button",{name:"Show report file",exact:true}).waitFor();
+  await form.locator("#localReportPath").waitFor();
+  await form.locator("#dismissReport").click();
   await click(frame,"Preview GitHub issue");
   const preview=frame.locator("#issueDialog[open]");
   assert.ok(await preview.getByRole("textbox",{name:"Issue title",exact:true}).inputValue());
