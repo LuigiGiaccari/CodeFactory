@@ -79,6 +79,23 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   const drawer = page.locator("#projectToolDrawer");
   await drawer.locator('#sideTree [data-path="rail notes.txt"]').click();
   await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value.includes("working version"));
+  await drawer.locator("#sideExpandFile").press("Enter");
+  const size=await app.evaluate(({BrowserWindow})=>{
+    const window=BrowserWindow.getAllWindows()[0], previous=window.getContentSize();
+    window.setContentSize(660,500);
+    return previous;
+  });
+  try {
+    await page.waitForFunction(()=>innerWidth<=760 && document.body.classList.contains("side-collapsed") &&
+      !document.querySelector("#fileReader").hidden && document.activeElement.id==="sideFilePreview");
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({state:"hidden"});
+    assert.ok(await page.locator("#prompt").evaluate(input=>input===document.activeElement));
+  } finally {
+    await app.evaluate(({BrowserWindow},previous)=>BrowserWindow.getAllWindows()[0].setContentSize(...previous),size);
+  }
+  await page.locator("#railFiles").click();
+  await drawer.locator("#sidePreviewPane").waitFor();
   await page.locator("#railFiles").click();
   await drawer.waitFor({state:"hidden"});
   await git("rm","-q","--cached","-f","--","rail notes.txt");

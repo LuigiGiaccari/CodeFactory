@@ -14,12 +14,14 @@ function openWindow(storage) {
     focus() { document.activeElement=this; }
   })};
   const strip=document.createElement(), pin=document.createElement(), opened=[];
-  const controls={sideFileTabs:strip,sidePinFile:pin,sideTabPin:{content:{cloneNode:()=>({})}}};
+  const readerFilename=document.createElement(), readerFolder=document.createElement();
+  const controls={sideFileTabs:strip,sidePinFile:pin,sideTabPin:{content:{cloneNode:()=>({})}},
+    sideFileWorkspace:{textContent:"ledger"},readerFilename,readerFolder};
   const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout,ResizeObserver:class { observe() {} }});
   const tabs=createFileTabs(id=>controls[id],{
     getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)
   },location=>opened.push(location));
-  return {tabs,strip,pin,opened};
+  return {tabs,strip,pin,opened,readerFilename,readerFolder};
 }
 
 test("pins reopen in their own workspace with selection and page metadata, reading content on activation",()=>{
@@ -29,6 +31,8 @@ test("pins reopen in their own workspace with selection and page metadata, readi
     start:12,end:27,direction:"backward",top:115,left:20,pagePositions:new Map([[1,{top:75}]]),
     text:"this file content must never enter pin storage"};
   first.tabs.show(location);
+  assert.equal(first.readerFilename.textContent,"keep.js");
+  assert.equal(first.readerFolder.textContent,"ledger / src");
   first.pin.onclick();
   first.tabs.show({path:"scratch.txt",revision:"2"});
   first.tabs.show({path:"another.txt",revision:"3"});
@@ -48,12 +52,17 @@ test("pins reopen in their own workspace with selection and page metadata, readi
 });
 
 test("pins with the same relative path respect each chat's repository selection",()=>{
-  const {tabs,strip,pin,opened}=openWindow(new Map());
+  const {tabs,strip,pin,opened,readerFilename,readerFolder}=openWindow(new Map());
   tabs.scope("workspace");
   tabs.roots(["other"]);
   const primary={path:"README.md",repository:"",repositoryLabel:"app",revision:"a"};
   const secondary={path:primary.path,repository:"other",repositoryLabel:"library",revision:"b"};
-  for (const file of [primary,secondary]) { tabs.show(file); pin.onclick(); }
+  for (const file of [primary,secondary]) {
+    tabs.show(file);
+    assert.equal(readerFilename.textContent,"README.md");
+    assert.equal(readerFolder.textContent,file.repositoryLabel);
+    pin.onclick();
+  }
   assert.deepEqual(strip.children.map(tab=>tab.textContent),["app / README.md","library / README.md"]);
   tabs.show(undefined);
   tabs.roots([]);
