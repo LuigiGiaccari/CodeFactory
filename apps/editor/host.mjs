@@ -31,6 +31,7 @@ export function createChatHost(api) {
   const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights"]);
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","editSchedule"]);
   const post = (type, data = {}) => api.post({ type, ...data });
+  const contextQueryError = (message,error) => post("contextResults",{request:message.request,items:[],error});
   function onUsageChanged({sessionId:owner}) {
     if (lifetime.signal.aborted) return;
     activeUsageSession=owner;
@@ -1057,13 +1058,15 @@ export function createChatHost(api) {
         post("jobMonitor",{ticket:message.monitorTicket,error:String(error.message || "Could not read background jobs.")});
         return;
       }
+      const description=error.name==="AbortError" ? "Request cancelled." : String(error.message || "The request failed.");
+      if (message.type==="queryContext") {
+        contextQueryError(message,description);
+        return;
+      }
       post("error", {
         background:concurrentActions.has(message.type),
         ...(message.ticket!==undefined && {ticket:message.ticket}),
-        message:
-          error.name === "AbortError"
-            ? "Request cancelled."
-            : String(error.message || "The request failed."),
+        message:description,
       });
     }
   }
@@ -1198,11 +1201,15 @@ export function createChatHost(api) {
     if ((runRequested || activeUsageSession) && usageReads.has(message.type)) return dispatch(message);
     // A reloaded renderer needs the committed transcript when the active run settles.
     if (runRequested && message.type !== "ready") {
+      if (message.type==="queryContext") {
+        contextQueryError(message,"Wait for the current response to finish before searching editor context.");
+        return Promise.resolve();
+      }
       const scoped = sessionId || (activeJobSession && message.monitorTicket!==undefined && ["jobList","jobCancel"].includes(message.type));
       return scoped && concurrentActions.has(message.type) ? dispatch(message) : Promise.resolve();
     }
     const startsRun = message.type === "run" || message.type === "executePlan";
-    const origin = startsRun && (message.conversationKey ?? conversationKey);
+    const origin = message.conversationKey ?? conversationKey, originWorkspace=workspace;
     if (startsRun) {
       context.clearMentions();
       estimation?.abort();
@@ -1219,6 +1226,10 @@ export function createChatHost(api) {
     // Keep reports, previews and workspace changes in arrival order, including
     // while a native dialog is open. Stop remains available outside this queue.
     const result = enqueue(() => {
+      if (message.type==="queryContext" && (origin!==conversationKey || originWorkspace!==workspace)) {
+        contextQueryError(message,"The workspace or conversation changed. Search again.");
+        return;
+      }
       if (startsRun && origin!==conversationKey) {
         post("error",{message:"The selected conversation changed before the turn started."});
         return;

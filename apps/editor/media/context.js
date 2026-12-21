@@ -243,7 +243,7 @@ function composerMentions(by,post,links,draft) {
 function attachmentControls(by,post,draft) {
   const click=(id,fn)=>{by(id).onclick=fn;};
   const say=(dialog,text)=>{by(dialog).querySelector("[role=status]").textContent=text;};
-  let items=[],sourceToken,resultToken,matches=[],queryNumber=0;
+  let items=[],sourceToken,resultToken,matches=[],pendingQuery,conversationKey;
   const chosen=()=>matches[Number(by("contextResults").value)];
   const links=mentionAttachmentLinks(by,post,draft);
   const mentions=composerMentions(by,post,links,draft);
@@ -254,8 +254,9 @@ function attachmentControls(by,post,draft) {
       [item.severity,item.source,item.code].filter(x=>x!=null).join(" "),item.label,item.detail].filter(Boolean).join("\n"):"";
   }
   function clearResults() {
-    ++queryNumber;matches=[];resultToken=undefined;
+    pendingQuery=undefined;matches=[];resultToken=undefined;
     by("contextResults").replaceChildren();showResult();
+    say("editorContextDialog","");
   }
   function updateFields() {
     const kind=by("contextKind").value;
@@ -263,7 +264,7 @@ function attachmentControls(by,post,draft) {
     by("contextPathField").hidden=kind==="workspaceSymbols";
     by("contextPath").placeholder=kind==="diagnostics"?"All workspace files":"Active source file";
     by("contextPositionFields").hidden=["diagnostics","symbols","workspaceSymbols"].includes(kind);
-    clearResults();say("editorContextDialog","");
+    clearResults();
   }
   function query() {
     clearResults();
@@ -274,7 +275,8 @@ function attachmentControls(by,post,draft) {
       if (by("contextLine").value) query.line=Number(by("contextLine").value);
       if (by("contextColumn").value) query.column=Number(by("contextColumn").value);
     }
-    say("editorContextDialog","Searching…");post("queryContext",{query,request:queryNumber});
+    pendingQuery=crypto.randomUUID();
+    say("editorContextDialog","Searching…");post("queryContext",{query,request:pendingQuery,conversationKey});
   }
   function clearPreview() {
     by("attachmentImage").hidden=true;
@@ -325,10 +327,14 @@ function attachmentControls(by,post,draft) {
   click("closeContext",()=>by("editorContextDialog").close());
   function receive(m) {
     mentions(m);
+    if (m.conversationKey && ["location","ready","running"].includes(m.type) && m.conversationKey!==conversationKey) {
+      conversationKey=m.conversationKey;
+      clearResults();
+    }
     if (m.type==="error") links.failed();
     if (m.type==="ready") by("editorContext").hidden=!m.editorContext;
     else if (m.type==="clear") {
-      items=[];
+      items=[];conversationKey=undefined;
       if (chips) chips.update(items);
       else by("reviewAttachments").hidden=true;
       for (const id of ["editorContextDialog","selectionDialog","attachmentsDialog"]) if (by(id).open) by(id).close();
@@ -355,12 +361,14 @@ function attachmentControls(by,post,draft) {
         by("attachmentImage").hidden=false;by("attachmentInfo").textContent=m.width+" × "+m.height;
         by("attachmentText").textContent=m.caption || "";
       } else by("attachmentText").textContent=m.text;
-    } else if (m.type==="contextResults" && m.request===queryNumber && by("editorContextDialog").open) {
+    } else if (m.type==="contextResults" && pendingQuery && m.request===pendingQuery && by("editorContextDialog").open) {
+      pendingQuery=undefined;
       resultToken=m.token;matches=m.items;
       const options=matches.map((item,i)=>new Option(item.label+" · "+item.path+":"+item.line+":"+item.column,String(i)));
       by("contextResults").replaceChildren(...options);
       if (options.length) by("contextResults").value="0";
-      say("editorContextDialog",options.length?(m.truncated?"Showing the first "+options.length+" results.":""):"No results.");
+      const summary=options.length?(m.truncated?"Showing the first "+options.length+" results.":""):"No results.";
+      say("editorContextDialog",m.error || summary);
       showResult();
     } else if (m.type==="contextAttached" && by("editorContextDialog").open) by("editorContextDialog").close();
   }

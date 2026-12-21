@@ -33,7 +33,7 @@ def build():
         vsix.writestr('extension.vsixmanifest',manifest)
         vsix.writestr('[Content_Types].xml',content_types)
         vsix.write(HERE.parents[1] / 'LICENSE', LICENSE_PATH)
-        for name in ('package.json','host.mjs','usage-summary.mjs','context-panel.mjs','language.cjs','rename.cjs','edit-diagnostics.cjs','extension.cjs','update.cjs','media/chat.html','media/chat.js','media/actions.js','media/context.js','media/chat.css','media/transcript.js','media/transcript.css','media/model-picker.js','media/act-permissions.js','media/mcp-settings.js','media/router-settings.js','media/insights.js','media/context-help.js'):
+        for name in ('package.json','host.mjs','usage-summary.mjs','context-panel.mjs','language.cjs','rename.cjs','edit-diagnostics.cjs','extension.cjs','panel-activation.cjs','update.cjs','media/chat.html','media/chat.js','media/actions.js','media/context.js','media/chat.css','media/transcript.js','media/transcript.css','media/model-picker.js','media/act-permissions.js','media/mcp-settings.js','media/router-settings.js','media/insights.js','media/context-help.js'):
             vsix.write(HERE/name, 'extension/'+name)
         vsix.write(BRAND/'factory-c.png', 'extension/'+meta['icon'])
         glyph = BRAND/'factory-c.svg'
