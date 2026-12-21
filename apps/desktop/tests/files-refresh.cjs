@@ -54,6 +54,23 @@ module.exports = async function verifyFileRefresh(page, workspace) {
     await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"files-refreshed.png")});
   }
 
+  // Keep the replacement above the 64 KiB paging threshold while removing
+  // the currently displayed page.
+  await fs.writeFile(file,("Original quote".padEnd(180,".")+"\n").repeat(1200));
+  await page.locator("#sideFindFile").click();
+  await page.locator("#quickOpenInput").fill(name+":900");
+  await page.locator("#quickOpenInput").press("Enter");
+  const status = page.locator("#sidePreviewStatus");
+  await status.filter({hasText:"Lines 880–1007"}).waitFor();
+  await fs.writeFile(file,("Updated quote".padEnd(180,".")+"\n").repeat(500));
+  await refresh.click();
+  await status.filter({hasText:"previous page no longer exists"}).waitFor();
+  assert.ok((await preview.inputValue()).startsWith("Updated quote"));
+  assert.equal(await preview.evaluate(node=>node.scrollTop),0);
+  assert.equal(await page.locator("#sidePreviousLines").isDisabled(),true);
+  await page.locator("#sideNextLines").click();
+  await status.filter({hasText:"Lines 129–256"}).waitFor();
+
   await fs.unlink(file);
   await refresh.click();
   await page.locator("#sidePreviewStatus").getByText("This file no longer exists in the workspace.",{exact:true}).waitFor();

@@ -249,6 +249,26 @@ test("large previews page in absolute complete lines and identify the final part
   assert.deepEqual([target.firstLine,target.lastLine,target.text],[2,2,"short target\n"]);
 });
 
+test("refreshing a shortened large file recovers when its visible page no longer exists",async t => {
+  const {workspace} = await fixture(t);
+  const {readTextPage} = await import("../../../packages/engine/text-file.js");
+  const ref = "catalog.txt", file = path.join(workspace,ref);
+  const row = value => value.padEnd(180,".") + "\n";
+  await fs.writeFile(file,row("Original").repeat(1200));
+  const original = await previewFile(workspace,ref,900,readTextPage);
+  const page = {startLine:original.firstLine,endLine:original.lastLine,refresh:true};
+  await fs.writeFile(file,row("Updated").repeat(1100));
+  const retained = await previewFile(workspace,ref,900,readTextPage,page);
+  assert.equal(retained.firstLine,880);
+  assert.ok(retained.text.startsWith("Updated"));
+  await fs.writeFile(file,row("Shortened").repeat(500));
+  const refreshed = await previewFile(workspace,ref,900,readTextPage,page);
+  assert.equal(refreshed.firstLine,1);
+  assert.ok(refreshed.text.startsWith("Shortened"));
+  assert.match(refreshed.rangeNotice,/previous page/i);
+  await assert.rejects(previewFile(workspace,ref,900,readTextPage,{startLine:880,endLine:1007}),/beyond the end/);
+});
+
 test("tree actions reject traversal, metadata and aliased paths",async t => {
   const {workspace,other} = await fixture(t);
   await fs.writeFile(path.join(other,"outside.txt"),"outside");
