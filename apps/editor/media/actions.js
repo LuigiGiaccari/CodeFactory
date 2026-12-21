@@ -221,7 +221,7 @@ function memoryControls(by,post) {
 function suggestionControls(by,post,composerText=()=>by("prompt").value,setComposer=text=>{by("prompt").value=text;}) {
   const prompt=by("prompt"), hint=by("promptHint"), improve=by("improve"), toggle=by("toggleSuggestions");
   const useFollowup=by("useFollowup"), regenerate=by("regenerateFollowup"), review=by("rewriteDialog");
-  const defaultHint="Ask a question or describe a change";
+  const preview=by("suggestionText"), defaultHint="Ask a question or describe a change";
   const starters={
     ask:"Explain how this project is organized and where I should start reading.",
     plan:"Help me plan my next change and identify how to verify it.",
@@ -232,8 +232,13 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
   let visibleReply="", streamingReply, replyLocation;
   let mode="act", enabled=true, blocked=true, dismissed=false, modelFollowup=false;
   function draw() {
-    prompt.placeholder=ghost || defaultHint;
-    useFollowup.hidden=!modelFollowup || blocked || !!prompt.value;
+    const available=!!ghost && !blocked && !prompt.value;
+    if (preview) {
+      preview.textContent=available ? ghost : "";
+      by("suggestionKeys").textContent=available ? "Press Tab to use this suggestion or Escape to dismiss it." : "";
+    }
+    prompt.placeholder=preview ? defaultHint : ghost || defaultHint;
+    useFollowup.hidden=!available || (!preview && !modelFollowup);
     regenerate.hidden=blocked || !enabled || !sessionId || !Number.isSafeInteger(eligible) || !!prompt.value;
     regenerate.disabled=!!request;
     improve.disabled=blocked || !key || (request && !request.followup) || !(ghost || prompt.value.trim());
@@ -241,7 +246,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     toggle.textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
     if (ghost) {
       const label=catalog.get(ghostModel) || ghostModel;
-      hint.textContent=label ? "Tab to accept · " + label : "Tab to accept";
+      hint.textContent=preview ? label || "" : ["Tab to accept",label].filter(Boolean).join(" · ");
       hint.title=label ? "Suggested by " + ghostModel : generated ? "Model not recorded for this suggestion" : "Built-in suggestion";
       hint.setAttribute("aria-label",hint.textContent+". "+hint.title);
     } else {

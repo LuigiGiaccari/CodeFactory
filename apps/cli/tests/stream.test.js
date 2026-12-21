@@ -50,6 +50,7 @@ test("installed CLI emits live tool and text events and one terminal result", as
   assert.match(failed.error, /503/);
   assert.doesNotMatch(failed.error, /synthetic-private-diagnostic/);
   events(await run([...args, "--unknown"]), "failed", 1);
+  events(await run(["run","--model","--stream"]), "failed", 1);
   events(await run([...args, "--json"]), "failed", 1);
   const shim = path.join(home, "terminal.cjs");
   await fs.writeFile(shim, "process.stdin.isTTY = true; process.stderr.isTTY = true;\n");

@@ -7,6 +7,26 @@ import {setup} from "./package-fixture.js";
 
 const digest = value => createHash("sha256").update(value).digest("hex");
 
+test("packaged artifact runs emit a terminal result for invalid command-line arguments", async t => {
+  const {run,requests}=await setup(t);
+  for (const flags of [
+    ["--artifacts-dir","reports","--unknown-option"],
+    ["--unknown-option","--artifacts-dir=reports"],
+    ["--artifacts-dir"],
+    ["--model","--artifacts-dir=reports"],
+  ]) {
+    const result=await run(["run",...flags]);
+    assert.equal(result.code,1);
+    const terminal=JSON.parse(result.out);
+    assert.equal(terminal.type,"result");
+    assert.equal(terminal.status,"failed");
+    assert.equal(terminal.exitCode,result.code);
+    assert.ok(terminal.error);
+    assert.ok(result.err.includes(terminal.error));
+  }
+  assert.equal(requests.length,0);
+});
+
 test("packaged run reports new and changed files once, with exact paths, sizes and digests", async t => {
   const {workspace,run,stream} = await setup(t);
   const root = await workspace("selected checkout"), outside = await workspace("other checkout");

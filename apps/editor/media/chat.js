@@ -407,9 +407,12 @@ function conversationCitation(label,target) {
   function draftText() {
     return by("retryDialog").open ? by("retryText").value : composerText();
   }
+  function composerUnavailable() {
+    return locked || setupIncomplete || awaitingDraftReady || prompt.readOnly;
+  }
   function draftBlocked(requestedModel) {
     const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
-    return locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || missingPreset || savingPreset ||
+    return composerUnavailable() || missingPreset || savingPreset ||
       (waitingForModel && !requestedModel);
   }
   function updateSend() {
@@ -802,7 +805,7 @@ function conversationCitation(label,target) {
       reportingKey = m.conversationKey;
       if (firstLocation && by("reportDialog").open) loadDiagnostics();
     }
-    if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !runningKey && !draftBlocked() && !by("renameChatDialog").open &&
+    if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !runningKey && !composerUnavailable() && !by("renameChatDialog").open &&
         !by("rewriteDialog").open && !by("reportDialog").open && !by("issueDialog").open) {
       reservedSchedule = {key:m.conversationKey,id:m.id};
       lock(true);

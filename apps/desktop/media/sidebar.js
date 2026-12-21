@@ -127,7 +127,7 @@
   function showPendingCount(count) {
     const badge = by("attentionPending");
     badge.hidden = !count;
-    badge.textContent = count ? String(count) : "";
+    badge.textContent = count > 99 ? "99+" : count ? String(count) : "";
     const label = count ? "Attention inbox · " + count + (count === 1 ? " conversation needs" : " conversations need") + " your input" : "Attention inbox";
     by("sideAttention").setAttribute("aria-label",label);
     by("sideAttention").title = label;
@@ -1124,7 +1124,7 @@
       selectedFile = path;
       selectedRepository=repository;
       selectedRepositoryLabel=result.repositoryLabel || repositoryLabel;
-      const pageMoved = refresh && page && result.firstLine !== page.startLine;
+      const pageMoved = (refresh || saved) && page && result.firstLine !== page.startLine;
       previewAtLine = result.firstLine ? (pageMoved ? result.firstLine : atLine ?? result.firstLine) : undefined;
       markSelected();
       by("sidePreviewPane").hidden = false;
@@ -1220,8 +1220,10 @@
           status.textContent = "File changed since this visit." + (filePage ? " · Lines " + filePage.startLine + "–" + filePage.endLine : "");
           pagePositions.clear();
         }
-        filePreview.scrollTop = lineNumbers.scrollTop = saved.top;
-        filePreview.scrollLeft = saved.left;
+        if (!pageMoved) {
+          filePreview.scrollTop = lineNumbers.scrollTop = saved.top;
+          filePreview.scrollLeft = saved.left;
+        }
       }
       selectionCleared = false;
       shownLocation = saved || ((refresh || paging) && previous) || {path};
