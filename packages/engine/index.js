@@ -44,6 +44,12 @@ import { webSearchTool, webSearchProposal, searchWeb } from "./web-search.js";
 import { expandJournal, inferencePage, lastMessageIndex, saveTurnWork } from "./history.js";
 export { readSelection, readImage };
 
+function projectionLimit(selection,entry) {
+  const capacity=modelInputCapacity(entry ?? {});
+  const multiplier=Math.max(1,selection.group.contextMultiplier ?? 1);
+  return Math.min(automaticInputLimit(selection,entry?.id),Math.floor(capacity/multiplier));
+}
+
 function userMessage(prompt, attachments) {
   if (typeof prompt !== "string" || (!prompt.trim() && !attachments.images.length)) throw new Error("Provide a prompt.");
   const content = (prompt.trim() ? [prompt,...attachments.sections] : attachments.sections).join("\n\n");
@@ -233,8 +239,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
       return {role:"user",content:message.content.slice(message.modelDirectiveLength)};
     return message;
   };
+  let remainingToolRounds = config.maxToolRounds ?? 12;
   const systemMessages = () => {
-    const instructions = [modeInstruction(session.mode),detailInstruction(input.responseDetail),notes,visible.prompt,project.prompt,input.outputFormat?.instruction].filter(Boolean).join("\n\n");
+    const handoff = remainingToolRounds===0 && "The tool rounds for this turn are complete. Report the observed results and any unfinished work using the available evidence.";
+    const instructions = [modeInstruction(session.mode),detailInstruction(input.responseDetail),notes,visible.prompt,project.prompt,handoff,input.outputFormat?.instruction].filter(Boolean).join("\n\n");
     return instructions ? [{role:"system",content:instructions}] : [];
   };
   const providerMessages = (includeImages=false) => {
@@ -263,7 +271,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
     return result;
   };
   const toolTokens = tools.length ? estimateTokens(tools) : 0;
-  const estimateInput = () => estimateTokens(providerMessages()) + attachment.tokens + viewedTokens + toolTokens;
+  const extraInputTokens = () => attachment.tokens + viewedTokens + (remainingToolRounds ? toolTokens : 0);
+  const estimateInput = () => estimateTokens(providerMessages()) + extraInputTokens();
   const routing = { stickyModelId:session.lastModel, ...features, prompt:effectiveRequest.content, profile, model, mode:session.mode,
     hasImages:attachment.images.length>0 || features.hasImages, estimatedTokens:estimateInput() };
   // Resolve aliases and the candidate pool against the actual draft before spending its memory budget.
@@ -274,8 +283,9 @@ async function runTurn(config, home, session, root, save, request, input, permis
     const route = selectRoute(config,{...routing,diagnostic});
     return experiment ? applyWorkerBudget(selection,route,providerMessages(),tools,routing.hasImages) : route;
   };
+  const compactableModel = route => route.excluded.context[0] ?? route.excluded.automaticInputLimit?.[0];
   const initialRoute = selectMain(true);
-  const memoryModel = initialRoute.model ?? initialRoute.excluded.context[0];
+  const memoryModel = initialRoute.model ?? compactableModel(initialRoute);
   if (memoryModel) {
     notes = await memoryPrompt({...scope,prompt:request.content,session,save,model:memoryModel});
     if (notes) routing.estimatedTokens = estimateInput();
@@ -283,17 +293,18 @@ async function runTurn(config, home, session, root, save, request, input, permis
   // Drafts use a private in-memory snapshot. Stop before classification, compaction, or a provider call.
   if (!save) {
     const preview = notes ? selectMain(true) : initialRoute;
-    const model = preview.model ?? preview.excluded.context[0];
+    const model = preview.model ?? compactableModel(preview);
     const entry = config.models.find(item => item.id === model);
-    const limit = modelInputCapacity(entry ?? {});
+    const autoLimit = automaticInputLimit(selection,model);
+    const limit = projectionLimit(selection,entry);
     // Choosing a concrete picker model keeps the draft's preset, even if a directive names another router.
     const pickerPreset = resolveSelection(config,{profile}).group;
     return {estimatedTokens:routing.estimatedTokens, toolTokens, imageTokens:attachment.tokens,
       pickerContextMultiplier:pickerPreset.contextMultiplier ?? 1,
       ...(directive && {requestedModel:directive.model,modelDirectiveRange:directive.range}),
       model,inputLimit:Number.isFinite(limit) ? limit : null,contextWindow:entry?.contextWindow ?? null,
-      compactAt:model ? Math.ceil(budget(config,model) * (config.compaction?.threshold ?? .9)) : null,
-      overBudget:Boolean(!preview.candidates.length && preview.excluded.workerBudget?.length) ||
+      compactAt:model ? Math.min(autoLimit+1,Math.ceil(budget(config,model,selection.group.contextMultiplier) * (config.compaction?.threshold ?? .9))) : null,
+      overBudget:Boolean(!preview.candidates.length && (preview.excluded.workerBudget?.length || preview.excluded.automaticInputLimit?.length)) ||
         preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};
   }
   const { activity } = input;
@@ -344,10 +355,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
   const runJob = turnJobTools({home,root,session,start,signal,approveCommand,onCommand:recordCommand,onJobStarted:input.onJobStarted});
   const investigate = turnInvestigations({tools,signal,read:call=>dispatchTool(call,true),
-    select:async(question,requested,messages,definitions,previous)=>{
-      const route = await chooseWorker(question,requested,messages,definitions,previous,true);
-      return {id:route.model,route};
-    },
+    select:(question,requested,messages,definitions,previous)=>
+      chooseWorker(question,requested,messages,definitions,previous,true),
     rules:async()=>{
       const current = await loadRules();
       for (const line of current.privateLines) privateLines.add(line);
@@ -432,8 +441,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const compact = (reason, selected) => {
     activity.phase("compaction",{model:selected});
     return compactContext({config, model:selected, session, reason, trackedCall, save, signal,
-      allowSummary:(id,messages)=>withinWorkerBudget({...selection,fixed:selection.fixed===id},id,messages),
-      resolve:liveMessage,reservedTokens:toolTokens+attachment.tokens+viewedTokens+estimateTokens(systemMessages()),clean:secondaryText(config,privateLines)});
+      routeInputLimit:projectionLimit(selection,config.models.find(entry=>entry.id===selected)),
+      allowSummary:(id,messages)=>estimateTokens(messages)<=automaticInputLimit(selection,id) &&
+        withinWorkerBudget({...selection,fixed:selection.fixed===id},id,messages),
+      resolve:liveMessage,reservedTokens:extraInputTokens()+estimateTokens(systemMessages()),clean:secondaryText(config,privateLines)});
   };
   const threshold = config.compaction?.threshold ?? 0.9;
   const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
@@ -509,8 +520,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
     return trackedCall("classification",opts);
   }, signal });
   const probe = selectMain(true);
-  if (!probe.candidates.length && probe.excluded.context.length) {
-    await compact("threshold", probe.excluded.context[0]);
+  if (!probe.candidates.length && compactableModel(probe)) {
+    await compact("threshold", compactableModel(probe));
     routing.estimatedTokens = estimateInput();
   }
   const eligible = selectMain(false);
@@ -519,10 +530,11 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const attempted = [];
   let current = 0;
   let fullText = "";
-  let recoveredOverflow = false;
-  let retryingSmallerRequest = false;
-  for (let turn = 0; turn < 12; turn++) {
+  for (;;) {
+    const roundTools = remainingToolRounds ? tools : [];
     let result;
+    let recoveredOverflow = false;
+    let retryingSmallerRequest = false;
     while (current < choice.candidates.length) {
       signal?.throwIfAborted();
       await applySteering();
@@ -530,20 +542,22 @@ async function runTurn(config, home, session, root, save, request, input, permis
       visible = await loadRules();
       for (const line of visible.privateLines) privateLines.add(line);
       clean = makeFilter();
-      const inputTokens = estimateInput();
-      if (inputTokens > automaticInputLimit(selection,selected)) {
-        // A tool response or newly applicable instructions can cross a pricing threshold mid-turn.
+      let inputTokens = estimateInput();
+      const autoLimit = automaticInputLimit(selection,selected);
+      if (inputTokens > autoLimit && current + 1 < choice.candidates.length) {
+        // Prefer a larger eligible route before compacting to meet a pricing threshold.
+        current++;
+        continue;
+      }
+      if (!retryingSmallerRequest && (inputTokens > autoLimit || inputTokens >= budget(config,selected,selection.group.contextMultiplier) * threshold) &&
+        await compact("threshold", selected)) inputTokens = estimateInput();
+      if (inputTokens > autoLimit) {
         current++;
         continue;
       }
       let emitted = false;
-      if (!retryingSmallerRequest && inputTokens >= budget(config, selected) * threshold &&
-        await compact("threshold", selected) && estimateInput() > automaticInputLimit(selection,selected)) {
-        current++;
-        continue;
-      }
       const messagesToSend = providerMessages(true);
-      if (!withinWorkerBudget(selection,selected,messagesToSend,tools,routing.hasImages)) {
+      if (!withinWorkerBudget(selection,selected,messagesToSend,roundTools,routing.hasImages)) {
         current++;
         continue;
       }
@@ -554,7 +568,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       try {
         result = await trackedCall("completion", {
           connection: config.connection, model: selected, messages:messagesToSend, options: completionOptions(config, choice, selected,input.responseDetail),
-          tools, signal,
+          tools:roundTools, signal,
           onText(text) { if (text) { activity.text(); emitted = true; fullText += text; onText?.(text); } },
         });
         if (!result.text?.trim() && !result.toolCalls?.length) {
@@ -617,7 +631,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
         ...(diffReview && {diffReview}),
         ...(review ?? {replyIndex:lastMessageIndex(session)}), cost: conversationCost(session,input.includeModels), ...stateOf(home, root, session) };
     }
-    if (!toolsEnabled || result.toolCalls.length > 16) throw new Error("The provider requested unsupported tool use.");
+    if (!roundTools.length || result.toolCalls.length > 16) throw new Error("The provider requested unsupported tool use.");
+    remainingToolRounds--;
     const assistant = {role:"assistant", content:result.text || null,
       tool_calls:result.toolCalls.map(c => ({id:c.id,type:"function",function:{name:c.name,arguments:c.arguments}}))};
     const stored = {...assistant,content:clean(assistant.content),tool_calls:assistant.tool_calls.map((c,i) => {
@@ -653,7 +668,6 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     await save();
   }
-  throw new Error("Session reached the tool turn limit.");
 }
 
 export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFILE || defaultProfilePath(),
@@ -802,13 +816,13 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     },
     async savePlan({ workspace, sessionId, text, previousText }) {
       if (!sessionId) throw new Error("Select a conversation.");
-      return withWorktreeRun(home, workspace, () => withSession(home, workspace, sessionId,
+      return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId,
         (session, root) => revisePlan(home, root, session, text, previousText)));
     },
     async setMode({ workspace, sessionId, mode }) {
       if (!sessionId) throw new Error("Select a conversation.");
       validMode(mode);
-      return withWorktreeRun(home, workspace, () => withSession(home, workspace, sessionId, async (session, root, save) => {
+      return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
         session.mode = mode;
         await save();
         return stateOf(home, root, session);
@@ -882,6 +896,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         const {privateLines} = await collectRules({config,root,includeProject:false});
         const trackedCall = meteredProvider(config, session, save, {inspector,root,approveBudget,onUsageChanged,previewFilter:()=>secondaryText(config,privateLines)});
         const compacted = await compactContext({config, model, requestedSummaryModel:summaryModel, session, reason:"manual", trackedCall, save, signal,boundaryIndex:boundary,
+          routeInputLimit:projectionLimit(selection,config.models.find(entry=>entry.id===model)),
           allowSummary:(id,messages)=>withinWorkerBudget(selection,id,messages),
           clean:secondaryText(config,privateLines)});
         return {compacted, ...stateOf(home, root, session), cost:conversationCost(session,includeModels)};

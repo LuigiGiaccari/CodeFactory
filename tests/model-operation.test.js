@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { readSession } from "../packages/engine/sessions.js";
+import { compactContext, projected } from "../packages/engine/context.js";
 
 async function setup(t, respond) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-model-operation-"));
@@ -110,6 +111,94 @@ test("only the user's own assignment can move a consultation outside the pool or
     }
     const supplied = await engine.run({workspace,model,prompt:"Read task.txt and consult three/worker.",mode:"ask"});
     assert.equal(JSON.parse(supplied.text).model,"three/worker");
+  }
+});
+
+test("parallel investigators preserve reads when their routed model rejects a round",async t=>{
+  const questions = ["Alpha","Beta","Gamma"];
+  const {engine,workspace,home,calls} = await setup(t,request=>{
+    const last = request.messages.at(-1);
+    const invoke = (name,args) => ({tool_calls:[{id:name,type:"function",function:{name,arguments:JSON.stringify(args)}}]});
+    if (request.tools?.some(tool=>tool.function.name==="investigate")) {
+      if (last.role === "tool") return {content:last.content};
+      return invoke("investigate",{questions,...(last.content.includes("reviewer") && {model:"reviewer"})});
+    }
+    const question = request.messages[1].content;
+    if (last.role==="user") return invoke("read_file",{path:question+".txt"});
+    if (request.model==="two/worker") return new Response("",{status:{Alpha:413,Beta:429,Gamma:401}[question]});
+    return {content:last.content};
+  });
+  for (const question of questions) await fs.writeFile(path.join(workspace,question+".txt"),question+" evidence");
+  for (const pinned of [false,true]) {
+    const prompt = pinned ? "Investigate the cases using reviewer." : "Investigate the cases.";
+    const before = calls.length;
+    const result = await engine.run({workspace,prompt});
+    const reports = JSON.parse(result.text);
+    assert.deepEqual(reports.map(item=>item.question),questions);
+    for (const report of reports) {
+      const recovers = !pinned && report.question !== "Gamma";
+      assert.equal(report.status,recovers ? "completed" : "failed",JSON.stringify(report));
+      assert.equal(report.calls,recovers ? 3 : 2);
+      assert.equal(report.inspections,1);
+      if (recovers) {
+        assert.match(report.answer,new RegExp(report.question+" evidence"));
+        assert.equal(report.model,"one/lead");
+      }
+    }
+    const {ledger} = await readSession(home,workspace,result.sessionId);
+    assert.equal(ledger.filter(entry=>entry.kind==="investigation").length,pinned ? 6 : 8);
+    assert.equal(result.cost.calls,calls.length-before);
+  }
+});
+
+test("automatic consultation retries context rejection on another eligible model",async t=>{
+  const {engine,workspace,calls} = await setup(t,request=>{
+    const last=request.messages.at(-1);
+    if (!request.tools)
+      return request.model==="two/worker" ? Response.json({error:{code:"context_length_exceeded"}},{status:400}) : {content:"Reviewed."};
+    if (last.role==="tool") return {content:last.content};
+    return {tool_calls:[{id:"check",type:"function",function:{name:"consult_model",arguments:JSON.stringify({
+      task:"Review this evidence.",...(last.content.includes("reviewer") && {model:"reviewer"}),
+    })}}]};
+  });
+  const auto=await engine.run({workspace,prompt:"Get a review."});
+  assert.deepEqual(JSON.parse(auto.text),{model:"one/lead",text:"Reviewed."});
+  assert.deepEqual(calls.map(body=>body.model),["one/lead","two/worker","one/lead","one/lead"]);
+  const pinned=await engine.run({workspace,prompt:"Get a review using reviewer."});
+  assert.match(pinned.text,/400/);
+  assert.deepEqual(calls.slice(4).map(body=>body.model),["one/lead","two/worker","one/lead"]);
+});
+
+test("repeated compaction carries bounded findings from investigators and consultations",async()=>{
+  const tool=(name,id)=>({id,type:"function",function:{name,arguments:"{}"}});
+  const session={messages:[
+    {role:"user",content:"Review the repository."},
+    {role:"assistant",content:null,tool_calls:[tool("investigate","a"),tool("consult_model","b"),tool("read_file","c")]},
+    {role:"tool",tool_call_id:"a",content:JSON.stringify([
+      {question:"Where?",status:"completed",answer:"Alpha at a.js:4"},
+      {question:"Why?",status:"completed",answer:"Beta at b.js:9"},
+      {question:"When?",status:"failed",error:"HTTP 429"},
+    ])},
+    {role:"tool",tool_call_id:"b",content:JSON.stringify({model:"reviewer",text:"Gamma at c.js:8 PRIVATE"})},
+    {role:"tool",tool_call_id:"c",content:JSON.stringify({model:"reviewer",text:"Unrelated document"})},
+  ]};
+  const config={models:[{id:"lead"}],compaction:{strategy:"basic",inputTokens:8000}};
+  for (let cycle=0;cycle<4;cycle++) {
+    for (let i=0;i<80;i++) {
+      session.messages.push({role:"user",content:"Continue."},
+        {role:"assistant",content:"Progress "+i+" "+"More context. ".repeat(50)});
+    }
+    assert.ok(await compactContext({config,model:"lead",session,reason:"manual",save:async()=>{},
+      clean:text=>text.replaceAll("PRIVATE","[removed]")}));
+    const summary=projected(session)[0].content;
+    for (const marker of ["Alpha at a.js:4","Beta at b.js:9","HTTP 429","Gamma at c.js:8"])
+      assert.ok(summary.includes(marker),"lost "+marker+" in compaction "+(cycle+1));
+    assert.doesNotMatch(summary,/PRIVATE|Unrelated document/);
+    // Reopen with only the post-compaction journal tail in memory.
+    const covered=session.compaction.covered;
+    session.messages=session.messages.slice(covered-(session.messageOffset ?? 0));
+    session.messageOffset=covered;
+    session.compaction=structuredClone(session.compaction);
   }
 });
 

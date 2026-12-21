@@ -5,14 +5,15 @@ import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { readManifest, withSession } from "../packages/engine/sessions.js";
+import { normalizeProfile } from "../packages/engine/profile.js";
 
-async function fixture(t, respond) {
+async function fixture(t, respond, settings={}) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-input-"));
   t.after(() => fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
   const home = path.join(tmp,"home"), workspace = path.join(tmp,"repo"), profilePath = path.join(tmp,"profile.json");
   await fs.mkdir(workspace);
   await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
-    models:[{id:"sample"}],defaultProfile:"main",profiles:[{id:"main",pool:["sample"],rules:[]}]}));
+    models:[{id:"sample"}],defaultProfile:"main",profiles:[{id:"main",pool:["sample"],rules:[]}],...settings}));
   const calls = [];
   t.mock.method(globalThis,"fetch",async (_url,{body}) => {
     const request = JSON.parse(body);
@@ -21,6 +22,74 @@ async function fixture(t, respond) {
   });
   return {engine:await createEngine({profilePath,home}),workspace,home,calls};
 }
+
+test("the last approved tool round is reported and saved, including with a longer coding profile",async t=>{
+  for (const limit of [12,16]) await t.test("round limit "+limit,async t=>{
+    const {engine,workspace,home,calls}=await fixture(t,(request,n)=>{
+      if (request.tools) return {tool_calls:[{id:"read-"+n,type:"function",function:{
+        name:"read_file",arguments:JSON.stringify({path:"example.txt",startLine:n,endLine:n}),
+      }}]};
+      const last=request.messages.at(-1);
+      return {content:"Observed "+last.content.trim()};
+    },limit===12 ? {} : {maxToolRounds:limit});
+    const rows=Array.from({length:limit},(_,i)=>"result "+(i+1));
+    await fs.writeFile(path.join(workspace,"example.txt"),rows.join("\n"));
+    let approvals=0;
+    const result=await engine.run({workspace,prompt:"Read each line and report the last observation.",
+      actPermissions:{read:false,edit:false,commands:false,mcp:false,web:false},approveRead:()=>{approvals++;return true;}});
+    assert.equal(approvals,limit);
+    assert.equal(calls.length,limit+1);
+    assert.equal(calls.at(-1).tools,undefined);
+    assert.match(result.text,new RegExp("result "+limit+"$"));
+    const saved=await readManifest(home,workspace,result.sessionId);
+    assert.equal(saved.outcome,"complete");
+    assert.equal(saved.messages.at(-1).content,result.text);
+    assert.equal(result.cost.calls,calls.length);
+  });
+});
+
+test("steering during the final report stays tool-free and a later user turn gets a fresh allowance",async t=>{
+  let pending=[];
+  const {engine,workspace,calls}=await fixture(t,(request,n)=>{
+    if (n===1) return {tool_calls:[{id:"read",type:"function",function:{name:"read_file",arguments:'{"path":"note.txt"}'}}]};
+    if (n===2) pending=[{id:"update",text:"Also mention the source."}];
+    return {content:n===3 ? "The source was note.txt." : "Finished."};
+  },{maxToolRounds:1});
+  await fs.writeFile(path.join(workspace,"note.txt"),"Found.");
+  const result=await engine.run({workspace,prompt:"Read the note.",steering:{pending:()=>pending,received(){pending=[];}}});
+  assert.equal(result.text,"The source was note.txt.");
+  assert.deepEqual(calls.map(request=>!!request.tools),[true,false,false]);
+  assert.equal(calls[2].messages.at(-1).content,"Also mention the source.");
+  await engine.run({workspace,sessionId:result.sessionId,prompt:"Continue."});
+  assert.ok(calls[3].tools);
+});
+
+test("profiles bound the maximum tool rounds to whole numbers",()=>{
+  const raw={version:1,connection:{baseURL:"http://localhost"},models:[{id:"sample"}],
+    profiles:[{id:"main",pool:["sample"],rules:[]}],defaultProfile:"main"};
+  for (const value of [0,65,1.5,"12",null]) assert.throws(()=>normalizeProfile({...raw,maxToolRounds:value}),/maxToolRounds/);
+  for (const value of [1,64]) assert.equal(normalizeProfile({...raw,maxToolRounds:value}).maxToolRounds,value);
+});
+
+test("the handoff respects a declined spending increase and rejects extra tool calls",async t=>{
+  for (const budgeted of [true,false]) await t.test(budgeted ? "spending limit" : "tool limit",async t=>{
+    const {engine,workspace,calls}=await fixture(t,(_request,n)=>{
+      const name=n===1 ? "read_file" : "write_file";
+      const args=n===1 ? {path:"existing.txt"} : {path:"extra.txt",content:"unapproved"};
+      return {tool_calls:[{id:"call-"+n,type:"function",function:{name,arguments:JSON.stringify(args)}}]};
+    },{maxToolRounds:1,models:[{id:"sample",pricing:{currency:"USD",inputPerMillion:100000,outputPerMillion:0}}]});
+    await fs.writeFile(path.join(workspace,"existing.txt"),"observed");
+    const scope=budgeted ? await engine.setConversationBudget({workspace,budget:{currency:"USD",amount:1}}) : {};
+    let budgetPrompts=0,editPrompts=0;
+    await assert.rejects(engine.run({workspace,sessionId:scope.sessionId,prompt:"Read the file.",
+      approveBudget:()=>{budgetPrompts++;return false;},approveEdit:()=>{editPrompts++;return true;}}),
+      budgeted ? {code:"BUDGET_REACHED"} : /unsupported tool use/);
+    assert.equal(budgetPrompts,budgeted ? 1 : 0);
+    assert.equal(calls.length,budgeted ? 1 : 2);
+    assert.equal(editPrompts,0);
+    await assert.rejects(fs.access(path.join(workspace,"extra.txt")),{code:"ENOENT"});
+  });
+});
 
 test("side answers use the saved context and read tools; later prompts and summaries omit the entire exchange",async t => {
   const {engine,workspace,home,calls} = await fixture(t,(request,n) => {

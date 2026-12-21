@@ -140,6 +140,9 @@ function checkRule(rule, known) {
 export function normalizeProfile(raw) {
   requireValue(record(raw) && raw.version === 1, "unsupported format");
   const connection = validateConnection(raw.connection);
+  if (raw.maxToolRounds !== undefined)
+    requireValue(Number.isSafeInteger(raw.maxToolRounds) && raw.maxToolRounds >= 1 && raw.maxToolRounds <= 64,
+      "maxToolRounds must be an integer from 1 to 64");
   if (raw.mcpServers !== undefined) validateMcpServers(raw.mcpServers);
   const modelIds = uniqueIds(raw.models, "model");
   if (raw.suggestions !== undefined)
