@@ -40,11 +40,13 @@ def test_env(tmp):
     return env, marker.encode()
 
 
-def inspect_package(package, prefix, source, marker):
+def inspect_package(package, prefix, license_path, source, marker):
     with zipfile.ZipFile(package) as archive:
         names = archive.namelist()
         if len(names) != len(set(names)):
             raise RuntimeError("Package contains duplicate entries")
+        if archive.read(license_path) != (source / "LICENSE").read_bytes():
+            raise RuntimeError(f"Packaged license differs from the repository LICENSE in {package.name}")
         for module in (source / "packages/engine").glob("*.js"):
             if not module.name.endswith(".test.js") and archive.read(prefix + module.name) != module.read_bytes():
                 raise RuntimeError(f"Package differs from source for {module.name}")
@@ -123,6 +125,7 @@ def main():
                             package = snapshot / f"dist/CodeFactory-CLI-{version}.zip"
                             run(sys.executable,"apps/cli/tests/packaged.py",package)
                             prefix = "packages/engine/"
+                            license_path = "LICENSE"
                         elif group == "desktop-windows":
                             run("npm.cmd", "ci", "--prefix", "apps/desktop/packaging", "--ignore-scripts",
                                 "--prefer-offline", "--no-audit", "--no-fund")
@@ -138,12 +141,14 @@ def main():
                                 "-Executable",installed/"CodeFactory.exe","-ReferenceIcon",snapshot/"assets/brand/factory-c.ico")
                             run("node","apps/desktop/tests/packaged.cjs",installed/"CodeFactory.exe",timeout=420)
                             prefix = "application/resources/app/engine/"
+                            license_path = "application/LICENSE-CodeFactory"
                         else:
                             run(sys.executable,"apps/editor/package.py")
                             package = snapshot / f"apps/editor/dist/CodeFactory-Editor-{version}.vsix"
                             run(sys.executable,"apps/editor/tests/installed.py",editor,package,tmp/"editor-test",timeout=660)
                             prefix = "extension/engine/"
-                        digest = inspect_package(package,prefix,snapshot,marker)
+                            license_path = "extension/LICENSE.txt"
+                        digest = inspect_package(package,prefix,license_path,snapshot,marker)
                         shutil.copyfile(package,output/package.name)
                         receipt["artifacts"][package.name] = digest
                 verify_head()

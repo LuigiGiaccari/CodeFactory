@@ -2,6 +2,8 @@
 
 CodeFactory provides a CLI, a Windows desktop app, and a VS Code extension. They share the same engine for routing, streaming, workspace file tools, edit approval, and session history. The clients load provider settings from a private file on the machine that makes the request.
 
+CodeFactory is licensed under the [Apache License 2.0](LICENSE). The CLI, Desktop, and VS Code release packages each include a copy. Bundled third-party components retain their own licenses.
+
 ## Install and update
 
 Download your package from [CodeFactory Releases](https://github.com/LuigiGiaccari/CodeFactory/releases/latest). If you already have 0.1.0, install the new package once using the instructions below. The built-in updater starts with 0.1.1.
