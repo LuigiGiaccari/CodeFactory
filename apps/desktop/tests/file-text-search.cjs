@@ -60,14 +60,21 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   console.log("Find in files grouped matches by path, selected a late match for attachment and detected stale results.");
 
   const pagedFile = "examples/many-matches.txt", needle = "calcheck";
-  await fs.writeFile(path.join(workspace,pagedFile),(needle+" ").repeat(105)+"\r\nlast "+needle);
+  const upper = needle.toUpperCase();
+  await fs.writeFile(path.join(workspace,pagedFile),(upper+" ").repeat(105)+"\r\nlast "+needle+" "+needle+"Pool");
   await page.locator("#sideFindText").click();
   await page.getByRole("button",{name:"Filters",exact:true}).click();
   await page.locator("#fileTextFolder").fill("examples");
   await input.fill(needle);
+  const caseOption = page.getByLabel("Match case",{exact:true}), wordOption = page.getByLabel("Whole word",{exact:true});
+  await page.locator("#fileTextStatus").filter({hasText:"2 occurrences."}).waitFor();
+  await wordOption.check();
+  await page.waitForFunction(()=>document.querySelectorAll("#fileTextResults mark").length===1);
+  await caseOption.uncheck();
   const more = page.getByRole("button",{name:"Load more matches",exact:true});
   await more.waitFor();
   assert.equal(await results.locator("mark").count(),50);
+  assert.equal(await results.locator("mark").first().innerText(),upper);
   await more.press("Enter");
   await page.locator("#fileTextStatus").filter({hasText:"Showing the first 100 occurrences."}).waitFor();
   assert.equal(await results.locator("button").count(),1);
@@ -78,6 +85,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await fieldAtMatch.press("F3");
   await atPosition("101 of 106");
   await page.waitForFunction(offset=>document.getElementById("sideFilePreview").selectionStart===offset,100*(needle.length+1));
+  assert.equal(await fieldAtMatch.evaluate(n=>n.value.slice(n.selectionStart,n.selectionEnd)),upper);
   await fieldAtMatch.press("Shift+F3");
   await atPosition("100 of 106");
   await page.locator("#backToMatches").click();
@@ -108,6 +116,8 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await fs.writeFile(path.join(workspace,catalog),rows.join("\r\n"));
   await page.locator("#sideFindText").click();
   await page.getByRole("button",{name:"Remove folder filter: examples",exact:true}).click();
+  await caseOption.check();
+  await wordOption.uncheck();
   await input.fill(marker);
   const status = page.locator("#fileTextStatus");
   await status.filter({hasText:"Skipped 1 file over 512 KiB."}).waitFor();

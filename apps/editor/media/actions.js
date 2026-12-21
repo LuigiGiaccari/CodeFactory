@@ -114,12 +114,32 @@ function memoryControls(by,post) {
   const list=by("memoryList"), text=by("memoryText"), scope=by("memoryScope");
   const status=by("memoryStatus");
   const drafts=new Map();
-  let entries=[], sequence=0, pending, saveAndClose=false;
-  const noteFor=id=>entries.find(entry=>entry.id===id);
+  let entries=new Map(), sequence=0, pending, saveAndClose=false, preferredNote="";
+  const query=by("memoryQuery"), filter=by("memoryFilter"), matches=by("memoryMatches");
+  const noteFor=id=>entries.get(id);
   function optionLabel(id) {
     const note=noteFor(id);
-    const label=note ? note.scope+" · "+note.text.slice(0,80) : id ? "Removed note" : "New note";
+    const body=drafts.get(id)?.text ?? note?.text ?? "";
+    const term=query.value.trim();
+    const match=term ? body.toLowerCase().indexOf(term.toLowerCase()) : -1;
+    const start=Math.max(0,match-24);
+    const snippet=(start?"…":"")+body.slice(start,Math.max(start+80,match+term.length));
+    const label=note ? note.scope+" · "+snippet : id ? "Removed note" : "New note";
     return label+(drafts.has(id)?" · Unsaved":"");
+  }
+  function filterNotes(preferred=preferredNote) {
+    const term=query.value.trim().toLowerCase();
+    const ids=[...new Set([...entries.keys(),...drafts.keys()])].filter(id=>{
+      if (!id) return false;
+      const note=drafts.get(id) ?? noteFor(id);
+      return (!filter.value || note.scope===filter.value) && note.text.toLowerCase().includes(term);
+    });
+    const active=!!(term || filter.value);
+    list.replaceChildren(new Option(optionLabel(""),""),...ids.map(id=>new Option(optionLabel(id),id)));
+    list.value=ids.includes(preferred) ? preferred : active && ids.length ? ids[0] : "";
+    matches.hidden=!active;
+    matches.textContent=ids.length ? ids.length+" matching "+(ids.length===1?"note":"notes") : "No matching notes.";
+    showSelected();
   }
   function showSelected() {
     const id=list.value;
@@ -133,6 +153,7 @@ function memoryControls(by,post) {
   }
   function updateDraft() {
     const id=list.value;
+    preferredNote=id;
     const original=drafts.get(id)?.previousText ?? noteFor(id)?.text ?? "";
     if (text.value===original) drafts.delete(id);
     else drafts.set(id,{text:text.value,scope:scope.value,previousText:original});
@@ -149,6 +170,11 @@ function memoryControls(by,post) {
   }
   function save(id) {
     const draft=drafts.get(id);
+    // Save-all may include a note hidden by the current search.
+    if (![...list.options].some(option=>option.value===id)) {
+      query.value=filter.value="";
+      filterNotes(id);
+    }
     list.value=id;
     showSelected();
     request("memorySave",id,{id:id||undefined,...draft});
@@ -166,7 +192,10 @@ function memoryControls(by,post) {
   }
   by("memory").onclick=()=>{
     drafts.clear();
-    entries=[];
+    entries.clear();
+    preferredNote="";
+    query.value=filter.value="";
+    matches.hidden=true;
     list.replaceChildren(new Option("New note",""));
     showSelected();
     status.textContent="Loading notes…";
@@ -174,7 +203,8 @@ function memoryControls(by,post) {
     request("memory","");
   };
   text.oninput=scope.onchange=updateDraft;
-  list.onchange=showSelected;
+  list.onchange=()=>{preferredNote=list.value;showSelected();};
+  query.oninput=filter.onchange=()=>filterNotes();
   by("memoryEnabled").onchange=()=>request("memorySetting",list.value,{enabled:by("memoryEnabled").checked});
   by("memorySave").onclick=()=>save(list.value);
   by("memoryRemove").onclick=()=>{
@@ -204,16 +234,15 @@ function memoryControls(by,post) {
       return true;
     }
     if (action==="memorySave") drafts.delete(id);
-    entries=message.entries;
-    const projectOption=scope.querySelector('option[value="project"]');
-    if (message.scopes?.includes("project")) {
-      if (!projectOption) scope.add(new Option("Project","project"));
-    } else projectOption?.remove();
+    entries=new Map(message.entries.map(note=>[note.id,note]));
+    for (const select of [scope,filter]) {
+      const projectOption=select.querySelector('option[value="project"]');
+      if (message.scopes?.includes("project")) {
+        if (!projectOption) select.add(new Option("Project","project"));
+      } else projectOption?.remove();
+    }
     by("memoryEnabled").checked=message.settings.enabled;
-    const ids=new Set(["",...entries.map(note=>note.id),...drafts.keys()]);
-    list.replaceChildren(...Array.from(ids,key=>new Option(optionLabel(key),key)));
-    list.value=ids.has(id)?id:"";
-    showSelected();
+    filterNotes(id);
     if (saveAndClose) {
       if (drafts.size) save(drafts.keys().next().value);
       else {saveAndClose=false;close();}

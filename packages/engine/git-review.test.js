@@ -4,7 +4,21 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {git} from "./worktrees.js";
-import {listProjectDiffs,readProjectDiff} from "./git-review.js";
+import {listProjectDiffGroups,listProjectDiffs,readProjectDiff} from "./git-review.js";
+
+test("the diff drawer can filter paths beyond the file tree summary limit",async t=>{
+  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-diff-groups-")));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  await git(root,["init","-q"]);
+  const names=Array.from({length:2001},(_,i)=>String(i).padStart(4,"0")+".txt");
+  for (let i=0;i<names.length;i+=50)
+    await Promise.all(names.slice(i,i+50).map(name=>fs.writeFile(path.join(root,name),"")));
+  const summary=await listProjectDiffs(root);
+  assert.equal(summary.truncated,true);
+  assert.equal(summary.files.length,2000);
+  const groups=await listProjectDiffGroups(root);
+  assert.deepEqual(groups.untracked,names);
+});
 
 test("project diffs distinguish index, working tree and untracked changes within a project folder",async t=>{
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-project-diff-")));

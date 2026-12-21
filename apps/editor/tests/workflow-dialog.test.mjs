@@ -43,13 +43,13 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
     getBoundingClientRect:()=>({top:0,bottom:0}), setAttribute(name,value){this[name]=value;},
     setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;},
     replaceChildren(...children){this.children=children;},
-    append(...children){this.children.push(...children);},add(option){this.children.push(option);},
+    append(...children){this.children.push(...children);},prepend(...children){this.children.unshift(...children);},add(option){this.children.push(option);},
     get firstElementChild(){return this.children[0];},
     get childElementCount(){return this.children.length;},
     querySelector(selector){return this.children.find(node=>"."+node.className===selector);},
   })};
   if (transcriptSource) window.createDesktopTranscript=vm.runInNewContext(transcriptSource+"\ncreateDesktopTranscript",{
-    document,createTranscriptFind:()=>({close(){}})
+    document,sidebarGlyph:()=>document.createElement("svg"),createTranscriptFind:()=>({close(){}})
   });
   if (withQueue) window.createDesktopFollowupQueue=vm.runInNewContext(queueScript+"\ncreateDesktopFollowupQueue",{document});
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
@@ -437,6 +437,35 @@ for (const client of ["desktop","editor"]) test(client+" searches request snapsh
   ui.receive({type:"clear"});
   assert.equal(ui.get("budgetAmount").value,"");
   assert.equal(ui.get("requestPreviews").childElementCount,0);
+});
+
+for (const client of ["desktop","editor"]) test(client+" restores schedule drafts per conversation across reloads and clears only the committed revision",()=>{
+  const saved=new Map();
+  function open(id) {
+    const ui=view(client,{saved});
+    ui.receive({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id});
+    ui.receive({type:"ready",sessions:[{sessionId:id}],sessionId:id,conversationKey:id,modelCatalog:[],favoriteModels:[],presets:[]});
+    ui.click("manageSchedule");
+    return ui;
+  }
+  const first=open("one");
+  const prompt=first.get("schedulePrompt");
+  prompt.value="Check the published release.";
+  prompt.oninput({target:prompt});
+  first.get("scheduleForm").onsubmit({preventDefault(){}});
+  const submitted=first.sent.at(-1);
+  assert.ok(submitted.draftRevision);
+  assert.equal(open("two").get("schedulePrompt").value,"");
+  const restored=open("one");
+  assert.equal(restored.get("schedulePrompt").value,prompt.value);
+  assert.equal(restored.get("scheduleDraftStatus").textContent,"Draft · not scheduled");
+  const newer=restored.get("schedulePrompt");
+  newer.value="Keep my newer draft.";
+  newer.oninput({target:newer});
+  first.receive({type:"scheduleCommitted",conversationKey:"one",draftKey:"project.one",draftRevision:submitted.draftRevision});
+  assert.equal(open("one").get("schedulePrompt").value,newer.value);
+  restored.click("discardScheduleDraft");
+  assert.equal(open("one").get("schedulePrompt").value,"");
 });
 
 for (const client of ["desktop","editor"]) test(client+" schedules follow-ups, shows remaining runs and cancels the displayed schedule",()=>{

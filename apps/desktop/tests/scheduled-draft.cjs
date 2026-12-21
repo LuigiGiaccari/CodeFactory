@@ -41,6 +41,14 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   await frequency.selectOption("repeat");
   await count.fill("3");
   await interval.fill("45");
+  await page.keyboard.press("Escape");
+  await clickTool(page,"#manageSchedule");
+  assert.equal(await page.locator("#scheduleDraftStatus").innerText(),"Draft · not scheduled");
+  assert.equal(await message.inputValue(),shortened);
+  assert.equal(await time.inputValue(),initialTime);
+  assert.equal(await frequency.inputValue(),"repeat");
+  assert.equal(await count.inputValue(),"3");
+  assert.equal(await interval.inputValue(),"45");
   const localRuns=await page.evaluate(()=>Array.from({length:3},(_,i)=>
     new Date(new Date(document.querySelector("#scheduleAt").value).getTime()+i*45*60000).toLocaleString()));
   for (const run of localRuns) assert.ok((await preview.textContent()).includes(run));
@@ -59,6 +67,11 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   assert.equal(await interval.inputValue(),"45");
   await message.fill("Discard this change");
   await frequency.selectOption("once");
+  await page.locator("#closeSchedule").click();
+  await clickTool(page,"#manageSchedule");
+  assert.equal(await page.locator("#scheduleDraftStatus").innerText(),"Unsaved changes to this schedule");
+  assert.equal(await message.inputValue(),"Discard this change");
+  assert.equal(await frequency.inputValue(),"once");
   await page.getByRole("button",{name:"Cancel edit",exact:true}).click();
   await edit.click();
   assert.equal(await message.inputValue(),shortened);
@@ -87,6 +100,10 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   await page.locator("#cancelSchedule").click();
   await page.locator("#schedulePrompt").waitFor();
   assert.equal(await message.inputValue(),raw);
+  await message.fill("Another future request");
+  await page.locator("#discardScheduleDraft").click();
+  assert.equal(await message.inputValue(),raw);
+  assert.ok(await page.locator("#scheduleDraftStatus").isHidden());
   await page.locator("#closeSchedule").click();
   await page.getByRole("button",{name:"Remove input.txt",exact:true}).click();
   await chip.waitFor({state:"detached"});
