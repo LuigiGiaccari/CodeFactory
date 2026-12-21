@@ -14,7 +14,7 @@ export function estimateTokens(messages) {
 
 // Use the same serialized representation as estimateTokens. Assign message
 // framing to its source and round cumulative bytes so the rows sum to the meter.
-export function draftTokenBreakdown(messages, {draft, sections, attachments, rules, memory, toolTokens, imageTokens}) {
+export function draftTokenBreakdown(messages, {draft, sections, attachments, images, rules, memory, toolTokens}) {
   const groups = new Map();
   const add = (label, bytes) => groups.set(label, (groups.get(label) ?? 0) + bytes);
   const textBytes = text => Buffer.byteLength(JSON.stringify(text)) - 2;
@@ -22,10 +22,13 @@ export function draftTokenBreakdown(messages, {draft, sections, attachments, rul
   for (const message of messages) {
     let bytes = Buffer.byteLength(JSON.stringify(message));
     if (message === draft) {
+      let nextImage = 0;
       for (const [index, section] of sections.entries()) {
         const contentBytes = textBytes(section);
         bytes -= contentBytes;
-        add("Attachment · " + attachments[index].name, contentBytes);
+        const item = attachments[index];
+        const pixels = item.kind === "image" ? images[nextImage++].tokens : 0;
+        add("Attachment " + (index + 1) + " · " + item.name, contentBytes + 4 * pixels);
       }
       add("Draft message", bytes);
     } else if (message.role === "tool") {
@@ -51,7 +54,6 @@ export function draftTokenBreakdown(messages, {draft, sections, attachments, rul
     if (tokens) rows.push({label, tokens});
   }
   if (toolTokens) rows.push({label:"Tool definitions", tokens:toolTokens});
-  if (imageTokens) rows.push({label:"Attached image pixels", tokens:imageTokens});
   return rows.sort((a,b) => b.tokens - a.tokens);
 }
 

@@ -305,8 +305,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
     const pickerPreset = resolveSelection(config,{profile}).group;
     return {estimatedTokens:routing.estimatedTokens, toolTokens, imageTokens:attachment.tokens,
       breakdown:draftTokenBreakdown(providerMessages(),{draft:effectiveRequest,sections:attachment.sections,
-        attachments:input.attachments ?? [],rules:visible.prompt,memory:notes,
-        toolTokens:remainingToolRounds ? toolTokens : 0,imageTokens:attachment.tokens}),
+        attachments:input.attachments ?? [],images:attachment.images,rules:visible.prompt,memory:notes,
+        toolTokens:remainingToolRounds ? toolTokens : 0}),
       pickerContextMultiplier:pickerPreset.contextMultiplier ?? 1,
       ...(directive && {requestedModel:directive.model,modelDirectiveRange:directive.range}),
       model,inputLimit:Number.isFinite(limit) ? limit : null,contextWindow:entry?.contextWindow ?? null,

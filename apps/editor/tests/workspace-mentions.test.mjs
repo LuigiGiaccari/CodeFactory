@@ -51,14 +51,16 @@ test("VS Code file and language-symbol mentions snapshot the current unsaved buf
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
   const file=path.join(root,"main.ts");
   await fs.writeFile(file,"on disk");
-  const buffer="export function dirtyWidget() {}";
+  let buffer="export function dirtyWidget() {}";
   const uri={scheme:"file",fsPath:file};
-  const doc={lineCount:1,getText:()=>buffer,lineAt:()=>({text:buffer})};
+  const doc={version:1,get lineCount(){return buffer.split("\n").length;},
+    getText:()=>buffer,lineAt:i=>({text:buffer.split("\n")[i]})};
   const vscode={workspace:{isTrusted:true,openTextDocument:async()=>doc},Uri:{file:()=>uri},
     commands:{executeCommand:async(command,query)=>{
       assert.equal(command,"vscode.executeWorkspaceSymbolProvider");
       assert.equal(query,"dirty");
-      return [{name:"dirtyWidget",location:{uri,range:{start:{line:0,character:16},end:{line:0,character:27}}}}];
+      const line=buffer.split("\n").findIndex(text=>text.startsWith("export function dirtyWidget"));
+      return line<0 ? [] : [{name:"dirtyWidget",location:{uri,range:{start:{line,character:16},end:{line,character:27}}}}];
     }}};
   const adapter=language.createEditorContext(vscode,targetFile,()=>undefined,selection);
   const [symbol]=await workspaceMentions.searchMentions(root,"dirty",adapter);
@@ -67,6 +69,16 @@ test("VS Code file and language-symbol mentions snapshot the current unsaved buf
   assert.deepEqual(item,{kind:"selection",name:"main.ts",startLine:1,endLine:1,text:buffer});
   const fileSnapshot=await workspaceMentions.snapshotMention(root,{kind:"file",path:"main.ts"},adapter);
   assert.equal(fileSnapshot.text,buffer);
+  const declaration=buffer;
+  buffer="// Unrelated line above the declaration\n"+declaration;
+  doc.version++;
+  await assert.rejects(workspaceMentions.snapshotMention(root,symbol,adapter),/document changed.*Search again/);
+  const [moved]=await workspaceMentions.searchMentions(root,"dirty",adapter);
+  assert.deepEqual(await workspaceMentions.snapshotMention(root,moved,adapter),
+    {kind:"selection",name:"main.ts",startLine:2,endLine:2,text:declaration});
+  buffer="// Unrelated line above the declaration\n// Deleted declaration";
+  doc.version++;
+  await assert.rejects(workspaceMentions.snapshotMention(root,moved,adapter),/document changed.*Search again/);
   vscode.workspace.isTrusted=false;
   await assert.rejects(workspaceMentions.snapshotMention(root,symbol,adapter),/trusted workspace/);
   await assert.rejects(workspaceMentions.snapshotMention(root,{kind:"file",path:"../outside"}),/outside/);

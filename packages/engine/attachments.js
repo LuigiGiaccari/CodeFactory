@@ -188,9 +188,10 @@ export function turnAttachments(items, {estimateOnly=false} = {}) {
       const image=(estimateOnly && reviewedImages.get(item)) || imageAttachment(item.name,item.bytes);
       total+=image.size ?? image.bytes.length;
       if (total>2*imageLimit) throw Error("Choose up to 8 MiB of images per turn.");
-      if (estimateOnly) images.push({width:image.width,height:image.height});
+      const cost=imageTokens(image);
+      if (estimateOnly) images.push({width:image.width,height:image.height,tokens:cost});
       else images.push(encodeImage(image));
-      tokens+=imageTokens(image);
+      tokens+=cost;
       const caption = imageCaption(item.caption);
       sections.push("Image: "+image.name+" ("+image.width+"×"+image.height+")"+(caption ? "\n"+caption : ""));
     } else if (item.kind==="selection") {

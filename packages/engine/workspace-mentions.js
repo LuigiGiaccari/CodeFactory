@@ -12,10 +12,7 @@ export async function searchMentions(workspace, query, editorContext, signal) {
   const root = await fs.realpath(workspace);
   const symbols = async () => {
     if (!/^[$_\p{ID_Start}][$\p{ID_Continue}]*$/u.test(query)) return [];
-    if (editorContext) {
-      const {items} = await editorContext.query(root,{kind:"workspaceSymbols",query},signal);
-      return items.slice(0,12).map(({path,line,label})=>({kind:"symbol",path,line,label}));
-    }
+    if (editorContext) return editorContext.mentionSymbols(root,query,signal);
     // Desktop has no language server. Show identifier locations with the actual
     // source line so callers can distinguish declarations and references.
     const data = await searchWorkspace({query,mode:"text"},root,signal,{previewLocations:true});
