@@ -172,7 +172,9 @@ async function verifyTree(tree) {
 }
 
 const nulPaths = output => output.split("\0").filter(Boolean);
-const diffOptions = ["--no-ext-diff","--no-textconv","--no-renames","--binary","--full-index"];
+// Both patches are consumed by git apply, which strips one path component.
+const diffOptions = ["--no-ext-diff","--no-textconv","--no-renames","--binary","--full-index",
+  "--src-prefix=a/","--dst-prefix=b/","--no-color"];
 
 async function removalPreview(tree) {
   const head=(await git(tree.path,["rev-parse","HEAD"])).trim();
