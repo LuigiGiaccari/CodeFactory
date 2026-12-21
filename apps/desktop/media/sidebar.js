@@ -851,6 +851,7 @@
       }
     }
     previewInk.style.setProperty("--selection-lines",selectedRows);
+    by("sidePreviewPane").toggleAttribute("data-selection",selectedRows>0);
     by("sideSelectionCount").textContent=message;
     addSelection.disabled = !expanded || view !== "files" || !previewId || !conversationKey ||
       locked || addingSelection || !valid;
@@ -1058,6 +1059,7 @@
     destination.moveBefore(by("sidePreviewHeader"),null);
     destination.moveBefore(by("sidePreviewPane"),null);
     fileReader.hidden = !open;
+    header.hidden = open;
     expandPreview.setAttribute("aria-expanded",String(open));
     updateLayout();
     filePreview.scrollTo(left,top);

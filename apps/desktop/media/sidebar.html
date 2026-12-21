@@ -145,8 +145,13 @@
     <ul id="sideTree" aria-label="Workspace files"></ul>
     <template id="sideTabPin"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></template>
     <div id="sidePreviewHeader">
+      <div id="readerIdentity">
+        <h1 id="readerFilename"></h1>
+        <span id="readerFolder"></span>
+      </div>
       <div id="sideFileTabs" role="tablist" aria-label="File previews" hidden></div>
       <div id="sidePreviewActions" role="group" aria-label="File preview actions">
+        <button id="backToChat" type="button" aria-label="Back to chat" aria-keyshortcuts="Escape" title="Back to chat (Escape)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg><span>Back to chat</span></button>
         <button id="sideSearchCurrentFile" type="button" aria-label="Search this file" aria-haspopup="dialog" aria-keyshortcuts="Control+F" title="Search this file (Ctrl+F)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
         <button id="sideExpandFile" type="button" aria-label="Expand preview" aria-expanded="false" aria-controls="fileReader" title="Expand preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
         <button id="sidePinFile" type="button" aria-label="Pin file preview" aria-pressed="false" title="Pin this file preview" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></button>
@@ -204,9 +209,7 @@
     <button id="settingsToggle" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" title="Settings"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-settings"/></svg><span class="side-nav-label">Settings</span></button>
   </div>
 </aside>
-<section id="fileReader" aria-label="Expanded file preview" hidden>
-  <button id="backToChat" class="side-small" type="button" aria-keyshortcuts="Escape" title="Back to chat (Escape)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg>Back to chat</button>
-</section>
+<section id="fileReader" aria-label="Expanded file preview" hidden></section>
 <dialog id="multiFolderDialog" aria-labelledby="multiFolderTitle"><form method="dialog">
   <h2 id="multiFolderTitle">New multi-folder chat</h2>
   <p id="projectPrimary"></p>

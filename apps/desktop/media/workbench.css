@@ -378,28 +378,28 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #composer .prompt-tools { justify-content:flex-start; gap:3px 9px; margin:4px 0; min-width:0; min-height:1.45rem }
 #composer:not(:has(#sideQuestion:checked)) .prompt-tools:has(#expectedModel[hidden]) { display:none }
 #suggestionRow {
-  display:flex; align-items:center; gap:5px; margin-bottom:6px; padding:6px 8px;
-  background:var(--canvas); border:1px solid var(--side-edge); border-radius:7px;
+  display:flex; align-items:center; gap:6px; min-width:0; margin-top:3px;
+  color:var(--secondary); font:400 var(--type-meta) var(--ui);
 }
 #suggestionRow:not(:has(#suggestionText:not(:empty), #promptHint:not(:empty), button:not([hidden]))) { display:none }
-.suggestion-copy { min-width:0; flex:1 }
-.suggestion-caption { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
-.suggestion-caption strong { font-weight:600 }
-#suggestionRow:not(:has(#suggestionText:not(:empty))) .suggestion-caption strong { display:none }
+#suggestionRow:has(#suggestionText:empty) #suggestionCaption, #suggestionText:empty, #promptHint:empty { display:none }
+#suggestionCaption { flex:none; font-weight:600 }
+#suggestionCaption::after { content:" ·" / "" }
 #suggestionText {
-  display:block; overflow-wrap:anywhere; max-height:5lh; overflow-y:auto;
-  color:var(--text); font:400 var(--type-control) var(--ui);
+  flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font:400 var(--type-control) var(--ui);
+}
+#suggestionRow:has(#suggestionText:not(:empty)) #promptHint {
+  max-width:22%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 #suggestionRow button {
-  flex:none; padding:3px 6px; border:1px solid var(--side-edge); border-radius:5px;
-  color:var(--text); background:var(--surface); font:500 var(--type-control) var(--ui);
+  flex:none; padding:3px 5px; min-height:24px; border:0; border-radius:4px;
+  color:var(--secondary); background:transparent; font:500 var(--type-control) var(--ui);
 }
-#useFollowup kbd { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
-#suggestionRow #regenerateFollowup:not([hidden]) { display:inline-flex; align-items:center; gap:4px; padding:4px; color:var(--secondary); background:transparent; border-color:transparent }
+#useFollowup kbd { padding:0 3px; border:1px solid var(--side-edge); border-radius:3px; font:400 var(--type-meta) var(--ui) }
+#suggestionRow #regenerateFollowup:not([hidden]) { display:inline-flex; align-items:center; gap:4px }
 #suggestionRow:has(#suggestionText:not(:empty)) #regenerateFollowup span { display:none }
-#suggestionRow button:hover:not(:disabled) { background:var(--hover) }
-#suggestionRow:has(#suggestionText:not(:empty)) + .prompt-editor #prompt { min-height:2.8em }
-#promptHint { font:400 var(--type-meta) var(--ui) }
+#suggestionRow button:hover:not(:disabled) { color:var(--text); background:var(--hover) }
 #composer .prompt-tools button { padding:2px 3px; font-size:.76rem }
 #expectedModel { width:min(100%,22rem); min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; color:var(--text) }
 #composer .side-question-indicator { display:none; color:var(--accent); font-size:.78rem }
@@ -446,7 +446,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   flex:1; gap:4px;
   padding-inline-start:6px; border-inline-start:1px solid var(--side-edge);
 }
-.composer-options :is(select,button), .composer-actions > #customizations, #attachToggle {
+.composer-options :is(select,button), #attachToggle {
   color:var(--secondary); background:transparent; border:1px solid transparent;
   max-width:100%; min-width:0; min-height:30px; padding:4px 5px;
   font:500 var(--type-control) var(--ui); white-space:nowrap;
@@ -465,7 +465,6 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 .composer-options #actPermissions .ui-icon { width:13px; height:13px }
 body #actPermissions[data-automatic="true"] { color:var(--mode-color); border-color:currentColor }
 body #actPermissions[data-automatic="true"]::before { content:none }
-.composer-actions > #customizations { flex:none }
 #writingTools:has(+ #writingMenu #customizations[data-active="true"])::after {
   content:""; width:6px; height:6px; border-radius:50%; background:var(--accent);
 }
@@ -561,6 +560,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   .composer-dock { padding-bottom:10px }
 }
 @container (max-width:580px) {
+  #suggestionCaption { display:none }
   .composer-dock { width:calc(100% - 20px) }
   .composer-actions { gap:3px }
 }
