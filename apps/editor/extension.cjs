@@ -147,6 +147,13 @@ exports.activate = (context) => {
         )?.[0]?.fsPath,
       showReport: async (filename) =>
         vscode.window.showTextDocument(await vscode.workspace.openTextDocument(filename)),
+      issueAttachmentAction: vscode.env.remoteName ? "Save to computer…" : "Show in folder",
+      showIssueAttachment: async filename => {
+        if (!vscode.env.remoteName) return vscode.commands.executeCommand("revealFileInOS",vscode.Uri.file(filename));
+        const document=await vscode.workspace.openTextDocument(filename);
+        await vscode.window.showTextDocument(document);
+        await vscode.commands.executeCommand("workbench.action.files.saveLocalFile");
+      },
       openIssue: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       openGitReviewLine:async (root,name,line,expected)=>{
         const uri=vscode.Uri.joinPath(vscode.Uri.file(root),...name.split("/"));

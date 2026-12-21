@@ -68,10 +68,11 @@ export function createChatHost(api) {
     const budget = await instance.providerBudget({force,signal:lifetime.signal});
     if (!lifetime.signal.aborted && engine === instance) post("providerBudget",{budget});
   }
-  async function showIssuePreview(instance) {
-    issuePreview = {...await instance.prepareIssue({reportId}),conversationKey};
-    const {repository,title,body} = issuePreview;
-    post("issuePreview",{repository,title,body,conversationKey,uncertain:uncertainSubmission});
+  async function showIssuePreview(instance,attachmentMode=false) {
+    issuePreview = {...await instance.prepareIssue({reportId,attachmentMode}),conversationKey};
+    const {repository,title,body,previewId,attachments=[]} = issuePreview;
+    post("issuePreview",{repository,title,body,previewId,conversationKey,uncertain:uncertainSubmission,
+      attachments:attachments.map(({name,bytes})=>({name,bytes})),attachmentAction:api.issueAttachmentAction});
   }
   async function reportFailedTurn(instance, error, id, key) {
     try {
@@ -785,25 +786,44 @@ export function createChatHost(api) {
       } else if (message.type === "previewIssue") {
         if (!reportId) throw Error("Save a local report first.");
         await showIssuePreview(await getEngine());
+      } else if (message.type === "prepareIssueAttachments" || message.type === "showIssueAttachment") {
+        if (message.conversationKey !== conversationKey || !issuePreview || message.previewId !== issuePreview.previewId) return;
+        try {
+          if (message.type === "prepareIssueAttachments") {
+            if (!uncertainSubmission && !issuePreview.published) await showIssuePreview(await getEngine(),true);
+          } else {
+            const file=issuePreview.attachments?.find(item=>item.name===message.name);
+            if (file) await api.showIssueAttachment(file.path);
+          }
+        } catch (error) {
+          post(message.type==="prepareIssueAttachments" ? "issuePublishError" : "issueFormStatus",{conversationKey,message:error.message});
+        }
       } else if (message.type === "openReviewedIssueForm") {
-        if (message.conversationKey !== conversationKey || issuePreview?.conversationKey !== conversationKey) return;
+        const preview=issuePreview;
+        if (!preview || message.conversationKey !== conversationKey || message.previewId !== preview.previewId) return;
+        const current=()=>!lifetime.signal.aborted && preview===issuePreview && preview.conversationKey===conversationKey && !preview.published;
+        if (!current()) return;
         let copied = false;
         if (!uncertainSubmission) {
-          try { await api.copyIssueBody(issuePreview.body); copied = true; }
+          try { await api.copyIssueBody(preview.body); copied = true; }
           catch { /* The reviewed body remains selectable if the clipboard is unavailable. */ }
         }
+        if (!current()) return;
         try {
-          const opened = await api.openIssue("https://github.com/"+issuePreview.repository+"/issues"+(uncertainSubmission ? "" : "/new"));
+          const opened = await api.openIssue("https://github.com/"+preview.repository+"/issues"+(uncertainSubmission ? "" : "/new"));
+          if (!current()) return;
           if (opened === false) throw Error();
           const status = uncertainSubmission ? "Search the repository for this diagnostic ID." : copied ?
             "Paste the copied body into the GitHub form and use the title shown above." : "Copy the title and body shown here into the GitHub form.";
-          post("issueFormStatus",{conversationKey,message:status});
-        } catch { post("issueFormStatus",{conversationKey,message:"Could not open GitHub. The title and body remain available here."}); }
+          const hint=!uncertainSubmission && preview.attachments?.length ? " Attach the prepared files before submitting." : "";
+          post("issueFormStatus",{conversationKey,message:status+hint});
+        } catch { if (current()) post("issueFormStatus",{conversationKey,message:"Could not open GitHub. The title and body remain available here."}); }
       } else if (message.type === "cancelIssue") {
         issuePreview = undefined;
       } else if (message.type === "publishIssue") {
         const preview = issuePreview;
-        if (preview?.conversationKey !== conversationKey || !reportId || message.confirmed !== true || uncertainSubmission ||
+        if (preview?.conversationKey !== conversationKey || !reportId || message.confirmed !== true || uncertainSubmission || preview.published ||
+            (message.previewId !== undefined && message.previewId !== preview.previewId) ||
             (message.conversationKey !== undefined && message.conversationKey !== conversationKey))
           throw Error("Preview the issue before publishing it.");
         try {
@@ -817,7 +837,7 @@ export function createChatHost(api) {
           post("issuePublishError",{conversationKey,message:error.message,uncertain:uncertainSubmission});
           return;
         }
-        issuePreview = undefined;
+        preview.published = true;
         post("issuePublished", { url: issueUrl, conversationKey });
       } else if (message.type === "openIssue") {
         if (issueUrl && (!message.expectedUrl || issueUrl === message.expectedUrl)) await api.openIssue(issueUrl);
@@ -837,13 +857,11 @@ export function createChatHost(api) {
       } else if (message.type === "run" || message.type==="executePlan") {
         const scheduledId = message[scheduledTrigger];
         if (scheduledId && (message.conversationKey !== conversationKey || lifetime.signal.aborted)) return;
-        if (
-          message.type==="run" && (
-          typeof message.prompt !== "string" ||
-          (!message.prompt.trim() && !(api.imageDrafts && context.hasImage())) ||
-          message.prompt.length > 200000)
-        )
+        if (message.type==="run" && typeof message.prompt !== "string") return;
+        if (message.type==="run" && message.prompt.length>200000) {
+          post("error",{message:"Shorten the message to 200,000 characters before sending."});
           return;
+        }
         const controller = busy;
         issueUrl = undefined;
         let started = false;
@@ -869,6 +887,8 @@ export function createChatHost(api) {
         }
         const toolApproval = (title, proposal) => approval(() => api.approveTool(title,proposal,controller.signal));
         try {
+          if (message.type==="run" && !message.prompt.trim() && !(api.imageDrafts && context.hasImage()))
+            throw Error("Enter a message or attach an image before sending.");
           const instance = await getEngine();
           controller.signal.throwIfAborted();
           if (!workspace) throw Error("Choose a workspace before starting a conversation.");

@@ -51,8 +51,8 @@ const help = `CodeFactory CLI ${version}
   codefactory message inbox --session <recipient> [--before <message-id>]
   codefactory suggest --prompt <draft> [--session <id>] [--model <id>]
   codefactory cost --session <id> [--workspace <dir>] [--budget "USD 1.50" | --budget off] [--json]
-  codefactory report --session <id> --description <text> [--include-transcript] [--github]
-  codefactory issue-preview --report <id> [--json]
+  codefactory report --session <id> --description <text> [--include-transcript] [--github [--attachment-files]]
+  codefactory issue-preview --report <id> [--attachment-files] [--json]
   codefactory issue-create --report <id> --confirm <preview-id>
   codefactory --version
 
@@ -81,7 +81,7 @@ const argumentSpec = {
     "no-tools": { type: "boolean" }, "command-approvals": { type: "string" },
     "auto-approve": {type:"string", multiple:true},
     description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"},
-    report:{type:"string"}, confirm:{type:"string"},
+    report:{type:"string"}, confirm:{type:"string"}, "attachment-files":{type:"boolean"},
     mode:{type:"string"},scope:{type:"string"},text:{type:"string"},id:{type:"string"},title:{type:"string"},
     path:{type:"string",multiple:true},
     select:{type:"string",multiple:true},image:{type:"string",multiple:true},
@@ -163,6 +163,8 @@ async function main() {
     throw new Error("Use model filters and star options with models.");
   }
   if (command !== "permissions" && "auto-approve" in values) throw new Error("Use --auto-approve with permissions.");
+  if (values["attachment-files"] && !(command === "issue-preview" || (command === "report" && values.github)))
+    throw new Error("Use --attachment-files with issue-preview or report --github.");
   if (values["side-question"] && (command !== "run" || !values.session)) throw Error("Use --side-question with run and a saved --session.");
   if ("command-approvals" in values && (!values["command-approvals"] || !["run","chat","execute-plan","job"].includes(command))) {
     throw new Error("Use --command-approvals <file> with run, chat, execute-plan or job.");
@@ -224,19 +226,19 @@ async function main() {
     return;
   }
   if (command === "issue-preview") {
-    const preview = await engine.prepareIssue({reportId:values.report});
+    const preview = await engine.prepareIssue({reportId:values.report,attachmentMode:values["attachment-files"]});
     if (values.json) output(preview); else showIssue(preview);
     return;
   }
   if (command === "issue-create") {
     const result = await engine.publishIssue({reportId:values.report,previewId:values.confirm});
-    if (values.json) output(result); else console.log(result.url);
+    if (values.json) output(result); else showIssueResult(result);
     return;
   }
   if (command === "report") {
     const report = await engine.reportConversation({workspace:values.workspace,sessionId:values.session,description:values.description,includeTranscript:values["include-transcript"]});
     if (values.github) {
-      const preview = await engine.prepareIssue(report);
+      const preview = await engine.prepareIssue({...report,attachmentMode:values["attachment-files"]});
       if (process.stdin.isTTY && !values.json) {
         console.log("Private report: " + report.path);
         showIssue(preview);
@@ -244,7 +246,7 @@ async function main() {
         confirm.on("SIGINT", cancel);
         try {
           if ((await confirm.question("Create this GitHub issue with the content shown? [y/N] ", questionOptions)).toLowerCase() === "y") {
-            console.log((await engine.publishIssue({...report,previewId:preview.previewId})).url);
+            showIssueResult(await engine.publishIssue({...report,previewId:preview.previewId}));
           }
         } finally { confirm.close(); }
       } else output({...report,preview});
@@ -468,6 +470,16 @@ function showIssue(issue) {
   // Keep the content visible even if the user's text contains terminal escape sequences.
   const safe = issue.body.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, c => JSON.stringify(c).slice(1,-1));
   console.log("GitHub destination: " + issue.repository + "\n" + issue.title + "\n\n" + safe + "\n\nPreview ID: " + issue.previewId);
+  showAttachmentFiles(issue.attachments);
+}
+function showAttachmentFiles(attachments) {
+  if (!attachments?.length) return;
+  console.log("Review these local files. To share them, drag them into the GitHub issue form or a comment in your browser.");
+  for (const file of attachments) console.log(terminalValue(file.path));
+}
+function showIssueResult(result) {
+  console.log(result.url);
+  showAttachmentFiles(result.attachments);
 }
 function printError(error) {
   process.stderr.write("CodeFactory: " + error.message + "\n");

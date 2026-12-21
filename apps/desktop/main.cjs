@@ -888,6 +888,7 @@ async function initialize() {
         throw Error("Choose a file inside this conversation’s workspace or one of its additional read folders.");
       },
       showReport: async (filename) => shell.showItemInFolder(filename),
+      showIssueAttachment: filename => shell.showItemInFolder(filename),
       openIssue: (url) => shell.openExternal(url),
       copyIssueBody: text => clipboard.writeText(text),
       canAutoAct: (_proposal, signal) => !win.isDestroyed() && !signal?.aborted,
