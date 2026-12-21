@@ -1041,7 +1041,7 @@
     const anchor = historical && recordedChangeAnchor(diff);
     const atLine = saved ? saved.atLine : refresh ? previewAtLine : line ?? anchor?.line;
     if (saved) page = saved.page;
-    if (refresh && filePage) page = {startLine:filePage.startLine,endLine:filePage.endLine};
+    if (refresh && filePage) page = {startLine:filePage.startLine,endLine:filePage.endLine,refresh:true};
     if (!paging) pagePositions = saved?.pagePositions ?? new Map();
     const previousPage = filePage;
     const previousId = previewId, wasLarge = largeFile;
@@ -1088,7 +1088,8 @@
       selectedRepository=repository;
       selectedRepositoryLabel=result.repositoryLabel || repositoryLabel;
       by("sideFileTitle").textContent = selectedRepositoryLabel ? selectedRepositoryLabel+" / "+path : path;
-      previewAtLine = result.firstLine ? (atLine ?? result.firstLine) : undefined;
+      const pageMoved = refresh && page && result.firstLine !== page.startLine;
+      previewAtLine = result.firstLine ? (pageMoved ? result.firstLine : atLine ?? result.firstLine) : undefined;
       markSelected();
       by("sidePreviewPane").hidden = false;
       largeFile = result.size > 512 * 1024;
@@ -1100,7 +1101,7 @@
         pageControls.hidden = false;
       }
       status.textContent = result.truncated ? (result.firstLine > 1 ? "Partial preview" : "Showing the beginning of this file.") : result.text ? "" : "Empty file.";
-      const top = refresh ? filePreview.scrollTop : 0, left = refresh ? filePreview.scrollLeft : 0;
+      const top = refresh && !pageMoved ? filePreview.scrollTop : 0, left = refresh && !pageMoved ? filePreview.scrollLeft : 0;
       filePreview.textContent = result.text;
       const lines = filePreview.value.split("\n");
       const lineCount = result.lastLine ? result.lastLine-result.firstLine+1 : lines.length;

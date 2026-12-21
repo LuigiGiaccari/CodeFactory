@@ -35,6 +35,28 @@ test("packaged interactive chat accepts another prompt after recoverable input a
     await json(["run",...scope,"--prompt","Continue.","--no-tools"]);
     assert.ok(requests.at(-1).messages.some(message=>message.content==="Keep the release label exactly: V2."));
   });
+  await t.test("an edited workflow can be corrected after local validation rejects its send",async()=>{
+    const root=await workspace("correct workflow draft"), directory=path.join(root,".codefactory","workflows");
+    await fs.mkdir(directory,{recursive:true});
+    await fs.writeFile(path.join(directory,"design.md"),"/model missing Draft the design.\nUse the selected language.");
+    const prior=requests.length;
+    const result=await run(["chat","--workspace",root],{env,chatLines:[
+      "/design","/edit 2 Use Rust.","/send","/edit 1 /model standard Draft the design.","/send","/exit",
+    ]});
+    assert.equal(result.code,0,result.err);
+    assert.match(result.err,/unknown.*model/i);
+    assert.deepEqual(requests.slice(prior).map(request=>request.messages.at(-1).content),["Draft the design.\nUse Rust."]);
+  });
+  await t.test("a workflow recorded before a provider failure is sent only once",async()=>{
+    const root=await workspace("accepted workflow draft"), directory=path.join(root,".codefactory","workflows");
+    await fs.mkdir(directory,{recursive:true});
+    await fs.writeFile(path.join(directory,"retry.md"),"provider failure");
+    const prior=requests.length;
+    const result=await run(["chat","--workspace",root],{env,chatLines:["/retry","/send","resume","/exit"]});
+    assert.equal(result.code,0,result.err);
+    assert.match(result.err,/HTTP 503/);
+    assert.deepEqual(requests.slice(prior).map(request=>request.messages.at(-1).content),["provider failure","resume"]);
+  });
   for (const [label,first,diagnostic] of [
     ["blank input","   "],["compact before starting","/compact",/conversation/i],
     ["execute before starting","/execute",/saved plan/i],["provider failure","provider failure",/HTTP 503/],

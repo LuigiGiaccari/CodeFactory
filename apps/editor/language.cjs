@@ -56,6 +56,11 @@ exports.createEditorContext = function(vscode,targetFile,lastEditor,makeSelectio
     if (uri?.scheme!=="file") throw Error("Choose a local workspace file.");
     return path.relative(root,uri.fsPath).split(path.sep).join("/");
   }
+  function inScope(root,uri) {
+    if (uri.scheme!=="file") return false;
+    const name=relative(root,uri);
+    return name && !path.isAbsolute(name) && !name.split("/").some(part=>part===".." || part.toLowerCase()===".git");
+  }
   function pos(doc,line,column) {
     if (![line,column].every(n=>Number.isSafeInteger(n) && n>=1) || line>doc.lineCount || column>doc.lineAt(line-1).text.length+1)
       throw Error("Choose a line and column within this document.");
@@ -83,7 +88,10 @@ exports.createEditorContext = function(vscode,targetFile,lastEditor,makeSelectio
     async function* candidates() {
       if (kind==="diagnostics") {
         const files=uri?[[uri,vscode.languages.getDiagnostics(uri)]]:vscode.languages.getDiagnostics();
-        for (const [file,problems] of files) for (const problem of problems) yield diagnosticItem(file,problem);
+        for (const [file,problems] of files) {
+          if (!inScope(root,file)) continue;
+          for (const problem of problems) yield diagnosticItem(file,problem);
+        }
       } else if (kind==="symbols" || kind==="workspaceSymbols") {
         const results=kind==="symbols"?await run("vscode.executeDocumentSymbolProvider",uri):
           await run("vscode.executeWorkspaceSymbolProvider",search);
@@ -187,7 +195,7 @@ exports.createEditorContext = function(vscode,targetFile,lastEditor,makeSelectio
     const range=new vscode.Range(pos(doc,item.line,item.column),pos(doc,item.endLine,item.endColumn));
     await vscode.window.showTextDocument(doc,{viewColumn:vscode.ViewColumn.Beside,selection:range,preview:true});
   }
-  const {beforeEdit,afterEdit}=require("./edit-diagnostics.cjs").editDiagnostics(vscode,{rootOf,fileFor,relative,bounded,severities});
+  const {beforeEdit,afterEdit}=require("./edit-diagnostics.cjs").editDiagnostics(vscode,{rootOf,fileFor,relative,inScope,bounded,severities});
   const {renameTool,renamePlanner}=require("./rename.cjs");
   const prepareRename=renamePlanner(vscode,{rootOf,fileFor,relative,pos,providerResult});
   return {query,open,selection,mention,mentionSymbols,tools:{definitions:[tool,renameTool],beforeEdit,afterEdit,prepareRename,

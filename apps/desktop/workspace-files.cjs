@@ -284,6 +284,10 @@ async function previewFile(workspace, ref, atLine, readTextPage, page) {
       } catch (error) {
         // The current file may be shorter, or its lines too large to preview.
         // The ordinary file preview remains available in either case.
+        if (page?.refresh && /Range starts beyond the end of the file/.test(error.message)) {
+          const beginning = await previewFile(workspace,ref,undefined,readTextPage);
+          return {...beginning,rangeNotice:"The previous page no longer exists. Showing the beginning of the file."};
+        }
         if (page && /selected text exceeds/.test(error.message))
           throw Error("Line " + (page.alignEnd ? page.endLine : firstLine) + " exceeds the 512 KiB preview limit. Use Find file to open another line.");
         if (page || !/Range starts beyond|range is beyond|selected text exceeds/.test(error.message)) throw error;

@@ -1,12 +1,7 @@
 const path = require("node:path");
 
-exports.editDiagnostics = function(vscode,{rootOf,fileFor,relative,bounded,severities}) {
+exports.editDiagnostics = function(vscode,{rootOf,fileFor,relative,inScope,bounded,severities}) {
   const maxFiles=256, maxProblems=4096, maxReport=12;
-  function inScope(root,uri) {
-    if (uri.scheme!=="file") return false;
-    const name=relative(root,uri);
-    return name && !path.isAbsolute(name) && !name.split("/").some(part=>part===".." || part.toLowerCase()===".git");
-  }
   function key(d) { return JSON.stringify([d.severity,d.source,d.code?.value??d.code,d.message]); }
   function snapshot(root,editedUri) {
     const files=new Map();

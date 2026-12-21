@@ -22,7 +22,7 @@ test("language queries return bounded workspace locations and retain the exact d
     lineAt:()=>({text:"a dirty line"}),offsetAt:p=>p.character,getText:r=>{assert.equal(r,range);return "di";}};
   const editor={document:doc,selection:range};
   const api={workspace:{isTrusted:true,openTextDocument:async()=>doc},languages:{getDiagnostics:()=>[
-    [external,[problem]],[uri(path.join(root,".git","config")),[problem]],
+    [external,Array(1100).fill(problem)],[uri(path.join(root,".git","config")),[problem]],
     [local,Array.from({length:140},(_,i)=>({...problem,message:"Incorrect value "+i}))],
   ]},Uri:{file:uri},Position:class{constructor(line,character){Object.assign(this,{line,character});}}};
   const adapter=language.createEditorContext(api,targetFile,()=>editor,selection);
