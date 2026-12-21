@@ -86,11 +86,23 @@ Select **frontier** in the routing profile picker or pass `--profile frontier` i
 
 Existing named presets take precedence. To upgrade the coder in an existing `balance` preset, add `"previousBalancedCoders": ["lab/old-coder"]` inside `routerModels`. CodeFactory replaces those references in that preset when loading the profile. A fresh profile can omit `profiles` and choose `"defaultProfile": "balance"` or `"defaultProfile": "frontier"`.
 
-#### Try a decision model with Frontier
+#### Use a decision model for ambiguous Frontier tasks
 
-This experimental build accepts a `decisionRouter` field on a named routing profile. Set its `model` to the gateway’s decision model ID, its `path` to the decisions endpoint relative to the connection base URL, and its `roles` to the five concrete IDs from the profile’s pool. The gateway must accept a named `choice` question and return the selected choice and its probability.
+Add `frontierDecision` to the private provider profile to offer a separate `frontier-decision` routing preset. The example uses the five roles already mapped by `routerModels`. If you maintain a custom named `frontier` preset, you can instead supply those same five role mappings inside `frontierDecision.roles`. The selector is a decision endpoint on the configured gateway and can be separate from the catalog of chat models.
 
-An explicit model assignment wins for that operation. For automatic routes the engine filters candidates by capability and input size, then offers the selector a short task description and the eligible roles. Tool rounds reuse the operation’s choice while it remains eligible. Identical decisions share one call within a turn, with a maximum of four new decision calls per turn. The ordinary rules handle large-context workers, ambiguous selector replies and gateway outages. A rate-limited decision service observes its retry delay or a one-minute cooldown in the running engine.
+```json
+{
+  "frontierDecision": {
+    "model": "lab/decision-model",
+    "path": "v1/decisions",
+    "displayName": "Frontier with decision routing"
+  }
+}
+```
+
+Choose the new preset in Desktop or VS Code, or pass `--profile frontier-decision` to CLI `run` or `chat`. The regular Frontier preset and the configured default keep their original behavior. The endpoint path is relative to the connection base URL. It must accept a named `choice` question and return a selected choice and its probability.
+
+An explicit model assignment wins for that operation. The engine can handle clear tasks locally when their intent agrees with the existing route. For ambiguous work, it filters candidates by capability and input size, then offers the selector a short task description and the eligible roles. Tool rounds reuse the operation’s choice while it remains eligible. Identical decisions share one call within a turn, with a maximum of four new decision calls per turn. The ordinary rules handle large-context workers, low-confidence replies and gateway outages. A rate-limited decision service observes its retry delay or a one-minute cooldown in the running engine.
 
 The small worker has a ceiling of 100,000 estimated input tokens. Actual automatic dispatch also checks the serialized text and tool schemas with a conservative byte allowance, and excludes uncounted images. Requests can therefore move to another model below the estimated ceiling. Explicit assignments retain the target model’s own context limit.
 

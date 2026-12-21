@@ -706,6 +706,9 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     models: () => listModels(config),
     modelCatalog: () => modelCatalog(config),
     presets: () => config.profiles.map(group => group.id),
+    presetLabels: () => Object.fromEntries(config.profiles
+      .filter(group => typeof group.displayName === "string" && group.displayName.trim())
+      .map(group => [group.id,group.displayName.trim()])),
     canRouteImages: selection => selectRoute(config,{...selection,hasImages:true,diagnostic:true}).candidates.length > 0,
     route(options) {
       const directive = turnModel(config,options?.prompt);

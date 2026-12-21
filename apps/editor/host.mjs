@@ -192,6 +192,7 @@ export function createChatHost(api) {
       favoriteModels: await instance.favoriteModels({workspace}).catch(() => []),
       actPermissions: await permissionsFor(instance),
       presets,
+      presetLabels: instance.presetLabels?.(),
       sessions,
       sessionId:hidden ? undefined : sessionId,
       conversationKey,

@@ -1,4 +1,5 @@
 import { hasRoutingPreference, resolveSelection } from "./router.js";
+import { clearDecisionRole } from "./decision-intent.js";
 import { decisionCompletion } from "./transport.js";
 export { decisionCompletion };
 
@@ -51,6 +52,8 @@ export async function decideRoute(config,request,route,{complete = decisionCompl
       hasRoutingPreference(config,group,request,route.candidates)) return route;
   const task = request.decisionPrompt?.trim().split(/\r?\n\s*\r?\n/,1)[0].slice(0,600).trim();
   if (!task) return route;
+  const clearRole = clearDecisionRole(request.decisionPrompt);
+  if (clearRole && settings.roles[clearRole] === route.model) return route;
   const choices = Object.entries(descriptions)
     .filter(([role]) => route.candidates.includes(settings.roles[role]) &&
       !(role === "smallWorker" && tokens > 100000) &&
