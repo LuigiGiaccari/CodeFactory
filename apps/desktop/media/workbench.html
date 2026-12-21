@@ -36,6 +36,7 @@
     </div>
     <div class="menu-section">
       <button id="report" type="button" hidden>Report conversation</button>
+      <button id="exportChat" type="button" hidden>Save conversation as Markdown…</button>
       <button id="showReport" type="button" hidden>Show report file</button>
       <button id="previewIssue" type="button" hidden>Preview GitHub issue</button>
       <button id="openIssue" type="button" hidden>Open GitHub issue</button>
@@ -127,6 +128,7 @@
         <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate promptHint" rows="3" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
         <button id="expandPrompt" type="button" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
       </div>
+      <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
       <div class="pending-input">
         <button type="button" id="steerTurn" hidden title="Deliver a correction before the next agent action">Steer task</button>
         <button type="button" id="queueTurn" hidden title="Send a separate turn after this one completes">Queue follow-up</button>

@@ -388,3 +388,6 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   #composer:has(#prompt:focus-visible) { border-color: Highlight }
   .workbench-menu { border-color: ButtonText }
 }
+#pastedText { max-height: 9rem; overflow: auto; }
+#pastedText summary { cursor:pointer; font-size:.9em; }
+#pastedText pre { white-space: pre-wrap; overflow-wrap:anywhere; }

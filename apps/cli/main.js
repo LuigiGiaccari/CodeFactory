@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createInterface } from "node:readline/promises";
+import { addAbortSignal } from "node:stream";
 import { parseArgs } from "node:util";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -11,6 +12,7 @@ import { suggest, history } from "./suggestions.js";
 import { updateCLI } from "./update.js";
 import { listOrStarModels } from "./models.js";
 import { readOutputSchema } from "./output-schema.js";
+import { costCommand } from "./cost.js";
 import { permissionCommand, reviewAccess, terminalValue } from "./permissions.js";
 
 const {version} = JSON.parse(await fs.readFile(new URL("../../package.json", import.meta.url), "utf8"));
@@ -20,7 +22,7 @@ const help = `CodeFactory CLI ${version}
   codefactory models --star <id> | --unstar <id>
   codefactory profiles [--json]
   codefactory route [--profile <lane> | --model <id>] [--mode ask|plan|act] [--prompt <text>] [--stdin] [--json]
-  codefactory run --prompt <text> [--workspace <dir>] [--session <id>] [--json]
+  codefactory run --prompt <text> [--workspace <dir>] [--session <id>] [--json | --stream]
   codefactory run --prompt <text> --output-schema <schema.json>
   codefactory run|chat|execute-plan [--review-model <concrete-model-id>]
   codefactory run --session <id> --side-question --prompt <text>
@@ -42,7 +44,7 @@ const help = `CodeFactory CLI ${version}
   codefactory message send --session <sender> --to <recipient> --text <message>
   codefactory message inbox --session <recipient> [--before <message-id>]
   codefactory suggest --prompt <draft> [--session <id>] [--model <id>]
-  codefactory cost --session <id> [--workspace <dir>] [--json]
+  codefactory cost --session <id> [--workspace <dir>] [--budget "USD 1.50" | --budget off] [--json]
   codefactory report --session <id> --description <text> [--include-transcript] [--github]
   codefactory issue-preview --report <id> [--json]
   codefactory issue-create --report <id> --confirm <preview-id>
@@ -60,12 +62,13 @@ Use --command-approvals <file> to allow only exact one-use commands, or
 const argumentSpec = {
   allowPositionals: true, options: {
     source: { type: "string" },
+    budget: { type: "string" },
     help: { type: "boolean", short: "h" }, version: { type: "boolean" }, install: { type: "boolean" },
     config: { type: "string" }, profile: { type: "string" }, model: { type: "string" },
     "output-schema": {type:"string"}, "review-model": {type:"string"},
     tier: { type: "string" }, favorites: { type: "boolean" }, star: { type: "string" }, unstar: { type: "string" },
     prompt: { type: "string" }, workspace: { type: "string" }, session: { type: "string" },
-    json: { type: "boolean" }, stdin: { type: "boolean" }, "approve-edits": { type: "boolean" }, "side-question":{type:"boolean"},
+    json: { type: "boolean" }, stream: { type: "boolean" }, stdin: { type: "boolean" }, "approve-edits": { type: "boolean" }, "side-question":{type:"boolean"},
     "no-tools": { type: "boolean" }, "command-approvals": { type: "string" },
     "auto-approve": {type:"string", multiple:true},
     description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"},
@@ -84,6 +87,7 @@ const cancel = () => controller.abort(new Error("Cancelled."));
 process.once("SIGINT", cancel);
 const questionOptions = { signal: controller.signal };
 const output = value => process.stdout.write(JSON.stringify(value) + "\n");
+let streaming = false;
 
 function parseJsonInput(text) {
   return JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -92,7 +96,7 @@ function parseJsonInput(text) {
 async function stdinText() {
   const chunks = [];
   let bytes = 0;
-  for await (const chunk of process.stdin) {
+  for await (const chunk of addAbortSignal(controller.signal, process.stdin)) {
     bytes += chunk.length;
     if (bytes > 8 * 1024 * 1024) throw new Error("Standard input exceeds 8 MiB.");
     chunks.push(chunk);
@@ -119,6 +123,9 @@ async function main() {
   let args;
   try { args = parseArgs(argumentSpec); }
   catch (error) {
+    // Recognize a requested stream even when another option fails validation.
+    const partial = parseArgs({...argumentSpec, strict:false});
+    streaming = partial.positionals[0] === "run" && partial.values.stream === true;
     if (error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") throw new Error("Unknown option. Use --help to list available flags.");
     throw new Error("Invalid command-line options. Use --help for usage.");
   }
@@ -126,7 +133,12 @@ async function main() {
   const [command] = positionals;
   if (values.version) { console.log(version); return; }
   if (values.help || !command) { console.log(help); return; }
+  streaming = command === "run" && values.stream === true;
+  if (values.stream && !streaming) throw Error("Use --stream with run.");
+  if (streaming && values.json) throw Error("Choose one output mode: --stream or --json.");
+  if (streaming) process.once("SIGTERM", cancel);
   if ("source" in values && command !== "history") throw Error("Use --source with history.");
+  if ("budget" in values && command !== "cost") throw Error("Use --budget with cost.");
   if ("output-schema" in values && (command !== "run" || !values["output-schema"]))
     throw Error("Use --output-schema <schema.json> with run.");
   if ("review-model" in values && (!["run","chat","execute-plan"].includes(command) || !values["review-model"]))
@@ -184,8 +196,7 @@ async function main() {
   }
   if (command==="execute-plan" && !values.session) throw new Error("Select a conversation with a saved plan.");
   if (command === "cost") {
-    const cost = await engine.conversationCost({workspace:values.workspace,sessionId:values.session});
-    if (values.json) output(cost); else console.log(cost.display);
+    console.log(await costCommand(engine,values));
     return;
   }
   if (command === "issue-preview") {
@@ -296,18 +307,26 @@ async function main() {
   let sessionId = values.session;
   let mode = values.mode;
   const access = reviewAccess(reader, questionOptions);
+  const approveBudget = async pause => !!reader && (await reader.question(pause.display + "\nRaise this conversation budget to " +
+    pause.currency + " " + pause.next + " and continue [y/N] ", questionOptions)).toLowerCase() === "y";
   const approveMemory = async ({scope,text})=>!!reader && (await reader.question("Save private "+scope+" note "+JSON.stringify(text)+"? [y/N] ",questionOptions)).toLowerCase()==="y";
   async function runTurn(prompt,executePlan) {
     const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, sideQuestion:values["side-question"],
-      mode:executePlan?"act":mode,executePlan,approveMemory,profile: values.profile, model: values.model,
+      mode:executePlan?"act":mode,executePlan,approveMemory,approveBudget,profile: values.profile, model: values.model,
       outputFormat, reviewModel:values["review-model"],
       workspace: values.workspace, paths: values.path, attachments, signal: controller.signal, approveEdit, approveCommand, ...access,
       allowAutoCommand: approvalFile ? approveCommand : undefined, toolsEnabled: !values["no-tools"],
-      onText: values.json || outputFormat ? undefined : text => process.stdout.write(text) });
+      onActivity: streaming ? activity => output({type:"activity", ...activity}) : undefined,
+      onText: values.json || outputFormat ? undefined : text => {
+        if (streaming) output({type:"text", text});
+        else process.stdout.write(text);
+      } });
     sessionId = result.sessionId;
     attachments.length=0;
     mode=result.mode;
-    if (outputFormat) {
+    if (streaming) {
+      output({type:"result",status:"succeeded",...result,...(outputFormat && {value:JSON.parse(result.text)})});
+    } else if (outputFormat) {
       process.stdout.write(result.text.trim() + "\n");
       if (result.diffReview) process.stderr.write(result.diffReview.text + "\n");
     } else if (values.json) output(result);
@@ -331,7 +350,8 @@ async function main() {
         } else if (!sessionId && ["/compact","/cost","/report"].includes(prompt)) {
           console.log("Start a conversation first.");
         } else if (prompt === "/compact") {
-          console.log(JSON.stringify(await engine.compact({workspace:values.workspace,sessionId,profile:values.profile,model:values.model,signal:controller.signal}),null,2));
+          console.log(JSON.stringify(await engine.compact({workspace:values.workspace,sessionId,profile:values.profile,
+            model:values.model,signal:controller.signal,approveBudget}),null,2));
         } else if (prompt.startsWith("/remember ")) {
           const note=prompt.slice(10).trim(), local=note.startsWith("--workspace ");
           await engine.addMemory({workspace:values.workspace,scope:local?"workspace":"user",text:local?note.slice(12):note});
@@ -367,6 +387,8 @@ function printError(error) {
   if (error.sessionId) process.stderr.write("Session " + error.sessionId + "\n");
 }
 main().catch(error => {
-  printError(error);
   process.exitCode = controller.signal.aborted ? 130 : error.code === "OUTPUT_SCHEMA_INVALID" ? 4 : 1;
+  if (streaming) output({type:"result",status:controller.signal.aborted ? "cancelled" : "failed",
+    error:error.message,exitCode:process.exitCode,sessionId:error.sessionId});
+  printError(error);
 });

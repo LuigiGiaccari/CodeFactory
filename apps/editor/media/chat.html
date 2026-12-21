@@ -81,6 +81,17 @@
   </div>
   <p class="usage-note">Input includes cached tokens. Cache hit rate uses calls that report both input and cache reads.</p>
   <div id="providerBudgetDetails" hidden></div>
+  <h3>Spending threshold</h3>
+  <p id="thresholdSpending"></p>
+  <form id="budgetForm">
+    <label>Currency <input id="budgetCurrency" size="4" maxlength="3" pattern="[A-Za-z]{3}" required value="USD"></label>
+    <label>Amount <input id="budgetAmount" type="number" step="any" min="0" placeholder="Unlimited"></label>
+    <button id="saveBudget" type="submit">Save threshold</button>
+  </form>
+  <p id="budgetStatus" role="status"></p>
+  <h3>Recent model requests</h3>
+  <label>Search request previews <input id="requestSearch" type="search"></label>
+  <div id="requestPreviews"></div>
   <button id="closeInsights" type="button">Close</button>
 </dialog>
 <dialog id="mcpDialog" aria-labelledby="mcpHeading">

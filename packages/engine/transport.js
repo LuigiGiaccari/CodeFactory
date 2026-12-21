@@ -242,14 +242,16 @@ async function errorResponseInfo(response, currency) {
 
 // Decision questions use the same trusted origin, credentials and certificate
 // store as completions. Their answers never become part of the chat history.
-export async function decisionCompletion({connection,path,body,signal,timeoutMs}) {
+export async function decisionCompletion({connection,path,body,signal,timeoutMs,onRequest}) {
   const url = requestTarget({...connection,chatPath:path});
   const headers = requestHeaders(connection,false);
   const timeout = AbortSignal.timeout(timeoutMs);
   const requestSignal = signal ? AbortSignal.any([signal,timeout]) : timeout;
   signal?.throwIfAborted();
+  const encoded = JSON.stringify(body);
+  onRequest?.(body);
   try {
-    const response = await fetchWithSystemCertificates(url,{method:"POST",headers,body:JSON.stringify(body),signal:requestSignal});
+    const response = await fetchWithSystemCertificates(url,{method:"POST",headers,body:encoded,signal:requestSignal});
     const data = await boundedJSON(response);
     const usage = readProviderUsage(data?.usage ?? data?.error?.usage,connection.usageCurrency);
     if (!response.ok || !Array.isArray(data?.answers)) {
@@ -305,7 +307,7 @@ function cachePrefix(messages, cacheHistory) {
   return result;
 }
 
-export async function complete({ connection, model, messages, tools, options, promptCache, cacheHistory = true, signal, onText }) {
+export async function complete({ connection, model, messages, tools, options, promptCache, cacheHistory = true, signal, onText, onRequest }) {
   if (!connection || typeof model !== "string" || !model || !Array.isArray(messages)) {
     throw new ProviderError("A provider connection, model name and message list are required.");
   }
@@ -375,6 +377,7 @@ export async function complete({ connection, model, messages, tools, options, pr
 
   try {
     signal?.throwIfAborted();
+    onRequest?.(body);
     requestStarted = true;
     const response = await fetchWithSystemCertificates(url,{method:"POST", headers, body:encoded, signal:requestSignal});
     if (!response.ok) {

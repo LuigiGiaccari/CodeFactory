@@ -304,6 +304,7 @@ async function main() {
     assert.equal(await page.locator("#prompt").inputValue(),"Draft from first workspace");
     pass("Launching a second instance restores the minimized chat with its draft intact");
     await require("./draft-usability.cjs")({app,page,home,calls,selectPath,waitIdle,pass});
+    await require("./paste-and-export.cjs")({app,page,home,calls,waitIdle,pass});
 
     const root = path.join(home, "repair");
     await fs.mkdir(root);

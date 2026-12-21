@@ -91,6 +91,10 @@ main:has(> .chat-toolbar) { overflow-y:auto }
 #insightsDialog dl { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:.6rem 1rem; margin:1rem 0 }
 #insightsDialog dt { color:var(--secondary,var(--vscode-descriptionForeground,inherit)) }
 #insightsDialog dd { margin:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+#budgetForm { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center }
+#requestPreviews { max-height:18rem; overflow:auto }
+#requestPreviews summary { cursor:pointer; padding:.4rem 0 }
+#requestPreviews pre { white-space:pre-wrap; overflow-wrap:anywhere }
 #turnActivity[data-elapsed]:not([data-elapsed=""])::after { content:" · " attr(data-elapsed); font-variant-numeric:tabular-nums }
 #prompt::placeholder, #promptHint { color:var(--vscode-input-placeholderForeground,GrayText); opacity:1 }
 #promptHint { font-size:.8rem; overflow-wrap:anywhere }
