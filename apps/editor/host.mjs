@@ -1316,7 +1316,8 @@ export function createChatHost(api) {
     });
   }
   return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, discardAttachmentDraft:context.discardParked,
-    isRunning:()=>runRequested, activeWorkspace:()=>workspace, activeTree:()=>tree, activeSession:()=>sessionId, cancel: () => {
+    isRunning:()=>runRequested, activeWorkspace:()=>workspace, activeTree:()=>tree,
+    activeSession:({includeRunning=false}={})=>sessionId ?? (includeRunning && runRequested ? activeUsageSession : undefined), cancel: () => {
     context.clearMentions();
     estimation?.abort();
     suggestionRequest?.controller.abort();

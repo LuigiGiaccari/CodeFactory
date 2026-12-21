@@ -620,7 +620,7 @@ async function initialize() {
     const active = new Map();
     for (const [index,chat] of peers.entries()) {
       if (chat.win.isDestroyed()) continue;
-      const location = {...chatLocation(chat),projectId:chat.projectId() ?? null,sessionId:chat.host.activeSession()};
+      const location = {...chatLocation(chat),projectId:chat.projectId() ?? null,sessionId:chat.host.activeSession({includeRunning:true})};
       const key = rowKey(location.projectId,roots[index],location.sessionId), row = saved.get(key);
       if (!row && !chat.attention) continue;
       if (row && chat.attention) row.status = chat.attention.status;
@@ -653,7 +653,7 @@ async function initialize() {
     const matches = [...conversations.values()].filter(chat =>
       !chat.win.isDestroyed() && chat.workspace() && sameFolder(chat.workspace(),folder) &&
       chat.projectId() === projectId && (chat.host.activeTree()?.id ?? chat.initialSession?.treeId) === treeId &&
-      (chat.host.activeSession() ?? chat.initialSession?.sessionId) === sessionId);
+      (chat.host.activeSession({includeRunning:true}) ?? chat.initialSession?.sessionId) === sessionId);
     const peer = matches.find(chat => chat.host.isRunning()) || (busy && matches[0]);
     if (peer) {
       peer.send({type:"showAttentionConversation"});
@@ -727,7 +727,7 @@ async function initialize() {
       (await list(home,workspace)).map(row => ({...row,...chatLocation(origin)}));
     if (origin.projectId() !== projectId || publishedWorkspace(origin) !== workspace) return [];
     const live = peers.filter(chat => chat.attention && sameScope(chat)).map(chat => {
-      const sessionId = chat.host.activeSession();
+      const sessionId = chat.host.activeSession({includeRunning:true});
       const title = saved.find(row => row.sessionId === sessionId)?.title || chat.attention.title || "New conversation";
       return {windowId:chat.win.id,sessionId,...chatLocation(chat),...chat.attention,title};
     });

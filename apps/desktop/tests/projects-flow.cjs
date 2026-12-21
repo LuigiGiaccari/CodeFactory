@@ -249,7 +249,9 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#chat").getByText("pending",{exact:true}).waitFor({state:"attached"});
   await page.locator("#sideConversations").click();
   const saved = page.locator("#sideSessionList").getByRole("button",{name:"Review the measurements",exact:true});
-  const previousWindowCount = app.windows().length;
+  const chatWindowIds = () => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()
+    .filter(win => win.webContents.getURL().endsWith("/index.html")).map(win=>win.id));
+  const previousWindows = await chatWindowIds();
   const opened = app.waitForEvent("window");
   await saved.dblclick();
   const target = await opened;
@@ -268,7 +270,7 @@ module.exports = async function verifyProjects(app,page,home) {
     await target.locator("#sideSessionList").getByRole("button",{name:"Compare the drawing specification",exact:true}).click();
     await page.waitForFunction(()=>document.hasFocus());
     assert.ok(await page.locator("#cancel").isEnabled());
-    assert.equal(app.windows().length,previousWindowCount+1);
+    assert.equal((await chatWindowIds()).filter(id => !previousWindows.includes(id)).length,1);
   } finally { await target.close(); }
   const treeOpened = app.waitForEvent("window");
   await projectGroup.getByRole("button",{name:"Maintenance record",exact:true}).click();
