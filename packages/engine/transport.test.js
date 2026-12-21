@@ -165,6 +165,46 @@ test("tool-disabled follow-ups preserve prior tool work as assistant history and
     assert.ok(record.includes(fragment),fragment);
 });
 
+test("transport failure diagnostics distinguish statusless gateway, protocol, and connection failures", async t => {
+  const request = {...prompt,connection:{baseURL:"http://localhost",stream:true}};
+  const sse = body => new Response(body,{headers:{"content-type":"text/event-stream"}});
+  const visible = event(packet({content:"public prefix"}));
+  const privateError = "private gateway response";
+  let respond;
+  t.mock.method(globalThis,"fetch",(_url,options)=>respond(options));
+  const cases = [
+    ["provider_error", () => sse(event({error:{message:privateError}})), false, 200],
+    ["provider_error", () => sse(event({error:{code:400,message:privateError}})), false, 200, 400],
+    ["http_error", () => Response.json({error:{message:privateError}},{status:503}), false, 503, 503],
+    ["invalid_json", () => sse("data: "+privateError+"\n\n"), false, 200],
+    ["invalid_response", () => Response.json({message:privateError}), false, 200],
+    ["stream_ended", () => sse(visible), true, 200],
+    ["stream_ended", () => sse(event(packet({reasoning_content:privateError}))), false, 200],
+    ["connection_failed", () => { throw Error(privateError); }, false],
+    ["tls_error", () => { throw Object.assign(Error(privateError),{code:"CERT_HAS_EXPIRED"}); }, false],
+  ];
+  for (const [reason,mock,emitted,responseStatus,upstreamStatus] of cases) {
+    respond = mock;
+    await assert.rejects(complete({...request,onText(){}}), error => {
+      assert.equal(error.transportReason,reason);
+      assert.equal(error.responseHttpStatus,responseStatus);
+      assert.equal(error.status,upstreamStatus);
+      assert.equal(error.visibleTextEmitted,emitted);
+      assert.doesNotMatch(JSON.stringify(error)+error.message,/private gateway/);
+      return true;
+    });
+  }
+  respond = () => sse(visible+event(packet({tool_calls:[{index:0,id:"call",function:{name:"unexpected"}}]})));
+  await assert.rejects(complete({...request,onText(){}}),{transportReason:"stream_ended",receivedToolCalls:true,visibleTextEmitted:true});
+  respond = () => sse(visible);
+  await assert.rejects(complete({...request,onText(){throw Error(privateError);}}),{transportReason:"response_callback"});
+
+  respond = () => sse(new ReadableStream({pull(controller){controller.error(Error(privateError));}}));
+  await assert.rejects(complete(request),{transportReason:"connection_lost",responseHttpStatus:200});
+  respond = () => new Promise((_resolve,reject) => setTimeout(()=>reject(Error(privateError)),30));
+  await assert.rejects(complete({...request,connection:{...request.connection,timeoutMs:5}}),{transportReason:"timeout",visibleTextEmitted:false});
+});
+
 test("uses a runtime credential and supports JSON, custom request paths and full endpoint URLs", async t => {
   const keyName = "CODEFACTORY_TRANSPORT_TEST_KEY";
   const prior = process.env[keyName];
@@ -255,6 +295,77 @@ test("an early stream end can fall back before text delivery and cannot replay a
   const pieces = [];
   await assert.rejects(complete({ ...request, onText: x => pieces.push(x) }), e => e.retryable === false);
   assert.deepEqual(pieces, ["partial"]);
+});
+
+test("streamed model progress extends the timeout past the original deadline", {concurrency:true}, async t => {
+  const cases = [
+    ["visible text", {content:"v"}],
+    ["refusal text", {refusal:"r"}],
+    ["reasoning text", {reasoning_content:"internal"}],
+    ["native tool arguments", {tool_calls:[{function:{arguments:" "}}]}],
+  ];
+  await Promise.all(cases.map(([label,delta]) => t.test(label, async t => {
+    const {baseURL} = await fixture(t, res => {
+      res.writeHead(200, {"content-type":"text/event-stream"});
+      if (delta.tool_calls) res.write(event(packet({tool_calls:[{id:"lookup",function:{name:"lookup",arguments:"{}"}}]})));
+      res.write(event(packet(delta)));
+      let count = 0;
+      const interval = setInterval(() => {
+        res.write(event(packet(delta)));
+        if (++count === 10) res.end(event(packet({content:"done"}, delta.tool_calls ? "tool_calls" : "stop")) + "data: [DONE]\n\n");
+      }, 120);
+      res.once("close", () => clearInterval(interval));
+    });
+    let text = "";
+    const result = await complete({...prompt, connection:{baseURL,timeoutMs:800}, onText:chunk => { text += chunk; }});
+    assert.equal(result.text, (delta.content ?? delta.refusal ?? "").repeat(11) + "done");
+    assert.equal(text, result.text);
+    if (delta.tool_calls) assert.equal(result.toolCalls[0].arguments, "{}" + " ".repeat(11));
+  })));
+});
+
+test("heartbeats, usage-only packets and empty deltas do not keep a stalled answer alive", async t => {
+  const {baseURL} = await fixture(t, res => {
+    res.writeHead(200, {"content-type":"text/event-stream"});
+    res.write(event(packet({content:"started"})));
+    const noise = ": heartbeat\n\n" + event({choices:[],usage:{completion_tokens:1}}) +
+      event(packet({role:"assistant",content:"",reasoning_content:"",tool_calls:[]}));
+    let count = 0;
+    const interval = setInterval(() => {
+      res.write(noise);
+      if (++count === 20) res.end(event(packet({content:"late"}, "stop")));
+    }, 40);
+    res.once("close", () => clearInterval(interval));
+  });
+  const chunks = [];
+  await assert.rejects(complete({...prompt, connection:{baseURL,timeoutMs:300}, onText:chunk => chunks.push(chunk)}),
+    {name:"ProviderError", transportReason:"timeout", retryable:false, visibleTextEmitted:true});
+  assert.deepEqual(chunks, ["started"]);
+});
+
+test("user cancellation after streamed progress remains distinct from idle expiry", async t => {
+  const {baseURL} = await fixture(t, res => {
+    res.writeHead(200, {"content-type":"text/event-stream"});
+    res.write(event(packet({content:"started"})));
+  });
+  const controller = new AbortController();
+  await assert.rejects(complete({...prompt, connection:{baseURL,timeoutMs:5000}, signal:controller.signal,
+    onText:() => controller.abort()}), {name:"AbortError", requestStarted:true, visibleTextEmitted:true});
+});
+
+test("a trickling JSON completion retains its absolute deadline", async t => {
+  const {baseURL} = await fixture(t, res => {
+    res.writeHead(200, {"content-type":"application/json"});
+    res.write('{"choices":[{"message":{"content":"');
+    let count = 0;
+    const interval = setInterval(() => {
+      res.write("x");
+      if (++count === 20) res.end('"},"finish_reason":"stop"}]}');
+    }, 40);
+    res.once("close", () => clearInterval(interval));
+  });
+  await assert.rejects(complete({...prompt, connection:{baseURL,stream:false,timeoutMs:300}}),
+    {name:"ProviderError", transportReason:"timeout", visibleTextEmitted:false});
 });
 
 test("distinguishes user cancellation from a provider timeout", async t => {

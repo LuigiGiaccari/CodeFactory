@@ -21,6 +21,10 @@ class ProviderError extends Error {
   }
 }
 
+function transportError(transportReason, message, retryable = false) {
+  return Object.assign(new ProviderError(message, retryable), {transportReason});
+}
+
 function requestTarget(connection) {
   try {
     const url = new URL(connection.baseURL);
@@ -65,7 +69,7 @@ export function requestHeaders(connection, streaming) {
 
 function statusError(status, error) {
   const retryable = [408, 425, 429].includes(status) || (status >= 500 && status < 600);
-  return new ProviderError("The model provider returned HTTP " + status + ".", retryable, status, error);
+  return Object.assign(new ProviderError("The model provider returned HTTP " + status + ".", retryable, status, error), {transportReason:"http_error"});
 }
 
 function responseError(packet) {
@@ -153,15 +157,15 @@ export function untrustedCertificate(error) {
        "SELF_SIGNED_CERT_IN_CHAIN", "DEPTH_ZERO_SELF_SIGNED_CERT", "CERT_UNTRUSTED"].includes(code);
 }
 
-function networkError(error) {
+function networkError(error, transportReason = "connection_failed") {
   const code = error?.cause?.code ?? error?.code;
   if (untrustedCertificate(error)) {
-    return new ProviderError("The provider certificate chain is untrusted. Consult your administrator about the approved system CA or NODE_EXTRA_CA_CERTS.");
+    return transportError("tls_error", "The provider certificate chain is untrusted. Consult your administrator about the approved system CA or NODE_EXTRA_CA_CERTS.");
   }
   if (["ERR_TLS_CERT_ALTNAME_INVALID", "CERT_REVOKED", "CERT_HAS_EXPIRED", "CERT_NOT_YET_VALID"].includes(code)) {
-    return new ProviderError("The provider TLS certificate failed verification. Contact your administrator.");
+    return transportError("tls_error", "The provider TLS certificate failed verification. Contact your administrator.");
   }
-  return new ProviderError("Could not read the model provider response. Check the connection.", true);
+  return transportError(transportReason, "Could not read the model provider response. Check the connection.", true);
 }
 
 // EventSource framing works on decoded lines, independent of fetch chunk boundaries.
@@ -206,7 +210,7 @@ async function* eventData(stream) {
 
 function parseJSON(raw) {
   try { return JSON.parse(raw); }
-  catch { throw new ProviderError("The model provider returned invalid JSON."); }
+  catch { throw transportError("invalid_json", "The model provider returned invalid JSON."); }
 }
 
 async function boundedProviderResponse(response) {
@@ -277,7 +281,17 @@ function contentText(content) {
     if (["text", "output_text"].includes(part?.type) && typeof part.text === "string") return part.text;
     return "";
   }).join("");
-  throw new ProviderError("The model provider returned invalid message content.");
+  throw transportError("invalid_response", "The model provider returned invalid message content.");
+}
+
+// Some gateways stream reasoning separately from the visible answer. Observe its
+// presence for the idle timeout without retaining it or passing it to callbacks.
+function hasReasoningText(part) {
+  const hasText = value => typeof value === "string" && value.length > 0;
+  if (hasText(part.reasoning_content) || hasText(part.reasoning) || hasText(part.reasoning_text)) return true;
+  return Array.isArray(part.reasoning_details) && part.reasoning_details.some(detail =>
+    (detail?.type === "reasoning.text" && hasText(detail.text)) ||
+    (detail?.type === "reasoning.summary" && hasText(detail.summary)));
 }
 
 function cachePrefix(messages, cacheHistory, systemSuffix) {
@@ -327,8 +341,6 @@ export async function complete({ connection, model, messages, tools, options, pr
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647) {
     throw new ProviderError("The provider timeout must be a positive number of milliseconds.");
   }
-  const timeout = AbortSignal.timeout(timeoutMs);
-  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const history = tools?.length ? toolHistoryForModel(messages, model) : toolHistoryWithoutTools(messages);
   const body = { model, messages:promptCache === "content-blocks" ? cachePrefix(history, cacheHistory, systemSuffix) : history, stream: streaming };
   if (streaming && connection.includeUsage !== false) body.stream_options = { include_usage: true };
@@ -338,28 +350,35 @@ export async function complete({ connection, model, messages, tools, options, pr
   try { encoded = JSON.stringify(body); }
   catch { throw new ProviderError("The model request could not be encoded as JSON."); }
 
+  // The initial deadline covers the connection and response body. Only actual
+  // model deltas extend it, and only for a requested streaming completion.
+  const timeout = new AbortController();
+  const requestSignal = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
+  const deadline = setTimeout(() => timeout.abort(), timeoutMs);
+  deadline.unref();
   const pieces = [], calls = new Map();
   const visible = replyTextReader();
-  let finishReason, sawChoice = false, delivered = false, requestStarted = false, usage;
+  let finishReason, sawChoice = false, delivered = false, receivedToolCalls = false, requestStarted = false, responseHttpStatus, usage;
   async function emit(text, pendingToolDecision = false) {
     if (!text) return;
     pieces.push(text);
     if (onText) {
       delivered = true;
       try { await onText(text, pendingToolDecision); }
-      catch { throw new ProviderError("The response text callback failed."); }
+      catch { throw transportError("response_callback", "The response text callback failed."); }
       signal?.throwIfAborted();
     }
   }
   async function accept(packet, streamingPacket) {
+    requestSignal.throwIfAborted();
     const snapshot = readProviderUsage(packet?.usage ?? packet?.error?.usage, connection.usageCurrency);
     if (snapshot) {
       // Counters on repeated stream frames are cumulative, never additive.
       usage = { ...usage, ...snapshot };
       if (snapshot.actualCost !== undefined && !snapshot.currency) delete usage.currency;
     }
-    if (packet?.error) throw responseError(packet);
-    if (!Array.isArray(packet?.choices)) throw new ProviderError("The model provider returned no choices.");
+    if (packet?.error) throw Object.assign(responseError(packet), {transportReason:"provider_error"});
+    if (!Array.isArray(packet?.choices)) throw transportError("invalid_response", "The model provider returned no choices.");
     const choice = packet.choices.find(item => (item?.index ?? 0) === 0);
     if (!choice) return; // Usage-only packets have no choices.
     sawChoice = true;
@@ -367,25 +386,28 @@ export async function complete({ connection, model, messages, tools, options, pr
     const part = streamingPacket ? choice.delta : choice.message;
     if (!part) {
       if (streamingPacket && finishReason) return;
-      throw new ProviderError("The provider returned an invalid completion choice.");
+      throw transportError("invalid_response", "The provider returned an invalid completion choice.");
     }
+    if (part.tool_calls != null && (!Array.isArray(part.tool_calls) || part.tool_calls.length)) receivedToolCalls = true;
     const text = contentText(part.content) || (typeof part.refusal === "string" ? part.refusal : "");
+    if (streaming && streamingPacket && (text || hasReasoningText(part))) deadline.refresh();
     // A provider can stream public commentary before announcing its tool call.
     // A complete message without calls, or a request without tools, is an answer.
     const pendingToolDecision = Boolean(calls.size || part.tool_calls?.length || (tools?.length && streamingPacket && !finishReason));
     if (text) await emit(visible(text),pendingToolDecision);
     if (part.tool_calls == null) return;
-    if (!Array.isArray(part.tool_calls)) throw new ProviderError("The provider returned an invalid tool call.");
+    if (!Array.isArray(part.tool_calls)) throw transportError("invalid_response", "The provider returned an invalid tool call.");
     for (const [position, fragment] of part.tool_calls.entries()) {
       const index = fragment?.index ?? position;
       if (!Number.isSafeInteger(index) || index < 0 || !fragment || (fragment.type && fragment.type !== "function")) {
-        throw new ProviderError("The provider returned an unsupported tool call.");
+        throw transportError("invalid_response", "The provider returned an unsupported tool call.");
       }
       const call = calls.get(index) ?? { id: "", name: "", arguments: "" };
       for (const [field, value] of [["id", fragment.id], ["name", fragment.function?.name], ["arguments", fragment.function?.arguments]]) {
         if (value == null) continue;
-        if (typeof value !== "string") throw new ProviderError("The provider returned an invalid tool call fragment.");
+        if (typeof value !== "string") throw transportError("invalid_response", "The provider returned an invalid tool call fragment.");
         call[field] += value;
+        if (streaming && streamingPacket && value) deadline.refresh();
       }
       calls.set(index, call);
     }
@@ -393,9 +415,11 @@ export async function complete({ connection, model, messages, tools, options, pr
 
   try {
     signal?.throwIfAborted();
-    onRequest?.(body);
+    try { onRequest?.(body); }
+    catch { throw transportError("request_callback", "The request inspection callback failed.", true); }
     requestStarted = true;
     const response = await fetchWithSystemCertificates(url,{method:"POST", headers, body:encoded, signal:requestSignal});
+    responseHttpStatus = response.status;
     if (!response.ok) {
       const data = await boundedProviderResponse(response);
       usage = readProviderUsage(data?.usage ?? data?.error?.usage, connection.usageCurrency);
@@ -403,7 +427,7 @@ export async function complete({ connection, model, messages, tools, options, pr
       error.contextOverflow = response.status === 413 || contextOverflow(data?.error) || contextOverflow(data);
       throw error;
     }
-    if (!response.body) throw new ProviderError("The model provider returned an empty response.", true);
+    if (!response.body) throw transportError("invalid_response", "The model provider returned an empty response.", true);
     if ((response.headers.get("content-type") ?? "").toLowerCase().includes("text/event-stream")) {
       let done = false;
       for await (const event of eventData(response.body)) {
@@ -411,11 +435,11 @@ export async function complete({ connection, model, messages, tools, options, pr
         if (event.trim() === "[DONE]") { done = true; break; }
         await accept(parseJSON(event), true);
       }
-      if (!done && !finishReason) throw new ProviderError("The model response stream ended early.", true);
+      if (!done && !finishReason) throw transportError("stream_ended", "The model response stream ended early.", true);
     } else {
       await accept(parseJSON(await response.text()), false);
     }
-    if (!sawChoice) throw new ProviderError("The model provider returned no completion.");
+    if (!sawChoice) throw transportError("invalid_response", "The model provider returned no completion.");
     await emit(visible("", true),calls.size > 0);
     const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
     // Some compatible gateways pass the underlying model's stop labels through.
@@ -425,8 +449,9 @@ export async function complete({ connection, model, messages, tools, options, pr
     if (finishReason === "end_turn" || finishReason === "stop_sequence") completionReason = "stop";
     if (toolCalls.some(call => !call.id || !call.name) ||
         (toolCalls.length && ["length", "content_filter"].includes(completionReason))) {
-      throw new ProviderError("The provider did not finish its tool call.");
+      throw transportError("invalid_response", "The provider did not finish its tool call.");
     }
+    requestSignal.throwIfAborted();
     return { text: pieces.join(""), toolCalls, finishReason: completionReason ?? (toolCalls.length ? "tool_calls" : "stop"),
       ...(finishReason !== undefined && {providerFinishReason:safeFinishReason(finishReason)}),
       ...(usage && { usage }) };
@@ -435,17 +460,26 @@ export async function complete({ connection, model, messages, tools, options, pr
       const cancelled = new ProviderError("The model request was cancelled.");
       cancelled.name = "AbortError";
       cancelled.requestStarted = requestStarted;
+      cancelled.visibleTextEmitted = delivered;
+      if (responseHttpStatus !== undefined) cancelled.responseHttpStatus = responseHttpStatus;
+      if (receivedToolCalls) cancelled.receivedToolCalls = true;
       if (finishReason !== undefined) cancelled.providerFinishReason = safeFinishReason(finishReason);
       if (usage) cancelled.usage = usage;
       throw cancelled;
     }
-    const safe = timeout.aborted ? new ProviderError("The model provider timed out.", true)
-      : error instanceof ProviderError ? error : networkError(error);
+    const callbackFailed = error instanceof ProviderError && error.transportReason === "response_callback";
+    const safe = timeout.signal.aborted && !callbackFailed ? transportError("timeout", "The model provider timed out.", true)
+      : error instanceof ProviderError ? error : networkError(error, responseHttpStatus !== undefined ? "connection_lost" : "connection_failed");
+    safe.visibleTextEmitted = delivered;
+    if (responseHttpStatus !== undefined) safe.responseHttpStatus = responseHttpStatus;
+    if (receivedToolCalls) safe.receivedToolCalls = true;
     // A replay on another model would duplicate text already shown to the user.
     if (delivered) safe.retryable = false;
     safe.requestStarted = requestStarted;
     if (finishReason !== undefined) safe.providerFinishReason = safeFinishReason(finishReason);
     if (usage) safe.usage = usage;
     throw safe;
+  } finally {
+    clearTimeout(deadline);
   }
 }
