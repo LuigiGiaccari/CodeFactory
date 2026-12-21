@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readJson, updateFile } from "./private-json.js";
-import { preferenceStem } from "./sessions.js";
+import { preferenceStem, withSessionMetadata } from "./sessions.js";
 
 export const stopScheduleTool = {type:"function",function:{name:"finish_scheduled_followups",
   description:"Cancel the remaining runs of this schedule when the user's stated stop condition is satisfied.",
@@ -29,17 +29,17 @@ export async function scheduleFollowup(home, input) {
   }
   const schedule = {id:randomUUID(),prompt:prompt.trim(),nextAt,remaining,intervalMinutes,
     ...(model && {model}),...(profile && {profile})};
-  return updateFile(await fileFor(home,input),{},data=>{
+  return withSessionMetadata(home,input.workspace,input.sessionId,stem=>updateFile(stem+".schedule",{},data=>{
     if (data.schedule) throw Error("Cancel the existing follow-up before scheduling another.");
     return data.schedule = schedule;
-  },"Scheduled follow-up",1000);
+  },"Scheduled follow-up",1000));
 }
 
 export async function cancelScheduledFollowup(home, scope, id) {
-  return updateFile(await fileFor(home,scope),{},data=>{
+  return withSessionMetadata(home,scope.workspace,scope.sessionId,stem=>updateFile(stem+".schedule",{},data=>{
     if (!data.schedule || data.schedule.id !== id) throw Error("The schedule changed. Open it again.");
     delete data.schedule;
-  },"Scheduled follow-up",1000);
+  },"Scheduled follow-up",1000));
 }
 
 // Called only after obtaining the conversation writer lock. Commit the occurrence

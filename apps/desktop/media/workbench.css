@@ -138,8 +138,10 @@ body > header {
   border-radius: 7px;
 }
 #toolsToggle { height:32px; anchor-name:--tools-trigger; border-color:var(--side-edge) }
-#troubleshoot { display:grid; place-items:center; flex:none; width:32px; height:32px; padding:0; border:0; border-radius:6px; color:var(--secondary); background:transparent }
-#troubleshoot:hover:enabled { color:var(--text); background:var(--hover) }
+.conversation-buttons { display:flex; align-items:center; gap:1px }
+.conversation-buttons button { display:grid; place-items:center; flex:none; width:28px; height:30px; padding:0; border:0; border-radius:6px; color:var(--secondary); background:transparent }
+.conversation-buttons button:hover:enabled { color:var(--text); background:var(--hover) }
+.conversation-buttons #conversationRef { margin-inline:4px; font:400 var(--type-meta) var(--mono); color:var(--secondary) }
 #desktop-install, #desktop-update-notice { color:var(--accent); border:1px solid currentColor; padding:5px 9px; font:600 var(--type-control) var(--ui) }
 .disclosure-arrow {
   width: 6px; height: 6px;
@@ -190,12 +192,19 @@ body > main {
 }
 @container (max-width:640px) {
   .conversation-content { flex-direction:column }
-  #jobMonitorPanel { flex:0 0 60%; border:0; border-top:1px solid var(--side-edge); padding:7px 12px; gap:4px }
+  #jobMonitorPanel { flex:0 0 60%; border:0; border-top:1px solid var(--side-edge); padding:7px 12px; gap:4px; scroll-padding-block:7px }
+  #jobMonitorPanel > * { flex-shrink:0 }
   .conversation-content:has(> #jobMonitorPanel:not([hidden])) + .composer-dock {
     display:flex; flex-direction:column; max-height:68%; overflow:auto
   }
   .conversation-content:has(> #jobMonitorPanel:not([hidden])) + .composer-dock .usage-strip {
     flex-shrink:1; min-height:2em; overflow:auto
+  }
+  .conversation-content:has(> #jobMonitorPanel:not([hidden])) + .composer-dock #composer {
+    flex-shrink:1; min-height:0; overflow:auto
+  }
+  .conversation-content:has(> #jobMonitorPanel:not([hidden])) + .composer-dock .composer-actions {
+    position:sticky; bottom:0; background:var(--surface)
   }
 }
 #jumpLatest {
@@ -454,6 +463,9 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #settingsDialog form { display:flex; justify-content:flex-end; margin-top:12px; border-top:1px solid var(--side-edge); padding-top:12px }
 @media (max-width: 520px) {
   body > header { gap: 7px; padding-left: 7px }
+  .conversation-heading:has(#jobMonitorToggle:not([hidden])) { flex-basis:calc(100% - 40px) }
+  .conversation-title-row:has(#jobMonitorToggle:not([hidden])) { flex-wrap:nowrap }
+  #jobMonitorToggle { flex:none }
   #conversationTitle { font-size: 1.12rem }
   #composer { padding-inline: 9px }
   #expandPrompt { font-size:0; gap:0; padding:4px 5px }

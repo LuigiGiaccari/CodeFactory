@@ -6,6 +6,8 @@ import { publishFile as publishJournal, readJson, updateFile, withFileLock } fro
 import { outsideWorkspace } from "./private-directory.js";
 import { workspaceStorageKey } from "./workspace-storage.js";
 import { readActDefaults } from "./act-permissions.js";
+import { jobActions } from "./jobs.js";
+import { terminal } from "./job-store.js";
 import { DEFAULT_CONVERSATION_BUDGET } from "./request-insights.js";
 import { expandJournal, historyPage, lastMessageIndex, packJournal, visibleMessages } from "./history.js";
 
@@ -70,7 +72,10 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   const journals = names.filter(entry => entry.endsWith(".json"));
   for (let i=0;i<journals.length;i+=4) {
     signal?.throwIfAborted();
-    items.push(...await Promise.all(journals.slice(i,i+4).map(readItem)));
+    items.push(...await Promise.all(journals.slice(i,i+4).map(name=>readItem(name).catch(error=>{
+      if (error.code === "ENOENT") return null; // Deleted since readdir.
+      throw error;
+    }))));
   }
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -93,6 +98,10 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
   for (const {sessionId,title} of await listSessions(home,workspace,signal)) {
     signal?.throwIfAborted();
     if (sessionId === evidenceFor) continue;
+    const manifest = await readManifest(home,workspace,sessionId).catch(error=>{
+      if (error.cause?.code !== "ENOENT") throw error;
+    });
+    if (!manifest) continue;
     const titleMatch = !evidenceFor && match(title || "");
     const group = {sessionId,title,titleMatch,matches:[]};
     if (titleMatch) {
@@ -100,7 +109,6 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
       count++;
       groups.push(group);
     }
-    const manifest = await readManifest(home,workspace,sessionId);
     for await (const {index,role,text,sideQuestion} of visibleMessages(home,manifest,undefined,signal)) {
       if (evidenceFor && sideQuestion) continue;
       const snippet = match(text);
@@ -126,17 +134,71 @@ export async function preferenceStem(home,workspace,sessionId) {
   return stem;
 }
 
+// Preference and inbox writes can run during a turn. Serialize them with
+// deletion separately from the journal writer, then recheck the owner.
+export async function withSessionMetadata(home,workspace,sessionId,action) {
+  const stem = await preferenceStem(home,workspace,sessionId);
+  return withFileLock(stem+".metadata","Conversation settings",async()=>{
+    await preferenceStem(home,workspace,sessionId);
+    return action(stem);
+  },3000);
+}
+
+export async function deleteSession(home,workspace,sessionId) {
+  const stem = await preferenceStem(home,workspace,sessionId);
+  const manifest = stem+".json";
+  const dir = path.dirname(stem), key = path.basename(dir);
+  const base = await fs.realpath(home);
+  const folders = ["jobs","plans","mail"].map(name=>({name,dir:path.join(base,name,key,sessionId)}));
+  // Only rename entries at their expected physical location in this home.
+  for (const target of [path.join(base,"sessions",key),...folders.map(folder=>folder.dir)]) {
+    if (path.relative(target,await outsideWorkspace(target,workspace)))
+      throw Error("Cannot delete conversation data through a redirected directory.");
+  }
+  await withFileLock(manifest,"Conversation",()=>withSessionMetadata(home,workspace,sessionId,async()=>{
+    const jobs = await jobActions(home).jobs({workspace,sessionId});
+    if (jobs.some(job=>!terminal(job.state)))
+      throw Error("Wait for this conversation's background jobs to finish or cancel them before deleting.");
+    const sidecar = new RegExp("^"+sessionId+"\\.(title|pin|reviewed|issue-reporting|followup(?:-\\d+)?|schedule)$",
+      process.platform==="win32" ? "i" : "");
+    const files = (await fs.readdir(dir)).filter(name=>sidecar.test(name));
+    // Stage records before removing the manifest. A failed move can be undone
+    // without recreating shared history parts or hard-linked worktree records.
+    const trash = await fs.mkdtemp(path.join(dir,".delete-"));
+    const moved = [];
+    async function move(source,name) {
+      const target = path.join(trash,name);
+      await publishJournal(source,target);
+      moved.push({source,target});
+    }
+    try {
+      for (const folder of folders) {
+        try { await move(folder.dir,folder.name); }
+        catch (error) { if (error.code!=="ENOENT") throw error; }
+      }
+      for (const name of files) await move(path.join(dir,name),name);
+      await move(manifest,path.basename(manifest));
+    } catch (error) {
+      for (const {source,target} of moved.reverse()) await publishJournal(target,source);
+      await fs.rmdir(trash);
+      throw error;
+    }
+    await fs.rm(trash,{recursive:true,force:true,maxRetries:3});
+  }));
+}
+
 export async function followupPreference(home,{workspace,sessionId,enabled}) {
   if (enabled !== undefined && typeof enabled !== "boolean") throw Error("Choose whether to suggest follow-ups.");
-  const file = (await preferenceStem(home,workspace,sessionId))+".followup";
-  if (enabled !== undefined) {
+  if (enabled !== undefined) return withSessionMetadata(home,workspace,sessionId,async stem=>{
+    const file = stem+".followup";
     const tmp=file+"."+randomUUID()+".tmp";
     try {
       await fs.writeFile(tmp,enabled ? "on" : "off",{mode:0o600,flag:"wx"});
       await publishJournal(tmp,file);
     } finally { await fs.rm(tmp,{force:true}); }
     return enabled;
-  }
+  });
+  const file = (await preferenceStem(home,workspace,sessionId))+".followup";
   // An empty marker from an earlier release also means enabled.
   try { return (await fs.readFile(file,"utf8"))!=="off"; }
   catch (error) { if (error.code === "ENOENT") return true; throw error; }
@@ -146,9 +208,9 @@ export async function followupPreference(home,{workspace,sessionId,enabled}) {
 // in another window must survive a provider response that arrives afterward.
 export async function replyFollowup(home,{workspace,sessionId,replyIndex},change) {
   if (!Number.isSafeInteger(replyIndex) || replyIndex<0) throw Error("Choose a valid reply.");
-  const file=(await preferenceStem(home,workspace,sessionId))+".followup-"+replyIndex;
-  if (!change) return readJson(file,undefined);
-  return updateFile(file,{},state=>{
+  const suffix=".followup-"+replyIndex;
+  if (!change) return readJson((await preferenceStem(home,workspace,sessionId))+suffix,undefined);
+  return withSessionMetadata(home,workspace,sessionId,stem=>updateFile(stem+suffix,{},state=>{
     if (!change.dismissed && state.revision!==change.previousRevision) return state;
     state.revision=randomUUID();
     state.dismissed=change.dismissed===true;
@@ -156,7 +218,7 @@ export async function replyFollowup(home,{workspace,sessionId,replyIndex},change
     if (state.text && change.model) state.model=change.model;
     else delete state.model;
     return state;
-  },"Follow-up suggestion",3000);
+  },"Follow-up suggestion",3000));
 }
 
 // Keep each sidebar preference independent of the conversation writer. An
@@ -165,14 +227,15 @@ export async function organizeSession(home, workspace, {sessionId,action,title})
   if (!["rename","pin","unpin"].includes(action)) throw Error("Unknown conversation action.");
   if (action === "rename" && (typeof title !== "string" || !title.trim() ||
       title.trim().length > 100 || /[\p{Cc}]/u.test(title))) throw Error("Enter a title of 1 to 100 characters on one line.");
-  const stem=await preferenceStem(home,workspace,sessionId);
-  const file = stem+(action === "rename" ? ".title" : ".pin");
-  if (action === "unpin") return fs.rm(file,{force:true});
-  const tmp = file+"."+randomUUID()+".tmp";
-  try {
-    await fs.writeFile(tmp,action === "rename" ? title.trim() : "",{mode:0o600,flag:"wx"});
-    await publishJournal(tmp,file);
-  } finally { await fs.rm(tmp,{force:true}); }
+  return withSessionMetadata(home,workspace,sessionId,async stem=>{
+    const file = stem+(action === "rename" ? ".title" : ".pin");
+    if (action === "unpin") return fs.rm(file,{force:true});
+    const tmp = file+"."+randomUUID()+".tmp";
+    try {
+      await fs.writeFile(tmp,action === "rename" ? title.trim() : "",{mode:0o600,flag:"wx"});
+      await publishJournal(tmp,file);
+    } finally { await fs.rm(tmp,{force:true}); }
+  });
 }
 
 export { publishJournal };
@@ -180,7 +243,7 @@ export { publishJournal };
 export async function acknowledgeAttention(home,workspace,{sessionId,updatedAt}) {
   const stem = await preferenceStem(home,workspace,sessionId);
   const marker = stem+".reviewed";
-  await withFileLock(marker,"Conversation review",async () => {
+  await withFileLock(marker,"Conversation review",()=>withSessionMetadata(home,workspace,sessionId,async () => {
     const current = await readSessionHeader(stem+".json",true);
     if (!["complete","failed","cancelled"].includes(current.outcome) || (current.attentionAt ?? current.updatedAt) !== updatedAt)
       throw Error("This conversation changed. Review the latest result.");
@@ -189,14 +252,17 @@ export async function acknowledgeAttention(home,workspace,{sessionId,updatedAt})
       await fs.writeFile(tmp,updatedAt,{flag:"wx",mode:0o600});
       await publishJournal(tmp,marker);
     } finally { await fs.rm(tmp,{force:true}); }
-  },3000);
+  }),3000);
 }
 
 export async function readManifest(home, workspace, id) {
   if (typeof id !== "string" || !validId.test(id)) throw new Error("Choose a valid session ID.");
   const { dir } = await location(home, workspace);
   try { return JSON.parse(await fs.readFile(path.join(dir, id + ".json"), "utf8")); }
-  catch (error) { if (error.code === "ENOENT") throw new Error("Session not found in this workspace."); throw error; }
+  catch (error) {
+    if (error.code === "ENOENT") throw new Error("Session not found in this workspace.",{cause:error});
+    throw error;
+  }
 }
 
 export async function readSession(home, workspace, id) {

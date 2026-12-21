@@ -1504,6 +1504,9 @@
       refreshSessions(m.sessions);
     } else if (m.type === "attached") {
       updateDraft(attachmentDrafts,m.draftKey,!!m.items?.length);
+    } else if (m.type === "deletedChatDraft") {
+      updateDraft(textDrafts,m.draftKey,false);
+      updateDraft(attachmentDrafts,m.draftKey,false);
     } else if (m.type === "location" && (m.workspaceChanged || workspaceKey !== m.workspaceKey)) {
       workspaceKey = m.workspaceKey;
       setSearchRepositories();

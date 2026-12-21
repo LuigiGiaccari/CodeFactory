@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { preferenceStem } from "./sessions.js";
+import { preferenceStem, withSessionMetadata } from "./sessions.js";
 import { readJson, updateFile } from "./private-json.js";
 import { productVersion } from "./reports.js";
 import { writeIssueAttachments } from "./issue-attachments.js";
@@ -34,7 +34,9 @@ export async function issueReporting(home, config, {workspace, sessionId, reposi
   const file = (await preferenceStem(home,workspace,sessionId)) + ".issue-reporting";
   if (enabled !== undefined) {
     if (typeof enabled !== "boolean" || reviewed !== repository) throw Error("Review the current GitHub repository before changing automatic reporting.");
-    await updateFile(file, {}, data => { data.repository = enabled ? repository : null; }, "Issue reporting");
+    await withSessionMetadata(home,workspace,sessionId,()=>updateFile(file, {}, data => {
+      data.repository = enabled ? repository : null;
+    }, "Issue reporting"));
   }
   const settings = await readJson(file,{});
   return {repository, enabled:settings.repository === repository,
@@ -54,8 +56,9 @@ export async function fileTurnFailure(home, config, {workspace,sessionId,failure
   const body = [title, "", "CodeFactory " + productVersion + " on " + process.platform + " " + process.arch,
     "Automatic diagnostic ID: " + id].join("\n");
   const result = await submitIssue(home,id,{repository,title,body,previewId:key},runGitHub);
-  const file = (await preferenceStem(home,workspace,sessionId)) + ".issue-reporting";
-  await updateFile(file,{},data => {data.lastUrl=result.url;}, "Issue reporting", 1000);
+  await withSessionMetadata(home,workspace,sessionId,stem=>updateFile(stem+".issue-reporting",{},data => {
+    data.lastUrl=result.url;
+  }, "Issue reporting", 1000));
   return result;
 }
 

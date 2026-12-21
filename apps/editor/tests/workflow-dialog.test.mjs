@@ -53,6 +53,53 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
 
+for (const client of ["desktop","editor"]) test(client+" targets toolbar actions at the displayed saved conversation",()=>{
+  const ui=view(client), id="c07f20aa-4488-4ed1-b24d-63b542e3ab01", conversationKey="opened";
+  const ready={type:"ready",sessions:[{sessionId:id,title:"Original title"}],modelCatalog:[],presets:[],favoriteModels:[]};
+  const controls=["copyPrompt","renameChat","exportChat","deleteChat"];
+  ui.receive({...ready,conversationKey:"draft"});
+  assert.ok(controls.every(name=>ui.get(name).hidden));
+  ui.receive({...ready,conversationKey,sessionId:id});
+  assert.ok(controls.every(name=>!ui.get(name).hidden));
+  assert.equal(ui.get("conversationRef").textContent,"#c07f20aa");
+  ui.get("sessions").selectedOptions=ui.get("sessions").children.slice(1);
+  ui.get("conversationTitle").textContent="Original title";
+  for (const type of ["copyPrompt","exportChat","deleteChat"]) {
+    ui.click(type);
+    assert.deepEqual({...ui.sent.at(-1)},{type,conversationKey,...(type==="exportChat" && {title:"Original title"})});
+  }
+  const title=ui.get("renameChatTitle");
+  title.setCustomValidity=()=>{}; title.select=()=>{};
+  ui.click("renameChat");
+  assert.equal(ui.active(),"renameChatDialog");
+  assert.equal(title.value,"Original title");
+  title.value="  New name  ";
+  ui.get("renameChatForm").onsubmit({preventDefault(){}});
+  assert.deepEqual({...ui.sent.at(-1)},{type:"renameChat",conversationKey,title:"New name"});
+  ui.click("troubleshoot");
+  assert.equal(ui.active(),"reportDialog");
+  assert.deepEqual({...ui.sent.at(-1)},{type:"troubleshooting",conversationKey});
+  ui.click("dismissReport");
+  ui.receive({type:"running",conversationKey:"run"});
+  assert.ok(controls.every(name=>ui.get(name).disabled));
+  ui.receive({type:"clear"});
+  assert.ok(controls.every(name=>ui.get(name).hidden));
+});
+
+for (const client of ["desktop","editor"]) test(client+" forgets a deleted conversation's parked drafts independently of its current chat",()=>{
+  const saved=new Map(), ui=view(client,{saved});
+  const select=id=>ui.receive({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id});
+  const type=text=>{ui.get("prompt").value=text;ui.get("prompt").oninput();};
+  select("old");type("Parked in another window");
+  select("current");type("Keep this draft");
+  ui.receive({type:"deletedChatDraft",draftKey:"project.old"});
+  assert.equal(ui.get("prompt").value,"Keep this draft");
+  select("old");
+  assert.equal(ui.get("prompt").value,"");
+  select("current");
+  assert.equal(ui.get("prompt").value,"Keep this draft");
+});
+
 for (const client of ["desktop","editor"]) test(client+" clears sent prompts and recovers only unsubmitted drafts",()=>{
   const saved=new Map(), ui=view(client,{saved}), prompt=ui.get("prompt");
   const location=(id,adoptFrom)=>({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id,adoptFrom});

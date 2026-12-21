@@ -51,8 +51,24 @@ async function reply(frame,text) {
   },text,{timeout:20000});
 }
 async function fresh(frame) {
+  // An empty chat can already be on screen before the host processes New.
+  // Wait for this navigation's clear and ready messages before entering text.
+  await frame.evaluate(()=>{
+    const sessions=document.getElementById("sessions");
+    delete sessions.dataset.newChatReady;
+    let cleared=false;
+    const receive=({data})=>{
+      if (data?.type==="clear") cleared=true;
+      if (cleared && data?.type==="ready" && !data.sessionId) {
+        sessions.dataset.newChatReady="true";
+        window.removeEventListener("message",receive);
+      }
+    };
+    window.addEventListener("message",receive);
+  });
   await click(frame,"New conversation");
-  await frame.waitForFunction(()=>document.querySelector("#chat").childElementCount===0 &&
+  await frame.waitForFunction(()=>document.querySelector("#sessions").dataset.newChatReady==="true" &&
+    document.querySelector("#chat").childElementCount===0 &&
     !document.querySelector("#sessions").value && document.querySelector("#report").hidden);
 }
 async function select(frame,name,label) {
@@ -69,7 +85,7 @@ async function native(phase,action,file) {
 }
 
 async function report(frame) {
-  await click(frame,"Troubleshoot conversation");
+  await click(frame,"Report a bug");
   const form=frame.locator("#reportDialog[open]");
   await form.locator("#diagnosticSummary").filter({hasText:/Latest turn/}).waitFor();
   assert.equal(await form.locator("#includeTranscript").isChecked(),false);
@@ -184,7 +200,7 @@ async function exercise(phase,frame,workspace,vscode) {
   if (phase==="Report") {
     await report(frame);
   } else if (phase==="Deny" || phase==="Approve") {
-    await send(frame,"propose an edit");
+    await send(frame,phase==="Deny" ? "Propose an edit to decline." : "Propose an edit to approve.");
     await native(phase,phase==="Deny"?"DeclineEdit":"ApproveEdit");
     await reply(frame,"editor result");
   } else if (phase==="DenyCommand" || phase==="Repair") {
