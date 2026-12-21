@@ -240,7 +240,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #expectedModel { max-width:100%; overflow-wrap:anywhere; text-align:left; color:var(--text) }
 #composer .side-question-indicator { display:none; color:var(--accent); font-size:.78rem }
 #composer:has(#sideQuestion:checked) .side-question-indicator { display:inline }
-#composer .pending-input:not(:has(:not([hidden]))) { display:none }
+#composer .pending-input:not(:has(> :not([hidden]))) { display:none }
 .attachment-summary {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
   padding: 5px 0; font-size: .8rem;
@@ -358,6 +358,10 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   body:has(#expandPrompt[aria-expanded="true"]) header .desktop-release { display:none }
   #expandPrompt { font-size:0; gap:0; padding:4px 5px }
   #expandPrompt::before { font-size:1.2rem }
+}
+@media (max-width:520px) and (max-height:540px) {
+  .composer-dock:has(#expandPrompt[aria-expanded="true"]) { padding-block:4px }
+  #composer:has(#expandPrompt[aria-expanded="true"]) { padding-block:6px }
 }
 @container (max-width:620px) {
   .composer-actions { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:3px 8px }
