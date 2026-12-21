@@ -11,12 +11,13 @@ const [dir,home] = process.argv.slice(2);
 const request = await read(path.join(dir,"request.json"));
 const tails = {stdout:Buffer.alloc(0),stderr:Buffer.alloc(0)};
 const log = retainedJobLog();
+// The extra byte distinguishes a clipped stream from one that just fits.
+const retainedBytes = tailBytes + 1;
 let truncated = false, revision = 0;
 function collect(stream,chunk) {
   log.append(chunk);
   const tail=tails[stream];
-  if (tail.length + chunk.length > tailBytes) truncated=true;
-  tails[stream]=Buffer.concat([tail.subarray(Math.max(0,tail.length+chunk.length-tailBytes)),chunk.subarray(-tailBytes)]);
+  tails[stream]=Buffer.concat([tail.subarray(Math.max(0,tail.length+chunk.length-retainedBytes)),chunk.subarray(-retainedBytes)]);
   revision++;
 }
 function output() {
@@ -25,13 +26,19 @@ function output() {
   const available=tailBytes-separator.length;
   const stdoutLimit=available-Math.min(tails.stderr.length,Math.floor(available/2));
   const stderrLimit=available-Math.min(tails.stdout.length,stdoutLimit);
-  function last(bytes,limit) {
-    let text=bytes.subarray(Math.max(0,bytes.length-limit)).toString("utf8");
-    let excess;
-    while ((excess=Buffer.byteLength(text)-limit)>0) {text=text.slice(excess);truncated=true;}
-    return text;
-  }
   return last(tails.stdout,stdoutLimit)+separator+last(tails.stderr,stderrLimit);
+}
+function decodeTail(bytes,limit) {
+  let start=Math.max(0,bytes.length-limit);
+  if (start) while ((bytes[start]&0xc0)===0x80) start++;
+  return bytes.toString("utf8",start);
+}
+function last(bytes,limit) {
+  const text=decodeTail(bytes,limit);
+  if (Buffer.byteLength(text)<=limit) return text;
+  // Invalid output bytes can expand to three-byte replacement characters.
+  truncated=true;
+  return decodeTail(Buffer.from(text),limit);
 }
 const save = (state,detail={}) => publish(dir,{
   state,...detail,pid:process.pid,updatedAt:new Date().toISOString(),output:output(),
