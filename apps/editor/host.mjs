@@ -539,11 +539,12 @@ export function createChatHost(api) {
           post("followupSetting",{conversationKey,enabled:followups});
         }
       } else if (["inbox","sendMessage"].includes(message.type)) {
-        const key=message.conversationKey,scope={workspace,sessionId};
+        const sent=message.type==="sendMessage";
+        const key=sent ? message.conversationKey : message.conversationKey ?? conversationKey;
+        const scope={workspace,sessionId};
         if (key!==conversationKey || !scope.sessionId) return;
         const instance=await getEngine();
         if (key!==conversationKey || lifetime.signal.aborted) return;
-        const sent=message.type==="sendMessage";
         if (sent) await instance.sendMessage({...scope,to:message.to,text:message.text});
         let result;
         try {
