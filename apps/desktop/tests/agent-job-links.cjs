@@ -1,0 +1,64 @@
+const assert=require("node:assert/strict");
+const fs=require("node:fs/promises");
+const path=require("node:path");
+
+const prompt="Run both fixture invoice checks in the background.", done="Both invoice checks were started.";
+function tools(calls) {
+  return {role:"assistant",content:null,tool_calls:calls.map(([id,name,args])=>({
+    id,type:"function",function:{name,arguments:JSON.stringify(args)}
+  }))};
+}
+exports.reply=({messages})=>{
+  if (messages.findLast(message=>message.role==="user")?.content!==prompt) return;
+  const last=messages.at(-1);
+  let message;
+  if (last.role==="user") message=tools(["first","second"].map(label=>[label,"start_job",{command:"node",args:["job-links.cjs",label]}]));
+  else if (last.tool_call_id==="second")
+    message=tools([["wait","job_output",{id:JSON.parse(messages.find(item=>item.tool_call_id==="first").content).id,waitSeconds:60}]]);
+  else message={role:"assistant",content:done};
+  return {choices:[{message,finish_reason:message.tool_calls?"tool_calls":"stop"}],usage:{prompt_tokens:12,completion_tokens:6}};
+};
+exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
+  const file=path.join(workspace,"job-links.cjs"), release=path.join(workspace,"finish-job-links");
+  await fs.writeFile(file,[
+    "const fs=require('node:fs'), name=process.argv[2];",
+    "console.log('Checking invoice group '+name);",
+    "const timer=setInterval(()=>{if(fs.existsSync('finish-job-links')){clearInterval(timer);console.log('Finished '+name);process.exitCode=name==='first'?3:0;}},100);",
+    "setTimeout(()=>process.exit(2),65000).unref();",
+  ].join("\n"));
+  try {
+    await page.locator("#new").click();
+    await page.waitForFunction(()=>!document.getElementById("sessions").value);
+    const approve=async review=>review.getByRole("button",{name:"Run once"}).click();
+    const firstApproval=await openReview(app,()=>send(page,prompt));
+    const secondApproval=await openReview(app,()=>approve(firstApproval));
+    await approve(secondApproval);
+    const card=name=>page.locator(".turn-job").filter({hasText:"job-links.cjs "+name});
+    const first=card("first"), second=card("second"), panel=page.locator("#jobMonitorPanel");
+    await second.getByText("Running",{exact:true}).waitFor();
+    const firstId=await first.getAttribute("data-job");
+    await first.getByRole("button",{name:"Open output"}).press("Enter");
+    await panel.locator("#jobMonitorOutput").filter({hasText:"Checking invoice group first"}).waitFor();
+    assert.equal(await panel.locator("#jobMonitorSelect").inputValue(),firstId);
+    await fs.writeFile(release,"finish");
+    await page.getByText(done,{exact:true}).waitFor();
+    await first.getByText("Failed · exit 3",{exact:true}).waitFor();
+    await second.getByText("Passed · exit 0",{exact:true}).waitFor();
+    await waitIdle(page);
+    const owner=await page.locator("#sessions").inputValue();
+    await page.locator("#new").click();
+    await panel.waitFor({state:"hidden"});
+    assert.equal(await page.locator(".turn-job").count(),0);
+    await page.locator('[data-session-id="'+owner+'"]').click();
+    await second.getByText("Passed · exit 0",{exact:true}).waitFor();
+    const summary=page.locator(".turn-work").last();
+    await summary.locator("summary").click();
+    await summary.getByRole("button",{name:"Open output"}).click();
+    await panel.locator("#jobMonitorOutput").filter({hasText:"Finished first"}).waitFor();
+    assert.equal(await panel.locator("#jobMonitorSelect").inputValue(),firstId);
+    await page.locator("#jobMonitorClose").click();
+    assert.ok(await summary.getByRole("button",{name:"Open output"}).evaluate(link=>link===document.activeElement));
+  } finally {
+    await fs.writeFile(release,"finish");
+  }
+};

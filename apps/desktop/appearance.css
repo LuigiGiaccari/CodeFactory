@@ -72,6 +72,19 @@ dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .review #remove-hunk-note { font-size:.78rem; }
 .review #revision-summary { max-height:16vh; overflow:auto; margin:0 0 .45rem; padding-left:1.2rem; color:var(--secondary); text-align:left; font-size:.82rem; overflow-wrap:anywhere; }
 .review #file-operation { color:var(--secondary); }
+.review .review-view-bar { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem 1rem; }
+.review .review-view-bar p { margin-right:auto; }
+.review #compare-previous { font-size:.82rem; color:var(--accent); }
+.review #compare-previous[aria-pressed="true"] { border-color:var(--accent); }
+.review #previous-feedback { margin:.4rem 0 1rem; padding:.7rem .85rem; background:var(--surface); border:1px solid var(--border); border-radius:6px; }
+.review #previous-feedback h2 { margin:0 0 .45rem; font-size:.92rem; }
+.review #previous-feedback p { margin:.35rem 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.review #previous-comments article { border-inline-start:2px solid var(--accent); padding-inline-start:.65rem; margin-top:.65rem; }
+.review .prior-comment-header { display:flex; align-items:center; flex-wrap:wrap; gap:.25rem .7rem; color:var(--secondary); font-size:.78rem; }
+.review .prior-comment-header strong { color:var(--accent); font-weight:600; }
+.review .prior-comment-header button { margin-left:auto; font-size:inherit; }
+.review #previous-comments code { color:var(--secondary); white-space:pre-wrap; overflow-wrap:anywhere; }
+.review #previous-file { margin:.7rem 0; font-size:.84rem; }
 .review .diff-added { color:#91dfae; }
 .review .diff-removed { color:#ffaba9; }
 :root[data-theme="light"] .review .diff-added { color:#216535; }
