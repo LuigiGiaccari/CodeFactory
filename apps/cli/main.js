@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createInterface } from "node:readline/promises";
+import { addAbortSignal } from "node:stream";
 import { parseArgs } from "node:util";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -20,7 +21,7 @@ const help = `CodeFactory CLI ${version}
   codefactory models --star <id> | --unstar <id>
   codefactory profiles [--json]
   codefactory route [--profile <lane> | --model <id>] [--mode ask|plan|act] [--prompt <text>] [--stdin] [--json]
-  codefactory run --prompt <text> [--workspace <dir>] [--session <id>] [--json]
+  codefactory run --prompt <text> [--workspace <dir>] [--session <id>] [--json | --stream]
   codefactory run --prompt <text> --output-schema <schema.json>
   codefactory run|chat|execute-plan [--review-model <concrete-model-id>]
   codefactory run --session <id> --side-question --prompt <text>
@@ -65,7 +66,7 @@ const argumentSpec = {
     "output-schema": {type:"string"}, "review-model": {type:"string"},
     tier: { type: "string" }, favorites: { type: "boolean" }, star: { type: "string" }, unstar: { type: "string" },
     prompt: { type: "string" }, workspace: { type: "string" }, session: { type: "string" },
-    json: { type: "boolean" }, stdin: { type: "boolean" }, "approve-edits": { type: "boolean" }, "side-question":{type:"boolean"},
+    json: { type: "boolean" }, stream: { type: "boolean" }, stdin: { type: "boolean" }, "approve-edits": { type: "boolean" }, "side-question":{type:"boolean"},
     "no-tools": { type: "boolean" }, "command-approvals": { type: "string" },
     "auto-approve": {type:"string", multiple:true},
     description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"},
@@ -84,6 +85,7 @@ const cancel = () => controller.abort(new Error("Cancelled."));
 process.once("SIGINT", cancel);
 const questionOptions = { signal: controller.signal };
 const output = value => process.stdout.write(JSON.stringify(value) + "\n");
+let streaming = false;
 
 function parseJsonInput(text) {
   return JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -92,7 +94,7 @@ function parseJsonInput(text) {
 async function stdinText() {
   const chunks = [];
   let bytes = 0;
-  for await (const chunk of process.stdin) {
+  for await (const chunk of addAbortSignal(controller.signal, process.stdin)) {
     bytes += chunk.length;
     if (bytes > 8 * 1024 * 1024) throw new Error("Standard input exceeds 8 MiB.");
     chunks.push(chunk);
@@ -119,6 +121,9 @@ async function main() {
   let args;
   try { args = parseArgs(argumentSpec); }
   catch (error) {
+    // Recognize a requested stream even when another option fails validation.
+    const partial = parseArgs({...argumentSpec, strict:false});
+    streaming = partial.positionals[0] === "run" && partial.values.stream === true;
     if (error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") throw new Error("Unknown option. Use --help to list available flags.");
     throw new Error("Invalid command-line options. Use --help for usage.");
   }
@@ -126,6 +131,10 @@ async function main() {
   const [command] = positionals;
   if (values.version) { console.log(version); return; }
   if (values.help || !command) { console.log(help); return; }
+  streaming = command === "run" && values.stream === true;
+  if (values.stream && !streaming) throw Error("Use --stream with run.");
+  if (streaming && values.json) throw Error("Choose one output mode: --stream or --json.");
+  if (streaming) process.once("SIGTERM", cancel);
   if ("source" in values && command !== "history") throw Error("Use --source with history.");
   if ("output-schema" in values && (command !== "run" || !values["output-schema"]))
     throw Error("Use --output-schema <schema.json> with run.");
@@ -303,11 +312,17 @@ async function main() {
       outputFormat, reviewModel:values["review-model"],
       workspace: values.workspace, paths: values.path, attachments, signal: controller.signal, approveEdit, approveCommand, ...access,
       allowAutoCommand: approvalFile ? approveCommand : undefined, toolsEnabled: !values["no-tools"],
-      onText: values.json || outputFormat ? undefined : text => process.stdout.write(text) });
+      onActivity: streaming ? activity => output({type:"activity", ...activity}) : undefined,
+      onText: values.json || outputFormat ? undefined : text => {
+        if (streaming) output({type:"text", text});
+        else process.stdout.write(text);
+      } });
     sessionId = result.sessionId;
     attachments.length=0;
     mode=result.mode;
-    if (outputFormat) {
+    if (streaming) {
+      output({type:"result",status:"succeeded",...result,...(outputFormat && {value:JSON.parse(result.text)})});
+    } else if (outputFormat) {
       process.stdout.write(result.text.trim() + "\n");
       if (result.diffReview) process.stderr.write(result.diffReview.text + "\n");
     } else if (values.json) output(result);
@@ -367,6 +382,8 @@ function printError(error) {
   if (error.sessionId) process.stderr.write("Session " + error.sessionId + "\n");
 }
 main().catch(error => {
-  printError(error);
   process.exitCode = controller.signal.aborted ? 130 : error.code === "OUTPUT_SCHEMA_INVALID" ? 4 : 1;
+  if (streaming) output({type:"result",status:controller.signal.aborted ? "cancelled" : "failed",
+    error:error.message,exitCode:process.exitCode,sessionId:error.sessionId});
+  printError(error);
 });

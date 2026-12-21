@@ -32,6 +32,8 @@ node apps/cli/main.js chat
 
 `route` displays the ordered candidates without sending a model request. Pass `--profile <lane>` to choose a routing profile or `--model <id>` to pin one model. In a terminal, chat streams the response and asks before writing a file by default. Pipeline callers can use `run --stdin --json` and explicitly allow edits with `--approve-edits`. Use `--no-tools` for conversation without workspace tools. Saved sessions are under the user data directory, keyed by workspace. Use `sessions` to list them and `--session <id>` to continue one.
 
+Use `codefactory run --stdin --stream` to follow a batch run from CI. Each stdout line is a JSON object. `activity` events name the phase, model and current tool when applicable. `text` events carry answer fragments. The last event has `type: "result"` and a status of `succeeded`, `failed` or `cancelled`. A successful result includes the session ID, answer and cost. Errors also go to stderr and set a nonzero exit code. With `--output-schema`, the stream omits draft text and returns the validated JSON in the terminal event's `value` field.
+
 A minimal external profile for a local service can use this shape. Replace the sample model ID with one the service accepts.
 
 ```json
