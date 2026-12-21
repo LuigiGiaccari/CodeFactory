@@ -337,9 +337,19 @@ async function main() {
     await page.locator("#new").click();
     // Keep repair accounting deterministic across a restart and exercise the per-chat opt-out.
     await page.waitForFunction(()=>document.querySelector("#sessions").value==="" && !!document.querySelector("#suggestionText").textContent);
+    await page.getByText("Suggested first message",{exact:true}).waitFor();
+    assert.ok(await page.getByRole("button",{name:"Use suggested first message in draft"}).isVisible());
+    const emptyGaps=await page.locator(".composer-dock").evaluate(dock=>{
+      const bounds=dock.getBoundingClientRect(), main=dock.closest("main").getBoundingClientRect();
+      return [bounds.top-main.top,main.bottom-bounds.bottom];
+    });
+    assert.ok(emptyGaps[0]>0 && Math.abs(emptyGaps[0]-emptyGaps[1])<2,"Empty composer is centered");
     await clickTool(page,"#toggleSuggestions");
     await page.waitForFunction(()=>document.querySelector("#toggleSuggestions").getAttribute("aria-pressed")==="false");
     const before = await openReview(app, () => send(page, repair.prompt));
+    assert.ok(await page.locator("#chat").isVisible());
+    assert.ok(await page.locator(".composer-dock").evaluate(dock=>
+      Math.abs(dock.getBoundingClientRect().bottom-dock.closest("main").getBoundingClientRect().bottom)<2),"First send docks the composer");
     await checkCommandReview(before, root);
     const edit = await openReview(app, () => before.getByRole("button", {name: "Run once"}).click());
     await edit.locator("#replacement-diff").waitFor();

@@ -218,14 +218,20 @@
   <div class="side-heading"><h2 id="fileTextHeading">Find in files</h2>
     <form method="dialog"><button class="side-small" aria-label="Close Find in files" title="Close">×</button></form>
   </div>
-  <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search for exact text in this workspace" maxlength="256" autocomplete="off" spellcheck="false">
-  <div id="fileTextScope">
+  <div class="file-text-query">
+    <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search for exact text in this workspace" maxlength="256" autocomplete="off" spellcheck="false">
+    <button id="fileTextFilters" type="button" aria-expanded="false" aria-controls="fileTextScope">Filters</button>
+  </div>
+  <div id="fileTextWorkspaceScope">
     <label class="file-repository" hidden>Search in<select id="fileTextRepository"></select></label>
+    <div id="fileTextChips" role="group" aria-label="Applied filters"></div>
+  </div>
+  <div id="fileTextScope" hidden>
     <label>Folder<input id="fileTextFolder" placeholder="Entire workspace" maxlength="1024" autocomplete="off" spellcheck="false"></label>
     <label>Filename pattern<input id="fileTextPattern" placeholder="All files (e.g. *.ts)" maxlength="256" autocomplete="off" spellcheck="false"></label>
   </div>
-  <div id="fileTextResults"></div>
   <p id="fileTextStatus" class="side-muted" role="status"></p>
+  <div id="fileTextResults"></div>
   <button id="fileTextMore" type="button" class="side-small" hidden>Load more matches</button>
   <div id="fileTextSkipped" hidden>
     <select id="fileTextFile" aria-label="Skipped large file"></select>

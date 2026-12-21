@@ -16,6 +16,7 @@ module.exports = async function setupRecents({app,page,home,one,profile,settings
   const menu = page.locator("#workspaceMenuToggle");
   await page.locator("#welcomeProfile").waitFor();
   await page.locator("#welcomeWorkspace").waitFor();
+  assert.ok(await page.locator("#chat").isVisible(),"First-run setup retains the transcript layout");
   assert.equal(await send.isDisabled(),true);
   await prompt.fill("Review the test workspace");
   await screenshot(page,"desktop-setup");

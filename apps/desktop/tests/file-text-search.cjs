@@ -62,6 +62,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   const pagedFile = "examples/many-matches.txt", needle = "calcheck";
   await fs.writeFile(path.join(workspace,pagedFile),(needle+" ").repeat(105)+"\r\nlast "+needle);
   await page.locator("#sideFindText").click();
+  await page.getByRole("button",{name:"Filters",exact:true}).click();
   await page.locator("#fileTextFolder").fill("examples");
   await input.fill(needle);
   const more = page.getByRole("button",{name:"Load more matches",exact:true});
@@ -88,6 +89,8 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await fieldAtMatch.press("Control+f");
   await more.waitFor();
   assert.ok((await page.locator("#fileTextHeading").innerText()).includes(pagedFile));
+  assert.equal(await page.locator("#fileTextFilters").isVisible(),false);
+  assert.equal(await page.locator("#fileTextChips").isVisible(),false);
   await fs.appendFile(path.join(workspace,pagedFile)," changed");
   await more.click();
   await page.locator("#fileTextStatus").filter({hasText:"The search results changed."}).waitFor();
@@ -104,7 +107,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   const rows = Array.from({length:4200},(_,i) => i === 899 ? marker : String(i+1) + " audit " + "x".repeat(145));
   await fs.writeFile(path.join(workspace,catalog),rows.join("\r\n"));
   await page.locator("#sideFindText").click();
-  await page.locator("#fileTextFolder").fill("");
+  await page.getByRole("button",{name:"Remove folder filter: examples",exact:true}).click();
   await input.fill(marker);
   const status = page.locator("#fileTextStatus");
   await status.filter({hasText:"Skipped 1 file over 512 KiB."}).waitFor();

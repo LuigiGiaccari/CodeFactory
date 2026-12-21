@@ -72,6 +72,12 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   const input = page.locator("#fileTextInput"), rows = page.locator("#fileTextResults button");
   await input.fill(query);
   await rows.nth(42).waitFor();
+  const filters = page.getByRole("button",{name:"Filters",exact:true});
+  assert.equal(await filters.getAttribute("aria-expanded"),"false");
+  assert.equal(await page.locator("#fileTextFolder").isVisible(),false);
+  const summary = page.getByRole("status").filter({hasText:"43 matching lines in 2 files."});
+  const summaryBox = await summary.boundingBox(), firstBox = await rows.first().boundingBox();
+  assert.ok(summaryBox.y + summaryBox.height <= firstBox.y,"The count appears above the first match");
   // Follow the last match and wrap across files in both directions.
   const last = rows.last(), lastPath = await last.getAttribute("data-path");
   await last.click();
@@ -101,10 +107,17 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await fs.writeFile(path.join(workspace,"outside.ts"),query);
   await page.locator("#backToMatches").click();
   const searchDialog = page.locator("#fileTextDialog");
-  const folder = searchDialog.getByLabel("Folder",{exact:true}), pattern = searchDialog.getByLabel("Filename pattern");
+  const folder = searchDialog.getByLabel("Folder",{exact:true}), pattern = searchDialog.getByLabel("Filename pattern",{exact:true});
+  await filters.press("Enter");
+  assert.equal(await filters.getAttribute("aria-expanded"),"true");
   await folder.fill("scope-fixture");
   await pattern.fill("*.ts");
   await page.getByText("2 matching lines in 2 files.",{exact:true}).waitFor();
+  await filters.press("Space");
+  assert.equal(await folder.isVisible(),false);
+  const removeFolder = searchDialog.getByRole("button",{name:"Remove folder filter: scope-fixture",exact:true});
+  const removePattern = searchDialog.getByRole("button",{name:"Remove filename pattern filter: *.ts",exact:true});
+  assert.ok(await removeFolder.isVisible() && await removePattern.isVisible());
   assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(n => n.dataset.path).sort()),["scope-fixture/one.ts","scope-fixture/two.ts"]);
   const second = await rows.nth(1).getAttribute("data-path");
   await rows.first().click();
@@ -114,10 +127,12 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.equal(await folder.inputValue(),"scope-fixture");
   assert.equal(await pattern.inputValue(),"*.ts");
   assert.equal(await rows.nth(1).getAttribute("aria-current"),"true");
-  await folder.fill("");
+  await removeFolder.press("Enter");
   await page.getByText("3 matching lines in 3 files.",{exact:true}).waitFor();
-  await pattern.fill("");
+  assert.ok(await input.evaluate(field=>field === document.activeElement));
+  await removePattern.click();
   await rows.nth(47).waitFor();
+  assert.equal(await searchDialog.getByRole("group",{name:"Applied filters"}).isVisible(),false);
   await input.press("Escape");
   console.log("Folder and filename filters narrowed 48 matches to two; F3 and Back kept both filters, and clearing them restored all 48.");
   console.log("File search navigated 43 cached matches across files, wrapped by keyboard and restored result focus and scroll. Action search found router settings and explained a missing saved plan.");
