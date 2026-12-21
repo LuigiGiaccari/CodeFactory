@@ -1000,6 +1000,7 @@ export function createChatHost(api) {
               }
             },
             onToolCommentary(index) { post("toolCommentary",{conversationKey,index}); },
+            onAnswerConfirmed() { post("answerConfirmed",{conversationKey}); },
             onUsageChanged,
             onJobStarted({sessionId:owner,job}) {
               activeJobSession = owner;

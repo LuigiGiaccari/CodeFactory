@@ -77,6 +77,75 @@ test("tool commentary and the final reply keep separate live and saved message b
     [[0,"Check note.txt",false],[1,"Checking the file.",true],[3,"The file is ready.",false]]);
 });
 
+test("Act continues a progress-only reply through an approved tool call and reports the result",async t=>{
+  const progress="I’m pulling the current full snapshot—timestamp, all recent jobs, pending queue positions, and dependency blockers.";
+  const {engine,workspace,home,calls}=await fixture(t,(request,n)=>{
+    if (n===1) return {content:progress};
+    if (n===2) return {tool_calls:[toolCall("read-jobs","read_file",{path:"jobs.txt"})]};
+    const observed=request.messages.at(-1);
+    assert.equal(observed.tool_call_id,"read-jobs");
+    return {content:observed.content};
+  },{maxToolRounds:1});
+  const report="Job 42 is running on worker-7.";
+  await fs.writeFile(path.join(workspace,"jobs.txt"),report);
+  const approvals=[];
+  const result=await engine.run({workspace,mode:"act",prompt:"Read jobs.txt and show my active jobs.",
+    actPermissions:{read:false,edit:false,commands:false,mcp:false,web:false},
+    approveRead:proposal=>{approvals.push(proposal.arguments.path);return true;}});
+  assert.deepEqual(approvals,["jobs.txt"]);
+  assert.deepEqual(calls.map(request=>!!request.tools),[true,true,false]);
+  assert.equal(result.text,report);
+  const saved=await readManifest(home,workspace,result.sessionId);
+  assert.equal(saved.messages.at(-1).content,report);
+  assert.equal(saved.outcome,"complete");
+  assert.equal(saved.restartTurns.at(-1).metrics.toolCalls,1);
+  assert.equal(result.cost.calls,3);
+});
+
+test("Act fails the turn if its one continuation again promises work without doing it",async t=>{
+  const {engine,workspace,home,calls}=await fixture(t,(_request,n)=>{
+    assert.ok(n<=2,"Only one continuation is allowed");
+    return {content:"Let me just run the command."};
+  });
+  let sessionId;
+  await assert.rejects(engine.run({workspace,mode:"act",prompt:"Read jobs.txt and show my active jobs."}),error=>{
+    sessionId=error.sessionId;
+    return Boolean(sessionId);
+  });
+  assert.equal(calls.length,2);
+  const saved=await readManifest(home,workspace,sessionId);
+  assert.equal(saved.outcome,"failed");
+  assert.equal(saved.restartTurns.at(-1).metrics.outcome,"failed");
+  assert.equal(saved.restartTurns.at(-1).metrics.toolCalls,0);
+});
+
+test("Act accepts direct answers, clarifying questions and conditional offers without a retry",async t=>{
+  const exchanges=[
+    ["Show the queue status.","Job 42 is queued."],
+    ["Show the queue status.","Which queue should I check?"],
+    ["Show the queue status.","I’ll check the queue if you provide its name."],
+    ["Check the operating system.","I’m running Windows 11."],
+    ["Show this exact text: I’ll check the queue now.","I’ll check the queue now."],
+    ["Translate the status update into English.","I’ll check the queue now."],
+  ];
+  const {engine,workspace,calls}=await fixture(t,(_request,n)=>({content:exchanges[n-1][1]}));
+  for (const [prompt,reply] of exchanges) {
+    const result=await engine.run({workspace,mode:"act",prompt});
+    assert.equal(result.text,reply);
+    assert.equal(result.lastTurn.outcome,"complete");
+  }
+  assert.equal(calls.length,exchanges.length);
+});
+
+test("Act reports unfinished work when a progress update arrives after the last tool round",async t=>{
+  const {engine,workspace,calls}=await fixture(t,(_request,n)=>n===1
+    ? {tool_calls:[toolCall("read","read_file",{path:"jobs.txt"})]} : {content:"I’ll check if the job is running."},
+    {maxToolRounds:1});
+  await fs.writeFile(path.join(workspace,"jobs.txt"),"RUN");
+  await assert.rejects(engine.run({workspace,prompt:"Read jobs.txt and report the job state."}),/tool round limit/i);
+  assert.deepEqual(calls.map(request=>!!request.tools),[true,false]);
+});
+
 test("manual read approvals stay sequential across adjacent reads",async t=>{
   const reads=["a","b"].map(name=>toolCall(name,"read_file",{path:name}));
   const {engine,workspace,calls}=await fixture(t,(_request,n)=>n===1 ? {tool_calls:reads} : {content:"Done"});

@@ -381,6 +381,10 @@ async function main() {
           process.stderr.write("Loaded skills: "+activity.skills.map(skill=>terminalValue(skill.name)).join(", ")+"\n");
       },
       onToolCommentary() { pendingText=""; },
+      onAnswerConfirmed() {
+        if (pendingText) process.stdout.write(pendingText);
+        pendingText="";
+      },
       onText: values.json || outputFormat || (artifactOutput && !streaming) ? undefined : (text,pendingToolDecision) => {
         if (streaming) output({type:"text", text});
         else if (pendingToolDecision) pendingText+=text;

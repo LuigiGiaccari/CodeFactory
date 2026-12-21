@@ -1069,6 +1069,11 @@ function conversationCitation(label,target) {
       groupThinkingRows();
       reply = row("CodeFactory","",false,undefined,undefined,{sideQuestion:activeSide});
       replyHasText = false;
+    } else if (m.type === "answerConfirmed" && runningKey===m.conversationKey && pendingArticle) {
+      const follow = !awayFromLatest();
+      revealPendingAnswer();
+      showPhase({phase:"writing"});
+      if (follow) showLatest();
     } else if (m.type === "steeringReceived" && runningKey===m.conversationKey) {
       if (replyHasText) finishReply();
       else chat.lastElementChild?.remove();

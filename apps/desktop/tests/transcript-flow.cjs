@@ -83,8 +83,9 @@ module.exports = async function verifyTranscript(app, page) {
     {type:"delta",text:answer.text,pendingToolDecision:true});
   await liveGroup.locator("summary").press("Enter");
   await liveGroup.getByText(answer.text,{exact:true}).waitFor();
-  await emit({type:"finished",outcome:"complete"});
+  await emit({type:"answerConfirmed",conversationKey:"live"});
   await page.locator("#chat > article").getByText(answer.text,{exact:true}).waitFor();
+  await emit({type:"finished",outcome:"complete"});
   assert.equal(await liveGroup.getByText(firstStep.text,{exact:true}).isVisible(),true);
   assert.equal(await liveGroup.getByText(answer.text,{exact:true}).count(),0);
   await emit({type:"clear"},{type:"resumed",sessionId:"fixture",focusIndex:3,gapBefore:7,

@@ -238,7 +238,7 @@ async function main() {
       !document.querySelector("#prompt").readOnly && !document.querySelector("#send").disabled, id);
     await page.locator("#prompt").fill("wait");
     await page.locator("#send").click();
-    await page.getByText("pending", { exact: true }).waitFor();
+    await page.locator("#chat").getByText("pending", { exact: true }).waitFor({state:"attached"});
     assert.equal(await page.locator("#prompt").inputValue(), "");
     assert.equal(await page.locator("#send").isVisible(), false);
     assert.equal(await page.locator("#cancel").isVisible(), true);
