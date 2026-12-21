@@ -95,6 +95,45 @@ test("ordinary investigators keep a successful fallback across reads and start i
   assert.match(JSON.stringify(workers[2].messages.at(-1)),/Test fixture/);
 });
 
+test("a tool continuation can fail back to a recovered provider without repeating the tool",async t=>{
+  const {engine,workspace,requests}=await setup(t,(_request,n)=>{
+    if (n===1 || n===3) return new Response("",{status:503});
+    if (n===2) return tool("read_file",{path:"note.txt"});
+    return {content:"Recovered using the existing read."};
+  });
+  const result=await engine.run({workspace,prompt:"Read the note.",
+    features:{disabledModels:["small","bulk","long"]}});
+  assert.deepEqual(requests.map(r=>r.model),["code","review","review","code"]);
+  const replies=requests.at(-1).messages.filter(m=>m.role==="tool");
+  assert.equal(replies.length,1);
+  assert.match(replies[0].content,/Test fixture/);
+  assert.equal(result.text,"Recovered using the existing read.");
+});
+
+test("an empty provider answer cannot complete a turn when its fallback no longer fits",async t=>{
+  const {engine,workspace,requests}=await setup(t,(_request,n)=>n===1
+    ? tool("read_file",{path:"nested/detail.txt"}) : {content:""},
+    {reviewCapacity:3500,compaction:{strategy:"basic"}});
+  const nested=path.join(workspace,"nested");
+  await fs.mkdir(nested);
+  await fs.writeFile(path.join(nested,"detail.txt"),"Test fixture.");
+  await fs.writeFile(path.join(nested,"AGENTS.md"),"Use the documented field definitions.\n".repeat(500));
+  await assert.rejects(engine.run({workspace,prompt:"Inspect the detail file.",
+    features:{disabledModels:["small","bulk","long"]}}),/no text or tool calls/i);
+  assert.deepEqual(requests.map(r=>r.model),["code","code"]);
+});
+
+test("successive working models preserve the configured fallback order across tool rounds",async t=>{
+  const {engine,workspace,requests}=await setup(t,(_request,n)=>{
+    if ([1,3,4,6].includes(n)) return new Response("",{status:503});
+    if ([2,5].includes(n)) return tool("read_file",{path:"note.txt"});
+    return {content:"Done."};
+  });
+  const result=await engine.run({workspace,prompt:"Inspect the note.",features:{disabledModels:["bulk","long"]}});
+  assert.deepEqual(requests.map(r=>r.model),["code","review","review","code","small","small","code"]);
+  assert.equal(result.model,"code");
+});
+
 test("ordinary tool rounds recheck hard capacity after compaction",async t=>{
   for (const scenario of [
     {name:"a fitting fallback",expected:"code"},
