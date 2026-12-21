@@ -102,11 +102,13 @@ function validSource(kind, source) {
   return kind==="agent" || parts.length===1 || parts[1]==="SKILL.md";
 }
 
-async function readDefinition(root,source,limit) {
-  const record=await readInstructionFile(path.join(root,source),limit);
+async function readDefinition(root,source) {
+  const record=await readInstructionFile(path.join(root,source),MAX_FILE);
   if (!record) return;
   const item=definition(record.text,source);
-  if (item) return {...item,clipped:record.clipped};
+  if (record.clipped) item.problem="The definition is larger than 64 KiB.";
+  else if (!item.body && !item.problem) item.problem="The instruction body is empty.";
+  return item;
 }
 
 export async function customizationCatalog({workspace,personal=os.homedir()}) {
@@ -130,7 +132,7 @@ export async function customizationCatalog({workspace,personal=os.homedir()}) {
           }
         }
         for (const source of paths) {
-          const item=await readDefinition(root,source,8192);
+          const item=await readDefinition(root,source);
           if (item) items.push({id:scope+":"+source,kind,scope,source,name:item.name,description:item.description,
             disabled:Boolean(item.problem),problem:item.problem,tools:item.tools});
         }
@@ -150,9 +152,9 @@ export async function selectedInstructions(workspace,selection,personal=os.homed
     if (typeof id!=="string" || id.length>512) throw Error("Choose an entry from Skills & agents.");
     const split=id.indexOf(":"), scope=id.slice(0,split), source=id.slice(split+1);
     if (!["workspace","personal"].includes(scope) || !validSource(kind,source)) throw Error("Choose an entry from Skills & agents.");
-    const item=await readDefinition(scope==="workspace" ? workspace : personal,source,MAX_FILE);
+    const item=await readDefinition(scope==="workspace" ? workspace : personal,source);
     if (item?.problem) throw Error("Review Skills & agents. "+source+" — "+item.problem);
-    if (!item || !item.body || item.clipped)
+    if (!item)
       throw Error("Review Skills & agents. "+source+" is missing, empty, or larger than 64 KiB.");
     if (kind==="agent") tools=item.tools;
     sections.push("Selected "+kind+" — "+item.name+" ("+scope+" "+source+")\n"+item.body);

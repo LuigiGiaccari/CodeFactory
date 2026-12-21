@@ -210,7 +210,7 @@ async function main() {
     let result;
     const context = {workspace:values.workspace,sessionId:values.session};
     if (command==="restart") result=await manageRestart(engine,positionals[1],values);
-    if (command==="suggest") result=await suggest(engine,values);
+    if (command==="suggest") result=await suggest(engine,values,controller.signal);
     if (command==="history") result=await history(engine,values);
     if (command==="message") {
       if (positionals[1]==="send") result=await engine.sendMessage({...context,to:values.to,text:values.text});
