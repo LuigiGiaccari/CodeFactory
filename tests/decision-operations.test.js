@@ -158,6 +158,8 @@ test("oversized automatic summaries stay local, and an explicitly requested summ
   const sessionId=await seed();
   const auto=await engine.run({workspace,sessionId,profile:"trial",prompt:"Next."});
   assert.equal(auto.compaction.strategy,"basic");
+  const virtual=await engine.compact({workspace,sessionId:await seed(),model:"trial"});
+  assert.equal(virtual.compaction.strategy,"basic");
   assert.ok(!requests.some(r=>r.model==="small"));
   const manual=await engine.compact({workspace,sessionId:await seed(),profile:"trial",model:"small"});
   assert.equal(manual.compaction.strategy,"summary");

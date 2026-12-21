@@ -692,11 +692,11 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       if (!sessionId) throw new Error("Select a conversation.");
       return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
         const config = await routingConfig(root);
-        const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config).model;
+        const selection = resolveSelection(config,{profile,model:requestedModel});
+        const summaryModel = selection.fixed === undefined ? undefined : requireModel(config,requestedModel);
+        const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config,{profile:selection.group.id}).model;
         const trackedCall = meteredProvider(config, session, save);
         const {privateLines} = await collectRules({config,root,includeProject:false});
-        const summaryModel = requestedModel === undefined ? undefined : requireModel(config,requestedModel);
-        const selection = resolveSelection(config,{profile,model:summaryModel});
         const compacted = await compactContext({config, model, requestedSummaryModel:summaryModel, session, reason:"manual", trackedCall, save, signal,
           allowSummary:(id,messages)=>withinWorkerBudget(selection,id,messages),
           clean:secondaryText(config,privateLines)});
