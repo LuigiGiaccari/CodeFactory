@@ -189,8 +189,15 @@ test("delegate separate read-only questions concurrently and account for every i
     return {content:last.content};
   });
   await fs.writeFile(path.join(workspace,"alpha.txt"),"alpha evidence");
-  let prompting=false;
+  let prompting=false, peak=0;
+  const active = new Set(), events = [];
   const result=await engine.run({workspace,prompt:"Check both",
+    onSubagent:event=>{
+      events.push(event);
+      if (event.status === "running") active.add(event.id);
+      else active.delete(event.id);
+      peak = Math.max(peak,active.size);
+    },
     actPermissions:{read:false,edit:true,commands:true,mcp:true,web:true},
     approveRead:async ({arguments:args})=>{
       assert.equal(prompting,false);
@@ -207,6 +214,23 @@ test("delegate separate read-only questions concurrently and account for every i
   assert.equal(ledger.filter(entry=>entry.kind==="investigation").length,4);
   assert.equal(result.cost.calls,6);
   assert.equal(result.cost.tokens.inputTokens,24);
+  assert.equal(peak,2);
+  assert.equal(active.size,0);
+  const owner = {workspace,sessionId:result.sessionId};
+  const [{index:start,subagents}] = (await engine.conversationPage(owner)).entries;
+  assert.deepEqual(subagents.map(agent=>agent.title),["alpha","beta"]);
+  for (const agent of subagents) {
+    assert.equal(agent.model,"sample");
+    assert.equal(agent.callerModel,"sample");
+    assert.equal(agent.status,"completed");
+    assert.ok(agent.finishedAt >= agent.startedAt);
+    const messages = await engine.subagentConversation({...owner,start,id:agent.id});
+    assert.deepEqual(messages,events.filter(event=>event.id===agent.id && event.message).map(event=>event.message));
+    assert.deepEqual(messages.map(message=>message.role),["Task","Model","Tool call","Tool result","Tool call","Tool result","Assistant"]);
+    assert.ok(messages.some(message=>message.text.includes(agent.title+".txt")));
+    assert.ok(!JSON.stringify(messages).includes("forbidden"),"Denied tool arguments stay private");
+  }
+  await assert.rejects(engine.subagentConversation({...owner,start:start+1,id:subagents[0].id}),/unavailable/);
 });
 
 test("Ask, Plan and Act can delegate isolated work on a single model",async t=>{
@@ -234,13 +258,18 @@ test("Ask, Plan and Act can delegate isolated work on a single model",async t=>{
     }
     assert.equal(prompt,"Assess this excerpt");
     assert.equal(available,undefined);
-    return {content:"Summary ".repeat(600)};
+    return {content:"Summary ".repeat(600)+"END"};
   });
   await fs.writeFile(path.join(workspace,"module.js"),"export const version = 1;");
   for (const mode of ["ask","plan","act"]) {
     const result=await engine.run({workspace,mode,prompt:"Check module boundaries"});
     assert.equal(result.text,"Reviewed both findings.");
     assert.equal(result.cost.calls,5);
+    const owner = {workspace,sessionId:result.sessionId};
+    const [{index:start,subagents}] = (await engine.conversationPage(owner)).entries;
+    const consultation = subagents.find(agent=>agent.kind==="Consultation");
+    const messages = await engine.subagentConversation({...owner,start,id:consultation.id});
+    assert.ok(messages.at(-1).text.endsWith("END"),"Inspection retains the complete reply returned by the worker");
   }
 });
 
@@ -258,7 +287,32 @@ test("cancelling the parent stops both active investigators and releases the ses
   await assert.rejects(engine.run({workspace,prompt:"Stop both",signal:controller.signal}));
   assert.equal(arrived,2);
   const [session]=await engine.sessions(workspace);
+  const {entries} = await engine.conversationPage({workspace,sessionId:session.sessionId});
+  assert.deepEqual(entries[0].subagents.map(agent=>agent.status),["cancelled","cancelled"]);
   assert.equal((await engine.run({workspace,sessionId:session.sessionId,prompt:"Resume"})).text,"Ready.");
+});
+
+test("side-question sub-agents reopen at the parent journal index with private text filtered",async t=>{
+  const {workspace,engine}=await setup(t,({messages})=>{
+    const last=messages.at(-1);
+    if (last.content==="Ask the reviewer") return tools(["consult_model",{task:"Read the excerpt."}]);
+    if (last.content==="Read the excerpt.") return {content:"<thinking>private scratch</thinking>Visible finding. access_token=hidden-value"};
+    return {content:"Ready."};
+  });
+  const parent=await engine.run({workspace,prompt:"Start"});
+  const owner={workspace,sessionId:parent.sessionId};
+  for (let i=0;i<2;i++) {
+    const result=await engine.run({...owner,prompt:"Ask the reviewer",sideQuestion:true});
+    const {entries}=await engine.conversationPage(owner);
+    const turn=entries.find(entry=>entry.index===result.userMessageIndex);
+    assert.ok(turn.sideQuestion);
+    const messages=await engine.subagentConversation({...owner,start:turn.index,id:turn.subagents[0].id});
+    assert.match(messages.at(-1).text,/Visible finding/);
+    assert.doesNotMatch(JSON.stringify(messages),/private scratch|hidden-value/);
+    assert.equal(entries.filter(entry=>entry.subagents).length,i+1);
+    const other=await engine.run({workspace,prompt:"Start"});
+    await assert.rejects(engine.subagentConversation({workspace,sessionId:other.sessionId,start:turn.index,id:turn.subagents[0].id}),/unavailable/);
+  }
 });
 
 test("an agent starts a job once, reads its observed exit, and cannot access it in another chat",async t=>{

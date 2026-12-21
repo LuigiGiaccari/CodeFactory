@@ -293,6 +293,8 @@ function conversationCitation(label,target) {
   let selectedPreset = "", missingPreset = false, savingPreset = false;
   let presetLabels = new Map();
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
+  const agents = subagentInspector(chat,by("subagentCount"),(start,id)=>
+    post("subagentConversation",{conversationKey:reportingKey,start,id}));
   let schedule, reservedSchedule;
   let scheduleDraft = "", editingSchedule, savingScheduleEdit=false;
   const defaultScheduleHelp=by("saveSchedule").ariaDescription;
@@ -813,9 +815,10 @@ function conversationCitation(label,target) {
       } else group = undefined;
     }
   }
-  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,thinking}={}) {
+  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,thinking,subagents}={}) {
     if (transcript) {
       const result = transcript.row(label, text, prepend, thinking ? undefined : index, work, attachments,!sideQuestion && !steering);
+      for (const agent of subagents || []) agents.show(prepend ? chat.firstElementChild : chat.lastElementChild,agent,index);
       if (thinking) markThinking(prepend ? chat.firstElementChild : chat.lastElementChild,index);
       if (sideQuestion) (prepend ? chat.firstElementChild : chat.lastElementChild)?.querySelector(".turn-author")?.append(" · Side question");
       return result;
@@ -833,6 +836,7 @@ function conversationCitation(label,target) {
       if (text) renderer.append(text, true);
     }
     article.append(title, body);
+    for (const agent of subagents || []) agents.show(article,agent,index);
     if (thinking) markThinking(article,index);
     if (prepend) chat.prepend(article);
     else chat.append(article);
@@ -1036,8 +1040,8 @@ function conversationCitation(label,target) {
       estimateDraft();
     } else if (m.type === "running") {
       reservedSchedule = undefined;
-      if (m.scheduledPrompt) {
-        row("You",m.scheduledPrompt);
+      if (m.scheduledPrompt || m.executingPlan) {
+        row("You",m.scheduledPrompt || "Execute the reviewed plan.");
         outgoingRow = chat.lastElementChild;
       }
       runningKey = m.conversationKey;
@@ -1056,6 +1060,10 @@ function conversationCitation(label,target) {
       if (follow) showLatest();
       status.textContent = "";
       showPhase({phase:"preparing"});
+    } else if (m.type === "subagentUpdate" && m.conversationKey === runningKey && outgoingRow?.isConnected) {
+      agents.show(outgoingRow,m.agent,undefined,true);
+    } else if (m.type === "subagentConversation" && m.conversationKey === reportingKey) {
+      agents.receive(m);
     } else if (m.type === "agentJobStarted" && m.conversationKey === runningKey && transcript) {
       if (outgoingRow?.isConnected && !outgoingRow.hasAttribute("data-message-index"))
         outgoingRow.dataset.messageIndex=String(m.job.turnStart);
@@ -1122,6 +1130,7 @@ function conversationCitation(label,target) {
         showPhase({phase:"writing",model:turn.model});
       }
     } else if (m.type === "finished") {
+      agents.reset();
       submittedDraft=undefined;
       by("turnActivity").textContent = m.outcome === "cancelled" ? "Cancelled" : "";
       by("reportFailure").hidden = m.outcome !== "failed" || !by("sessions").value;
@@ -1142,6 +1151,7 @@ function conversationCitation(label,target) {
         if (!editor && transport.secondary) localStorage.removeItem("codefactory.draft."+m.draftKey+suffix);
       }
     } else if (m.type === "clear") {
+      agents.reset();
       submittedDraft=undefined;
       if (reservedSchedule) { reservedSchedule = undefined; lock(false); }
       editingSchedule=undefined;

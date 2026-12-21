@@ -7,7 +7,6 @@
   const heading = by("conversationTitle");
   const selectResizablePane = createPaneResizer(updateBrowserBounds);
   header.prepend(toggle);
-  const select = by("sessions");
 
   const views = {
     projects: [by("sideProjects"), by("sideProjectsPane")],
@@ -492,10 +491,9 @@
     by("chat").querySelector(".search-hit")?.classList.remove("search-hit");
   }
   function resumeSession(sessionId,hit) {
-    if (select.disabled || locked) return;
     clearSearchHit();
     if (hit) selectedMatch = {sessionId,index:hit.index,text:hit.snippet.match};
-    api.postMessage({type:"resume",sessionId,focusIndex:hit?.index,workspaceKey});
+    api.postMessage({type:"resume",sessionId,focusIndex:hit?.index,focusText:hit?.snippet.match,workspaceKey});
     if (narrow.matches) collapse();
   }
   // Search indexes the original Markdown. Look for its first visible match in
@@ -567,7 +565,6 @@
       const key = JSON.stringify([group.projectId,group.folder,group.treeId,group.sessionId]);
       function open(hit) {
         if (group.currentWorkspace) return resumeSession(group.sessionId,hit);
-        if (locked) return;
         api.postMessage({type:group.projectId ? "openProject" : "openSidebarConversation",id:group.projectId,
           folder:group.folder,treeId:group.treeId,sessionId:group.sessionId,focusIndex:hit?.index,focusText:hit?.snippet.match});
         if (narrow.matches) collapse();
@@ -577,7 +574,6 @@
       heading.title = name;
       if (group.titleMatch) {
         matchText(heading,group.titleMatch);
-        heading.disabled = locked;
         heading.dataset.searchKey = key;
         if (key === oldFocus) refocus = heading;
       } else heading.textContent = name;
@@ -594,7 +590,6 @@
       for (const hit of group.matches) {
         const row = button("",() => open(hit));
         row.className = "side-match";
-        row.disabled = locked;
         row.dataset.searchKey = key+"."+hit.index;
         if (row.dataset.searchKey === oldFocus) refocus = row;
         const role = document.createElement("span");
@@ -686,7 +681,6 @@
       existing.delete(id);
       const row = item.firstElementChild;
       row.setAttribute("aria-label",draft ? name+" · Unsent" : name);
-      row.disabled = locked;
       if (id === (activeId || "new")) row.setAttribute("aria-current","true");
       else row.removeAttribute("aria-current");
       const text = row.querySelector(".side-title");
@@ -748,7 +742,7 @@
     by("sidePinnedHeading").hidden = !hasPins;
     by("sideHistoryHeading").textContent = query ? "Search results" : "Chats";
     list.setAttribute("aria-label",query ? "Matching conversations" : "Saved conversations");
-    hierarchy.render(!!query,locked,list.childElementCount + pinnedList.childElementCount);
+    hierarchy.render(!!query,list.childElementCount + pinnedList.childElementCount);
     if (rowMenu.matches(":popover-open") && !triggerFor(menuFor)) rowMenu.hidePopover();
     const notice = query ? searchNotice : "";
     by("sideSessionEmpty").hidden = !notice;
@@ -791,7 +785,7 @@
       if (event.key === "Enter" && event.target === filter) {
         event.preventDefault();
         if (items.length) items[0].click();
-        else if (!locked && filter.value.trim() && !searchResult) openFirst = {workspaceKey,query:filter.value.trim()};
+        else if (filter.value.trim() && !searchResult) openFirst = {workspaceKey,query:filter.value.trim()};
         return;
       }
       if (items.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {

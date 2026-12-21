@@ -116,6 +116,7 @@ export function privateActions({home,config,sessionHome=home}) {
     });
   };
   return {
+    memoryFilePath: ({workspace,scope}) => memoryFile(home,workspace,scope,config),
     listMemory:list, addMemory:({workspace,scope,text})=>save({workspace,scope,text}), updateMemory:args=>{
       if (!args.id) throw new Error("Select the note to edit.");
       return save(args);

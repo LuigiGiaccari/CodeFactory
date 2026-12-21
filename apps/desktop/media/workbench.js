@@ -187,6 +187,41 @@ function createAttachmentChips(by, post, review) {
   by("settingsToggle").addEventListener("click", () => { if (!settings.open) settings.showModal(); });
   by("setup").addEventListener("click", () => settings.close());
   const api = window.codefactory;
+  const fileDialog = by("settingsFileDialog"), externalFile = by("openSettingsFileExternally");
+  const filePath = by("settingsFilePath"), fileContents = by("settingsFileContents"), fileStatus = by("settingsFileStatus");
+  let selectedFile;
+  fileDialog.addEventListener("close", () => {
+    selectedFile = undefined;
+    fileContents.textContent = filePath.textContent = fileStatus.textContent = "";
+    externalFile.hidden = true;
+  });
+  for (const button of settings.querySelectorAll("[data-settings-file]")) {
+    button.onclick = async () => {
+      const request = {kind:button.dataset.settingsFile};
+      selectedFile = request;
+      by("settingsFileHeading").textContent = {profile:"Provider profile file",user:"Global memory file",workspace:"Project memory file"}[request.kind];
+      fileStatus.textContent = "Loading file…";
+      fileDialog.showModal();
+      try {
+        const result = await api.settingsFile(request.kind);
+        if (selectedFile !== request) return;
+        filePath.textContent = request.path = result.file;
+        fileContents.textContent = result.text || "";
+        fileStatus.textContent = result.missing ? (request.kind === "profile"
+          ? "This profile file does not exist. Use Choose profile in Settings to select a file."
+          : "This memory file does not exist yet. Save a note for this scope in Memory to create it.") : "";
+        externalFile.hidden = !result.canOpen;
+      } catch (error) {
+        if (selectedFile === request) fileStatus.textContent = error.message;
+      }
+    };
+  }
+  externalFile.onclick = async () => {
+    const request = selectedFile;
+    if (!request?.path) return;
+    try { await api.settingsFile(request.kind,request.path); }
+    catch (error) { if (selectedFile === request) fileStatus.textContent = error.message; }
+  };
   const workspaceMenu = by("workspaceMenuToggle");
   by("welcomeWorkspace").onclick = () => api.postMessage({type:"chooseWorkspace"});
   by("welcomeProfile").onclick = () => api.postMessage({type:"setup"});
@@ -203,6 +238,10 @@ function createAttachmentChips(by, post, review) {
     by("activeProjectName").hidden = !project;
     by("activeProjectName").title = project?.name || "";
     by("activeProfile").textContent = message.profileName || "None selected";
+    const projectMemory = settings.querySelector('[data-settings-file="workspace"]');
+    projectMemory.disabled = !message.activePath || !message.profileName;
+    by("memoryWorkspace").textContent = message.activePath || "Choose a workspace";
+    projectMemory.title = !message.profileName ? "Choose a provider profile" : message.activePath || "Choose a workspace";
     by("welcomeProfile").hidden = !!message.profileName;
     by("welcomeWorkspace").hidden = !!message.workspace;
     by("setupActions").hidden = !!(message.profileName && message.workspace);

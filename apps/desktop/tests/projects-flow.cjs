@@ -247,6 +247,47 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.locator("#prompt").fill("wait");
   await page.locator("#send").click();
   await page.locator("#chat").getByText("pending",{exact:true}).waitFor({state:"attached"});
+  await page.locator("#sideConversations").click();
+  const saved = page.locator("#sideSessionList").getByRole("button",{name:"Review the measurements",exact:true});
+  const previousWindowCount = app.windows().length;
+  const opened = app.waitForEvent("window");
+  await saved.dblclick();
+  const target = await opened;
+  try {
+    const targetId = await saved.getAttribute("data-session-id");
+    await target.waitForFunction(id => document.getElementById("sessions").value === id &&
+      !document.getElementById("prompt").readOnly,targetId);
+    const prompt = "Check this saved conversation during the other reply";
+    await target.locator("#prompt").fill(prompt);
+    await target.locator("#send").click();
+    await target.waitForFunction(prompt => document.getElementById("cancel").disabled &&
+      [...document.querySelectorAll('#chat article[data-role="user"] .turn-body')].at(-1)?.textContent === prompt &&
+      [...document.querySelectorAll('#chat article[data-role="assistant"] .turn-body')].at(-1)?.textContent === "sample answer",prompt);
+    assert.equal(await target.locator("#chat").getByText("pending",{exact:true}).count(),0);
+    assert.equal(await page.locator("#chat").getByText(prompt,{exact:true}).count(),0);
+    await target.locator("#sideSessionList").getByRole("button",{name:"Compare the drawing specification",exact:true}).click();
+    await page.waitForFunction(()=>document.hasFocus());
+    assert.ok(await page.locator("#cancel").isEnabled());
+    assert.equal(app.windows().length,previousWindowCount+1);
+  } finally { await target.close(); }
+  const treeOpened = app.waitForEvent("window");
+  await projectGroup.getByRole("button",{name:"Maintenance record",exact:true}).click();
+  const treeWindow = await treeOpened;
+  try {
+    await treeWindow.locator("#chat article").getByText("pressure-boundary 0",{exact:true}).waitFor();
+    assert.equal(await treeWindow.locator("#activeProjectName").innerText(),design);
+  } finally { await treeWindow.close(); }
+  await page.locator("#sideFilterToggle").click();
+  await globalInput.fill("archived compass");
+  const searchOpened = app.waitForEvent("window");
+  await page.locator(".side-match").click();
+  const searchWindow = await searchOpened;
+  try {
+    await searchWindow.locator('#chat article.search-hit:focus[data-message-index="17"]').waitFor();
+    assert.equal(await searchWindow.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"archived compass");
+  } finally { await searchWindow.close(); }
+  await globalInput.press("Escape");
+  console.log("During a streamed reply the sidebar opened saved chats, worktrees and exact search hits, and returned to the live turn.");
   await peer.locator("#sideConversations").click();
   const live = peer.locator("#sideActiveList").getByRole("button",{name:"Show active conversation: Compare the drawing specification",exact:true});
   await live.locator('[data-status="running"]').waitFor();

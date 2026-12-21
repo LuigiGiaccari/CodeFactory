@@ -69,7 +69,7 @@ def build(dist):
         media=app/'media'; media.mkdir()
         icon='factory-c.ico' if windows else 'factory-c.png'
         shutil.copyfile(BRAND/icon,media/icon)
-        for filename in ('chat.css','chat.js','actions.js','context.js','model-picker.js','act-permissions.js','mcp-settings.js','router-settings.js','insights.js','context-help.js'):
+        for filename in ('chat.css','chat.js','subagents.js','actions.js','context.js','model-picker.js','act-permissions.js','mcp-settings.js','router-settings.js','insights.js','context-help.js'):
             shutil.copyfile(EDITOR/'media'/filename,media/filename)
         for suffix in ('js','css'):
             shutil.copyfile(EDITOR/'media'/f'transcript.{suffix}', media/f'markdown.{suffix}')
@@ -93,7 +93,7 @@ def build(dist):
         head=head.replace('{{source}}',"'self'").replace('{{css}}','chat.css').replace('<link rel="stylesheet" href="{{transcriptCss}}">',styles)
         head=head.replace('</head>','<script src="appearance.js"></script></head>')
         scripts=''.join(f'<script src="{name}.js"></script>' for name in ('pane-size','turn-diff','quick-open','preview-annotation','source-locations','file-text-search','changed-files','file-history','file-tabs','projects','conversation-hierarchy','syntax','sidebar','workbench','compact-paste','command-palette','job-monitor','followup-queue','restore-selection','markdown','transcript'))
-        dialogs=dialogs.replace('{{contextHelp}}','context-help.js').replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('<script src="{{transcript}}"></script>',scripts).replace('{{modelPicker}}','model-picker.js').replace('{{actPermissions}}','act-permissions.js').replace('{{mcpSettings}}','mcp-settings.js').replace('{{routerSettings}}','router-settings.js').replace('{{insights}}','insights.js').replace('{{js}}','chat.js')
+        dialogs=dialogs.replace('{{contextHelp}}','context-help.js').replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('<script src="{{transcript}}"></script>',scripts).replace('{{modelPicker}}','model-picker.js').replace('{{actPermissions}}','act-permissions.js').replace('{{mcpSettings}}','mcp-settings.js').replace('{{routerSettings}}','router-settings.js').replace('{{insights}}','insights.js').replace('{{subagents}}','subagents.js').replace('{{js}}','chat.js')
         page=head+'<body>'+sidebar+workbench+dialogs
         (media/'index.html').write_text(page,encoding='utf-8')
         if windows:

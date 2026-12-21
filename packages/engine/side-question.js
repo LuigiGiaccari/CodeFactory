@@ -1,8 +1,7 @@
 import { projected } from "./context.js";
 
-// Use a disposable Ask session. Only its visible exchange and metered requests
-// join the parent's journal. Its tool results, memory capture, compaction and
-// routing state belong exclusively to the side question.
+// Use a disposable Ask session. Its visible exchange, meter and inspector
+// references belong to the parent. Its transient tool context stays isolated.
 export async function runSideQuestion(parent, save, answer) {
   if (!parent.messages.some(message => message.role === "user" && !message.sideQuestion) && !parent.messageOffset)
     throw Error("Start a conversation before asking a side question.");
@@ -14,6 +13,7 @@ export async function runSideQuestion(parent, save, answer) {
   let stored = false, answered = false;
   async function saveExchange() {
     parent.ledger = scratch.ledger;
+    if (scratch.subagentTurns) parent.subagentTurns = scratch.subagentTurns;
     if (scratch.spendingBudget) parent.spendingBudget = scratch.spendingBudget;
     if (scratch.partialCostHistory) parent.partialCostHistory = true;
     if (!stored && messages[start]) {
@@ -34,6 +34,7 @@ export async function runSideQuestion(parent, save, answer) {
     const result = await answer(scratch,saveExchange,parentStart);
     return {...result, mode:parent.mode, userMessageIndex:parentStart, replyIndex:(parent.messageOffset ?? 0)+parent.messages.length-1};
   } catch (error) {
+    if (scratch.subagentTurns?.[parentStart]?.length) await saveExchange();
     error.sessionId = parent.sessionId;
     if (stored) error.userMessageIndex = parentStart;
     throw error;
