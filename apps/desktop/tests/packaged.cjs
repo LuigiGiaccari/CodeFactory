@@ -185,6 +185,7 @@ async function main() {
     app = await launchCandidate({ executablePath, env, timeout: 30000 });
     const page = await app.firstWindow();
     await page.locator("#modelList [data-model=sample]").waitFor({ state: "attached", timeout: 12000 });
+    await require("./settings-model-navigation.cjs")(page);
     await page.locator("#openInsights").click();
     const usage = page.locator("#insightsDialog[open]");
     await budget.verify(usage);

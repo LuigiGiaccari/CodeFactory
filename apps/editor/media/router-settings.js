@@ -1,4 +1,4 @@
-function routerSettingsControls(by, post, estimateDraft) {
+function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
   const trigger = by("routerSettings"), dialog = by("routerDialog"), preset = by("routerPreset");
   const list = by("routerOrder"), candidate = by("routerCandidate"), status = by("routerStatus");
   const suggestion = by("suggestionModel");
@@ -14,14 +14,16 @@ function routerSettingsControls(by, post, estimateDraft) {
       priority.some((id, i) => selected.priority[i] !== id));
   }
   function updateButtons() {
-    preset.disabled = !!pending || !selected || dirty();
+    const locked = running || !!pending;
+    preset.disabled = locked || !selected || dirty();
     suggestion.disabled = preset.disabled;
     by("routerEditor").hidden = !selected;
-    by("routerEditor").inert = !!pending;
-    save.disabled = !!pending || !dirty();
+    by("routerEditor").inert = locked;
+    save.disabled = locked || !dirty();
     close.disabled = pending?.write === true;
-    close.textContent = dirty() ? "Cancel" : "Close";
-    reload.disabled = !!pending;
+    by("routerUnsaved").hidden = !dirty();
+    by("routerTurnLock").hidden = !running;
+    reload.disabled = locked;
   }
   function render(focusId, focusAction) {
     const order = visibleOrder();
@@ -108,7 +110,7 @@ function routerSettingsControls(by, post, estimateDraft) {
     status.textContent = "";
   };
   function request(write, changeSuggestion = false) {
-    if (pending || (write && !changeSuggestion && !dirty())) return;
+    if (running || pending || (write && !changeSuggestion && !dirty())) return;
     const ticket = "router-settings-" + ++sequence;
     pending = {write, ticket, changeSuggestion};
     updateButtons();
@@ -130,14 +132,22 @@ function routerSettingsControls(by, post, estimateDraft) {
     dialog.showModal();
     request(false);
   };
-  reload.onclick = () => request(false);
-  close.onclick = () => { if (!pending?.write) dialog.close(); };
-  dialog.oncancel = event => { if (pending?.write) event.preventDefault(); };
+  function leaveOrder(action) {
+    if (pending?.write) return;
+    if (dirty()) confirmDiscard(dialog, "Discard unsaved model order?", action);
+    else action();
+  }
+  reload.onclick = () => leaveOrder(() => request(false));
+  close.onclick = () => leaveOrder(() => dialog.close());
+  dialog.oncancel = event => {
+    event.preventDefault();
+    close.onclick();
+  };
   save.onclick = () => request(true);
   suggestion.onchange = () => request(true,true);
   return message => {
     if (["location","ready","running","clear"].includes(message.type) && (message.type === "clear" ||
-        message.type === "running" || conversationKey !== message.conversationKey)) {
+        conversationKey !== message.conversationKey || (message.type === "running" && !dirty()))) {
       if (dialog.open) dialog.close();
       pending = undefined;
       conversationKey = message.conversationKey;
@@ -148,8 +158,10 @@ function routerSettingsControls(by, post, estimateDraft) {
       catalog = new Map((message.modelCatalog || []).map(model => [model.id, model]));
       presetLabels = new Map(Object.entries(message.presetLabels ?? {}));
     }
-    if (message.type === "running") running = true;
-    if (message.type === "finished") running = false;
+    if (message.type === "running" || message.type === "finished") {
+      running = message.type === "running";
+      if (dialog.open) updateButtons();
+    }
     trigger.disabled = !ready || running;
     if (typeof message.ticket !== "string" || !message.ticket.startsWith("router-settings-")) return false;
     if (!dialog.open || pending?.ticket !== message.ticket ||

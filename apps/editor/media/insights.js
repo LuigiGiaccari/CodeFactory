@@ -282,6 +282,11 @@ function inferenceHistory(by) {
       const current=Number(button.dataset.index)===selected;
       button.tabIndex=current?0:-1;
       button.setAttribute("aria-pressed",String(current));
+      if (current) {
+        const bounds=chart.getBoundingClientRect(), bar=button.getBoundingClientRect();
+        if (bar.right>bounds.right) chart.scrollLeft+=bar.right-bounds.right;
+        else if (bar.left<bounds.left) chart.scrollLeft+=bar.left-bounds.left;
+      }
     }
     by("inferenceDetails").textContent=call ? describe(call) : "";
     by("inferenceDebug").hidden=!call;
@@ -307,11 +312,10 @@ function inferenceHistory(by) {
       "Cache read "+number(row.tokens?.cachedInputTokens),"Cache write "+number(row.tokens?.cacheWriteTokens),
       "Uncached input "+number(row.tokenMix?.inputReported ? row.tokenMix.input : undefined),"Output "+number(row.tokens?.outputTokens)
     ].join(" · ") : "";
-    const visible=page.filter(call=>!selector.value || modelKey(call.model)===selector.value);
     const total=call=>groups.reduce((sum,[key])=>sum+(call.tokenMix?.[key] || 0),0);
-    const peak=Math.max(1,...visible.map(total));
+    const peak=Math.max(1,...page.map(total));
     chart.replaceChildren();
-    for (const call of visible) {
+    for (const call of page) {
       const button=document.createElement("button");
       button.type="button";
       button.dataset.index=String(call.index);
@@ -333,10 +337,11 @@ function inferenceHistory(by) {
       button.onclick=()=>select(call);
       chart.append(button);
     }
-    select(visible.find(call=>call.index===selected) ?? visible.at(-1));
+    select(page.find(call=>call.index===selected) ?? page.at(-1));
+    const matchingTotal=failedOnly ? failedCount : row?.calls;
     by("inferencePage").textContent=loadingFilter ? "Loading calls…" : page.length ? "Calls "+page[0].index+"–"+page.at(-1).index+
-      (selector.value || failedOnly ? " · "+visible.length+" matching" : "") :
-      failedOnly ? "No failed calls for this selection." : "No individual calls recorded.";
+      (selector.value || failedOnly ? " · "+number(page.length)+" of "+number(matchingTotal)+" matching "+(matchingTotal===1 ? "call" : "calls") : "") :
+      failedOnly ? "No failed calls for this selection." : selector.value ? "No individual calls for this model." : "No individual calls recorded.";
     by("olderInferences").hidden=earlier==null;
     by("newerInferences").hidden=!back.length;
   }
@@ -352,8 +357,7 @@ function inferenceHistory(by) {
   return {
     latest() { return cursor==null; },
     filter() {
-      if (!failedOnly) return;
-      return selector.value ? {model:selector.value==="unknown" ? null : selector.value.slice(6)} : {};
+      return {...(failedOnly && {failures:true}),...(selector.value && {model:selector.value==="unknown" ? null : selector.value.slice(6)})};
     },
     connect(fetchPage) {
       function reloadFilter() {
@@ -367,7 +371,7 @@ function inferenceHistory(by) {
         if (failedOnly) by("inferenceDebug").open=true;
         reloadFilter();
       };
-      selector.onchange=()=>{ if (failedOnly) reloadFilter(); else draw(); };
+      selector.onchange=reloadFilter;
       by("olderInferences").onclick=()=>fetchPage(earlier,"older");
       by("newerInferences").onclick=()=>fetchPage(back.at(-1),"newer");
     },
@@ -428,8 +432,7 @@ function requestUsage(by,post,history,displayedEstimate) {
   function page(before,nav) {
     if (!conversationKey || (nav && nav!=="filter" && (!loaded || pending))) return;
     direction=nav; pending=true;
-    const failures=history.filter();
-    post("getRequestInsights",{conversationKey,before,ticket:++ticket,...(failures && {failures})});
+    post("getRequestInsights",{conversationKey,before,ticket:++ticket,...history.filter()});
   }
   function updateLive() {
     if (!dialog.open || !changed || pending) return;
@@ -501,8 +504,7 @@ function requestUsage(by,post,history,displayedEstimate) {
     }
     if (!next && !budget) return;
     direction=undefined; pending=true;
-    const failures=history.filter();
-    post("setConversationBudget",{conversationKey,budget:next,previousBudget:budget,ticket:++ticket,...(failures && {failures})});
+    post("setConversationBudget",{conversationKey,budget:next,previousBudget:budget,ticket:++ticket,...history.filter()});
     by("saveBudget").disabled=true;
   };
   return {open,receive(m) {
@@ -541,7 +543,14 @@ function requestUsage(by,post,history,displayedEstimate) {
     if (m.cost) cost=m.cost;
     if (navigation==="totals") history.setCost(cost);
     else history.show(m,navigation);
-    if (navigation==="older" || navigation==="newer") { updateLive();return m.cost; }
+    // Navigating the chart must leave edits and search results elsewhere in
+    // the dialog intact. A filter chosen during the initial load still needs
+    // the first complete snapshot to populate the remaining sections.
+    if (navigation==="older" || navigation==="newer" || (navigation==="filter" && loaded)) {
+      refreshBudget();
+      updateLive();
+      return m.cost;
+    }
     requests=m.requests; budget=m.budget; loaded=true;
     by("copySummary").disabled=by("saveSummary").disabled=false;
     const start=Date.parse(m.startedAt);

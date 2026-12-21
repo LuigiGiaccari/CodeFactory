@@ -164,6 +164,11 @@ async function initialize() {
     });
   }
   ipcMain.handle("codefactory:update-state", event => fromChat(event) ? updater.getState() : undefined);
+  ipcMain.handle("codefactory:installation", async event => {
+    const chat = fromChat(event);
+    if (!chat) throw Error("Open About in a conversation window.");
+    return {executable:process.execPath, dataFolder:app.getPath("userData"), profile:await chat.settingsFile("profile")};
+  });
   ipcMain.handle("codefactory:update", (event, action) => {
     const chat = fromChat(event);
     if (!chat) return;
@@ -696,6 +701,7 @@ async function initialize() {
         if (activeTab.view) chat.win.contentView.removeChildView(activeTab.view);
       }
       activeTab = chat;
+      chat.win.setTitle(chat.conversationTitle());
       if (chat.view) {
         const [width,height] = chat.win.getContentSize();
         chat.view.setBounds({x:0,y:0,width,height});
@@ -828,18 +834,24 @@ async function initialize() {
       }
       selectedSessions.set(locationIdentity(sessionRoot),initialSession.sessionId);
     }
+    function conversationTitle() {
+      const project = currentProject()?.name;
+      const folder = currentWorkspace && (path.basename(currentWorkspace) || currentWorkspace);
+      return ["CodeFactory " + currentVersion, project, folder !== project && folder].filter(Boolean).join(" — ");
+    }
     const webPreferences = {
       preload:path.join(__dirname,"preload.cjs"), contextIsolation:true, nodeIntegration:false, sandbox:true,
       additionalArguments:["--codefactory-version="+currentVersion,...(secondary ? ["--codefactory-secondary"] : [])],
     };
     const view = secondary ? new WebContentsView({webPreferences}) : undefined;
     const win = secondary ? mainWindow : new BrowserWindow({
-      title:"CodeFactory", icon:windowIcon, minWidth:430, minHeight:420, width:1180, height:720,
+      title:conversationTitle(), icon:windowIcon, minWidth:430, minHeight:420, width:1180, height:720,
       backgroundColor:colors[nativeTheme.themeSource], autoHideMenuBar:false, webPreferences,
     });
     const contents = view?.webContents || win.webContents;
     if (!secondary) {
       mainWindow = win;
+      win.on("page-title-updated", event => event.preventDefault());
       win.on("resize",() => {
         if (activeTab?.view) {
           const [width,height] = win.getContentSize();
@@ -1003,6 +1015,7 @@ async function initialize() {
       return recent.slice(0,8);
     }
     function reportSetup() {
+      if (activeTab === chat && !win.isDestroyed()) win.setTitle(conversationTitle());
       send({type:"desktopSetup", profileName:activeProfile ? path.basename(activeProfile.file) : "",
         projectMemoryAvailable:!!currentProjectId && activeProfile?.scope === sessionHome(),
         workspace:currentWorkspace, activePath:host.activeWorkspace(),
@@ -1265,7 +1278,7 @@ async function initialize() {
       },
     });
     const crashMonitor = monitorChatWindow(contents, crashStore);
-    const chat = {win,view,contents,host,browser,crashMonitor,initialSession,secondary,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
+    const chat = {win,view,contents,conversationTitle,host,browser,crashMonitor,initialSession,secondary,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
       hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined,
       settingsFile(kind) {
         if (kind === "profile") return path.resolve(activeProfile?.file || settings.profile || process.env.CODEFACTORY_PROFILE || defaultProfilePath());

@@ -131,6 +131,7 @@ module.exports = async function verifyTranscript(app, page, workspace) {
     await body.getByRole("button",{name:"Copy code"}).click();
     await body.getByText("Copied",{exact:true}).waitFor();
     assert.equal(await app.evaluate(() => globalThis.transcriptTestClipboard.text),lines.join(""));
+    await require("./table-copy.cjs")(page,emit,()=>app.evaluate(()=>globalThis.transcriptTestClipboard.text));
   } finally {
     await app.evaluate(({clipboard}) => {
       clipboard.writeText = globalThis.transcriptTestClipboard.original;

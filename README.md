@@ -16,7 +16,7 @@ Download your package from [CodeFactory Releases](https://github.com/LuigiGiacca
 
 Updates use the public GitHub release and verify the downloaded package's size and SHA-256 digest. Your provider profile and conversations remain in their external data directories.
 
-On Desktop, open **Settings** to see the installed version, check for updates, or change the appearance. Open **Help → About CodeFactory** to see the running desktop version, source commit and platform. **Copy build info** includes the full commit for issue reports.
+The desktop window title shows the version, project and active folder. Open **Settings** to check for updates or change the appearance. **Help → About CodeFactory** shows the running version, source commit, platform, executable, desktop data folder and provider profile path. **Copy build info** copies these details, including the full commit.
 
 To upgrade from Desktop 0.1.1–0.1.4, use **Check for updates**, approve the update, close all CodeFactory windows, and reopen Desktop after installation. Future releases use the restart action.
 
@@ -436,6 +436,8 @@ If the agent revises the same file during that turn, choose **Compare with previ
 
 Press **Ctrl+Shift+P** to find Desktop actions by name or keyboard shortcut. Try “Expand editor”, “Scheduled follow-up”, “Search conversations”, or “Ctrl+P”, then press **Enter**. Unavailable actions explain what you need to open or select.
 
+Type “attach” in the action palette to choose files or images for the current draft. To attach an excerpt, highlight lines in the Files preview, open the palette, and choose **Attach selected code**.
+
 Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
 
 When the agent starts a background job, its command and status appear in the conversation. Select the **Background job** status in the header to inspect its output. If a reply fails, select **Last reply failed** above the composer to return to that turn. Choose **Open output** on that entry to inspect the exact run in the job monitor. You can follow its output while the agent is still working and reopen it later from the chat.
@@ -447,6 +449,8 @@ Select a source reference such as `src/invoice.cjs:4:10` in command output or th
 In **Files**, select **Changed in this chat** to see which files have recorded edits across the conversation. Each path lists the turns that edited it. Select a turn to inspect its recorded change, or choose **Open current file** to read the workspace version.
 
 Choose **Copy reply** beneath an answer to copy its original Markdown, including headings, lists, and code fences. The button also works on replies in saved conversations.
+
+Hover over a result table or focus it with **Tab** to reveal **Copy table**. Choose **Copy for spreadsheet** to paste the header and cells into separate columns, or **Copy as Markdown** to keep the table's formatting and links.
 
 Each conversation keeps its own draft, including the unsent draft under **New conversation**. Sending clears the composer so you can start a follow-up immediately. If a recorded turn fails or is cancelled, choose **Edit and retry** on that turn to recover its text. You can resend the edited message while keeping a follow-up you already started typing. Switching conversations in the same window also restores their pending attachments.
 

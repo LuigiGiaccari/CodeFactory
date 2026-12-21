@@ -60,6 +60,8 @@ module.exports = async function verifyProjects(app,page,home) {
   await folders.locator('[aria-current="true"]').filter({hasText:"measurements"}).waitFor();
   await page.locator("#settingsToggle").click();
   assert.equal(await page.locator("#memoryWorkspace").innerText(),second);
+  assert.equal(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].getTitle()),
+    ["CodeFactory " + require("../package.json").version,design,path.basename(second)].join(" — "));
   assert.equal(await page.locator("#memoryProject").innerText(),design);
   await page.locator('[data-settings-file="project"]').click();
   const projectPreview=page.locator("#settingsFileDialog");

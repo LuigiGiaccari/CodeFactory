@@ -58,6 +58,7 @@ async function verify(frame,verifyFiles) {
   assert.match(await dialog.locator("#insightThreshold").innerText(),/\d.*tokens/);
   const filter=dialog.getByLabel("Filter inferences by model");
   await filter.selectOption({label:"sample"});
+  await dialog.locator('#inferenceChart [aria-pressed="true"][aria-label*=" · sample · "]').waitFor();
   assert.ok(await bars.count()<calls);
   const rewrite=bars.filter({has:frame.locator("i.mix-write")});
   await rewrite.click();
@@ -71,9 +72,11 @@ async function verify(frame,verifyFiles) {
   assert.ok(!JSON.stringify(debug).includes(draft));
   assert.match(await dialog.locator("#inferenceTotals").innerText(),/30% cache hit rate/);
   await filter.selectOption({label:"quick-edit"});
+  await dialog.locator('#inferenceChart [aria-pressed="true"][aria-label*=" · quick-edit · "]').waitFor();
   assert.ok(await bars.count()>0 && await bars.count()<calls);
   assert.equal(JSON.parse(await dialog.locator("#inferenceJson").innerText()).model,"quick-edit");
   await filter.selectOption({label:"All models"});
+  await bars.nth(calls-1).waitFor();
   assert.equal(await bars.count(),calls);
   if (verifyFiles) await verifyFiles(dialog,calls);
   await expand("usageRequestDetails");

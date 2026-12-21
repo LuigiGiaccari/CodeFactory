@@ -231,7 +231,9 @@
 </main>
 <dialog id="aboutDialog" aria-labelledby="aboutHeading" data-commit="{{sourceCommit}}" data-modified="{{modified}}">
   <h2 id="aboutHeading">About CodeFactory</h2>
-  <dl><dt>Version</dt><dd id="aboutVersion"></dd><dt>Source commit</dt><dd id="aboutCommit"></dd><dt>Platform</dt><dd id="aboutPlatform"></dd></dl>
+  <dl><dt>Version</dt><dd id="aboutVersion"></dd><dt>Source commit</dt><dd id="aboutCommit"></dd><dt>Platform</dt><dd id="aboutPlatform"></dd>
+    <dt>Executable</dt><dd id="aboutExecutable"></dd><dt>Desktop data folder</dt><dd id="aboutDataFolder"></dd><dt>Provider profile</dt><dd id="aboutProfile"></dd>
+  </dl>
   <form method="dialog"><button id="copyBuildInfo" type="button">Copy build info</button><button type="submit" autofocus>Done</button></form>
   <p id="buildCopyStatus" role="status"></p>
 </dialog>

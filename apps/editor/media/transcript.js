@@ -72,7 +72,7 @@ function showConversationPrompt(body, text) {
 
 // Append model output through DOM APIs. The current line is provisional until
 // its newline arrives; completed blocks and their keyboard focus stay intact.
-function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, headingOffset = 0 } = {}) {
+function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, tableControls, headingOffset = 0 } = {}) {
   const element = name => document.createElement(name);
   const tokens = new RegExp([
     ...conversationLinkPatterns,
@@ -156,11 +156,11 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, headi
     let paragraph, headerCandidate, table, quote, fence, indentedCode, hardBreak;
     const lists = [];
 
-    function paragraphLine(text) {
+    function paragraphLine(text, ending) {
       if (!paragraph) {
         paragraph = element("p");
         container.append(paragraph);
-        headerCandidate = text.includes("|") ? cells(text) : undefined;
+        headerCandidate = text.includes("|") ? {text, ending} : undefined;
       } else {
         paragraph.append(hardBreak ? element("br") : " ");
         headerCandidate = undefined;
@@ -192,22 +192,28 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, headi
       if (table) {
         if (text.includes("|") && !marker) {
           tableRow(table.body, "td", cells(text), table.alignments);
+          table.source?.push(text + ending);
           return;
         }
         table = undefined;
       }
       if (headerCandidate && text.includes("-") && /^\s*[:|\s-]+\s*$/.test(text)) {
-        const dividers = cells(text);
-        if (dividers.length === headerCandidate.length && dividers.every(value => /^:?-{1,}:?$/.test(value))) {
+        const dividers = cells(text), headers = cells(headerCandidate.text);
+        if (dividers.length === headers.length && dividers.every(value => /^:?-{1,}:?$/.test(value))) {
           const wrapper = element("div"), grid = element("table"), head = element("thead");
           wrapper.className = "reply-table";
           wrapper.tabIndex = 0;
           wrapper.setAttribute("role", "region");
           wrapper.setAttribute("aria-label", "Table");
           table = {body:element("tbody"), alignments:dividers.map(value => value.endsWith(":") ? (value.startsWith(":") ? "center" : "right") : "")};
-          tableRow(head, "th", headerCandidate, table.alignments);
+          tableRow(head, "th", headers, table.alignments);
           grid.append(head, table.body);
           wrapper.append(grid);
+          if (tableControls) {
+            const source = [headerCandidate.text + headerCandidate.ending, text + ending];
+            table.source = source;
+            wrapper.append(tableControls(grid, () => source.join("")));
+          }
           paragraph.replaceWith(wrapper);
           paragraph = headerCandidate = undefined;
           return;
@@ -286,7 +292,7 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, headi
         return;
       }
       lists.length = 0;
-      paragraphLine(text);
+      paragraphLine(text, ending);
     }
     return {line, previewTarget:() => fence?.code.node || indentedCode?.node || paragraph || container};
   }

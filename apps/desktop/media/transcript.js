@@ -79,25 +79,61 @@ function createDesktopTranscript(chat, openRestart) {
     return refNode;
   }
 
-  function copyControl(label, description, readText) {
-    const copy = element("button", "transcript-copy", label);
-    copy.type = "button";
-    copy.title = description;
-    copy.setAttribute("aria-label", description);
+  function clipboardFeedback() {
     const feedback = element("span", "copy-feedback");
     feedback.setAttribute("role", "status");
     let feedbackTimer;
-    copy.addEventListener("click", async () => {
+    async function write(text) {
       clearTimeout(feedbackTimer);
       try {
-        await window.codefactory.copyText(readText());
+        await window.codefactory.copyText(text);
         feedback.textContent = "Copied";
       } catch {
         feedback.textContent = "Copy failed";
       }
       feedbackTimer = setTimeout(() => { feedback.textContent = ""; }, 2200);
-    });
-    return [copy, feedback];
+    }
+    return {feedback,write};
+  }
+  function copyControl(label, description, readText) {
+    const copy = element("button", "transcript-copy", label);
+    copy.type = "button";
+    copy.title = description;
+    copy.setAttribute("aria-label", description);
+    const {feedback,write} = clipboardFeedback();
+    copy.onclick = () => write(readText());
+    return [copy,feedback];
+  }
+
+  function tableControls(grid, markdown) {
+    const bar = element("div","table-toolbar");
+    const trigger = element("button","transcript-copy","Copy table");
+    trigger.type = "button";
+    trigger.append(element("span","disclosure-arrow"));
+    const menu = element("div","workbench-menu table-copy-menu");
+    menu.popover = "auto";
+    menu.setAttribute("role","group");
+    menu.setAttribute("aria-label","Copy table format");
+    trigger.popoverTargetElement = menu;
+    const {feedback,write} = clipboardFeedback();
+    function spreadsheet() {
+      return Array.from(grid.rows,row => Array.from(row.cells,cell => {
+        const value = cell.textContent;
+        return /["\t\r\n]/.test(value) ? '"' + value.replaceAll('"','""') + '"' : value;
+      }).join("\t")).join("\r\n");
+    }
+    for (const [label,read] of [["Copy for spreadsheet",spreadsheet],["Copy as Markdown",markdown]]) {
+      const option = element("button","",label);
+      option.type = "button";
+      option.onclick = () => {
+        menu.hidePopover();
+        trigger.focus({preventScroll:true});
+        void write(read());
+      };
+      menu.append(option);
+    }
+    bar.append(trigger,menu,feedback);
+    return bar;
   }
 
   const shortTime = new Intl.DateTimeFormat(undefined, {timeStyle:"short"});
@@ -321,7 +357,7 @@ function createDesktopTranscript(chat, openRestart) {
     } else {
       body.classList.add("reply-markdown");
       const markdown = markdownReply(body, {
-        fileReference, codeBlock, headingOffset:2,
+        fileReference, codeBlock, tableControls, headingOffset:2,
       });
       // The rendered DOM drops Markdown delimiters and contains UI labels.
       // Preserve the original stream, including its line endings, for copying.

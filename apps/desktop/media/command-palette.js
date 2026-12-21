@@ -19,6 +19,9 @@
       ["sideFilterToggle","Search conversations","find chat titles messages",undefined,"Control+Shift+F"],
       ["findInConversation","Find in this conversation","search transcript current chat messages"],
       ["expandPrompt","","expand collapse prompt composer editor"],
+      ["attach","Attach files…","attachment upload text file document browse"],
+      ["attachImage","Attach image…","attachment upload image picture photo screenshot"],
+      ["sideAddSelection","Attach selected code","attachment selected lines snippet excerpt file preview","Select lines in a file first."],
       ["manageSchedule","Scheduled follow-up","schedule later reminder",conversation],
       ["newConversationTab","New conversation tab","open concurrent chat"],
       ["importChat","Import conversation","chat history"],
@@ -60,7 +63,7 @@
   function unavailable({target,requirement}) {
     if (target.hidden) return requirement || "Unavailable in this view.";
     if (target.disabled && !by("cancel").disabled) return "Wait for the current turn to finish.";
-    return target.disabled ? requirement || "Currently unavailable." : "";
+    return target.disabled ? target.dataset.unavailableReason || requirement || "Currently unavailable." : "";
   }
   function select(index) {
     const options = list.querySelectorAll('[role="option"]');
@@ -76,7 +79,8 @@
     const action = matches[index];
     if (!action || unavailable(action)) return;
     dialog.close();
-    if (action.scope === "Conversation" && !by("fileReader").hidden)
+    const reader = by("fileReader");
+    if (action.scope === "Conversation" && !reader.hidden && !reader.contains(action.target))
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
     if (action.target.id === "sideFilterToggle") {
       action.target.dispatchEvent(new Event("open-conversation-search"));
@@ -151,7 +155,7 @@
     select(matches.length ? Math.max(0,matches.indexOf(previous)) : -1);
   }
   const observer = new MutationObserver(() => { if (dialog.open) render(true); });
-  for (const {target} of actions) observer.observe(target,{attributes:true,attributeFilter:["hidden","disabled"]});
+  for (const {target} of actions) observer.observe(target,{attributes:true,attributeFilter:["hidden","disabled","data-unavailable-reason"]});
   input.oninput = () => render();
   input.onkeydown = event => {
     if (event.isComposing || !matches.length) return;
