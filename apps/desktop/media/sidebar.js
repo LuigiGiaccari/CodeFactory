@@ -713,7 +713,8 @@
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
       else if (e.target !== addSelection && e.target !== askSelection && e.target !== by("sidePinFile") &&
-          !by("sideFileTabs").contains(e.target) && !pageControls.contains(e.target)) clearHighlight();
+          !by("sideFileTabs").contains(e.target) && !pageControls.contains(e.target) &&
+          !by("matchNavigation").contains(e.target)) clearHighlight();
     });
   }
   function selectionChanged() {
