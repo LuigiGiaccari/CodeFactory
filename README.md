@@ -149,7 +149,9 @@ The model can read up to 256 lines at a time using 1-based inclusive line number
 
 ## Conversation workflows
 
-In the Desktop or VS Code composer, open **Skills & agents** to choose a conversation agent and the skills to apply on each turn. In a narrow Desktop composer, open **Options → Skills & agents**. The picker shows each definition's source. Select **Generic agent** and clear the skill checkboxes to restore the defaults. Saved conversations keep their selections when reopened.
+In the Desktop or VS Code composer, open **Skills & agents** (under **Options** in a narrow Desktop window). The **Skills** and **Agents** tabs show workspace and personal definitions, their sources, and the estimated tokens in each instruction body. Use the switches to enable individual definitions or a whole tab for the current workspace. Choose the agent and skills to apply to this conversation, then apply the selection. Saved conversations remember their choices. Turning off a definition skips it until you enable it again.
+
+When a turn loads skills, expand the **Loaded skill** or **Loaded skills** indicator to see their names and token estimates. In the CLI, use `codefactory skills list` or `codefactory agents list` to find resource IDs. For example, `codefactory skills off --id <id>` disables one skill and `codefactory agents on --all` enables all agents in the workspace.
 
 Put agent instructions in `.codefactory/agents/reviewer.md` and skill instructions in `.codefactory/skills/review/SKILL.md`, or use the corresponding directories under `.agents`, `.github`, `.cline`, `.clinerules`, `.claude`, `.cursor`, or `.ai`. CodeFactory checks both the workspace and your home folder. Markdown definitions can start with frontmatter containing `name`, `description`, or `disabled: true`. The chosen bodies enter the conversation's model instructions, with its current mode, model, and permissions.
 
@@ -476,7 +478,7 @@ The **Response detail** dropdown controls subsequent replies. New installations 
 
 Desktop and VS Code estimate input tokens as you type. The estimate includes active conversation history, applicable instructions and memory, the draft and attachments, and the tools available in the selected mode. Routing and automatic compaction use the same estimate. Editing a draft computes the estimate locally. Provider token counts can differ.
 
-During a turn, a short status shows when CodeFactory is thinking, using a tool, or waiting for approval. It clears when the answer streams. Expand **Thinking** in the transcript to read the assistant’s progress notes from tool calls. The final answer stays visible. Open **Usage → Last finished turn** for the model, total time, time to first output and tool-call count. Reopened conversations show the saved measurements there. Compacted conversations read the summary, the recent messages it needs, and previously accumulated costs. Earlier messages remain available through **Load earlier messages**.
+During a turn, a short status shows when CodeFactory is thinking, using a tool, or waiting for approval. Expand **Thinking** to read progress notes. If a provider streams text before identifying whether it will call a tool, you can follow that text in the same disclosure. The final answer appears automatically in the transcript. Open **Usage → Last finished turn** for the model, total time, time to first output and tool-call count. Reopened conversations show the saved measurements there. Compacted conversations read the summary, the recent messages it needs, and previously accumulated costs. Earlier messages remain available through **Load earlier messages**.
 
 ### Costs and reports
 

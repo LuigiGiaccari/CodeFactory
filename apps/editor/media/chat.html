@@ -25,7 +25,7 @@
   <button id="compact" aria-description="Summarize older messages for the model’s next request. You can still read the full conversation." hidden>Compact context</button><button id="report" hidden>Report conversation</button>
 </div></div>
 <div class="transcript-pane"><button id="earlier" hidden>Load earlier messages</button><section id="chat" aria-label="Conversation" role="log" tabindex="0"></section><button id="jumpLatest" type="button" hidden>Jump to latest</button></div>
-<div class="conversation-feedback"><output id="cost" aria-label="Conversation cost"></output><button type="button" id="showReport" hidden>Show report file</button><button type="button" id="previewIssue" hidden>Preview GitHub issue</button><button type="button" id="openIssue" hidden>Open GitHub issue</button><div id="turnActivity" role="status"></div><div id="status" role="status"></div></div>
+<div class="conversation-feedback"><output id="cost" aria-label="Conversation cost"></output><button type="button" id="showReport" hidden>Show report file</button><button type="button" id="previewIssue" hidden>Preview GitHub issue</button><button type="button" id="openIssue" hidden>Open GitHub issue</button><div id="turnActivity" role="status"></div><details id="loadedSkills" hidden><summary><span id="loadedSkillsSummary" role="status"></span></summary><ul id="loadedSkillsList"></ul></details><div id="status" role="status"></div></div>
 <section class="usage-strip" aria-label="Conversation usage">
   <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage by model">Usage <span aria-hidden="true">›</span></button>
   <span class="usage-scope" role="group" aria-labelledby="usageNextHeading"><strong id="usageNextHeading">Next request</strong><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated share of usable input capacity" hidden></meter><span id="usageContextLabel">Input estimate unavailable</span></span>
@@ -70,12 +70,18 @@
 <div class="tools composer-actions"><button id="attach" type="button">Attach text</button><button type="button" id="attachSelection">Attach selected code</button><button type="button" id="attachImage">Attach image</button><button type="button" id="editorContext" hidden>Diagnostics and symbols</button><button id="cancel" type="button" disabled>Stop</button><button id="send" type="submit">Send</button></div></form></main>
 <dialog id="customizationsDialog" aria-labelledby="customizationsHeading">
   <h2 id="customizationsHeading">Skills &amp; agents</h2>
-  <label for="customAgent">Conversation agent</label>
-  <select id="customAgent"></select>
-  <p id="customAgentDescription"></p>
-  <fieldset><legend>Skills for this conversation</legend><div id="customSkills"></div></fieldset>
+  <div class="resource-tabs" role="group" aria-label="Resource type">
+    <button id="showSkills" type="button" aria-controls="resourceFields" aria-pressed="true">Skills</button>
+    <button id="showAgents" type="button" aria-controls="resourceFields" aria-pressed="false">Agents</button>
+  </div>
+  <p class="resource-note">Availability is saved for this workspace. Enabled files marked “In chat” load with each turn of this conversation.</p>
+  <fieldset id="resourceFields" disabled aria-label="Resource availability and conversation selection">
+    <label class="resource-bulk"><strong id="resourceBulkName">All skills</strong><span id="resourceCount"></span><input id="toggleResourceGroup" type="checkbox" class="resource-switch"></label>
+    <div class="resource-row resource-columns" aria-hidden="true"><span>Instructions</span><span>In chat</span><span>Enabled</span></div>
+    <div id="resourceRows"></div>
+  </fieldset>
   <p id="customizationsStatus" role="status"></p>
-  <div class="tools"><button id="refreshCustomizations" type="button">Rescan files</button><button id="cancelCustomizations" type="button">Cancel</button><button id="saveCustomizations" type="button" disabled>Apply</button></div>
+  <div class="tools"><button id="refreshCustomizations" type="button">Rescan files</button><button id="cancelCustomizations" type="button">Close</button><button id="saveCustomizations" type="button" disabled>Apply to chat</button></div>
 </dialog>
 <dialog id="rewriteDialog" aria-labelledby="rewriteHeading">
   <h2 id="rewriteHeading">Review prompt rewrite</h2>

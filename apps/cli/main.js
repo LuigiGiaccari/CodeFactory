@@ -11,6 +11,7 @@ import { jobCommand } from "./jobs.js";
 import { suggest, history } from "./suggestions.js";
 import { updateCLI } from "./update.js";
 import { listOrStarModels } from "./models.js";
+import { cliCustomizations, resourceCommand } from "./customizations.js";
 import { readOutputSchema } from "./output-schema.js";
 import { costCommand } from "./cost.js";
 import { trackArtifacts } from "./artifacts.js";
@@ -27,6 +28,7 @@ const help = `CodeFactory CLI ${version}
   codefactory run --prompt <text> --artifacts-dir <workspace-directory> [--stream]
   codefactory run --prompt <text> --output-schema <schema.json>
   codefactory run|chat|execute-plan [--review-model <concrete-model-id>]
+  codefactory run|chat|execute-plan [--agent <id>] [--skill <id> ...] | --clear-customizations
   codefactory run --session <id> --side-question --prompt <text>
   codefactory chat [--workspace <dir>] [--session <id>]
   codefactory run|chat [--profile <lane> | --model <id>] [--mode ask|plan|act] [--worktree <id>]
@@ -36,6 +38,8 @@ const help = `CodeFactory CLI ${version}
   codefactory state|plan|compact|execute-plan --session <id>
   codefactory compact --session <id> --through-turn <number>
   codefactory workflows [--workspace <dir>] [--prompt "/name arguments"] [--json]
+  codefactory skills|agents list [--workspace <dir>] [--json]
+  codefactory skills|agents on|off (--id <id> | --all) [--workspace <dir>] [--json]
   codefactory rules [--workspace <dir>] [--path <relative-file-or-directory>] [--json]
   codefactory memory list|add|edit|remove|on|off|settings [--scope user|workspace] [--text <note>] [--id <id>]
   codefactory worktree create|list|inspect|apply|remove|preview|publish [--id <id>] [--base <ref>] [--title <title>] [--confirm <id>]
@@ -84,6 +88,7 @@ const argumentSpec = {
     report:{type:"string"}, confirm:{type:"string"}, "attachment-files":{type:"boolean"},
     mode:{type:"string"},scope:{type:"string"},text:{type:"string"},id:{type:"string"},title:{type:"string"},
     path:{type:"string",multiple:true},
+    all:{type:"boolean"},agent:{type:"string"},skill:{type:"string",multiple:true},"clear-customizations":{type:"boolean"},
     select:{type:"string",multiple:true},image:{type:"string",multiple:true},
     turn:{type:"string"},"through-turn":{type:"string"},restore:{type:"boolean"},command:{type:"string"},arg:{type:"string",multiple:true},
     to:{type:"string"},before:{type:"string"},limit:{type:"string"},
@@ -151,6 +156,9 @@ async function main() {
   streaming = command === "run" && values.stream === true;
   if (values.stream && !streaming) throw Error("Use --stream with run.");
   if (streaming && values.json) throw Error("Choose one output mode: --stream or --json.");
+  const customizations=cliCustomizations(command,values);
+  const resources=command==="skills" || command==="agents";
+  if (values.all && !resources) throw Error("Use --all with skills or agents.");
   if ("artifacts-dir" in values) {
     if (command !== "run") throw Error("Use --artifacts-dir with run.");
     artifactOutput = true;
@@ -197,8 +205,8 @@ async function main() {
     return;
   }
   if ((values.select || values.image) && !["run","chat"].includes(command)) throw Error("Use selection or image attachments with run or chat.");
-  if (positionals.length !== (["worktree","memory","restart","job","message"].includes(command)?2:1) ||
-      (!management.has(command) && !["permissions","models","profiles","route","run","chat","execute-plan","sessions","cost","report","issue-preview","issue-create","restart","job","message","history","suggest","review"].includes(command))) throw new Error("Unknown command. Use --help.");
+  if (positionals.length !== (resources || ["worktree","memory","restart","job","message"].includes(command)?2:1) ||
+      (!resources && !management.has(command) && !["permissions","models","profiles","route","run","chat","execute-plan","sessions","cost","report","issue-preview","issue-create","restart","job","message","history","suggest","review"].includes(command))) throw new Error("Unknown command. Use --help.");
   const engine = await createEngine({ profilePath: values.config });
   if (command === "permissions") {
     console.log(await permissionCommand(engine, values));
@@ -208,6 +216,10 @@ async function main() {
     const tree=(await engine.worktrees({workspace:values.workspace})).find(t=>t.id===values.worktree);
     if (!tree) throw new Error("Choose a managed worktree.");
     values.workspace=tree.workspace;
+  }
+  if (resources) {
+    console.log(await resourceCommand(engine,command,positionals[1],values));
+    return;
   }
   if (management.has(command)) {
     const result=await manage(engine,command,positionals[1],values,controller.signal);
@@ -366,15 +378,29 @@ async function main() {
   }
   async function runTurn(prompt,executePlan) {
     const collect = artifactOutput ? await trackArtifacts(values.workspace,values["artifacts-dir"]) : undefined;
+    let pendingText="";
     const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, sideQuestion:values["side-question"],
       mode:executePlan?"act":mode,executePlan,approveMemory,approveBudget,profile: values.profile, model: values.model,
-      outputFormat, reviewModel:values["review-model"],
+      outputFormat, reviewModel:values["review-model"], customizations,
       workspace: values.workspace, paths: values.path, attachments, signal: controller.signal, approveEdit, approveCommand, ...access,
       allowAutoCommand: approvalFile ? approveCommand : undefined, toolsEnabled: !values["no-tools"],
-      onActivity: streaming ? activity => output({type:"activity", ...activity}) : undefined,
-      onText: values.json || outputFormat || (artifactOutput && !streaming) ? undefined : text => {
+      onActivity(activity) {
+        if (streaming) output({type:"activity",...activity});
+        else if (!values.json && activity.phase==="skillsLoaded")
+          process.stderr.write("Loaded skills: "+activity.skills.map(skill=>terminalValue(skill.name)).join(", ")+"\n");
+      },
+      onToolCommentary() { pendingText=""; },
+      onAnswerConfirmed() {
+        if (pendingText) process.stdout.write(pendingText);
+        pendingText="";
+      },
+      onText: values.json || outputFormat || (artifactOutput && !streaming) ? undefined : (text,pendingToolDecision) => {
         if (streaming) output({type:"text", text});
-        else process.stdout.write(text);
+        else if (pendingToolDecision) pendingText+=text;
+        else {
+          process.stdout.write(pendingText+text);
+          pendingText="";
+        }
       } }).catch(async error => {
         if (collect) {
           try { error.artifacts = await collect(); }
@@ -395,7 +421,7 @@ async function main() {
       process.stdout.write(result.text.trim() + "\n");
       if (result.diffReview) process.stderr.write(result.diffReview.text + "\n");
     } else if (values.json) output(result);
-    else { process.stdout.write("\n"); process.stderr.write("Session " + sessionId + "\n" + result.cost.display + "\n"); }
+    else { process.stdout.write(pendingText+"\n"); process.stderr.write("Session " + sessionId + "\n" + result.cost.display + "\n"); }
   }
   try {
     if (command !== "chat") {

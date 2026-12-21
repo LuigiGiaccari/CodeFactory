@@ -77,6 +77,34 @@ async function select(frame,name,label) {
   assert.equal(await control.locator("option:checked").textContent(),label);
 }
 
+async function skillControls(frame,workspace) {
+  const folder=path.join(workspace,".codefactory","skills","fixture-review");
+  await fs.mkdir(folder,{recursive:true});
+  await fs.writeFile(path.join(folder,"SKILL.md"),"---\nname: Fixture review\n---\nRead the review checklist.");
+  await fresh(frame);
+  const dialog=frame.locator("#customizationsDialog");
+  const availability=dialog.getByRole("switch",{name:"Enable Fixture review in this workspace",exact:true});
+  const use=dialog.getByRole("checkbox",{name:"Use Fixture review in this chat",exact:true});
+  await frame.locator("#customizations").click();
+  await availability.uncheck();
+  await frame.waitForFunction(()=>!document.querySelector("#resourceFields").disabled &&
+    document.querySelector('[aria-label="Use Fixture review in this chat"]').disabled);
+  await dialog.locator("#cancelCustomizations").click();
+  await frame.locator("#customizations").click();
+  await availability.waitFor();
+  await frame.waitForFunction(()=>!document.querySelector("#resourceFields").disabled);
+  assert.equal(await availability.isChecked(),false);
+  await availability.check();
+  await use.check();
+  await dialog.locator("#saveCustomizations").click();
+  await dialog.waitFor({state:"hidden"});
+  await send(frame,"Apply the fixture review checklist.");
+  await reply(frame,"editor result");
+  await frame.locator("#loadedSkillsSummary").filter({hasText:"Loaded skill · Fixture review"}).waitFor();
+  await frame.locator("#loadedSkills summary").click();
+  assert.match(await frame.locator("#loadedSkillsList").innerText(),/Fixture review · ~[\d,]+ tokens/);
+}
+
 async function native(phase,action,file) {
   const args=["-NoProfile","-NonInteractive","-File",path.join(__dirname,"windows-ui.ps1"),
     "-Phase",phase,"-ExtensionPid",String(process.pid),"-Action",action];
@@ -283,6 +311,8 @@ exports.advanced = async function(browser,vscode,probe) {
     }});
     phase="long conversations and suggestions";
     await require("./quality-ui.cjs").verify(frame,{workspace});
+    phase="skills and agents";
+    await skillControls(frame,workspace);
   } catch (error) {
     const status=await frame.locator("#status").textContent({timeout:1000}).catch(()=>"");
     throw Error("Installed editor "+phase+" failed. Status: "+JSON.stringify(status)+". "+error.message);
