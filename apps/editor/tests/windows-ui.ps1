@@ -2,6 +2,7 @@ param([Parameter(Mandatory)][string]$Phase,[Parameter(Mandatory)][int]$EditorPid
       [Parameter(Mandatory)][ValidateSet('ApproveEdit','DeclineEdit','ApproveCommand','DeclineCommand','Repair','Confirm','RejectPatch','AcceptPatch','SelectFile')][string]$Action,
       [string]$FilePath)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'windows-ui-targets.ps1')
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $root = [System.Windows.Automation.AutomationElement]::RootElement
@@ -27,13 +28,11 @@ $processCondition = [System.Windows.Automation.PropertyCondition]::new(
 $window = $null
 for ($iteration=0; $iteration -lt 40 -and !$window; $iteration++) {
     $candidates = $root.FindAll([System.Windows.Automation.TreeScope]::Children,$processCondition)
-    foreach ($candidate in $candidates) {
-        if ($candidate.Current.ControlType -eq $type::Window -and
-            $candidate.Current.Name.EndsWith($env:CODEFACTORY_QA_TITLE,[StringComparison]::Ordinal)) {
-            if ($window) { throw "[$Phase] Multiple editor windows match this run's title." }
-            $window = $candidate
-        }
+    $matching = $candidates | Where-Object {
+        $_.Current.ControlType -eq $type::Window -and
+            $_.Current.Name.EndsWith($env:CODEFACTORY_QA_TITLE,[StringComparison]::Ordinal)
     }
+    $window = Get-UniqueNativeWindow $matching "[$Phase] Multiple editor windows match this run's title."
     if (!$window) { Start-Sleep -Milliseconds 200 }
 }
 if (!$window) { throw "[$Phase] Could not locate this run's editor window in process $EditorPid." }
@@ -65,8 +64,7 @@ function Select-File([string]$File) {
         if (!$picker) {
             $condition = [System.Windows.Automation.AndCondition]::new($class,$processCondition)
             $dialogs = $root.FindAll([System.Windows.Automation.TreeScope]::Children,$condition)
-            if ($dialogs.Count -gt 1) { throw "[$Phase] Multiple native file pickers in the isolated editor." }
-            if ($dialogs.Count -eq 1) { $picker = $dialogs[0] }
+            $picker = Get-OwnedNativePicker $dialogs $window.Current.NativeWindowHandle "[$Phase] Multiple native file pickers in the isolated editor."
         }
         if (!$picker) { Start-Sleep -Milliseconds 150 }
     }
