@@ -51,9 +51,29 @@ async function reply(frame,text) {
   },text,{timeout:20000});
 }
 async function fresh(frame) {
-  await click(frame,"New conversation");
-  await frame.waitForFunction(()=>document.querySelector("#chat").childElementCount===0 &&
-    !document.querySelector("#sessions").value && document.querySelector("#report").hidden);
+  const button=frame.getByRole("button",{name:"New conversation",exact:true});
+  // An empty chat can already satisfy the DOM checks before the host receives New.
+  const transition=await button.evaluateHandle(button=>{
+    const state={ready:false,controller:new AbortController()};
+    const signal=state.controller.signal;
+    button.addEventListener("click",()=>{
+      let cleared=false, conversationKey;
+      window.addEventListener("message",({data})=>{
+        if (data?.type==="clear") { cleared=true; conversationKey=undefined; }
+        if (cleared && data?.type==="location") conversationKey=data.conversationKey;
+        if (conversationKey && data?.type==="ready" && data.conversationKey===conversationKey && !data.sessionId) state.ready=true;
+      },{signal});
+    },{capture:true,once:true,signal});
+    return state;
+  });
+  try {
+    await button.click();
+    await frame.waitForFunction(state=>state.ready && document.querySelector("#chat").childElementCount===0 &&
+      !document.querySelector("#sessions").value && document.querySelector("#report").hidden,transition);
+  } finally {
+    await transition.evaluate(state=>state.controller.abort());
+    await transition.dispose();
+  }
 }
 async function select(frame,name,label) {
   const control=frame.getByRole("combobox",{name,exact:true});
