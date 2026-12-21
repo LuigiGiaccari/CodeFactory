@@ -103,7 +103,12 @@
     if (shortcut) {
       const keys = document.createElement("kbd");
       keys.id = row.id + "-keys";
-      keys.textContent = shortcut;
+      for (const key of shortcut.split("+")) {
+        const keycap = document.createElement("span");
+        keycap.textContent = key;
+        if (keys.childElementCount) keys.append("+");
+        keys.append(keycap);
+      }
       descriptions.push(keys.id);
       row.append(keys);
     }

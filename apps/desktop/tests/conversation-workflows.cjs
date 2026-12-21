@@ -64,9 +64,11 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await choose(project);
   const railFile = path.join(project,"rail notes.txt");
   await fs.writeFile(railFile,"index version\n");
-  await git("add","rail notes.txt");
+  await fs.writeFile(path.join(project,"rail image.bin"),Buffer.from([0,1,2]));
+  await git("add","rail notes.txt","rail image.bin");
   await fs.writeFile(railFile,"working version\n");
-  await fs.writeFile(path.join(project,"rail draft.txt"),"untracked version\n");
+  const longLine = "untracked version " + "x".repeat(240);
+  await fs.writeFile(path.join(project,"rail draft.txt"),longLine + "\n");
   await page.locator("#railDiffs").click();
   const diffList = page.locator("#projectDiffList");
   for (const [file,kind,addition] of [
@@ -75,7 +77,22 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   ]) {
     await diffList.locator(`[data-path="${file}"][data-kind="${kind}"]`).click();
     await page.locator("#projectDiffPatch .diff-add").filter({hasText:addition}).waitFor();
+    assert.equal(await page.locator("#projectDiffReview .diff-hunk").textContent(),"Line 1");
+    assert.equal(await page.locator("#projectDiffRawToggle").getAttribute("aria-expanded"),"false");
+    if (kind === "staged") {
+      assert.doesNotMatch(await page.locator("#projectDiffReview").textContent(),/diff --git|index [a-f0-9]+\.\./);
+      await page.locator("#projectDiffRawToggle").press("Enter");
+      await page.locator("#projectDiffRaw").waitFor();
+      const expected = await git("diff","--no-color","--cached","--","rail notes.txt");
+      assert.equal(await page.locator("#projectDiffRaw").textContent(),expected.stdout);
+    }
   }
+  assert.ok(await page.locator("#projectDiffPatch").evaluate(patch => patch.scrollWidth === patch.clientWidth));
+  assert.match(await page.locator("#projectDiffReview .diff-add code").evaluate(code => getComputedStyle(code).fontFamily), /monospace/i);
+  assert.ok(await page.locator("#projectDiffReview .diff-add code").evaluate(code =>
+    code.clientHeight > parseFloat(getComputedStyle(code).lineHeight) * 2));
+  await diffList.locator('[data-path="rail image.bin"]').click();
+  await page.locator("#projectDiffReview .diff-note").filter({hasText:"Binary files"}).waitFor();
   await page.locator("#railFiles").click();
   const drawer = page.locator("#projectToolDrawer");
   await drawer.locator('#sideTree [data-path="rail notes.txt"]').click();
@@ -104,8 +121,9 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await drawer.locator("#sideTree").waitFor();
   await page.locator("#railFiles").click();
   await drawer.waitFor({state:"hidden"});
-  await git("rm","-q","--cached","-f","--","rail notes.txt");
+  await git("rm","-q","--cached","-f","--","rail notes.txt","rail image.bin");
   await fs.unlink(railFile);
+  await fs.unlink(path.join(project,"rail image.bin"));
   await fs.unlink(path.join(project,"rail draft.txt"));
   pass("Right rail opens staged, unstaged and untracked diffs and previews the current workspace file");
 

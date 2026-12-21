@@ -12,6 +12,16 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   const list = page.getByRole("listbox",{name:"Matching actions"});
   const groups = list.getByRole("group");
   assert.deepEqual(await groups.getByRole("heading").allTextContents(),["Workspace","Conversation","Settings"]);
+  const searchFieldStyle = field => {
+    const style = getComputedStyle(field);
+    return [style.minHeight,style.paddingInlineStart,style.borderRadius,style.outlineWidth,style.outlineOffset];
+  };
+  const paletteFieldStyle = await commands.evaluate(searchFieldStyle);
+  const findKeys = list.locator("#command-sideFindFile kbd");
+  const expandKeys = list.locator("#command-expandPrompt kbd");
+  assert.deepEqual(await expandKeys.locator("span").allTextContents(),["Ctrl","Shift","Enter"]);
+  const rightEdge = keys => keys.getBoundingClientRect().right;
+  assert.ok(Math.abs(await findKeys.evaluate(rightEdge) - await expandKeys.evaluate(rightEdge)) < 1);
   const workspaceCommands = groups.filter({has:page.getByRole("heading",{name:"Workspace",exact:true})}).getByRole("option");
   for (let i=0; i<await workspaceCommands.count(); i++) await commands.press("ArrowDown");
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-new");
@@ -71,6 +81,7 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await fs.writeFile(path.join(workspace,"navigation-b.txt"),query);
   const input = page.locator("#fileTextInput"), rows = page.locator("#fileTextResults button");
   await input.fill(query);
+  assert.deepEqual(paletteFieldStyle,await input.evaluate(searchFieldStyle),"Action and file search share field and focus styling");
   await rows.nth(42).waitFor();
   const filters = page.getByRole("button",{name:"Filters",exact:true});
   assert.equal(await filters.getAttribute("aria-expanded"),"false");

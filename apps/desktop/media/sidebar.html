@@ -163,11 +163,15 @@
   <section id="projectDiffPane" class="side-pane" aria-labelledby="projectDiffHeading" hidden>
     <div class="side-heading">
       <h2 id="projectDiffHeading">File diffs</h2>
+      <button id="projectDiffRawToggle" type="button" class="side-small" aria-expanded="false" aria-controls="projectDiffRaw" hidden>Raw patch</button>
       <button id="projectDiffRefresh" type="button" class="side-small" aria-label="Refresh file diffs" title="Refresh file diffs"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
     </div>
     <ul id="projectDiffList" aria-label="Changed files"></ul>
     <p id="projectDiffStatus" class="side-muted" role="status"></p>
-    <pre id="projectDiffPatch" aria-label="Selected file diff" tabindex="0" hidden></pre>
+    <div id="projectDiffPatch" role="region" aria-label="Selected file diff" tabindex="0" hidden>
+      <div id="projectDiffReview"></div>
+      <pre id="projectDiffRaw" hidden></pre>
+    </div>
   </section>
 </aside>
 <section id="fileReader" aria-label="File preview" hidden>
