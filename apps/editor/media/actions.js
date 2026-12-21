@@ -235,8 +235,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     const available=!!ghost && !blocked && !prompt.value;
     if (preview) {
       preview.textContent=available ? ghost : "";
-      if (available) prompt.setAttribute("aria-description","Tab to use this suggestion or Escape to dismiss it.");
-      else prompt.removeAttribute("aria-description");
+      by("suggestionKeys").textContent=available ? "Press Tab to use this suggestion or Escape to dismiss it." : "";
     }
     prompt.placeholder=preview ? defaultHint : ghost || defaultHint;
     useFollowup.hidden=!available || (!preview && !modelFollowup);

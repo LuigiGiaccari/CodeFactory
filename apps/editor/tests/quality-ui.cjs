@@ -180,6 +180,10 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   const starter=await readSuggestion();
   if (isDesktop) {
     assert.equal(await draft.getAttribute("placeholder"),"Ask a question or describe a change");
+    await draft.focus();
+    assert.equal(await frame.locator(".context-help:popover-open").count(),0);
+    assert.ok(await draft.evaluate(node=>node.getAttribute("aria-describedby").split(/\s+/)
+      .some(id=>document.getElementById(id)?.textContent.includes("Escape to dismiss"))));
     await useFollowup.click();
     assert.ok(await draft.evaluate(node=>node===document.activeElement));
     assert.equal(await desktopPreview.isVisible(),false);
