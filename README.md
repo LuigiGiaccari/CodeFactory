@@ -307,6 +307,10 @@ For Pliny connections, the same view shows the remaining account budget returned
 
 ### Long histories and prompt suggestions
 
+To generate conversation titles, set `"conversationTitle": {"model": "<model-id>"}` at the top level of `profile.json`. Use a model ID from that profile’s `models` list. After the first reply, Desktop, VS Code and CLI use this model to name the conversation from the opening prompt. Title requests appear in conversation usage. If you omit the setting or the model cannot return a title, CodeFactory keeps its opening-prompt title. You can rename a conversation at any time.
+
+While a turn runs, Desktop and VS Code show its current activity above the composer. Afterward, the transcript shows whether the turn finished, failed, or was cancelled, alongside its local date and time. Reopening the conversation shows the original recorded time. Turns saved before this feature have no recorded end time.
+
 In Desktop, choose **Expand** or press **Ctrl+Shift+Enter** to give a long draft more writing space. **Esc** returns to the compact editor and keeps your selection and attachments. Use **Options** for prompt improvement, side questions, response detail and usage. Select the expected model to open the model picker. Choose **Fits this draft** to see models with enough known input capacity for the estimate and support for any attached images. If the prompt itself names a model, selecting the estimate highlights that name for editing. The estimate updates as the message changes, and final routing occurs when you send.
 
 Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Paging and transcript search can skip whole segments that contain only tool traffic. Older journals remain readable. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
@@ -319,9 +323,9 @@ Choose **Improve prompt** to revise either the inline suggestion or your draft. 
 
 ### Private memory and conversation import
 
-In Desktop, open **Settings → Files** to read the active provider profile, global memory, or the project memory for the displayed workspace. The viewer shows the file path. Choose **Open in default app** to edit an existing JSON file in its associated application.
+In Desktop, open **Settings → Files** to read the active provider profile, global memory, or the displayed workspace’s memory. A named project also has its own memory file shared across its folders. The viewer shows the file path. Choose **Open in default app** to edit an existing JSON file in its associated application.
 
-Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. You can switch between unfinished notes in the dialog. Closing it with unsaved edits lets you save them, discard them, or keep editing. A conversation captures its automatic notes on first use, including an empty selection, and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. An explicit memory lookup returns notes matching words in the query. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
+Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. In a Desktop project, choose the **Project** scope to share a note across the project's folders and conversations. Other projects and standalone conversations have their own notes. You can switch between unfinished notes in the dialog. Closing it with unsaved edits lets you save them, discard them, or keep editing. A conversation captures its automatic notes on first use, including an empty selection, and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. An explicit memory lookup returns notes matching words in the query. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
 
 ```sh
 codefactory memory add --scope user --text "Use metric units."
@@ -368,11 +372,11 @@ The private profile can set `worktrees.root`, `worktrees.baseRef` and `worktrees
 
 In **Attention inbox → Watched pull requests**, pin a GitHub PR URL from any repository you can access. Each entry shows its head commit, checks and available run links. A new failure or merge conflict triggers one notification. If GitHub is unavailable, the last successful refresh time identifies the cached result.
 
-In a project with several folders, choose **New multi-folder chat…** and select the additional repositories the conversation may read. Edits and commands use the primary folder. Secondary repositories have their own scoped project instructions. Each chat retains the folders you selected when it was created.
+A new project conversation can read the project's available folders. Edits and commands use the primary folder. The other folders keep their own scoped instructions. To limit a conversation to selected secondary repositories, use **New multi-folder chat…**. Saved conversations keep their original folder scope when reopened.
 
 Open **Attention inbox** to find conversations waiting for input, failed or stopped turns, and completed work awaiting review. The sidebar count shows how many conversations need an approval or an answer. Entries show their folder and, when applicable, worktree. Open an entry to return to its conversation. Marking a result reviewed acknowledges that revision. New activity can bring the conversation back.
 
-Open **Projects** in the sidebar and choose **New project**, or use **File → New Project…**. Name the project and select one or more folders. You can add folders later. Select the folder where you want to work and start a conversation. The project lists conversations from all its folders, and opening a conversation restores its working folder.
+Open **Projects** in the sidebar and choose **New project**, or use **File → New Project…**. Name the project and select one or more folders. You can add folders later. Select the primary folder where you want to work. Click **+** beside the project name in Projects or Chats to start a conversation. Use **New** at the top of Chats for a conversation outside the project. It uses the current workspace and standalone history. The project lists conversations from all its folders, and opening a conversation restores its working folder.
 
 Search the selected project's conversations by title or message text. Use **Search location** to search one folder and its worktrees, or choose a single worktree. The 60-result limit applies inside that location. A message match identifies its location and opens the conversation at the matching passage.
 

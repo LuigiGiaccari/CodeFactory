@@ -9,6 +9,26 @@ function sidebarGlyph(symbol) {
   return svg;
 }
 
+function startProjectDraft(request,openChat) {
+  document.getElementById("new").dispatchEvent(new CustomEvent("projectDraft",{detail:request}));
+  openChat();
+}
+
+function newProjectConversationButton(id,openChat) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "side-new-chat";
+  button.textContent = "+";
+  button.dataset.newProjectChat = id;
+  button.onclick = () => startProjectDraft({id},openChat);
+  return button;
+}
+
+function labelProjectConversationButton(button,name) {
+  button.title = "New conversation in "+name;
+  button.setAttribute("aria-label",button.title);
+}
+
 function showSidebarStatus(button,row,draftHelp="",updated="") {
   const live = {"Running":"running","Approval needed":"waiting","Answer needed":"waiting"};
   const outcomes = {complete:["complete",row.reviewed ? "Reviewed" : "Ready for review"],
@@ -77,7 +97,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
     if (local.parentNode !== parent) parent.moveBefore(local,parent.firstChild);
   }
   function setRenameControl(parent,target,title) {
-    const previous = parent.children[1], edit = renameButton(target,title);
+    const previous = parent.querySelector(".side-rename-button"), edit = renameButton(target,title);
     if (!previous) { parent.append(edit); return; }
     const focused = document.activeElement === previous;
     previous.replaceWith(edit);
@@ -94,6 +114,8 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
     name.className = "side-title";
     button.append(sidebarGlyph("icon-chevron-down"),sidebarGlyph(id ? "icon-projects" : "icon-conversations"),name);
     header.append(button);
+    const add = id && newProjectConversationButton(id,() => { closeDrawer(); by("prompt").focus(); });
+    if (add) header.append(add);
     const children = document.createElement("div"), list = document.createElement("ul");
     children.className = "side-group-children";
     children.id = "sideGroup-"+(id || "unassigned");
@@ -110,7 +132,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
       children.hidden = !expanded;
     }
     button.onclick = () => setExpanded(children.hidden);
-    return {group,header,button,name,children,list,notice,setExpanded};
+    return {group,header,button,add,name,children,list,notice,setExpanded};
   }
   function updateRows(list,rows,activeList) {
     // Keep controls connected during background refreshes so keyboard focus
@@ -165,7 +187,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
     }
     for (const item of existing.values()) item.remove();
   }
-  function render(filtered,localCount) {
+  function render(filtered,locked,localCount) {
     by("sideHierarchy").hidden = filtered;
     if (filtered) { attachLocal(by("sideFilteredHistory")); return; }
     updateRows(active,snapshot.active,true);
@@ -181,8 +203,12 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
         state.name.textContent = project.name;
         state.button.title = project.name;
         state.list.setAttribute("aria-label",project.name+" conversations");
-        if (project.id) setRenameControl(state.header,{projectId:project.id},project.name);
+        if (project.id) {
+          labelProjectConversationButton(state.add,project.name);
+          setRenameControl(state.header,{projectId:project.id},project.name);
+        }
       }
+      if (state.add) state.add.disabled = locked;
       const next = groups.children[index] || null;
       if (state.group !== next) {
         if (state.group.isConnected) groups.moveBefore(state.group,next);

@@ -85,8 +85,9 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   await page.locator("#sideAddSelection").click();
   await page.getByRole("button",{name:"Remove "+secondaryName+"/"+picked+" · lines 1–1",exact:true}).click();
   await page.locator("#sideProjects").click();
-  await page.locator("#projectChats").getByText("Review the measurements",{exact:true}).click();
-  await page.locator('#chat article[data-role="user"]').getByText("Review the measurements",{exact:true}).waitFor();
+  // This saved journal predates folder inheritance and still has primary-only access.
+  await page.locator("#projectChats").getByText("Instrument log",{exact:true}).click();
+  await page.locator('#chat article[data-role="assistant"]').getByText("Reading 159",{exact:true}).waitFor();
   await page.locator("#sideFiles").click();
   assert.equal(await page.getByRole("tab",{name:"Pinned · "+secondaryName+" / "+file,exact:true}).count(),0);
   assert.equal(await preview.evaluate((node,name)=>node.value.startsWith("// "+name),secondaryName),false);

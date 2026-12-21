@@ -22,7 +22,7 @@
   viewPicker.onchange = () => views[viewPicker.value][0].click();
   let view = "conversations";
   let expanded = !narrow.matches;
-  let workspaceKey, activeId, sessionItems = [], locked = false;
+  let workspaceKey, activeId, fileSessionId, sessionItems = [], locked = false;
   let restartOrigin, returnToRestart;
   function showRestartLinks() {
     for (const [id,target] of [["restartOrigin",restartOrigin?.sessionId],["returnToRestart",returnToRestart]]) {
@@ -249,8 +249,8 @@
     void preview(path,{line,column,...options,focus:true});
   }
   function searchScope(repository) {
-    return repository === "*" ? {allRepositories:true,sessionId:activeId} :
-      {repository,qualifyRepository:!!activeId && by("fileTextRepository").options.length>1,sessionId:activeId};
+    return repository === "*" ? {allRepositories:true,sessionId:fileSessionId} :
+      {repository,qualifyRepository:by("fileTextRepository").options.length>1,sessionId:fileSessionId};
   }
   let searchFolderKey;
   function setSearchRepositories(folders = []) {
@@ -742,7 +742,7 @@
     by("sidePinnedHeading").hidden = !hasPins;
     by("sideHistoryHeading").textContent = query ? "Search results" : "Chats";
     list.setAttribute("aria-label",query ? "Matching conversations" : "Saved conversations");
-    hierarchy.render(!!query,list.childElementCount + pinnedList.childElementCount);
+    hierarchy.render(!!query,locked,list.childElementCount + pinnedList.childElementCount);
     if (rowMenu.matches(":popover-open") && !triggerFor(menuFor)) rowMenu.hidePopover();
     const notice = query ? searchNotice : "";
     by("sideSessionEmpty").hidden = !notice;
@@ -1120,9 +1120,9 @@
     const status = by("sidePreviewStatus");
     status.textContent = "Loading file…";
     try {
-      const qualifyRepository = !!repositoryLabel && !!activeId && by("fileTextRepository").options.length>1;
+      const qualifyRepository = !!repositoryLabel && by("fileTextRepository").options.length>1;
       const result = await api.files({action:"preview",path,workspaceKey,atLine,page,
-        ...((repository || qualifyRepository) && {repository,qualifyRepository,sessionId:activeId})});
+        ...((repository || qualifyRepository) && {repository,qualifyRepository,sessionId:fileSessionId})});
       if (request !== previewRequest) return;
       closeTurnReview();
       selectedFile = path;
@@ -1452,6 +1452,7 @@
       changedFiles.setScope(workspaceKey,activeId);
       refreshSessions(m.sessions);
     } else if (m.type === "workflowState" && conversationKey && conversationKey === m.conversationKey) {
+      fileSessionId = m.sessionId;
       setSearchRepositories(m.fileRepositories);
       setPreviewRepositories(m.state.projectRoots || []);
       restartOrigin = m.state.forkedFrom;

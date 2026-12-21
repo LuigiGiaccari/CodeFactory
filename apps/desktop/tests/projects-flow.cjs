@@ -51,15 +51,34 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.waitForFunction(title => document.activeElement?.getAttribute("aria-label") === "Rename project "+title,design);
   assert.equal(JSON.parse(await fs.readFile(path.join(home,"desktop","settings.json"),"utf8")).projects[0].name,design);
   assert.equal(await folders.locator("button").count(),2);
+  const {projectHome} = require("../projects.cjs");
+  const id = await projects.locator('[aria-current="true"]').getAttribute("data-key");
+  const {privateActions} = await import("../../../packages/engine/private-state.js");
+  const memory = privateActions({home,config:{},projectMemoryHome:projectHome(home,{id})});
+  const projectNote = await memory.addMemory({workspace:first,scope:"project",text:"Shared bench procedures"});
   await folders.getByTitle(second,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"measurements"}).waitFor();
+  await page.locator("#settingsToggle").click();
+  assert.equal(await page.locator("#memoryWorkspace").innerText(),second);
+  assert.equal(await page.locator("#memoryProject").innerText(),design);
+  await page.locator('[data-settings-file="project"]').click();
+  const projectPreview=page.locator("#settingsFileDialog");
+  await projectPreview.locator("#openSettingsFileExternally").waitFor();
+  assert.equal(await projectPreview.locator("#settingsFilePath").textContent(),
+    await fs.realpath(path.join(projectHome(home,{id}),"memory","project.json")));
+  assert.deepEqual(JSON.parse(await projectPreview.locator("#settingsFileContents").textContent()),[projectNote]);
+  await projectPreview.getByRole("button",{name:"Done"}).click();
+  await page.locator("#closeSettings").click();
+  await memory.removeMemory({workspace:second,scope:"project",id:projectNote.id});
   await page.locator("#sideFiles").click();
   await page.locator('#sideTree [data-path="results.txt"]').click();
   await page.waitForFunction(() => document.querySelector("#sideFilePreview").value === "Test fixture measurements");
   await page.locator("#sideProjects").click();
   await pickFolders([extra],() => page.locator("#projectAddFolder").click());
   await folders.getByTitle(extra,{exact:true}).waitFor();
-  await page.locator("#projectNewChat").click();
+  await projects.getByRole("button",{name:"New conversation in "+design,exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector("#prompt").readOnly);
+  await page.getByText("This chat can also read " + [first,extra].join(", "),{exact:true}).waitFor();
   await send("Review the measurements");
   await folders.getByTitle(first,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
@@ -106,8 +125,6 @@ module.exports = async function verifyProjects(app,page,home) {
   await rename.getByLabel("Conversation title").press("Enter");
   await measurements.waitFor();
   const {withSession} = await import("../../../packages/engine/sessions.js");
-  const {projectHome} = require("../projects.cjs");
-  const id = await projects.locator('[aria-current="true"]').getAttribute("data-key");
   await withSession(projectHome(home,{id}),second,undefined,async(session,_root,save) => {
     session.title = "Instrument log";
     session.messages = Array.from({length:160},(_,i) => ({
@@ -143,6 +160,10 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.getByRole("button",{name:"Review the calibration",exact:true}).click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
   await page.locator("#new").click();
+  await page.locator("#activeProjectName").waitFor({state:"hidden"});
+  await page.waitForFunction(()=>!document.querySelector("#prompt").readOnly && !document.querySelector("#prompt").value);
+  assert.equal(await page.locator("#projectChatScope").isHidden(),true);
+  await page.locator("#sideGroups").getByRole("button",{name:"New conversation in "+design,exact:true}).click();
   await page.waitForFunction(text => document.querySelector("#prompt").value === text && document.querySelector("#mode").value === "ask",draft);
   await page.locator("#sideProjects").click();
   await createProject(other,[first]);
@@ -310,7 +331,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await stopped.getByRole("button",{name:"Compare the drawing specification",exact:true}).waitFor();
   await peer.close();
   console.log("Multi-folder chat read a selected secondary repository. Attention inbox opened saved and live conversations and resurfaced a changed result.");
-  console.log("Projects isolate conversations and New draft modes in shared folders, restore a draft with New and reopen chats across folders.");
+  console.log("Projects isolate conversations and New draft modes in shared folders, restore a project draft with its + control and reopen chats across folders.");
   const moved = path.join(home,"calibration-renamed");
   await fs.rename(first,moved);
   await page.locator("#sideProjects").click();
@@ -331,6 +352,13 @@ module.exports = async function verifyProjects(app,page,home) {
   await chats.getByText("Review the calibration",{exact:true}).click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
   await page.locator("#sideProjects").click();
+  const retained = "Keep editing this calibration draft";
+  await page.locator("#prompt").fill(retained);
+  await projects.getByRole("button",{name:"New conversation in "+other,exact:true}).click();
+  await page.waitForFunction(() => document.getElementById("status").textContent.includes("Reconnect this project folder") &&
+    !document.getElementById("prompt").readOnly && !document.getElementById("send").disabled);
+  assert.equal(await page.locator("#sessions").inputValue(),calibrationId);
+  assert.equal(await page.locator("#prompt").inputValue(),retained);
   await projects.getByRole("button",{name:other,exact:true}).click();
   await locate.waitFor();
   assert.equal(await chats.locator("button[data-chat]").count(),0);

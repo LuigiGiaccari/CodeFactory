@@ -199,7 +199,7 @@ function createAttachmentChips(by, post, review) {
     button.onclick = async () => {
       const request = {kind:button.dataset.settingsFile};
       selectedFile = request;
-      by("settingsFileHeading").textContent = {profile:"Provider profile file",user:"Global memory file",workspace:"Project memory file"}[request.kind];
+      by("settingsFileHeading").textContent = {profile:"Provider profile file",user:"Global memory file",project:"Project memory file",workspace:"Workspace memory file"}[request.kind];
       fileStatus.textContent = "Loading file…";
       fileDialog.showModal();
       try {
@@ -238,10 +238,14 @@ function createAttachmentChips(by, post, review) {
     by("activeProjectName").hidden = !project;
     by("activeProjectName").title = project?.name || "";
     by("activeProfile").textContent = message.profileName || "None selected";
-    const projectMemory = settings.querySelector('[data-settings-file="workspace"]');
-    projectMemory.disabled = !message.activePath || !message.profileName;
+    const workspaceMemory = settings.querySelector('[data-settings-file="workspace"]');
+    workspaceMemory.disabled = !message.activePath || !message.profileName;
     by("memoryWorkspace").textContent = message.activePath || "Choose a workspace";
-    projectMemory.title = !message.profileName ? "Choose a provider profile" : message.activePath || "Choose a workspace";
+    workspaceMemory.title = !message.profileName ? "Choose a provider profile" : message.activePath || "Choose a workspace";
+    const projectMemory = settings.querySelector('[data-settings-file="project"]');
+    projectMemory.hidden = !project;
+    projectMemory.disabled = workspaceMemory.disabled || !message.projectMemoryAvailable;
+    by("memoryProject").textContent = project?.name || "";
     by("welcomeProfile").hidden = !!message.profileName;
     by("welcomeWorkspace").hidden = !!message.workspace;
     by("setupActions").hidden = !!(message.profileName && message.workspace);

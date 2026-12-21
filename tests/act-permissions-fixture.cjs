@@ -52,7 +52,7 @@ async function verify(frame, resume) {
   await apply();
 
   await trigger("Full Automatic").waitFor();
-  await frame.getByRole("button", {name:"New conversation", exact:true}).click();
+  await frame.locator("#new").click();
   assert.match(await trigger("Ask every time").getAttribute("aria-description"),/require approval/);
   await open("Ask every time","defaults");
   await read.check();

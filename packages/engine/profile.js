@@ -145,6 +145,8 @@ export function normalizeProfile(raw) {
       "maxToolRounds must be an integer from 1 to 64");
   if (raw.mcpServers !== undefined) validateMcpServers(raw.mcpServers);
   const modelIds = uniqueIds(raw.models, "model");
+  if (raw.conversationTitle !== undefined)
+    requireValue(record(raw.conversationTitle) && modelIds.has(raw.conversationTitle.model), "unknown conversation title model");
   if (raw.suggestions !== undefined)
     requireValue(record(raw.suggestions) && (raw.suggestions.model === undefined || modelIds.has(raw.suggestions.model)), "unknown suggestion model");
   if (raw.diffReview !== undefined)

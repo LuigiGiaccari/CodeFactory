@@ -71,7 +71,9 @@ function updateNotes(file, change) {
   return result;
 }
 
-async function memoryFile(home,workspace,scope,config) {
+async function memoryFile(home,workspace,scope,config,projectMemoryHome) {
+  if (scope === "project" && projectMemoryHome)
+    return outsideWorkspace(path.join(projectMemoryHome,"memory","project.json"),workspace);
   if (scope !== "user" && scope !== "workspace") throw new Error("Choose user or workspace memory.");
   const name = scope === "user" ? "personal" : await workspaceKey(workspace,config);
   return outsideWorkspace(path.join(home,"memory",name+".json"),workspace);
@@ -83,7 +85,10 @@ function checkedText(text) {
   return text.trim();
 }
 
-export function privateActions({home,config,sessionHome=home}) {
+const noteScopes = projectMemoryHome => projectMemoryHome ? ["project","workspace","user"] : ["workspace","user"];
+
+export function privateActions({home,config,sessionHome=home,projectMemoryHome}) {
+  const memoryScopes = noteScopes(projectMemoryHome);
   const settings = async ({workspace,enabled}={}) => {
     const file = await outsideWorkspace(path.join(home,"memory","settings.json"),workspace);
     const defaults = {enabled:config.memory?.enabled !== false};
@@ -95,12 +100,12 @@ export function privateActions({home,config,sessionHome=home}) {
     });
   };
   const list = async ({workspace,scope}) => {
-    if (scope) return readJson(await memoryFile(home,workspace,scope,config),[]);
-    return (await Promise.all(["workspace","user"].map(scope=>list({workspace,scope})))).flat();
+    if (scope) return readJson(await memoryFile(home,workspace,scope,config,projectMemoryHome),[]);
+    return (await Promise.all(memoryScopes.map(scope=>list({workspace,scope})))).flat();
   };
   const save = async ({workspace,scope="user",id,text,previousText}) => {
     const value = checkedText(text);
-    return updateNotes(await memoryFile(home,workspace,scope,config),entries=>{
+    return updateNotes(await memoryFile(home,workspace,scope,config,projectMemoryHome),entries=>{
       if (id) {
         const existing = entries.find(entry=>entry.id===id);
         if (!existing || (previousText !== undefined && existing.text !== previousText)) throw new Error("The note has changed. Refresh memory.");
@@ -116,13 +121,13 @@ export function privateActions({home,config,sessionHome=home}) {
     });
   };
   return {
-    memoryFilePath: ({workspace,scope}) => memoryFile(home,workspace,scope,config),
-    listMemory:list, addMemory:({workspace,scope,text})=>save({workspace,scope,text}), updateMemory:args=>{
+    memoryFilePath: ({workspace,scope}) => memoryFile(home,workspace,scope,config,projectMemoryHome),
+    memoryScopes,listMemory:list, addMemory:({workspace,scope,text})=>save({workspace,scope,text}), updateMemory:args=>{
       if (!args.id) throw new Error("Select the note to edit.");
       return save(args);
     }, memorySettings:settings,
     async removeMemory({workspace,scope,id,previousText}) {
-      return updateNotes(await memoryFile(home,workspace,scope,config),entries=>{
+      return updateNotes(await memoryFile(home,workspace,scope,config,projectMemoryHome),entries=>{
         const i = entries.findIndex(entry=>entry.id===id);
         if (i<0 || (previousText!==undefined && entries[i].text!==previousText)) throw new Error("The note has changed. Refresh memory.");
         entries.splice(i,1); return {removed:true,id};
@@ -171,8 +176,8 @@ function fittingNotes(notes,budget) {
   return selected;
 }
 
-export async function memoryPrompt({home,workspace,config,prompt,session,save,model,matchesOnly=false,onNotes}) {
-  const api=privateActions({home,config});
+export async function memoryPrompt({home,workspace,config,projectMemoryHome,prompt,session,save,model,matchesOnly=false,onNotes}) {
+  const api=privateActions({home,config,projectMemoryHome});
   const settings=await api.memorySettings({workspace});
   const budget=promptBudget(config,model);
   if (!settings.enabled || budget===0) return "";
@@ -190,7 +195,8 @@ export async function memoryPrompt({home,workspace,config,prompt,session,save,mo
   if (!notes) {
     const dir=await outsideWorkspace(path.join(home,"memory"),workspace);
     const available=await fs.stat(dir).catch(error=>{ if (error.code!=="ENOENT") throw error; });
-    const candidates=available ? await api.listMemory({workspace}) : [];
+    const candidates=available ? await api.listMemory({workspace}) :
+      projectMemoryHome ? await api.listMemory({workspace,scope:"project"}) : [];
     notes=fittingNotes(ranked(candidates.filter(note=>note.text.length<=budget),prompt,matchesOnly),budget);
     if (session && save) {
       let file;
@@ -212,24 +218,26 @@ export async function memoryPrompt({home,workspace,config,prompt,session,save,mo
   return notes.length ? header+notes.map(noteLine).join("") : "";
 }
 
-export const memoryTools = [
+export const memoryToolsFor = projectMemoryHome => [
   {type:"function",function:{name:"save_memory",description:"Propose a private note to remember. The user must approve it.",
-    parameters:{type:"object",properties:{scope:{type:"string",enum:["workspace","user"]},text:{type:"string"}},required:["text"],additionalProperties:false}}},
-  {type:"function",function:{name:"recall_memory",description:"Look up relevant notes from personal and current workspace memory.",
+    parameters:{type:"object",properties:{scope:{type:"string",enum:noteScopes(projectMemoryHome)},text:{type:"string"}},required:["text"],additionalProperties:false}}},
+  {type:"function",function:{name:"recall_memory",description:"Look up relevant notes from the memory scopes available in this conversation.",
     parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false}}},
 ];
 
-export async function memoryCall({home,config,workspace,call,approveMemory,signal,model,onNotes}) {
+export const memoryTools = memoryToolsFor();
+
+export async function memoryCall({home,config,workspace,projectMemoryHome,call,approveMemory,signal,model,onNotes}) {
   signal?.throwIfAborted();
   if (!(await memoryEnabled({home,config,workspace}))) throw new Error("Memory is disabled.");
-  const api = privateActions({home,config}), args = JSON.parse(call.arguments);
+  const api = privateActions({home,config,projectMemoryHome}), args = JSON.parse(call.arguments);
   if (call.name === "recall_memory") {
-    const result = await memoryPrompt({home,workspace,config,prompt:checkedText(args.query),model,matchesOnly:true,onNotes});
+    const result = await memoryPrompt({home,workspace,config,projectMemoryHome,prompt:checkedText(args.query),model,matchesOnly:true,onNotes});
     return {content:result || "No notes found.",persisted:"Private memory lookup completed."};
   }
   if (call.name !== "save_memory") throw new Error("Unknown memory tool.");
   const scope = args.scope ?? "workspace", text = checkedText(args.text);
-  if (!["workspace","user"].includes(scope)) throw new Error("Choose user or workspace memory.");
+  if (!api.memoryScopes.includes(scope)) throw new Error("Choose an available memory scope.");
   const approved = await approveMemory?.({scope,text}) === true;
   signal?.throwIfAborted();
   if (approved) await api.addMemory({workspace,scope,text});

@@ -2,7 +2,7 @@ import { projected } from "./context.js";
 
 // Use a disposable Ask session. Its visible exchange, meter and inspector
 // references belong to the parent. Its transient tool context stays isolated.
-export async function runSideQuestion(parent, save, answer) {
+export async function runSideQuestion(parent, save, answer, finishFailure) {
   if (!parent.messages.some(message => message.role === "user" && !message.sideQuestion) && !parent.messageOffset)
     throw Error("Start a conversation before asking a side question.");
   const messages = projected(parent).slice();
@@ -23,7 +23,8 @@ export async function runSideQuestion(parent, save, answer) {
       stored = true;
     }
     if (!answered && scratch.outcome === "complete" && messages.at(-1)?.role === "assistant") {
-      parent.messages.push({role:"assistant", content:messages.at(-1).content, sideQuestion:true});
+      const {endedAt,outcome} = scratch.restartTurns.at(-1).metrics;
+      parent.messages.push({role:"assistant", content:messages.at(-1).content, sideQuestion:true, turnEnd:{endedAt,outcome}});
       answered = true;
     }
     await save();
@@ -34,9 +35,18 @@ export async function runSideQuestion(parent, save, answer) {
     const result = await answer(scratch,saveExchange,parentStart);
     return {...result, mode:parent.mode, userMessageIndex:parentStart, replyIndex:(parent.messageOffset ?? 0)+parent.messages.length-1};
   } catch (error) {
-    if (scratch.subagentTurns?.[parentStart]?.length) await saveExchange();
+    if (scratch.subagentTurns) parent.subagentTurns = scratch.subagentTurns;
     error.sessionId = parent.sessionId;
-    if (stored) error.userMessageIndex = parentStart;
+    if (stored) {
+      error.userMessageIndex = parentStart;
+      if (!answered) {
+        error.lastTurn = finishFailure(error);
+        const {endedAt,outcome} = error.lastTurn;
+        parent.messages.push({role:"assistant",content:outcome === "cancelled" ? "Turn stopped." : "Turn failed.",
+          sideQuestion:true,turnEnd:{endedAt,outcome}});
+        await save();
+      }
+    }
     throw error;
   }
 }
