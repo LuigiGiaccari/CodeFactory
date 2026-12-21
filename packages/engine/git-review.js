@@ -37,6 +37,17 @@ async function untrackedDiff(root,path,signal) {
   return "@@ -0,0 +1,"+lines.length+" @@\n"+lines.map(line=>"+"+line).join("\n");
 }
 
+async function unstagedFlags(root,path) {
+  const {stat}=await targetFile(root,path).catch(error=>{
+    // A deleted file's parent may also be gone, or replaced by a file.
+    if (error.code==="ENOENT" || error.code==="ENOTDIR") return {};
+    throw error;
+  });
+  if (!stat) return ["--diff-filter=D"];
+  if (stat.nlink!==1) throw Error("The changed file has aliases.");
+  return [];
+}
+
 function sourceAt(hunk,line) {
   const rows=hunk.diff.split("\n");
   let number=hunk.first;
@@ -50,7 +61,8 @@ function sourceAt(hunk,line) {
 
 export async function reviewChanges({root,target,ref,config,model,clean,trackedCall,signal}) {
   checkedTarget(target,ref);
-  const run=(args,maxBuffer=4*1024*1024)=>git(root,["--literal-pathspecs",...args],{maxBuffer,signal});
+  // Line anchors depend on the context marker even on empty source lines.
+  const run=(args,maxBuffer=4*1024*1024)=>git(root,["--literal-pathspecs","-c","diff.suppressBlankEmpty=false",...args],{maxBuffer,signal});
   const sets=await scopes(run,target,ref);
   const hunks=[],skips=[],limit=Math.min(8192,budget(config,model));
   let total=0,reviewed=0,partial=0;
@@ -67,11 +79,8 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
           /(?:^|\/)(?:\.env(?:$|\.)|id_(?:rsa|ed25519)$)|\.(?:p12|pfx|key|pem)$/i.test(path)) {skip("private or unsupported path");continue;}
       let diff;
       try {
-        if (set.name==="unstaged") {
-          const {stat}=await targetFile(root,path);
-          if (stat && stat.nlink!==1) throw Error("The changed file has aliases.");
-        }
-        diff=set.args ? await run([...set.args,...flags,"--patch","--unified=3","--",path],256*1024) : await untrackedDiff(root,path,signal);
+        const filter=set.name==="unstaged" ? await unstagedFlags(root,path) : [];
+        diff=set.args ? await run([...set.args,...flags,...filter,"--patch","--unified=3","--",path],256*1024) : await untrackedDiff(root,path,signal);
       } catch (error) {
         signal?.throwIfAborted();
         skip(error.code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "file diff exceeds the limit" : "file unavailable for text review");continue;
