@@ -6,14 +6,18 @@ import { Readable, pipeline } from "node:stream";
 import zlib from "node:zlib";
 import { readProviderUsage } from "./accounting.js";
 import { replyTextReader } from "./visible-reply.js";
+import { toolHistoryForModel } from "./tool-history.js";
+import { contextOverflow, providerErrorDetails } from "./provider-details.js";
 
 class ProviderError extends Error {
-  constructor(message, retryable = false, status) {
+  constructor(message, retryable = false, status, providerError) {
     super(message);
     this.name = "ProviderError";
     this.retryable = retryable;
     this.requestStarted = false;
     if (status !== undefined) this.status = status;
+    const details = providerErrorDetails(providerError);
+    if (details) this.providerDetails = details;
   }
 }
 
@@ -59,23 +63,24 @@ export function requestHeaders(connection, streaming) {
   }
 }
 
-function statusError(status) {
+function statusError(status, error) {
   const retryable = [408, 425, 429].includes(status) || (status >= 500 && status < 600);
-  return new ProviderError("The model provider returned HTTP " + status + ".", retryable, status);
+  return new ProviderError("The model provider returned HTTP " + status + ".", retryable, status, error);
 }
 
-function responseError(error) {
+function responseError(packet) {
+  const error = packet.error;
   const status = Number(error?.status ?? error?.code);
-  if (contextOverflow(error)) {
-    const failure = statusError(Number.isInteger(status) && status >= 400 ? status : 400);
+  if (contextOverflow(error) || contextOverflow(packet)) {
+    const failure = statusError(Number.isInteger(status) && status >= 400 ? status : 400, packet);
     failure.contextOverflow = true;
     return failure;
   }
-  if (Number.isInteger(status) && status >= 400 && status < 600) return statusError(status);
+  if (Number.isInteger(status) && status >= 400 && status < 600) return statusError(status, packet);
   const retryable = [error?.type, error?.code].some(value =>
     ["rate_limit_exceeded", "rate_limit_error", "server_error", "overloaded_error", "service_unavailable", "timeout"].includes(value)
   );
-  return new ProviderError("The model provider returned an error in the response.", retryable);
+  return new ProviderError("The model provider returned an error in the response.", retryable, undefined, packet);
 }
 
 function addModelOptions(body, options) {
@@ -204,16 +209,12 @@ function parseJSON(raw) {
   catch { throw new ProviderError("The model provider returned invalid JSON."); }
 }
 
-function contextOverflow(error) {
-  const code = error?.code ?? error?.type;
-  return ["context_length_exceeded", "context_window_exceeded", "input_too_long"].includes(code) ||
-    typeof error?.message === "string" && /maximum context length|context (?:window|length).{0,30}exceed|exceed.{0,30}context (?:window|length)/i.test(error.message);
-}
-
-async function boundedJSON(response) {
+async function boundedProviderResponse(response) {
   const body = response.body;
   if (!body) return undefined;
-  if (!/\bjson\b/i.test(response.headers.get("content-type") ?? "")) {
+  const contentType = response.headers.get("content-type") ?? "";
+  const plainError = !response.ok && /^text\/plain(?:\s*;|$)/i.test(contentType);
+  if (!plainError && !/\bjson\b/i.test(contentType)) {
     await body.cancel().catch(() => {});
     return undefined;
   }
@@ -227,18 +228,13 @@ async function boundedJSON(response) {
       if (bytes > 65536) return undefined;
       chunks.push(value);
     }
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const text = Buffer.concat(chunks).toString("utf8");
+    return plainError ? {message:text} : JSON.parse(text);
   } catch { return undefined; }
   finally {
     try { await reader.cancel(); } catch { /* Response may already be closed. */ }
     reader.releaseLock();
   }
-}
-
-async function errorResponseInfo(response, currency) {
-  const data = await boundedJSON(response);
-  return {usage:readProviderUsage(data?.usage ?? data?.error?.usage, currency),
-    contextOverflow:contextOverflow(data?.error ?? data)};
 }
 
 // Decision questions use the same trusted origin, credentials and certificate
@@ -253,10 +249,10 @@ export async function decisionCompletion({connection,path,body,signal,timeoutMs,
   onRequest?.(body);
   try {
     const response = await fetchWithSystemCertificates(url,{method:"POST",headers,body:encoded,signal:requestSignal});
-    const data = await boundedJSON(response);
+    const data = await boundedProviderResponse(response);
     const usage = readProviderUsage(data?.usage ?? data?.error?.usage,connection.usageCurrency);
     if (!response.ok || !Array.isArray(data?.answers)) {
-      const error = response.ok ? new ProviderError("Invalid decision response.") : statusError(response.status);
+      const error = response.ok ? new ProviderError("Invalid decision response.") : statusError(response.status, data);
       error.usage = usage;
       if (response.status === 429) {
         const retryAfter = response.headers.get("retry-after")?.trim();
@@ -321,7 +317,8 @@ export async function complete({ connection, model, messages, tools, options, pr
   }
   const timeout = AbortSignal.timeout(timeoutMs);
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  const body = { model, messages:promptCache === "content-blocks" ? cachePrefix(messages, cacheHistory) : messages, stream: streaming };
+  const history = toolHistoryForModel(messages, model);
+  const body = { model, messages:promptCache === "content-blocks" ? cachePrefix(history, cacheHistory) : history, stream: streaming };
   if (streaming && connection.includeUsage !== false) body.stream_options = { include_usage: true };
   if (tools?.length) body.tools = tools;
   addModelOptions(body, options);
@@ -349,7 +346,7 @@ export async function complete({ connection, model, messages, tools, options, pr
       usage = { ...usage, ...snapshot };
       if (snapshot.actualCost !== undefined && !snapshot.currency) delete usage.currency;
     }
-    if (packet?.error) throw responseError(packet.error);
+    if (packet?.error) throw responseError(packet);
     if (!Array.isArray(packet?.choices)) throw new ProviderError("The model provider returned no choices.");
     const choice = packet.choices.find(item => (item?.index ?? 0) === 0);
     if (!choice) return; // Usage-only packets have no choices.
@@ -385,10 +382,10 @@ export async function complete({ connection, model, messages, tools, options, pr
     requestStarted = true;
     const response = await fetchWithSystemCertificates(url,{method:"POST", headers, body:encoded, signal:requestSignal});
     if (!response.ok) {
-      const info = await errorResponseInfo(response, connection.usageCurrency);
-      usage = info?.usage;
-      const error = statusError(response.status);
-      error.contextOverflow = response.status === 413 || Boolean(info?.contextOverflow);
+      const data = await boundedProviderResponse(response);
+      usage = readProviderUsage(data?.usage ?? data?.error?.usage, connection.usageCurrency);
+      const error = statusError(response.status, data);
+      error.contextOverflow = response.status === 413 || contextOverflow(data?.error) || contextOverflow(data);
       throw error;
     }
     if (!response.body) throw new ProviderError("The model provider returned an empty response.", true);

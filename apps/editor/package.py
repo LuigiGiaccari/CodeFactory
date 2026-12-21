@@ -7,6 +7,7 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 ENGINE = HERE.parents[1] / 'packages' / 'engine'
 BRAND = HERE.parents[1] / 'assets' / 'brand'
+LICENSE_PATH = 'extension/LICENSE.txt'
 def engine_files():
     modules = sorted(p for p in ENGINE.glob('*.js') if not p.name.endswith(('.test.js','.spec.js')))
     return [(f'engine/{p.name}', p.read_bytes()) for p in modules] + [('engine/package.json', b'{"type":"module"}')]
@@ -21,15 +22,17 @@ def build():
 <Metadata>{identity}<DisplayName>CodeFactory</DisplayName><Description xml:space="preserve">Workspace conversations with configured models.</Description>
 <Tags>chat</Tags><Categories>Machine Learning</Categories><GalleryFlags>Public</GalleryFlags>
 <Properties><Property Id="Microsoft.VisualStudio.Code.Engine" Value="{meta['engines']['vscode']}"/><Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace"/></Properties>
-<Icon>extension/{meta['icon']}</Icon></Metadata>
+<License>{LICENSE_PATH}</License><Icon>extension/{meta['icon']}</Icon></Metadata>
 <Installation><InstallationTarget Id="Microsoft.VisualStudio.Code"/></Installation><Dependencies/>
 <Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/>
+<Asset Type="Microsoft.VisualStudio.Services.Content.License" Path="{LICENSE_PATH}" Addressable="true"/>
 <Asset Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/{meta['icon']}" Addressable="true"/></Assets></PackageManifest>'''
-    types = {'json':'application/json','cjs':'application/javascript','js':'application/javascript','mjs':'application/javascript','html':'text/html','css':'text/css','png':'image/png','svg':'image/svg+xml','vsixmanifest':'text/xml'}
+    types = {'json':'application/json','cjs':'application/javascript','js':'application/javascript','mjs':'application/javascript','html':'text/html','css':'text/css','png':'image/png','svg':'image/svg+xml','txt':'text/plain','vsixmanifest':'text/xml'}
     content_types = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' + ''.join(f'<Default Extension="{ext}" ContentType="{mime}"/>' for ext,mime in types.items()) + '</Types>'
     with zipfile.ZipFile(out, 'w', compression=zipfile.ZIP_DEFLATED) as vsix:
         vsix.writestr('extension.vsixmanifest',manifest)
         vsix.writestr('[Content_Types].xml',content_types)
+        vsix.write(HERE.parents[1] / 'LICENSE', LICENSE_PATH)
         for name in ('package.json','host.mjs','usage-summary.mjs','context-panel.mjs','language.cjs','rename.cjs','edit-diagnostics.cjs','extension.cjs','update.cjs','media/chat.html','media/chat.js','media/actions.js','media/context.js','media/chat.css','media/transcript.js','media/transcript.css','media/model-picker.js','media/act-permissions.js','media/mcp-settings.js','media/router-settings.js','media/insights.js','media/context-help.js'):
             vsix.write(HERE/name, 'extension/'+name)
         vsix.write(BRAND/'factory-c.png', 'extension/'+meta['icon'])
