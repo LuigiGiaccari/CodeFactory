@@ -210,7 +210,7 @@ Leave **Working folder in workspace** empty to run at the workspace root, or ent
 
 To repeat a finished job, choose **Use this command again** in the Desktop job monitor or in **Background jobs**. The launcher restores its working folder, program and each argument, including empty arguments. You can edit them and choose **Review and start** for a fresh approval.
 
-Choose **Find in output** in either Desktop view to search a snapshot of the selected job's saved output. Use **Next match** for later occurrences and **Back to live output** to follow the job again. The log survives a restart and retains the first and last 512 KiB when output exceeds 1 MiB. Search identifies any omitted bytes. Jobs created by earlier versions can search the output they retained.
+Choose **Find in output** in either Desktop view to search a snapshot of the selected job's saved output. A file location in a match opens the workspace file at the reported line and column. The monitor keeps your search and highlight. Use **Next match** for later occurrences and **Back to live output** to follow the job again. The log survives a restart and retains the first and last 512 KiB when output exceeds 1 MiB. Search identifies any omitted bytes. Jobs created by earlier versions can search the output they retained.
 
 Select diagnostic lines in the live or searched output and choose **Ask about this output**. Desktop attaches a snapshot to your current draft with the command and its exit status when available. You can preview or remove the excerpt before sending.
 
@@ -240,6 +240,8 @@ Choose **Open parallel conversation** for a second Desktop window or VS Code pan
 Open **Conversation messages** to send a note to another saved conversation in the same workspace. The recipient can inspect its inbox immediately. On its next user-initiated turn, the engine delivers up to eight unread notes as quoted context. Sending a note starts no model request. Use `message send --session <sender> --to <recipient> --text <message>` and `message inbox --session <recipient>` from the CLI.
 
 ### Long histories and prompt suggestions
+
+In Desktop, choose **Expand** or press **Ctrl+Shift+Enter** to give a long draft more writing space. **Esc** returns to the compact editor and keeps your selection and attachments. Use **Options** for prompt improvement, side questions, response detail and usage. Select the expected model to open the model picker. If the prompt itself names a model, selecting the estimate highlights that name for editing. The estimate updates as the message changes, and final routing occurs when you send.
 
 Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Paging and transcript search can skip whole segments that contain only tool traffic. Older journals remain readable. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
 
@@ -286,7 +288,7 @@ Open **Attention inbox** to find conversations waiting for input, failed or stop
 
 Open **Projects** in the sidebar and choose **New project**, or use **File → New Project…**. Name the project and select one or more folders. You can add folders later. Select the folder where you want to work and start a conversation. The project lists conversations from all its folders, and opening a conversation restores its working folder.
 
-Search the selected project's conversations by title or message text. Each result names its folder. A message match includes the passage and opens the conversation at that message.
+Search the selected project's conversations by title or message text. Use **Search location** to search one folder and its worktrees, or choose a single worktree. The 60-result limit applies inside that location. A message match identifies its location and opens the conversation at the matching passage.
 
 If a project folder moves, select **Locate folder…** beside its missing path and choose the new location. Its conversations, drafts and saved attachments follow it within that project.
 
@@ -295,6 +297,8 @@ To work in a standalone folder, use **File → Open Folder…** or choose a rece
 **Conversations** lists the current workspace’s chats. Open a conversation’s row menu to rename it or pin it above **Recent**. Unpinning returns it to **Recent**. Search finds titles and saved messages in both lists, including older pages of a conversation. Select a highlighted snippet to jump to that message, or a matching title to resume at the latest reply. **Open parallel conversation** opens another window. Completed conversations appear in other windows for the same workspace.
 
 Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choose a result and **Enter** to open it. For a message match, Desktop scrolls to the matching words in the transcript.
+
+To find an unfinished message, enable **Drafts** and search for words you typed. Select the matching snippet to reopen the draft with that passage selected. This also works for an unsent **New conversation** draft.
 
 **Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview of its first 64 KiB. **Refresh** updates the open preview and keeps the expanded folders and reading position. **Browser** opens HTTP and HTTPS pages beside the conversation and supports back, forward and reload. Switching views keeps the page open. Each window has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
 
@@ -324,9 +328,9 @@ Drag the right edge of **Files** or **Browser** to resize it. You can also focus
 
 The message box stays visible while you read the conversation. In Desktop, press **Enter** for a new line or **Ctrl+Enter** to send. Scroll up during a response to pause automatic scrolling, then choose **Jump to latest** to follow it again. Formatted replies support headings, lists, and **Copy** on fenced code blocks. Open **Tools** in Desktop or **Conversation actions** in VS Code for background jobs, messages, instructions, memory, worktrees, restart, context compaction, and reports. When Desktop proposes a file edit, **Apply change** and **Decline** appear in the review window.
 
-When an edit would replace an existing text file, the review window shows the old and new line numbers and highlights additions and removals. Choose **Previous change** or **Next change** to move between changes, or **Full proposed file** to read the replacement before deciding. If the original cannot be compared, the window explains why.
+When an edit would replace an existing text file, the review window shows the old and new line numbers and highlights additions and removals. Use **Jump to change** to choose a block by its line ranges, **Previous change** or **Next change** to move one block, or **Full proposed file** to read the replacement. If the original cannot be compared, the window explains why.
 
-Choose **Comment on this change** to leave a note on a specific block in the diff. You can comment on several blocks. **Request changes…** sends your comments with the relevant file, line ranges, and excerpts, together with any feedback about the proposal as a whole. You can review the revised proposal before applying it.
+Choose **Comment on this change** to leave a note on a specific block in the diff. Under **Request changes…**, select a drafted comment to reopen its block and edit the note. **Send feedback** sends your comments with the relevant file, line ranges, and excerpts, together with any feedback about the proposal as a whole. You can review the revised proposal before applying it.
 
 To find Desktop actions by name, press **Ctrl+Shift+P**, enter a term such as “router” or “saved plan”, and press **Enter**. Unavailable actions explain what you need to open or select.
 
@@ -366,7 +370,7 @@ In Act mode, ask the assistant to rename a symbol and its references. The editor
 
 ### Draft context and turn activity
 
-The **Response detail** dropdown controls subsequent replies. **Compact** requests a concise answer and reduces reasoning effort on models configured to support it. Choose **Default detail** to use the profile's usual behavior or **Detailed** for a fuller explanation. During a request, **Thinking…** and the elapsed timer show that the model is working. The status changes as the response arrives or a tool runs.
+The **Response detail** dropdown controls subsequent replies. **Compact** requests a concise answer and reduces reasoning effort on models configured to support it. Choose the default setting to use the profile's usual behavior or **Detailed** for a fuller explanation. During a request, **Thinking…** and the elapsed timer show that the model is working. The status changes as the response arrives or a tool runs.
 
 Desktop and VS Code estimate input tokens as you type. The estimate includes active conversation history, applicable instructions and memory, the draft and attachments, and the tools available in the selected mode. Routing and automatic compaction use the same estimate. Editing a draft computes the estimate locally. Provider token counts can differ.
 
@@ -374,7 +378,7 @@ During a turn, the status line shows the active model and what it is doing, incl
 
 ### Costs and reports
 
-Choose **Usage** beside the composer to see input and output tokens, cache reads and writes, and the cache hit rate for calls that reported both input and cached tokens. The panel also shows estimated context occupancy, the configured model window, the compaction threshold, and the estimated history size before and after the last compaction.
+Choose **Options → Usage** in Desktop or **Usage** beside the VS Code composer to see input and output tokens, cache reads and writes, and the cache hit rate for calls that reported both input and cached tokens. The panel also shows estimated context occupancy, the configured model window, the compaction threshold, and the estimated history size before and after the last compaction.
 
 If a model's gateway accepts ephemeral cache markers on text content blocks, set `"promptCache": "content-blocks"` on its entry in your private profile. CodeFactory marks the system prompt and conversation prefixes, including tool results, so the next request can reuse them. One-off operations such as generating a summary mark only their reusable instructions. The provider determines which prefixes qualify for caching and reports actual reads and writes.
 

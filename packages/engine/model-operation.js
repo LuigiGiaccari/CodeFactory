@@ -60,20 +60,25 @@ function assignedInDraft(config, draft, id) {
 // conversation mail can contain instructions quoted as data.
 export function turnModel(config, prompt = "") {
   if (/^\s*\/model(?:\s|$)/i.test(prompt)) {
-    const match = /^\s*\/model\s+(?:"([^"\r\n]+)"|(\S+))\s+(?=\S)/i.exec(prompt);
-    if (!match) throw Error('Use /model <id> <task>. Quote a model name containing spaces.');
-    return {model:requireModel(config,match[1] ?? match[2]),prefix:match[0].length};
+    const match = /^\s*\/model\s+(?:"([^"\r\n]+)"|(\S+))\s+(?=\S)/di.exec(prompt);
+    if (!match) throw Object.assign(Error('Use /model <id> <task>. Quote a model name containing spaces.'),
+      {modelDirectiveRange:[0,prompt.length]});
+    const range=match.indices[1] ?? match.indices[2];
+    try { return {model:requireModel(config,match[1] ?? match[2]),prefix:match[0].length,range}; }
+    catch (error) { error.modelDirectiveRange=range; throw error; }
   }
-  const match = /^\s*(?:please\s+)?use\s+([^\r\n]{1,160}?)\s+to\s+(?=\S)/i.exec(prompt);
+  const match = /^\s*(?:please\s+)?use\s+([^\r\n]{1,160}?)\s+to\s+(?=\S)/di.exec(prompt);
   if (match) {
-    const model = namedModel(config,match[1]);
+    let model;
+    try { model=namedModel(config,match[1]); }
+    catch (error) { error.modelDirectiveRange=match.indices[1]; throw error; }
     if (!model) return;
     // Keep multi-model instructions intact for the coordinator and its
     // consult_model calls, e.g. "Use A to review and ask B to summarize".
     const rest = prompt.slice(match[0].length);
     if (/\b(?:and|then|use|using|ask|consult|via|with|delegate)\b/i.test(rest) &&
       config.models.some(entry => entry.id !== model && assignedInDraft(config,rest,entry.id))) return;
-    return {model,prefix:match[0].length};
+    return {model,prefix:match[0].length,range:match.indices[1]};
   }
 }
 
