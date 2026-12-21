@@ -14,15 +14,28 @@ test("packaged artifact runs emit a terminal result for invalid command-line arg
     ["--unknown-option","--artifacts-dir=reports"],
     ["--artifacts-dir"],
     ["--model","--artifacts-dir=reports"],
+    ["--artifacts-dir","reports","--clear-customizations","--skill","foo"],
+    ["--agent=","--artifacts-dir=reports"],
+    ["--all","--artifacts-dir","reports"],
   ]) {
     const result=await run(["run",...flags]);
     assert.equal(result.code,1);
+    assert.ok(result.out.trim(),`Expected a terminal result for ${flags.join(" ")}`);
     const terminal=JSON.parse(result.out);
     assert.equal(terminal.type,"result");
     assert.equal(terminal.status,"failed");
     assert.equal(terminal.exitCode,result.code);
     assert.ok(terminal.error);
     assert.ok(result.err.includes(terminal.error));
+  }
+  for (const args of [
+    ["run","--all"],
+    ["chat","--artifacts-dir","reports"],
+  ]) {
+    const result=await run(args);
+    assert.equal(result.code,1);
+    assert.equal(result.out,"");
+    assert.match(result.err,/Use --/);
   }
   assert.equal(requests.length,0);
 });
