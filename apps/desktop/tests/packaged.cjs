@@ -115,7 +115,7 @@ async function main() {
       JSON.stringify({
         version: 1,
         connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true },
-        models: modelPicker.models,
+        models: modelPicker.models.map(model=>model.id==="unpriced" ? {...model,contextWindow:8192} : model),
         profiles: [{ id: "default", pool: ["sample"], rules: [] }, routerSettings.preset],
         defaultProfile: "default",
       }),
@@ -126,6 +126,7 @@ async function main() {
     const page = await app.firstWindow();
     await page.locator("#modelList [data-model=sample]").waitFor({ state: "attached", timeout: 12000 });
     await require("./application-menu.cjs")(app, page);
+    await require("./composer-editor.cjs")(app,page,workspace,requests);
     await modelPicker.verify(page, "sample answer");
     await require("../../../tests/request-insights-fixture.cjs")(page);
     await actPermissions.verify(page, id => page.locator('[data-session-id="'+id+'"]').click());

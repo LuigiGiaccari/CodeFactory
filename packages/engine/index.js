@@ -265,7 +265,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     const entry = config.models.find(item => item.id === model);
     const limit = modelInputCapacity(entry ?? {});
     return {estimatedTokens:routing.estimatedTokens, toolTokens, imageTokens:attachment.tokens,
-      ...(directive && {requestedModel:directive.model}),
+      ...(directive && {requestedModel:directive.model,modelDirectiveRange:directive.range}),
       model,inputLimit:Number.isFinite(limit) ? limit : null,contextWindow:entry?.contextWindow ?? null,
       compactAt:model ? Math.ceil(budget(config,model) * (config.compaction?.threshold ?? .9)) : null,
       overBudget:preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};

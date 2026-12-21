@@ -103,7 +103,9 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await recipient.locator("#closeMail").click();
     await send(recipient,follow);
     await reply(recipient,"Confirmed the widget suite passed.");
+    await require("./conversation-tools.cjs").openWritingTools(recipient);
     await recipient.locator("#sideQuestion").check();
+    if (await recipient.locator("#writingMenu").isVisible()) await recipient.locator("#sideQuestion").press("Escape");
     await send(recipient,side);
     await reply(recipient,"Side-only folder explained.");
     assert.match(await recipient.locator("#chat article:last-child > b").innerText(),/Side question/);

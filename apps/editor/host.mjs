@@ -89,8 +89,9 @@ export function createChatHost(api) {
         model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(),
         editorTools:api.editorContext?.tools,signal:controller.signal});
       if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,...estimate});
-    } catch {
-      if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,unavailable:true});
+    } catch (error) {
+      if (key === conversationKey && !controller.signal.aborted) post("contextEstimate",{ticket:message.ticket,unavailable:true,
+        ...(error.modelDirectiveRange && {modelDirectiveRange:error.modelDirectiveRange})});
     }
   }
   function changeConversation(id) {

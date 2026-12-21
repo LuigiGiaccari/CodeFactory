@@ -7,7 +7,6 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   const input=page.locator("#prompt"), list=page.locator("#pastedText");
   const raw="  ## Assistant\r\n"+Array.from({length:18},(_,i)=>"trace "+i+"  ").join("\r\n")+"\r\n";
   const saved=await page.locator("#sessions").inputValue();
-  await input.fill("Why?  end");
   async function paste(value,at) {
     await input.evaluate((node,{value,at})=>{
       node.setSelectionRange(at,at);
@@ -16,30 +15,44 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
       node.dispatchEvent(new ClipboardEvent("paste",{bubbles:true,cancelable:true,clipboardData:data}));
     },{value,at});
   }
+  const copyDraft=()=>input.evaluate(node=>{
+    node.select();
+    const data=new DataTransfer();
+    node.dispatchEvent(new ClipboardEvent("copy",{bubbles:true,cancelable:true,clipboardData:data}));
+    return data.getData("text/plain");
+  });
+  await input.fill("");
+  await paste("  /model missing-paste-model explain\r\n"+raw,0);
+  await page.locator("#expectedModel").filter({hasText:"Model estimate unavailable"}).click();
+  assert.equal(await input.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),"missing-paste-model");
+  await page.keyboard.insertText("replacement");
+  assert.equal(await copyDraft(),"  /model replacement explain\r\n"+raw);
+  await input.fill("Why?  end");
   await paste(raw,5);
   const firstLabel=await list.locator("summary").textContent();
   assert.match(firstLabel,/\d+ words/);
   assert.equal(await input.inputValue(),"Why? ["+firstLabel+"] end");
+  await input.press("Control+Shift+Enter");
+  assert.equal(await page.locator("#expandPrompt").getAttribute("aria-expanded"),"true");
   await list.locator("summary").click();
   assert.equal(await list.locator("pre").textContent(),raw);
   // The repeated '[' must remain ordinary text directly before the paste.
   await input.focus();
   await input.evaluate(node=>node.setSelectionRange(5,5));
   await page.keyboard.type("[");
-  const expected="Why? ["+raw+" end";
+  await input.press("Control+End");
+  await page.keyboard.type(" here");
+  await input.press("Escape");
+  assert.equal(await page.locator("#expandPrompt").getAttribute("aria-expanded"),"false");
+  const expected="Why? ["+raw+" end here";
   await paste(raw,0);
   await list.locator("summary").first().click();
-  await list.getByRole("button",{name:"Remove paste 2"}).click();
+  await list.locator("details").first().getByRole("button",{name:/^Remove paste /}).click();
   await page.locator("#new").click();
   await page.waitForFunction(()=>document.querySelector("#prompt").value==="");
   await page.locator('[data-session-id="'+saved+'"]').click();
   await list.locator("summary").waitFor();
-  assert.equal(await input.evaluate(node=>{
-    node.select();
-    const data=new DataTransfer();
-    node.dispatchEvent(new ClipboardEvent("copy",{bubbles:true,cancelable:true,clipboardData:data}));
-    return data.getData("text/plain");
-  }),expected);
+  assert.equal(await copyDraft(),expected);
   await page.locator("#send").click();
   await waitIdle(page);
   assert.ok(calls.some(call=>call.messages.at(-1)?.content===expected),"provider received the complete draft in order");
@@ -56,5 +69,5 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   const markdown=await fs.readFile(file,"utf8");
   assert.ok(markdown.includes(expected));
   assert.match(markdown,/## Assistant\n\nReply delivered/);
-  pass("Pasted logs expand, remove, copy, reopen and send verbatim; Save conversation exports visible messages");
+  pass("The expanded editor preserves pasted logs across edits, collapse, draft restore, copy, send and Markdown export");
 };

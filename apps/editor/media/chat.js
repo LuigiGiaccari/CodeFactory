@@ -26,6 +26,14 @@ function conversationCitation(label,target) {
   const prompt = by("prompt");
   const pastes = !editor && by("pastedText") ? compactPasteControls(prompt,by("pastedText"),by("status")) : undefined;
   const composerText = () => pastes ? pastes.text() : prompt.value;
+  function selectDraftRange(start,end) {
+    if (pastes?.hasPastes()) pastes.selectSource(start,end);
+    else prompt.setSelectionRange(start,end);
+  }
+  if (!editor) prompt.addEventListener("select-draft-text",event=>{
+    const {index,text}=event.detail, end=index+text.length;
+    if (composerText().slice(index,end)===text) selectDraftRange(index,end);
+  });
   function outgoingText() {
     const text=composerText();
     return pastes?.hasPastes() ? text : text.trim();
@@ -302,6 +310,7 @@ function conversationCitation(label,target) {
     updateSend();
     if (estimateTimer) clearTimeout(estimateTimer);
     by("contextEstimate").textContent = "";
+    if (!editor) by("expectedModel").hidden = true;
     insights.estimate(undefined);
     const contextOnly = !draftText().trim() && !imageNames.length;
     if (locked || !draftKey || hasMissingAttachments || (contextOnly && !by("insightsDialog").open)) return;
@@ -421,6 +430,29 @@ function conversationCitation(label,target) {
       updateSend();
       insights.estimate(m);
       const estimate = by("contextEstimate");
+      if (!editor) {
+        const model=by("expectedModel");
+        model.hidden=by("retryDialog").open || (!prompt.value.trim() && !imageNames.length);
+        model.textContent=m.unavailable ? "Model estimate unavailable" : m.overBudget ? "Model context exceeded" :
+          m.model ? "Expected model · "+m.model : "No eligible model";
+        if (m.modelDirectiveRange) {
+          model.setAttribute("aria-haspopup","false");
+          model.setAttribute("aria-controls","prompt");
+          model.title="Edit the model requested in your prompt";
+          model.onclick=()=>{
+            const full=composerText(), offset=full.length-full.trimStart().length;
+            prompt.focus();
+            const [start,end]=m.modelDirectiveRange.map(index=>index+offset);
+            selectDraftRange(start,end);
+          };
+        } else {
+          model.setAttribute("aria-haspopup","dialog");
+          model.setAttribute("aria-controls","modelDialog");
+          model.title=m.overBudget ? "Choose a model with more input capacity" :
+            "Choose a model. The expected model is a local estimate and routing can change.";
+          model.onclick=()=>by("models").click();
+        }
+      }
       estimate.textContent = !prompt.value.trim() && !imageNames.length ? "" : m.unavailable ? "Context estimate unavailable" :
         m.estimatedTokens.toLocaleString()+" estimated input tokens"+(m.overBudget?" · exceeds available model context":"");
       estimate.title = m.unavailable ? "" : "Includes "+m.toolTokens+" tool-definition tokens and "+m.imageTokens+" image tokens.";

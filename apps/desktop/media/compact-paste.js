@@ -151,5 +151,27 @@ function compactPasteControls(prompt,list,status) {
     prompt.value=display+=full.slice(last).replace(/\r\n?/g,"\n");
     draw(); lengthLimit();
   }
-  return {text,ranges,restore,hasPastes:()=>blocks.length>0};
+  function selectSource(start,finish) {
+    const full=text(), saved=ranges(), kept=[];
+    let unfolded=false;
+    for (const [at,length] of saved) {
+      if (at+length<=start || at>=finish) { kept.push([at,length]); continue; }
+      // Expose the directive for native editing; leave the rest of the log
+      // folded so the textarea cannot normalize its original line endings.
+      unfolded=true;
+      if (at<start && full.slice(at,start).includes("\r")) kept.push([at,start-at]);
+      if (at+length>finish) kept.push([finish,at+length-finish]);
+    }
+    if (unfolded) {
+      restore(full,JSON.stringify(kept));
+      prompt.dispatchEvent(new Event("input",{bubbles:true}));
+    }
+    let delta=0;
+    for (const block of blocks) {
+      if (block.start+delta>=start) break;
+      delta+=block.text.length-block.label.length;
+    }
+    prompt.setSelectionRange(start-delta,finish-delta);
+  }
+  return {text,ranges,restore,selectSource,hasPastes:()=>blocks.length>0};
 }
