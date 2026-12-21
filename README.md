@@ -299,7 +299,9 @@ In Ask, Plan and Act, the agent can delegate a scoped investigation or up to thr
 
 In Desktop, select the running sub-agent count to find the delegating turn. Expand an investigation or consultation to see when it started, which model handled it, and its conversation. You can reopen the same exchange from saved history.
 
-In Desktop, use **+** in the central tab strip to open another conversation. While a reply is streaming, you can also use **+** beside a project to start a chat in that project, or **New** in the Chats sidebar to start a standalone chat. The new tab can send messages immediately. Selecting a saved chat opens or focuses its tab, and **Stop** affects only the conversation where you press it. In VS Code, use **New Conversation Tab** to open another chat in the active editor group. Web links in chat offer a choice between VS Code’s Simple Browser and your default browser. In the CLI, start a separate `chat` or `run` process.
+In Desktop, use **+** in the central tab strip to open another conversation. While a reply is streaming, you can also use **+** beside a project to start a chat in that project, or **New** in the Chats sidebar to start a standalone chat. The new tab can send messages immediately. Selecting a saved chat while a turn is running opens or focuses its tab. **Stop** affects only the conversation where you press it. To switch chats during an approval, choose **Review later**. Return to the tab marked **Approval needed** to make your decision.
+
+In VS Code, use **New Conversation Tab** to open another chat in the active editor group. Web links in chat offer a choice between VS Code’s Simple Browser and your default browser. In the CLI, start a separate `chat` or `run` process.
 
 Open **Conversation messages** to send a note to another saved conversation in the same workspace. The recipient can inspect its inbox immediately. On its next user-initiated turn, the engine delivers up to eight unread notes as quoted context. Sending a note starts no model request. Use `message send --session <sender> --to <recipient> --text <message>` and `message inbox --session <recipient>` from the CLI.
 
