@@ -69,9 +69,15 @@ test("private notes require trusted clone groups and reject stale edits",async t
     await git("git",["init","--quiet",dir]);await git("git",["-C",dir,"remote","add","origin",url]);
   }
   const separate=await api.addMemory({workspace,scope:"workspace",text:"Separate note."});
+  const projectFile = dir => api.memoryFilePath({workspace:dir,scope:"workspace"});
+  assert.notEqual(await projectFile(workspace),await projectFile(other));
+  assert.deepEqual(JSON.parse(await fs.readFile(await projectFile(workspace),"utf8")),[separate]);
+  assert.equal(await api.memoryFilePath({workspace,scope:"user"}),path.join(await fs.realpath(home),"memory","personal.json"));
+  await assert.rejects(api.memoryFilePath({workspace,scope:"other"}),/Choose user or workspace memory/);
   assert.deepEqual(await api.listMemory({workspace:other}),[]);
   await api.removeMemory({workspace,scope:"workspace",id:separate.id});
   config.memory={sharedWorkspaces:{example:[workspace,other]}};
+  assert.equal(await projectFile(workspace),await projectFile(other));
   const note=await api.addMemory({workspace,scope:"workspace",text:"Use whole metres."});
   assert.deepEqual(await api.listMemory({workspace:other}),[note]);
   assert.equal((await api.addMemory({workspace,scope:"workspace",text:note.text})).id,note.id);

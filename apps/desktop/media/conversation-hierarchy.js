@@ -53,7 +53,7 @@ function showSidebarStatus(button,row,draftHelp="",updated="") {
 function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer) {
   const groups = by("sideGroups"), local = by("sideLocalHistory"), active = by("sideActiveList");
   let workspaceKey, projectId = null, projects = [], snapshot = {active:[],projects:[]};
-  let visible = false, loading = false, dirty = true, locked = false;
+  let visible = false, loading = false, dirty = true;
   let localStatuses = new Map();
   const states = new Map();
 
@@ -153,7 +153,6 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
           try {
             if (activeList) await api.focusSidebarConversation(row.windowId);
             else {
-              if (locked) return;
               if (row.projectId) api.postMessage({type:"openProject",id:row.projectId,folder:row.folder,treeId:row.treeId,sessionId:row.sessionId});
               else api.postMessage({type:"openSidebarConversation",folder:row.folder,treeId:row.treeId,sessionId:row.sessionId});
             }
@@ -166,7 +165,6 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
       const name = open.querySelector(".side-title");
       if (name.textContent !== title) name.textContent = title;
       open.setAttribute("aria-label",activeList ? "Show active conversation: "+title : title);
-      open.disabled = !activeList && locked;
       if (activeList && row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
       showSidebarStatus(open,activeList ? {...row,outcome:undefined} : row);
@@ -189,8 +187,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
     }
     for (const item of existing.values()) item.remove();
   }
-  function render(filtered,isLocked,localCount) {
-    locked = isLocked;
+  function render(filtered,locked,localCount) {
     by("sideHierarchy").hidden = filtered;
     if (filtered) { attachLocal(by("sideFilteredHistory")); return; }
     updateRows(active,snapshot.active,true);

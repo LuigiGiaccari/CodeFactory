@@ -51,6 +51,44 @@ module.exports = async function setupRecents({app,page,home,one,profile,settings
   assert.equal(await page.locator("#activeProfile").textContent(),path.basename(profile));
   assert.equal(await send.isEnabled(),true);
   pass("First-run setup preserves the draft and keeps the working provider after an invalid replacement");
+  await page.locator("#settingsToggle").click();
+  assert.equal(await page.locator('[data-settings-file="project"]').isVisible(),false);
+  const preview = page.locator("#settingsFileDialog");
+  await page.locator('[data-settings-file="profile"]').click();
+  await preview.locator("#openSettingsFileExternally").waitFor();
+  assert.equal(await preview.locator("#settingsFilePath").textContent(),await fs.realpath(profile));
+  assert.equal(await preview.locator("#settingsFileContents").textContent(),await fs.readFile(profile,"utf8"));
+  await app.evaluate(({shell})=>{
+    const original = shell.openPath;
+    shell.openPath = async file => {
+      shell.openPath = original;
+      globalThis.settingsFileOpened = file;
+      return "No JSON file association";
+    };
+  });
+  await preview.getByRole("button",{name:"Open in default app"}).click();
+  await preview.getByText(/No JSON file association/).waitFor();
+  assert.equal(await app.evaluate(()=>globalThis.settingsFileOpened),await fs.realpath(profile));
+  await preview.getByRole("button",{name:"Done"}).click();
+  const {privateActions} = await import("../../../packages/engine/private-state.js");
+  const memory = privateActions({home,config:{}});
+  for (const kind of ["user","workspace"]) {
+    await page.locator('[data-settings-file="'+kind+'"]').click();
+    await preview.getByText(/does not exist yet/).waitFor();
+    const file = await preview.locator("#settingsFilePath").textContent();
+    assert.equal(path.dirname(file),path.join(await fs.realpath(home),"memory"));
+    assert.match(path.basename(file),kind === "user" ? /^personal\.json$/ : /^[0-9a-f]{64}\.json$/);
+    await assert.rejects(fs.stat(file),{code:"ENOENT"});
+    await preview.getByRole("button",{name:"Done"}).click();
+    const note = await memory.addMemory({workspace:one,scope:kind,text:"Example "+kind+" note"});
+    await page.locator('[data-settings-file="'+kind+'"]').click();
+    await preview.locator("#openSettingsFileExternally").waitFor();
+    assert.deepEqual(JSON.parse(await preview.locator("#settingsFileContents").textContent()),[note]);
+    await preview.getByRole("button",{name:"Done"}).click();
+    await memory.removeMemory({workspace:one,scope:kind,id:note.id});
+  }
+  await page.locator("#closeSettings").click();
+  pass("Settings displays the active JSON profile, handles a missing app association, and identifies new memory files by scope");
 
   const copies = ["client-a","client-b"].map(parent=>path.join(home,parent,"storefront"));
   for (const dir of copies) {

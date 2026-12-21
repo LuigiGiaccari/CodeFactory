@@ -532,6 +532,11 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #settingsDialog .settings-link { width:100%; text-align:start; border:0; border-radius:4px; background:transparent }
 #settingsDialog .settings-link:hover:enabled { background:var(--hover) }
 .settings-link .disclosure-arrow { margin-right:6px; transform:rotate(-45deg); color:var(--secondary) }
+#memoryWorkspace, #memoryProject { display:block; font-size:var(--type-meta); color:var(--secondary); overflow-wrap:anywhere }
+#settingsFileDialog { width:min(48rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto }
+#settingsFilePath, #settingsFileStatus { color:var(--secondary); overflow-wrap:anywhere }
+#settingsFileContents { max-height:55vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text }
+#settingsFileDialog form { display:flex; gap:8px; justify-content:flex-end }
 #desktop-update-status { margin:4px 0; color:var(--secondary); font:400 var(--type-control) var(--ui); overflow-wrap:anywhere }
 #desktop-update-status:empty { display:none }
 #settingsDialog form { display:flex; justify-content:flex-end; margin-top:12px; border-top:1px solid var(--side-edge); padding-top:12px }

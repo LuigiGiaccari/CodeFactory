@@ -293,7 +293,9 @@ In Desktop, expand a queued follow-up to read the full prompt. Choose **Move up*
 
 In Ask, Plan and Act, the agent can delegate a scoped investigation or up to three independent repository questions per turn when a concise finding will save conversation context. It handles simple lookups directly. Each investigator can read and search the selected repositories under the conversation's read permissions. The parent receives the findings and sources. Workers share its cancellation signal and usage accounting. Delegation works with a single configured model.
 
-Choose **Open parallel conversation** for a second Desktop window or VS Code panel. In the CLI, start a separate `chat` or `run` process. Conversations can work in the same workspace at the same time. Each conversation owns its own history, costs and stop control.
+In Desktop, select the running sub-agent count to find the delegating turn. Expand an investigation or consultation to see when it started, which model handled it, and its conversation. You can reopen the same exchange from saved history.
+
+Choose **Open parallel conversation** for a second Desktop window or VS Code panel. Selecting another saved chat in the Desktop sidebar during a turn also opens or focuses a separate window. The original turn keeps running with its own Stop control. In the CLI, start a separate `chat` or `run` process.
 
 Open **Conversation messages** to send a note to another saved conversation in the same workspace. The recipient can inspect its inbox immediately. On its next user-initiated turn, the engine delivers up to eight unread notes as quoted context. Sending a note starts no model request. Use `message send --session <sender> --to <recipient> --text <message>` and `message inbox --session <recipient>` from the CLI.
 
@@ -320,6 +322,8 @@ Open **Router settings → Suggestion model** to choose a model specifically for
 Choose **Improve prompt** to revise either the inline suggestion or your draft. For a typed draft, compare the original and suggested text, then choose **Use rewrite** or **Keep original**. Your attachments stay in the composer. Edit the text and choose **Send** when ready. Model-generated follow-ups and improvements appear in conversation costs. To turn off automatic suggestions for this chat, open **Tools** in Desktop or **Conversation actions** in VS Code and select **Inline suggestions: on**. The CLI can revise a draft with `suggest --session <id> --prompt "Investigate the remaining failure"`.
 
 ### Private memory and conversation import
+
+In Desktop, open **Settings → Files** to read the active provider profile, global memory, or the displayed workspace’s memory. A named project also has its own memory file shared across its folders. The viewer shows the file path. Choose **Open in default app** to edit an existing JSON file in its associated application.
 
 Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. In a Desktop project, choose the **Project** scope to share a note across the project's folders and conversations. Other projects and standalone conversations have their own notes. You can switch between unfinished notes in the dialog. Closing it with unsaved edits lets you save them, discard them, or keep editing. A conversation captures its automatic notes on first use, including an empty selection, and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. An explicit memory lookup returns notes matching words in the query. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
 
