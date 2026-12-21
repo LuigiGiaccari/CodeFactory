@@ -220,7 +220,8 @@ export async function* visibleMessages(home,manifest,before,signal,workTurns,fir
         const row = rows[index-start];
         const text = visibleText(row) && (row.role === "assistant" ? visibleReplyText(row.content) : row.content);
         if (text)
-          yield {index,role:row.role,text,...(row.sideQuestion && {sideQuestion:true}),
+          yield {index,role:row.role,text,...(row.role === "assistant" && row.tool_calls?.length && {thinking:true}),
+            ...(row.sideQuestion && {sideQuestion:true}),
             ...(row.steering && {steering:true}),
             ...(row.sideQuestion && row.attachments && {attachments:row.attachments})};
         else if (workTurns?.has(index)) {

@@ -47,11 +47,9 @@
   const filter = by("sideSessionFilter");
   const search = by("sideSearch");
   const filterToggle = by("sideFilterToggle");
-  const draftsToggle = by("sideDrafts");
   const draftStorage = api.secondary ? sessionStorage : localStorage;
   const textDrafts = new Set();
-  let attachmentDrafts = new Set(), draftsOnly = false, newDraftSessionId;
-  let pendingDraftMatch;
+  let attachmentDrafts = new Set();
   function loadTextDrafts() {
     textDrafts.clear();
     const prefix = "codefactory.draft."+workspaceKey+".";
@@ -72,7 +70,6 @@
   }
   document.addEventListener("draft-input",event=>{
     updateDraft(textDrafts,event.detail.draftKey,event.detail.hasText);
-    if (draftsOnly && filter.value.trim()) updateSearch();
   });
   const dateFormat = new Intl.DateTimeFormat(undefined, { month:"short", day:"numeric" });
   const fileTree = by("sideTree");
@@ -114,7 +111,7 @@
     by("prompt").focus();
   },sidebarRenameButton);
   const hierarchy = createConversationHierarchy(by,api,sidebarRenameButton,() => {
-    if (!filter.value.trim() && !draftsOnly) renderSessions();
+    if (!filter.value.trim()) renderSessions();
   },() => {
     if (narrow.matches) collapse();
   });
@@ -479,7 +476,6 @@
   }
   function resumeSession(sessionId,hit) {
     if (select.disabled || locked) return;
-    pendingDraftMatch = undefined;
     clearSearchHit();
     if (hit) selectedMatch = {sessionId,index:hit.index,text:hit.snippet.match};
     api.postMessage({type:"resume",sessionId,focusIndex:hit?.index,workspaceKey});
@@ -544,45 +540,6 @@
     mark.textContent = snippet.match;
     container.append(snippet.prefix,mark,snippet.suffix);
   }
-  function searchDrafts(query) {
-    const groups = [];
-    let count = 0;
-    const literal = new RegExp(RegExp.escape(query),"giu");
-    for (const session of [{sessionId:"new",title:"New conversation"},...sessionItems]) {
-      const id = session.sessionId === "new" ? newDraftSessionId || "new" : session.sessionId;
-      if (!textDrafts.has(id)) continue;
-      const text = draftStorage.getItem("codefactory.draft."+workspaceKey+"."+id) || "";
-      const matches = [];
-      for (const match of text.matchAll(literal)) {
-        if (count === 60) return {groups,truncated:true};
-        const index = match.index, end = index+match[0].length;
-        if (!matches.length) groups.push({...session,matches});
-        matches.push({role:"draft",index,snippet:{prefix:text.slice(Math.max(0,index-45),index),
-          match:match[0],suffix:text.slice(end,end+45)}});
-        count++;
-      }
-    }
-    return {groups,truncated:false};
-  }
-  function focusDraftMatch() {
-    const hit = pendingDraftMatch;
-    if (!hit || hit.workspaceKey !== workspaceKey || hit.sessionId !== (activeId || "new")) return;
-    pendingDraftMatch = undefined;
-    const prompt = by("prompt");
-    prompt.focus();
-    prompt.dispatchEvent(new CustomEvent("select-draft-text",{detail:hit}));
-  }
-  function openDraftMatch(sessionId,hit) {
-    if (locked || select.disabled) return;
-    const switching = sessionId !== (activeId || "new");
-    if (switching && sessionId !== "new") resumeSession(sessionId);
-    pendingDraftMatch = {workspaceKey,sessionId,index:hit.index,text:hit.snippet.match};
-    if (switching && sessionId === "new") by("new").click();
-    if (!switching) {
-      if (narrow.matches) collapse();
-      focusDraftMatch();
-    }
-  }
   function renderSearch(fragment,oldFocus) {
     let refocus;
     for (const group of searchResult?.groups || []) {
@@ -606,14 +563,14 @@
       if (session) groupHeader.append(actionsButton(session));
       item.append(groupHeader);
       for (const hit of group.matches) {
-        const row = button("",() => hit.role === "draft" ? openDraftMatch(group.sessionId,hit) : resumeSession(group.sessionId,hit));
+        const row = button("",() => resumeSession(group.sessionId,hit));
         row.className = "side-match";
         row.disabled = locked;
         row.dataset.searchKey = group.sessionId+"."+hit.index;
         if (row.dataset.searchKey === oldFocus) refocus = row;
         const role = document.createElement("span");
         role.className = "side-match-role";
-        role.textContent = hit.role === "draft" ? "Unsent draft" : hit.role === "user" ? "You" : "CodeFactory";
+        role.textContent = hit.role === "user" ? "You" : "CodeFactory";
         const snippet = document.createElement("span");
         snippet.className = "side-snippet";
         matchText(snippet,hit.snippet);
@@ -630,15 +587,9 @@
     const ticket = ++searchTicket;
     searchResult = undefined;
     searchNotice = "Searching…";
-    if (!query || !workspaceKey || draftsOnly) {
+    if (!query || !workspaceKey) {
       if (pendingSearch && pendingSearch.workspaceKey === workspaceKey)
         void api.searchConversations({workspaceKey,query:""}).catch(() => {});
-      if (query && workspaceKey && draftsOnly) {
-        searchResult = searchDrafts(query);
-        const count = searchResult.groups.reduce((sum,group) => sum + group.matches.length,0);
-        searchNotice = searchResult.truncated ? "Showing the first 60 draft matches. Refine your search." :
-          count ? count + (count === 1 ? " draft match" : " draft matches") : "No matching draft text.";
-      }
       renderSessions();
       return;
     }
@@ -672,7 +623,7 @@
       item.title !== sessionItems[index]?.title || item.pinned !== sessionItems[index]?.pinned);
     sessionItems = items;
     showRestartLinks();
-    if ((changed || draftsOnly) && filter.value.trim()) updateSearch();
+    if (changed && filter.value.trim()) updateSearch();
     else renderSessions();
   }
   function renderSavedSessions(list,pinnedList) {
@@ -682,15 +633,10 @@
       if (id) existing.set(id,item);
       else item.remove(); // A search result from the previous view.
     }
-    const newKey=newDraftSessionId || "new";
-    const items = textDrafts.has(newKey) || attachmentDrafts.has(newKey)
-      ? [{sessionId:"new",title:"New conversation"},...sessionItems] : sessionItems;
-    for (const session of items) {
-      const id = session.sessionId, isNew = id === "new";
-      const key = isNew ? newKey : id;
-      const hasText = textDrafts.has(key), hasAttachments = attachmentDrafts.has(key);
+    for (const session of sessionItems) {
+      const id = session.sessionId;
+      const hasText = textDrafts.has(id), hasAttachments = attachmentDrafts.has(id);
       const draft = hasText || hasAttachments;
-      if (draftsOnly && !draft) continue;
       const name = session.title || "Untitled conversation";
       let item = existing.get(id);
       if (!item) {
@@ -699,15 +645,14 @@
         item.className = "side-session-row";
         const row = button("", () => {
           if (scope !== workspaceKey) return;
-          if (isNew) by("new").click();
-          else resumeSession(id);
+          resumeSession(id);
         });
         row.dataset.sessionId = id;
         const text = document.createElement("span");
         text.className = "side-title";
         row.append(text);
         item.append(row);
-        if (!isNew) item.append(actionsButton(session));
+        item.append(actionsButton(session));
       }
       existing.delete(id);
       const row = item.firstElementChild;
@@ -738,11 +683,9 @@
         }
         if (!oldTime) row.append(time);
       } else oldTime?.remove();
-      if (!isNew) {
-        label(item.lastElementChild,"Actions for "+name);
-        if (id === menuFor && rowMenu.matches(":popover-open")) by("sidePinAction").textContent = session.pinned ? "Unpin" : "Pin";
-      }
-      (session.pinned && !draftsOnly ? pinned : recent).push(item);
+      label(item.lastElementChild,"Actions for "+name);
+      if (id === menuFor && rowMenu.matches(":popover-open")) by("sidePinAction").textContent = session.pinned ? "Unpin" : "Pin";
+      (session.pinned ? pinned : recent).push(item);
     }
     for (const item of existing.values()) item.remove();
     // Keep an unchanged button connected between pointer-down and pointer-up.
@@ -772,11 +715,11 @@
     const hasPins = !!pinnedList.childElementCount;
     pinnedList.hidden = !hasPins;
     by("sidePinnedHeading").hidden = !hasPins;
-    by("sideHistoryHeading").textContent = draftsOnly ? "Drafts" : query ? "Search results" : "Chats";
-    list.setAttribute("aria-label",query ? "Matching conversations" : draftsOnly ? "Draft conversations" : "Saved conversations");
-    hierarchy.render(!!query || draftsOnly,locked,list.childElementCount + pinnedList.childElementCount);
+    by("sideHistoryHeading").textContent = query ? "Search results" : "Chats";
+    list.setAttribute("aria-label",query ? "Matching conversations" : "Saved conversations");
+    hierarchy.render(!!query,locked,list.childElementCount + pinnedList.childElementCount);
     if (rowMenu.matches(":popover-open") && !triggerFor(menuFor)) rowMenu.hidePopover();
-    const notice = query ? searchNotice : draftsOnly && !list.childElementCount ? "No unfinished drafts in this workspace." : "";
+    const notice = query ? searchNotice : "";
     by("sideSessionEmpty").hidden = !notice;
     by("sideSessionEmpty").textContent = notice;
     (oldAction ? triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
@@ -799,38 +742,13 @@
     filter.focus();
     filter.select();
   }
-  function setDraftFilter(enabled) {
-    draftsOnly = enabled;
-    draftsToggle.setAttribute("aria-pressed",String(enabled));
-    filter.placeholder = enabled ? "Search unsent draft text" : "Search titles and messages";
-    filter.setAttribute("aria-label",filter.placeholder);
-    label(filterToggle,enabled ? "Search drafts" : "Search conversations");
-    if (enabled) filterToggle.removeAttribute("aria-keyshortcuts");
-    else {
-      filterToggle.title = "Search conversations (Ctrl+Shift+F)";
-      filterToggle.setAttribute("aria-keyshortcuts","Control+Shift+F");
-    }
-    renderSessions();
-  }
-  draftsToggle.onclick = () => {
-    if (!search.hidden) closeFilter();
-    setDraftFilter(!draftsOnly);
-    if (draftsOnly) openFilter();
-  };
   filterToggle.onclick = () => search.hidden ? openFilter() : closeFilter();
-  function openConversationSearch() {
-    if (draftsOnly) {
-      closeFilter();
-      setDraftFilter(false);
-    }
-    openFilter();
-  }
-  filterToggle.addEventListener("open-conversation-search",openConversationSearch);
+  filterToggle.addEventListener("open-conversation-search",openFilter);
   document.addEventListener("keydown",event => {
     if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey || event.key.toLowerCase() !== "f" ||
         event.isComposing || document.querySelector("dialog[open], :popover-open")) return;
     event.preventDefault();
-    openConversationSearch();
+    openFilter();
   });
   filter.addEventListener("blur",() => { openFirst = undefined; });
   by("sideConversationPane").addEventListener("keydown",event => {
@@ -859,10 +777,7 @@
     filterToggle.focus();
   });
   by("new").addEventListener("click", () => {
-    if (pendingDraftMatch?.sessionId !== "new") {
-      pendingDraftMatch = undefined;
-      closeFilter();
-    }
+    closeFilter();
     if (narrow.matches) collapse();
     by("prompt").focus();
   });
@@ -1480,7 +1395,6 @@
         repositoryLabel:m.repositoryLabel || by("fileTextRepository").options[0]?.dataset.repositoryLabel});
       if (selectedFile===origin.path && selectedRepository===origin.repository) pickerOrigin=origin;
     } else if (m.type === "ready") {
-      newDraftSessionId = m.newDraftSessionId;
       loadTextDrafts();
       attachmentDrafts = new Set(m.attachmentDrafts);
       if (conversationKey !== m.conversationKey) {
@@ -1493,7 +1407,6 @@
       fileHistory.scope(workspaceKey,activeId);
       changedFiles.setScope(workspaceKey,activeId);
       refreshSessions(m.sessions);
-      if (pendingDraftMatch) requestAnimationFrame(focusDraftMatch);
     } else if (m.type === "workflowState" && conversationKey && conversationKey === m.conversationKey) {
       setSearchRepositories(m.fileRepositories);
       setPreviewRepositories(m.state.projectRoots || []);
@@ -1510,11 +1423,8 @@
     } else if (m.type === "location" && (m.workspaceChanged || workspaceKey !== m.workspaceKey)) {
       workspaceKey = m.workspaceKey;
       setSearchRepositories();
-      newDraftSessionId = undefined;
       textDrafts.clear();
       attachmentDrafts.clear();
-      pendingDraftMatch = undefined;
-      setDraftFilter(false);
       textSearch.changeWorkspace(!!workspaceKey);
       by("sideFindFile").disabled = !workspaceKey;
       if (by("quickOpenDialog").open) by("quickOpenDialog").close();

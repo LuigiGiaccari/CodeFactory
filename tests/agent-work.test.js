@@ -6,6 +6,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { createEngine } from "../packages/engine/index.js";
 import { readAccounting } from "../packages/engine/sessions.js";
+import { estimateTokens } from "../packages/engine/context.js";
 import fixture from "./conversation-fixture.cjs";
 
 async function setup(t, respond) {
@@ -28,6 +29,75 @@ function tools(...calls) {
     id:name+"-"+i,type:"function",function:{name,arguments:JSON.stringify(args)},
   }))};
 }
+
+test("custom agents intersect their tool list with the current mode and delegate only scoped inspections",async t=>{
+  const sent=new Map(),reports=new Map(),workerTools=new Map();
+  const {workspace,engine}=await setup(t,({messages,tools:available=[]})=>{
+    const prompt=messages.findLast(message=>message.role==="user").content;
+    const last=messages.at(-1), names=available.map(tool=>tool.function.name).sort();
+    if (prompt.startsWith("worker-")) {
+      workerTools.set(prompt,names);
+      if (prompt==="worker-reason") return {content:"Conclusion from the supplied question."};
+      if (last.role==="user") return tools(["read_file",{path:"note.txt"}]);
+      return {content:last.content};
+    }
+    if (last.role==="user") {
+      sent.set(prompt,available);
+      if (prompt==="tool-free") return {content:"Ready."};
+      return tools(["write_file",{path:"change.txt",content:"Applied."}],["investigate",{questions:["worker-"+prompt]}]);
+    }
+    reports.set(prompt,messages.slice(-2).map(message=>message.content));
+    return {content:"Ready."};
+  });
+  const folder=path.join(workspace,".github","agents");
+  await fs.mkdir(folder,{recursive:true});
+  await fs.writeFile(path.join(workspace,"note.txt"),"Workspace material");
+  const agentId=name=>"workspace:.github/agents/"+name+".md";
+  for (const [name,field] of [
+    ["reviewer","tools: [read, search, github/pull_request_read]"],
+    ["engineer","tools:\n  - read\n  - search\n  - edit\n  - execute"],
+    ["exact","tools: [search_workspace]"],
+    ["empty","tools: []"],
+  ]) await fs.writeFile(path.join(folder,name+".md"),"---\nname: "+name+"\n"+field+"\n---\nReview the task.");
+  const catalog=await engine.customizationCatalog({workspace,mode:"act"});
+  const permits=(name,tool)=>sent.get(name).some(entry=>entry.function.name===tool);
+  for (const [agent,mode,prompt] of [["reviewer","act","review"],["engineer","act","edit"],["engineer","ask","ask"],
+    ["exact","act","exact"],["empty","act","empty"],["empty","act","reason"],["empty","act","tool-free"]]) {
+    const input={workspace,mode,prompt,customizations:{agent:agentId(agent)},toolsEnabled:prompt!=="tool-free",approveEdit:()=>true};
+    const estimate=await engine.estimateContext(input);
+    await engine.run(input);
+    const defs=sent.get(prompt);
+    assert.equal(estimate.toolTokens,defs.length ? estimateTokens(defs) : 0);
+    if (prompt==="tool-free") {
+      assert.equal(defs.length,0);
+      continue;
+    }
+    if (mode==="act") assert.deepEqual(catalog.find(item=>item.id===agentId(agent)).effectiveTools.sort(),defs.map(d=>d.function.name).sort());
+    assert.ok(permits(prompt,"investigate") && permits(prompt,"consult_model"));
+    assert.equal(permits(prompt,"write_file"),prompt==="edit");
+    const [editResult,investigation]=reports.get(prompt);
+    if (prompt==="edit") assert.equal(await fs.readFile(path.join(workspace,"change.txt"),"utf8"),"Applied.");
+    else assert.match(editResult,/selected agent cannot use this tool/);
+    const report=JSON.parse(investigation)[0], names=workerTools.get("worker-"+prompt);
+    if (agent==="empty") {
+      assert.deepEqual(names,[]);
+      assert.equal(report.status,prompt==="reason" ? "completed" : "failed");
+      if (prompt==="reason") assert.match(report.answer,/Conclusion from the supplied question/);
+    } else if (agent==="exact") {
+      assert.deepEqual(names,["search_workspace"]);
+      assert.equal(report.inspections,0);
+      assert.match(report.answer,/only the listed read tools/);
+    } else {
+      assert.deepEqual(names,["read_file","search_workspace"]);
+      assert.equal(report.inspections,1);
+      assert.match(report.answer,/Workspace material/);
+    }
+  }
+  assert.equal(permits("edit","run_command"),true);
+  assert.equal(permits("review","run_command"),false);
+  assert.equal(permits("review","use_mcp_tool"),false);
+  assert.equal(permits("review","github/pull_request_read"),false);
+});
 
 test("delegate separate read-only questions concurrently and account for every investigator request",async t=>{
   let arrived=0, release;
@@ -75,6 +145,41 @@ test("delegate separate read-only questions concurrently and account for every i
   assert.equal(result.cost.tokens.inputTokens,24);
 });
 
+test("Ask, Plan and Act can delegate isolated work on a single model",async t=>{
+  const {workspace,engine}=await setup(t,async ({messages,tools:available})=>{
+    const last=messages.at(-1), prompt=messages.findLast(message=>message.role==="user").content;
+    if (prompt==="Check module boundaries") {
+      if (last.role==="user") {
+        const names=available.map(tool=>tool.function.name);
+        assert.ok(names.includes("investigate") && names.includes("consult_model"));
+        return tools(["investigate",{questions:["Trace this module"]}],["consult_model",{task:"Assess this excerpt"}]);
+      }
+      assert.equal(JSON.parse(messages.at(-2).content)[0].answer,"See module.js:1");
+      const report=JSON.parse(last.content);
+      assert.equal(report.model,"sample");
+      assert.equal(report.truncated,true);
+      assert.ok(report.text.length<=4000);
+      return {content:"Reviewed both findings."};
+    }
+    assert.ok(!JSON.stringify(messages).includes("Check module boundaries"));
+    if (prompt==="Trace this module") {
+      assert.deepEqual(available.map(tool=>tool.function.name).sort(),["read_file","search_workspace"]);
+      if (last.role==="user") return tools(["read_file",{path:"module.js"}]);
+      assert.match(last.content,/export const version/);
+      return {content:"See module.js:1"};
+    }
+    assert.equal(prompt,"Assess this excerpt");
+    assert.equal(available,undefined);
+    return {content:"Summary ".repeat(600)};
+  });
+  await fs.writeFile(path.join(workspace,"module.js"),"export const version = 1;");
+  for (const mode of ["ask","plan","act"]) {
+    const result=await engine.run({workspace,mode,prompt:"Check module boundaries"});
+    assert.equal(result.text,"Reviewed both findings.");
+    assert.equal(result.cost.calls,5);
+  }
+});
+
 test("cancelling the parent stops both active investigators and releases the session",async t=>{
   const controller=new AbortController();
   let arrived=0;
@@ -99,7 +204,7 @@ test("an agent starts a job once, reads its observed exit, and cannot access it 
   const {workspace,engine}=await setup(t,async ({messages,tools:available})=>{
     const request=messages.findLast(message=>message.role==="user").content, last=messages.at(-1);
     if (request==="Read only") {
-      assert.ok(!available.some(tool=>["start_job","cancel_job","investigate"].includes(tool.function.name)));
+      assert.ok(!available.some(tool=>["start_job","cancel_job"].includes(tool.function.name)));
       return {content:"Read only."};
     }
     if (request==="Other chat") {

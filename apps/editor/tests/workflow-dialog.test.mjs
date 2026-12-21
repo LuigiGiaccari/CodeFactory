@@ -53,6 +53,32 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   return {get,sent,receive,active:()=>active,click:id=>get(id).onclick()};
 }
 
+for (const client of ["desktop","editor"]) test(client+" selects an agent and skills in the composer",()=>{
+  const ui=view(client), key="chat", agent=ui.get("customAgent"), skills=ui.get("customSkills");
+  Object.defineProperty(agent,"selectedOptions",{get:()=>agent.children.filter(option=>option.value===agent.value)});
+  skills.querySelectorAll=()=>skills.children.map(label=>label.children[0]).filter(input=>input.checked);
+  ui.receive({type:"location",workspaceKey:"project",draftKey:"project.chat",conversationKey:key});
+  ui.receive({type:"ready",sessions:[],conversationKey:key,modelCatalog:[],presets:[],favoriteModels:[],canChooseCustomizations:true});
+  ui.click("customizations");
+  assert.equal(ui.sent.at(-1).type,"getCustomizations");
+  const items=[
+    {kind:"agent",id:"a",name:"Reviewer",description:"Review code",source:"review.md",scope:"workspace",effectiveTools:["read_file"]},
+    {kind:"agent",id:"b",name:"Limited",disabled:true,problem:"Unsupported frontmatter field: modelId."},
+    {kind:"skill",id:"s",name:"Audit",source:"audit/SKILL.md",scope:"personal"},
+  ];
+  ui.receive({type:"customizations",conversationKey:key,items});
+  assert.equal(agent.children[2].disabled,true);
+  assert.match(agent.children[2].text,/modelId/);
+  agent.value="a"; agent.onchange();
+  assert.match(ui.get("customAgentDescription").textContent,/Review code.*Available tools in this mode: read_file/);
+  skills.children[0].children[0].checked=true;
+  ui.click("saveCustomizations");
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.sent.at(-1))),{type:"setCustomizations",conversationKey:key,selection:{agent:"a",skills:["s"]}});
+  ui.receive({type:"customizationsSaved",conversationKey:key,selection:{agent:"a",skills:["s"]}});
+  assert.equal(ui.active(),undefined);
+  assert.equal(ui.get("customizations").textContent,"Skills & agents (2)");
+});
+
 for (const client of ["desktop","editor"]) test(client+" targets toolbar actions at the displayed saved conversation",()=>{
   const ui=view(client), id="c07f20aa-4488-4ed1-b24d-63b542e3ab01", conversationKey="opened";
   const ready={type:"ready",sessions:[{sessionId:id,title:"Original title"}],modelCatalog:[],presets:[],favoriteModels:[]};

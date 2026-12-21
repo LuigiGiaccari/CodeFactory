@@ -149,6 +149,14 @@ The model can read up to 256 lines at a time using 1-based inclusive line number
 
 ## Conversation workflows
 
+In the Desktop or VS Code composer, open **Skills & agents** to choose a conversation agent and the skills to apply on each turn. The picker shows each definition's source. Select **Generic agent** and clear the skill checkboxes to restore the defaults. Saved conversations keep their selections when reopened.
+
+Put agent instructions in `.codefactory/agents/reviewer.md` and skill instructions in `.codefactory/skills/review/SKILL.md`, or use the corresponding directories under `.agents`, `.github`, `.cline`, `.clinerules`, `.claude`, `.cursor`, or `.ai`. CodeFactory checks both the workspace and your home folder. Markdown definitions can start with frontmatter containing `name`, `description`, or `disabled: true`. The chosen bodies enter the conversation's model instructions, with its current mode, model, and permissions.
+
+The picker accepts `.md` and `.mdc` files, and agent files named `.yaml` or `.yml` that contain a frontmatter header followed by Markdown instructions. It also recognizes descriptive `license`, `compatibility`, and `metadata` fields. Definitions that request unsupported settings such as `skills` or `modelId` show the field that prevents selection.
+
+An agent can restrict its tools using an inline list such as `tools: [read, search, edit, execute]` or a YAML list with one tool per line. Use a family name or an exact CodeFactory tool name. The picker shows which tools the current mode makes available. Unknown tools are skipped. Tool-enabled conversations can always consult a model or delegate a scoped investigation. Investigators receive only the parent's permitted inspection tools, so an agent with `tools: []` can delegate text reasoning. Omitting `tools` keeps the conversation's usual tool set.
+
 A turn can run 12 rounds of tools by default. After the last round, CodeFactory asks the model to report the results and any unfinished work. Each new user turn starts with a fresh allowance. For longer coding turns, set `"maxToolRounds": 32` at the top level of the external profile. The supported range is 1 to 64.
 
 Put reusable prompts in `.codefactory/workflows/<name>.md`. For example, the included `release-check.md` uses `$ARGUMENTS` for the release tag. Type `/workflows` in interactive chat to list procedures or `/release-check v1.2.3` to expand one. CLI, Desktop, and VS Code let you edit the expanded request before sending it. Only the invoked procedure enters the prompt.
@@ -158,6 +166,8 @@ With memory enabled, the assistant can search for a phrase in earlier conversati
 When a targeted edit misses, CodeFactory suggests a nearby line range and identifies the first difference if it finds a similar passage. With automatic reads enabled, the feedback includes short excerpts of the expected and current lines. A write still requires a unique exact match.
 
 ### Act permissions
+
+The mode selector uses blue for Ask, purple for Plan, and green for Act. A lightning bolt and an amber highlight on **Permissions · Full Automatic** show when all five Act permissions are enabled.
 
 In Desktop or VS Code, choose **Act → Permissions**. A fresh chat opens with **This and future conversations** selected. Choose **Full Automatic** and **Apply** to remember that choice across workspaces and app restarts. Choose **Only this conversation** for a chat-specific override. After a chat has its own settings, the dialog opens on that scope. You can still select **Defaults for new conversations** to change how future chats start. Saved chats and their overrides retain their permissions when reopened.
 
@@ -279,7 +289,7 @@ While a Desktop or VS Code turn is running, type a correction and choose **Steer
 
 In Desktop, expand a queued follow-up to read the full prompt. Choose **Move up** or **Move down** to change its place. **Edit** pauses the queue while you revise the text. You can also choose **Pause queue** at any time while follow-ups are waiting. Choose **Resume queue** when the prompts are ready to send in the displayed order.
 
-In Act, ask the agent to investigate independent questions in parallel. It can delegate up to three questions per turn. Each investigator can read and search the conversation's selected repositories, follows the conversation's read permissions, and returns a short report to the parent. Cancelling the parent cancels its investigators. Their model calls count toward the conversation's usage.
+In Ask, Plan and Act, the agent can delegate a scoped investigation or up to three independent repository questions per turn when a concise finding will save conversation context. It handles simple lookups directly. Each investigator can read and search the selected repositories under the conversation's read permissions. The parent receives the findings and sources. Workers share its cancellation signal and usage accounting. Delegation works with a single configured model.
 
 Choose **Open parallel conversation** for a second Desktop window or VS Code panel. In the CLI, start a separate `chat` or `run` process. Conversations can work in the same workspace at the same time. Each conversation owns its own history, costs and stop control.
 
@@ -372,7 +382,7 @@ In Desktop and VS Code, the conversation header has five actions. **Copy** puts 
 
 Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choose a result and **Enter** to open it. For a message match, Desktop scrolls to the matching words in the transcript.
 
-To find an unfinished message, enable **Drafts** and search for words you typed. Select the matching snippet to reopen the draft with that passage selected. This also works for an unsent **New conversation** draft.
+Reopen a chat to continue its unsent message. Select **New** to return to an unsent first message in the current workspace.
 
 **Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview of its first 64 KiB. **Refresh** updates the open preview and keeps the expanded folders and reading position. **Browser** opens HTTP and HTTPS pages beside the conversation and supports back, forward and reload. Switching views keeps the page open. Each window has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
 
@@ -432,7 +442,7 @@ Each conversation keeps its own draft, including the unsent draft under **New co
 
 The main desktop window remembers your selected conversation in each workspace, including **New conversation**. Switching back or restarting restores that selection, its draft text and private local copies of its unsent attachments. If a saved attachment is unavailable, choose **Reattach** or remove it before sending. Parallel chat windows keep their own selection and drafts for the lifetime of the window.
 
-An unsent **New conversation** also remembers its mode and chosen model. If the model becomes unavailable, choose a replacement before sending. Select **Drafts** in the Conversations sidebar to reopen unfinished work in the current workspace, including a draft under **New conversation**.
+An unsent **New conversation** also remembers its mode and chosen model. If the model becomes unavailable, choose a replacement before sending.
 
 ### Selected code, images and editor diagnostics
 
@@ -466,7 +476,7 @@ The **Response detail** dropdown controls subsequent replies. New installations 
 
 Desktop and VS Code estimate input tokens as you type. The estimate includes active conversation history, applicable instructions and memory, the draft and attachments, and the tools available in the selected mode. Routing and automatic compaction use the same estimate. Editing a draft computes the estimate locally. Provider token counts can differ.
 
-During a turn, a short status shows when CodeFactory is thinking, using a tool, or waiting for approval. It clears when the answer streams. Open **Usage → Last finished turn** for the model, total time, time to first output and tool-call count. Reopened conversations show the saved measurements there. Compacted conversations read the summary, the recent messages it needs, and previously accumulated costs. Earlier messages remain available through **Load earlier messages**.
+During a turn, a short status shows when CodeFactory is thinking, using a tool, or waiting for approval. It clears when the answer streams. Expand **Thinking** in the transcript to read the assistant’s progress notes from tool calls. The final answer stays visible. Open **Usage → Last finished turn** for the model, total time, time to first output and tool-call count. Reopened conversations show the saved measurements there. Compacted conversations read the summary, the recent messages it needs, and previously accumulated costs. Earlier messages remain available through **Load earlier messages**.
 
 ### Costs and reports
 

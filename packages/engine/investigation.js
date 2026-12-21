@@ -7,7 +7,7 @@ const readNames = new Set(["read_file","search_workspace","project_read","projec
 
 export const investigationTool = {type:"function",function:{
   name:"investigate",
-  description:"Delegate independent repository questions to parallel read-only investigators. Each returns a concise finding and sources. Up to three questions per turn.",
+  description:"Scope a repository subproblem or investigate independent questions in parallel when a short finding with sources will keep lengthy inspection out of the conversation. Handle simple lookups and dependent steps directly. Up to three questions per turn.",
   parameters:{type:"object",properties:{questions:{type:"array",minItems:1,maxItems:maxTasks,
     items:{type:"string",minLength:1,maxLength:2000}},
     model:{type:"string",description:"The concrete model requested for these questions. Omit for automatic worker selection."}},

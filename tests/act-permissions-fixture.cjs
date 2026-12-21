@@ -19,6 +19,15 @@ async function verify(frame, resume) {
 
   await frame.waitForFunction(() => !!document.getElementById("sessions").value);
   const saved = await frame.locator("#sessions").inputValue();
+  const mode = frame.getByRole("combobox",{name:"Conversation mode"});
+  const modeColors = new Set();
+  for (const value of ["ask","act","plan","act"]) {
+    await mode.selectOption(value);
+    await frame.locator(value === "act" ? "#actPermissions:visible" : "#actPermissions[hidden]").waitFor({state:"attached"});
+    modeColors.add(await mode.evaluate(control=>getComputedStyle(control).borderInlineStartColor));
+  }
+  assert.equal(modeColors.size,3);
+  assert.equal(await trigger("Auto-allow reads").getAttribute("data-automatic"),"false");
   assert.equal(await trigger("Auto-allow reads").getAttribute("aria-description"),"Act can read and search files without asking. Open to change approval rules.");
   await open("Auto-allow reads");
   assert.equal(await web.isChecked(), false);
@@ -34,6 +43,7 @@ async function verify(frame, resume) {
   await full.check();
   await apply();
   assert.match(await trigger("Full Automatic").getAttribute("aria-description"),/read and search files, edit files, run commands, use MCP tools, and search the web without asking/);
+  assert.equal(await trigger("Full Automatic").getAttribute("data-automatic"),"true");
   await open("Full Automatic");
   await scope.selectOption("defaults");
   assert.equal(await full.isChecked(), false);

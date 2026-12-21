@@ -3,7 +3,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src {{source}}; style-src {{source}}; img-src data:">
 <title>CodeFactory</title><link rel="stylesheet" href="{{css}}"><link rel="stylesheet" href="{{transcriptCss}}"></head>
 <body><header><strong>CodeFactory</strong><div class="profile-actions"><button id="setup">Choose profile</button><button id="routerSettings" type="button" aria-haspopup="dialog" aria-controls="routerDialog" disabled>Router settings</button><button id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers</button></div></header>
-<main><div class="chat-toolbar"><div class="tools"><button id="chooseWorkspace">Workspace</button><span id="location"></span><select id="presets" aria-label="Routing profile"><option value="">Default routing profile</option></select><button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog">Automatic model</button></div>
+<main class="editor-chat"><div class="editor-conversation"><div class="chat-toolbar"><div class="tools"><button id="chooseWorkspace">Workspace</button><span id="location"></span><select id="presets" aria-label="Routing profile"><option value="">Default routing profile</option></select><button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog">Automatic model</button></div>
 <div class="tools"><select id="sessions" aria-label="Saved conversations"><option value="">Conversations</option></select>
   <div class="chat-action-icons" role="group" aria-label="Current conversation">
     <button id="copyPrompt" type="button" aria-label="Copy original prompt" title="Copy original prompt" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M12 4H5a2 2 0 0 0-2 2v7"/></svg></button>
@@ -14,7 +14,7 @@
     <span id="conversationRef" hidden></span>
   </div>
   <button id="new">New conversation</button><button id="parallel">Open parallel conversation</button><button id="importChat">Import conversation</button></div>
-<div class="tools"><label>Mode <select id="mode" aria-label="Conversation mode"><option value="ask">Ask</option><option value="plan">Plan</option><option value="act" selected>Act</option></select></label><button id="actPermissions" type="button" aria-haspopup="dialog" aria-controls="actPermissionsDialog" hidden>Permissions</button><button id="showPlan" hidden>View plan</button><button id="executePlan" hidden>Execute plan</button><span id="workflowState"></span></div>
+<div class="tools"><button id="showPlan" hidden>View plan</button><button id="executePlan" hidden>Execute plan</button><span id="workflowState"></span></div>
 <button id="moreActions" popovertarget="conversationActions">Conversation actions</button>
 <div id="conversationActions" popover="auto" role="group" aria-label="Conversation actions">
   <button id="toggleSuggestions" type="button" aria-pressed="true" title="Generate follow-ups for this conversation using the model in Router settings">Inline suggestions: on</button>
@@ -41,7 +41,7 @@
       </ul><span id="usageMixNote"></span>
     </div>
   </details>
-</section>
+</section></div>
 <form id="composer"><label for="prompt">Message</label><textarea id="prompt" rows="2" maxlength="200000" aria-describedby="promptHint" aria-autocomplete="list" aria-controls="mentionOptions" placeholder="Message or @mention a file or symbol"></textarea>
 <div id="mentionPicker" hidden><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
 <div class="pending-input">
@@ -53,6 +53,9 @@
   <ul id="pendingTurns" aria-label="Pending messages" hidden></ul>
 </div>
 <div class="prompt-tools">
+  <select id="mode" aria-label="Conversation mode" title="Conversation mode"><option value="ask">Ask</option><option value="plan">Plan</option><option value="act" selected>Act</option></select>
+  <button id="actPermissions" type="button" aria-haspopup="dialog" aria-controls="actPermissionsDialog" hidden>Permissions</button>
+  <button type="button" id="customizations" aria-haspopup="dialog" aria-controls="customizationsDialog" disabled>Skills &amp; agents</button>
   <select id="responseDetail" aria-label="Response detail" title="Response detail"><option value="compact" selected>Compact</option><option value="default">Model default</option><option value="detailed">Detailed</option></select>
   <span id="contextEstimate"></span>
   <span id="promptHint" role="status"></span>
@@ -64,6 +67,15 @@
 <div id="routingPresetNotice" role="status" hidden></div>
 <div id="imageCompatibility" hidden><span id="imageCompatibilityHint" role="status"></span> <button id="chooseImageModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog">Choose image-capable model</button></div>
 <div class="tools composer-actions"><button id="attach" type="button">Attach text</button><button type="button" id="attachSelection">Attach selected code</button><button type="button" id="attachImage">Attach image</button><button type="button" id="editorContext" hidden>Diagnostics and symbols</button><button id="cancel" type="button" disabled>Stop</button><button id="send" type="submit">Send</button></div></form></main>
+<dialog id="customizationsDialog" aria-labelledby="customizationsHeading">
+  <h2 id="customizationsHeading">Skills &amp; agents</h2>
+  <label for="customAgent">Conversation agent</label>
+  <select id="customAgent"></select>
+  <p id="customAgentDescription"></p>
+  <fieldset><legend>Skills for this conversation</legend><div id="customSkills"></div></fieldset>
+  <p id="customizationsStatus" role="status"></p>
+  <div class="tools"><button id="refreshCustomizations" type="button">Rescan files</button><button id="cancelCustomizations" type="button">Cancel</button><button id="saveCustomizations" type="button" disabled>Apply</button></div>
+</dialog>
 <dialog id="rewriteDialog" aria-labelledby="rewriteHeading">
   <h2 id="rewriteHeading">Review prompt rewrite</h2>
   <h3>Original draft</h3><pre id="originalPrompt"></pre>

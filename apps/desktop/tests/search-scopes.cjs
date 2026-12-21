@@ -105,37 +105,6 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   console.log("Both chat-scoped search tools distinguished equal paths; primary and secondary selections retained their repository on the draft. A primary-only chat excluded the secondary results and pin.");
 };
 
-exports.draftSearch = async function draftSearch(page,{newer,unsent}) {
-  const prompt = page.locator("#prompt"), filter = page.getByRole("searchbox",{name:"Search unsent draft text"});
-  const result = page.locator("#sideSessionList button.side-match");
-  const repeated = unsent + "\nSecond occurrence of " + unsent + ".";
-  await prompt.fill(repeated);
-  await filter.fill(newer.toUpperCase());
-  assert.equal(await result.locator("mark").innerText(),newer);
-  await filter.press("Enter");
-  const selection = () => prompt.evaluate(node => ({text:node.value.slice(node.selectionStart,node.selectionEnd),
-    index:node.selectionStart,focused:document.activeElement === node}));
-  await page.waitForFunction(text=>{
-    const node = document.querySelector("#prompt");
-    return document.activeElement === node && node.value.slice(node.selectionStart,node.selectionEnd) === text;
-  },newer);
-  await filter.fill(unsent);
-  await result.nth(1).waitFor();
-  await filter.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  await page.waitForFunction(index=>{
-    const node = document.querySelector("#prompt");
-    return document.activeElement === node && node.selectionStart === index;
-  },repeated.lastIndexOf(unsent));
-  assert.deepEqual(await selection(),{text:unsent,index:repeated.lastIndexOf(unsent),focused:true});
-  assert.equal(await filter.inputValue(),unsent);
-  assert.equal(await filter.isVisible(),true);
-  await prompt.fill(unsent);
-  await filter.fill("");
-  console.log("Draft search reopened an existing draft and selected the second occurrence in an unsent New conversation.");
-};
-
 exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   const {withSession} = await import("../../../packages/engine/sessions.js");
   const treeId = randomUUID(), root = path.join(home,"scope-test-worktree");

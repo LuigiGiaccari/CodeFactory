@@ -119,7 +119,7 @@
         card.append(label,badge,command,open);
       }
       if (card.parentNode!==owner)
-        owner.insertBefore(card,owner.dataset.role==="assistant" ? owner.querySelector(".turn-body") : null);
+        owner.insertBefore(card,owner.dataset.role==="assistant" ? owner.querySelector(":scope > .turn-body") : null);
       if (card.dataset.state!==job.state || card.querySelector(".turn-job-state").textContent!==status(job)) {
         card.dataset.state=job.state;
         card.querySelector(".turn-job-state").textContent=status(job);

@@ -22,7 +22,9 @@ exports.provider=function provider() {
     async reply(body) {
       const last=body.messages.at(-1);
       if (last.role==="tool" && last.tool_call_id==="parallel-search")
-        return completion("Test conversation finished.");
+        return {choices:[{message:{role:"assistant",content:"Checking the test configuration.",tool_calls:[{id:"parallel-config",type:"function",
+          function:{name:"search_workspace",arguments:JSON.stringify({query:"config",mode:"path"})}}]},finish_reason:"tool_calls"}]};
+      if (last.role==="tool" && last.tool_call_id==="parallel-config") return completion("Test conversation finished.");
       if (last.role!=="user") return;
       if ([steer,revised+pastedLog,queued].includes(last.content)) followups.push(last.content);
       if (last.content===first) {
@@ -35,7 +37,7 @@ exports.provider=function provider() {
       if (last.content===second) {
         assert.ok(release,"The build request must still be running when the second conversation arrives.");
         overlap=true; release();
-        return {choices:[{message:{role:"assistant",tool_calls:[{id:"parallel-search",type:"function",
+        return {choices:[{message:{role:"assistant",content:"Checking the test files.",tool_calls:[{id:"parallel-search",type:"function",
           function:{name:"search_workspace",arguments:JSON.stringify({query:"tests",mode:"path"})}}]},finish_reason:"tool_calls"}]};
       }
       if (last.content===steer) return completion("Kept the build read-only.");
@@ -68,7 +70,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await frame.locator("#send").click();
   };
   const reply=(frame,text)=>frame.waitForFunction(value=>
-    !document.querySelector("#send").disabled && document.querySelector("#chat article:last-child > :is(.turn-body,.reply-markdown)")?.textContent===value,text);
+    !document.querySelector("#send").disabled && document.querySelector("#chat > article:last-child > :is(.turn-body,.reply-markdown)")?.textContent===value,text);
   try {
     await sender.locator("#prompt").fill(first);
     const estimate=sender.locator("#contextEstimate").filter({hasText:/estimated input tokens/i});
@@ -107,6 +109,18 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     } else await sender.locator("#pendingTurns").getByText("Queued · "+queued).waitFor();
     await send(recipient,second);
     await reply(recipient,"Test conversation finished.");
+    const thinking = recipient.locator("#chat .turn-thinking");
+    const verifyThinking = async () => {
+      const note = thinking.getByText("Checking the test files.",{exact:true});
+      await thinking.waitFor();
+      assert.equal(await note.isVisible(),false);
+      await thinking.locator("summary").press("Enter");
+      assert.equal(await note.isVisible(),true);
+      assert.equal(await thinking.getByText("Checking the test configuration.",{exact:true}).isVisible(),true);
+      await thinking.locator("summary").press("Space");
+      assert.equal(await note.isVisible(),false);
+    };
+    await verifyThinking();
     if (managed) {
       await sender.waitForFunction(()=>document.querySelector("#cancel").disabled &&
         document.querySelector("#steerTurn").hidden);
@@ -122,7 +136,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
       assert.equal(await sender.locator("#prompt").inputValue(),composerDraft);
       await sender.locator("#chat").getByText("Settlement reference verified.",{exact:true}).waitFor();
     }
-    for (const [frame,count] of [[sender,0],[recipient,1]]) {
+    for (const [frame,count] of [[sender,0],[recipient,2]]) {
       assert.equal(await frame.locator("#turnActivity").textContent(),"");
       await frame.locator("#openInsights").click();
       const history=frame.locator("#usageInferenceDetails");
@@ -153,8 +167,11 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     if (await recipient.locator("#writingMenu").isVisible()) await recipient.locator("#sideQuestion").press("Escape");
     await send(recipient,side);
     await reply(recipient,"Side-only folder explained.");
-    assert.match(await recipient.locator("#chat article:last-child > b").innerText(),/Side question/);
+    assert.match(await recipient.locator("#chat > article:last-child > b").innerText(),/Side question/);
     await send(recipient,resume);
     await reply(recipient,"Main build discussion resumed.");
+    await recipient.locator("#sessions").selectOption(recipientId,{force:true});
+    await recipient.waitForFunction(()=>document.querySelector("#status").textContent.includes("Conversation selected"));
+    await verifyThinking();
   } finally { await close(); }
 };
