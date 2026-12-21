@@ -57,7 +57,9 @@
     timer = setTimeout(() => show(target), 350);
   });
   document.addEventListener("pointerout", event => {
-    if (event.pointerType === "touch" || (!helpTarget(event.target) && event.target !== tip)) return;
+    if (event.pointerType === "touch") return;
+    const target = helpTarget(event.target);
+    if (event.target !== tip && (!target || target === helpTarget(event.relatedTarget))) return;
     if (event.relatedTarget === tip || (owner && owner.contains(event.relatedTarget))) return;
     clearTimeout(timer);
     // Allow time to cross the gap and read the bubble under the pointer.

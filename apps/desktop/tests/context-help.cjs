@@ -27,8 +27,12 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   await prompt.fill("Review the attached fixture.");
   const session = await page.locator("#sessions").inputValue();
   const row = page.locator('[data-session-id="'+session+'"]');
-  await row.getByText("Unsent", {exact:true}).waitFor();
-  await hover(row, /unsent text/i);
+  const badge = row.getByText("Unsent", {exact:true});
+  await badge.waitFor();
+  // Cross two children before the row's hover delay expires, then stay on the badge.
+  await row.locator(".side-title").hover();
+  await badge.hover();
+  await checkHelp(row, /unsent text/i);
   await hover(page.locator("#sideDrafts"), /unsent|draft/i);
 
   // Tab through the controls so focus help works even when the pointer stays in the sidebar.
