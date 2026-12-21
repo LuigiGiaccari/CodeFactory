@@ -6,6 +6,7 @@ import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { readManifest, withSession } from "../packages/engine/sessions.js";
 import { normalizeProfile } from "../packages/engine/profile.js";
+import attachmentFixture from "./attachment-fixture.cjs";
 
 async function fixture(t, respond, settings={}) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-input-"));
@@ -103,7 +104,7 @@ test("external edits, deletions and recreations are reported once across resumed
   const reopened=await createEngine({home,profilePath:path.join(path.dirname(home),"profile.json")});
   const notice=async (prompt,options={})=>{
     await reopened.run({...context,prompt,...options});
-    return calls.at(-1).messages.filter(m=>m.role==="system").map(m=>m.content).join("\n");
+    return calls.at(-1).messages.findLast(m=>m.role==="user").content;
   };
   await fs.writeFile(target,"external contents must stay local");
   const open=fs.open.bind(fs);
@@ -141,6 +142,56 @@ test("external edits, deletions and recreations are reported once across resumed
   assert.doesNotMatch(await notice("Now a directory"),/tracked\.txt/);
 });
 
+test("workspace changes reach only the live user turn and preserve the preceding wire prefix",async t=>{
+  for (const promptCache of [undefined,"content-blocks"]) await t.test(promptCache ?? "ordinary",async t=>{
+    const write=toolCall("write","write_file",{path:"tracked.txt",content:"original"});
+    let writing=true;
+    const {engine,workspace,home,calls}=await fixture(t,request=>{
+      if(request.model==="picker") return {content:'{"category":"general","deliberate":false}'};
+      if(writing){writing=false;return {tool_calls:[write]};}
+      return {content:"Done."};
+    },{models:[{id:"sample",images:true,promptCache},{id:"picker"}],
+      profiles:[{id:"main",pool:["sample"],rules:[{name:"general",category:"general",prefer:["sample"]}],
+        classifier:{enabled:true,model:"picker",timeoutMs:1000,maxChars:2000,categories:{general:"General requests"}}}]});
+    const {sessionId}=await engine.run({workspace,model:"sample",prompt:"Create the file.",approveEdit:()=>true});
+    // Branch at identical history to compare the requests before and after a filesystem change.
+    const checkpoint=await readManifest(home,workspace,sessionId);
+    const baselineId=await withSession(home,workspace,undefined,async(branch,_root,save)=>{
+      branch.messages=structuredClone(checkpoint.messages);
+      branch.checkpointEdits=structuredClone(checkpoint.checkpointEdits);
+      await save();
+      return branch.sessionId;
+    });
+    const imagePath=path.join(workspace,"sample.png");
+    await fs.writeFile(imagePath,attachmentFixture.png);
+    const options={workspace,prompt:"Describe the image.",attachments:[await engine.readImage(imagePath)]};
+    await engine.run({...options,sessionId:baselineId});
+    const baseline=calls.at(-1);
+    const target=path.join(workspace,"tracked.txt");
+    await fs.writeFile(target,"on-disk contents must stay local");
+    const estimate=await engine.estimateContext({...options,sessionId});
+    assert.ok(estimate.breakdown.some(row=>row.label==="Workspace changes" && row.tokens>0));
+    assert.equal(estimate.breakdown.reduce((sum,row)=>sum+row.tokens,0),estimate.estimatedTokens);
+    await engine.run({...options,sessionId});
+    const sent=calls.at(-1);
+    assert.deepEqual(sent.messages.slice(0,-1),baseline.messages.slice(0,-1));
+    assert.deepEqual(sent.tools,baseline.tools);
+    const text=sent.messages.at(-1).content[0].text;
+    assert.match(text,/"path":"tracked\.txt","status":"changed"/);
+    assert.equal(sent.messages.at(-1).content[1].type,"image_url");
+    assert.doesNotMatch(text,/on-disk contents must stay local/);
+    assert.doesNotMatch(JSON.stringify(calls.filter(call=>call.model==="picker")),/Workspace changes|tracked\.txt/);
+    assert.ok(calls.filter(call=>call.model==="picker").length>=2);
+    assert.doesNotMatch(JSON.stringify((await readManifest(home,workspace,sessionId)).messages),/Workspace changes|on-disk contents must stay local/);
+    await fs.unlink(target);
+    await engine.run({workspace,sessionId,prompt:"/model sample Continue."});
+    const continued=calls.at(-1).messages;
+    const current=continued.at(-1).content;
+    assert.match(typeof current==="string" ? current : current[0].text,/^Continue\.\n\nWorkspace changes[\s\S]*"status":"deleted"/);
+    assert.doesNotMatch(JSON.stringify(continued.slice(0,-1)),/Workspace changes|on-disk contents must stay local/);
+  });
+});
+
 test("the last approved tool round is reported and saved, including with a longer coding profile",async t=>{
   for (const limit of [12,16]) await t.test("round limit "+limit,async t=>{
     const {engine,workspace,home,calls}=await fixture(t,(request,n)=>{
@@ -164,6 +215,59 @@ test("the last approved tool round is reported and saved, including with a longe
     assert.equal(saved.messages.at(-1).content,result.text);
     assert.equal(result.cost.calls,calls.length);
   });
+});
+
+test("turn-specific output instructions follow the reusable system prefix, including the final tool-free round",async t=>{
+  for (const promptCache of [undefined,"content-blocks"]) await t.test(promptCache ?? "ordinary",async t=>{
+    const {engine,workspace,calls}=await fixture(t,(_request,n)=>n===1
+      ? {tool_calls:[{id:"read",type:"function",function:{name:"read_file",arguments:'{"path":"note.txt"}'}}]}
+      : {content:"Done."},{maxToolRounds:1,models:[{id:"sample",promptCache}]});
+    await fs.writeFile(path.join(workspace,"AGENTS.md"),"Keep the default return type.");
+    await fs.writeFile(path.join(workspace,"note.txt"),"Observation");
+    const run=(responseDetail,instruction,sessionId)=>engine.run({workspace,sessionId,mode:"ask",prompt:"Read the note.",
+      responseDetail,outputFormat:{instruction,validationError:()=>undefined}});
+    const {sessionId}=await run("compact","Output format A");
+    await run("detailed","Output format B",sessionId);
+    assert.deepEqual(calls.map(call=>!!call.tools),[true,false,true]);
+    assert.deepEqual(calls[0].tools,calls[2].tools);
+    for (const call of calls) {
+      assert.equal(call.messages[0].role,"system");
+      assert.equal(call.messages.filter(m=>m.role==="system").length,1);
+      assert.ok(!("systemSuffix" in call));
+    }
+    const [opening,final,other]=calls.map(call=>call.messages[0].content);
+    assert.deepEqual(opening,final);
+    if (promptCache) {
+      assert.deepEqual(opening[0],other[0]);
+      assert.match(opening[0].text,/read-only inspection/);
+      assert.match(opening[0].text,/Keep the default return type/);
+      assert.deepEqual(opening[0].cache_control,{type:"ephemeral"});
+      assert.match(opening[1].text,/Answer concisely[\s\S]*Output format A/);
+      assert.match(other[1].text,/detailed answer[\s\S]*Output format B/);
+      assert.ok(!opening[1].cache_control);
+      for (const call of calls) assert.ok(JSON.stringify(call).split('"cache_control"').length-1<=3);
+    } else {
+      const stable=opening.split("\n\nAnswer concisely.")[0];
+      assert.match(stable,/read-only inspection/);
+      assert.match(stable,/Keep the default return type/);
+      assert.ok(other.startsWith(stable+"\n\nGive a detailed answer"));
+      assert.ok(opening.endsWith("Output format A") && other.endsWith("Output format B"));
+    }
+  });
+});
+
+test("a tool-free turn with only output instructions marks the user history and leaves those instructions unmarked",async t=>{
+  const {engine,workspace,calls}=await fixture(t,()=>({content:"Done."}),{models:[{id:"sample",promptCache:"content-blocks"}]});
+  const options={workspace,mode:"act",toolsEnabled:false,responseDetail:"compact"};
+  const {sessionId}=await engine.run({...options,prompt:"First question."});
+  await engine.run({...options,sessionId,prompt:"Second question."});
+  const marked=text=>[{type:"text",text,cache_control:{type:"ephemeral"}}];
+  for (const {messages} of calls) {
+    assert.equal(messages[0].role,"system");
+    assert.match(messages[0].content,/^Answer concisely/);
+    assert.deepEqual(messages[1].content,marked("First question."));
+  }
+  assert.deepEqual(calls[1].messages.at(-1).content,marked("Second question."));
 });
 
 test("steering during the final report stays tool-free and a later user turn gets a fresh allowance",async t=>{

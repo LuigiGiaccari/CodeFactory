@@ -6,6 +6,7 @@ module.exports=async function verifyMention(page,{query,option,reference,expecte
   const prompt=page.locator("#prompt"), initial=await prompt.inputValue();
   const rows=page.locator("#mentionOptions [role=option]");
   const draft="Inspect @"+query;
+  if (!desktop) await prompt.click();
   await prompt.fill(draft);
   try { await rows.filter({hasText:option}).first().waitFor(); }
   catch (error) {

@@ -4,6 +4,7 @@ const { execFile } = require("node:child_process");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { promisify } = require("node:util");
+const { afterFileChange } = require("./changed-file-fixture.cjs");
 
 const prompt = "Repair the failing total test.";
 const denied = "Command declined.";
@@ -41,7 +42,8 @@ function tool(name, args, index) {
 
 function reply(body) {
   const start = body.messages.findLastIndex(message => message.role === "user");
-  if (body.messages[start]?.content !== prompt) return null;
+  const task = body.messages[start]?.content;
+  if (task !== prompt && task !== afterFileChange(prompt,source)) return null;
   const last = body.messages.at(-1);
   const previous = last.content;
   let message;

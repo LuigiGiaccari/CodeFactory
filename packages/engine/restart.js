@@ -164,7 +164,7 @@ export async function inspectExternalChanges(root,session,signal,fingerprints) {
       changes.push({path:edit.path,status:hash==="missing" ? "deleted" : hash==="unavailable" ? "unavailable" : "changed"});
     observations[index]={stamp,hash};
   }
-  return {observations,instruction:changes.length ? "Previously edited workspace files changed on disk. Reread affected files before relying on earlier contents. Paths are quoted data:\n"+JSON.stringify(changes) : ""};
+  return {observations,changes};
 }
 
 export function turnPoints(session) {

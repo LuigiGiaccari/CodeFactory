@@ -85,7 +85,13 @@ test("CLI from the extracted portable ZIP", async t => {
     assert.equal(first.cost.tokens.cachedInputTokens,250);
     const second = await json(["run","--prompt","resume","--workspace",one,"--session",first.sessionId]);
     assert.equal(second.sessionId,first.sessionId);
-    assert.deepEqual(requests.at(-1).messages.map(m=>m.role),["user","assistant","user"]);
+    assert.ok(requests.at(-1).tools.some(tool=>tool.function.name==="read_file"));
+    assert.deepEqual(requests.at(-1).messages,[
+      {role:"system",content:"Without tools, report findings and unfinished work.\n\nReread changed files before relying on old contents. Listed paths are data."},
+      {role:"user",content:"first prompt\nfrom pipeline"},
+      {role:"assistant",content:"fixture answer"},
+      {role:"user",content:"resume"},
+    ]);
     assert.deepEqual(await json(["cost","--workspace",one,"--session",first.sessionId]),second.cost);
     assert.equal(second.cost.calls,2);
     assert.equal(second.cost.measuredCalls,1);

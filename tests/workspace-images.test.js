@@ -64,6 +64,9 @@ test("a run inspects its generated screenshot, falls back only to vision models,
       {type:"text",text:"Workspace image returned by view_image: rendered.png (2×1)"},
       {type:"image_url",image_url:{url:"data:image/png;base64,"+encoded}}]});
   }
+  const prefix=requests[3].messages;
+  assert.deepEqual(requests[4].messages.slice(0,prefix.length),prefix);
+  assert.equal(requests[4].messages.at(-1).tool_call_id,"inspect-note");
   const saved=JSON.stringify(await readSession(home,workspace,result.sessionId));
   assert.match(saved,/Opened workspace image rendered\.png/);
   assert.ok(!saved.includes(encoded));
@@ -72,6 +75,27 @@ test("a run inspects its generated screenshot, falls back only to vision models,
   assert.ok(!insights.includes(encoded) && !insights.includes("data:image/"));
   await engine.run({workspace,sessionId:result.sessionId,prompt:"Continue"});
   assert.ok(!JSON.stringify(requests.at(-1)).includes(encoded));
+});
+
+test("compaction keeps images from older tool groups beside the summary and newer images with their replies",async t=>{
+  const {workspace,engine,requests}=await setup(t,(_request,sequence)=>{
+    if (sequence===1) return ask(view("first.png","first"),call("read_file",{path:"long.txt"},"long"));
+    if (sequence===2) return ask(view("second.png","second"));
+    if (sequence===3) return Response.json({error:{code:"context_length_exceeded",message:"Context length exceeded."}},{status:400});
+    return {content:"Finished."};
+  });
+  await fs.writeFile(path.join(workspace,"first.png"),fixture.png);
+  await fs.writeFile(path.join(workspace,"second.png"),fixture.png);
+  await fs.writeFile(path.join(workspace,"long.txt"),"Long tool result. ".repeat(600));
+  await engine.run({workspace,prompt:"Compare both images.",model:"sight"});
+  const before=requests[2].messages;
+  assert.deepEqual(before.slice(0,requests[1].messages.length),requests[1].messages);
+  const after=requests[3].messages;
+  const summary=after.findIndex(m=>typeof m.content==="string" && m.content.startsWith("Earlier conversation summary:"));
+  assert.ok(summary>=0);
+  assert.match(after[summary+1].content[0].text,/first\.png/);
+  assert.equal(after.at(-2).tool_call_id,"second");
+  assert.match(after.at(-1).content[0].text,/second\.png/);
 });
 
 test("denied reads, outside paths, file aliases and invalid images never send pixels",async t=>{
