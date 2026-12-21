@@ -61,10 +61,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideAttentionCount { font-variant-numeric:tabular-nums }
 #sideAttentionReview[open] ~ section { display:none }
 #sideAttentionRows { margin:0; padding:0; list-style:none }
-#sideAttentionRows li { display:flex; flex-wrap:wrap; align-items:center; gap:0 6px; padding:4px 6px; border-block-end:1px solid var(--side-edge) }
-#workspaceSidebar .attention-open { flex:1 1 11ch; min-width:0; padding:3px; background:transparent; text-align:start; font:500 var(--type-control) var(--ui) }
-.attention-open span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.attention-open small { display:block; font:400 var(--type-meta) var(--ui); color:var(--secondary); overflow-wrap:anywhere }
+#sideAttentionRows li { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; padding:5px 6px; border-block-end:1px solid var(--side-edge) }
+#workspaceSidebar .attention-open { flex:1 0 100%; min-width:0; padding:2px 0; background:transparent; text-align:start; font:500 var(--type-control) var(--ui) }
+.attention-open span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; white-space:normal; overflow-wrap:anywhere }
+#sideAttentionRows small { flex:1 1 13ch; min-width:0; font:400 var(--type-meta) var(--ui); color:var(--secondary); overflow-wrap:anywhere }
 #workspaceSidebar .attention-review { flex:none; padding:3px 5px; background:transparent; border:1px solid var(--side-edge); font:500 var(--type-meta) var(--ui) }
 #projectReadFolders label { display:block; margin:.4rem 0; overflow-wrap:anywhere }
 #multiFolderDialog { max-width:min(36rem,90vw) }

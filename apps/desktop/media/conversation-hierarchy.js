@@ -95,7 +95,8 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
       open.type = "button";
       open.className = "attention-open";
       open.title = [name.textContent,folder,row.treeLabel].filter(Boolean).join(" · ");
-      open.append(name,detail);
+      open.setAttribute("aria-description",detail.textContent);
+      open.append(name);
       open.onclick = async () => {
         try {
           if (row.windowId) await api.focusSidebarConversation(row.windowId);
@@ -103,7 +104,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
           closeDrawer();
         } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
       };
-      item.append(open);
+      item.append(open,detail);
       if (!row.windowId) {
         const review = document.createElement("button");
         review.type = "button";
