@@ -69,7 +69,8 @@ module.exports = async function verifySidebar(app,page,workspace) {
     const peerSession = await actions.getAttribute("data-actions-for");
     await actions.press("Enter");
     await page.getByRole("menuitem",{name:"Rename"}).press("Enter");
-    await page.locator("#sideNameInput").fill("Invoice audit");
+    const invoiceTitle = "Invoice audit for partial refunds, tax rounding, receipts, and archived adjustments";
+    await page.locator("#sideNameInput").fill(invoiceTitle);
     // Reopen the row menu as soon as the rename dialog stops being modal.
     // Chromium dispatches its native close event after this interaction.
     const nextMenu = await page.locator("#sideNameDialog").evaluateHandle((dialog,id)=>{
@@ -83,12 +84,26 @@ module.exports = async function verifySidebar(app,page,workspace) {
       return {closed:new Promise(resolve=>dialog.addEventListener("close",()=>queueMicrotask(resolve),{once:true}))};
     },peerSession);
     await page.locator("#sideNameInput").press("Enter");
-    await peer.getByRole("heading",{name:"Invoice audit",exact:true}).waitFor();
+    await peer.getByRole("heading",{name:invoiceTitle,exact:true}).waitFor();
     await nextMenu.evaluate(menu=>menu.closed);
     await nextMenu.dispose();
     assert.equal(await page.evaluate(()=>document.activeElement.id),"sidePinAction");
     await page.keyboard.press("Enter");
-    await peer.locator("#sidePinnedList").getByRole("button",{name:"Invoice audit",exact:true}).waitFor();
+    const pinned = peer.locator("#sidePinnedList").getByRole("button",{name:invoiceTitle,exact:true});
+    await pinned.waitFor();
+    assert.equal(await pinned.getAttribute("aria-current"),"true");
+    for (const selected of [pinned,peer.locator("#sideActiveList").getByRole("button",{name:"Show active conversation: "+invoiceTitle,exact:true})]) {
+      await selected.waitFor();
+      const layout = await selected.evaluate(button=>{
+        const title=button.querySelector(".side-title"), bounds=title.getBoundingClientRect();
+        return {lines:bounds.height/parseFloat(getComputedStyle(title).lineHeight),
+          statusBelow:button.querySelector(".side-status-icon").getBoundingClientRect().top >= bounds.bottom};
+      });
+      assert.ok(Math.abs(layout.lines-2)<0.1,"Current conversation titles wrap to two lines");
+      assert.ok(layout.statusBelow,"The current status sits below the title");
+    }
+    const inactiveTitle = page.locator("#sidePinnedList").getByRole("button",{name:invoiceTitle,exact:true}).locator(".side-title");
+    assert.equal(await inactiveTitle.evaluate(el=>getComputedStyle(el).whiteSpace),"nowrap");
     await page.locator("#sideFilterToggle").click();
     await page.locator("#sideSessionFilter").fill("invoice");
     await page.locator(".side-match-heading mark").filter({hasText:"Invoice"}).waitFor();

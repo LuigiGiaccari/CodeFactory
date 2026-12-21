@@ -1060,6 +1060,8 @@
     destination.moveBefore(by("sidePreviewPane"),null);
     fileReader.hidden = !open;
     header.hidden = open;
+    by("readerIdentity").hidden = !open;
+    backToChat.hidden = !open;
     expandPreview.setAttribute("aria-expanded",String(open));
     updateLayout();
     filePreview.scrollTo(left,top);
