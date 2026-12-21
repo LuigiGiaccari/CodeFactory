@@ -527,8 +527,10 @@ export function createChatHost(api) {
         const key = conversationKey;
         if (!sessionId || message.conversationKey !== key) return;
         const scope = {workspace,sessionId};
-        const instance = await getEngine();
+        const draftKey=locationKey()+"."+sessionId;
+        let instance;
         try {
+          instance = await getEngine();
           if (message.type === "createSchedule") {
             const {prompt,nextAt,remaining,intervalMinutes,model,profile} = message;
             await instance.scheduleFollowup({...scope,prompt,nextAt,remaining,intervalMinutes,model,profile});
@@ -539,10 +541,12 @@ export function createChatHost(api) {
           } else if (message.type === "cancelSchedule") {
             await instance.cancelScheduledFollowup({...scope,id:message.id});
           }
+          if (message.type==="createSchedule" || message.type==="editSchedule")
+            post("scheduleCommitted",{conversationKey:key,draftKey,edit:message.type==="editSchedule",draftRevision:message.draftRevision});
         } catch (error) {
           if (key === conversationKey) post("scheduleError",{conversationKey:key,message:error.message,expected:message.expected});
         }
-        if (key === conversationKey) await showSchedule(instance);
+        if (instance && key === conversationKey) await showSchedule(instance);
       } else if (message.type === "dismissFollowup") {
         if (message.conversationKey!==conversationKey || !sessionId || !Number.isSafeInteger(eligibleTurn) ||
             message.replyIndex!==eligibleTurn) return;

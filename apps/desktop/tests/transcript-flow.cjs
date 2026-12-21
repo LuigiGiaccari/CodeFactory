@@ -91,6 +91,7 @@ module.exports = async function verifyTranscript(app, page, workspace) {
     await page.locator(".reply-actions").getByText("Copied", {exact:true}).waitFor();
     assert.equal(await app.evaluate(() => globalThis.transcriptTestClipboard.text), source);
 
+    await require("./copy-user-prompt.cjs")(page,emit,()=>app.evaluate(()=>globalThis.transcriptTestClipboard.text));
     const prompt = "Keep **this** prompt literal.";
     await emit({type:"clear"}, {type:"resumed", history:[{role:"user", text:prompt}, {role:"assistant", text:source}]});
     await page.locator('#chat [data-role="user"]').getByText(prompt, {exact:true}).waitFor();

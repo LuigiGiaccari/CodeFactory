@@ -162,11 +162,11 @@ async function memory(frame) {
   await click(frame,"Conversation actions");
   await click(frame,"Memory");
   const dialog=frame.locator("#memoryDialog[open]");
-  for (const [label,value,text] of [["Personal","user",flow.userNote],["Workspace","workspace",flow.workspaceNote]]) {
+  for (const [label,text] of [["Personal",flow.userNote],["Workspace",flow.workspaceNote]]) {
     await select(dialog,"Memory scope",label);
     await dialog.getByRole("textbox",{name:"Note",exact:true}).fill(text);
     await click(dialog,"Save note");
-    await dialog.getByRole("option",{name:value+" · "+text,exact:true}).waitFor({state:"attached"});
+    await dialog.getByRole("option",{name:label+" · "+text,exact:true}).waitFor({state:"attached"});
   }
   await click(dialog,"Close memory");
 }

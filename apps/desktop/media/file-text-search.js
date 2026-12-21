@@ -4,6 +4,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   const folder = by("fileTextFolder"), pattern = by("fileTextPattern");
   const filters = by("fileTextFilters"), scope = by("fileTextScope"), chips = by("fileTextChips");
   const repository = by("fileTextRepository");
+  const matchCase = by("fileTextMatchCase"), wholeWord = by("fileTextWholeWord");
   let generation = 0, timer, pending, acceptFirst = false;
   const skipped = by("fileTextSkipped"), files = by("fileTextFile"), back = by("fileTextWorkspace");
   const navigation = by("matchNavigation");
@@ -104,12 +105,13 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
         cursor = Math.max(cursor,left);
       } else if (left) snippet.append("…");
       const mark = document.createElement("mark");
-      mark.textContent = query;
+      const sourceText = match.text.slice(match.snippetOffset,match.snippetOffset+query.length);
+      mark.textContent = sourceText;
       mark.dataset.occurrence = matches.length;
       mark.title = "Column " + match.column;
       const trailing = document.createTextNode(match.text.slice(match.snippetOffset+query.length));
       snippet.append(match.text.slice(cursor-left,match.snippetOffset),mark,trailing);
-      matches.push({row,mark,match,query});
+      matches.push({row,mark,match,query:sourceText});
       Object.assign(line,{left,text:match.text,end:start+query.length,trailing});
       row.setAttribute("aria-label",heading.textContent + ", line " + match.line + ", " + snippet.textContent);
     }
@@ -154,7 +156,8 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   }
   function fetchPage(query,next) {
     const scope = selectedPath ? {} : {folder:folder.value.trim() || undefined,fileGlob:pattern.value.trim() || undefined};
-    return search(query,selectedPath,{...scope,continuation:next},selectedPath ? selectedRepository : repository.value);
+    return search(query,selectedPath,{...scope,matchCase:matchCase.checked,wholeWord:wholeWord.checked,continuation:next},
+      selectedPath ? selectedRepository : repository.value);
   }
   function refresh() {
     invalidate();
@@ -175,6 +178,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   input.oninput = refresh;
   folder.oninput = pattern.oninput = () => { updateChips(); refresh(); };
   repository.onchange = refresh;
+  matchCase.onchange = wholeWord.onchange = refresh;
   function choose(index) {
     const item = matches[index];
     if (!item) return;

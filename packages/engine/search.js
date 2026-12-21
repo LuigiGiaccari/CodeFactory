@@ -118,7 +118,7 @@ async function* candidates(root, folder, signal, selectedPath) {
   }
 }
 
-export async function searchWorkspace({ query, mode = "text", folder = ".", fileGlob }, root, signal, {previewLocations = false, selectedPath, pageSize = matchLimit, cursor} = {}) {
+export async function searchWorkspace({ query, mode = "text", folder = ".", fileGlob }, root, signal, {previewLocations = false, selectedPath, pageSize = matchLimit, cursor, matchCase = true, wholeWord = false} = {}) {
   signal?.throwIfAborted();
   if (typeof query !== "string" || !query.trim() || query.length > 256 || /[\0\r\n]/u.test(query))
     throw new Error("Use a single-line literal search of 1 to 256 characters.");
@@ -131,6 +131,9 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
   // Both Git and the directory walker return slash-delimited relative names.
   const pathQuery = query.split(path.sep).join("/");
   const lowerQuery = (pathQuery.replace(/^(?:\.\/)+/,"") || pathQuery).toLowerCase();
+  const literal = query.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  const pattern = wholeWord ? "(?<![$\\p{ID_Continue}])" + literal + "(?![$\\p{ID_Continue}])" : literal;
+  const matcher = new RegExp(pattern,matchCase ? "gu" : "giu");
   // Only rank identifiers or qualified identifiers. Other queries stay literal.
   const isSymbol = /^[$_\p{ID_Start}][$\p{ID_Continue}]*(?:(?:\.|::)[$_\p{ID_Start}][$\p{ID_Continue}]*)*$/u.test(query);
   const exactSymbol = mode === "text" && isSymbol
@@ -219,11 +222,12 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
             signal?.throwIfAborted();
           }
           if (selectedPath) throughLine = number;
-          let at = line.indexOf(query,resume?.line === number ? resume.offset : 0);
-          if (at < 0) continue;
+          matcher.lastIndex = resume?.line === number ? resume.offset : 0;
+          let occurrence = matcher.exec(line);
+          if (!occurrence) continue;
           const whole = !previewLocations && exactSymbol?.exec(line);
-          if (whole) at = whole.index;
           do {
+            const at = whole ? whole.index : occurrence.index;
             if (previewLocations && totalMatches === pageSize) {
               nextCursor = {path:name,line:number,lineStart,offset:at,revision,bytesBeforeFile:bytes-length};
               break;
@@ -233,8 +237,8 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
             if (previewLocations) Object.assign(match,{column:at+1,snippetOffset:at-snippetStart});
             add(!previewLocations && exactSymbol && !whole ? 1 : 0, match);
             if (!previewLocations || full()) break;
-            at = line.indexOf(query,at + query.length);
-          } while (at >= 0);
+            occurrence = matcher.exec(line);
+          } while (occurrence);
           if (nextCursor || full()) break;
         }
       } else if (previewLocations) {

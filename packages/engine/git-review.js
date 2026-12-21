@@ -63,7 +63,7 @@ async function filePatch(run,root,set,path,signal,options) {
   return run([...set.args,...flags,...filter,"--patch","--unified=3","--",path],256*1024);
 }
 
-export async function listProjectDiffs(root,signal) {
+export async function listProjectDiffGroups(root,signal) {
   const run=diffRunner(root,signal);
   try {
     if ((await run(["rev-parse","--is-inside-work-tree"])).trim()!=="true")
@@ -74,12 +74,16 @@ export async function listProjectDiffs(root,signal) {
     throw error;
   }
   const sets=await scopes(run,"uncommitted");
-  const groups=await Promise.all(sets.map(set=>listPaths(run,set)));
+  return Object.fromEntries(await Promise.all(sets.map(async set=>[set.name,await listPaths(run,set)])));
+}
+
+export async function listProjectDiffs(root,signal) {
+  const groups=await listProjectDiffGroups(root,signal);
   const files=[],limit=2000;
-  for (const [index,paths] of groups.entries()) {
+  for (const [kind,paths] of Object.entries(groups)) {
     for (const path of paths) {
       if (files.length===limit) return {files,truncated:true};
-      files.push({path,kind:sets[index].name});
+      files.push({path,kind});
     }
   }
   return {files,truncated:false};
