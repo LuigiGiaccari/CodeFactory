@@ -341,8 +341,9 @@ function createDesktopTranscript(chat, openRestart) {
     return text.slice(0,promptLength);
   }
 
-  function showUserTurn(article,text,attachments) {
-    const prompt = renderPrompt(article,text,attachments);
+  function showUserTurn(article,text,attachments,promptLength) {
+    const displayed = renderPrompt(article,text,attachments);
+    const prompt = Number.isSafeInteger(promptLength) && promptLength >= 0 ? displayed.slice(0,promptLength) : displayed;
     article.querySelector(".prompt-actions")?.remove();
     if (!prompt) return;
     const actions = element("footer","prompt-actions");
@@ -352,7 +353,7 @@ function createDesktopTranscript(chat, openRestart) {
     article.append(actions);
   }
 
-  function row(label, text, prepend, index, work, attachments, restartable=true) {
+  function row(label, text, prepend, index, work, attachments, restartable=true, promptLength) {
     const user = label === "You";
     const article = element("article", "chat-turn");
     article.dataset.role = user ? "user" : "assistant";
@@ -364,7 +365,7 @@ function createDesktopTranscript(chat, openRestart) {
     let writer;
     if (user) {
       if (!restartable) article.dataset.restartable = "false";
-      showUserTurn(article,text,attachments);
+      showUserTurn(article,text,attachments,promptLength);
       if (restartable && Number.isSafeInteger(index)) setUserIndex(article,index);
     } else {
       body.classList.add("reply-markdown");

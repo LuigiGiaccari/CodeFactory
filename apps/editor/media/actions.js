@@ -124,7 +124,8 @@ function memoryControls(by,post) {
     const match=term ? body.toLowerCase().indexOf(term.toLowerCase()) : -1;
     const start=Math.max(0,match-24);
     const snippet=(start?"…":"")+body.slice(start,Math.max(start+80,match+term.length));
-    const label=note ? note.scope+" · "+snippet : id ? "Removed note" : "New note";
+    const scopeName=note && ({user:"Personal",workspace:"Workspace",project:"Project"}[note.scope] ?? note.scope);
+    const label=note ? scopeName+" · "+snippet : id ? "Removed note" : "New note";
     return label+(drafts.has(id)?" · Unsaved":"");
   }
   function filterNotes(preferred=preferredNote) {

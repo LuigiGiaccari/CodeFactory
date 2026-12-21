@@ -13,7 +13,7 @@ const queueScript = await fs.readFile(new URL("../../desktop/media/followup-queu
 // Drive the packaged chat script through the two real message interfaces.
 // Hosting only the DOM operations used here lets a test deliver replies in an
 // exact order, including after a user has closed one modal and opened another.
-function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
+function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary=false}={}) {
   const elements = new Map(), sent = [];
   let active, receive;
   const get = id => {
@@ -33,9 +33,9 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   };
   get("prompt").form=get("form");
   get("prompt").maxLength=200000;
-  const storage = {get length(){return saved.size;},key:i=>[...saved.keys()][i],
-    getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value),removeItem:key=>saved.delete(key)};
-  const transport = {postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;},
+  const storage = data=>({get length(){return data.size;},key:i=>[...data.keys()][i],
+    getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)});
+  const transport = {secondary,postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;},
     getState:()=>saved.get("state"),setState:state=>saved.set("state",state)};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
   const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
@@ -53,7 +53,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   });
   if (withQueue) window.createDesktopFollowupQueue=vm.runInNewContext(queueScript+"\ncreateDesktopFollowupQueue",{document});
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
-  vm.runInNewContext(client==="desktop" ? desktopPaste+"\n"+script : script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage,CustomEvent,crypto:{randomUUID},
+  vm.runInNewContext(client==="desktop" ? desktopPaste+"\n"+script : script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage(saved),sessionStorage:storage(new Map()),CustomEvent,crypto:{randomUUID},
     markdownReply:()=>({append(){}}),showConversationPrompt:(node,text)=>{node.textContent=text;},
     ...(client==="editor" && {acquireVsCodeApi:()=>transport})});
   if (client==="desktop") receive({type:"desktopSetup",workspace:"example",profileName:"test.json"});
@@ -439,10 +439,10 @@ for (const client of ["desktop","editor"]) test(client+" searches request snapsh
   assert.equal(ui.get("requestPreviews").childElementCount,0);
 });
 
-for (const client of ["desktop","editor"]) test(client+" restores schedule drafts per conversation across reloads and clears only the committed revision",()=>{
+for (const mode of ["desktop","desktop tab","editor"]) test(mode+" restores schedule drafts per conversation across reloads and clears only the committed revision",()=>{
   const saved=new Map();
   function open(id) {
-    const ui=view(client,{saved});
+    const ui=view(mode==="editor"?"editor":"desktop",{saved,secondary:mode==="desktop tab"});
     ui.receive({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id});
     ui.receive({type:"ready",sessions:[{sessionId:id}],sessionId:id,conversationKey:id,modelCatalog:[],favoriteModels:[],presets:[]});
     ui.click("manageSchedule");
@@ -452,9 +452,6 @@ for (const client of ["desktop","editor"]) test(client+" restores schedule draft
   const prompt=first.get("schedulePrompt");
   prompt.value="Check the published release.";
   prompt.oninput({target:prompt});
-  first.get("scheduleForm").onsubmit({preventDefault(){}});
-  const submitted=first.sent.at(-1);
-  assert.ok(submitted.draftRevision);
   assert.equal(open("two").get("schedulePrompt").value,"");
   const restored=open("one");
   assert.equal(restored.get("schedulePrompt").value,prompt.value);
@@ -462,9 +459,16 @@ for (const client of ["desktop","editor"]) test(client+" restores schedule draft
   const newer=restored.get("schedulePrompt");
   newer.value="Keep my newer draft.";
   newer.oninput({target:newer});
+  first.get("scheduleForm").onsubmit({preventDefault(){}});
+  const submitted=first.sent.at(-1);
+  assert.ok(submitted.draftRevision);
   first.receive({type:"scheduleCommitted",conversationKey:"one",draftKey:"project.one",draftRevision:submitted.draftRevision});
   assert.equal(open("one").get("schedulePrompt").value,newer.value);
   restored.click("discardScheduleDraft");
+  assert.equal(open("one").get("schedulePrompt").value,"");
+  newer.value="Clear when this conversation is deleted.";
+  newer.oninput({target:newer});
+  restored.receive({type:"deletedChatDraft",draftKey:"project.one"});
   assert.equal(open("one").get("schedulePrompt").value,"");
 });
 

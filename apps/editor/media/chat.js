@@ -314,12 +314,15 @@ function conversationCitation(label,target) {
   const agents = subagentInspector(chat,by("subagentCount"),(start,id)=>
     post("subagentConversation",{conversationKey:reportingKey,start,id}));
   let schedule, reservedSchedule;
-  let scheduleDraft = "", editingSchedule, savingScheduleEdit=false;
+  let scheduleDraft = "", editingSchedule, savingScheduleEdit=false, scheduleFormRevision;
   const scheduleFields=["schedulePrompt","scheduleAt","scheduleFrequency","scheduleCount","scheduleInterval"];
   const scheduleSuffix=()=>editingSchedule ? ".scheduleEdit" : ".scheduleNew";
   function savedScheduleForm(key,suffix) {
     if (!key) return;
-    try { return JSON.parse(readDraft(key+suffix) || "null"); } catch { return null; }
+    try { return JSON.parse(readDraft(key+suffix,true) || "null"); } catch { return null; }
+  }
+  function removeScheduleForm(key,suffix,revision) {
+    if (revision && savedScheduleForm(key,suffix)?.revision===revision) saveDraft(key+suffix,"",true);
   }
   function showScheduleDraft(dirty) {
     const label=by("scheduleDraftStatus");
@@ -330,7 +333,8 @@ function conversationCitation(label,target) {
   function keepScheduleForm() {
     if (!draftKey) return;
     const values=Object.fromEntries(scheduleFields.map(id=>[id,by(id).value]));
-    saveDraft(draftKey+scheduleSuffix(),JSON.stringify({values,expected:editingSchedule,revision:crypto.randomUUID()}));
+    scheduleFormRevision=crypto.randomUUID();
+    saveDraft(draftKey+scheduleSuffix(),JSON.stringify({values,expected:editingSchedule,revision:scheduleFormRevision}),true);
     showScheduleDraft(true);
   }
   const defaultScheduleHelp=by("saveSchedule").ariaDescription;
@@ -377,6 +381,7 @@ function conversationCitation(label,target) {
   by("scheduleFrequency").onchange=changeScheduleTime;
   for (const id of ["scheduleCount","scheduleAt","scheduleInterval"]) by(id).oninput=changeScheduleTime;
   function fillScheduleForm(item,draft) {
+    scheduleFormRevision=draft?.revision;
     updateScheduleDraft(item ? item.prompt : composerText());
     by("schedulePrompt").value=scheduleDraft;
     by("scheduleAt").value=localScheduleTime(item?.nextAt ?? Date.now()+20*60000);
@@ -428,7 +433,7 @@ function conversationCitation(label,target) {
     by("schedulePrompt").focus();
   };
   by("cancelScheduleEdit").onclick = () => {
-    if (draftKey) saveDraft(draftKey+".scheduleEdit","");
+    removeScheduleForm(draftKey,".scheduleEdit",scheduleFormRevision);
     editingSchedule=undefined;
     by("scheduleStatus").textContent="";
     fillScheduleForm(null,savedScheduleForm(draftKey,".scheduleNew"));
@@ -436,7 +441,7 @@ function conversationCitation(label,target) {
     by(schedule ? "editSchedule" : "schedulePrompt").focus();
   };
   by("discardScheduleDraft").onclick=()=>{
-    if (draftKey) saveDraft(draftKey+".scheduleNew","");
+    removeScheduleForm(draftKey,".scheduleNew",scheduleFormRevision);
     fillScheduleForm();
     by("scheduleStatus").textContent="";
     by("schedulePrompt").focus();
@@ -456,7 +461,7 @@ function conversationCitation(label,target) {
       by("scheduleAt").focus();
       return;
     }
-    const fields={conversationKey:reportingKey,draftRevision:savedScheduleForm(draftKey,scheduleSuffix())?.revision,
+    const fields={conversationKey:reportingKey,draftRevision:scheduleFormRevision,
       prompt:scheduleDraft,remaining:repeat ? Number(by("scheduleCount").value) : 1,
       ...(repeat && {intervalMinutes:Number(by("scheduleInterval").value)}),nextAt};
     if (editingSchedule) {
@@ -638,12 +643,12 @@ function conversationCitation(label,target) {
     if (parent && retryButton.parentElement!==parent) parent.append(retryButton);
     retryButton.hidden=!failedMessage;
   }
-  function readDraft(key) {
+  function readDraft(key,shared=false) {
     if (editor) return editor.getState()?.[key] || "";
-    const storage=transport.secondary ? sessionStorage : localStorage;
+    const storage=transport.secondary && !shared ? sessionStorage : localStorage;
     return storage.getItem("codefactory.draft."+key) || "";
   }
-  function saveDraft(key,text) {
+  function saveDraft(key,text,shared=false) {
     if (!key) return;
     if (editor) {
       const state={...editor.getState()};
@@ -651,7 +656,7 @@ function conversationCitation(label,target) {
       else delete state[key];
       editor.setState(state);
     } else {
-      const storage=transport.secondary ? sessionStorage : localStorage;
+      const storage=transport.secondary && !shared ? sessionStorage : localStorage;
       if (text) storage.setItem("codefactory.draft."+key,text);
       else storage.removeItem("codefactory.draft."+key);
     }
@@ -915,9 +920,9 @@ function conversationCitation(label,target) {
     time.textContent = label+" · "+endTime.format(date);
     article.append(time);
   }
-  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,thinking,turnEnd,subagents}={}) {
+  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,promptLength,thinking,turnEnd,subagents}={}) {
     if (transcript) {
-      const result = transcript.row(label, text, prepend, thinking ? undefined : index, work, attachments,!sideQuestion && !steering);
+      const result = transcript.row(label, text, prepend, thinking ? undefined : index, work, attachments,!sideQuestion && !steering,promptLength);
       const article = prepend ? chat.firstElementChild : chat.lastElementChild;
       for (const agent of subagents || []) agents.show(article,agent,index);
       if (thinking) markThinking(article,index);
@@ -1044,10 +1049,8 @@ function conversationCitation(label,target) {
     if (m.type === "scheduleState" && m.conversationKey === reportingKey) drawSchedule(m.item);
     if (m.type === "scheduleCommitted") {
       const suffix=m.edit ? ".scheduleEdit" : ".scheduleNew";
-      if (m.draftRevision && savedScheduleForm(m.draftKey,suffix)?.revision===m.draftRevision) {
-        saveDraft(m.draftKey+suffix,"");
-        if (m.draftKey===draftKey) showScheduleDraft(false);
-      }
+      removeScheduleForm(m.draftKey,suffix,m.draftRevision);
+      if (m.draftKey===draftKey && scheduleFormRevision===m.draftRevision) showScheduleDraft(false);
       if (m.conversationKey===reportingKey) by("scheduleForm").inert=false;
     }
     if (m.type === "scheduleEdited" && m.conversationKey===reportingKey && editingSchedule && matchesSchedule(editingSchedule,m.expected)) {
@@ -1671,7 +1674,7 @@ function conversationCitation(label,target) {
     const sideQuestion = !queued && savedSession && by("sideQuestion").checked;
     if (sideQuestion) by("sideQuestion").checked=false;
     submittedAt = clock();
-    row("You", text || imageNames.map(name => "Image: "+name).join("\n"),false,undefined,undefined,{sideQuestion});
+    row("You", text || imageNames.map(name => "Image: "+name).join("\n"),false,undefined,undefined,{sideQuestion,promptLength:text.length});
     outgoingRow=chat.lastElementChild;
     showLatest();
     failedMessage="";
