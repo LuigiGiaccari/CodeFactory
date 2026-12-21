@@ -943,6 +943,8 @@
     by("sideSelectionCount").textContent=message;
     addSelection.disabled = !isPaneVisible("files") || !previewId || !conversationKey ||
       locked || addingSelection || !valid;
+    addSelection.dataset.unavailableReason = addingSelection ? "Attaching the selection…" :
+      selectedRows && !valid ? message : "Select lines in a file first.";
     askSelection.disabled = addSelection.disabled;
   }
   function validateRange() {
@@ -975,7 +977,7 @@
       repository:selectedRepository,repositoryLabel:selectedRepositoryLabel});
   };
   let pickerPosition;
-  const inFilePicker = element => element?.closest?.("#quickOpenDialog, #commandPalette");
+  const inFilePicker = element => element?.closest?.("#quickOpenDialog, #commandPalette, #toolsToggle, #openCommandPalette");
   filePreview.addEventListener("blur",event=>{
     if (previewId && inFilePicker(event.relatedTarget)) {
       pickerPosition = {start:filePreview.selectionStart,end:filePreview.selectionEnd,direction:filePreview.selectionDirection,
@@ -1551,8 +1553,9 @@
     }
   }
   const observer = new MutationObserver(updateBrowserBounds);
-  for (const menu of document.querySelectorAll(".workbench-menu"))
-    menu.addEventListener("toggle", updateBrowserBounds);
+  document.addEventListener("toggle",event=>{
+    if (event.target.matches(".workbench-menu")) updateBrowserBounds();
+  },true);
   for (const dialog of document.querySelectorAll("dialog")) observer.observe(dialog, { attributes:true, attributeFilter:["open"] });
   new ResizeObserver(updateBrowserBounds).observe(by("sideViewport"));
   window.addEventListener("resize", updateBrowserBounds);

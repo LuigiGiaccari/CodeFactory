@@ -311,10 +311,10 @@ for (const client of ["desktop","editor"]) test(client+" reviews a workflow in i
 for (const client of ["desktop","editor"]) test(client+" inspects, filters and pages individual inferences",()=>{
   const ui=view(client), conversationKey="chart";
   ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});
-  const summary={calls:4,tokens:{totalTokens:20},models:[{model:"small",calls:3},{model:"large",calls:1}]};
+  const summary={calls:4,tokens:{totalTokens:20},models:[{model:"small",calls:3},{model:"large",calls:1,failedCalls:1}]};
   ui.receive({type:"cost",cost:summary});
   ui.click("openInsights");
-  const call=index=>({index,model:index===3?"large":"small",kind:"completion",status:"success",
+  const call=index=>({index,model:index===3?"large":"small",kind:"completion",status:index===3?"failed":"success",
     tokenMix:{read:2,write:1,input:3,output:4,unclassified:0,inputReported:true},usage:{inputTokens:6,cachedInputTokens:2,cacheWriteTokens:1,outputTokens:4},
     cost:{currency:"USD",source:"estimated",amount:0.03}});
   const state={type:"requestInsights",conversationKey,requests:[],budget:{currency:"USD",amount:5},startedAt:"2026-01-02T03:04:00Z"};
@@ -328,12 +328,33 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   assert.match(ui.get("inferenceDetails").textContent,/Cache read 2/);
   ui.get("inferenceModel").value="model:large";
   ui.get("inferenceModel").onchange();
+  assert.equal(ui.sent.at(-1).model,"large");
+  assert.equal(ui.sent.at(-1).before,undefined);
+  const previousTicket=ui.sent.at(-1).ticket;
+  assert.match(ui.get("inferencePage").textContent,/Loading/);
+  ui.click("failedInferences");
+  assert.equal(ui.sent.at(-1).failures,true);
+  assert.equal(ui.sent.at(-1).model,"large");
+  ui.receive({...state,ticket:previousTicket,inferences:[call(1)],before:1});
+  assert.equal(ui.get("inferenceChart").childElementCount,0);
+  page([3],null);
   assert.equal(ui.get("inferenceChart").childElementCount,1);
+  assert.equal(ui.get("inferenceDebug").open,true);
+  assert.equal(JSON.parse(ui.get("inferenceJson").textContent).index,3);
+  assert.match(ui.get("inferencePage").textContent,/1 of 1 matching call/);
+  assert.equal(ui.get("olderInferences").hidden,true);
+  ui.click("failedInferences");
+  assert.equal(ui.sent.at(-1).model,"large");
+  assert.equal(ui.sent.at(-1).failures,undefined);
+  page([3],null);
+  ui.get("inferenceModel").value="";
+  ui.get("inferenceModel").onchange();
+  assert.equal(ui.sent.at(-1).model,undefined);
+  page([3,4],2);
   ui.click("olderInferences");
   assert.equal(ui.sent.at(-1).before,2);
   page([1,2],null,{requestedBefore:2});
-  assert.equal(ui.get("inferenceChart").childElementCount,0);
-  assert.match(ui.get("inferencePage").textContent,/0 matching/);
+  assert.equal(ui.get("inferenceChart").childElementCount,2);
   assert.equal(ui.get("olderInferences").hidden,true);
   ui.click("newerInferences");
   assert.equal(ui.sent.at(-1).before,undefined);
@@ -1050,6 +1071,8 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("routerReload").textContent,"Discard edits and reload");
     assert.deepEqual(rows(),["b","a"]);
     ui.click("routerReload");
+    assert.ok(ui.get("settingsDiscardDialog").open);
+    ui.click("settingsDiscard");
     respond(undefined,[profiles[0],{...profiles[1],priority:["b"]}]);
     assert.deepEqual(rows(),["b"]);
     ui.click("routerReset");
@@ -1062,7 +1085,15 @@ for (const client of ["editor","desktop"]) {
     assert.match(ui.get("routerStatus").textContent,/Saved/);
     assert.equal(ui.get("routerSave").disabled,true);
     moves(1)[0].onclick();
+    assert.equal(ui.get("routerUnsaved").hidden,false);
     ui.click("routerClose");
+    assert.ok(ui.get("settingsDiscardDialog").open);
+    ui.click("settingsKeepEditing");
+    assert.ok(ui.get("routerDialog").open);
+    assert.deepEqual(rows(),["b","a"]);
+    ui.get("routerDialog").oncancel({preventDefault(){}});
+    ui.click("settingsDiscard");
+    assert.equal(ui.get("routerDialog").open,false);
     assert.equal(ui.sent.at(-1),reset);
     ui.click("routerSettings");
     const late=ui.sent.at(-1);
@@ -1191,6 +1222,11 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("mcpFields").disabled,false);
     assert.equal(ui.get("mcpCommand").value,"other program");
     ui.click("mcpReload");
+    assert.ok(ui.get("settingsDiscardDialog").open);
+    ui.click("settingsKeepEditing");
+    assert.equal(ui.get("mcpCommand").value,"other program");
+    ui.click("mcpReload");
+    ui.click("settingsDiscard");
     ui.receive({...reply,revision:"version2",ticket:ui.sent.at(-1).ticket});
     assert.equal(ui.get("mcpForm").hidden,true);
     ui.get("mcpList").children[0].children[2].onclick();

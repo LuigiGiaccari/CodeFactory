@@ -91,6 +91,7 @@ async function checkStalePreview(page) {
 }
 
 module.exports = async function verifySelections(app,page,workspace,requests) {
+  await require("./attachment-palette.cjs")(app,page,workspace);
   const before=requests.length, id=await page.locator("#sessions").inputValue();
   assert.ok(id);
   const file=path.join(workspace,"src","selections.js");

@@ -8,14 +8,26 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("aboutPlatform").textContent = platform;
   document.getElementById("copyBuildInfo").onclick = async () => {
     try {
-      await window.codefactory.copyText(["CodeFactory " + currentVersion, "Source commit: " + (commit || "Unavailable") + suffix, "Platform: " + platform].join("\n"));
+      const paths = await window.codefactory.installation();
+      await window.codefactory.copyText(["CodeFactory " + currentVersion, "Source commit: " + (commit || "Unavailable") + suffix,
+        "Platform: " + platform, "Executable: " + paths.executable, "Desktop data folder: " + paths.dataFolder,
+        "Provider profile: " + paths.profile].join("\n"));
       copyStatus.textContent = "Build info copied.";
     } catch { copyStatus.textContent = "Could not copy build info."; }
   };
-  window.codefactory.onMessage(message => {
+  window.codefactory.onMessage(async message => {
     if (message.type !== "desktopMenu") return;
     if (message.id === "about") {
-      if (!about.open) { copyStatus.textContent = ""; about.showModal(); }
+      if (!about.open) {
+        copyStatus.textContent = "";
+        const fields = [document.getElementById("aboutExecutable"),document.getElementById("aboutDataFolder"),document.getElementById("aboutProfile")];
+        fields.forEach(field => { field.textContent = "Loading…"; });
+        about.showModal();
+        try {
+          const {executable,dataFolder,profile} = await window.codefactory.installation();
+          fields.forEach((field,index) => { field.textContent = [executable,dataFolder,profile][index]; });
+        } catch { fields.forEach(field => { field.textContent = "Unavailable"; }); }
+      }
       return;
     }
     if (document.querySelector("dialog[open]")) return;

@@ -1,0 +1,62 @@
+const assert = require("node:assert/strict");
+
+module.exports = async function verifyUsageModelHistory(app,page,workspace) {
+  const {withSession}=await import("../../../packages/engine/sessions.js");
+  const home=await app.evaluate(()=>process.env.CODEFACTORY_HOME);
+  const id=await withSession(home,workspace,undefined,async(session,_root,save)=>{
+    session.title="Archived model history";
+    session.messages=[{role:"user",content:"Compare the recorded calls."}];
+    session.ledger=Array.from({length:370},(_,i)=>({
+      model:i<210 && i%2===0 ? "early" : "recent",
+      status:i===200 || i===369 ? "failed" : "success",
+      kind:"completion",usage:{inputTokens:16,outputTokens:4},
+    }));
+    await save();
+    return session.sessionId;
+  });
+  await page.locator("#new").click();
+  await page.locator('[data-session-id="'+id+'"]').click();
+  await page.locator("#chat").getByText("Compare the recorded calls.",{exact:true}).waitFor();
+  await page.locator("#openInsights").click();
+  const section=page.locator("#usageInferenceDetails");
+  if (await section.getAttribute("open")===null) await section.locator(":scope > summary").click();
+  const bars=section.locator("#inferenceChart button");
+  await section.locator('#inferenceChart [data-index="370"][aria-pressed="true"]').waitFor();
+  assert.equal(await bars.count(),100);
+  assert.equal(await section.locator('#inferenceChart [aria-label*=" · early · "]').count(),0);
+  const model=section.locator("#inferenceModel"), earlier=section.locator("#olderInferences"), newer=section.locator("#newerInferences");
+  await model.selectOption({label:"early"});
+  const waitSelected=index=>section.locator('#inferenceChart [data-index="'+index+'"][aria-pressed="true"]').waitFor();
+  await waitSelected(209);
+  assert.equal(await bars.count(),100);
+  assert.ok(await section.locator('#inferenceChart [aria-pressed="true"]').evaluate(bar=>{
+    const bounds=bar.parentElement.getBoundingClientRect(),selected=bar.getBoundingClientRect();
+    return selected.left>=bounds.left-1 && selected.right<=bounds.right+1;
+  }));
+  assert.equal(await section.locator('#inferenceChart [aria-label*=" · recent · "]').count(),0);
+  assert.match(await section.locator("#inferencePage").textContent(),/100 of 105 matching calls/);
+  assert.match(await section.locator("#inferenceTotals").textContent(),/105 recorded calls/);
+  await earlier.click();
+  await waitSelected(9);
+  assert.deepEqual(await bars.evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.index))),[1,3,5,7,9]);
+  assert.ok(await earlier.isHidden());
+  await newer.click();
+  await waitSelected(209);
+  assert.ok(await newer.isHidden());
+  const failed=section.getByRole("button",{name:"Failed calls (1)",exact:true});
+  await failed.click();
+  await waitSelected(201);
+  const debug=JSON.parse(await section.locator("#inferenceDebug[open] #inferenceJson").innerText());
+  assert.deepEqual([debug.index,debug.model,debug.status],[201,"early","failed"]);
+  assert.equal(await bars.count(),1);
+  assert.ok(await earlier.isHidden());
+  await model.selectOption({label:"All models"});
+  await waitSelected(370);
+  assert.equal(await bars.count(),2);
+  await section.getByRole("button",{name:"Failed calls (2)",exact:true}).click();
+  await section.locator('#inferenceChart [data-index="369"]').waitFor();
+  assert.equal(await bars.count(),100);
+  await page.locator("#closeInsights").click();
+  await page.locator("#new").click();
+  console.log("Usage history finds all 105 earlier model calls, pages through them, and opens Debug on the selected model's failed call.");
+};

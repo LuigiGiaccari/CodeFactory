@@ -118,6 +118,10 @@ function emptyTokenMix() {
   return {read:0,write:0,input:0,output:0,unclassified:0,incompleteCalls:0,inputReported:false};
 }
 
+export function inferenceModel(entry) {
+  return typeof entry.model === "string" && entry.model ? entry.model : null;
+}
+
 // Expose accounting data only. Request bodies and response text are not part
 // of the persistent usage ledger or a conversation summary export.
 export function inferenceUsage(entry,index) {
@@ -127,7 +131,7 @@ export function inferenceUsage(entry,index) {
   const {source,amount:price,currency} = entry.cost ?? {};
   const cost = ["estimated","measured"].includes(source) && amount(price) !== undefined && currencyCode(currency)
     ? {source,amount:price,currency:currencyCode(currency)} : {source:"unknown",amount:null,currency:null};
-  return {index,model:entry.model ?? null,kind:entry.kind ?? "completion",status:entry.status ?? "success",
+  return {index,model:inferenceModel(entry),kind:entry.kind ?? "completion",status:entry.status ?? "success",
     usage:usage ?? null,cost,tokenMix};
 }
 
@@ -205,7 +209,7 @@ export function accumulateCosts(entries, previous) {
     totals.set(null,{...previousTotals,model:null});
   const batches = new Map();
   for (const entry of entries) {
-    const model = typeof entry.model === "string" && entry.model ? entry.model : null;
+    const model = inferenceModel(entry);
     if (!batches.has(model)) batches.set(model,[]);
     batches.get(model).push(entry);
   }

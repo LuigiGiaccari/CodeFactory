@@ -1,4 +1,4 @@
-function routerSettingsControls(by, post, estimateDraft) {
+function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
   const trigger = by("routerSettings"), dialog = by("routerDialog"), preset = by("routerPreset");
   const list = by("routerOrder"), candidate = by("routerCandidate"), status = by("routerStatus");
   const suggestion = by("suggestionModel");
@@ -20,7 +20,7 @@ function routerSettingsControls(by, post, estimateDraft) {
     by("routerEditor").inert = !!pending;
     save.disabled = !!pending || !dirty();
     close.disabled = pending?.write === true;
-    close.textContent = dirty() ? "Cancel" : "Close";
+    by("routerUnsaved").hidden = !dirty();
     reload.disabled = !!pending;
   }
   function render(focusId, focusAction) {
@@ -130,9 +130,17 @@ function routerSettingsControls(by, post, estimateDraft) {
     dialog.showModal();
     request(false);
   };
-  reload.onclick = () => request(false);
-  close.onclick = () => { if (!pending?.write) dialog.close(); };
-  dialog.oncancel = event => { if (pending?.write) event.preventDefault(); };
+  function leaveOrder(action) {
+    if (pending?.write) return;
+    if (dirty()) confirmDiscard(dialog, "Discard unsaved model order?", action);
+    else action();
+  }
+  reload.onclick = () => leaveOrder(() => request(false));
+  close.onclick = () => leaveOrder(() => dialog.close());
+  dialog.oncancel = event => {
+    event.preventDefault();
+    close.onclick();
+  };
   save.onclick = () => request(true);
   suggestion.onchange = () => request(true,true);
   return message => {

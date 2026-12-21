@@ -284,8 +284,25 @@ function conversationCitation(label,target) {
   }, !editor);
   const permissions = actPermissionControls(by, post);
   const customizations = customizationControls(by,post,estimateDraft);
-  const mcpSettings = mcpServerControls(by, post, estimateDraft);
-  const routerSettings = routerSettingsControls(by, post, estimateDraft);
+  const discardDialog = by("settingsDiscardDialog");
+  let discardOwner;
+  function confirmDiscard(owner, heading, discard) {
+    discardOwner = owner;
+    by("settingsDiscardHeading").textContent = heading;
+    by("settingsKeepEditing").onclick = () => discardDialog.close();
+    by("settingsDiscard").onclick = () => {
+      discardDialog.close();
+      if (owner.open) discard();
+    };
+    discardDialog.showModal();
+  }
+  for (const owner of [by("mcpDialog"), by("routerDialog")]) {
+    owner.addEventListener("close", () => {
+      if (discardOwner === owner && !owner.open && discardDialog.open) discardDialog.close();
+    });
+  }
+  const mcpSettings = mcpServerControls(by, post, estimateDraft, confirmDiscard);
+  const routerSettings = routerSettingsControls(by, post, estimateDraft, confirmDiscard);
   let before;
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before,conversationKey:reportingKey});};
   const chat = by("chat"),
