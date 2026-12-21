@@ -217,7 +217,8 @@ exports.run = async function run(vscode = require("vscode")) {
       assert.equal(await frame.locator("#includeTranscript").isChecked(), false);
       await frame.locator("#description").fill("Review this answer.");
       await frame.getByRole("button", { name: "Save local report" }).click();
-      await frame.locator("#showReport").waitFor();
+      await frame.locator("#reportDialog[open] #localReportPath").waitFor();
+      await frame.locator("#dismissReport").click();
       await frame.locator("#previewIssue").click();
       await frame.locator("#issueDialog[open]").waitFor();
       assert.ok(await frame.locator("#issueTitle").inputValue());

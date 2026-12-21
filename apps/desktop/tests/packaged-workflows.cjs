@@ -14,7 +14,7 @@ const quality = require("../../../tests/quality-fixture.cjs");
 const restart = require("../../../tests/restart-fixture.cjs");
 const attachments = require("../../../tests/attachment-fixture.cjs");
 const parallel = require("../../editor/tests/parallel-ui.cjs");
-const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
+const { clickTool } = require("../../editor/tests/conversation-tools.cjs");
 const exec = promisify(execFile);
 
 const sampleText = "Forecast < target & within tolerance.\n";
@@ -345,12 +345,29 @@ async function main() {
     await checkCommandReview(refused, root);
     const waiting = page.locator('#sideHierarchy [aria-current="true"] [data-status="waiting"]');
     await waiting.waitFor({state:"attached"});
+    const nativeReview = await app.browserWindow(refused);
+    await refused.getByRole("button",{name:"Review later"}).click();
+    const {openTab,closeTab} = require("./conversation-tab.cjs");
+    const peer = await openTab(app,() => page.locator("#newConversationTab").click());
+    await peer.getByRole("tab",{name:/Approval needed/}).waitFor();
+    assert.equal(await nativeReview.evaluate(win => win.isVisible()),false);
+    const peerReview = await openReview(app,() => send(peer,"propose concurrent-review.txt"));
+    await peerReview.getByText("Create file",{exact:true}).waitFor();
+    await peerReview.getByRole("button",{name:"Apply change"}).click();
+    await waitIdle(peer);
+    assert.equal(await fs.readFile(path.join(root,"concurrent-review.txt"),"utf8"),sampleText);
+    await assert.rejects(fs.stat(path.join(root,".test-runs")),{code:"ENOENT"});
+    assert.equal(await nativeReview.evaluate(win => win.isVisible()),false);
+    await closeTab(peer);
+    await refused.getByRole("button",{name:"Run once"}).waitFor();
+    assert.ok(await nativeReview.evaluate(win => win.isVisible()));
+    await nativeReview.dispose();
     await refused.getByRole("button", {name: "Decline"}).click();
     await waiting.waitFor({state:"detached"});
     await page.getByText(repair.denied, {exact: true}).waitFor();
     await waitIdle(page);
     await assert.rejects(fs.stat(path.join(root, ".test-runs")), {code: "ENOENT"});
-    pass("The real command dialog defaults to Decline and reports a refusal");
+    pass("A parked command review stayed pending while a second tab approved its own edit, then returned to the original tab for a refusal");
 
     await page.locator("#new").click();
     // Keep repair accounting deterministic across a restart and exercise the per-chat opt-out.
@@ -466,11 +483,10 @@ async function main() {
     await clickTool(page,"#report");
     await page.locator("#description").fill("Review the test repair.");
     await page.getByRole("button", {name: "Save local report"}).click();
-    await openTools(page);
-    await page.locator("#showReport").waitFor();
-    await page.keyboard.press("Escape");
-    const [reportName] = await fs.readdir(path.join(home, "reports"));
-    const report = JSON.parse(await fs.readFile(path.join(home, "reports", reportName), "utf8"));
+    const reportPath = page.locator("#reportDialog[open] #localReportPath");
+    await reportPath.waitFor();
+    const report = JSON.parse(await fs.readFile(await reportPath.textContent(),"utf8"));
+    await page.locator("#dismissReport").click();
     assert.equal(report.sessionId, repairId);
     assert.equal(report.cost.calls, 6);
     assert.equal(report.lastOutcome, "complete");

@@ -321,7 +321,9 @@
   <p id="issueReportingScope" role="status"></p>
   <button id="saveIssueReporting" type="button" disabled>Save reporting preference</button>
   <button id="lastAutomaticIssue" type="button" hidden>Open last automatic issue</button></div>
-  <div class="tools"><button id="reviewReportIssue" type="submit">Review GitHub issue…</button><button id="saveLocalReport" type="submit">Save local report</button>
+  <div class="tools"><button id="saveLocalReport" type="submit">Save local report</button><button id="openLocalReport" type="button" hidden>Open JSON file</button><button id="reviewReportIssue" type="submit" hidden>Review GitHub issue…</button></div>
+  <p id="localReportResult" role="status" hidden>Last saved report<br><code id="localReportPath"></code></p><p id="localReportStatus" role="status" hidden></p>
+  <div class="tools">
     <button id="openDraftIssueForm" type="button" hidden>Open blank GitHub issue</button>
     <button id="draftFix" type="button">Add fix request to draft</button><button id="dismissReport" type="button">Cancel</button></div>
 </form></dialog>

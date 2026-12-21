@@ -166,16 +166,26 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   await frame.locator("#troubleshoot").click();
   await frame.locator("#includeTranscript").check();
   await frame.locator("#description").fill("Report the catalog comparison.");
-  await frame.locator("#reviewReportIssue").click();
-  const issue=frame.locator("#issueDialog[open]");
-  const files=issue.locator("#issueAttachmentFiles li");
-  await files.filter({hasText:"diagnostics.json"}).waitFor();
-  await files.filter({hasText:"conversation.txt"}).waitFor();
-  assert.equal(await files.count(),2);
-  const body=await issue.locator("#issueBody").inputValue();
-  assert.ok(body.includes("Report the catalog comparison."));
-  assert.ok(body.length<2000 && !body.includes(quality.constraint));
-  await issue.locator("#cancelIssue").click();
+  if (isDesktop) {
+    await frame.locator("#saveLocalReport").click();
+    const reportPath=frame.locator("#reportDialog[open] #localReportPath");
+    await reportPath.waitFor();
+    const report=JSON.parse(await fs.readFile(await reportPath.textContent(),"utf8"));
+    assert.equal(report.description,"Report the catalog comparison.");
+    assert.ok(report.transcript.length);
+    await frame.locator("#dismissReport").click();
+  } else {
+    await frame.locator("#reviewReportIssue").click();
+    const issue=frame.locator("#issueDialog[open]");
+    const files=issue.locator("#issueAttachmentFiles li");
+    await files.filter({hasText:"diagnostics.json"}).waitFor();
+    await files.filter({hasText:"conversation.txt"}).waitFor();
+    assert.equal(await files.count(),2);
+    const body=await issue.locator("#issueBody").inputValue();
+    assert.ok(body.includes("Report the catalog comparison."));
+    assert.ok(body.length<2000 && !body.includes(quality.constraint));
+    await issue.locator("#cancelIssue").click();
+  }
   await draft.fill("");
   await frame.locator("#new").click();
   await frame.waitForFunction(()=>{

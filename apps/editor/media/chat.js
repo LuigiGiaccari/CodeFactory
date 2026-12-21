@@ -984,7 +984,6 @@ function conversationCitation(label,target) {
     for (const id of [
       ...savedActions,
       "setup",
-      "new",
       "attach",
       "attachImage","attachSelection","editorContext",
       "presets",
@@ -997,6 +996,7 @@ function conversationCitation(label,target) {
       "mode","memory","trees","importChat","compact","executePlan","showPlan","rules","restart","earlier",
     ])
       by(id).disabled = value;
+    if (editor) by("new").disabled = value;
     transcript?.syncRestart();
     (by("attachmentChips") || by("reviewAttachments")).disabled = value;
     by("cancel").disabled = !value;
@@ -1310,7 +1310,11 @@ function conversationCitation(label,target) {
       by("conversationRef").textContent = by("conversationRef").title = "";
       by("compact").hidden = true;
       by("showReport").hidden = true;
-      by("previewIssue").hidden = true;
+      by("openLocalReport").hidden = by("localReportResult").hidden = true;
+      by("localReportPath").textContent = "";
+      reportStatus("");
+      by("saveLocalReport").disabled = by("reviewReportIssue").disabled = false;
+      if (editor) by("previewIssue").hidden = true;
       by("openIssue").hidden = true;
       by("cost").textContent = "";
     } else if (m.type === "resumed") {
@@ -1369,12 +1373,18 @@ function conversationCitation(label,target) {
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
     } else if (m.type === "cost") {
       by("cost").textContent = "Conversation cost: " + m.cost.display;
-    } else if (m.type === "reported") {
+    } else if (m.type === "reported" && m.conversationKey === reportingKey) {
       lastIssueUrl = "";
-      status.textContent = "Saved local report: " + m.path;
-      by("showReport").hidden = false;
-      by("previewIssue").hidden = false;
+      reportStatus("");
+      by("saveLocalReport").disabled = by("reviewReportIssue").disabled = false;
+      by("localReportPath").textContent = m.path;
+      by("dismissReport").textContent = "Close";
+      by("localReportResult").hidden = by("openLocalReport").hidden = by("showReport").hidden = false;
+      if (editor) by("previewIssue").hidden = false;
       by("openIssue").hidden = true;
+    } else if (m.type === "reportError" && m.conversationKey === reportingKey) {
+      by("saveLocalReport").disabled = by("reviewReportIssue").disabled = false;
+      reportStatus(m.message);
     } else if (m.type === "troubleshooting" && m.conversationKey === reportingKey && by("reportDialog").open) {
       showDiagnostics(m);
     } else if (m.type === "issueReporting" && m.conversationKey === reportingKey) {
@@ -1398,7 +1408,8 @@ function conversationCitation(label,target) {
         by("openIssue").hidden = false;
         status.textContent = "Filed automatically on GitHub: " + m.url;
       } else status.textContent = m.error;
-    } else if (m.type === "issuePreview" && m.conversationKey === reportingKey) {
+    } else if (m.type === "issuePreview" && editor && m.conversationKey === reportingKey) {
+      if (by("reportDialog").open) by("reportDialog").close();
       by("issueTitle").value = m.title;
       by("issueBody").value = m.body;
       by("issueDestination").textContent = "Repository: " + m.repository;
@@ -1428,7 +1439,7 @@ function conversationCitation(label,target) {
       lastIssueUrl = m.url;
       status.textContent = m.url;
       by("openIssue").hidden = false;
-      by("previewIssue").hidden = true;
+      if (editor) by("previewIssue").hidden = true;
     } else if (m.type === "sendFailed") {
       lastProblem = m.problem || "";
       if (activeFollowup && activeFollowup.text === m.prompt) {
@@ -1477,19 +1488,26 @@ function conversationCitation(label,target) {
     "chooseWorkspace",
     "cancel",
     "showReport",
-    "previewIssue",
     "openIssue",
   ])
     by(id).onclick = () => post(id);
+  if (editor) by("previewIssue").onclick = () => post("previewIssue");
+  by("openLocalReport").onclick = () => {
+    reportStatus("");
+    post("showReport",{conversationKey:reportingKey});
+  };
   function openDraft(project) {
     if (editor) return post("new");
-    if (locked || prompt.readOnly) return;
+    if (prompt.readOnly) return;
     // The host may still be saving the selection and loading the next draft.
     // Typing here would otherwise update the conversation being left.
-    prompt.readOnly = true;
-    updateSend();
-    if (project) post("openProject",{...project,newChat:true,workspaceKey});
-    else post("new",{workspaceKey});
+    if (!locked) {
+      prompt.readOnly = true;
+      updateSend();
+    }
+    const navigation = locked ? {workspaceKey,openInTab:true} : {workspaceKey};
+    if (project) post("openProject",{...project,newChat:true,...navigation});
+    else post("new",navigation);
   }
   by("new").onclick = () => openDraft();
   if (!editor) by("new").addEventListener("projectDraft",event => openDraft(event.detail));
@@ -1543,7 +1561,12 @@ function conversationCitation(label,target) {
     post("openReviewedIssueForm",{conversationKey:reportingKey,previewId:reviewedReportId});
   let reportingKey = "", lastProblem = "", lastIssueUrl = "", reportingEnabled = false, draftRepository, publishedPreview, reviewedReportId;
   function reportOptions(saved) {
-    for (const id of ["savedReportOptions","reviewReportIssue","saveLocalReport"]) by(id).hidden = !saved;
+    by("savedReportOptions").hidden = by("saveLocalReport").hidden = !saved;
+    by("reviewReportIssue").hidden = !editor || !saved;
+  }
+  function reportStatus(message) {
+    by("localReportStatus").textContent = message;
+    by("localReportStatus").hidden = !message;
   }
   function showDiagnostics({diagnostics,workspaceSelected,providerReady,repository,error}) {
     reportOptions(!!diagnostics);
@@ -1610,6 +1633,8 @@ function conversationCitation(label,target) {
   by("openDraftIssueForm").onclick = () => post("openDraftIssueForm",{conversationKey:reportingKey,repository:draftRepository});
   by("reportFailure").onclick = by("report").onclick = by("troubleshoot").onclick = () => {
     by("reportForm").reset();
+    by("dismissReport").textContent = "Cancel";
+    if (!by("saveLocalReport").disabled) reportStatus("");
     by("description").value = "";
     by("localErrorDetails").hidden = !lastProblem;
     by("localErrorDetails").open = false;
@@ -1651,10 +1676,11 @@ function conversationCitation(label,target) {
   by("reportForm").onsubmit = (e) => {
     e.preventDefault();
     const description = by("description").value.trim();
-    if (!description || by("reviewReportIssue").hidden) return;
+    if (!description || by("saveLocalReport").hidden || by("saveLocalReport").disabled) return;
+    by("saveLocalReport").disabled = by("reviewReportIssue").disabled = true;
+    reportStatus("Saving local report…");
     post("report", { description, includeTranscript: by("includeTranscript").checked,
-      conversationKey:reportingKey, reviewIssue:e.submitter?.id === "reviewReportIssue" });
-    by("reportDialog").close();
+      conversationKey:reportingKey, reviewIssue:!!editor && e.submitter?.id === "reviewReportIssue" });
   };
   by("sessions").onchange = (e) => {
     if (e.target.value) post("resume", { sessionId: e.target.value });
