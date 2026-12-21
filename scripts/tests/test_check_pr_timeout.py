@@ -1,4 +1,4 @@
-"""Windows regression for the acceptance runner's timeout cleanup."""
+"""Windows regressions for the acceptance runner's subprocess handling."""
 import os
 from pathlib import Path
 import runpy
@@ -11,8 +11,15 @@ from unittest.mock import patch
 
 
 @unittest.skipUnless(os.name == "nt", "Windows acceptance runner")
-class TimeoutCleanup(unittest.TestCase):
+class RunnerCommands(unittest.TestCase):
     command = staticmethod(runpy.run_path(str(Path(__file__).resolve().parents[1] / "check-pr.py"))["command"])
+
+    def test_capture_utf8_output(self):
+        response = '{"title":"Read “café” in 工程"}'
+        emit = f"import sys; sys.stdout.buffer.write({response.encode('utf-8')!r})"
+        for timeout in (None, 10):
+            with self.subTest(timeout=timeout):
+                self.assertEqual(self.command(sys.executable, "-c", emit, capture=True, timeout=timeout), response)
 
     def test_batch_status_and_output(self):
         with tempfile.TemporaryDirectory() as directory:
