@@ -79,7 +79,8 @@ module.exports = async function checkApplicationMenu(app, page) {
   await click("about");
   const about = page.getByRole("dialog",{name:"About CodeFactory"});
   await about.waitFor();
-  const {version,platform} = await app.evaluate(({app}) => ({
+  const {version,platform,executable,dataFolder,profile} = await app.evaluate(({app}) => ({
+    executable:process.execPath, dataFolder:app.getPath("userData"), profile:process.env.CODEFACTORY_PROFILE,
     version:app.getVersion(), platform:({win32:"Windows",linux:"Linux",darwin:"macOS"}[process.platform] || process.platform) + " " + process.arch,
   }));
   const revision = await about.getAttribute("data-commit");
@@ -92,6 +93,10 @@ module.exports = async function checkApplicationMenu(app, page) {
   assert.equal(await page.locator("#aboutVersion").textContent(),version);
   assert.equal(await page.locator("#aboutCommit").textContent(),revision ? revision.slice(0,12)+suffix : "Unavailable");
   assert.equal(await page.locator("#aboutPlatform").textContent(),platform);
+  await about.getByText(executable,{exact:true}).waitFor();
+  assert.equal(await page.locator("#aboutDataFolder").textContent(),dataFolder);
+  assert.equal(await page.locator("#aboutProfile").textContent(),profile);
+  assert.equal(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].getTitle()),"CodeFactory " + version + " — workspace");
   await app.evaluate(({clipboard}) => {
     globalThis.buildTestClipboard = {original:clipboard.writeText};
     clipboard.writeText = text => { globalThis.buildTestClipboard.text = text; };
@@ -100,7 +105,8 @@ module.exports = async function checkApplicationMenu(app, page) {
     await about.getByRole("button",{name:"Copy build info"}).click();
     await about.getByText("Build info copied.").waitFor();
     assert.equal(await app.evaluate(() => globalThis.buildTestClipboard.text),
-      ["CodeFactory " + version,"Source commit: " + (revision || "Unavailable") + suffix,"Platform: " + platform].join("\n"));
+      ["CodeFactory " + version,"Source commit: " + (revision || "Unavailable") + suffix,"Platform: " + platform,
+        "Executable: " + executable,"Desktop data folder: " + dataFolder,"Provider profile: " + profile].join("\n"));
   } finally {
     await app.evaluate(({clipboard}) => { clipboard.writeText = globalThis.buildTestClipboard.original; delete globalThis.buildTestClipboard; });
   }

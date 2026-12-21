@@ -1,10 +1,27 @@
-function mcpServerControls(by, post, estimateDraft) {
+function mcpServerControls(by, post, estimateDraft, confirmDiscard) {
   const trigger = by("mcpSettings"), dialog = by("mcpDialog"), list = by("mcpList");
   const overview = by("mcpOverview"), form = by("mcpForm"), fields = by("mcpFields");
   const args = by("mcpArgs"), env = by("mcpEnv"), status = by("mcpStatus"), reload = by("mcpReload");
   const testResult = by("mcpTestResult"), testStatus = by("mcpTestStatus"), testTools = by("mcpTestTools"), testCancel = by("mcpTestCancel");
   let conversationKey, revision, servers = [], editingName, pending, sequence = 0, ready = false, running = false;
-  let connectionTest;
+  let connectionTest, originalForm;
+
+  function formState() {
+    return JSON.stringify([by("mcpName").value, by("mcpCommand").value, by("mcpTimeout").value, by("mcpEnabled").checked,
+      Array.from(args.children, row => row.firstElementChild.value),
+      Array.from(env.children, row => {
+        const [key, kind, value] = row.children;
+        return [key.value, kind.value, value.value, row.dataset.storedKey];
+      })]);
+  }
+  const dirty = () => originalForm !== undefined && originalForm !== formState();
+  function showDirty() { by("mcpUnsaved").hidden = !dirty(); }
+  function leaveForm(action) {
+    if (pending) return;
+    if (dirty()) confirmDiscard(dialog, "Discard unsaved server changes?", action);
+    else action();
+  }
+  form.oninput = form.onchange = showDirty;
 
   function button(label, action, accessibleName = label) {
     const node = document.createElement("button");
@@ -22,6 +39,8 @@ function mcpServerControls(by, post, estimateDraft) {
     return node;
   }
   function clearDraft() {
+    originalForm = undefined;
+    by("mcpUnsaved").hidden = true;
     form.reset();
     args.replaceChildren();
     env.replaceChildren();
@@ -147,7 +166,7 @@ function mcpServerControls(by, post, estimateDraft) {
     const row = document.createElement("div"), arg = input("Program argument", value);
     arg.maxLength = 8192;
     row.className = "mcp-arg-row";
-    row.append(arg, button("Remove", () => { row.remove(); by("mcpAddArg").focus(); }, "Remove argument"));
+    row.append(arg, button("Remove", () => { row.remove(); showDirty(); by("mcpAddArg").focus(); }, "Remove argument"));
     args.append(row);
     return arg;
   }
@@ -173,7 +192,7 @@ function mcpServerControls(by, post, estimateDraft) {
     }
     updateValue();
     kind.onchange = updateValue;
-    row.append(key, kind, value, button("Remove", () => { row.remove(); by("mcpAddEnv").focus(); }, "Remove variable"));
+    row.append(key, kind, value, button("Remove", () => { row.remove(); showDirty(); by("mcpAddEnv").focus(); }, "Remove variable"));
     row.dataset.storedKey = storedLiteral ? name : "";
     env.append(row);
     return key;
@@ -191,6 +210,7 @@ function mcpServerControls(by, post, estimateDraft) {
     for (const arg of server?.args ?? []) addArgument(arg);
     for (const key of Object.keys(server?.env ?? {})) addVariable(key,"env");
     for (const [key, reference] of Object.entries(server?.envFrom ?? {})) addVariable(key,"envFrom",reference);
+    originalForm = formState();
     status.textContent = "";
     reload.hidden = overview.hidden = true;
     form.hidden = false;
@@ -204,15 +224,15 @@ function mcpServerControls(by, post, estimateDraft) {
     displayList(name);
   }
   by("mcpAdd").onclick = () => editServer();
-  by("mcpAddArg").onclick = () => addArgument().focus();
-  by("mcpAddEnv").onclick = () => addVariable().focus();
-  by("mcpCancel").onclick = cancelEdit;
+  by("mcpAddArg").onclick = () => { addArgument().focus(); showDirty(); };
+  by("mcpAddEnv").onclick = () => { addVariable().focus(); showDirty(); };
+  by("mcpCancel").onclick = () => leaveForm(cancelEdit);
   function closePanel() {
     clearTest();
     dialog.close();
   }
   by("mcpClose").onclick = closePanel;
-  reload.onclick = () => request("getMcpSettings");
+  reload.onclick = () => leaveForm(() => request("getMcpSettings"));
   trigger.onclick = () => {
     if (trigger.disabled || dialog.open) return;
     reset();
@@ -222,7 +242,7 @@ function mcpServerControls(by, post, estimateDraft) {
   dialog.oncancel = event => {
     if (pending?.write || !form.hidden) {
       event.preventDefault();
-      cancelEdit();
+      leaveForm(cancelEdit);
     } else clearTest();
   };
   dialog.onclose = () => { if (!dialog.open) reset(); };

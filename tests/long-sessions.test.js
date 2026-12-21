@@ -73,7 +73,13 @@ test("usage insights page archived calls and export full accounting without tran
   assert.deepEqual(newest.inferences.map(call=>call.index),Array.from({length:100},(_,i)=>i+114));
   const middle=await engine.requestInsights({...scope,before:newest.before});
   assert.equal(newest.cost.failedCalls,71);
+  const b=await engine.requestInsights({...scope,model:"b"});
+  const olderB=await engine.requestInsights({...scope,model:"b",before:b.before});
+  assert.equal(olderB.before,null);
+  assert.equal(b.inferences.length,100);
+  assert.deepEqual([...olderB.inferences,...b.inferences].map(call=>call.index),Array.from({length:106},(_,i)=>2*i+2));
   const failed=await engine.requestInsights({...scope,failures:{model:"b"}});
+  assert.deepEqual(await engine.requestInsights({...scope,model:"b",failures:true}),failed);
   assert.equal(failed.before,null);
   assert.deepEqual(failed.inferences.map(call=>call.index),Array.from({length:36},(_,index)=>2+6*index));
   const oldest=await engine.requestInsights({...scope,before:middle.before});
@@ -94,6 +100,27 @@ test("usage insights page archived calls and export full accounting without tran
   await assert.rejects(engine.requestInsights({...scope,before:214}),/valid inference history cursor/);
   await withSession(home,workspace,sessionId,async(session,_root,save)=>{delete session.startedAt; await save();});
   assert.equal((await engine.requestInsights(scope)).startedAt,null);
+});
+
+test("filtering archived and unattributed models skips irrelevant segments and reads older indexes without model hints",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-model-history-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"workspace"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  const ledger=[{kind:"import-total",model:"old"},{model:"old"}, {model:"",status:"failed"},
+    ...Array.from({length:253},()=>({model:"current"})),{model:"current"}];
+  const manifest=await packJournal(home,workspace,{ledger});
+  const parts=manifest.historyParts.ledger;
+  assert.deepEqual(parts[1].models,["current"]);
+  delete parts[0].models;
+  const readFile=fs.readFile.bind(fs);
+  const read=t.mock.method(fs,"readFile",readFile);
+  const old=await inferencePage(home,manifest,undefined,false,"old");
+  assert.deepEqual(old.inferences.map(call=>call.index),[2]);
+  assert.equal(old.before,null);
+  assert.equal(read.mock.callCount(),1);
+  const unknown=await inferencePage(home,manifest,undefined,true,null);
+  assert.deepEqual(unknown.inferences.map(({index,model})=>({index,model})),[{index:3,model:null}]);
 });
 
 test("reopening a legacy chat hides provider reasoning and preserves user text and citation indices",async()=>{

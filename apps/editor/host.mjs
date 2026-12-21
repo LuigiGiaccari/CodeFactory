@@ -651,7 +651,7 @@ export function createChatHost(api) {
             if (!sessionId) await refreshSession(result.sessionId);
           }
           const state=await instance.requestInsights({workspace,sessionId:activeUsageSession || sessionId,
-            before:message.before,failures:message.failures});
+            before:message.before,failures:message.failures,model:message.model});
           if (key===conversationKey) post("requestInsights",{conversationKey:key,requestedBefore:message.before,ticket:message.ticket,...state});
         } catch (error) {
           if (key===conversationKey) post("requestInsightsError",{conversationKey:key,ticket:message.ticket,message:error.message});

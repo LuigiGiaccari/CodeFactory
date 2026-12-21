@@ -184,6 +184,7 @@
   </div>
   <form id="mcpForm" autocomplete="off" hidden>
     <fieldset id="mcpFields"><legend id="mcpEditHeading"></legend>
+      <p class="settings-unsaved" id="mcpUnsaved" aria-live="polite" hidden>Unsaved changes</p>
       <label>Server name<input id="mcpName" required maxlength="64" pattern="[A-Za-z0-9_\-][A-Za-z0-9_.\-]{0,63}" spellcheck="false"></label>
       <label>Executable<input id="mcpCommand" required maxlength="8192" spellcheck="false" placeholder="Program name or full path"></label>
       <div class="mcp-group"><h3>Arguments</h3><div id="mcpArgs"></div><button id="mcpAddArg" type="button">Add argument</button></div>
@@ -204,16 +205,22 @@
   <select id="routerPreset"></select>
   <section id="routerEditor" hidden aria-labelledby="routerOrderHeading">
     <h3 id="routerOrderHeading">Model order</h3>
+    <p class="settings-unsaved" id="routerUnsaved" aria-live="polite" hidden>Unsaved changes</p>
     <p id="routerHelp"></p>
     <ol id="routerOrder" aria-label="Model order"></ol>
     <div id="routerAddRow" class="tools"><select id="routerCandidate" aria-label="Model to add"></select><button id="routerAdd" type="button">Add model</button></div>
     <button id="routerReset" type="button">Restore automatic order</button>
   </section>
   <p id="routerStatus" role="status"></p>
+  <p id="routerTurnLock" aria-live="polite" hidden>Your model order is still here. Editing resumes when the current turn finishes.</p>
   <div class="tools router-footer">
     <button id="routerReload" type="button" hidden>Reload settings</button>
     <button id="routerClose" type="button">Close</button><button id="routerSave" type="button" disabled>Save order</button>
   </div>
+</dialog>
+<dialog id="settingsDiscardDialog" aria-labelledby="settingsDiscardHeading">
+  <h2 id="settingsDiscardHeading">Discard unsaved changes?</h2>
+  <div class="tools"><button id="settingsKeepEditing" type="button" autofocus>Keep editing</button><button id="settingsDiscard" type="button">Discard changes</button></div>
 </dialog>
 <dialog id="actPermissionsDialog" aria-labelledby="permissionHeading">
   <h2 id="permissionHeading">Act permissions</h2>
@@ -232,7 +239,7 @@
   <p id="permissionStatus" role="status"></p>
   <div class="tools"><button id="cancelPermissions" type="button">Cancel</button><button id="savePermissions" type="button" disabled>Apply</button></div>
 </dialog>
-<dialog id="modelDialog" aria-labelledby="modelHeading">
+<dialog id="modelDialog" aria-labelledby="modelHeading" data-dismiss-on-escape>
   <div class="model-top"><h2 id="modelHeading">Choose a model</h2><button id="closeModels" type="button" aria-label="Close model picker">Close</button></div>
   <button id="modelAutomatic" type="button" aria-pressed="true"><span class="model-name">Automatic model</span><span class="model-description">Let the routing profile choose a model for each request.</span></button>
   <div id="modelFilters" role="group" aria-label="Filter models">
@@ -242,7 +249,8 @@
     <button type="button" data-filter="favorites" aria-pressed="false">Favorites</button>
     <button id="modelFitFilter" type="button" data-filter="fit" aria-pressed="false" hidden>Fits this draft</button>
   </div>
-  <input id="modelSearch" type="search" aria-label="Find a model" placeholder="Find a model" aria-controls="modelList" autofocus>
+  <input id="modelSearch" type="search" aria-label="Find a model" placeholder="Find a model" aria-controls="modelList" aria-describedby="modelKeys" autofocus>
+  <p id="modelKeys">↑ ↓ browse results · Enter selects · Esc closes</p>
   <p id="modelDraftEstimate" hidden></p>
   <ul id="modelList" aria-label="Models" aria-describedby="modelDraftEstimate"></ul>
   <p id="modelEmpty">No models are configured.</p><p id="modelStatus" role="status"></p>
