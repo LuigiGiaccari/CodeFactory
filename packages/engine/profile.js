@@ -106,6 +106,7 @@ function validateConnection(info) {
   const relative = info.chatPath ?? "chat/completions";
   requireValue(typeof relative === "string" && /^(?:[A-Za-z0-9_~-]+\/)*[A-Za-z0-9_~-]+$/.test(relative), "invalid relative chat path");
   const headers = info.headers ?? {};
+  requireValue(info.budgetProvider === undefined || ["pliny","none"].includes(info.budgetProvider), "invalid budget provider");
   const field = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
   requireValue(record(headers) && Object.entries(headers).every(([name, value]) =>
     field.test(name) && typeof value === "string" && !/[\r\n]/.test(value)), "invalid request headers");

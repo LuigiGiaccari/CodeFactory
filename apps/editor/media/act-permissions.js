@@ -29,6 +29,9 @@ function actPermissionControls(by, post) {
   function showScope() {
     pending = undefined;
     previous = scope.value === "conversation" ? settings.current : settings.defaults;
+    by("permissionScopeHint").textContent = scope.value === "conversation"
+      ? "These permissions stay with this conversation when you reopen it."
+      : "Save the starting permissions for new conversations across workspaces and app restarts.";
     for (const [key, input] of categories) input.checked = previous[key];
     scope.disabled = fields.disabled = cancel.disabled = false;
     updateChecks();
@@ -42,7 +45,6 @@ function actPermissionControls(by, post) {
   }
 
   trigger.onclick = () => {
-    scope.value = "conversation";
     previous = undefined;
     const ticket = waitFor("loading");
     dialog.showModal();
@@ -74,7 +76,13 @@ function actPermissionControls(by, post) {
       settings = message;
       if (dialog.open && pending && message.ticket === pending.ticket) {
         if (pending.state === "saving") dialog.close();
-        else { showScope(); scope.focus(); }
+        else {
+          scope.value = settings.inheritsDefaults ? "defaults" : "conversation";
+          by("permissionDefaults").textContent = settings.inheritsDefaults
+            ? "This and future conversations" : "Defaults for new conversations";
+          showScope();
+          scope.focus();
+        }
       }
     }
     if (message.type === "error" && dialog.open && pending && message.ticket === pending.ticket) {

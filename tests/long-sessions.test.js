@@ -178,8 +178,9 @@ test("very long history migrates once and repeated resume preserves indices, acc
   const engine=await createEngine({profilePath,home});
   fromDisk.length=0;
   assert.ok((await engine.sessionState(fields)).compaction.count>0);
-  const {display,partialHistory,...cost}=await engine.conversationCost(fields);
+  const {display,partialHistory,...cost}=await engine.conversationCost({...fields,includeModels:true});
   assert.deepEqual(cost,summarizeCosts(full.ledger));
+  assert.equal((await engine.conversationCost(fields)).models,undefined);
   assert.equal((await engine.conversationPage({...fields,limit:8})).entries.at(-1).index,initial+7);
   assert.ok(archiveReads()<5,"History listing scanned old pages");
   const earlier=await engine.conversationPage({...fields,before:3,limit:3});
@@ -230,11 +231,11 @@ test("legacy archive manifests replay their ledger once and retain original inst
   const workspace=path.join(tmp,"workspace"),home=path.join(tmp,"data");
   await fs.mkdir(workspace);
   const messages=Array.from({length:350},(_,i)=>({role:i%2?"assistant":"user",content:i?"Observation "+i:"Keep the old format."}));
-  const ledger=Array.from({length:300},(_,i)=>({kind:i?"completion":"import-total",
+  const ledger=Array.from({length:300},(_,i)=>({kind:i?"completion":"import-total",model:i%2?"first":"second",
     usage:{inputTokens:i,outputTokens:1},cost:{source:"measured",currency:"USD",amount:0.0001}}));
   const record={messages,ledger,compaction:{covered:320,strategy:"basic",summary:"Prior work."}};
   const manifest=await packJournal(home,workspace,record);
-  delete manifest.ledgerCheckpoint;
+  delete manifest.ledgerCheckpoint.costs.models;
   for (const part of manifest.historyParts.messages) delete part.hasUser;
   const old=await expandJournal(home,manifest,["messages","ledger"],true);
   assert.deepEqual(old.ledger,ledger);

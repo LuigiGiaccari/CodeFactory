@@ -53,11 +53,11 @@ exports.activate = (context) => {
     current=currentPanel;
     panels.set(currentPanel,null);
     currentPanel.onDidChangeViewState(({webviewPanel})=>{if(webviewPanel.active) current=currentPanel;});
-    const initialized=initialize(currentPanel,assets,initialWorkspace);
+    const initialized=initialize(currentPanel,assets,initialWorkspace,parallel);
     starting.set(currentPanel,initialized);
     try {return await initialized;} finally {starting.delete(currentPanel);}
   }
-  async function initialize(currentPanel,assets,initialWorkspace) {
+  async function initialize(currentPanel,assets,initialWorkspace,parallel) {
     let panelHost;
     currentPanel.onDidDispose(() => {
       panelHost?.cancel();
@@ -83,6 +83,10 @@ exports.activate = (context) => {
     const trees=new Map();
     panelHost = createChatHost({
       createEngine,
+      promptDrafts:parallel ? undefined : context.workspaceState.get("codefactory.promptDrafts"),
+      savePromptDrafts:parallel ? undefined : drafts => context.workspaceState.update("codefactory.promptDrafts",drafts),
+      getSetupPermissions:parallel ? undefined : key => context.workspaceState.get("codefactory.setupPermissions."+key),
+      setSetupPermissions:parallel ? undefined : (key,value) => context.workspaceState.update("codefactory.setupPermissions."+key,value),
       editorContext:await language,
       chooseImage:async()=> (await vscode.window.showOpenDialog({canSelectMany:false,canSelectFolders:false,
         openLabel:"Attach image",filters:{Images:["png","jpg","jpeg","webp"]}}))?.[0]?.fsPath,

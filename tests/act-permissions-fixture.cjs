@@ -7,10 +7,10 @@ async function verify(frame, resume) {
   const read = dialog.getByLabel("Read files and search");
   const web = dialog.getByLabel("Search the web");
   const trigger = state => frame.getByRole("button", {name:"Permissions · " + state, exact:true});
-  const open = async state => {
+  const open = async (state,expectedScope="conversation") => {
     await trigger(state).click();
     await dialog.locator("#permissionScope:enabled").waitFor();
-    assert.equal(await scope.inputValue(), "conversation");
+    assert.equal(await scope.inputValue(), expectedScope);
   };
   const apply = async () => {
     await dialog.getByRole("button", {name:"Apply", exact:true}).click();
@@ -40,11 +40,10 @@ async function verify(frame, resume) {
 
   await trigger("Full Automatic").waitFor();
   await frame.getByRole("button", {name:"New conversation", exact:true}).click();
-  await open("Ask every time");
-  await scope.selectOption("defaults");
+  await open("Ask every time","defaults");
   await read.check();
   await apply();
-  await trigger("Ask every time").waitFor();
+  await trigger("Auto-allow reads").waitFor();
 
   await resume(saved);
   await open("Full Automatic");

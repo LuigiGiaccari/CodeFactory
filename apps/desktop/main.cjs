@@ -625,6 +625,8 @@ async function initialize() {
     const host = createChatHost({
       promptDrafts:parallel ? undefined : settings.promptDrafts,
       savePromptDrafts:parallel ? undefined : promptDrafts => save({promptDrafts}),
+      getSetupPermissions:parallel ? undefined : key => settings.setupActPermissions?.[key],
+      setSetupPermissions:parallel ? undefined : (key,value) => save(s=>({setupActPermissions:{...s.setupActPermissions,[key]:value}})),
       draftAttachments: parallel ? undefined : draftAttachmentStore(data),
       imageDrafts: true,
       getEngineScope: sessionHome,

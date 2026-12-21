@@ -14,7 +14,7 @@ function view(client,saved=new Map(),transcriptSource) {
   let active, receive;
   const get = id => {
     if (!elements.has(id)) elements.set(id,{
-      value:"",open:false,disabled:false,children:[],
+      value:"",open:false,disabled:false,children:[],style:{},
       focus(){}, reset(){}, setAttribute(name,value) { this[name]=value; },
       showModal() { this.open=true; active=id; },
       close() { this.open=false; if (active===id) active=undefined; },
@@ -139,11 +139,13 @@ for (const client of ["editor","desktop"]) {
       t.mock.timers.tick(300);
       return ui.sent.at(-1).ticket;
     };
-    const reply = (ticket,requestedModel) => ui.receive({type:"contextEstimate",ticket,requestedModel,estimatedTokens:200});
+    const reply = (ticket,requestedModel) => ui.receive({type:"contextEstimate",ticket,requestedModel,estimatedTokens:200,inputLimit:800});
     ui.get("models").value="text";
     const first=estimate("Please use camera to review.");
     reply(first,"camera");
     assert.equal(ui.get("send").disabled,false);
+    assert.equal(ui.get("usageContextMeter").value,.25);
+    assert.equal(ui.get("usageContextLabel").textContent,"25% context");
     ui.get("models").value="camera";
     const second=estimate("/model text review.");
     reply(first,"camera");
@@ -165,12 +167,29 @@ for (const client of ["editor","desktop"]) {
     ui.get("responseDetail").value="detailed";
     ui.get("responseDetail").onchange();
     assert.deepEqual({...ui.sent.at(-1)},{type:"setResponseDetail",value:"detailed"});
+    const row={model:"dev-model",calls:3,tokens:{inputTokens:80,cachedInputTokens:20,totalTokens:95},
+      tokenCoverage:{inputTokens:2,cachedInputTokens:1,totalTokens:2},cacheSample:{input:40,hits:20,calls:1},
+      cacheHitCalls:1,tokenMix:{read:20,write:0,input:0,output:0,unclassified:75,incompleteCalls:1},
+      currencies:[{currency:"USD",measured:0,estimated:.00032,total:.00032,measuredCalls:1,estimatedCalls:1}],unknownCalls:1};
+    ui.receive({type:"cost",cost:{...row,models:[row]}});
+    assert.equal(ui.get("usageTokens").textContent,"95 known tokens");
+    assert.equal(ui.get("usageCalls").textContent,"3 calls");
+    assert.equal(ui.get("usageHits").textContent,"1/1 cache hits");
+    assert.equal(ui.get("usageCost").textContent,"USD 0.00032 incl. estimates · partly unpriced");
+    assert.match(ui.get("usageCost").title,/USD 0 reported/);
+    assert.equal(ui.get("mixReadBar").style.flexGrow,"20");
+    assert.equal(ui.get("mixWriteCount").textContent,"Unreported");
+    assert.match(ui.get("usageMixBar")["aria-label"],/Unclassified 75/);
+    ui.get("usageMixModel").value="model:dev-model";
+    ui.get("usageMixModel").onchange();
+    assert.match(ui.get("usageMixBar")["aria-label"],/^dev-model/);
+    assert.match(ui.get("usageMixNote").textContent,/Incomplete token counts for 1 call/);
     ui.click("openInsights");
-    ui.receive({type:"cost",cost:{calls:3,tokens:{inputTokens:80,cachedInputTokens:20,totalTokens:95},
-      tokenCoverage:{inputTokens:2,cachedInputTokens:1,totalTokens:2},cacheSample:{input:40,hits:20,calls:1}}});
     assert.equal(ui.get("insightInput").textContent,"80 (2/3 calls)");
     assert.equal(ui.get("insightOutput").textContent,"Unreported");
     assert.equal(ui.get("insightHits").textContent,"50% · 1/3 calls");
+    assert.deepEqual(Array.from(ui.get("insightModels").children[0].children,cell=>cell.textContent),
+      ["dev-model","3","80 (2/3 calls)","20 (1/3 calls)","Unreported","Unreported","USD 0 reported · USD 0.00032 estimated · Unknown for 1 call"]);
     ui.receive({type:"workflowState",state:{mode:"act",compaction:{count:1,beforeTokens:800,afterTokens:200}}});
     assert.equal(ui.get("insightCompact").textContent,"800 → 200 estimated history tokens");
     ui.click("closeInsights");
@@ -183,6 +202,9 @@ for (const client of ["editor","desktop"]) {
     assert.match(ui.get("turnActivity").textContent,/Writing response/);
     ui.receive({type:"finished",outcome:"complete"});
     assert.equal(ui.get("turnActivity")["data-elapsed"],"");
+    ui.receive({type:"clear"});
+    assert.equal(ui.get("usageTokens").textContent,"0 tokens");
+    assert.equal(ui.get("usageContextMeter").hidden,true);
   });
   test(client+" edits one router's preferred models and preserves drafts on a concurrent change",()=>{
     const ui=view(client), conversationKey="scope";
@@ -489,6 +511,34 @@ for (const client of ["editor","desktop"]) {
     assert.notEqual(input.placeholder,fallback);
     assert.equal(ui.get("promptHint").textContent,"");
     assert.equal(input.value,"");
+  });
+  test(client+" offers durable permissions in a fresh chat and reports a retired routing preset before send",()=>{
+    const ui=view(client), conversationKey="new", initial={read:true,edit:false,commands:false,mcp:false,web:false};
+    const state={current:initial,defaults:initial,inheritsDefaults:true};
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],favoriteModels:[],presets:["available"],selectedPreset:"removed",
+      conversationKey,actPermissions:state});
+    ui.receive({type:"workflowState",conversationKey,state:{mode:"act"}});
+    assert.match(ui.get("routingPresetNotice").textContent,/removed.*unavailable/);
+    ui.get("prompt").value="Keep this draft.";
+    ui.get("prompt").oninput();
+    assert.equal(ui.get("send").disabled,true);
+    assert.equal(ui.get("improve").disabled,true);
+    ui.get("form").onsubmit({preventDefault(){}});
+    assert.ok(!ui.sent.some(message=>message.type==="run"));
+    ui.get("presets").value="available";
+    ui.get("presets").onchange();
+    assert.deepEqual({...ui.sent.at(-1)},{type:"setRoutingPreset",conversationKey,preset:"available",previousPreset:"removed"});
+    ui.receive({type:"routingPreset",conversationKey,preset:"available",presets:["available"]});
+    assert.equal(ui.get("routingPresetNotice").hidden,true);
+    assert.equal(ui.get("send").disabled,false);
+    ui.click("actPermissions");
+    ui.receive({type:"actPermissions",ticket:ui.sent.at(-1).ticket,conversationKey,...state});
+    assert.equal(ui.get("permissionScope").value,"defaults");
+    assert.match(ui.get("permissionDefaults").textContent,/This and future/);
+    ui.get("permissionFull").checked=true;
+    ui.get("permissionFull").onchange();
+    ui.click("savePermissions");
+    assert.equal(ui.sent.at(-1).scope,"defaults");
   });
   test(client+" applies Act permissions to the selected scope and discards cancelled edits",()=>{
     const ui=view(client), conversationKey="task-one";

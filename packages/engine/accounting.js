@@ -84,15 +84,45 @@ export function accountCall({model, kind = "completion", status = "success", usa
   return {model, kind, status, usage: data ?? null, cost};
 }
 
+// Classify a call before adding it to other calls. Partial cache counters
+// from different requests cannot establish how much input was uncached.
+function addTokenMix(mix, usage, aggregate) {
+  const {inputTokens,outputTokens,totalTokens,cachedInputTokens,cacheWriteTokens} = usage;
+  const read = cachedInputTokens ?? 0, write = cacheWriteTokens ?? 0, output = outputTokens ?? 0;
+  const input = inputTokens ?? read + write;
+  if (!aggregate && totalTokens == null && (inputTokens == null || outputTokens == null)) mix.incompleteCalls++;
+  if (totalTokens != null && totalTokens < input + output) {
+    mix.unclassified += totalTokens;
+    return;
+  }
+  mix.output += output;
+  mix.unclassified += Math.max(0,(totalTokens ?? 0) - input - output);
+  if (read + write > input) {
+    mix.unclassified += input;
+    return;
+  }
+  mix.read += read;
+  mix.write += write;
+  const remaining = input - read - write;
+  if (inputTokens != null && cachedInputTokens != null && cacheWriteTokens != null) {
+    mix.input += remaining;
+    mix.inputReported = true;
+  }
+  else mix.unclassified += remaining;
+}
+
 // Keep unrounded prefix sums so continuing from an archived checkpoint uses
 // the same arithmetic, including mixed currencies, as replaying every call.
-export function accumulateCosts(entries, previous) {
+function accumulateGroup(entries, previous) {
   const summary = previous ? structuredClone(previous) : {
     calls: 0, measuredCalls: 0, estimatedCalls: 0, unknownCalls: 0, missingUsageCalls: 0, incompleteTokenCalls: 0,
     tokens: Object.fromEntries(counters.map(key => [key, null])),
     tokenCoverage: Object.fromEntries(counters.map(key => [key, 0])), currencies: []
   };
   const {tokens, tokenCoverage} = summary;
+  summary.cacheHitCalls ??= 0;
+  summary.tokenMix ??= {read:0,write:0,input:0,output:0,inputReported:false,unclassified:tokens.totalTokens ?? 0,
+    incompleteCalls:Math.max(0,summary.calls-(tokenCoverage.totalTokens ?? 0))};
   // For older archive checkpoints a paired sample is exact only when every
   // call reported both counters. Other checkpoints still contribute token totals.
   if (!summary.cacheSample) {
@@ -107,6 +137,8 @@ export function accumulateCosts(entries, previous) {
     if (aggregate) summary.importedTotals=true;
     else summary.calls++;
     const usage = normalizedUsage(entry.usage) ?? {};
+    addTokenMix(summary.tokenMix,usage,aggregate);
+    if (!aggregate && usage.cachedInputTokens > 0) summary.cacheHitCalls++;
     if (!aggregate && usage.inputTokens !== undefined && usage.cachedInputTokens !== undefined &&
         usage.cachedInputTokens <= usage.inputTokens) {
       summary.cacheSample.calls++;
@@ -138,16 +170,34 @@ export function accumulateCosts(entries, previous) {
   return summary;
 }
 
+export function accumulateCosts(entries, previous) {
+  const {models = [], ...previousTotals} = previous || {};
+  const summary = accumulateGroup(entries,previous && previousTotals);
+  const totals = new Map(models.map(row => [row.model,structuredClone(row)]));
+  // Callers can supply a historical aggregate without per-model attribution.
+  if (previous && !previous.models && (previous.calls || previous.importedTotals))
+    totals.set(null,{...previousTotals,model:null});
+  const batches = new Map();
+  for (const entry of entries) {
+    const model = typeof entry.model === "string" && entry.model ? entry.model : null;
+    if (!batches.has(model)) batches.set(model,[]);
+    batches.get(model).push(entry);
+  }
+  for (const [model,batch] of batches) totals.set(model,{...accumulateGroup(batch,totals.get(model)),model});
+  return {...summary,models:[...totals.values()]};
+}
+
 export function summarizeCosts(entries = [], previous) {
   const summary = accumulateCosts(entries, previous);
-  for (const group of summary.currencies) {
-    // Keep microcharges visible, including values below the currency's standard
-    // retail precision. This is a usage report, not a financial transaction.
-    group.measured = Number(group.measured.toPrecision(15));
-    group.estimated = Number(group.estimated.toPrecision(15));
-    group.total = Number((group.measured + group.estimated).toPrecision(15));
+  for (const row of [summary,...summary.models]) {
+    for (const group of row.currencies) {
+      // Preserve charges below the currency's standard retail precision.
+      group.measured = Number(group.measured.toPrecision(15));
+      group.estimated = Number(group.estimated.toPrecision(15));
+      group.total = Number((group.measured + group.estimated).toPrecision(15));
+    }
+    row.currencies.sort((a,b) => a.currency.localeCompare(b.currency));
   }
-  summary.currencies.sort((a,b) => a.currency.localeCompare(b.currency));
   return summary;
 }
 

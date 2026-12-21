@@ -15,6 +15,22 @@
 </div></div>
 <div class="transcript-pane"><button id="earlier" hidden>Load earlier messages</button><section id="chat" aria-label="Conversation" role="log" tabindex="0"></section><button id="jumpLatest" type="button" hidden>Jump to latest</button></div>
 <div class="conversation-feedback"><output id="cost" aria-label="Conversation cost"></output><button type="button" id="showReport" hidden>Show report file</button><button type="button" id="previewIssue" hidden>Preview GitHub issue</button><button type="button" id="openIssue" hidden>Open GitHub issue</button><div id="turnActivity" role="status"></div><div id="status" role="status"></div></div>
+<section class="usage-strip" aria-label="Conversation usage">
+  <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage by model">Usage <span aria-hidden="true">›</span></button>
+  <span class="usage-context"><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated context utilization" hidden></meter><span id="usageContextLabel">Context unavailable</span></span>
+  <span id="usageTokens">0 tokens</span><span id="usageCost">No charges recorded</span><span id="usageCalls">0 calls</span><span id="usageHits">Cache hits unavailable</span>
+  <span id="providerBudgetInline" hidden><span id="providerBudgetText"></span> <button type="button" id="refreshProviderBudget" aria-label="Refresh Pliny budget">Refresh</button></span>
+  <details class="usage-mix" id="usageMix">
+    <summary>Token mix <span id="usageMixBar" class="usage-mix-bar" role="img" aria-label="No token data"><i class="mix-read" id="mixReadBar"></i><i class="mix-write" id="mixWriteBar"></i><i class="mix-input" id="mixInputBar"></i><i class="mix-output" id="mixOutputBar"></i><i class="mix-unknown" id="mixUnknownBar"></i></span></summary>
+    <div class="usage-mix-detail"><select id="usageMixModel" aria-label="Token mix model"><option value="">All models</option></select>
+      <ul class="usage-legend" aria-label="Token mix legend">
+        <li><i class="mix-read"></i>Cache read <b id="mixReadCount"></b></li><li><i class="mix-write"></i>Cache write <b id="mixWriteCount"></b></li>
+        <li><i class="mix-input"></i>Uncached input <b id="mixInputCount"></b></li><li><i class="mix-output"></i>Output <b id="mixOutputCount"></b></li>
+        <li id="mixUnknownLegend"><i class="mix-unknown"></i>Unclassified <b id="mixUnknownCount"></b></li>
+      </ul><span id="usageMixNote"></span>
+    </div>
+  </details>
+</section>
 <form id="composer"><label for="prompt">Message</label><textarea id="prompt" rows="2" maxlength="200000" aria-describedby="promptHint" placeholder="Ask a question or describe a change"></textarea>
 <div class="pending-input">
   <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
@@ -26,7 +42,6 @@
 </div>
 <div class="prompt-tools">
   <select id="responseDetail" aria-label="Response detail" title="Response detail"><option value="compact">Compact</option><option value="default" selected>Default detail</option><option value="detailed">Detailed</option></select>
-  <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog">Usage</button>
   <span id="contextEstimate"></span>
   <span id="promptHint" role="status"></span>
   <button id="useFollowup" type="button" hidden>Use in draft</button>
@@ -34,6 +49,7 @@
   <button id="improve" type="button" title="Improve the draft or inline suggestion with the selected model" disabled>Improve prompt</button>
 </div>
 <div class="pending-attachments"><span id="attachment"></span><button type="button" id="reviewAttachments" hidden>Review attachments</button><button type="button" id="editRetry" hidden>Edit and retry</button><button id="reportFailure" type="button" hidden>Report a problem</button></div>
+<div id="routingPresetNotice" role="status" hidden></div>
 <div id="imageCompatibility" hidden><span id="imageCompatibilityHint" role="status"></span> <button id="chooseImageModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog">Choose image-capable model</button></div>
 <div class="tools composer-actions"><button id="attach" type="button">Attach text</button><button type="button" id="attachSelection">Attach selected code</button><button type="button" id="attachImage">Attach image</button><button type="button" id="editorContext" hidden>Diagnostics and symbols</button><button id="cancel" type="button" disabled>Stop</button><button id="send" type="submit">Send</button></div></form></main>
 <dialog id="rewriteDialog" aria-labelledby="rewriteHeading">
@@ -45,6 +61,8 @@
 <dialog id="insightsDialog" aria-labelledby="insightsHeading">
   <h2 id="insightsHeading">Conversation usage</h2>
   <dl>
+    <dt>Provider calls</dt><dd id="insightCalls"></dd>
+    <dt>Conversation cost</dt><dd id="insightCost"></dd>
     <dt>Input tokens</dt><dd id="insightInput"></dd>
     <dt>Output tokens</dt><dd id="insightOutput"></dd>
     <dt>Total tokens</dt><dd id="insightTotal"></dd>
@@ -55,6 +73,13 @@
     <dt>Auto-compact at</dt><dd id="insightThreshold"></dd>
     <dt>Last compaction</dt><dd id="insightCompact"></dd>
   </dl>
+  <div class="usage-table" role="region" aria-label="Usage by model" tabindex="0">
+    <table><caption>Usage by model</caption><thead><tr>
+      <th scope="col">Model</th><th scope="col">Calls</th><th scope="col">Input</th><th scope="col">Cache read</th><th scope="col">Cache write</th><th scope="col">Output</th><th scope="col">Cost</th>
+    </tr></thead><tbody id="insightModels"></tbody></table>
+  </div>
+  <p class="usage-note">Input includes cached tokens. Cache hit rate uses calls that report both input and cache reads.</p>
+  <div id="providerBudgetDetails" hidden></div>
   <button id="closeInsights" type="button">Close</button>
 </dialog>
 <dialog id="mcpDialog" aria-labelledby="mcpHeading">
@@ -103,7 +128,8 @@
 <dialog id="actPermissionsDialog" aria-labelledby="permissionHeading">
   <h2 id="permissionHeading">Act permissions</h2>
   <label for="permissionScope">Apply to</label>
-  <select id="permissionScope"><option value="conversation">Current conversation</option><option value="defaults">Defaults for new conversations</option></select>
+  <select id="permissionScope"><option value="conversation">Only this conversation</option><option id="permissionDefaults" value="defaults">Defaults for new conversations</option></select>
+  <p id="permissionScopeHint"></p>
   <fieldset id="permissionFields">
     <legend>Allow without asking</legend>
     <label class="permission-master"><input id="permissionFull" type="checkbox"> Full Automatic</label>

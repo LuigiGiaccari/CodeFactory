@@ -10,7 +10,7 @@ export function createChatHost(api) {
   // Improving a New draft can create a metered session before its first turn.
   // Keep that draft reachable when another conversation becomes selected.
   let promptDrafts = {...api.promptDrafts};
-  let draftPermissions;
+  let draftPermissions, displayedDraftPermissions;
   let responseDetail = "default";
   let followups = true, eligibleTurn, suggestionRequest;
   let connectionTest;
@@ -25,6 +25,11 @@ export function createChatHost(api) {
   const lifetime=new AbortController();
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage"]);
   const post = (type, data = {}) => api.post({ type, ...data });
+  async function refreshProviderBudget(instance,force=false) {
+    if (!instance?.providerBudget) return;
+    const budget = await instance.providerBudget({force,signal:lifetime.signal});
+    if (!lifetime.signal.aborted && engine === instance) post("providerBudget",{budget});
+  }
   async function showIssuePreview(instance) {
     issuePreview = await instance.prepareIssue({reportId});
     const {repository,title,body} = issuePreview;
@@ -71,6 +76,7 @@ export function createChatHost(api) {
     followups = true;
     sessionId = id;
     draftPermissions = undefined;
+    displayedDraftPermissions = undefined;
     conversationKey = randomUUID();
     mode = "act";
     importFile = undefined;
@@ -102,8 +108,19 @@ export function createChatHost(api) {
   async function permissionsFor(instance) {
     const state = await instance.actPermissions({workspace,sessionId});
     if (sessionId) return state;
-    draftPermissions ??= state.current;
-    return {...state,current:draftPermissions};
+    if (!workspace && !draftPermissions) {
+      const saved = api.getSetupPermissions?.(locationKey());
+      if (saved) draftPermissions = (await instance.setActPermissions({scope:"conversation",permissions:saved})).current;
+    }
+    displayedDraftPermissions = draftPermissions ?? state.current;
+    return {...state,current:displayedDraftPermissions,inheritsDefaults:!draftPermissions};
+  }
+  async function permissionsForNewTurn(instance) {
+    if (sessionId || draftPermissions || !displayedDraftPermissions) return draftPermissions;
+    const {defaults} = await instance.actPermissions({workspace});
+    // Honor revocations by another window without granting extra access that
+    // this draft has never shown. Saved conversations have their own snapshot.
+    return Object.fromEntries(Object.entries(displayedDraftPermissions).map(([key,on])=>[key,on && defaults[key]]));
   }
   function locationKey() {
     return createHash("sha256").update(api.getWorkspaceIdentity?.(workspace) || workspace || "").digest("hex");
@@ -157,7 +174,9 @@ export function createChatHost(api) {
     if (sessionId) followups = await instance.followupPreference?.({workspace,sessionId}) !== false;
     responseDetail = await instance.responseDetail?.({workspace}) ?? "default";
     post("ready", {
+      hasProviderBudget: Boolean(instance.providerBudget),
       models, imageRoutes, responseDetail,
+      selectedPreset:await instance.routingPreset?.({workspace}) ?? "",
       attachmentDrafts: await context.attachmentDrafts(sessions,newDraftSessionId),
       newDraftSessionId,
       modelCatalog: instance.modelCatalog(),
@@ -173,9 +192,10 @@ export function createChatHost(api) {
         ? await instance.savedFollowup?.({workspace,sessionId,replyIndex:eligibleTurn}) : undefined,
       editorContext:!!api.editorContext,
     });
+    void refreshProviderBudget(instance);
     await postState(instance);
     if (sessionId && instance.conversationCost)
-      post("cost", { cost: await instance.conversationCost({ workspace, sessionId }) });
+      post("cost", { cost: await instance.conversationCost({ workspace, sessionId, includeModels:true }) });
   }
   async function refreshSession(id) {
     const adoptNewDraft=!sessionId && !!id;
@@ -278,14 +298,20 @@ export function createChatHost(api) {
         await api.addProjectFolder?.(message.id);
       } else if (["chooseWorkspace","openProject","createProject","reconnectProjectFolder"].includes(message.type)) {
         const firstWorkspace = !baseWorkspace;
+        const setupKey = firstWorkspace && locationKey();
         const changed = message.type === "chooseWorkspace" ? await api.chooseWorkspace(message.recent) :
           await api.chooseProject?.(message);
         if (!changed) return;
-        const adoptedPermissions = firstWorkspace ? draftPermissions : undefined;
+        const adoptedPermissions = firstWorkspace && await api.getWorkspace() ? draftPermissions : undefined;
         tree=undefined;
         changeConversation(undefined);
         draftPermissions=adoptedPermissions;
         await activateWorkspace(firstWorkspace,message.type === "openProject" && message.sessionId ? message : undefined);
+        if (workspace && !sessionId && draftPermissions) {
+          const result = await (await getEngine()).setActPermissions({workspace,scope:"conversation",permissions:draftPermissions,draftMode:mode});
+          await refreshSession(result.draftSessionId);
+        }
+        if (adoptedPermissions) await api.setSetupPermissions?.(setupKey,undefined);
       } else if (message.type === "ready") {
         await activateWorkspace();
         if (!cleanupTimer) {
@@ -300,6 +326,19 @@ export function createChatHost(api) {
           cleanupTimer=setTimeout(collect,5*60*1000);
           cleanupTimer.unref?.();
         }
+      } else if (message.type === "setRoutingPreset") {
+        if (message.conversationKey !== conversationKey) return;
+        const instance = await getEngine();
+        let preset = message.previousPreset, error;
+        try {
+          if (api.canManageProfile && !api.canManageProfile()) throw Error("Open a trusted CodeFactory window to change routing presets.");
+          if (typeof message.preset !== "string") throw Error("Choose a routing preset.");
+          preset = await instance.routingPreset({workspace,preset:message.preset,previousPreset:message.previousPreset});
+        } catch (problem) {
+          error = problem.message;
+          preset = await instance.routingPreset({workspace}).catch(()=>preset);
+        }
+        post("routingPreset",{conversationKey,preset,presets:instance.presets(),error});
       } else if (message.type === "getRouterSettings" || message.type === "saveRouterSettings") {
         if (message.conversationKey !== conversationKey) throw Error("Reopen router settings in the current conversation.");
         const instance = await getEngine();
@@ -323,18 +362,25 @@ export function createChatHost(api) {
         const instance = await getEngine();
         if (message.type === "setActPermissions") {
           let {scope, permissions, previousPermissions} = message;
+          if (scope === "defaults" && api.canManageProfile && !api.canManageProfile())
+            throw Error("Open a trusted CodeFactory window to change default permissions.");
           const unsaved = !sessionId && scope === "conversation";
-          // A renderer opened before web search existed can change only its four known grants.
-          if (unsaved && draftPermissions && permissions && !Object.hasOwn(permissions,"web")) {
-            permissions = {...permissions,web:draftPermissions.web};
-            if (previousPermissions) previousPermissions = {web:draftPermissions.web,...previousPermissions};
+          const current = unsaved && (draftPermissions ?? (await instance.actPermissions({workspace})).current);
+          if (current && permissions && !Object.hasOwn(permissions,"web")) {
+            permissions = {...permissions,web:current.web};
+            if (previousPermissions) previousPermissions = {web:current.web,...previousPermissions};
           }
-          if (unsaved && previousPermissions && draftPermissions &&
-              Object.keys(draftPermissions).some(key => draftPermissions[key] !== previousPermissions[key]))
+          if (current && previousPermissions &&
+              Object.keys(current).some(key => current[key] !== previousPermissions[key]))
             throw Error("Conversation permissions changed. Reopen permissions to see the current settings.");
           const result = await instance.setActPermissions({workspace,sessionId,scope,permissions,
-            previousPermissions:unsaved ? undefined : previousPermissions});
-          if (unsaved) draftPermissions = result.current;
+            previousPermissions:unsaved && draftPermissions ? undefined : previousPermissions,
+            draftMode:unsaved && workspace ? mode : undefined});
+          if (result.draftSessionId) await refreshSession(result.draftSessionId);
+          else if (unsaved) {
+            if (!workspace) await api.setSetupPermissions?.(locationKey(),result.current);
+            draftPermissions = result.current;
+          }
         }
         post("actPermissions",{conversationKey,ticket:message.ticket,...await permissionsFor(instance)});
       } else if (message.type === "getModelFavorites" || message.type === "setModelFavorite") {
@@ -457,7 +503,7 @@ export function createChatHost(api) {
         finally { post("responseDetail",{value:responseDetail}); }
       } else if (message.type === "compact") {
         const instance=await getEngine();
-        const result=await instance.compact({workspace,sessionId,model:message.model || undefined});
+        const result=await instance.compact({workspace,sessionId,model:message.model || undefined,includeModels:true});
         await refresh();
         post("notice",{text:result.compacted?"Context compacted.":"No earlier turns to compact."});
       } else if (["memory","memorySave","memoryRemove","memorySetting"].includes(message.type)) {
@@ -616,6 +662,7 @@ export function createChatHost(api) {
           if (!workspace) throw Error("Choose a workspace before starting a conversation.");
           let streamed = false;
           const result = await instance.run({
+            includeModels:true,
             workspace,
             sessionId,
             prompt: message.prompt?.trim(),
@@ -629,7 +676,7 @@ export function createChatHost(api) {
               },
             },
             mode: message.type==="executePlan" ? "act" : mode,
-            actPermissions:draftPermissions,
+            actPermissions:await permissionsForNewTurn(instance),
             responseDetail,
             executePlan: message.type==="executePlan",
             attachments: message.type==="run" && !message.queued ? context.values() : [],
@@ -728,7 +775,7 @@ export function createChatHost(api) {
         if (signal.aborted || key !== conversationKey) return;
         const instance = await getEngine();
         signal.throwIfAborted();
-        const result = await instance.suggestPrompt({workspace,sessionId,actPermissions:draftPermissions,mode,hideUntilFirstTurn:true,
+        const result = await instance.suggestPrompt({workspace,sessionId,actPermissions:await permissionsForNewTurn(instance),mode,hideUntilFirstTurn:true,includeModels:true,
           followup:automatic,regenerate:automatic && message.regenerate===true,promptAction:message.promptAction,expectedReplyIndex,
           draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal});
         if (automatic && result.followups === false) {
@@ -798,6 +845,7 @@ export function createChatHost(api) {
       busy?.abort();
       return Promise.resolve();
     }
+    if (message.type === "refreshProviderBudget") return refreshProviderBudget(engine,true);
     if (message.type === "estimateContext") return runRequested ? Promise.resolve() : estimateDraft(message);
     if (message.type === "attachmentThumbnail") return dispatch(message);
     if (message.type === "testMcpConnection") return testMcpConnection(message);

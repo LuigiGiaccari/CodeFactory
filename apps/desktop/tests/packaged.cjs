@@ -70,7 +70,9 @@ async function main() {
     profile = path.join(home, "profile.json");
   const requests = [];
   const priorityRequests = [];
+  const budget = require("../../../tests/provider-budget-fixture.cjs")();
   const server = http.createServer(async (req, res) => {
+    if (budget.respond(req,res)) return;
     let input = "";
     for await (const chunk of req) input += chunk;
     const message = JSON.parse(input);
@@ -114,7 +116,7 @@ async function main() {
       profile,
       JSON.stringify({
         version: 1,
-        connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true },
+        connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true, budgetProvider:"pliny" },
         models: modelPicker.models,
         profiles: [{ id: "default", pool: ["sample"], rules: [] }, routerSettings.preset],
         defaultProfile: "default",
@@ -124,6 +126,7 @@ async function main() {
     delete env.ELECTRON_RUN_AS_NODE;
     app = await _electron.launch({ executablePath, env, timeout: 30000 });
     const page = await app.firstWindow();
+    await budget.verify(page);
     await page.locator("#modelList [data-model=sample]").waitFor({ state: "attached", timeout: 12000 });
     await require("./application-menu.cjs")(app, page);
     await modelPicker.verify(page, "sample answer");

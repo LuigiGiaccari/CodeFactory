@@ -28,6 +28,7 @@ exports.run = async function run(vscode = require("vscode")) {
   const commands = await vscode.commands.getCommands(true);
   assert.ok(commands.includes("codefactory.open") && commands.includes("codefactory.chooseProfile") && commands.includes("codefactory.checkForUpdates"));
   let server;
+  const budget = require("../../../tests/provider-budget-fixture.cjs")();
   let fixtureError;
   const requests=[];
   const priorityRequests=[];
@@ -37,6 +38,7 @@ exports.run = async function run(vscode = require("vscode")) {
   try {
     if (port || process.env.CODEFACTORY_QA_NATIVE_UI) {
       server = http.createServer(async (req, res) => {
+        if (budget.respond(req,res)) return;
         let payload="";
         for await (const part of req) payload+=part;
         const body=JSON.parse(payload);
@@ -78,7 +80,7 @@ exports.run = async function run(vscode = require("vscode")) {
         process.env.CODEFACTORY_PROFILE,
         JSON.stringify({
           version: 1,
-          connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true },
+          connection: { baseURL: "http://127.0.0.1:" + server.address().port + "/v1", stream: true, budgetProvider:"pliny" },
           models: modelPicker.models,
           profiles: [{ id: "standard", pool: ["sample"], rules: [] }, routerSettings.preset],
           defaultProfile: "standard",
@@ -95,6 +97,7 @@ exports.run = async function run(vscode = require("vscode")) {
     await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT + ".commands", "activated");
     if (browser && !process.env.CODEFACTORY_QA_LANGUAGE_ONLY) {
       const frame=await installedUI.chatFrame(browser);
+      await budget.verify(frame);
       await modelPicker.verify(frame, "editor result");
       await actPermissions.verify(frame, id => frame.locator("#sessions").selectOption(id));
       await require("../../../tests/mcp-settings-fixture.cjs").verify(frame, process.env.CODEFACTORY_PROFILE);

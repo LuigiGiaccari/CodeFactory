@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountCall, formatCostSummary, readProviderUsage, summarizeCosts } from "./accounting.js";
+import { accountCall, accumulateCosts, formatCostSummary, readProviderUsage, summarizeCosts } from "./accounting.js";
 
 const pricing = {currency: "USD", inputPerMillion: 5, outputPerMillion: 12, cacheReadPerMillion: 1, cacheWritePerMillion: 8};
 const call = (usage, options = {}) => accountCall({model: "test-model", usage, pricing, ...options});
@@ -72,4 +72,48 @@ test("summarizes classifier, tool turns, fallback and currencies with visible pa
   assert.equal(formatCostSummary(summary), "EUR 0.03 reported, USD 0 reported, USD 0.00062 estimated, cost unknown for 1 call");
   assert.equal(JSON.stringify(entries), frozen);
   assert.deepEqual(summarizeCosts().currencies, []);
+});
+
+test("per-model totals retain cache hits, coverage, currency and cost source across journal checkpoints", () => {
+  const first = [
+    call({inputTokens:100,outputTokens:20,cachedInputTokens:60,cacheWriteTokens:12}),
+    call({inputTokens:10,outputTokens:2,cachedInputTokens:0,actualCost:0,currency:"EUR"},{model:"second"}),
+  ];
+  const tail = [
+    call(undefined,{model:"second"}),
+    {kind:"import-total",usage:{totalTokens:900},cost:{source:"measured",amount:.01,currency:"USD"}},
+  ];
+  const saved = accumulateCosts(first);
+  const result = summarizeCosts(tail,saved);
+  assert.deepEqual(result,summarizeCosts([...first,...tail]));
+  assert.equal(result.calls,3);
+  assert.equal(result.cacheHitCalls,1);
+  assert.equal(result.tokenCoverage.cachedInputTokens,2);
+  assert.equal(result.tokens.totalTokens,1032);
+  assert.deepEqual(result.models.map(row=>row.model),["test-model","second",null]);
+  const [firstModel,secondModel,unattributed] = result.models;
+  assert.equal(firstModel.tokens.inputTokens,100);
+  assert.equal(firstModel.tokens.cacheWriteTokens,12);
+  assert.deepEqual(firstModel.tokenMix,{read:60,write:12,input:28,output:20,unclassified:0,incompleteCalls:0,inputReported:true});
+  assert.equal(firstModel.cacheHitCalls,1);
+  assert.equal(firstModel.currencies[0].estimatedCalls,1);
+  assert.equal(secondModel.cacheHitCalls,0);
+  assert.equal(secondModel.unknownCalls,1);
+  assert.equal(secondModel.currencies[0].measured,0);
+  assert.equal(secondModel.tokens.cacheWriteTokens,null);
+  assert.equal(secondModel.tokenCoverage.totalTokens,1);
+  assert.equal(unattributed.calls,0);
+  assert.equal(unattributed.tokens.totalTokens,900);
+  assert.deepEqual(result.tokenMix,{read:60,write:12,input:28,output:22,unclassified:910,incompleteCalls:1,inputReported:true});
+});
+
+test("the token mix separates missing and inconsistent cache counts on individual requests", () => {
+  const result=summarizeCosts([
+    call({inputTokens:40,outputTokens:20,cachedInputTokens:10}),
+    call({inputTokens:40,outputTokens:20,cacheWriteTokens:10}),
+    call({inputTokens:5,outputTokens:1,cachedInputTokens:30,cacheWriteTokens:10}),
+    call({totalTokens:24,inputTokens:10,outputTokens:20}),
+  ]);
+  assert.deepEqual(result.tokenMix,{read:10,write:10,input:0,output:41,unclassified:89,incompleteCalls:0,inputReported:false});
+  assert.equal(result.tokens.totalTokens,150);
 });
