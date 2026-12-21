@@ -29,7 +29,7 @@ def source_revision():
         try:
             revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
             status = subprocess.check_output(['git', 'status', '--porcelain', '--', 'apps/desktop',
-                                             'apps/editor', 'packages/engine', 'assets/brand'], cwd=root, text=True)
+                                             'apps/editor', 'packages/engine', 'assets/brand', 'LICENSE'], cwd=root, text=True)
             if re.fullmatch(r'[0-9a-f]{40,64}', revision):
                 return revision, bool(status.strip())
         except (OSError, subprocess.CalledProcessError):
@@ -49,6 +49,7 @@ def build(dist):
         tmp=Path(name)
         appdir=tmp/'application'
         shutil.copytree(dist,appdir,ignore=shutil.ignore_patterns('default_app.asar'))
+        shutil.copyfile(HERE.parents[1]/'LICENSE',appdir/'LICENSE-CodeFactory')
         (appdir/('electron.exe' if windows else 'electron')).rename(appdir/('CodeFactory.exe' if windows else 'codefactory'))
         if windows:
             subprocess.run(['node', HERE/'packaging'/'embed-icon.mjs', appdir/'CodeFactory.exe',

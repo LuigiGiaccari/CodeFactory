@@ -16,6 +16,7 @@ validator = root / "apps" / "cli" / "vendor" / "schemasafe"
 validator_files = [validator / name for name in ("package.json", "LICENSE", "ORIGIN.md")]
 validator_files.extend(sorted((validator / "src").glob("*.js")))
 with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    archive.write(root / "LICENSE", "LICENSE")
     for file in [root / "package.json", *sorted((root / "apps/cli").glob("*.js")), *engine_files, *validator_files]:
         archive.write(file, file.relative_to(root).as_posix())
     archive.write(root / "scripts/cli-launch.cjs", "codefactory-launch.cjs")
