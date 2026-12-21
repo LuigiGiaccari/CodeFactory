@@ -134,6 +134,38 @@ test("missing checkpoints and intervening edits permit a transcript fork without
   assert.equal(await fs.readFile(path.join(workspace,"created"),"utf8"),"another edit");
 });
 
+test("a selective restart changes only the reviewed eligible paths",async t=>{
+  const {api,home,workspace,context,sessionId,write}=await fixture(t);
+  const existing=path.join(workspace,"existing");
+  await fs.writeFile(existing,"before"); await write("existing","after");
+  for (const name of ["created","keep","conflict","unknown","satisfied"]) await write(name,"captured");
+  await fs.writeFile(path.join(workspace,"conflict"),"independent edit");
+  await fs.unlink(path.join(workspace,"satisfied"));
+  await withSession(home,workspace,sessionId,async (source,_root,save)=>{
+    source.checkpointEdits.push({...source.checkpointEdits.find(edit=>edit.path==="unknown"),pending:true});
+    await save();
+  });
+  const preview=await api.previewRestart(context), args={...context,restore:true,revision:preview.revision};
+  assert.equal(preview.canRestore,false);
+  assert.deepEqual(preview.files.filter(file=>file.selectable).map(file=>file.path),["existing","created","keep"]);
+  for (const selectedPaths of [[],null,["existing","existing"],["existing","conflict"],["unknown"],["satisfied"],["other"],["../keep"],"existing"])
+    await assert.rejects(api.restart({...args,selectedPaths}),/select|unavailable/i);
+  await assert.rejects(api.restart(args),/review/i);
+  await fs.writeFile(existing,"external");
+  await assert.rejects(api.restart({...args,selectedPaths:["created","existing"]}),/review/i);
+  assert.equal(await fs.readFile(path.join(workspace,"created"),"utf8"),"captured");
+  await fs.writeFile(existing,"after");
+  const release=await lockEdit(path.join(workspace,"keep"));
+  try {
+    const fork=await api.restart({...args,selectedPaths:["created","existing"]});
+    assert.deepEqual(fork.restored,["existing","created"]);
+  } finally { await release(); }
+  assert.equal(await fs.readFile(existing,"utf8"),"before");
+  await assert.rejects(fs.stat(path.join(workspace,"created")),{code:"ENOENT"});
+  for (const name of ["keep","unknown"]) assert.equal(await fs.readFile(path.join(workspace,name),"utf8"),"captured");
+  assert.equal(await fs.readFile(path.join(workspace,"conflict"),"utf8"),"independent edit");
+});
+
 test("a competing writer blocks a multi-file restore before it modifies any target",async t=>{
   const {api,workspace,context,write}=await fixture(t);
   const a=path.join(workspace,"a"), b=path.join(workspace,"b");

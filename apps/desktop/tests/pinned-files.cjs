@@ -1,0 +1,59 @@
+const assert=require("node:assert/strict");
+const fs=require("node:fs/promises");
+const path=require("node:path");
+
+module.exports=async function verifyPinnedFiles(page,workspace) {
+  const ledger="src/pinned-ledger.js", receipt="src/pinned-receipt.js", example="src/example.js";
+  const name=ref=>path.join(workspace,ref);
+  const row=ref=>page.locator('#sideTree [data-path="'+ref+'"]');
+  const tab=ref=>page.locator('#sideFileTabs [role="tab"][data-path="'+ref+'"]');
+  const preview=page.locator("#sideFilePreview"), pin=page.locator("#sidePinFile");
+  const text=Array.from({length:2600},(_,i)=>"const total"+(i+1)+" = invoice.net + invoice.tax;").join("\n");
+  await fs.writeFile(name(ledger),text);
+  await fs.writeFile(name(receipt),"export const receipt = 6;\n");
+  await page.locator("#sideFilesRefresh").click();
+  await row(ledger).click();
+  await page.locator("#sideNextLines:enabled").click();
+  await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.startsWith("const total129 ="));
+  await preview.focus();
+  const location=await preview.evaluate(node=>{
+    const start=node.value.indexOf("const total139");
+    node.setSelectionRange(start,start+14,"backward");
+    node.scrollTop=100;
+    return {start,top:node.scrollTop};
+  });
+  assert.ok(location.top>0);
+  await pin.click();
+  await row(example).click();
+  await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.includes("sidebarFixture"));
+  await row(receipt).click();
+  await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.includes("const receipt"));
+  assert.equal(await tab(example).count(),0);
+  assert.equal(await page.locator('#sideFileTabs [role="tab"]').count(),2);
+  // Arrow to the pinned file, then activate it without leaving the tab strip.
+  await tab(receipt).focus();
+  await tab(receipt).press("ArrowLeft");
+  assert.ok(await tab(ledger).evaluate(node=>node===document.activeElement));
+  await tab(ledger).press("Enter");
+  await page.waitForFunction(expected=>{
+    const node=document.getElementById("sideFilePreview");
+    return node.value.startsWith("const total129 =") && node.selectionStart===expected.start &&
+      node.selectionEnd===expected.start+14 && node.selectionDirection==="backward" && node.scrollTop===expected.top;
+  },location);
+  assert.ok(await tab(ledger).evaluate(node=>node===document.activeElement));
+  await tab(receipt).click();
+  await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.includes("const receipt"));
+  await fs.writeFile(name(ledger),"export const updated = true;\n");
+  await tab(ledger).click();
+  await page.locator("#sidePreviewStatus").filter({hasText:"File changed since this visit."}).waitFor();
+  assert.equal(await preview.inputValue(),"export const updated = true;\n");
+  assert.equal(await preview.evaluate(node=>node.selectionEnd),0);
+  await tab(ledger).press("Delete");
+  assert.equal(await tab(ledger).getAttribute("data-pinned"),"false");
+  assert.ok(await tab(ledger).evaluate(node=>node===document.activeElement));
+  assert.equal(await page.locator('#sideFileTabs [role="tab"]').count(),1);
+  await page.locator("#sideCloseFile").click();
+  await page.locator("#sideFileTabs").waitFor({state:"hidden"});
+  await Promise.all([fs.unlink(name(ledger)),fs.unlink(name(receipt))]);
+  await page.locator("#sideFilesRefresh").click();
+};

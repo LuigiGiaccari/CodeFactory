@@ -115,6 +115,7 @@ module.exports = async function verifySidebar(app,page,workspace) {
   await page.locator('#sideTree [data-path="src/example.js"]').click();
   await page.waitForFunction(expected=>document.querySelector("#sideFilePreview").textContent===expected,code);
   await require("./files-refresh.cjs")(page,workspace);
+  await require("./pinned-files.cjs")(page,workspace);
   await require("./quick-open.cjs")(page,workspace);
   await require("./file-text-search.cjs")(page,workspace);
   await require("./search-navigation-palette.cjs")(page,workspace);

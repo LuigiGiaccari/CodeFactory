@@ -6,6 +6,38 @@ import path from "node:path";
 import { createEngine } from "../../../packages/engine/index.js";
 import { organizeSession, preferenceStem, readManifest, withSession } from "../../../packages/engine/sessions.js";
 import { createChatHost } from "../host.mjs";
+import { restartActions } from "../../../packages/engine/restart.js";
+
+test("the host checks only selected eligible paths before forking and rejects stale or altered selections",async t=>{
+  const workspace=os.tmpdir(),checked=[],forks=[],events=[];
+  const files=[
+    {path:"keep.txt",action:"restore",selectable:true},
+    {path:"restore.txt",action:"restore",selectable:true},
+    {path:"external.txt",conflict:true,selectable:false}
+  ];
+  const review={turn:1,revision:"reviewed",files,unavailable:[],canRestore:false};
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],actPermissions:async()=>({current:{},defaults:{}}),
+    sessions:async()=>[{sessionId:"source"},{sessionId:"child"}],conversationPage:async()=>({entries:[],before:null}),
+    previewRestart:async()=>review,selectedRestoreFiles:restartActions(workspace).selectedRestoreFiles,
+    restart:async args=>{forks.push(args);return {sessionId:"child",prompt:"Original prompt"};}
+  };
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>null,
+    post:m=>events.push(m),checkRestore:(_root,items)=>checked.push(items.map(file=>file.path))});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  await host.handle({type:"resume",sessionId:"source"});
+  const conversationKey=events.findLast(m=>m.type==="ready").conversationKey;
+  await host.handle({type:"previewRestart",turn:1,conversationKey});
+  const fork={type:"fork",turn:1,conversationKey,restore:true,revision:"reviewed"};
+  await host.handle({...fork,selectedPaths:["external.txt"]});
+  await host.handle({...fork,selectedPaths:["restore.txt"],revision:"stale"});
+  assert.deepEqual(checked,[]); assert.deepEqual(forks,[]);
+  await host.handle({...fork,selectedPaths:["restore.txt"]});
+  assert.deepEqual(checked,[["restore.txt"]]);
+  assert.equal(forks.length,1);
+  assert.deepEqual(forks[0],{workspace,sessionId:"source",turn:1,restore:true,revision:"reviewed",selectedPaths:["restore.txt"]});
+});
 
 test("restart links focus an archived prompt by identity and keep the return trip inside its conversation scope", async t => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-restart-links-"));
