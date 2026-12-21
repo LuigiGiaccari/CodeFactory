@@ -187,7 +187,6 @@ function createAttachmentChips(by, post, review) {
   usageDialog.addEventListener("beforetoggle",event=>{
     if (event.newState==="closed") resetUsageView();
   });
-  by("settingsToggle").addEventListener("click", () => { if (!settings.open) settings.showModal(); });
   by("setup").addEventListener("click", () => settings.close());
   const api = window.codefactory;
   const fileDialog = by("settingsFileDialog"), externalFile = by("openSettingsFileExternally");
@@ -354,10 +353,10 @@ function createAttachmentChips(by, post, review) {
   function markSelected() {
     for (const group of bar.children) {
       const current = group.dataset.id === bar.dataset.current;
-      group.firstElementChild.setAttribute("aria-selected",String(current && reader.hidden));
+      group.firstElementChild.setAttribute("aria-selected",String(current && (reader.hidden || reader.hasAttribute("data-docked"))));
     }
   }
-  new MutationObserver(markSelected).observe(reader,{attributes:true,attributeFilter:["hidden"]});
+  new MutationObserver(markSelected).observe(reader,{attributes:true,attributeFilter:["hidden","data-docked"]});
   const confirmClose = document.getElementById("closeConversationTabDialog");
   const close = () => api.postMessage({type:"closeConversationTab"});
   document.getElementById("confirmCloseConversationTab").onclick = () => {

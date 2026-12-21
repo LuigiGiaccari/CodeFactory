@@ -66,6 +66,67 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
   let visible = false, loading = false, dirty = true;
   let localStatuses = new Map();
   const states = new Map();
+  const attentionList = by("sideAttentionRows"), attentionToggle = by("sideAttentionReview");
+  let attentionSignature;
+  attentionToggle.ontoggle = () => renderAttention(snapshot);
+  function renderAttention({active,unassigned,projects:groups}) {
+    const live = active.filter(row => row.status && row.status !== "Open");
+    const saved = [...(unassigned || []),...groups.flatMap(group => group.sessions)];
+    const labels = {failed:"Failed",cancelled:"Stopped",complete:"Ready for review"};
+    const rows = [...live,...saved.filter(row => !row.status && !row.reviewed && labels[row.outcome])];
+    by("sideAttentionCount").textContent = String(rows.length);
+    by("sideAttentionEmpty").hidden = !!rows.length;
+    if (!attentionToggle.open) return;
+    const priority = row => row.status === "Running" ? 2 : row.windowId ? 0 : 1;
+    rows.sort((a,b) => priority(a)-priority(b) || (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+    const signature = JSON.stringify(rows);
+    if (signature === attentionSignature) return;
+    attentionSignature = signature;
+    const focused = document.activeElement;
+    const focusKey = attentionList.contains(focused) && focused.parentElement.dataset.key;
+    const entries = rows.map(row => {
+      const {folder,treeId,sessionId,projectId} = row;
+      const item = document.createElement("li"), open = document.createElement("button");
+      item.dataset.key = JSON.stringify([projectId,folder,treeId,sessionId,row.windowId]);
+      const name = document.createElement("span"), detail = document.createElement("small");
+      name.textContent = row.title || "New conversation";
+      const location = [folder?.split(/[\\/]/).filter(Boolean).at(-1),row.treeLabel].filter(Boolean).join(" / ");
+      detail.textContent = [row.status || labels[row.outcome],location].filter(Boolean).join(" · ");
+      open.type = "button";
+      open.className = "attention-open";
+      open.title = [name.textContent,folder,row.treeLabel].filter(Boolean).join(" · ");
+      open.setAttribute("aria-description",detail.textContent);
+      open.append(name);
+      open.onclick = async () => {
+        try {
+          if (row.windowId) await api.focusSidebarConversation(row.windowId);
+          else api.postMessage({type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId});
+          closeDrawer();
+        } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
+      };
+      item.append(open,detail);
+      if (!row.windowId) {
+        const review = document.createElement("button");
+        review.type = "button";
+        review.className = "attention-review";
+        review.textContent = "Mark reviewed";
+        review.setAttribute("aria-label","Mark reviewed: " + name.textContent);
+        review.onclick = async () => {
+          try {
+            await api.organizeConversation({action:"reviewed",projectId,folder,treeId,sessionId,updatedAt:row.updatedAt});
+            await refresh();
+          } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
+        };
+        item.append(review);
+      }
+      return item;
+    });
+    attentionList.replaceChildren(...entries);
+    if (focusKey) {
+      const restored = entries.find(item => item.dataset.key === focusKey)?.querySelector("." + focused.className);
+      (restored || attentionToggle.querySelector("summary")).focus({preventScroll:true});
+    }
+  }
 
   function setSetup(setup) {
     projects = setup.projects || [];
@@ -76,6 +137,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
     // The snapshot's currentWorkspace flags describe the previous folder.
     // Drop them before rendering the new folder's editable local history.
     snapshot = {active:[],projects:[]};
+    renderAttention(snapshot);
     localStatuses.clear();
     void refresh();
   }
@@ -89,6 +151,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
         const next = await api.sidebarConversations();
         if (dirty || !visible || next.workspaceKey !== workspaceKey) continue;
         snapshot = next;
+        renderAttention(snapshot);
         localStatuses = new Map([...next.unassigned,...next.projects.flatMap(project=>project.sessions)]
           .filter(row=>row.currentWorkspace).map(row=>[row.sessionId,row]));
         by("sideHierarchyStatus").textContent = "";
@@ -141,7 +204,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
       button.setAttribute("aria-expanded",String(expanded));
       children.hidden = !expanded;
     }
-    button.onclick = () => setExpanded(children.hidden);
+    button.onclick = () => { setExpanded(children.hidden); updateActiveRows(); };
     return {group,header,button,add,name,children,list,notice,setExpanded};
   }
   function updateRows(list,rows,activeList) {
@@ -197,11 +260,34 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
     }
     for (const item of existing.values()) item.remove();
   }
+  function updateActiveRows() {
+    const saved = local.querySelector('button[data-session-id][aria-current="true"]');
+    const current = saved && snapshot.active.find(row=>row.currentWindow && row.currentWorkspace && row.sessionId === saved.dataset.sessionId);
+    const represented = current && !states.get(projectId)?.children.hidden && groups.contains(local);
+    const rows = represented ? snapshot.active.filter(row=>row !== current) : snapshot.active;
+    for (const mark of local.querySelectorAll(".side-open-here")) {
+      if (!represented || mark.parentElement !== saved) {
+        const row = mark.parentElement;
+        const description = row.getAttribute("aria-description") || "";
+        row.setAttribute("aria-description",description.replace(/^Open here · /,""));
+        mark.remove();
+      }
+    }
+    if (represented && !saved.querySelector(".side-open-here")) {
+      const mark = sidebarGlyph("icon-conversations");
+      mark.classList.add("side-open-here");
+      saved.querySelector(".side-row-status").before(mark);
+    }
+    if (represented) {
+      const description = saved.getAttribute("aria-description") || "";
+      if (!description.startsWith("Open here · ")) saved.setAttribute("aria-description","Open here · "+description);
+    }
+    updateRows(active,rows,true);
+    by("sideActiveSection").hidden = !rows.length;
+  }
   function render(filtered,localCount) {
     by("sideHierarchy").hidden = filtered;
     if (filtered) { attachLocal(by("sideFilteredHistory")); return; }
-    updateRows(active,snapshot.active,true);
-    by("sideActiveEmpty").hidden = !!snapshot.active.length;
     const projectRows = new Map(snapshot.projects.map(project=>[project.id,project]));
     const all = [{id:null,name:"Without a project",sessions:snapshot.unassigned},...projects.map(project=>({
       ...projectRows.get(project.id),id:project.id,name:project.name
@@ -239,6 +325,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
     }
     const ids = new Set(all.map(project=>project.id));
     for (const [id,state] of states) if (!ids.has(id)) { state.group.remove(); states.delete(id); }
+    updateActiveRows();
   }
   return {setSetup,setWorkspace,refresh,setVisible,render,status:id=>localStatuses.get(id)};
 }

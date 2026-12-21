@@ -34,15 +34,16 @@ module.exports = async function verifySidebar(app,page,workspace) {
     recentBox.y + recentBox.height >= createBox.y && createBox.y + createBox.height >= recentBox.y);
   assert.equal(await page.locator("#sideSessionFilter").isVisible(),false);
   const unassigned = page.locator('#sideGroups [data-project=""]');
+  const activeShortcut = page.locator("#sideActiveList").getByRole("button",{name:"Show active conversation: hello",exact:true});
   await unassigned.getByRole("button",{name:"Without a project",exact:true}).click();
   await history.waitFor({state:"hidden"});
+  await activeShortcut.waitFor();
+  assert.equal(await activeShortcut.getAttribute("aria-current"),"true");
   await unassigned.getByRole("button",{name:"Without a project",exact:true}).press("Enter");
   await history.waitFor();
   assert.equal(await history.locator(".side-status-icon").count(),1);
-  const activeShortcut = page.locator("#sideActiveList").getByRole("button",{name:"Show active conversation: hello",exact:true});
-  await activeShortcut.waitFor();
-  assert.equal(await activeShortcut.getAttribute("aria-current"),"true");
-  assert.equal(await activeShortcut.evaluate(el=>getComputedStyle(el).boxShadow),"none");
+  await history.locator(".side-open-here").waitFor();
+  assert.equal(await activeShortcut.count(),0);
   assert.notEqual(await history.evaluate(el=>getComputedStyle(el).boxShadow),"none");
   await page.getByRole("button", { name:"Search conversations" }).click();
   assert.equal(await page.locator("#sideSessionFilter").evaluate(input=>input===document.activeElement),true);
@@ -92,16 +93,14 @@ module.exports = async function verifySidebar(app,page,workspace) {
     const pinned = peer.locator("#sidePinnedList").getByRole("button",{name:invoiceTitle,exact:true});
     await pinned.waitFor();
     assert.equal(await pinned.getAttribute("aria-current"),"true");
-    for (const selected of [pinned,peer.locator("#sideActiveList").getByRole("button",{name:"Show active conversation: "+invoiceTitle,exact:true})]) {
-      await selected.waitFor();
-      const layout = await selected.evaluate(button=>{
-        const title=button.querySelector(".side-title"), bounds=title.getBoundingClientRect();
-        return {lines:bounds.height/parseFloat(getComputedStyle(title).lineHeight),
-          statusBelow:button.querySelector(".side-status-icon").getBoundingClientRect().top >= bounds.bottom};
-      });
-      assert.ok(Math.abs(layout.lines-2)<0.1,"Current conversation titles wrap to two lines");
-      assert.ok(layout.statusBelow,"The current status sits below the title");
-    }
+    await pinned.locator(".side-open-here").waitFor();
+    const layout = await pinned.evaluate(button=>{
+      const title=button.querySelector(".side-title"), bounds=title.getBoundingClientRect();
+      return {lines:bounds.height/parseFloat(getComputedStyle(title).lineHeight),
+        statusBelow:button.querySelector(".side-status-icon").getBoundingClientRect().top >= bounds.bottom};
+    });
+    assert.ok(Math.abs(layout.lines-2)<0.1,"Current conversation titles wrap to two lines");
+    assert.ok(layout.statusBelow,"The current status sits below the title");
     const inactiveTitle = page.locator("#sidePinnedList").getByRole("button",{name:invoiceTitle,exact:true}).locator(".side-title");
     assert.equal(await inactiveTitle.evaluate(el=>getComputedStyle(el).whiteSpace),"nowrap");
     await page.locator("#sideFilterToggle").click();

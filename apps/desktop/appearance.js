@@ -52,6 +52,35 @@ document.addEventListener("DOMContentLoaded", () => {
   const settingsInstall = document.getElementById("settings-install");
   const notice = document.getElementById("desktop-update-notice");
   const settings = document.getElementById("settingsDialog");
+  const categories = document.getElementById("settingsCategories");
+  const category = document.getElementById("settingsCategory");
+  const sections = settings.querySelectorAll(".settings-group");
+  function showCategory(id) {
+    category.value = id;
+    for (const section of sections) section.hidden = section.id !== id;
+    for (const button of categories.children) {
+      if (button.value === id) button.setAttribute("aria-current","true");
+      else button.removeAttribute("aria-current");
+    }
+  }
+  for (const section of sections) {
+    const name = section.querySelector("h3").textContent;
+    category.add(new Option(name,section.id));
+    const button = document.createElement("button");
+    button.type = "button";
+    button.value = section.id;
+    button.textContent = name;
+    button.setAttribute("aria-controls",section.id);
+    button.onclick = () => showCategory(section.id);
+    categories.append(button);
+  }
+  category.onchange = () => showCategory(category.value);
+  document.getElementById("settingsToggle").addEventListener("click", () => {
+    if (settings.open) return;
+    showCategory("settingsModels");
+    settings.showModal();
+    (category.offsetWidth ? category : categories.firstElementChild).focus();
+  });
   const version = document.getElementById("desktop-version");
   version.textContent = "v" + window.codefactory.currentVersion;
   const updateStatus = document.getElementById("desktop-update-status");
@@ -91,6 +120,7 @@ document.addEventListener("DOMContentLoaded", () => {
   window.codefactory.onUpdateState(renderUpdate);
   void window.codefactory.updateState().then(renderUpdate).catch(showUpdateError);
   function showUpdateSettings() {
+    showCategory("settingsUpdates");
     if (!settings.open) settings.showModal();
     (settingsInstall.hidden ? updateButton : settingsInstall).focus();
   }

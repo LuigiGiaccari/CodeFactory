@@ -45,6 +45,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     if (selected && !options.some(option => option.value === selected))
       searchScope.add(new Option("Unavailable location",selected));
     searchScope.value = selected;
+    by("projectSearchLocation").hidden = project.folders.length <= 1 && !locations.some(location => location.treeId) && !selected;
   }
   function updateNewChatControls() {
     const unavailable = !workspace || missing.has(workspace);
@@ -226,6 +227,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     if (previousId !== project?.id) {
       search.value = "";
       searchScope.replaceChildren(new Option("All project folders",""));
+      by("projectSearchLocation").hidden = true;
       openFirst = false;
       chats.replaceChildren();
       status.textContent = project ? "Loading conversations…" : "";
