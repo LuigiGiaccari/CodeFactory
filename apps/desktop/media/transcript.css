@@ -96,12 +96,27 @@
 #chat .copy-feedback { flex: none }
 #chat .reply-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: .45rem;
+  gap: .2rem .65rem;
   margin-top: .45rem;
   color: var(--secondary);
   font: var(--type-meta) var(--ui);
 }
+#chat .reply-actions .transcript-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+}
+#chat .reply-actions .ui-icon { width: .95rem; height: .95rem }
+#chat .reply-actions .copy-feedback:empty { position: absolute }
+#chat .reply-actions .turn-end { margin: 0; font-size: inherit; border-radius: 2px }
+#chat .reply-actions .turn-end:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+#chat .reply-end-exact, #chat .turn-end:focus-visible .reply-end-short { display: none }
+#chat .turn-end:focus-visible .reply-end-exact { display: inline }
 #chat .transcript-copy {
   padding: .18rem .45rem;
   font: inherit;

@@ -1,6 +1,7 @@
 function createProjectDiffs(by, request, errorText) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
   const refresh = by("projectDiffRefresh");
+  const review = by("projectDiffReview"), raw = by("projectDiffRaw"), rawToggle = by("projectDiffRawToggle");
   const labels = {staged:"Staged", unstaged:"Unstaged", untracked:"Untracked"};
   let workspaceKey, selected, visible = false, generation = 0, listNotice = "";
 
@@ -8,22 +9,63 @@ function createProjectDiffs(by, request, errorText) {
     status.textContent = [listNotice, message].filter(Boolean).join(" ");
   }
 
+  function setRaw(expanded) {
+    rawToggle.setAttribute("aria-expanded",String(expanded));
+    raw.hidden = !expanded;
+    review.hidden = expanded;
+    patch.scrollTo(0,0);
+  }
+  rawToggle.onclick = () => setRaw(raw.hidden);
+
   function showDiff(diff) {
+    const lines = diff.replace(/\n$/,"").split(/\r?\n/);
     const rows = document.createDocumentFragment();
     let inHunk = false;
-    for (const line of diff.match(/[^\n]*\n|[^\n]+$/g) || []) {
-      const row = document.createElement("span");
-      if (line.startsWith("@@")) {
+    for (const line of lines) {
+      const range = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+      if (range) {
         inHunk = true;
-        row.className = "diff-hunk";
-      } else if (line.startsWith("diff --git ")) inHunk = false;
-      else if (inHunk && line.startsWith("+")) row.className = "diff-add";
-      else if (inHunk && line.startsWith("-")) row.className = "diff-remove";
-      row.textContent = line;
-      rows.append(row);
+        const deletion = range[4] === "0";
+        const first = Number(range[deletion ? 1 : 3]), count = Number(range[deletion ? 2 : 4] ?? 1);
+        const heading = document.createElement("h3");
+        heading.className = "diff-hunk";
+        const label = count === 1 ? "Line" : "Lines";
+        const numbers = count === 1 ? String(first) : first + "–" + (first + count - 1);
+        heading.textContent = (deletion ? "Removed " + label.toLowerCase() : label) + " " + numbers;
+        rows.append(heading);
+      } else if (line.startsWith("diff --git ")) {
+        inHunk = false;
+      } else if (inHunk) {
+        const row = document.createElement("div");
+        if (/^[ +\-]/.test(line)) {
+          row.className = "diff-code";
+          if (line[0] === "+") row.classList.add("diff-add");
+          if (line[0] === "-") row.classList.add("diff-remove");
+          const sign = document.createElement("span"), code = document.createElement("code");
+          sign.textContent = line[0];
+          code.textContent = line.slice(1);
+          row.append(sign,code);
+        } else {
+          row.className = "diff-note";
+          row.textContent = line;
+        }
+        rows.append(row);
+      }
     }
-    patch.replaceChildren(rows);
+    if (diff && !rows.childElementCount) {
+      // Binary changes, mode changes and combined diffs may have no unified text hunk.
+      const metadata = diff.startsWith("diff --git ")
+        ? lines.filter(line => !/^(?:diff --git |index |--- |\+\+\+ )/.test(line)) : lines;
+      const note = document.createElement("div");
+      note.className = "diff-note";
+      note.textContent = metadata.join("\n") || diff;
+      rows.append(note);
+    }
+    raw.textContent = diff;
+    review.replaceChildren(rows);
     patch.hidden = !diff;
+    rawToggle.hidden = !diff;
+    setRaw(false);
   }
 
   async function open(button) {
