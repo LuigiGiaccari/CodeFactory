@@ -6,6 +6,7 @@ function createQuickOpen(by, search, openFile, recentFiles) {
   const repository = by("quickOpenRepository");
   let generation = 0, timer, pending, selected = -1, line, column, acceptFirst = false;
   let recent = [];
+  let awaitingWorkspace = false;
 
   function select(index) {
     results.children[selected]?.setAttribute("aria-selected","false");
@@ -61,6 +62,10 @@ function createQuickOpen(by, search, openFile, recentFiles) {
   }
   input.oninput = () => {
     reset();
+    if (awaitingWorkspace) {
+      status.textContent = "Loading workspace…";
+      return;
+    }
     const query = input.value.trim(), ticket = generation;
     if (!query) {
       const scope = repository.value;
@@ -120,5 +125,14 @@ function createQuickOpen(by, search, openFile, recentFiles) {
       open();
     }
   });
-  return open;
+  return {
+    open,
+    get awaitingWorkspace() { return awaitingWorkspace; },
+    changeScope(pending = false) {
+      awaitingWorkspace = pending;
+      if (!dialog.open) return;
+      if (!pending && by("sideFindFile").disabled) dialog.close();
+      else input.oninput();
+    }
+  };
 }
