@@ -158,8 +158,59 @@
       status.textContent = rows.length ? "" : "No conversations need attention.";
     } catch (error) { if (ticket === attentionTicket) status.textContent = error.message; }
   }
-  by("attentionRefresh").onclick = refreshAttention;
+  let watchRequest = 0;
+  async function displayWatches() {
+    const ticket = ++watchRequest;
+    const rows = await api.prWatches({action:"list"});
+    if (ticket !== watchRequest) return;
+    const list = by("prWatchList");
+    const opened = new Set([...list.querySelectorAll("details[open]")].map(el=>el.dataset.url));
+    const text = (tag,value) => {
+      const node = document.createElement(tag);
+      node.textContent = value;
+      return node;
+    };
+    list.replaceChildren(...rows.map(pin=>{
+      const item = document.createElement("li"), snap = pin.snapshot;
+      const name = pin.url.slice("https://github.com/".length).replace("/pull/","#");
+      const open = checkId => watchAction("open",{url:pin.url,checkId});
+      item.append(button(name,()=>open()),text("span",snap?.title || ""));
+      if (snap) {
+        item.append(text("small",snap.state+" · "+snap.mergeable.toLowerCase()+" · "+snap.head));
+        item.append(text("small","Last checked "+new Date(pin.checkedAt).toLocaleString()));
+        const details = document.createElement("details");
+        details.dataset.url = pin.url;
+        details.open = opened.has(pin.url);
+        details.append(text("summary",snap.checks.length+" reported checks"));
+        for (const check of snap.checks) {
+          const label = check.name+" · "+check.state;
+          details.append(check.url ? button(label,()=>open(check.id)) : text("span",label));
+        }
+        item.append(details);
+      }
+      if (pin.error) item.append(text("small",(snap ? "Showing last known results. " : "")+pin.error));
+      else if (!snap) item.append(text("small","Checking…"));
+      item.append(button("Unpin",()=>watchAction("remove",{url:pin.url})));
+      return item;
+    }));
+  }
+  async function watchAction(action,args={}) {
+    const status = by("prWatchStatus");
+    try {
+      status.textContent = action === "refresh" ? "Refreshing…" : "";
+      await api.prWatches({action,...args});
+      if (action === "pin" && by("prWatchUrl").value === args.url) by("prWatchUrl").value = "";
+      if (action !== "open") await displayWatches();
+      status.textContent = "";
+    } catch (error) { status.textContent = error.message; }
+  }
+  by("prWatchForm").onsubmit = event => {
+    event.preventDefault();
+    void watchAction("pin",{url:by("prWatchUrl").value});
+  };
+  by("attentionRefresh").onclick = () => { void refreshAttention(); void watchAction("refresh"); };
   api.onMessage(message => {
+    if (message.type === "pullWatchlistChanged" && expanded && view === "attention") void displayWatches();
     if (message.type === "attentionChanged" || message.type === "location" || message.type === "ready") void refreshAttention();
     if (message.type === "desktopSetup") {
       const project = message.projects?.find(item => item.id === message.projectId);
@@ -251,7 +302,10 @@
     }
     selectResizablePane(expanded && !narrow.matches ? view : null);
     setProjectsVisible(expanded && view === "projects");
-    if (view === "attention") void refreshAttention();
+    if (view === "attention") {
+      void refreshAttention();
+      if (expanded) void displayWatches();
+    }
     updateBrowserBounds();
   }
   function collapse() {
@@ -280,7 +334,7 @@
   }
 
   let searchTicket = 0, searchTimer, pendingSearch, searchResult, searchNotice = "";
-  let openFirstTicket, selectedMatch;
+  let openFirst, selectedMatch;
   const searchResults = by("sideSessionList");
   const rowMenu = by("sideRowMenu");
   const renameDialog = by("sideNameDialog");
@@ -560,8 +614,10 @@
         if (pendingSearch === request) pendingSearch = undefined;
       }
       renderSessions();
-      if (openFirstTicket === ticket && document.activeElement === filter)
+      if (openFirst && openFirst.workspaceKey === workspaceKey && openFirst.query === query && document.activeElement === filter) {
+        openFirst = undefined;
         searchResults.querySelector("button[data-search-key]:enabled")?.click();
+      }
     },140);
   }
   function refreshSessions(items) {
@@ -675,8 +731,9 @@
     by("sideSessionEmpty").textContent = notice;
     (oldAction ? triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
   }
-  filter.oninput = () => { clearSearchHit(); updateSearch(); };
+  filter.oninput = () => { openFirst = undefined; clearSearchHit(); updateSearch(); };
   function closeFilter() {
+    openFirst = undefined;
     clearSearchHit();
     search.hidden = true;
     filterToggle.setAttribute("aria-expanded", "false");
@@ -725,7 +782,7 @@
     event.preventDefault();
     openConversationSearch();
   });
-  filter.addEventListener("blur",() => { openFirstTicket = undefined; });
+  filter.addEventListener("blur",() => { openFirst = undefined; });
   by("sideConversationPane").addEventListener("keydown",event => {
     if (search.hidden || event.isComposing) return;
     if (!event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
@@ -734,7 +791,7 @@
       if (event.key === "Enter" && event.target === filter) {
         event.preventDefault();
         if (items.length) items[0].click();
-        else if (!locked && filter.value.trim() && !searchResult) openFirstTicket = searchTicket;
+        else if (!locked && filter.value.trim() && !searchResult) openFirst = {workspaceKey,query:filter.value.trim()};
         return;
       }
       if (items.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {

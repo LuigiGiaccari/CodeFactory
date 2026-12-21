@@ -28,7 +28,7 @@
       ["executePlan","Execute plan","run saved plan","Save a plan in this conversation."],
       ["jobs","Background jobs","command monitor output",conversation],
       ["mail","Conversation messages","inbox mail",conversation],
-      ["restart","Restart from a message","fork undo turn",conversation],
+      ["restart","Restart or summarize from a message","fork undo turn summarize through",conversation],
       ["compact","Compact context","summarize",conversation],
       ["report","Report conversation","problem diagnostics",conversation],
       ["exportChat","Save conversation as Markdown…","export transcript handoff",conversation],

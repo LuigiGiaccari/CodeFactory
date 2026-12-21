@@ -5,7 +5,7 @@ const path = require("node:path");
 module.exports = async function verifySearchKeys(app,page,workspace) {
   const {withSession} = await import("../../../packages/engine/sessions.js");
   const home = await app.evaluate(() => process.env.CODEFACTORY_HOME);
-  await withSession(home,workspace,undefined,async(session,_root,save) => {
+  const sessionId = await withSession(home,workspace,undefined,async(session,_root,save) => {
     session.title = "Materials comparison";
     session.messages = [
       {role:"user",content:"Review the change in density."},
@@ -13,6 +13,7 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
         "The **change in density** was small.\n\n" + "Another measurement.\n\n".repeat(75)},
     ];
     await save();
+    return session.sessionId;
   });
   const filter = page.locator("#sideSessionFilter");
   await page.locator("#sideFiles").click();
@@ -26,7 +27,12 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   await page.keyboard.press("ArrowDown");
   assert.equal(await page.locator(".side-match:focus .side-match-role").textContent(),"You");
   await page.keyboard.press("ArrowUp");
-  await page.keyboard.press("Enter");
+  const [workspaceKey] = await Promise.all([
+    page.evaluate(()=>new Promise(resolve=>window.codefactory.onMessage(message=>{
+      if (message.type==="location") resolve(message.workspaceKey);
+    }))),
+    page.keyboard.press("Enter"),
+  ]);
   await page.locator('#chat article.search-hit:focus strong').filter({hasText:/^change in density$/}).waitFor();
   const hit = await page.evaluate(() => {
     const [range] = CSS.highlights.get("conversation-match") || [];
@@ -41,13 +47,17 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   }
   await page.keyboard.press("Control+Shift+f");
   await filter.fill("review the change");
-  // Enter during the debounce should open the answer to this query.
+  // A pin refreshes every open window's session list during the search debounce.
+  // Enter should still open the first result for the user's original query.
+  const scope = {workspaceKey,sessionId};
   await filter.press("Enter");
+  await page.evaluate(scope=>window.codefactory.organizeConversation({...scope,action:"pin"}),scope);
   await page.locator('#chat [data-role="user"].search-hit:focus').waitFor();
   assert.equal(await page.evaluate(() => [...CSS.highlights.get("conversation-match")][0].toString()),"Review the change");
   await page.keyboard.press("Control+Shift+f");
   await filter.press("Escape");
   assert.equal(await page.evaluate(() => CSS.highlights.has("conversation-match")),false);
+  await page.evaluate(scope=>window.codefactory.organizeConversation({...scope,action:"unpin"}),scope);
   await page.getByRole("button",{name:"hello",exact:true}).click();
   await page.locator('#chat article[data-message-index="1"]').getByText("sample answer",{exact:true}).waitFor();
   console.log("Conversation search opens from a collapsed Files pane and jumps to a visible, highlighted match with the keyboard.");

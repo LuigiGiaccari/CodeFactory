@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("codefactory", {
   files: request => ipcRenderer.invoke("codefactory:files", request),
   searchConversations: request => ipcRenderer.invoke("codefactory:search-conversations", request),
   projectSessions: id => ipcRenderer.invoke("codefactory:project-sessions", id),
+  prWatches: request => ipcRenderer.invoke("codefactory:pr-watches",request),
   attention: request => ipcRenderer.invoke("codefactory:attention",request),
   searchProject: (id,query,scope) => ipcRenderer.invoke("codefactory:search-project",id,query,scope),
   organizeConversation: request => ipcRenderer.invoke("codefactory:organize-conversation", request),

@@ -35,7 +35,7 @@ function provider() {
       // Attachment tests count the requests that can carry the draft's attachments.
       if (quality.isFollowup(body)) followupCalls++;
       else calls.push(body);
-      const completion = require("./agent-job-links.cjs").reply(body) || require("./attachment-origins.cjs").reply(body) ||
+      const completion = require("../../editor/tests/git-review-ui.cjs").reply(body) || require("./agent-job-links.cjs").reply(body) || require("./attachment-origins.cjs").reply(body) ||
         require("./attachment-batch-and-revision.cjs").reply(body) || attachments.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
         catalog.reply(body) || conversation.reply(body) || repair.reply(body);
       if (completion) {

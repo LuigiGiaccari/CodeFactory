@@ -134,7 +134,7 @@ export async function git(root, args, options = {}) {
   try {
     const {stdout} = await exec(exe, ["--no-optional-locks", "-c", "core.fsmonitor=false", "-C", root, ...args],
       {cwd:path.dirname(exe), env, windowsHide:true, encoding:options.binary ? "buffer" : "utf8",
-        maxBuffer:64*1024*1024, timeout:options.timeout ?? 30000});
+        maxBuffer:options.maxBuffer ?? 64*1024*1024, timeout:options.timeout ?? 30000,signal:options.signal});
     return stdout;
   } catch (error) {
     // Surface Git's actionable diagnostic without exposing remote credentials.

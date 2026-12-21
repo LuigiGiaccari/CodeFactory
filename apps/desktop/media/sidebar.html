@@ -53,6 +53,13 @@
     <p id="attentionScope" class="side-muted"></p>
     <ul id="attentionList" aria-label="Conversations needing attention"></ul>
     <p id="attentionStatus" class="side-muted" role="status"></p>
+    <h3>Watched pull requests</h3>
+    <form id="prWatchForm"><label for="prWatchUrl">GitHub pull request URL</label>
+      <input id="prWatchUrl" type="url" required placeholder="https://github.com/owner/repo/pull/42">
+      <button type="submit">Pin PR</button>
+    </form>
+    <ul id="prWatchList" aria-label="Watched pull requests"></ul>
+    <p id="prWatchStatus" class="side-muted" role="status"></p>
   </section>
   <section id="sideFilesPane" class="side-pane" aria-labelledby="sideFilesHeading" hidden>
     <div class="side-heading"><h2 id="sideFilesHeading">Files</h2><div class="side-actions">

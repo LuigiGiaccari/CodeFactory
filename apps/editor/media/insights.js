@@ -7,6 +7,7 @@ function conversationInsights(by,post,estimateDraft) {
     return currency + " " + value.toLocaleString(undefined,{maximumSignificantDigits:6});
   }
   let cost, compact, estimate;
+  const gitReview=gitReviewControls(by,post);
   const history=inferenceHistory(by);
   const requests=requestUsage(by,post,history,()=>estimate);
   const mixModel = by("usageMixModel");
@@ -146,6 +147,7 @@ function conversationInsights(by,post,estimateDraft) {
   return {
     estimate(value) { estimate=value; render(); },
     receive(message) {
+      gitReview(message);
       const snapshot=requests.receive(message);
       if (snapshot) { cost=snapshot; render(); }
       if (message.type === "clear") { cost=compact=estimate=undefined; }
@@ -157,6 +159,69 @@ function conversationInsights(by,post,estimateDraft) {
       }
       if (["clear","cost","workflowState"].includes(message.type)) render();
     },
+  };
+}
+
+function gitReviewControls(by,post) {
+  const dialog=by("gitReviewDialog"),scope=by("gitReviewScope"),ref=by("gitReviewRef"),run=by("runGitReview");
+  const results=by("gitReviewResults"),status=by("gitReviewStatus");
+  let ticket=0,conversationKey;
+  by("gitReview").onclick=()=>{
+    status.textContent="";
+    results.replaceChildren();
+    scope.disabled=ref.disabled=run.disabled=false;
+    dialog.showModal();
+  };
+  scope.onchange=()=>{by("gitReviewRefLabel").hidden=scope.value==="uncommitted";};
+  by("closeGitReview").onclick=()=>dialog.close();
+  dialog.onclose=()=>{ticket++;};
+  run.onclick=()=>{
+    if (scope.value!=="uncommitted" && !ref.value.trim()) {ref.focus();return;}
+    scope.disabled=ref.disabled=run.disabled=true;
+    results.replaceChildren();
+    status.textContent="Reviewing Git changes…";
+    post("gitReview",{ticket:++ticket,conversationKey,target:scope.value,ref:scope.value==="uncommitted"?undefined:ref.value.trim(),
+      model:by("models").value,profile:by("presets").value});
+  };
+  return m=>{
+    if (["location","ready","running"].includes(m.type)) {
+      conversationKey=m.conversationKey;
+      by("gitReview").disabled=m.type==="running" || !conversationKey;
+    }
+    if (m.type==="runSettled") by("gitReview").disabled=!conversationKey;
+    if (m.type==="gitReviewLocation" && dialog.open && m.ticket===ticket) {
+      if (m.error) {status.textContent=m.error;return;}
+      dialog.close();
+      if (!m.native) document.dispatchEvent(new CustomEvent("open-source-location",{detail:m}));
+      return;
+    }
+    if (m.type!=="gitReviewResult" || !dialog.open || m.ticket!==ticket) return;
+    scope.disabled=ref.disabled=run.disabled=false;
+    if (m.error) {status.textContent=m.error;return;}
+    const c=m.coverage;
+    status.textContent=c.reviewed+" of "+c.changes+" file changes reviewed · "+c.hunks+" hunks · "+c.partial+" partial · "+m.model;
+    if (c.hunks && !m.findings.length) status.textContent+=" · No verified findings.";
+    for (const [i,f] of m.findings.entries()) {
+      const item=document.createElement("section"),summary=document.createElement("p"),link=document.createElement("a"),source=document.createElement("pre");
+      source.id="git-review-source-"+i;
+      source.hidden=true;source.tabIndex=-1;
+      const rows=f.diff.split("\n"),mark=document.createElement("mark");
+      mark.textContent=rows[f.offset];
+      source.append(rows.slice(0,f.offset).join("\n")+"\n",mark,"\n"+rows.slice(f.offset+1).join("\n"));
+      link.href="#"+source.id;
+      link.textContent=f.path+":"+f.line;
+      link.onclick=event=>{event.preventDefault();source.hidden=false;source.focus();mark.scrollIntoView({block:"nearest"});};
+      summary.append(link," ("+f.scope+", "+f.side+") · "+f.message);
+      const open=document.createElement("button");
+      open.textContent="Open current file at line "+f.line;
+      open.onclick=()=>{source.hidden=false;post("openGitReviewLine",{ticket,index:i});};
+      item.append(summary,source,open);results.append(item);
+    }
+    for (const item of c.details) {
+      const row=document.createElement("p");
+      row.textContent=item.path+" ("+item.scope+") · "+item.reason;
+      results.append(row);
+    }
   };
 }
 

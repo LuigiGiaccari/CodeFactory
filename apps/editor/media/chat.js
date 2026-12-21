@@ -49,6 +49,7 @@ function conversationCitation(label,target) {
   const prompt = by("prompt");
   const pastes = !editor && by("pastedText") ? compactPasteControls(prompt,by("pastedText"),by("status")) : undefined;
   const composerText = () => pastes ? pastes.text() : prompt.value;
+  let workflowTicket=0, workflowInput, expandedWorkflow;
   function selectDraftRange(start,end) {
     if (pastes?.hasPastes()) pastes.selectSource(start,end);
     else prompt.setSelectionRange(start,end);
@@ -545,6 +546,24 @@ function conversationCitation(label,target) {
   }
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
+    if (m.type==="workflowDraft") {
+      if (m.ticket!==workflowTicket || m.conversationKey!==reportingKey || workflowInput!==outgoingText() || locked) return;
+      const input=workflowInput;
+      workflowInput=undefined;
+      if (m.error) status.textContent=m.error;
+      else if (!m.result) submit(input,true);
+      else if (m.result.names) status.textContent=m.result.names.length
+        ? "Project workflows: "+m.result.names.map(name=>"/"+name).join(", ")
+        : "No Markdown workflows in .codefactory/workflows.";
+      else {
+        setComposer(m.result.draft);
+        prompt.oninput();
+        expandedWorkflow=outgoingText();
+        status.textContent="Expanded "+m.result.source+". Review the draft, then send.";
+        prompt.focus();
+      }
+      return;
+    }
     insights.receive(m);
     if (m.type === "clear" || m.type === "ready") {
       budgetLine.hidden = !m.hasProviderBudget;
@@ -1023,6 +1042,7 @@ function conversationCitation(label,target) {
     if (e.target.value) post("resume", { sessionId: e.target.value });
   };
   prompt.oninput = () => {
+    workflowInput=expandedWorkflow=undefined;
     suggestions.invalidate();
     saveComposer(draftKey);
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
@@ -1056,7 +1076,12 @@ function conversationCitation(label,target) {
   }
   prompt.form.onsubmit = (e) => {
     e.preventDefault();
-    submit(outgoingText(),true);
+    const text=outgoingText();
+    if (text!==expandedWorkflow && /^\/[a-z][a-z0-9-]{0,63}(?:\s|$)/.test(text) && !/^\/model(?:\s|$)/.test(text)) {
+      if (by("send").disabled) return;
+      workflowInput=text;
+      post("expandWorkflow",{ticket:++workflowTicket,conversationKey:reportingKey,prompt:text});
+    } else submit(text,true);
   };
   by("editRetry").onclick=()=>{
     if (!failedMessage || locked) return;
@@ -1096,7 +1121,9 @@ function workflowUI(by,post) {
   click("compact",()=>post("compact",{model:by("models").value,profile:by("presets").value}));
   click("importChat",()=>post("importChat"));
   const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
+  let actionWorkspace;
   click("trees",()=>{
+    by("projectActions").hidden=true;
     by("treeList").replaceChildren();
     for (const id of treeActions) by(id).disabled=true;
     by("treesDialog").querySelector("[role=status]").textContent="Loading worktrees…";
@@ -1117,6 +1144,10 @@ function workflowUI(by,post) {
   click("closeRules",()=>by("rulesDialog").close());
   click("executePlan",()=>post("executePlan",{model:by("models").value,profile:by("presets").value}));
   click("closeTrees",()=>by("treesDialog").close());
+  click("runProjectAction",()=>{
+    by("runProjectAction").disabled=true;
+    post("startProjectAction",{name:by("projectActionName").value,workspace:actionWorkspace,conversationKey});
+  });
   for (const id of ["treeCreate","treeUse","treePrimary","treeApply","treeRemove","treePublish"])
     click(id,()=>post(id,{id:by("treeList").value,title:by("treeTitle").value,baseRef:by("treeBase").value.trim()}));
   click("importChoice",()=>{const task=by("importList").value;by("importDialog").close();post("importChoice",{task,speaker:by("importSpeaker").value});});
@@ -1141,7 +1172,20 @@ function workflowUI(by,post) {
       by("treeList").replaceChildren(...m.items.map(item=>new Option(item.branch,item.id)));
       if (m.active) by("treeList").value=m.active;
       for (const id of treeActions) by(id).disabled=!m.items.length;
+      actionWorkspace=m.workspace;
+      by("projectActionWorkspace").textContent=actionWorkspace || "";
+      by("projectActionName").replaceChildren(...(m.actions || []).map(action=>new Option(action.name,action.name)));
+      by("projectActions").hidden=!m.actions?.length;
+      by("runProjectAction").disabled=false;
       by("treesDialog").querySelector("[role=status]").textContent=m.notice||"";
+    } else if (m.type==="projectActionResult" && by("treesDialog").open && m.workspace===actionWorkspace) {
+      by("runProjectAction").disabled=false;
+      if (m.error) by("treesDialog").querySelector("[role=status]").textContent=m.error;
+      else {
+        by("treesDialog").close();
+        by("jobs").dataset.inspectedJob=m.id;
+        by("jobs").click();
+      }
     } else if (m.type==="importChoices") {
       by("importList").replaceChildren(...m.choices.map(item=>new Option(item.title,item.id)));
       by("speakerLabel").hidden=!m.possibleSpeakers.length;

@@ -54,7 +54,13 @@ body.side-collapsed #workspaceSidebar { display:none }
 #projectContents .side-heading { margin-top:12px }
 #projectContents h3 { margin:0; color:var(--secondary); font-size:.78rem; font-weight:600 }
 #projectChatStatus { margin:4px 8px }
-#attentionList { padding:0; list-style:none }
+#attentionList, #prWatchList { padding:0; list-style:none }
+#prWatchList li, #prWatchForm { display:grid; gap:4px; padding:6px 0 }
+#prWatchForm input { min-width:0 }
+#prWatchList li { border-bottom:1px solid var(--border); overflow-wrap:anywhere }
+#prWatchList li button { text-align:left; overflow-wrap:anywhere; white-space:normal }
+#prWatchList details > :not(summary) { display:block; margin-top:.3em }
+#prWatchList small { color:var(--secondary) }
 #attentionPending { margin-left:auto; background:var(--side-selected); color:var(--accent); border-radius:1em; padding:0 .45em; font-weight:600 }
 #attentionList small { color:var(--secondary); overflow-wrap:anywhere }
 #attentionList li { display:grid; gap:4px; padding:8px 0; border-bottom:1px solid var(--border) }

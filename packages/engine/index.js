@@ -9,20 +9,23 @@ import { turnDiagnostics, writeReport } from "./reports.js";
 import { automaticInputLimit, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
 import { formatAnswer, reviewEdits } from "./finish-turn.js";
+import { reviewChanges } from "./git-review.js";
 import { routerPreferences } from "./router-settings.js";
 import { dataHome, followupPreference, listSessions, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { complete } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, estimateTokens, projected } from "./context.js";
+import { listWorkflows, expandWorkflow } from "./workflows.js";
 import { applyWorkerBudget, withinWorkerBudget } from "./worker-budget.js";
 import { suggest, secondaryText } from "./suggestions.js";
 import { memoryCall, memoryEnabled, memoryPrompt, memoryTools, privateActions } from "./private-state.js";
 import { withWorktreeRun, worktreeActions } from "./worktrees.js";
 import { jobActions } from "./jobs.js";
+import { projectActions } from "./project-actions.js";
 import { jobTools, turnJobTools } from "./agent-jobs.js";
 import { investigationTool, turnInvestigations } from "./investigation.js";
 import {applySemanticRename} from "./semantic-rename.js";
-import { captureEdit, captureEdits, restartActions } from "./restart.js";
+import { captureEdit, captureEdits, restartActions, turnPoints } from "./restart.js";
 import { collectRules, focusOn, instructionsChanged, privateRuleFilter, privateToolArguments, rulePaths } from "./rules.js";
 import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
@@ -665,7 +668,34 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     return withRouterPriorities(active,orders);
   }
   return {
-    readSelection, readImage,
+    readSelection, readImage, listWorkflows, expandWorkflow,
+    async reviewGit(input) {
+      if (input.toolsEnabled===false) throw Error("Workspace tools are disabled for Git review.");
+      return withWorktreeRun(home,input.workspace,()=>withActiveSession(home,input.workspace,input.sessionId,async (session,root,save)=>{
+        if (!input.sessionId) {
+          session.mode=validMode(input.mode ?? "act");
+          applyDraftPermissions(session,input);
+          session.promptDraft=true;
+        }
+        if ((session.mode ?? "act")==="act" && !sessionPermissions(session).read &&
+            await input.approveRead?.({workspace:root,tool:"review_git_changes",arguments:{target:input.target,ref:input.ref}})!==true)
+          throw Error("The Git review read was declined.");
+        const active=await routingConfig(root);
+        const model=input.model ? requireModel(active,input.model) : active.diffReview?.model ?? selectRoute(active,{profile:input.profile,intent:"review"}).model;
+        const {privateLines}=await collectRules({config:active,root,includeProject:false});
+        const clean=secondaryText(active,privateLines);
+        const trackedCall=meteredProvider(active,session,save,{root,inspector,approveBudget:input.approveBudget,
+          onUsageChanged:input.onUsageChanged,previewFilter:()=>clean});
+        try {
+          const result=await reviewChanges({root,target:input.target,ref:input.ref,config:active,model,clean,trackedCall,signal:input.signal});
+          await save();
+          return {...result,sessionId:session.sessionId,cost:conversationCost(session)};
+        } catch (error) {
+          if (session.ledger?.length) error.sessionId=session.sessionId;
+          throw error;
+        }
+      },preferencesHome));
+    },
     profileSuggestionModel: () => config.suggestions?.model,
     async requestInsights({workspace,sessionId,before}) {
       if (!sessionId) return {requests:[],budget:{...DEFAULT_CONVERSATION_BUDGET},startedAt:null,inferences:[],before:null,
@@ -713,6 +743,22 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     ...restartActions(home,preferencesHome),
     ...worktreeActions({home, config}),
     ...jobActions(home),
+    projectActions,
+    async startProjectAction(input) {
+      const actions=await projectActions(input);
+      const action=actions.find(item=>item.name===input.name);
+      if (!action) throw Error("Choose an existing project action.");
+      return withWorktreeRun(home,input.workspace,()=>withActiveSession(home,input.workspace,input.sessionId,async (session,root,save)=>{
+        if (!input.sessionId) {
+          session.mode=validMode(input.mode ?? "act");
+          applyDraftPermissions(session,input);
+          session.promptDraft=true;
+        }
+        const job=await jobActions(home,{root,session,saveDraft:input.sessionId ? undefined : save}).startJob({
+          ...action,workspace:root,sessionId:session.sessionId,approveCommand:input.approveCommand,signal:input.signal});
+        return {name:action.name,sessionId:session.sessionId,job};
+      },preferencesHome));
+    },
     ...privateActions({home:preferencesHome, sessionHome:home, config}),
     ...modelFavorites(preferencesHome, config.models),
     ...mailActions(home),
@@ -816,16 +862,26 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         }
       },preferencesHome));
     },
-    async compact({ workspace, sessionId, profile, model: requestedModel, signal, includeModels, approveBudget, onUsageChanged }) {
+    async compact({ workspace, sessionId, profile, model: requestedModel, signal, includeModels, approveBudget, onUsageChanged, throughTurn }) {
       if (!sessionId) throw new Error("Select a conversation.");
-      return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
+      // Selecting a numbered turn needs the original journal, including archived messages.
+      const openSession = throughTurn===undefined ? withActiveSession : withSession;
+      return withWorktreeRun(home, workspace, () => openSession(home, workspace, sessionId, async (session, root, save) => {
+        let boundary;
+        if (throughTurn!==undefined) {
+          const turns=turnPoints(session);
+          if (!Number.isSafeInteger(throughTurn) || throughTurn<1 || throughTurn>turns.length)
+            throw Error("Select an existing main conversation turn.");
+          boundary=turns[throughTurn]?.start ?? session.messages.length;
+          if (boundary<=(session.compaction?.covered ?? 0)) throw Error("That turn is already covered by the current summary.");
+        }
         const config = await routingConfig(root);
         const selection = resolveSelection(config,{profile,model:requestedModel});
         const summaryModel = selection.fixed === undefined ? undefined : requireModel(config,requestedModel);
         const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config,{profile:selection.group.id}).model;
         const {privateLines} = await collectRules({config,root,includeProject:false});
         const trackedCall = meteredProvider(config, session, save, {inspector,root,approveBudget,onUsageChanged,previewFilter:()=>secondaryText(config,privateLines)});
-        const compacted = await compactContext({config, model, requestedSummaryModel:summaryModel, session, reason:"manual", trackedCall, save, signal,
+        const compacted = await compactContext({config, model, requestedSummaryModel:summaryModel, session, reason:"manual", trackedCall, save, signal,boundaryIndex:boundary,
           allowSummary:(id,messages)=>withinWorkerBudget(selection,id,messages),
           clean:secondaryText(config,privateLines)});
         return {compacted, ...stateOf(home, root, session), cost:conversationCost(session,includeModels)};

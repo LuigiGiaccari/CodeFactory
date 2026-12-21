@@ -37,7 +37,8 @@ function checkMode(session) {
 export function jobActions(home, activeTurn) {
   async function scope({workspace,sessionId}) {
     const root = await fs.realpath(workspace || process.cwd());
-    const session = await readManifest(home,root,sessionId);
+    const session = activeTurn?.root === root && activeTurn.session.sessionId === sessionId
+      ? activeTurn.session : await readManifest(home,root,sessionId);
     return {root,session,parent:await location(home,root,session.sessionId)};
   }
   async function selected(input) {
@@ -70,7 +71,18 @@ export function jobActions(home, activeTurn) {
         await fs.mkdir(dir,{mode:0o700});
         const draft=path.join(dir,"request.tmp");
         await fs.writeFile(draft,JSON.stringify(request),{flag:"wx",mode:0o600});
-        await fs.rename(draft,path.join(dir,"request.json"));
+        const requestFile=path.join(dir,"request.json");
+        await fs.rename(draft,requestFile);
+        // A project action may be the first event in a New conversation. Once the
+        // validated job request exists, publish its owner before launching the worker.
+        if (activeTurn?.saveDraft) {
+          try { await activeTurn.saveDraft(); }
+          catch (error) {
+            await fs.unlink(requestFile);
+            await fs.rmdir(dir);
+            throw error;
+          }
+        }
         let child;
         try {
           child=spawn(process.execPath,[worker,dir,path.resolve(home)],{
