@@ -2,7 +2,6 @@
 
 const api = window.crashReview;
 const element = id => document.getElementById(id);
-document.documentElement.dataset.theme = api.theme;
 let previewId;
 
 function show(step) {

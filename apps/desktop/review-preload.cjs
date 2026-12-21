@@ -1,6 +1,5 @@
 const {contextBridge, ipcRenderer} = require("electron");
 contextBridge.exposeInMainWorld("fileReview", {
-  initialTheme: process.argv.includes("--codefactory-theme=light") ? "light" : "dark",
   decide(approved) {
     ipcRenderer.send("codefactory:review-decision", approved === true);
   },

@@ -73,7 +73,7 @@ def build(dist):
             shutil.copyfile(EDITOR/'media'/filename,media/filename)
         for suffix in ('js','css'):
             shutil.copyfile(EDITOR/'media'/f'transcript.{suffix}', media/f'markdown.{suffix}')
-        for filename in ('appearance.css','appearance.js','review.html','review.js'):
+        for filename in ('appearance.css','theme.js','appearance.js','review.html','review.js'):
             shutil.copyfile(HERE/filename,media/filename)
         for filename in ('crash-review.html','crash-review.js','crash-review.css'):
             shutil.copyfile(HERE/filename,media/filename)
@@ -91,7 +91,7 @@ def build(dist):
         workbench=workbench.replace('{{sourceCommit}}',revision).replace('{{modified}}',str(modified).lower())
         styles=''.join(f'<link rel="stylesheet" href="{name}.css">' for name in ('appearance','sidebar','workbench','markdown','transcript'))
         head=head.replace('{{source}}',"'self'").replace('{{css}}','chat.css').replace('<link rel="stylesheet" href="{{transcriptCss}}">',styles)
-        head=head.replace('</head>','<script src="appearance.js"></script></head>')
+        head=head.replace('</head>','<script src="theme.js"></script><script src="appearance.js"></script></head>')
         scripts=''.join(f'<script src="{name}.js"></script>' for name in ('pane-size','turn-diff','quick-open','preview-annotation','source-locations','file-text-search','changed-files','file-history','file-tabs','projects','conversation-hierarchy','syntax','sidebar','workbench','compact-paste','command-palette','job-monitor','followup-queue','restore-selection','transcript-find','markdown','transcript'))
         dialogs=dialogs.replace('{{contextHelp}}','context-help.js').replace('{{context}}','context.js').replace('{{actions}}','actions.js').replace('<script src="{{transcript}}"></script>',scripts).replace('{{modelPicker}}','model-picker.js').replace('{{actPermissions}}','act-permissions.js').replace('{{mcpSettings}}','mcp-settings.js').replace('{{routerSettings}}','router-settings.js').replace('{{insights}}','insights.js').replace('{{subagents}}','subagents.js').replace('{{js}}','chat.js')
         page=head+'<body>'+sidebar+workbench+dialogs

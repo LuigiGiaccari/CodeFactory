@@ -1,6 +1,5 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 contextBridge.exposeInMainWorld("codefactory", {
-  initialTheme: process.argv.includes("--codefactory-theme=light") ? "light" : "dark",
   currentVersion: process.argv.find(arg => arg.startsWith("--codefactory-version="))?.split("=")[1],
   platform: ({win32:"Windows",linux:"Linux",darwin:"macOS"}[process.platform] || process.platform) + " " + process.arch,
   secondary: process.argv.includes("--codefactory-secondary"),

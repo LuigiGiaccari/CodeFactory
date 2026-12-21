@@ -35,7 +35,6 @@ function createReviewWindow(parent, title) {
     webPreferences: {
       preload: path.join(__dirname, "review-preload.cjs"),
       sandbox: true, contextIsolation: true, nodeIntegration: false,
-      additionalArguments: ["--codefactory-theme=" + nativeTheme.themeSource],
     },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -806,7 +805,7 @@ async function initialize() {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        additionalArguments: ["--codefactory-theme="+nativeTheme.themeSource, "--codefactory-version="+currentVersion,
+        additionalArguments: ["--codefactory-version="+currentVersion,
           ...(parallel?["--codefactory-secondary"]:[])],
       },
     });
