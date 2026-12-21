@@ -165,8 +165,16 @@ function createAttachmentChips(by, post, review) {
   const by = id => document.getElementById(id);
   const settings = by("settingsDialog");
   const usageDetails = by("desktopUsageDetails");
-  by("summaryStatus").after(usageDetails);
-  usageDetails.hidden = false;
+  const usageDialog = by("insightsDialog");
+  usageDialog.querySelector(".usage-overview").after(by("providerBudgetInline"));
+  by("usageTokenDetails").querySelector("summary").after(by("usageMix"));
+  usageDetails.remove();
+  function resetUsageView() {
+    for (const section of usageDialog.querySelectorAll(".usage-section")) section.open=false;
+    usageDialog.querySelector(".insights-body").scrollTop=0;
+  }
+  resetUsageView();
+  usageDialog.addEventListener("close",resetUsageView);
   by("settingsToggle").addEventListener("click", () => { if (!settings.open) settings.showModal(); });
   by("setup").addEventListener("click", () => settings.close());
   const api = window.codefactory;

@@ -239,11 +239,40 @@ body > main {
 #turnActivity:not(:empty) { margin: 0 4px 7px; max-height: 14vh; overflow: auto }
 .usage-strip { gap:10px; padding:4px 0 6px; border:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 .usage-strip #openInsights { padding:2px 6px; border-color:var(--side-edge); border-radius:5px }
-#desktopUsageDetails { margin:10px 0 16px; padding:10px 12px; border:1px solid var(--side-edge); border-radius:7px; background:var(--field); font:400 var(--type-control) var(--ui) }
-.usage-totals { display:flex; flex-wrap:wrap; gap:4px 14px; font-variant-numeric:tabular-nums }
-#desktopUsageDetails > :not(:first-child) { margin-top:6px }
-#desktopUsageDetails .usage-mix-detail { position:static; max-height:none; padding:4px 0; border:0; background:transparent }
-#desktopUsageDetails #refreshProviderBudget { padding:2px 6px; font:inherit }
+#insightsDialog[open] {
+  display:flex; flex-direction:column; width:min(720px,calc(100vw - 32px)); max-width:calc(100vw - 32px);
+  max-height:calc(100dvh - 32px); padding:0; overflow:hidden; border:1px solid var(--side-edge); border-radius:12px;
+  font:400 var(--type-control) var(--ui);
+}
+#insightsDialog .insights-titlebar {
+  flex:none; padding:12px 16px; border-bottom:1px solid var(--side-edge); background:var(--surface);
+}
+.insights-titlebar #insightsHeading { font:600 var(--type-heading) var(--ui) }
+#closeInsights { display:grid; place-items:center; width:34px; height:34px; padding:0; border:0; color:var(--secondary); background:transparent }
+#closeInsights:hover { color:var(--text); background:var(--hover) }
+#closeInsights svg { display:block }
+#closeInsights span { display:none }
+#insightsDialog .insights-body { padding:0 16px 8px; overflow:auto; overscroll-behavior:contain }
+#insightsDialog dl.usage-overview { margin:16px 0 12px; gap:8px 16px }
+#insightsDialog .usage-overview dt { color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#insightsDialog .usage-overview dd { margin-top:3px; font:600 var(--type-control) var(--ui) }
+#insightsDialog #providerBudgetInline:not([hidden]) { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; background:var(--field); border-radius:6px }
+#insightsDialog #refreshProviderBudget, #insightsDialog .usage-exports button { padding:4px 8px; font:500 var(--type-meta) var(--ui) }
+#insightsDialog .usage-exports { margin:10px 0 14px; gap:8px }
+#insightsDialog .usage-section { border-top:1px solid var(--side-edge) }
+#insightsDialog .usage-section > summary { padding:10px 2px; font:600 var(--type-control) var(--ui) }
+#insightsDialog .usage-section > summary::marker { color:var(--secondary) }
+#insightsDialog .usage-section > summary:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; border-radius:4px }
+#insightBudget { margin-inline-start:.5rem }
+#insightsDialog .usage-section > dl { margin:.4rem 0 .85rem; gap:.3rem 1rem }
+#insightsDialog .inference-section { margin:0 0 12px; padding:0; border:0 }
+#usageMix { margin:4px 0 12px }
+#usageMixHeading { display:inline; margin-inline-end:8px; font:600 var(--type-control) var(--ui) }
+#usageMixBar { width:min(15rem,45vw) }
+#usageMix .usage-mix-detail { position:static; max-height:none; margin:4px 0; padding:4px 0; border:0; background:transparent }
+#usageMix .usage-legend { flex-basis:100% }
+#requestSearch { min-width:0; max-width:100% }
+#usageRequestDetails #requestPreviews { margin:8px 0 }
 #turnActivity button { background:transparent; color:var(--text); border:0; padding:0; font:inherit; text-decoration:underline; text-underline-offset:2px; cursor:pointer }
 #contextEstimate { display: block }
 #imageCompatibility { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .35rem; font-size: .88rem }

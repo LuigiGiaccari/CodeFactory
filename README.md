@@ -269,7 +269,7 @@ Open **Conversation messages** to send a note to another saved conversation in t
 
 ### Conversation usage and account budget
 
-Desktop shows the context estimate above the message box. Open **Usage** to see when the conversation started, what it has cost, and how much of the model's context window it uses. Each bar represents one inference. Its segments show uncached input, cache reads, cache writes and output. Select a model to inspect its calls and cache efficiency. CodeFactory shows which calls have usage data and uses profile prices when it estimates charges.
+Desktop shows the context estimate above the message box. Open **Usage** for the conversation’s cost, provider calls and total tokens. Expand **Inference history** to inspect calls, or **Tokens, context and models** for the context window and per-model totals. The **×** button and **Escape** close the dialog. Each bar represents one inference. Its segments show uncached input, cache reads, cache writes and output. Select a model to inspect its calls and cache efficiency. CodeFactory shows which calls have usage data and uses profile prices when it estimates charges.
 
 For Pliny connections, the same view shows the remaining account budget returned by the configured gateway. Choose **Refresh** to check it immediately. CodeFactory recognizes a Pliny credential environment-variable name or gateway hostname. For a custom gateway or credential name, set `"budgetProvider": "pliny"` inside the external profile’s `connection` object. Set it to `"none"` to disable the lookup.
 

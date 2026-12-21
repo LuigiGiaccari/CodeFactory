@@ -103,22 +103,21 @@
     </div>
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
     <section class="usage-strip" aria-label="Conversation usage">
-      <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage by model">Usage <span aria-hidden="true">›</span></button>
+      <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage by model" disabled>Usage <span aria-hidden="true">›</span></button>
       <span class="usage-context"><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated context utilization" hidden></meter><span id="usageContextLabel">Context unavailable</span></span>
     </section>
     <div id="desktopUsageDetails" hidden>
-      <div class="usage-totals"><span id="usageTokens">0 tokens</span><span id="usageCost">No charges recorded</span><span id="usageCalls">0 calls</span><span id="usageHits">Cache hits unavailable</span></div>
       <span id="providerBudgetInline" hidden><span id="providerBudgetText"></span> <button type="button" id="refreshProviderBudget" aria-label="Refresh Pliny budget">Refresh</button></span>
-      <details class="usage-mix" id="usageMix">
-        <summary>Token mix <span id="usageMixBar" class="usage-mix-bar" role="img" aria-label="No token data"><i class="mix-read" id="mixReadBar"></i><i class="mix-write" id="mixWriteBar"></i><i class="mix-input" id="mixInputBar"></i><i class="mix-output" id="mixOutputBar"></i><i class="mix-unknown" id="mixUnknownBar"></i></span></summary>
+      <section class="usage-mix" id="usageMix" aria-labelledby="usageMixHeading">
+        <h3 id="usageMixHeading">Token mix</h3><span id="usageMixBar" class="usage-mix-bar" role="img" aria-label="No token data"><i class="mix-read" id="mixReadBar"></i><i class="mix-write" id="mixWriteBar"></i><i class="mix-input" id="mixInputBar"></i><i class="mix-output" id="mixOutputBar"></i><i class="mix-unknown" id="mixUnknownBar"></i></span>
         <div class="usage-mix-detail"><select id="usageMixModel" aria-label="Token mix model"><option value="">All models</option></select>
           <ul class="usage-legend" aria-label="Token mix legend">
             <li><i class="mix-read"></i>Cache read <b id="mixReadCount"></b></li><li><i class="mix-write"></i>Cache write <b id="mixWriteCount"></b></li>
             <li><i class="mix-input"></i>Uncached input <b id="mixInputCount"></b></li><li><i class="mix-output"></i>Output <b id="mixOutputCount"></b></li>
             <li id="mixUnknownLegend"><i class="mix-unknown"></i>Unclassified <b id="mixUnknownCount"></b></li>
-          </ul><span id="usageMixNote"></span>
+          </ul><span id="usageHits">Cache hits unavailable</span><span id="usageMixNote"></span>
         </div>
-      </details>
+      </section>
     </div>
     <form id="composer" aria-label="Compose a message">
       <div class="prompt-editor">

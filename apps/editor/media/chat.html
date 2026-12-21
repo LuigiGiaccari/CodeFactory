@@ -60,16 +60,21 @@
   <div class="tools"><button id="keepOriginal" type="button" autofocus>Keep original</button><button id="useRewrite" type="button">Use rewrite</button></div>
 </dialog>
 <dialog id="insightsDialog" aria-labelledby="insightsHeading">
-  <div class="summary-header"><h2 id="insightsHeading">Conversation usage</h2>
-    <div class="tools"><button id="copySummary" type="button" disabled>Copy summary</button><button id="saveSummary" type="button" disabled>Export Markdown</button></div>
+  <div class="insights-titlebar"><h2 id="insightsHeading">Conversation usage</h2>
+    <button id="closeInsights" type="button" aria-label="Close conversation usage" title="Close conversation usage"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button>
   </div>
+  <div class="insights-body">
+  <dl class="usage-overview">
+    <div><dt>Conversation cost</dt><dd id="insightCost"></dd></div>
+    <div><dt>Provider calls</dt><dd id="insightCalls"></dd></div>
+    <div><dt>Total tokens</dt><dd id="insightTotal"></dd></div>
+  </dl>
+  <div class="tools usage-exports"><button id="copySummary" type="button" disabled>Copy summary</button><button id="saveSummary" type="button" disabled>Export Markdown</button></div>
   <p id="summaryStatus" role="status"></p>
+  <details class="usage-section" id="usageInferenceDetails" open><summary>Inference history</summary>
   <dl>
     <dt>Started</dt><dd id="insightStart"></dd>
-    <dt>Provider calls</dt><dd id="insightCalls"></dd>
     <dt>Last finished turn</dt><dd id="insightLastTurn">None recorded</dd>
-    <dt>Conversation cost</dt><dd id="insightCost"></dd>
-    <dt>Spending threshold</dt><dd id="insightBudget"></dd>
   </dl>
   <section class="inference-section" aria-labelledby="inferenceHeading">
     <div class="summary-header"><h3 id="inferenceHeading">Tokens per inference</h3>
@@ -86,11 +91,11 @@
     <div class="tools"><button id="olderInferences" type="button" hidden>Earlier calls</button><button id="newerInferences" type="button" hidden>Newer calls</button><span id="inferencePage"></span></div>
     <details id="inferenceDebug"><summary>Debug selected inference</summary><pre id="inferenceJson"></pre></details>
   </section>
-  <h3>Tokens and context</h3>
+  </details>
+  <details class="usage-section" id="usageTokenDetails" open><summary>Tokens, context and models</summary>
   <dl>
     <dt>Input tokens</dt><dd id="insightInput"></dd>
     <dt>Output tokens</dt><dd id="insightOutput"></dd>
-    <dt>Total tokens</dt><dd id="insightTotal"></dd>
     <dt>Cache reads / writes</dt><dd id="insightCache"></dd>
     <dt>Cache hit rate</dt><dd id="insightHits"></dd>
     <dt>Estimated context</dt><dd id="insightContext"></dd>
@@ -104,8 +109,9 @@
     </tr></thead><tbody id="insightModels"></tbody></table>
   </div>
   <p class="usage-note">Input includes cached tokens. Cache hit rate uses calls that report both input and cache reads.</p>
+  </details>
+  <details class="usage-section" id="usageBudgetDetails" open><summary>Spending threshold <span id="insightBudget"></span></summary>
   <div id="providerBudgetDetails" hidden></div>
-  <h3>Spending threshold</h3>
   <p id="thresholdSpending"></p>
   <form id="budgetForm">
     <label>Currency <input id="budgetCurrency" size="4" maxlength="3" pattern="[A-Za-z]{3}" required value="USD"></label>
@@ -113,10 +119,12 @@
     <button id="saveBudget" type="submit">Save threshold</button>
   </form>
   <p id="budgetStatus" role="status"></p>
-  <h3>Recent model requests</h3>
+  </details>
+  <details class="usage-section" id="usageRequestDetails" open><summary>Recent model requests</summary>
   <label>Search request previews <input id="requestSearch" type="search"></label>
   <div id="requestPreviews"></div>
-  <button id="closeInsights" type="button">Close</button>
+  </details>
+  </div>
 </dialog>
 <dialog id="mcpDialog" aria-labelledby="mcpHeading">
   <h2 id="mcpHeading">MCP servers</h2>

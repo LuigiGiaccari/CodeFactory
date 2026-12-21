@@ -14,7 +14,11 @@ async function verify(frame,verifyFiles) {
   const dialog=frame.locator("#insightsDialog");
   async function openUsage() {
     await frame.locator("#openInsights").click();
-    await dialog.locator("#saveBudget:enabled").waitFor();
+    await dialog.locator("#saveBudget:enabled").waitFor({state:"attached"});
+  }
+  async function expand(id) {
+    const section=dialog.locator("#"+id);
+    if (await section.getAttribute("open")===null) await section.locator(":scope > summary").click();
   }
   // The greeting uses quick-edit. A metered rewrite adds a second model without
   // changing the saved transcript used by the remaining installed-client tests.
@@ -28,12 +32,14 @@ async function verify(frame,verifyFiles) {
   await frame.locator("#models").click();
   await frame.locator('[data-model="quick-edit"] .model-choice').click();
   await openUsage();
+  await expand("usageInferenceDetails");
   const bars=dialog.locator("#inferenceChart button");
   const calls=Number.parseInt(await dialog.locator("#insightCalls").innerText(),10);
   assert.ok(calls>=2);
   assert.equal(await bars.count(),calls);
   assert.match(await dialog.locator("#insightStart").innerText(),/\d/);
   assert.equal(await dialog.locator("#insightBudget").innerText(),"USD 5");
+  await expand("usageTokenDetails");
   await dialog.locator("#insightWindow").filter({hasText:/32\D?768 tokens/}).waitFor();
   assert.match(await dialog.locator("#insightThreshold").innerText(),/\d.*tokens/);
   const filter=dialog.getByLabel("Filter inferences by model");
@@ -56,14 +62,17 @@ async function verify(frame,verifyFiles) {
   await filter.selectOption({label:"All models"});
   assert.equal(await bars.count(),calls);
   if (verifyFiles) await verifyFiles(dialog,calls);
+  await expand("usageRequestDetails");
   await dialog.getByLabel("Search request previews").fill("hello");
   await dialog.locator("#requestPreviews details[open] pre").filter({hasText:/hello/}).first().waitFor();
+  await expand("usageBudgetDetails");
   await dialog.locator("#budgetCurrency").fill("USD");
   await dialog.locator("#budgetAmount").fill("5.25");
   await dialog.getByRole("button",{name:"Save threshold"}).click();
   await dialog.locator("#budgetStatus").filter({hasText:"USD 5.25"}).waitFor();
   await dialog.locator("#closeInsights").click();
   await openUsage();
+  await expand("usageBudgetDetails");
   if (await dialog.locator("#budgetAmount").inputValue()!=="5.25") throw Error("Saved spending threshold was not restored.");
   await dialog.locator("#budgetAmount").fill("");
   await dialog.getByRole("button",{name:"Save threshold"}).click();

@@ -139,17 +139,23 @@ async function main() {
     delete env.ELECTRON_RUN_AS_NODE;
     app = await launchCandidate({ executablePath, env, timeout: 30000 });
     const page = await app.firstWindow();
-    await page.locator("#openInsights").click();
-    await budget.verify(page);
-    await page.locator("#usageMix summary").click();
-    assert.ok(await page.locator("#usageMixModel").isVisible());
-    await page.locator("#closeInsights").click();
     await page.locator("#modelList [data-model=sample]").waitFor({ state: "attached", timeout: 12000 });
+    await page.locator("#openInsights").click();
+    const usage = page.locator("#insightsDialog[open]");
+    await budget.verify(usage);
+    await usage.locator("#usageTokenDetails > summary").click();
+    assert.ok(await usage.locator("#usageMixModel").isHidden());
+    await usage.locator("#usageTokenDetails > summary").click();
+    await page.locator("#closeInsights").click();
     await require("./application-menu.cjs")(app, page);
     await require("./composer-editor.cjs")(app,page,workspace,requests);
     await modelPicker.verify(page, "sample answer");
     assert.equal(requests.at(-1).model, "quick-edit");
-    await insights.verify(page,(dialog,calls)=>require("./usage-export.cjs")(app,dialog,home,calls));
+    await insights.verify(page,async (dialog,calls) => {
+      await dialog.getByLabel("Token mix model").selectOption({label:"sample"});
+      assert.match(await dialog.locator("#usageMixBar").getAttribute("aria-label"),/^sample/);
+      await require("./usage-export.cjs")(app,dialog,home,calls);
+    });
     await actPermissions.verify(page, id => page.locator('[data-session-id="'+id+'"]').click());
     await page.waitForFunction(() => document.querySelector("#sessions").options.length === 2);
     await page.waitForFunction(() =>
