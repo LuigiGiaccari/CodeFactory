@@ -36,8 +36,26 @@ module.exports = async function setupRecents({app,page,home,one,profile,settings
   await selectPath(app,page,"#attach",note);
   const previewNote = page.getByRole("button",{name:"Preview intro.txt",exact:true});
   await previewNote.waitFor();
+  if (process.platform === "win32") {
+    await app.evaluate((_,settings) => {
+      const files = process.getBuiltinModule("node:fs/promises");
+      const rename = files.rename;
+      // Model one settings reader that briefly denies Windows delete sharing.
+      files.rename = async (from,to) => {
+        if (to !== settings) return rename(from,to);
+        files.rename = rename;
+        throw Object.assign(new Error("Settings file is briefly in use."),{code:"EPERM",syscall:"rename"});
+      };
+    },settings);
+  }
   await selectPath(app,page,"#welcomeWorkspace",one);
-  await welcome.waitFor({state:"hidden"});
+  try {
+    await welcome.waitFor({state:"hidden"});
+  } catch (error) {
+    const status = await page.locator("#status").textContent({timeout:1000}).catch(() => "(unavailable)");
+    throw new Error(error.message + "\nDesktop status: " + (status || "(empty)"),{cause:error});
+  }
+  assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).workspace,one);
   // Selecting the folder dismisses setup before the host restores the draft's model.
   await page.locator("#send:enabled").waitFor();
   assert.equal(await prompt.inputValue(),"Review the test workspace");
@@ -73,24 +91,40 @@ module.exports = async function setupRecents({app,page,home,one,profile,settings
   await preview.getByRole("button",{name:"Open in default app"}).click();
   await preview.getByText(/No JSON file association/).waitFor();
   assert.equal(await app.evaluate(()=>globalThis.settingsFileOpened),await fs.realpath(profile));
-  await preview.getByRole("button",{name:"Done"}).click();
+  async function switchFile(kind) {
+    const loading = await preview.evaluate(async (dialog,kind) => {
+      const closed = new Promise(resolve => dialog.addEventListener("close",resolve,{once:true}));
+      const done = dialog.querySelector('button[type="submit"]');
+      done.click();
+      document.querySelector('[data-settings-file="'+kind+'"]').click();
+      const state = {
+        focused:document.activeElement === done,
+        path:dialog.querySelector("#settingsFilePath").textContent,
+        contents:dialog.querySelector("#settingsFileContents").textContent,
+        canOpen:!dialog.querySelector("#openSettingsFileExternally").hidden,
+      };
+      await closed;
+      return state;
+    },kind);
+    assert.deepEqual(loading,{focused:true,path:"",contents:"",canOpen:false});
+  }
   const {privateActions} = await import("../../../packages/engine/private-state.js");
   const memory = privateActions({home,config:{}});
   for (const kind of ["user","workspace"]) {
-    await page.locator('[data-settings-file="'+kind+'"]').click();
+    await switchFile(kind);
     await preview.getByText(/does not exist yet/).waitFor();
     const file = await preview.locator("#settingsFilePath").textContent();
     assert.equal(path.dirname(file),path.join(await fs.realpath(home),"memory"));
     assert.match(path.basename(file),kind === "user" ? /^personal\.json$/ : /^[0-9a-f]{64}\.json$/);
     await assert.rejects(fs.stat(file),{code:"ENOENT"});
-    await preview.getByRole("button",{name:"Done"}).click();
     const note = await memory.addMemory({workspace:one,scope:kind,text:"Example "+kind+" note"});
-    await page.locator('[data-settings-file="'+kind+'"]').click();
+    await switchFile(kind);
     await preview.locator("#openSettingsFileExternally").waitFor();
+    assert.equal(await preview.locator("#settingsFilePath").textContent(),file);
     assert.deepEqual(JSON.parse(await preview.locator("#settingsFileContents").textContent()),[note]);
-    await preview.getByRole("button",{name:"Done"}).click();
     await memory.removeMemory({workspace:one,scope:kind,id:note.id});
   }
+  await preview.getByRole("button",{name:"Done"}).click();
   await page.locator("#closeSettings").click();
   pass("Settings displays the active JSON profile, handles a missing app association, and identifies new memory files by scope");
 

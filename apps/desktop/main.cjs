@@ -104,6 +104,7 @@ async function initialize() {
   const {listDirectory, previewFile, findFiles, findText, resolveLocations,searchRepositories,findInRepositories} = require("./workspace-files.cjs");
   await fs.mkdir(data, { recursive: true });
   const settingsFile = path.join(data, "settings.json");
+  const {publishFile} = await import(pathToFileURL(path.join(__dirname,"engine/private-json.js")).href);
   let settings = {};
   try {
     settings = JSON.parse(await fs.readFile(settingsFile, "utf8"));
@@ -116,8 +117,13 @@ async function initialize() {
     const change = writing.then(async () => {
       const next = { ...settings, ...(typeof updates==="function" ? updates(settings) : updates) };
       const tmp = settingsFile + "." + process.pid + ".tmp";
-      await fs.writeFile(tmp, JSON.stringify(next), { mode: 0o600 });
-      await fs.rename(tmp, settingsFile);
+      try {
+        await fs.writeFile(tmp, JSON.stringify(next), { mode: 0o600 });
+        await publishFile(tmp,settingsFile);
+      } catch (error) {
+        await fs.rm(tmp,{force:true}).catch(() => {});
+        throw error;
+      }
       settings = next;
     });
     writing = change.catch(() => {});

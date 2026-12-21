@@ -67,12 +67,15 @@ def windows_timed_run(args, timeout, **kwargs):
                 # The timeout can also fire before the helper joins the job.
                 process.kill()
                 process.wait()
-                api.TerminateJobObject(job, 1)
-                if api.WaitForSingleObject(job, 30000) != 0:
-                    raise RuntimeError(f"Timed out waiting for the {args[0]} test processes to exit")
                 if isinstance(error, subprocess.TimeoutExpired):
                     error.cmd = args
                 raise
+            finally:
+                # A launcher can exit normally or report its own timeout while
+                # a descendant still holds files in the disposable test profile.
+                api.TerminateJobObject(job, 1)
+                if api.WaitForSingleObject(job, 30000) != 0:
+                    raise RuntimeError(f"Timed out waiting for the {args[0]} test processes to exit")
             result = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
             result.check_returncode()
             return result

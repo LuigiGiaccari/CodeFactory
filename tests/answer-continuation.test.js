@@ -207,6 +207,17 @@ test("a broken final stream after twelve tool rounds continues without repeating
   assert.deepEqual(session.ledger.slice(-2).map(c => [c.status,c.finishReason]), [["failed",undefined],["success","stop"]]);
 });
 
+test("the stream keeps a complete terminal packet when the connection closes", async t => {
+  const stop = "data: " + JSON.stringify({choices:[{delta:{content:"three."},finish_reason:"stop"}]});
+  const endings = [stop, "data: [DONE]", stop + '\n\ndata: {"usage":'];
+  const {run, calls} = await setup(t, n => incompleteStream("There are ", endings[n - 1]));
+  const request = {prompt:"Count the entries.", toolsEnabled:false};
+  assert.equal((await run(request)).text, "There are three.");
+  assert.equal((await run(request)).text, "There are ");
+  assert.equal((await run(request)).text, "There are three.");
+  assert.equal(calls.length, 3);
+});
+
 test("an invalid final response preserves its streamed text without requesting a continuation", async t => {
   const {calls, run, saved} = await setup(t, () => incompleteStream("Three observations", "data: {bad json}\n\n"));
   let id;
@@ -220,12 +231,12 @@ test("an invalid final response preserves its streamed text without requesting a
   assert.equal(session.messages.at(-1).content, "Three observations");
 });
 
-test("an eligible backup finishes the interrupted answer without repeating the primary's approved write", async t => {
+test("an eligible backup recovers a stream cut inside a JSON event without repeating the primary's approved write", async t => {
   const prefix = "The saved count is ", suffix = "three.";
   const {calls, run, saved, workspace} = await setup(t, n => {
     if (n === 1) return completion({tool_calls:[{id:"write",type:"function",
       function:{name:"write_file",arguments:JSON.stringify({path:"count.txt",content:"3"})}}]}, "tool_calls");
-    if (n === 2) return incompleteStream(prefix);
+    if (n === 2) return incompleteStream(prefix, 'data: {"choices":[{"delta":{"content":"thr');
     return completion({content:suffix}, "stop");
   }, {}, {maxToolRounds:1, backups:[{id:"backup"},{id:"reserve"}]});
   let approvals = 0, visible = "";

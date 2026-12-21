@@ -192,7 +192,8 @@ function createAttachmentChips(by, post, review) {
   const fileDialog = by("settingsFileDialog"), externalFile = by("openSettingsFileExternally");
   const filePath = by("settingsFilePath"), fileContents = by("settingsFileContents"), fileStatus = by("settingsFileStatus");
   let selectedFile;
-  fileDialog.addEventListener("close", () => {
+  fileDialog.addEventListener("beforetoggle", event => {
+    if (event.newState !== "closed") return;
     selectedFile = undefined;
     fileContents.textContent = filePath.textContent = fileStatus.textContent = "";
     externalFile.hidden = true;

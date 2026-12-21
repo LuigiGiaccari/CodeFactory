@@ -61,6 +61,28 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
   return {get,sent,receive,suggestion,active:()=>active,click:id=>get(id).onclick()};
 }
 
+for (const client of ["editor","desktop"]) test(client+" keeps reopened Git reviews independent of the previous dialog",()=>{
+  const ui=view(client), dialog=ui.get("gitReviewDialog"), run=ui.get("runGitReview"), status=ui.get("gitReviewStatus");
+  ui.get("gitReviewScope").value="uncommitted";
+  ui.click("gitReview");
+  ui.click("runGitReview");
+  const old=ui.sent.at(-1).ticket;
+  ui.click("closeGitReview");
+  ui.click("gitReview");
+  ui.receive({type:"gitReviewResult",ticket:old,error:"Previous review failed"});
+  assert.equal(status.textContent,"");
+  ui.click("runGitReview");
+  const current=ui.sent.at(-1).ticket;
+  // A dialog's queued close event can fire after the user starts the next review.
+  dialog.onclose?.();
+  assert.equal(status.textContent,"Reviewing Git changes…");
+  assert.equal(run.disabled,true);
+  ui.receive({type:"gitReviewResult",ticket:current,model:"fixture",findings:[],
+    coverage:{reviewed:1,changes:1,hunks:1,partial:0,details:[]}});
+  assert.match(status.textContent,/1 of 1 file changes reviewed/);
+  assert.equal(run.disabled,false);
+});
+
 test("editor shows only the current context query error and clears it on retry",()=>{
   const ui=view("editor"), status=ui.get("editorContextDialog[role=status]");
   ui.get("contextKind").value="diagnostics";

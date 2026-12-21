@@ -44,11 +44,25 @@ async function send(frame,prompt) {
   assert.equal(await composer.inputValue(),"","The editor composer should be empty after Send.");
 }
 async function reply(frame,text) {
-  await frame.waitForFunction(expected=>{
-    const row=document.querySelector("#chat > article:last-child");
-    return !document.querySelector("#send").disabled && row?.querySelector("b")?.textContent==="CodeFactory"
-      && row.querySelector(".reply-markdown")?.textContent===expected;
-  },text,{timeout:20000});
+  try {
+    await frame.waitForFunction(expected=>{
+      const row=document.querySelector("#chat > article:last-child");
+      return !document.querySelector("#send").disabled && row?.querySelector("b")?.textContent==="CodeFactory"
+        && row.querySelector(".reply-markdown")?.textContent===expected;
+    },text,{timeout:20000});
+  } catch (error) {
+    const observed=await frame.evaluate(expected=>{
+      const chat=document.querySelector("#chat"), last=chat?.lastElementChild;
+      const replies=[...document.querySelectorAll("#chat > article")]
+        .filter(row=>row.querySelector("b")?.textContent==="CodeFactory");
+      const body=row=>row?.querySelector(".reply-markdown")?.textContent;
+      return {visibility:document.visibilityState,sendDisabled:document.querySelector("#send")?.disabled,
+        lastElement:last?.tagName,lastAuthor:last?.querySelector("b")?.textContent,
+        lastAssistant:body(replies.at(-1))?.slice(0,500),
+        matchedEarlier:replies.some(row=>row!==last && body(row)===expected)};
+    },text).catch(readError=>({readError:readError.message}));
+    throw Error("Expected idle editor reply "+JSON.stringify(text)+", observed "+JSON.stringify(observed)+". "+error.message);
+  }
 }
 async function fresh(frame) {
   // An empty chat can already be on screen before the host processes New.

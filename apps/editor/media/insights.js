@@ -214,6 +214,7 @@ function gitReviewControls(by,post) {
   const results=by("gitReviewResults"),status=by("gitReviewStatus");
   let ticket=0,conversationKey;
   by("gitReview").onclick=()=>{
+    ticket++;
     status.textContent="";
     results.replaceChildren();
     scope.disabled=ref.disabled=run.disabled=false;
@@ -221,7 +222,6 @@ function gitReviewControls(by,post) {
   };
   scope.onchange=()=>{by("gitReviewRefLabel").hidden=scope.value==="uncommitted";};
   by("closeGitReview").onclick=()=>dialog.close();
-  dialog.onclose=()=>{ticket++;};
   run.onclick=()=>{
     if (scope.value!=="uncommitted" && !ref.value.trim()) {ref.focus();return;}
     scope.disabled=ref.disabled=run.disabled=true;
