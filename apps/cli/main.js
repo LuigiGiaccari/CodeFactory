@@ -13,6 +13,7 @@ import { updateCLI } from "./update.js";
 import { listOrStarModels } from "./models.js";
 import { readOutputSchema } from "./output-schema.js";
 import { costCommand } from "./cost.js";
+import { trackArtifacts } from "./artifacts.js";
 import { permissionCommand, reviewAccess, terminalValue } from "./permissions.js";
 
 const {version} = JSON.parse(await fs.readFile(new URL("../../package.json", import.meta.url), "utf8"));
@@ -23,6 +24,7 @@ const help = `CodeFactory CLI ${version}
   codefactory profiles [--json]
   codefactory route [--profile <lane> | --model <id>] [--mode ask|plan|act] [--prompt <text>] [--stdin] [--json]
   codefactory run --prompt <text> [--workspace <dir>] [--session <id>] [--json | --stream]
+  codefactory run --prompt <text> --artifacts-dir <workspace-directory> [--stream]
   codefactory run --prompt <text> --output-schema <schema.json>
   codefactory run|chat|execute-plan [--review-model <concrete-model-id>]
   codefactory run --session <id> --side-question --prompt <text>
@@ -32,9 +34,13 @@ const help = `CodeFactory CLI ${version}
   codefactory mode --session <id> --mode ask|plan|act
   codefactory permissions [--workspace <dir>] [--session <id>] [--auto-approve read,edit,commands,mcp,web|all|none] [--json]
   codefactory state|plan|compact|execute-plan --session <id>
+  codefactory compact --session <id> --through-turn <number>
+  codefactory workflows [--workspace <dir>] [--prompt "/name arguments"] [--json]
   codefactory rules [--workspace <dir>] [--path <relative-file-or-directory>] [--json]
   codefactory memory list|add|edit|remove|on|off|settings [--scope user|workspace] [--text <note>] [--id <id>]
   codefactory worktree create|list|inspect|apply|remove|preview|publish [--id <id>] [--base <ref>] [--title <title>] [--confirm <id>]
+  codefactory job actions|action [--title <action>] [--worktree <id>] [--command-approvals <file>]
+  codefactory review (--uncommitted | --base <ref> | --commit <ref>) [--model <id>] [--session <id>] [--json]
   codefactory import --file <transcript> [--list] [--task <id>] [--speaker <heading>]
   codefactory sessions [--workspace <dir>] [--json]
   codefactory history --session <id> [--before <index>] [--limit <count>]
@@ -62,10 +68,12 @@ Use --command-approvals <file> to allow only exact one-use commands, or
 const argumentSpec = {
   allowPositionals: true, options: {
     source: { type: "string" },
+    "artifacts-dir": { type: "string" },
     budget: { type: "string" },
     help: { type: "boolean", short: "h" }, version: { type: "boolean" }, install: { type: "boolean" },
     config: { type: "string" }, profile: { type: "string" }, model: { type: "string" },
     "output-schema": {type:"string"}, "review-model": {type:"string"},
+    uncommitted:{type:"boolean"},commit:{type:"string"},
     tier: { type: "string" }, favorites: { type: "boolean" }, star: { type: "string" }, unstar: { type: "string" },
     prompt: { type: "string" }, workspace: { type: "string" }, session: { type: "string" },
     json: { type: "boolean" }, stream: { type: "boolean" }, stdin: { type: "boolean" }, "approve-edits": { type: "boolean" }, "side-question":{type:"boolean"},
@@ -76,7 +84,7 @@ const argumentSpec = {
     mode:{type:"string"},scope:{type:"string"},text:{type:"string"},id:{type:"string"},title:{type:"string"},
     path:{type:"string",multiple:true},
     select:{type:"string",multiple:true},image:{type:"string",multiple:true},
-    turn:{type:"string"},restore:{type:"boolean"},command:{type:"string"},arg:{type:"string",multiple:true},
+    turn:{type:"string"},"through-turn":{type:"string"},restore:{type:"boolean"},command:{type:"string"},arg:{type:"string",multiple:true},
     to:{type:"string"},before:{type:"string"},limit:{type:"string"},
     body:{type:"string"},file:{type:"string"},task:{type:"string"},speaker:{type:"string"},list:{type:"boolean"},
     worktree:{type:"string"},base:{type:"string"},revision:{type:"string"},discard:{type:"boolean"},"delete-branch":{type:"boolean"},
@@ -88,6 +96,7 @@ process.once("SIGINT", cancel);
 const questionOptions = { signal: controller.signal };
 const output = value => process.stdout.write(JSON.stringify(value) + "\n");
 let streaming = false;
+let artifactOutput = false;
 
 function parseJsonInput(text) {
   return JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -136,8 +145,13 @@ async function main() {
   streaming = command === "run" && values.stream === true;
   if (values.stream && !streaming) throw Error("Use --stream with run.");
   if (streaming && values.json) throw Error("Choose one output mode: --stream or --json.");
+  if ("artifacts-dir" in values) {
+    if (command !== "run") throw Error("Use --artifacts-dir with run.");
+    artifactOutput = true;
+  }
   if (streaming) process.once("SIGTERM", cancel);
   if ("source" in values && command !== "history") throw Error("Use --source with history.");
+  if ("through-turn" in values && command !== "compact") throw Error("Use --through-turn with compact.");
   if ("budget" in values && command !== "cost") throw Error("Use --budget with cost.");
   if ("output-schema" in values && (command !== "run" || !values["output-schema"]))
     throw Error("Use --output-schema <schema.json> with run.");
@@ -161,9 +175,18 @@ async function main() {
     return;
   }
   if (values.install) throw new Error("Use --install with the update command.");
+  if (command==="workflows" && positionals.length===1) {
+    const {listWorkflows,expandWorkflow}=await import("../../packages/engine/workflows.js");
+    const result=values.prompt===undefined ? await listWorkflows({workspace:values.workspace}) :
+      await expandWorkflow({workspace:values.workspace,prompt:values.prompt});
+    if (!result) throw Error("Choose an existing workflow in .codefactory/workflows.");
+    if (values.json) output(result);
+    else console.log(Array.isArray(result) ? result.map(name=>"/"+name).join("\n") : result.draft);
+    return;
+  }
   if ((values.select || values.image) && !["run","chat"].includes(command)) throw Error("Use selection or image attachments with run or chat.");
   if (positionals.length !== (["worktree","memory","restart","job","message"].includes(command)?2:1) ||
-      (!management.has(command) && !["permissions","models","profiles","route","run","chat","execute-plan","sessions","cost","report","issue-preview","issue-create","restart","job","message","history","suggest"].includes(command))) throw new Error("Unknown command. Use --help.");
+      (!management.has(command) && !["permissions","models","profiles","route","run","chat","execute-plan","sessions","cost","report","issue-preview","issue-create","restart","job","message","history","suggest","review"].includes(command))) throw new Error("Unknown command. Use --help.");
   const engine = await createEngine({ profilePath: values.config });
   if (command === "permissions") {
     console.log(await permissionCommand(engine, values));
@@ -310,21 +333,51 @@ async function main() {
   const approveBudget = async pause => !!reader && (await reader.question(pause.display + "\nRaise this conversation budget to " +
     pause.currency + " " + pause.next + " and continue [y/N] ", questionOptions)).toLowerCase() === "y";
   const approveMemory = async ({scope,text})=>!!reader && (await reader.question("Save private "+scope+" note "+JSON.stringify(text)+"? [y/N] ",questionOptions)).toLowerCase()==="y";
+  if (command==="review") {
+    try {
+      const selected=["uncommitted","base","commit"].filter(key=>values[key]!==undefined && values[key]!==false);
+      if (selected.length!==1) throw Error("Specify exactly one of --uncommitted, --base <ref>, or --commit <ref>.");
+      const target=selected[0], ref=target==="uncommitted"?undefined:values[target];
+      const result=await engine.reviewGit({target,ref,workspace:values.workspace,sessionId,mode,model:values.model,profile:values.profile,
+        toolsEnabled:!values["no-tools"],signal:controller.signal,approveBudget,...access});
+      if (values.json) output(result);
+      else {
+        const c=result.coverage;
+        console.log(c.reviewed+" of "+c.changes+" file changes reviewed ("+c.hunks+" hunks, "+c.partial+" partial).");
+        for (const skip of c.details) console.log(terminalValue(skip.path)+" · "+skip.reason);
+        for (const item of result.findings) console.log(terminalValue(item.path)+":"+item.line+" · "+terminalValue(item.message));
+        if (c.hunks && !result.findings.length) console.log("No verified findings in the reviewed hunks.");
+        console.log("Session "+result.sessionId);
+      }
+    } finally {reader?.close();}
+    return;
+  }
   async function runTurn(prompt,executePlan) {
+    const collect = artifactOutput ? await trackArtifacts(values.workspace,values["artifacts-dir"]) : undefined;
     const result = await engine.run({ prompt:executePlan?undefined:prompt, sessionId, sideQuestion:values["side-question"],
       mode:executePlan?"act":mode,executePlan,approveMemory,approveBudget,profile: values.profile, model: values.model,
       outputFormat, reviewModel:values["review-model"],
       workspace: values.workspace, paths: values.path, attachments, signal: controller.signal, approveEdit, approveCommand, ...access,
       allowAutoCommand: approvalFile ? approveCommand : undefined, toolsEnabled: !values["no-tools"],
       onActivity: streaming ? activity => output({type:"activity", ...activity}) : undefined,
-      onText: values.json || outputFormat ? undefined : text => {
+      onText: values.json || outputFormat || (artifactOutput && !streaming) ? undefined : text => {
         if (streaming) output({type:"text", text});
         else process.stdout.write(text);
-      } });
+      } }).catch(async error => {
+        if (collect) {
+          try { error.artifacts = await collect(); }
+          catch (scanError) { error.artifactError = scanError.message; }
+        }
+        throw error;
+      });
     sessionId = result.sessionId;
     attachments.length=0;
     mode=result.mode;
-    if (streaming) {
+    if (collect) {
+      try { result.artifacts = await collect(); }
+      catch (error) { error.sessionId = sessionId; throw error; }
+    }
+    if (streaming || artifactOutput) {
       output({type:"result",status:"succeeded",...result,...(outputFormat && {value:JSON.parse(result.text)})});
     } else if (outputFormat) {
       process.stdout.write(result.text.trim() + "\n");
@@ -337,12 +390,34 @@ async function main() {
       await runTurn(values.stdin ? await stdinText() : values.prompt ?? "", command === "execute-plan");
       return;
     }
+    let workflowDraft;
+    function showWorkflowDraft() {
+      workflowDraft.split(/\r?\n/).forEach((line,i)=>console.log((i+1)+". "+terminalValue(line).slice(1,-1)));
+      console.log("Use /edit <line> <replacement>, /send or /cancel.");
+    }
     while (true) {
       const prompt = await reader.question("> ", questionOptions);
       if (prompt === "/exit") break;
       if (!prompt.trim() && !attachments.length) continue;
       try {
-        if (["/ask","/plan","/act"].includes(prompt)) {
+        if (workflowDraft!==undefined) {
+          if (prompt==="/cancel") workflowDraft=undefined;
+          else if (prompt==="/send") {
+            const draft=workflowDraft;
+            workflowDraft=undefined;
+            await runTurn(draft,false);
+          } else {
+            const edit=/^\/edit ([1-9]\d*)(?: (.*))?$/.exec(prompt);
+            const lines=workflowDraft.split(/\r?\n/);
+            if (!edit || Number(edit[1])>lines.length+1) throw Error("Choose an existing line or the next line to append.");
+            lines[Number(edit[1])-1]=edit[2] || "";
+            workflowDraft=lines.join("\n");
+            showWorkflowDraft();
+          }
+        } else if (prompt==="/workflows") {
+          const names=await engine.listWorkflows({workspace:values.workspace});
+          console.log(names.map(name=>"/"+name).join("\n") || "No Markdown workflows in .codefactory/workflows.");
+        } else if (["/ask","/plan","/act"].includes(prompt)) {
           const nextMode=prompt.slice(1);
           if (sessionId) await engine.setMode({workspace:values.workspace,sessionId,mode:nextMode});
           mode=nextMode;
@@ -363,7 +438,12 @@ async function main() {
           const saved = await engine.reportConversation({workspace:values.workspace,sessionId,description});
           console.log("Private report: " + saved.path + "\nReport ID: " + saved.reportId);
         } else {
-          await runTurn(prompt,prompt === "/execute");
+          const workflow=prompt.startsWith("/") && await engine.expandWorkflow({workspace:values.workspace,prompt});
+          if (workflow) {
+            workflowDraft=workflow.draft;
+            console.log("Workflow draft from "+workflow.source);
+            showWorkflowDraft();
+          } else await runTurn(prompt,prompt === "/execute");
         }
       } catch (error) {
         if (controller.signal.aborted) throw error;
@@ -388,7 +468,7 @@ function printError(error) {
 }
 main().catch(error => {
   process.exitCode = controller.signal.aborted ? 130 : error.code === "OUTPUT_SCHEMA_INVALID" ? 4 : 1;
-  if (streaming) output({type:"result",status:controller.signal.aborted ? "cancelled" : "failed",
-    error:error.message,exitCode:process.exitCode,sessionId:error.sessionId});
+  if (streaming || artifactOutput) output({type:"result",status:controller.signal.aborted ? "cancelled" : "failed",
+    error:error.message,exitCode:process.exitCode,sessionId:error.sessionId,artifacts:error.artifacts,artifactError:error.artifactError});
   printError(error);
 });

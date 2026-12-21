@@ -1,5 +1,10 @@
 export function jobCommand(engine,action,values,approveCommand) {
   const scope={workspace:values.workspace,sessionId:values.session};
+  if (action==="actions") return engine.projectActions(scope);
+  if (action==="action") {
+    if (values["no-tools"]) throw Error("Workspace tools are disabled for this command.");
+    return engine.startProjectAction({...scope,name:values.title,mode:values.mode,approveCommand});
+  }
   if (!values.session) throw Error("Select the conversation that owns this job.");
   if (action === "start") {
     if (values["no-tools"]) throw Error("Workspace tools are disabled for this command.");

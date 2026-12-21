@@ -49,7 +49,8 @@ exports.run = async function run(vscode = require("vscode")) {
         requests.push(messages.at(-1)?.role+"/"+messages.length);
         let completion;
         try {
-          completion=insights.reply(body) || attachments.reply(body) || language.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
+          completion=require("./git-review-ui.cjs").reply(body) || insights.reply(body) || attachments.reply(body) ||
+            language.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
             catalog.reply(body) || workflow.reply(body) || repair.reply(body);
         } catch (error) {
           fixtureError=error;

@@ -25,12 +25,13 @@
       <button id="memory" type="button">Memory</button>
       <button id="toggleSuggestions" type="button" aria-pressed="true" title="Generate follow-ups for this conversation using the model in Router settings">Inline suggestions: on</button>
       <button id="trees" type="button">Worktrees</button>
+      <button id="gitReview" type="button">Review Git changes</button>
     </div>
     <div class="menu-section">
       <button id="showPlan" type="button" hidden>View plan</button>
       <button id="executePlan" type="button" hidden>Execute plan</button>
       <button id="compact" type="button" hidden>Compact context</button>
-      <button id="restart" type="button" hidden>Restart from a message</button>
+      <button id="restart" type="button" hidden>Restart or summarize from a message</button>
       <button id="jobs" type="button" hidden>Background jobs</button>
       <button id="manageSchedule" type="button" aria-haspopup="dialog" aria-controls="scheduleDialog" hidden>Scheduled follow-up</button>
       <button id="mail" type="button" hidden>Conversation messages</button>
@@ -110,8 +111,8 @@
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
     <section class="usage-strip" aria-label="Conversation usage">
       <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage by model">Usage <span aria-hidden="true">›</span></button>
-      <span class="usage-context"><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated context utilization" hidden></meter><span id="usageContextLabel">Context unavailable</span></span>
-      <span id="usageTokens">0 tokens</span><span id="usageCost">No charges recorded</span><span id="usageCalls">0 calls</span><span id="usageHits">Cache hits unavailable</span>
+      <span class="usage-scope" role="group" aria-labelledby="usageNextHeading"><strong id="usageNextHeading">Next request</strong><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated share of usable input capacity" hidden></meter><span id="usageContextLabel">Input estimate unavailable</span></span>
+      <span class="usage-scope" role="group" aria-labelledby="usageTotalsHeading"><strong id="usageTotalsHeading">This conversation</strong><span id="usageTokens">0 tokens</span><span id="usageCost">No charges recorded</span><span id="usageCalls">0 calls</span><span id="usageHits">Cache hits unavailable</span></span>
       <span id="providerBudgetInline" hidden><span id="providerBudgetText"></span> <button type="button" id="refreshProviderBudget" aria-label="Refresh Pliny budget">Refresh</button></span>
       <details class="usage-mix" id="usageMix">
         <summary>Token mix <span id="usageMixBar" class="usage-mix-bar" role="img" aria-label="No token data"><i class="mix-read" id="mixReadBar"></i><i class="mix-write" id="mixWriteBar"></i><i class="mix-input" id="mixInputBar"></i><i class="mix-output" id="mixOutputBar"></i><i class="mix-unknown" id="mixUnknownBar"></i></span></summary>
@@ -127,7 +128,7 @@
     <form id="composer" aria-label="Compose a message">
       <div class="prompt-editor">
         <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate promptHint" rows="3" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
-        <button id="expandPrompt" type="button" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
+        <button id="expandPrompt" type="button" aria-label="Expand editor" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
       </div>
       <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
       <div class="pending-input">

@@ -13,6 +13,9 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   const git = (...args) => exec("git",args,{cwd:project,windowsHide:true,timeout:10000});
   await git("init","-q");
   await git("config","core.autocrlf","false");
+  const delivery=require("./project-delivery.cjs");
+  await delivery.seedActions(project);
+  await git("add",".codefactory/actions.json","build tools/check.cjs");
   await git("-c","user.name=Tester","-c","user.email=tester@example.invalid","commit","--allow-empty","-qm","Start fixture");
   const config = path.join(home,"workflow-profile.json");
   const settings = fixture.profile(port);
@@ -83,6 +86,13 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await fs.writeFile(path.join(project,"workflow.txt"),baseline);
   await git("add","workflow.txt");
   await git("-c","user.name=Tester","-c","user.email=tester@example.invalid","commit","-qm","Complete plan");
+  await require("../../editor/tests/git-review-ui.cjs").verify(page,baseline.trimEnd());
+  await page.waitForFunction(value=>{
+    const preview=document.querySelector("#sideFilePreview");
+    return preview.value.slice(preview.selectionStart,preview.selectionEnd).trimEnd()===value;
+  },baseline.trimEnd());
+  await page.locator("#sideConversations").click();
+  pass("Reviewed a Git commit, verified its finding and opened the exact source line in Desktop");
   const id = await page.locator("#sessions").inputValue();
   assert.ok(id);
   const before = Number(/Compactions: (\d+)/.exec(await page.locator("#workflowState").textContent())?.[1] || 0);
@@ -137,6 +147,8 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#treeTitle").fill("Workflow isolation");
   await page.locator("#treeCreate").click();
   await page.waitForFunction(()=>Boolean(document.querySelector("#treeList").value));
+  await delivery.verifyActions({page,app,openReview,clickTool,project});
+  pass("Reviewed setup failed and retried in the same task worktree; the named test job used its configured working folder");
   await page.locator("#closeTrees").click();
   await approve(() => send(page,fixture.prompts.write),fixture.contents);
   assert.equal(await fs.readFile(path.join(project,"workflow.txt"),"utf8"),baseline);

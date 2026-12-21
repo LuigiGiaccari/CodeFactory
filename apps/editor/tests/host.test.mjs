@@ -6,6 +6,7 @@ import path from "node:path";
 import { createEngine } from "../../../packages/engine/index.js";
 import { createChatHost } from "../host.mjs";
 import { readSession } from "../../../packages/engine/sessions.js";
+import { git } from "../../../packages/engine/worktrees.js";
 import hostFlow from "./host-flow.cjs";
 
 test("Act defaults survive restart and a private draft keeps its override through its first send",async t=>{
@@ -196,6 +197,77 @@ test("saved follow-ups survive a host restart and another window can dismiss a p
   assert.equal(requests,2);
   assert.equal((await other.suggestPrompt({...input,regenerate:true})).suggestion,"Validate the catalog.");
   assert.equal(requests,3);
+});
+
+test("the first Git review exports each paid inference while verification is pending",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-review-usage-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"repo"), home=path.join(tmp,"home"), profilePath=path.join(tmp,"provider.json");
+  await fs.mkdir(workspace);
+  await git(workspace,["init","--quiet"]);
+  await fs.writeFile(path.join(workspace,"sample.txt"),"Test fixture.\n");
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  const started=Promise.withResolvers(), release=Promise.withResolvers();
+  t.mock.method(globalThis,"fetch",async (_url,{body})=>{
+    const instructions=JSON.parse(body).messages[0].content;
+    let response={findings:[{hunk:0,line:1,message:"Verify this line."}]};
+    if (instructions.startsWith("Verify each")) { started.resolve(); await release.promise; response={confirmed:[0]}; }
+    return Response.json({choices:[{message:{role:"assistant",content:JSON.stringify(response)},finish_reason:"stop"}],
+      usage:{prompt_tokens:7,completion_tokens:2,cost_usd:0.01}});
+  });
+  const events=[];
+  let exported,selected;
+  const host=createChatHost({createEngine:()=>createEngine({profilePath,home}),getWorkspace:()=>workspace,getProfile:()=>profilePath,
+    post:m=>events.push(m),getSelectedSession:()=>selected,setSelectedSession:(_,id)=>{selected=id;},
+    copyUsageSummary:text=>{exported=text;}});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  const key=events.findLast(event=>event.type==="ready").conversationKey;
+  const review=host.handle({type:"gitReview",conversationKey:key,target:"uncommitted",ticket:1});
+  try {
+    await Promise.race([started.promise,review.then(()=>{throw Error("Review ended before verification: "+JSON.stringify(events.at(-1)));})]);
+    assert.equal(events.findLast(event=>event.type==="usageChanged")?.conversationKey,key);
+    await host.handle({type:"copyUsageSummary",conversationKey:key});
+    assert.match(exported,/Provider calls: 1/);
+    assert.match(exported,/diff-review/);
+  } finally { release.resolve(); await review; }
+  await host.handle({type:"copyUsageSummary",conversationKey:key});
+  assert.match(exported,/Provider calls: 2/);
+  assert.equal((exported.match(/diff-review/g) || []).length,2);
+  assert.doesNotMatch(exported,/Test fixture|Verify this line/);
+});
+
+test("reopening an unsent project-action draft restores the same background jobs",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-project-action-reopen-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data"),profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(path.join(workspace,".codefactory"),{recursive:true});
+  await fs.writeFile(path.join(workspace,".codefactory","actions.json"),JSON.stringify({setup:{command:process.execPath,args:["--version"]}}));
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  const events=[];
+  let selected,promptDrafts;
+  const api={createEngine:()=>createEngine({profilePath,home}),getWorkspace:()=>workspace,getProfile:()=>profilePath,
+    get promptDrafts(){return promptDrafts;},savePromptDrafts:value=>{promptDrafts=value;},approveCommand:()=>true,
+    post:m=>events.push(m),getSelectedSession:()=>selected,setSelectedSession:(_root,id)=>{selected=id;}};
+  const ready=()=>events.findLast(m=>m.type==="ready");
+  let host=createChatHost(api);
+  await host.handle({type:"ready"});
+  assert.equal(ready().hasJobSession,false);
+  await host.handle({type:"startProjectAction",name:"Setup",workspace,conversationKey:ready().conversationKey});
+  const job=events.findLast(m=>m.type==="projectActionResult");
+  assert.ok(job?.id,job?.error);
+  host.cancel();
+  host=createChatHost(api);
+  try {
+    await host.handle({type:"ready"});
+    assert.equal(ready().hasJobSession,true);
+    assert.equal(ready().sessionId,undefined);
+    assert.deepEqual(ready().sessions,[]);
+    await host.handle({type:"jobList",id:job.id,ticket:1});
+    assert.equal(events.findLast(m=>m.type==="jobs").output.id,job.id);
+  } finally { host.cancel(); }
 });
 
 test("improving an unsent draft preserves its ledger through reopen and lists the chat only on send",async t=>{

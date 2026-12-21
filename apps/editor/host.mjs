@@ -8,6 +8,7 @@ export function createChatHost(api) {
   let workspace;
   let busy;
   let sessionId, activeJobSession, activeUsageSession;
+  let gitReviewEvidence;
   // Improving a New draft can create a metered session before its first turn.
   // Keep that draft reachable when another conversation becomes selected.
   let promptDrafts = {...api.promptDrafts};
@@ -29,6 +30,11 @@ export function createChatHost(api) {
   const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights"]);
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule"]);
   const post = (type, data = {}) => api.post({ type, ...data });
+  function onUsageChanged({sessionId:owner}) {
+    if (lifetime.signal.aborted) return;
+    activeUsageSession=owner;
+    post("usageChanged",{conversationKey});
+  }
   const approveBudget = pause => api.confirmAction("Raise the conversation budget and continue?",
     pause.display+"\n\nCurrent threshold: "+pause.currency+" "+pause.amount+
     "\nNew threshold: "+pause.currency+" "+pause.next+"\nConfirm to resume this request.");
@@ -104,6 +110,7 @@ export function createChatHost(api) {
     }
   }
   function changeConversation(id) {
+    gitReviewEvidence=undefined;
     clearTimeout(scheduleTimer);
     estimation?.abort();
     suggestionRequest?.controller.abort();
@@ -222,6 +229,7 @@ export function createChatHost(api) {
       presetLabels: instance.presetLabels?.(),
       sessions,
       sessionId:hidden ? undefined : sessionId,
+      hasJobSession:!!sessionId,
       conversationKey,
       followups,
       suggestionReplyIndex:eligibleTurn,
@@ -596,16 +604,59 @@ export function createChatHost(api) {
         } catch (error) {
           if (key===conversationKey) post("requestInsightsError",{conversationKey:key,ticket:message.ticket,message:error.message});
         }
+      } else if (message.type==="gitReview") {
+        const key=conversationKey;
+        if (key!==message.conversationKey) return;
+        try {
+          if (!workspace) throw Error("Choose a Git workspace before reviewing changes.");
+          const instance=await getEngine();
+          if (api.canAutoAct && !api.canAutoAct({workspace},lifetime.signal)) throw Error("Open a trusted workspace to review its Git changes.");
+          const result=await instance.reviewGit({workspace,sessionId,target:message.target,ref:message.ref,
+            mode,actPermissions:await permissionsForNewTurn(instance),model:message.model || undefined,profile:message.profile || undefined,
+            approveRead:proposal=>api.confirmAction("Allow reading this Git change set?",[workspace,proposal.arguments.target,proposal.arguments.ref].filter(Boolean).join("\n")),
+            approveBudget,onUsageChanged,signal:lifetime.signal});
+          if (!sessionId) await refreshSession(result.sessionId);
+          gitReviewEvidence={key:conversationKey,ticket:message.ticket,findings:result.findings};
+          post("gitReviewResult",{ticket:message.ticket,...result});
+        } catch (error) {
+          if (!sessionId && error.sessionId) await refreshSession(error.sessionId);
+          post("gitReviewResult",{ticket:message.ticket,error:error.message});
+        } finally { activeUsageSession=undefined; }
+      } else if (message.type==="openGitReviewLine") {
+        const evidence=gitReviewEvidence;
+        if (!evidence || evidence.key!==conversationKey || evidence.ticket!==message.ticket || !Number.isSafeInteger(message.index)) return;
+        const finding=evidence.findings[message.index];
+        if (!finding) return;
+        try {
+          if (api.canAutoAct && !api.canAutoAct({workspace},lifetime.signal)) throw Error();
+          const {text}=await (await getEngine()).readSelection(workspace,finding.path,finding.line,finding.line);
+          if (text.replace(/(?:\r\n|\n|\r)$/,"")!==finding.sourceLine) throw Error();
+          if (api.openGitReviewLine) await api.openGitReviewLine(workspace,finding.path,finding.line,finding.sourceLine);
+          post("gitReviewLocation",{ticket:message.ticket,workspaceKey:locationKey(),path:finding.path,line:finding.line,native:!!api.openGitReviewLine});
+        } catch { post("gitReviewLocation",{ticket:message.ticket,error:"This line is unavailable or has changed in the working file. The reviewed excerpt is shown."}); }
       } else if (message.type === "setResponseDetail") {
         const instance = await getEngine();
         try { responseDetail = await instance.responseDetail({workspace,value:message.value}); }
         finally { post("responseDetail",{value:responseDetail}); }
       } else if (message.type === "compact") {
+        if (message.throughTurn!==undefined && (!sessionId || message.conversationKey!==conversationKey)) return;
         const instance=await getEngine();
-        const result=await instance.compact({workspace,sessionId,profile:message.profile || undefined,
-          model:message.model || undefined,includeModels:true,approveBudget});
+        let result;
+        try {
+          result=await instance.compact({workspace,sessionId,profile:message.profile || undefined,
+            model:message.model || undefined,includeModels:true,approveBudget,onUsageChanged,throughTurn:message.throughTurn});
+        } finally { activeUsageSession=undefined; }
         await refresh();
-        post("notice",{text:result.compacted?"Context compacted.":"No earlier turns to compact."});
+        post("notice",{text:result.compacted ? (message.throughTurn ? "Summarized through turn "+message.throughTurn+"." : "Context compacted.") : "No earlier turns to compact."});
+      } else if (message.type === "expandWorkflow") {
+        if (!workspace || message.conversationKey!==conversationKey) return;
+        const reply={conversationKey,ticket:message.ticket};
+        try {
+          const instance=await getEngine();
+          const result=message.prompt==="/workflows" ? {names:await instance.listWorkflows({workspace})} :
+            await instance.expandWorkflow({workspace,prompt:message.prompt});
+          post("workflowDraft",{...reply,result});
+        } catch (error) { post("workflowDraft",{...reply,error:error.message}); }
       } else if (["memory","memorySave","memoryRemove","memorySetting"].includes(message.type)) {
         const instance=await getEngine();
         const fields={workspace,scope:message.scope,id:message.id,text:message.text,previousText:message.previousText};
@@ -632,6 +683,19 @@ export function createChatHost(api) {
         const result=await instance.importConversation({workspace,file:importFile,task:message.task,speaker:message.speaker});
         await resume(instance,result.sessionId);
         post("notice",{text:(result.imported?"Imported ":"Opened existing import with ")+result.messageCount+" messages."});
+      } else if (message.type==="startProjectAction") {
+        if (!workspace || workspace!==message.workspace || conversationKey!==message.conversationKey) {
+          post("projectActionResult",{workspace:message.workspace,error:"The checkout changed. Reopen Task worktrees."});
+          return;
+        }
+        try {
+          const instance=await getEngine();
+          const result=await instance.startProjectAction({workspace,sessionId,name:message.name,mode,
+            actPermissions:await permissionsForNewTurn(instance),signal:lifetime.signal,
+            approveCommand:proposal=>api.approveCommand?.(proposal,lifetime.signal)});
+          if (!sessionId) await refreshSession(result.sessionId);
+          post("projectActionResult",{workspace,id:result.job.id});
+        } catch (error) { post("projectActionResult",{workspace,error:error.message}); }
       } else if (["trees","treeCreate","treeUse","treePrimary","treeApply","treeRemove","treePublish"].includes(message.type)) {
         if (!baseWorkspace) throw Error("Choose a Git workspace first.");
         const instance=await getEngine();
@@ -664,7 +728,10 @@ export function createChatHost(api) {
           if (!await api.confirmAction("Commit, push and publish this pull request?",detail)) return;
           notice=(await instance.publishWorktree({...fields,title:message.title,body:message.body,previewRevision:preview.revision,confirmed:true})).url;
         }
-        post("worktrees",{items:await instance.worktrees({workspace:baseWorkspace}),active:tree?.id,notice});
+        let actions=[];
+        try { actions=await instance.projectActions?.({workspace}) || []; }
+        catch (error) { notice=[notice,error.message].filter(Boolean).join(" "); }
+        post("worktrees",{items:await instance.worktrees({workspace:baseWorkspace}),active:tree?.id,workspace,actions,notice});
       } else if (message.type === "troubleshooting") {
         if (message.conversationKey !== conversationKey) return;
         draftIssueRepository = undefined;
@@ -833,10 +900,7 @@ export function createChatHost(api) {
             profile: message.profile || undefined,
             signal: controller.signal,
             onActivity(event) { activity = event; post("turnActivity",event); },
-            onUsageChanged({sessionId:owner}) {
-              activeUsageSession=owner;
-              post("usageChanged",{conversationKey});
-            },
+            onUsageChanged,
             onJobStarted({sessionId:owner,job}) {
               activeJobSession = owner;
               post("agentJobStarted",{conversationKey,workspaceKey:locationKey(),sessionId:owner,job});
@@ -1041,9 +1105,9 @@ export function createChatHost(api) {
       return Promise.resolve();
     }
     if (message.type==="suggest" && (!runRequested || (message.followup && !busy))) return suggest(message);
+    if ((runRequested || activeUsageSession) && usageReads.has(message.type)) return dispatch(message);
     // A reloaded renderer needs the committed transcript when the active run settles.
     if (runRequested && message.type !== "ready") {
-      if (usageReads.has(message.type)) return dispatch(message);
       const scoped = sessionId || (activeJobSession && message.monitorTicket!==undefined && ["jobList","jobCancel"].includes(message.type));
       return scoped && concurrentActions.has(message.type) ? dispatch(message) : Promise.resolve();
     }
