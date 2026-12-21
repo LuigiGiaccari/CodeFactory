@@ -315,6 +315,44 @@ test("side-question sub-agents reopen at the parent journal index with private t
   }
 });
 
+test("worker updates and saved exchanges redact each captured and recalled private note",async t=>{
+  const first = 'Board "A" meets on Fridays.', second = "Ship the striped crate.", recalled = "Orchard orchard shipment timing.";
+  const task = "Check "+first+"\n"+second+"\n"+recalled, events = [];
+  const {workspace,engine}=await setup(t,({messages})=>{
+    const last = messages.at(-1), prompt = messages.findLast(message=>message.role==="user").content;
+    if (prompt === "Start") return {content:"Ready."};
+    if (prompt === "Follow up") {
+      if (last.role === "user") {
+        assert.ok(messages.some(message=>message.content?.includes(first+"\n"+second)));
+        assert.ok(!messages.some(message=>message.content?.includes(recalled)));
+        return tools(["recall_memory",{query:"orchard"}]);
+      }
+      if (last.tool_call_id === "recall_memory-0") {
+        assert.ok(last.content.includes(recalled));
+        return tools(["investigate",{questions:[task]}]);
+      }
+      return {content:"Complete."};
+    }
+    assert.equal(prompt,task);
+    if (last.role === "user") return tools(["search_workspace",{query:first}],["read_file",{path:"evidence.txt"}]);
+    return {content:"Checked "+second+" and "+recalled};
+  });
+  await engine.addMemory({workspace,scope:"user",text:first+"\n"+second});
+  const {sessionId} = await engine.run({workspace,prompt:"Start"});
+  await engine.addMemory({workspace,scope:"workspace",text:recalled});
+  await fs.writeFile(path.join(workspace,"evidence.txt"),"Evidence from "+recalled);
+  const owner = {workspace,sessionId};
+  const result = await engine.run({...owner,prompt:"Follow up",onSubagent:event=>events.push(event)});
+  const {entries} = await engine.conversationPage(owner);
+  const [agent] = entries.find(entry=>entry.index===result.userMessageIndex).subagents;
+  const messages = await engine.subagentConversation({...owner,start:result.userMessageIndex,id:agent.id});
+  assert.equal(agent.title,"Check [private memory]");
+  assert.deepEqual(messages,events.flatMap(event=>event.message ? [event.message] : []));
+  assert.ok(messages.some(message=>message.role==="Tool result" && message.text.includes("Evidence from [private memory]")));
+  assert.ok(messages.some(message=>message.role==="Assistant" && message.text.includes("Checked [private memory]")));
+  assert.doesNotMatch(JSON.stringify({agent,events,messages}),/meets on Fridays|striped crate|shipment timing/);
+});
+
 test("an agent starts a job once, reads its observed exit, and cannot access it in another chat",async t=>{
   const args=["-e","setTimeout(()=>{console.log('finished-test');process.exitCode=7;},100)"];
   const approvals=[], starts=[];

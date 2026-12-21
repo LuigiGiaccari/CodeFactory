@@ -260,6 +260,20 @@ async function runTurn(config, home, session, root, save, request, input, permis
 
   const scope = {home:input.preferencesHome, workspace:root, config};
   let notes = "";
+  const workerPrivateText = new Set();
+  let redactWorkerNotes = text=>text;
+  function captureWorkerNotes(selected) {
+    const previous = workerPrivateText.size;
+    for (const {text} of selected) {
+      // Workers can quote an individual line or return it inside a JSON tool result.
+      for (const part of [text,...text.split(/\r?\n/)].map(value=>value.trim()).filter(Boolean)) {
+        workerPrivateText.add(part);
+        workerPrivateText.add(JSON.stringify(part).slice(1,-1));
+      }
+    }
+    if (workerPrivateText.size !== previous)
+      redactWorkerNotes = privateRuleFilter(workerPrivateText,"[private memory]");
+  }
   const memoryAllowed = toolsEnabled && await memoryEnabled(scope);
   const editor = toolsEnabled && input.editorTools;
   const project = projectContext(toolsEnabled ? session.projectRoots : [],home,input.preferencesHome);
@@ -369,7 +383,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const initialRoute = selectMain(true);
   const memoryModel = initialRoute.model ?? compactableModel(initialRoute);
   if (memoryModel) {
-    notes = await memoryPrompt({...scope,prompt:request.content,session,save,model:memoryModel});
+    notes = await memoryPrompt({...scope,prompt:request.content,session,save,model:memoryModel,onNotes:save && captureWorkerNotes});
     if (notes) routing.estimatedTokens = estimateInput();
   }
   // Drafts use a private in-memory snapshot. Stop before classification, compaction, or a provider call.
@@ -439,7 +453,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
   const runJob = turnJobTools({home,root,session,start,signal,approveCommand,onCommand:recordCommand,onJobStarted:input.onJobStarted});
   const subagent = trackSubagents({signal,callerModel:()=>choice.candidates[current],
-    clean:text=>secondaryText(config,notes ? [...privateLines,notes] : privateLines)(clean(text)),onUpdate:input.onSubagent,
+    clean:text=>redactWorkerNotes(secondaryText(config,notes ? [...privateLines,notes] : privateLines)(clean(text))),onUpdate:input.onSubagent,
     store:(agent,messages)=>saveSubagent(home,root,session,input.sideTurnStart ?? start,agent,messages)});
   const investigate = turnInvestigations({tools,signal,subagent,read:call=>dispatchTool(call,true),
     select:(question,requested,messages,definitions,previous)=>
@@ -594,7 +608,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     if (isMemory(call)) {
       if (!memoryAllowed) throw new Error("Private memory is disabled.");
-      return memoryCall({...scope,call,model:choice.candidates[current],approveMemory:input.approveMemory,signal});
+      return memoryCall({...scope,call,model:choice.candidates[current],approveMemory:input.approveMemory,signal,onNotes:captureWorkerNotes});
     }
     return workspaceTool(call);
   }
