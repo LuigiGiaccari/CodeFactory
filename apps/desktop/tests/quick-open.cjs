@@ -73,16 +73,35 @@ module.exports = async function verifyQuickOpen(page,workspace) {
       document.activeElement === field && field.value.slice(field.selectionStart,field.selectionEnd) === query;
   },{query,contentFile});
   console.log("Find in files returned both matching snippets and opened line 8000 of the selected file.");
-  const saved = await page.locator("#sideFilePreview").evaluate(field=>{
-    field.scrollTop += 38;
-    return {start:field.selectionStart,end:field.selectionEnd,top:field.scrollTop,left:field.scrollLeft};
-  });
-  async function visit(ref) {
-    await page.locator("#sideFindFile").click();
+  function previewPosition(expected) {
+    const field = document.getElementById("sideFilePreview");
+    const actual = {path:document.getElementById("sideFileTitle").dataset.path,focus:document.activeElement.id,
+      start:field.selectionStart,end:field.selectionEnd,direction:field.selectionDirection,top:field.scrollTop,left:field.scrollLeft};
+    return expected ? Object.keys(expected).every(key=>actual[key]===expected[key]) : actual;
+  }
+  await page.locator("#sideFilePreview").evaluate(field=>{ field.scrollTop += 38; });
+  const saved = await page.evaluate(previewPosition);
+  assert.equal(saved.path,contentFile);
+  assert.equal(saved.focus,"sideFilePreview");
+  assert.equal(saved.end-saved.start,query.length);
+  async function expectRestored(action) {
+    try {
+      await page.waitForFunction(previewPosition,saved);
+    } catch (error) {
+      assert.deepEqual(await page.evaluate(previewPosition),saved,action);
+      throw error;
+    }
+  }
+  async function chooseFile(ref) {
     await input.fill(ref);
     await input.press("Enter");
-    await page.locator(`#sideFileTitle[data-path="${ref.split(":")[0]}"]`).waitFor();
-    await page.waitForFunction(()=>document.activeElement===document.getElementById("sideFilePreview"));
+    await page.waitForFunction(([file,line])=>document.getElementById("sideFileTitle").dataset.path===file &&
+      document.getElementById("sidePreviewStatus").textContent.split(" · ")[0]==="Line "+line &&
+      document.activeElement===document.getElementById("sideFilePreview"),ref.split(":"));
+  }
+  async function visit(ref) {
+    await page.locator("#sideFindFile").click();
+    await chooseFile(ref);
   }
   const back = page.getByRole("button",{name:"Back in Files"});
   const forward = page.getByRole("button",{name:"Forward in Files"});
@@ -104,20 +123,27 @@ module.exports = async function verifyQuickOpen(page,workspace) {
   assert.deepEqual(await options.evaluateAll(nodes => nodes.map(n => n.dataset.path)),recent);
   await input.press("ArrowDown");
   await input.press("Enter");
-  await page.waitForFunction(({start,end,top,left})=>{
-    const field = document.getElementById("sideFilePreview");
-    return document.activeElement===field && field.selectionStart===start && field.selectionEnd===end &&
-      field.scrollTop===top && field.scrollLeft===left;
-  },saved);
-  assert.equal(await page.locator("#sideFileTitle").getAttribute("data-path"),contentFile);
-  await visit("src/example.js:1");
+  await expectRestored("Recent file after closing and reopening Quick Open");
+  await page.keyboard.press("Control+p");
+  await input.press("Escape");
+  await expectRestored("Cancelling Quick Open from a focused preview");
+  await page.keyboard.press("Control+p");
+  await chooseFile("src/example.js:1");
   await back.press("Enter");
-  await page.waitForFunction(({start,end,top,left})=>{
-    const field = document.getElementById("sideFilePreview");
-    return document.activeElement===field && field.selectionStart===start && field.selectionEnd===end &&
-      field.scrollTop===top && field.scrollLeft===left;
-  },saved);
-  assert.equal(await page.locator("#sideFileTitle").getAttribute("data-path"),contentFile);
+  await expectRestored("Back after leaving the preview with Ctrl+P");
+  await page.keyboard.press("Control+Shift+p");
+  await page.locator("#commandInput").fill("find file");
+  await page.locator("#command-sideFindFile").click();
+  await chooseFile("src/example.js:1");
+  await page.keyboard.press("Control+p");
+  await options.nth(1).waitFor();
+  assert.equal(await options.nth(1).getAttribute("data-path"),contentFile);
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await expectRestored("Recent file after leaving via the command palette");
+  await visit("src/example.js:1");
+  await back.click();
+  await expectRestored("Back after leaving via the toolbar");
   await forward.click();
   await page.locator('#sideFileTitle[data-path="src/example.js"]').waitFor();
   await page.waitForFunction(()=>document.activeElement===document.getElementById("sideFilePreview"));
