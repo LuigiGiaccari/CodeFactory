@@ -223,3 +223,24 @@ test("packaged CLI manages private conversation workflows across processes",asyn
   assert.deepEqual(await cli(["worktree","list"]),[]);
   assert.ok((await cli(["sessions"])).some(row=>row.sessionId===isolated.sessionId));
 });
+
+test("packaged JSONL import retains measured currencies, cache counts and reported totals",async t=>{
+  const {workspace,home,json,requests}=await setup(t);
+  const root=await workspace("imported usage"), file=path.join(home,"usage.jsonl");
+  const rows=[
+    {role:"user",content:"Review the changes."},
+    {role:"assistant",content:"Reviewed.",metrics:{
+      inputTokens:80,outputTokens:20,totalTokens:115,cachedInputTokens:25,cacheWriteTokens:8,cost:0.21,currency:"EUR",
+    }},
+    {role:"user",content:"And the tests?"},
+    {role:"assistant",content:"Passed.",metrics:{tokensIn:12,tokensOut:4,cacheReads:0,cost:0.05}},
+  ];
+  await fs.writeFile(file,rows.map(row=>JSON.stringify(row)).join("\n"));
+  const scope=["--workspace",root];
+  const {sessionId}=await json(["import",...scope,"--file",file]);
+  const cost=await json(["cost",...scope,"--session",sessionId]);
+  assert.deepEqual(cost.currencies.map(group=>[group.currency,group.measured]),[["EUR",0.21],["USD",0.05]]);
+  assert.deepEqual(cost.tokens,{inputTokens:92,outputTokens:24,totalTokens:131,cachedInputTokens:25,cacheWriteTokens:8});
+  assert.equal(cost.calls,2);
+  assert.equal(requests.length,0);
+});
