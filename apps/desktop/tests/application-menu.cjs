@@ -19,8 +19,29 @@ module.exports = async function checkApplicationMenu(app, page) {
     item.click(undefined, BrowserWindow.getAllWindows()[0], {});
   }, id);
   await click("settingsToggle");
-  await page.locator("#settingsDialog[open]").waitFor();
+  const settings = page.locator("#settingsDialog[open]");
+  await settings.waitFor();
+  assert.equal(await settings.locator("#desktop-version").innerText(), "v"+require("../package.json").version);
+  assert.ok(await settings.getByRole("button",{name:"Check for updates"}).isVisible());
   await page.locator("#closeSettings").click();
+  const setUpdate = state => app.evaluate(({BrowserWindow},state) =>
+    BrowserWindow.getAllWindows()[0].webContents.send("codefactory:update-state",state),state);
+  const originalUpdate = await page.evaluate(() => window.codefactory.updateState());
+  try {
+    await setUpdate({phase:"available",message:"A desktop update is available.",canInstall:false});
+    await page.getByRole("button",{name:"Update available"}).click();
+    await settings.getByText("A desktop update is available.").waitFor();
+    await page.locator("#closeSettings").click();
+    await setUpdate({phase:"staged",message:"Ready to restart.",canInstall:true});
+    await page.locator("header #desktop-install").waitFor();
+    await click("settingsToggle");
+    await settings.getByRole("button",{name:"Restart to update"}).waitFor();
+    await page.locator("#closeSettings").click();
+    await setUpdate({phase:"error",message:"Update check failed.",canInstall:true});
+    await page.getByRole("button",{name:"Update issue"}).click();
+    await settings.getByText("Update check failed.").waitFor();
+    await page.locator("#closeSettings").click();
+  } finally { await setUpdate(originalUpdate); }
 
   const expanded = await page.locator("#sideToggle").getAttribute("aria-expanded");
   await click("sideToggle");

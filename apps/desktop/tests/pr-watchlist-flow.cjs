@@ -15,6 +15,20 @@ module.exports = async function verifyPrWatches(app,page) {
     }
     await page.locator("#attentionRefresh").click();
     assert.equal(await watchList.locator("li").count(),2);
+    const previousSize=await app.evaluate(({BrowserWindow})=>{
+      const window=BrowserWindow.getAllWindows()[0], size=window.getContentSize();
+      window.setContentSize(900,600);
+      return size;
+    });
+    try {
+      const picker=page.getByRole("combobox",{name:"Workspace view"});
+      await picker.waitFor();
+      assert.equal(await picker.inputValue(),"attention");
+      await page.locator("#attentionRefresh").click();
+    } finally {
+      await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),previousSize);
+      await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,previousSize);
+    }
     for (const repo of ["fixtures/ui","fixtures/engine"]) {
       const row = watchList.locator("li").filter({hasText:repo+"#12"});
       await row.getByRole("button",{name:"Unpin"}).click();

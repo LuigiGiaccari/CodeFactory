@@ -112,19 +112,23 @@ function conversationInsights(by,post,estimateDraft) {
   }
   function render() {
     const total = cost?.tokens?.totalTokens;
-    by("usageTokens").textContent = total == null ? (cost?.calls || cost?.partialHistory || cost?.importedTotals ? "Tokens unreported" : "0 tokens") :
-      format(total)+(cost.partialHistory || cost.tokenCoverage?.totalTokens < cost.calls ? " known tokens" : " tokens");
-    by("usageTokens").title = "Total tokens: "+tokenCount("totalTokens");
-    by("usageCost").textContent = costText(cost,false);
-    by("usageCost").title = costText(cost,true);
-    by("usageCalls").textContent = cost?.importedTotals || cost?.partialHistory ? calls(cost.calls)+" recorded" : calls(cost?.calls ?? 0);
+    const callCount=cost?.importedTotals || cost?.partialHistory ? calls(cost.calls)+" recorded" : calls(cost?.calls ?? 0);
+    // VS Code also displays totals in its always-visible usage strip.
+    if (by("usageTokens")) {
+      by("usageTokens").textContent = total == null ? (cost?.calls || cost?.partialHistory || cost?.importedTotals ? "Tokens unreported" : "0 tokens") :
+        format(total)+(cost.partialHistory || cost.tokenCoverage?.totalTokens < cost.calls ? " known tokens" : " tokens");
+      by("usageTokens").title = "Total tokens: "+tokenCount("totalTokens");
+      by("usageCost").textContent = costText(cost,false);
+      by("usageCost").title = costText(cost,true);
+      by("usageCalls").textContent = callCount;
+    }
     const coverage = cost?.tokenCoverage?.cachedInputTokens || 0;
     by("usageHits").textContent = coverage && Number.isFinite(cost.cacheHitCalls) ? format(cost.cacheHitCalls)+"/"+format(coverage)+" cache hits" : "Cache hits unavailable";
     by("usageHits").title = "Calls with a cache read out of calls reporting cache reads";
     renderMix();
     contextMeter();
     if (!dialog.open) return;
-    by("insightCalls").textContent = by("usageCalls").textContent;
+    by("insightCalls").textContent = callCount;
     by("insightCost").textContent = costText(cost,true);
     by("insightInput").textContent = tokenCount("inputTokens");
     by("insightOutput").textContent = tokenCount("outputTokens");
@@ -148,7 +152,9 @@ function conversationInsights(by,post,estimateDraft) {
     by("insightCompact").textContent = compact ? format(compact.beforeTokens)+" → "+format(compact.afterTokens)+" estimated history tokens" : "None recorded";
     modelRows();
   }
-  by("openInsights").onclick = () => { dialog.showModal(); requests.open(); render(); estimateDraft(); };
+  const openButton = by("openInsights");
+  openButton.onclick = () => { dialog.showModal(); requests.open(); render(); estimateDraft(); };
+  openButton.disabled = false;
   by("closeInsights").onclick = () => dialog.close();
   detail.onchange = () => post("setResponseDetail",{value:detail.value});
   return {
