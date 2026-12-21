@@ -109,16 +109,26 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
     return size;
   });
   try {
-    await page.waitForFunction(()=>innerWidth<=520);
+    await page.waitForFunction(()=>innerWidth===460 && innerHeight===620);
     const bounds = await panel.boundingBox();
     const send = await page.locator("#send").boundingBox();
     assert.ok(bounds && send && bounds.x>=0 && bounds.width+bounds.x<=460 && bounds.y+bounds.height<=send.y);
     assert.ok(send.y+send.height<=620,"Send must stay inside the narrow window");
+    const obstructed=await page.locator(".conversation-buttons button,#send").evaluateAll(buttons=>buttons
+      .filter(button=>{
+        const box=button.getBoundingClientRect();
+        return !button.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+      }).map(button=>button.id));
+    assert.deepEqual(obstructed,[],"Conversation buttons and Send must remain clickable with the monitor open");
+    assert.ok((await panel.locator("#jobMonitorCommand").boundingBox())?.height>0,"The job command must remain readable");
     const cancelJob=panel.locator("#jobMonitorCancel");
     await cancelJob.scrollIntoViewIfNeeded();
-    const cancelBounds=await cancelJob.boundingBox();
-    assert.ok(cancelBounds && cancelBounds.y>=bounds.y && cancelBounds.y+cancelBounds.height<=bounds.y+bounds.height,
-      "The job panel must show the entire Cancel job button");
+    const region=await cancelJob.evaluate(button=>{
+      const box=button.getBoundingClientRect(), panel=button.closest("aside").getBoundingClientRect();
+      return {top:box.top,bottom:box.bottom,panelTop:panel.top,panelBottom:panel.bottom};
+    });
+    assert.ok(region.top>=region.panelTop && region.bottom<=region.panelBottom,
+      "The job panel must show the entire Cancel job button: "+JSON.stringify(region));
     await cancelJob.click();
     await toggle.filter({hasText:"Cancelled"}).waitFor();
   } finally {

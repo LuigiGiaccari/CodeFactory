@@ -9,6 +9,92 @@ import { readSession } from "../../../packages/engine/sessions.js";
 import { git } from "../../../packages/engine/worktrees.js";
 import hostFlow from "./host-flow.cjs";
 
+test("conversation actions use the selected session and require confirmation before deleting it",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-conversation-actions-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"project"),home=path.join(tmp,"data"),profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content:"Reviewed the catalog."}}]}));
+  const engine=await createEngine({profilePath,home});
+  const prompt="Review the full catalog.\nFocus on duplicate entries.";
+  const first=await engine.run({workspace,prompt}), second=await engine.run({workspace,prompt:"Unrelated conversation."});
+  const events=[],copied=[],exported=[],confirmations=[];
+  let confirmed=false,peerOpen=false;
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>profilePath,
+    post:m=>events.push(m),copyPrompt:text=>copied.push(text),saveTranscript:text=>{exported.push(text);return "review.md";},
+    confirmAction:(question,detail)=>{confirmations.push({question,detail});return confirmed;},
+    checkDeleteConversation:()=>{if(peerOpen) throw Error("Conversation open in another panel.");}});
+  t.after(()=>host.cancel());
+  const last=type=>events.findLast(event=>event.type===type);
+  const send=(type,fields={})=>host.handle({type,conversationKey:last("ready")?.conversationKey,...fields});
+  await send("ready");
+  await send("resume",{sessionId:first.sessionId});
+  const stale=last("ready").conversationKey;
+  await send("resume",{sessionId:second.sessionId});
+  for (const type of ["copyPrompt","renameChat","exportChat","deleteChat"]) await send(type,{conversationKey:stale,title:"Stale title"});
+  assert.deepEqual([copied,exported,confirmations],[[],[],[]]);
+  await send("resume",{sessionId:first.sessionId});
+  await send("renameChat",{title:"Catalog review"});
+  assert.equal(last("ready").sessions.find(item=>item.sessionId===first.sessionId).title,"Catalog review");
+  await send("copyPrompt");
+  assert.deepEqual(copied,[prompt]);
+  await send("exportChat",{title:"Catalog review"});
+  assert.ok(exported[0].startsWith("# Catalog review\n"));
+  assert.ok(exported[0].includes(prompt) && exported[0].includes("Reviewed the catalog."));
+  await send("deleteChat");
+  assert.equal(confirmations.length,1);
+  assert.match(confirmations[0].detail,/Catalog review/);
+  assert.equal(host.activeSession(),first.sessionId);
+  confirmed=peerOpen=true;
+  await send("deleteChat");
+  assert.match(last("error").message,/another panel/);
+  assert.equal(host.activeSession(),first.sessionId);
+  peerOpen=false;
+  await send("deleteChat");
+  assert.equal(host.activeSession(),undefined);
+  assert.deepEqual(last("ready").sessions.map(s=>s.sessionId),[second.sessionId]);
+  assert.ok(last("deletedChatDraft").draftKey.endsWith("."+first.sessionId));
+});
+
+test("a run queued during deletion stays with its original conversation",async t=>{
+  let records=[{sessionId:"original",title:"Original chat"}],confirm,remove;
+  const runs=[], events=[],permissions={current:{},defaults:{}};
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>records,actPermissions:async()=>permissions,
+    conversationHistory:async()=>[],deleteConversation:async()=>{await remove();records=[];},
+    run:async({sessionId,prompt})=>{runs.push({sessionId,prompt});return {sessionId,text:"Done."};},
+  };
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>"/workspace",getProfile:()=>"",
+    confirmAction:()=>confirm(),post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  await host.handle({type:"resume",sessionId:"original"});
+  const key=()=>events.findLast(m=>m.type==="ready").conversationKey;
+  const showing=Promise.withResolvers(),choice=Promise.withResolvers();
+  confirm=()=>{showing.resolve();return choice.promise;};
+  const deleting=host.handle({type:"deleteChat",conversationKey:key()});
+  await showing.promise;
+  const queued=host.handle({type:"run",queued:true,prompt:"Start in original",conversationKey:key()});
+  choice.resolve(true);
+  await Promise.all([deleting,queued]);
+  assert.deepEqual(runs,[{sessionId:"original",prompt:"Start in original"}]);
+  assert.equal(host.activeSession(),"original");
+  const removing=Promise.withResolvers(),removed=Promise.withResolvers();
+  confirm=()=>true;
+  remove=()=>{removing.resolve();return removed.promise;};
+  const origin=key(), deletingAgain=host.handle({type:"deleteChat",conversationKey:origin});
+  await removing.promise;
+  const delayed=host.handle({type:"run",queued:true,prompt:"Do not send elsewhere",conversationKey:origin});
+  removed.resolve();
+  await Promise.all([deletingAgain,delayed]);
+  assert.equal(runs.length,1);
+  assert.equal(host.activeSession(),undefined);
+  assert.deepEqual(records,[]);
+  assert.match(events.findLast(m=>m.type==="error").message,/conversation changed/);
+});
+
 test("Act defaults survive restart and a private draft keeps its override through its first send",async t=>{
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-permissions-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));

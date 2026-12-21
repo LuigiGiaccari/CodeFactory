@@ -130,6 +130,26 @@ function visibleText(row) {
   return (row?.role === "assistant" || row?.role === "user") && typeof row.content === "string" && row.content.length > 0;
 }
 
+// Read the opening prompt even when it has scrolled out of the loaded history.
+export async function openingPrompt(home,manifest) {
+  let start=0;
+  for (const part of [...descriptors(manifest,"messages"),null]) {
+    if (part?.hasUser===false) { start+=part.count; continue; }
+    const rows=part ? await readPart(home,part) : manifest.messages;
+    const index=rows.findIndex(row=>row.role==="user" && !row.sideQuestion && !row.steering && visibleText(row));
+    if (index!==-1) {
+      const turn=manifest.restartTurns?.find(mark=>mark.start===start+index);
+      const text=turn?.draft ?? rows[index].content;
+      const length=turn?.attachments?.promptLength;
+      const prompt=Number.isSafeInteger(length) && length>=0 ? text.slice(0,length) : text;
+      if (!prompt) throw Error("The opening message has no prompt text to copy.");
+      return prompt;
+    }
+    start+=rows.length;
+  }
+  throw Error("This conversation has no opening prompt to copy.");
+}
+
 // Keep the newest evidence plus both sides of the latest exchange, even when
 // their message numbers are separated by many segments of raw tool output.
 export async function suggestionEntries(session,followup,signal,home) {

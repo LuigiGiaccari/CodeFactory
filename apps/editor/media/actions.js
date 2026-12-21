@@ -65,6 +65,7 @@ function planControls(by,post,readDraft,saveDraft) {
   by("planDiscard").onclick=()=>{store(null);leave.close();dialog.close();};
   by("planSaveClose").onclick=()=>{leave.close();request("savePlan",true);};
   return message=>{
+    if (message.type==="deletedChatDraft") volatileDrafts.delete(message.draftKey+".plan");
     if (message.type==="clear" || (message.type==="location" && key!==message.draftKey+".plan")) {
       leave.close();
       dialog.close();

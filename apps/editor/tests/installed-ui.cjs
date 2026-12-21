@@ -51,29 +51,25 @@ async function reply(frame,text) {
   },text,{timeout:20000});
 }
 async function fresh(frame) {
-  const button=frame.getByRole("button",{name:"New conversation",exact:true});
-  // An empty chat can already satisfy the DOM checks before the host receives New.
-  const transition=await button.evaluateHandle(button=>{
-    const state={ready:false,controller:new AbortController()};
-    const signal=state.controller.signal;
-    button.addEventListener("click",()=>{
-      let cleared=false, conversationKey;
-      window.addEventListener("message",({data})=>{
-        if (data?.type==="clear") { cleared=true; conversationKey=undefined; }
-        if (cleared && data?.type==="location") conversationKey=data.conversationKey;
-        if (conversationKey && data?.type==="ready" && data.conversationKey===conversationKey && !data.sessionId) state.ready=true;
-      },{signal});
-    },{capture:true,once:true,signal});
-    return state;
+  // An empty chat can already be on screen before the host processes New.
+  // Wait for this navigation's clear and ready messages before entering text.
+  await frame.evaluate(()=>{
+    const sessions=document.getElementById("sessions");
+    delete sessions.dataset.newChatReady;
+    let cleared=false;
+    const receive=({data})=>{
+      if (data?.type==="clear") cleared=true;
+      if (cleared && data?.type==="ready" && !data.sessionId) {
+        sessions.dataset.newChatReady="true";
+        window.removeEventListener("message",receive);
+      }
+    };
+    window.addEventListener("message",receive);
   });
-  try {
-    await button.click();
-    await frame.waitForFunction(state=>state.ready && document.querySelector("#chat").childElementCount===0 &&
-      !document.querySelector("#sessions").value && document.querySelector("#report").hidden,transition);
-  } finally {
-    await transition.evaluate(state=>state.controller.abort());
-    await transition.dispose();
-  }
+  await click(frame,"New conversation");
+  await frame.waitForFunction(()=>document.querySelector("#sessions").dataset.newChatReady==="true" &&
+    document.querySelector("#chat").childElementCount===0 &&
+    !document.querySelector("#sessions").value && document.querySelector("#report").hidden);
 }
 async function select(frame,name,label) {
   const control=frame.getByRole("combobox",{name,exact:true});
@@ -89,7 +85,7 @@ async function native(phase,action,file) {
 }
 
 async function report(frame) {
-  await click(frame,"Troubleshoot conversation");
+  await click(frame,"Report a bug");
   const form=frame.locator("#reportDialog[open]");
   await form.locator("#diagnosticSummary").filter({hasText:/Latest turn/}).waitFor();
   assert.equal(await form.locator("#includeTranscript").isChecked(),false);
@@ -204,7 +200,7 @@ async function exercise(phase,frame,workspace,vscode) {
   if (phase==="Report") {
     await report(frame);
   } else if (phase==="Deny" || phase==="Approve") {
-    await send(frame,"propose an edit");
+    await send(frame,phase==="Deny" ? "Propose an edit to decline." : "Propose an edit to approve.");
     await native(phase,phase==="Deny"?"DeclineEdit":"ApproveEdit");
     await reply(frame,"editor result");
   } else if (phase==="DenyCommand" || phase==="Repair") {

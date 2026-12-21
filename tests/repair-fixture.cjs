@@ -51,6 +51,7 @@ function reply(body) {
   // contains every step. Respond to the actual tool call that just completed.
   if (last.role === "user") message = tool("search_workspace", { query: "exports.total" }, 1);
   else if (last.tool_call_id === "repair-1") {
+    assert.doesNotMatch(previous,/^Tool failed:/,"search_workspace returned: "+previous);
     const hit = JSON.parse(previous).matches.find(match => match.text.includes("exports.total"));
     assert.equal(hit.path, source);
     message = tool("read_file", { path: hit.path }, 2);

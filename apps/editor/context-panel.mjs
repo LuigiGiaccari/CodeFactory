@@ -141,6 +141,7 @@ export function contextPanel(api,getEngine,post) {
   }
   return {
     add,addAll,addFiles,findMentions,clearMentions,
+    discardParked: key=>parkedAttachments.delete(key),
     reset,
     async attachmentDrafts(sessions,newDraftSessionId) {
       if (!api.imageDrafts || !draftKey) return;
