@@ -4,7 +4,7 @@ import path from "node:path";
 import { accountCall } from "./accounting.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { insertImportedSession, readManifest } from "./sessions.js";
-import { visibleMessages } from "./history.js";
+import { terminalTurnsByIndex, visibleMessages } from "./history.js";
 
 const limit = 32 * 1024 * 1024;
 const money = v => typeof v === "number" && Number.isFinite(v) && v >= 0;
@@ -22,8 +22,7 @@ export async function exportConversation(home,{workspace,sessionId,title}) {
   const header="# "+heading+"\n<!-- CodeFactory transcript "+id+" -->";
   const turns=[];
   let bytes=Buffer.byteLength(header)+1;
-  const workTurns=new Map((manifest.restartTurns ?? []).filter(turn=>turn.work).map(turn=>[turn.work.index,turn]));
-  for await (const row of visibleMessages(home,manifest,undefined,undefined,workTurns)) {
+  for await (const row of visibleMessages(home,manifest,undefined,undefined,terminalTurnsByIndex(manifest))) {
     const speaker=row.role==="user" ? "User" : "Assistant";
     const qualifier=row.sideQuestion ? " (side question)" : row.steering ? " (steering)" : "";
     const section=boundary+"## "+speaker+qualifier+"\n\n"+row.text;
@@ -175,8 +174,9 @@ async function load(file,config,speaker) {
     if ((await handle.stat()).size !== stat.size) throw new Error("Transcript changed during import.");
   } finally { await handle.close(); }
   const raw=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
+  const markdown=/\.(md|markdown)$/i.test(file) || /^\s*#/.test(raw);
   let data;
-  if (/\.(md|markdown)$/i.test(file) || /^\s*#/.test(raw)) data=fromMarkdown(raw,[...(config.importing?.assistantHeadings || []),...(speaker?[speaker]:[])]);
+  if (markdown) data=fromMarkdown(raw,[...(config.importing?.assistantHeadings || []),...(speaker?[speaker]:[])]);
   else {
     try {
       data=JSON.parse(raw);
@@ -189,11 +189,11 @@ async function load(file,config,speaker) {
       catch { throw new Error("Could not read the conversation format."); }
     }
   }
-  return {data,key:createHash("sha256").update(bytes).digest("hex")};
+  return {data,markdown,key:createHash("sha256").update(bytes).digest("hex")};
 }
 
 export async function importConversation(home,config,{workspace,file,task,speaker,preview=false},preferencesHome=home) {
-  const {data,key}=await load(file,config,speaker);
+  const {data,markdown,key}=await load(file,config,speaker);
   const tasks=Array.isArray(data?.tasks) ? data.tasks : [data];
   if (!tasks.length || tasks.length>10000) throw new Error("Choose a file containing conversations.");
   // Keep explicit IDs addressable even when another task's positional fallback
@@ -210,8 +210,9 @@ export async function importConversation(home,config,{workspace,file,task,speake
     return {id,title:String(item?.title || "Conversation "+(i+1)).slice(0,160)};
   });
   if (preview) return {choices,possibleSpeakers:data?.possibleSpeakers || []};
-  if (data?.possibleSpeakers?.length && !speaker)
-    throw new Error("Choose the assistant heading with --speaker or configure importing.assistantHeadings.");
+  // Markdown candidates remain only when the parser still cannot identify an assistant.
+  if (data?.possibleSpeakers?.length && (markdown || !speaker))
+    throw new Error("Choose a listed assistant heading with --speaker or configure importing.assistantHeadings.");
   if (tasks.length>1 && task===undefined) throw new Error("Select a conversation from this file using its task ID.");
   const index=task===undefined ? 0 : choices.findIndex(item=>item.id===String(task));
   if (index<0) throw new Error("Selected conversation was not found.");

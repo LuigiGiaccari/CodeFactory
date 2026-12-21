@@ -385,15 +385,20 @@ export async function packJournal(home,workspace,record,previous = {}) {
   return manifest;
 }
 
-export async function historyPage(home,manifest,{before,limit=50}) {
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw Error("Choose a valid history cursor and a limit between 1 and 200.");
-  const entries = [];
-  const attachments=new Map((manifest.restartTurns ?? []).filter(turn=>turn.attachments).map(turn=>[turn.start,turn.attachments]));
+export function terminalTurnsByIndex(manifest) {
   const terminalTurns = new Map();
   for (const turn of manifest.restartTurns ?? []) {
     if (turn.work || turn.metrics?.endedAt)
       terminalTurns.set(turn.endIndex ?? turn.work?.index ?? turn.start,turn);
   }
+  return terminalTurns;
+}
+
+export async function historyPage(home,manifest,{before,limit=50}) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw Error("Choose a valid history cursor and a limit between 1 and 200.");
+  const entries = [];
+  const attachments=new Map((manifest.restartTurns ?? []).filter(turn=>turn.attachments).map(turn=>[turn.start,turn.attachments]));
+  const terminalTurns = terminalTurnsByIndex(manifest);
   let pageBytes = 0;
   for await (const entry of visibleMessages(home,manifest,before,undefined,terminalTurns)) {
     const turn = terminalTurns.get(entry.index);

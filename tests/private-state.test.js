@@ -296,7 +296,12 @@ test("Markdown preserves fenced speaker headings and imports reported totals fro
   await fs.writeFile(file,"# Test\n## You\nQuestion\n## Other speaker\nAnswer");
   assert.deepEqual((await api.importConversation({workspace,file,preview:true})).possibleSpeakers,["Other speaker"]);
   await assert.rejects(api.importConversation({workspace,file}),/speaker/);
+  await assert.rejects(api.importConversation({workspace,file,speaker:"Other speker"}),/speaker/);
   assert.equal((await api.importConversation({workspace,file,speaker:"Other speaker"})).messageCount,2);
+  const jsonFile=path.join(tmp,"history.json");
+  await fs.writeFile(jsonFile,JSON.stringify({possibleSpeakers:["Builder"],messages:[{role:"assistant",content:"Ready."}]}));
+  assert.deepEqual((await api.importConversation({workspace,file:jsonFile,preview:true})).possibleSpeakers,["Builder"]);
+  assert.equal((await api.importConversation({workspace,file:jsonFile,speaker:"Builder"})).messageCount,1);
 });
 
 test("Markdown import separates speakers after an inline code span at the start of a line",async t=>{

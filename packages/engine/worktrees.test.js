@@ -67,6 +67,20 @@ test("isolated task follows the selected subfolder and applies committed, pendin
   assert.deepEqual(await api.worktrees({workspace:sub}),[]);
 });
 
+test("applying a task preserves nested filenames when Git displays colored patches without prefixes",async t=>{
+  const {root,sub,api}=await project(t);
+  await git(root,"config","diff.noprefix","true");
+  await git(root,"config","color.diff","always");
+  const tree=await api.createWorktree({workspace:sub});
+  await fs.writeFile(path.join(tree.workspace,"value.txt"),"updated\n");
+  await fs.writeFile(path.join(tree.workspace,"new file.txt"),"added\n");
+  const result=await api.applyWorktree({workspace:sub,id:tree.id});
+  assert.equal(result.applied,true);
+  assert.equal(await fs.readFile(path.join(sub,"value.txt"),"utf8"),"updated\n");
+  assert.equal(await fs.readFile(path.join(sub,"new file.txt"),"utf8"),"added\n");
+  assert.deepEqual((await git(root,"diff","--cached","--name-only")).split("\n"),["src/new file.txt","src/value.txt"]);
+});
+
 test("overlapping edits and diverging commits refuse before staging anything",async t=>{
   const {root,sub,api}=await project(t);
   const tree=await api.createWorktree({workspace:sub});

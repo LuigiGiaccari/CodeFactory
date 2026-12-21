@@ -1049,7 +1049,7 @@
   function changePage(startLine,endLine,alignEnd = false) {
     if (!filePage) return;
     if (pagePositions.size >= 24) pagePositions.delete(pagePositions.keys().next().value);
-    pagePositions.set(filePage.startLine,{lastLine:filePage.endLine,start:filePreview.selectionStart,end:filePreview.selectionEnd,
+    pagePositions.set(filePage.startLine,{lastLine:filePage.endLine,start:filePreview.selectionStart,end:filePreview.selectionEnd,direction:filePreview.selectionDirection,
       top:filePreview.scrollTop,left:filePreview.scrollLeft,revision:filePage.revision});
     void preview(selectedFile,{page:{startLine,endLine,alignEnd},repository:selectedRepository,repositoryLabel:selectedRepositoryLabel});
   }
@@ -1084,7 +1084,7 @@
     const atLine = saved ? saved.atLine : refresh ? previewAtLine : line ?? anchor?.line;
     if (saved) page = saved.page;
     if (refresh && filePage) page = {startLine:filePage.startLine,endLine:filePage.endLine,refresh:true};
-    if (!paging) pagePositions = saved?.pagePositions ?? new Map();
+    if (!paging && !refresh) pagePositions = saved?.pagePositions ?? new Map();
     const previousPage = filePage;
     const previousId = previewId, wasLarge = largeFile;
     const previousLines=previewLines;
@@ -1124,6 +1124,7 @@
       const result = await api.files({action:"preview",path,workspaceKey,atLine,page,
         ...((repository || qualifyRepository) && {repository,qualifyRepository,sessionId:fileSessionId})});
       if (request !== previewRequest) return;
+      if (refresh && result.revision !== previous?.revision) pagePositions = new Map();
       closeTurnReview();
       selectedFile = path;
       selectedRepository=repository;
@@ -1207,7 +1208,7 @@
         const position = pagePositions.get(result.firstLine);
         filePreview.focus();
         if (position && position.revision === result.revision) {
-          filePreview.setSelectionRange(position.start,position.end);
+          filePreview.setSelectionRange(position.start,position.end,position.direction);
           highlighted = position.end > position.start;
           filePreview.scrollTop = lineNumbers.scrollTop = position.top;
           filePreview.scrollLeft = position.left;

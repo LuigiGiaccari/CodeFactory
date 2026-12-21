@@ -93,6 +93,14 @@ test("a stopped read-only turn keeps its terminal marker after tool commentary w
   assert.deepEqual(entries.map(row=>row.text),["Check note.txt","Checking the file.","Turn stopped."]);
   assert.deepEqual(entries.map(row=>row.turnEnd?.outcome),[undefined,undefined,"cancelled"]);
   assert.equal(entries.at(-1).work,undefined);
+  const markdown = await engine.exportConversation({workspace,sessionId});
+  assert.match(markdown,/## Assistant\n\nTurn stopped\.\n$/);
+  assert.doesNotMatch(markdown,/Found\./);
+  const file = path.join(workspace,"stopped.md");
+  await fs.writeFile(file,markdown);
+  const imported = await engine.importConversation({workspace,file});
+  const copy = await engine.conversationPage({workspace,sessionId:imported.sessionId});
+  assert.deepEqual(copy.entries.map(row=>row.text),entries.map(row=>row.text));
 });
 
 test("Act continues a progress-only reply through an approved tool call and reports the result",async t=>{
