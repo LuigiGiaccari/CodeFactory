@@ -6,7 +6,7 @@ const path = require("node:path");
 const { execFile } = require("node:child_process");
 const { once } = require("node:events");
 const { promisify } = require("node:util");
-const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright");
+const launchCandidate = require("./launch-candidate.cjs");
 const repair = require("../../../tests/repair-fixture.cjs");
 const conversation = require("../../../tests/conversation-fixture.cjs");
 const catalog = require("../../../tests/scoped-edit-fixture.cjs");
@@ -35,7 +35,8 @@ function provider() {
       // Attachment tests count the requests that can carry the draft's attachments.
       if (quality.isFollowup(body)) followupCalls++;
       else calls.push(body);
-      const completion = require("./attachment-origins.cjs").reply(body) || require("./attachment-batch-and-revision.cjs").reply(body) || attachments.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
+      const completion = require("./agent-job-links.cjs").reply(body) || require("./attachment-origins.cjs").reply(body) ||
+        require("./attachment-batch-and-revision.cjs").reply(body) || attachments.reply(body) || await probe.reply(body) || quality.reply(body) || restart.reply(body) ||
         catalog.reply(body) || conversation.reply(body) || repair.reply(body);
       if (completion) {
         res.writeHead(200, {"content-type": "application/json"});
@@ -151,7 +152,7 @@ async function main() {
     await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:"+server.address().port+"/v1",stream:false},models:[{id:model}],profiles:[{id:"default",pool:[model],rules:[]}],defaultProfile:"default",mcpServers}));
     const env={...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:path.join(home,"missing.json")};
     delete env.ELECTRON_RUN_AS_NODE;
-    app=await _electron.launch({executablePath:exe,env,timeout:30000});
+    app=await launchCandidate({executablePath:exe,env,timeout:30000});
     let page=await app.firstWindow();
     page.on("pageerror",error=>console.error("Renderer failure:",error.message));
     await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Choose a provider profile"));
@@ -175,7 +176,7 @@ async function main() {
     await page.getByRole("separator",{name:"Browser pane width"}).press("ArrowRight");
     await require("./draft-attachments.cjs").prepare({app,page,home,model,selectPath});
     await app.close();
-    app=await _electron.launch({executablePath:exe,env,timeout:30000});
+    app=await launchCandidate({executablePath:exe,env,timeout:30000});
     page=await app.firstWindow();
     await page.waitForFunction(()=>document.querySelector("#theme")?.value==="light");
     await page.locator("#modelList [data-model="+model+"]").waitFor({state:"attached"});
@@ -344,7 +345,7 @@ async function main() {
     const jobs=require("./job-reuse.cjs");
     const job=await jobs.start(page,action=>openReview(app,action),root,cwd=>selectPath(app,page,"#jobBrowseFolder",cwd));
     await app.close();
-    app = await _electron.launch({executablePath: exe, env, timeout: 30000});
+    app = await launchCandidate({executablePath: exe, env, timeout: 30000});
     page = await app.firstWindow();
     await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,repairId);
     await page.getByText(repair.success, {exact: true}).waitFor();
@@ -435,7 +436,7 @@ async function main() {
       queueApproval,openReview,selectPath,selectSetting,send,waitIdle,pass,followupCount,
       restartDesktop:async()=>{
         await app.close();
-        app=await _electron.launch({executablePath:exe,env,timeout:30000});
+        app=await launchCandidate({executablePath:exe,env,timeout:30000});
         page=await app.firstWindow();
         return page;
       }});

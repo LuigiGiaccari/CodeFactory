@@ -6,7 +6,7 @@ export function createChatHost(api) {
   let engine, engineScope;
   let workspace;
   let busy;
-  let sessionId;
+  let sessionId, activeJobSession;
   // Improving a New draft can create a metered session before its first turn.
   // Keep that draft reachable when another conversation becomes selected.
   let promptDrafts = {...api.promptDrafts};
@@ -506,9 +506,9 @@ export function createChatHost(api) {
         const page=await instance.inbox({workspace,sessionId,before:message.before});
         post("inbox",{...page,ticket:message.ticket,older:!!message.before,recipients:(await instance.sessions(workspace)).filter(s=>s.sessionId!==sessionId),sent:message.type==="sendMessage"});
       } else if (["jobList","jobStart","jobCancel"].includes(message.type)) {
-        const scope={workspace,sessionId};
         const monitor=message.monitorTicket!==undefined && message.type!=="jobStart";
-        if (monitor && (!sessionId || message.sessionId!==sessionId ||
+        const scope={workspace,sessionId:sessionId || (monitor && activeJobSession)};
+        if (monitor && (!scope.sessionId || message.sessionId!==scope.sessionId ||
             message.workspaceKey!==locationKey())) {
           post("jobMonitor",{ticket:message.monitorTicket,stale:true});
           return;
@@ -523,7 +523,7 @@ export function createChatHost(api) {
         if (message.type==="jobCancel") await instance.cancelJob({...scope,id});
         const items=await instance.jobs(scope);
         const latestActive=monitor && items.find(item=>["running","starting"].includes(item.state));
-        id=items.some(item=>item.id===id)?id:latestActive?.id || items[0]?.id;
+        id=items.some(item=>item.id===id)?id:monitor && message.exactJob ? undefined : latestActive?.id || items[0]?.id;
         const output=id && (!monitor || message.includeOutput) ? await instance.jobOutput({...scope,id,
           includeRetainedLog:monitor && message.includeRetainedLog === true}) : null;
         post(monitor?"jobMonitor":"jobs",{ticket:monitor?message.monitorTicket:message.ticket,
@@ -767,6 +767,10 @@ export function createChatHost(api) {
             profile: message.profile || undefined,
             signal: controller.signal,
             onActivity(event) { activity = event; post("turnActivity",event); },
+            onJobStarted({sessionId:owner,job}) {
+              activeJobSession = owner;
+              post("agentJobStarted",{conversationKey,workspaceKey:locationKey(),sessionId:owner,job});
+            },
             onAttachmentReceipt: api.imageDrafts ? receipt => post("sentAttachments",receipt) : undefined,
             onText: (chunk) => {
               streamed = true;
@@ -963,7 +967,10 @@ export function createChatHost(api) {
       return Promise.resolve();
     }
     if (message.type==="suggest" && (!runRequested || (message.followup && !busy))) return suggest(message);
-    if (runRequested) return concurrentActions.has(message.type) && sessionId ? dispatch(message) : Promise.resolve();
+    if (runRequested) {
+      const scoped = sessionId || (activeJobSession && message.monitorTicket!==undefined && ["jobList","jobCancel"].includes(message.type));
+      return scoped && concurrentActions.has(message.type) ? dispatch(message) : Promise.resolve();
+    }
     const startsRun = message.type === "run" || message.type === "executePlan";
     if (startsRun) {
       estimation?.abort();
@@ -982,6 +989,7 @@ export function createChatHost(api) {
     const result = enqueue(() => dispatch(message));
     if (startsRun) return result.finally(() => {
       runRequested = false;
+      activeJobSession = undefined;
       busy = undefined;
       acceptsSteering = false;
       steering = [];

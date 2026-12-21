@@ -4,7 +4,7 @@ const path = require("node:path");
 const http = require("node:http");
 const os = require("node:os");
 const { once } = require("node:events");
-const { _electron } = require(process.env.CODEFACTORY_PLAYWRIGHT || "playwright");
+const launchCandidate = require("./launch-candidate.cjs");
 const { openTools, clickTool } = require("../../editor/tests/conversation-tools.cjs");
 const transcript = require("./transcript-usability.cjs");
 const quality = require("../../../tests/quality-fixture.cjs");
@@ -124,7 +124,7 @@ async function main() {
     );
     const env = { ...process.env, CODEFACTORY_HOME: home, CODEFACTORY_PROFILE: profile };
     delete env.ELECTRON_RUN_AS_NODE;
-    app = await _electron.launch({ executablePath, env, timeout: 30000 });
+    app = await launchCandidate({ executablePath, env, timeout: 30000 });
     const page = await app.firstWindow();
     await budget.verify(page);
     await page.locator("#modelList [data-model=sample]").waitFor({ state: "attached", timeout: 12000 });
@@ -199,7 +199,7 @@ async function main() {
     );
     if (process.env.CODEFACTORY_QA_PRIVATE_PROFILE) {
       await app.close();
-      app = await _electron.launch({ executablePath, timeout:30000,
+      app = await launchCandidate({ executablePath, timeout:30000,
         env: { ...env, CODEFACTORY_PROFILE:process.env.CODEFACTORY_QA_PRIVATE_PROFILE } });
       const privatePage=await app.firstWindow();
       await privatePage.locator("#modelList .model-row").first().waitFor({state:"attached"});

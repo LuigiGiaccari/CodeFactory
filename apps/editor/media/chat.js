@@ -116,8 +116,14 @@ function conversationCitation(label,target) {
     if (!locked && workspaceKey) post("resume",{...event.detail,workspaceKey});
   });
   let runningKey, activeSide = false, savedSession = false, held = true, waiting = [], replyHasText = false;
+  let queueRevision = 0, activeFollowup;
+  const desktopQueue = editor ? undefined : window.createDesktopFollowupQueue?.(by,{
+    readDraft,saveDraft,getItems:() => waiting,setItems:items => { waiting = items; writeWaiting(); },
+    resume:() => { held = false; writeWaiting(); startNext(false); },sendNext:() => startNext(true)
+  });
   by("sideQuestion").onchange = () => estimateDraft();
   function writeWaiting() {
+    queueRevision++;
     if (draftKey) saveDraft(draftKey+".pending",waiting.length ? JSON.stringify(waiting) : "");
     drawWaiting();
   }
@@ -126,6 +132,10 @@ function conversationCitation(label,target) {
     by("steerTurn").hidden = !runningKey || activeSide;
     by("queueTurn").hidden = !runningKey;
     by("queueTurn").disabled = by("steerTurn").disabled = !prompt.value.trim() || waiting.length >= 20;
+    if (desktopQueue) {
+      desktopQueue.render({revision:queueRevision,busy:locked || !!runningKey,held,runningKey,canSend:!draftBlocked()});
+      return;
+    }
     const list = by("pendingTurns");
     list.hidden = !waiting.length;
     list.replaceChildren(...waiting.map((item,index) => {
@@ -157,10 +167,16 @@ function conversationCitation(label,target) {
   by("steerTurn").onclick = () => enqueueInput("steer");
   by("queueTurn").onclick = () => enqueueInput("queue");
   function startNext(explicit) {
-    if (locked || !waiting.length || !explicit && held) return;
+    if (locked || runningKey || !waiting.length || desktopQueue?.editing || !explicit && (held || desktopQueue?.paused)) return;
+    if (desktopQueue && draftBlocked()) {
+      held = true;
+      drawWaiting();
+      return;
+    }
     const item = waiting[0];
     if (!explicit && item.kind==="steer") return;
     if (submit(item.text,false,{queued:true})) {
+      if (desktopQueue) activeFollowup = item;
       waiting.shift();
       held = false;
       writeWaiting();
@@ -199,7 +215,8 @@ function conversationCitation(label,target) {
   }
   function draftBlocked(requestedModel) {
     const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
-    return locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || (waitingForModel && !requestedModel);
+    return locked || setupIncomplete || awaitingDraftReady || prompt.readOnly || missingPreset || savingPreset ||
+      (waitingForModel && !requestedModel);
   }
   function updateSend() {
     drawWaiting();
@@ -207,7 +224,7 @@ function conversationCitation(label,target) {
     // only the engine decides whether the text names a model or is an ordinary instruction.
     const needsEstimate = imageNames.length && /^\s*(?:\/model|(?:please\s+)?use)(?:\s|$)/i.test(draftText());
     const requested = needsEstimate && imageEstimate?.requestedModel;
-    const blocked = draftBlocked(requested) || missingPreset || savingPreset;
+    const blocked = draftBlocked(requested);
     by("executePlan").disabled = locked || missingPreset || savingPreset;
     suggestions.updateButtons(blocked);
     const checking = needsEstimate && !imageEstimate;
@@ -315,8 +332,12 @@ function conversationCitation(label,target) {
     } else {
       try { waiting=JSON.parse(readDraft(location.draftKey+".pending") || "[]"); } catch { waiting=[]; }
       if (!Array.isArray(waiting)) waiting=[];
+      if (desktopQueue) waiting = waiting.filter(item => item && typeof item.id === "string" &&
+        typeof item.text === "string" && item.text.trim()).map(item => ({...item,kind:"queue"}));
       held=true;
     }
+    desktopQueue?.selectScope(location.draftKey,location.adoptFrom);
+    queueRevision++;
     draftKey=location.draftKey;
     drawWaiting();
     placeRetry();
@@ -458,13 +479,14 @@ function conversationCitation(label,target) {
       budgetRefresh.disabled = Boolean(m.hasProviderBudget);
     } else if (m.type === "providerBudget") showProviderBudget(m.budget);
     if (m.conversationKey && ["location","ready","running"].includes(m.type)) reportingKey = m.conversationKey;
-    if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !draftBlocked() && !by("rewriteDialog").open) {
+    if (m.type === "scheduleDue" && m.conversationKey === reportingKey && savedSession && !runningKey && !draftBlocked() && !by("rewriteDialog").open) {
       reservedSchedule = {key:m.conversationKey,id:m.id};
       lock(true);
       post("takeScheduled",{conversationKey:m.conversationKey,id:m.id});
     } else if (m.type === "scheduleReleased" && reservedSchedule?.key === m.conversationKey && reservedSchedule?.id === m.id) {
       reservedSchedule = undefined;
       lock(false);
+      startNext(false);
     }
     if (m.type === "scheduleState" && m.conversationKey === reportingKey) drawSchedule(m.item);
     if (m.type === "scheduleError" && m.conversationKey === reportingKey) {
@@ -572,6 +594,11 @@ function conversationCitation(label,target) {
       if (follow) showLatest();
       status.textContent = "";
       showPhase({phase:"preparing"});
+    } else if (m.type === "agentJobStarted" && m.conversationKey === runningKey && transcript) {
+      if (outgoingRow?.isConnected && !outgoingRow.hasAttribute("data-message-index"))
+        outgoingRow.dataset.messageIndex=String(m.job.turnStart);
+      if (chat.lastElementChild?.dataset.role==="assistant")
+        chat.lastElementChild.dataset.jobTurn=String(m.job.turnStart);
     } else if (m.type === "sentAttachments" && outgoingRow?.isConnected && transcript) {
       outgoingRow.dataset.messageIndex=String(m.index);
       transcript.showUserTurn(outgoingRow,m.text,m.attachments);
@@ -592,6 +619,7 @@ function conversationCitation(label,target) {
       writeWaiting();
     } else if (m.type === "runSettled" && runningKey===m.conversationKey) {
       runningKey = undefined;
+      activeFollowup = undefined;
       if (m.outcome !== "complete" || waiting.some(item => item.kind==="steer")) held = true;
       for (const item of waiting) item.kind = "queue";
       writeWaiting();
@@ -626,6 +654,8 @@ function conversationCitation(label,target) {
       by("manageSchedule").hidden = true;
       if (by("scheduleDialog").open) by("scheduleDialog").close();
       runningKey=undefined; savedSession=false; by("sideQuestion").checked=false;
+      activeFollowup = undefined;
+      if (desktopQueue) { awaitingDraftReady = true; drawWaiting(); }
       stopProgress();
       lastProblem = lastIssueUrl = reportingKey = "";
       by("reportFailure").hidden = true;
@@ -736,6 +766,14 @@ function conversationCitation(label,target) {
       by("previewIssue").hidden = true;
     } else if (m.type === "sendFailed") {
       lastProblem = m.problem || "";
+      if (activeFollowup && activeFollowup.text === m.prompt) {
+        // Queued runs exclude draft attachments. A retry must take that same path.
+        waiting.unshift(activeFollowup);
+        activeFollowup = undefined;
+        held = true;
+        writeWaiting();
+        return;
+      }
       failedSide=m.sideQuestion===true;
       failedMessage=m.prompt;
       failedIndex=Number.isSafeInteger(m.index) ? String(m.index) : "";
