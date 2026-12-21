@@ -83,6 +83,7 @@ function conversationCitation(label,target) {
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
   let schedule, reservedSchedule;
   let scheduleDraft = "";
+  const defaultScheduleHelp=by("saveSchedule").ariaDescription;
   function updateScheduleDraft(text) {
     scheduleDraft = text;
     const excess = text.length - 8000;
@@ -604,6 +605,12 @@ function conversationCitation(label,target) {
       const items = m.items || [];
       imageNames = items.filter(item => item.kind === "image").map(item => item.name);
       hasMissingAttachments = items.some(item => item.kind === "missing");
+      const attachmentNote=by("scheduleAttachmentNote");
+      attachmentNote.hidden=!items.length;
+      const staged=items.length===1 ? items[0].label || items[0].name : items.length+" attachments";
+      attachmentNote.textContent=items.length ? "This follow-up sends only the message text. Your draft keeps "+staged+"." : "";
+      by("saveSchedule").ariaDescription=attachmentNote.textContent || defaultScheduleHelp;
+      by("schedulePrompt").setAttribute("aria-describedby",items.length ? "scheduleLength scheduleAttachmentNote" : "scheduleLength");
     }
     if (["workflowState","attached","memories"].includes(m.type)) estimateDraft();
     if (m.type === "contextEstimate" && m.ticket===ticket && !locked) {

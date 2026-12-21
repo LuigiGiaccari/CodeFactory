@@ -27,7 +27,14 @@ async function verify(frame,verifyFiles) {
   await frame.locator("#keepOriginal").click();
   await frame.locator("#models").click();
   await frame.locator('[data-model="quick-edit"] .model-choice').click();
+  const cache=frame.locator("#usageHits");
+  await cache.focus();
+  assert.ok(await cache.evaluate(node=>node.tabIndex===0 && node===node.ownerDocument.activeElement));
+  const cacheHelp=await cache.getAttribute("aria-description");
+  assert.match(cacheHelp,/1 of \d+ calls reported cache reads\. 1 reused cached input/);
+  assert.match(cacheHelp,/30 of 100 input tokens were cached \(30%\)/);
   await openUsage();
+  assert.equal(await dialog.locator("#insightHitsHelp").innerText(),cacheHelp);
   await dialog.getByRole("heading",{name:"Next request",exact:true}).waitFor();
   await dialog.getByRole("heading",{name:"This conversation",exact:true}).waitFor();
   const bars=dialog.locator("#inferenceChart button");

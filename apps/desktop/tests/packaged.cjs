@@ -145,6 +145,7 @@ async function main() {
     assert.equal(requests.at(-1).model, "quick-edit");
     await insights.verify(page,(dialog,calls)=>require("./usage-export.cjs")(app,dialog,home,calls));
     await actPermissions.verify(page, id => page.locator('[data-session-id="'+id+'"]').click());
+    await require("./context-help.cjs")(app,page,workspace,requests);
     await page.waitForFunction(() => document.querySelector("#sessions").options.length === 2);
     await page.waitForFunction(() =>
       document.querySelector("#cost").textContent.startsWith("Conversation cost: "),

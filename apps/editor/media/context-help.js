@@ -1,0 +1,84 @@
+// The accessible description is available even when the visual tooltip is closed.
+(() => {
+  const tip = document.createElement("div");
+  tip.className = "context-help";
+  tip.setAttribute("role", "tooltip");
+  tip.popover = "manual";
+  let owner, timer;
+  const helpTarget = node => node instanceof Element ? node.closest("[aria-description]") : null;
+
+  function close() {
+    clearTimeout(timer);
+    if (!owner) return;
+    owner = undefined;
+    changes.disconnect();
+    sizes.disconnect();
+    tip.hidePopover();
+    tip.remove();
+  }
+
+  function position() {
+    if (!owner) return;
+    const box = owner.getBoundingClientRect();
+    const message = owner.getAttribute("aria-description");
+    if (!message || !box.width || !box.height || box.bottom <= 0 || box.top >= innerHeight) return close();
+    if (tip.textContent !== message) tip.textContent = message;
+    const gap = 5, edge = 6;
+    const left = Math.min(box.left, innerWidth - tip.offsetWidth - edge);
+    const below = box.bottom + gap;
+    const top = below + tip.offsetHeight <= innerHeight - edge ? below : box.top - tip.offsetHeight - gap;
+    tip.style.left = Math.max(edge, left) + "px";
+    tip.style.top = Math.max(edge, top) + "px";
+  }
+  const changes = new MutationObserver(position);
+  const sizes = new ResizeObserver(position);
+
+  function show(target) {
+    clearTimeout(timer);
+    if (!target?.isConnected || !target.getAttribute("aria-description")) return close();
+    if (target === owner) return;
+    close();
+    owner = target;
+    // Keep the tooltip in the same modal or menu as its control.
+    (target.closest("dialog[open], :popover-open") || document.body).append(tip);
+    tip.textContent = target.getAttribute("aria-description");
+    tip.showPopover();
+    changes.observe(target, {attributes:true, attributeFilter:["aria-description"]});
+    sizes.observe(target);
+    position();
+  }
+
+  document.addEventListener("pointerover", event => {
+    if (event.pointerType === "touch") return;
+    if (event.target === tip) return clearTimeout(timer);
+    const target = helpTarget(event.target);
+    if (!target || target === helpTarget(event.relatedTarget)) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => show(target), 350);
+  });
+  document.addEventListener("pointerout", event => {
+    if (event.pointerType === "touch" || (!helpTarget(event.target) && event.target !== tip)) return;
+    if (event.relatedTarget === tip || (owner && owner.contains(event.relatedTarget))) return;
+    clearTimeout(timer);
+    // Allow time to cross the gap and read the bubble under the pointer.
+    if (!owner?.matches(":focus-visible")) timer = setTimeout(close, 150);
+  });
+  document.addEventListener("focusin", event => {
+    const target = helpTarget(event.target);
+    if (target?.matches(":focus-visible")) show(target);
+    else close();
+  });
+  document.addEventListener("focusout", close);
+  document.addEventListener("pointerdown", event => { if (event.target !== tip) close(); }, true);
+  window.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    if (owner) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    close();
+  }, true);
+  document.addEventListener("scroll", position, true);
+  window.addEventListener("resize", position);
+  window.addEventListener("blur", close);
+})();

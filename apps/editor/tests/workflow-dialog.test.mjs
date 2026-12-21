@@ -178,14 +178,20 @@ for (const client of ["desktop","editor"]) test(client+" schedules follow-ups, s
   const ui = view(client), conversationKey = "selected";
   ui.receive({type:"ready",sessions:[{sessionId:"saved"}],sessionId:"saved",conversationKey,modelCatalog:[],favoriteModels:[],presets:[]});
   ui.get("prompt").value = "Inspect the build.";
+  ui.receive({type:"attached",items:[{id:"file",kind:"text",name:"build.log"},{id:"source",kind:"selection",name:"main.js",label:"main.js · lines 2–5"}]});
   ui.click("manageSchedule");
   assert.equal(ui.active(),"scheduleDialog");
   assert.deepEqual({...ui.sent.at(-1)},{type:"getSchedule",conversationKey});
   assert.equal(ui.get("schedulePrompt").value,"Inspect the build.");
+  assert.equal(ui.get("scheduleAttachmentNote").hidden,false);
+  assert.equal(ui.get("scheduleAttachmentNote").textContent,"This follow-up sends only the message text. Your draft keeps 2 attachments.");
+  assert.equal(ui.get("saveSchedule").ariaDescription,ui.get("scheduleAttachmentNote").textContent);
   ui.get("scheduleCount").value = "3";
   ui.get("scheduleInterval").value = "20";
   ui.get("scheduleForm").onsubmit({preventDefault(){}});
   const request = ui.sent.at(-1);
+  assert.equal(request.prompt,"Inspect the build.");
+  assert.equal("attachments" in request,false);
   assert.equal(request.type,"createSchedule");
   assert.equal(request.conversationKey,conversationKey);
   assert.ok(request.nextAt>Date.now());
@@ -199,6 +205,10 @@ for (const client of ["desktop","editor"]) test(client+" schedules follow-ups, s
   ui.receive({type:"scheduleState",conversationKey,item:null});
   assert.equal(ui.get("scheduleForm").hidden,false);
   assert.equal(ui.get("cancelSchedule").hidden,true);
+  ui.receive({type:"clear"});
+  assert.equal(ui.get("scheduleAttachmentNote").hidden,true);
+  assert.equal(ui.get("scheduleAttachmentNote").textContent,"");
+  assert.equal(ui.get("schedulePrompt")["aria-describedby"],"scheduleLength");
 });
 
 for (const client of ["desktop","editor"]) test(client+" reserves one composer for a scheduled or foreground turn in either arrival order",()=>{
@@ -512,6 +522,8 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("usageTokens").textContent,"95 known tokens");
     assert.equal(ui.get("usageCalls").textContent,"3 calls");
     assert.equal(ui.get("usageHits").textContent,"1/1 cache hits");
+    const cacheHelp="1 of 3 calls reported cache reads. 1 reused cached input. Across 1 call reporting both counts, 20 of 40 input tokens were cached (50%).";
+    assert.equal(ui.get("usageHits")["aria-description"],cacheHelp);
     assert.equal(ui.get("usageCost").textContent,"USD 0.00032 incl. estimates · 1 unpriced call");
     assert.match(ui.get("usageCost").title,/USD 0 reported/);
     assert.equal(ui.get("mixReadBar").style.flexGrow,"20");
@@ -525,10 +537,16 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("insightInput").textContent,"80 (2/3 calls)");
     assert.equal(ui.get("insightOutput").textContent,"Unreported");
     assert.equal(ui.get("insightHits").textContent,"50% · 1/3 calls");
+    assert.equal(ui.get("insightHitsHelp").textContent,cacheHelp);
     assert.deepEqual(Array.from(ui.get("insightModels").children[0].children,cell=>cell.textContent),
       ["dev-model","3","80 (2/3 calls)","20 (1/3 calls)","Unreported","Unreported","USD 0 reported · USD 0.00032 estimated · 1 unpriced call"]);
     ui.receive({type:"workflowState",state:{mode:"act",compaction:{count:1,beforeTokens:800,afterTokens:200}}});
     assert.equal(ui.get("insightCompact").textContent,"800 → 200 estimated history tokens");
+    ui.receive({type:"cost",cost:{...row,tokenCoverage:{...row.tokenCoverage,cachedInputTokens:2}}});
+    assert.match(ui.get("insightHitsHelp").textContent,/2 of 3 calls reported cache reads\. 1 reused cached input\. Across 1 call reporting both counts/);
+    ui.receive({type:"cost",cost:{calls:1,tokens:{inputTokens:100},tokenCoverage:{},models:[]}});
+    assert.equal(ui.get("insightHits").textContent,"Unavailable");
+    assert.match(ui.get("insightHitsHelp").textContent,/Cache-read counts are unavailable for individual calls/);
     ui.click("closeInsights");
     assert.equal(ui.active(),undefined);
     ui.receive({type:"running",conversationKey:"active"});
@@ -542,6 +560,7 @@ for (const client of ["editor","desktop"]) {
     ui.receive({type:"clear"});
     assert.equal(ui.get("insightLastTurn").textContent,"None recorded");
     assert.equal(ui.get("usageTokens").textContent,"0 tokens");
+    assert.equal(ui.get("usageHits")["aria-description"],"No provider calls recorded.");
     assert.equal(ui.get("usageContextMeter").hidden,true);
   });
   test(client+" holds queued messages after cancellation and reopening until Send next",()=>{
@@ -982,6 +1001,7 @@ for (const client of ["editor","desktop"]) {
     const trigger=ui.get("actPermissions");
     assert.equal(trigger.textContent,"Permissions · Auto-allow edits");
     assert.equal(trigger.hidden,false);
+    assert.equal(trigger["aria-description"],"Act can edit files without asking. Open to change approval rules.");
     ui.click("actPermissions");
     const first=ui.sent.at(-1);
     assert.equal(first.type,"getActPermissions");
