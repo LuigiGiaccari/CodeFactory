@@ -850,6 +850,10 @@ function conversationCitation(label,target) {
     if (!label || typeof end.endedAt !== "string") return;
     const date = new Date(end.endedAt);
     if (!Number.isFinite(date.getTime())) return;
+    if (transcript && article.dataset.role === "assistant") {
+      transcript.showReplyEnd(article, label, date, endTime.format(date));
+      return;
+    }
     const time = document.createElement("time");
     time.dateTime = date.toISOString();
     time.className = "turn-end";
