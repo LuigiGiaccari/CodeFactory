@@ -25,11 +25,9 @@ async function checkComposerLayout(app, page) {
     size);
   };
   try {
-    for (const size of [[1180,720], [900,650], [460,440]]) {
+    for (const size of [[1180,720], [1024,768], [900,650], [460,440]]) {
       await resize(size);
-      const versionLabel = page.locator("header #desktop-version");
-      assert.equal(await versionLabel.innerText(), "v" + require("../package.json").version);
-      for (const control of [versionLabel, page.getByRole("button", { name: "Check for updates", exact: true })]) {
+      for (const control of [page.locator("#troubleshoot"),page.locator("#toolsToggle")]) {
         const hit = await control.evaluate(element => {
           const box = element.getBoundingClientRect();
           const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
@@ -39,6 +37,10 @@ async function checkComposerLayout(app, page) {
         });
         assert.ok(hit.visible, "Header control unavailable at " + size.join("×") + ": " + JSON.stringify(hit));
       }
+      const clipped = await page.locator(".composer-options button:visible").evaluateAll(buttons =>
+        buttons.filter(button => button.scrollWidth > button.clientWidth || button.scrollHeight > button.clientHeight)
+          .map(button => button.textContent));
+      assert.deepEqual(clipped, [], "Clipped composer labels at " + size.join("×"));
       const bounds = await page.evaluate(() => {
         const chat = document.querySelector("#chat");
         const send = document.querySelector("#send");
@@ -61,7 +63,7 @@ async function checkComposerLayout(app, page) {
     await page.keyboard.press("Escape");
     await page.locator("#toolsMenu").waitFor({state:"hidden"});
   } finally { await resize(original); }
-  console.log("The transcript scrolls independently and Send stays visible at all three window sizes.");
+  console.log("The transcript scrolls independently and the header, composer and Send fit at four window sizes.");
 }
 
 async function main() {
@@ -137,7 +139,11 @@ async function main() {
     delete env.ELECTRON_RUN_AS_NODE;
     app = await launchCandidate({ executablePath, env, timeout: 30000 });
     const page = await app.firstWindow();
+    await page.locator("#openInsights").click();
     await budget.verify(page);
+    await page.locator("#usageMix summary").click();
+    assert.ok(await page.locator("#usageMixModel").isVisible());
+    await page.locator("#closeInsights").click();
     await page.locator("#modelList [data-model=sample]").waitFor({ state: "attached", timeout: 12000 });
     await require("./application-menu.cjs")(app, page);
     await require("./composer-editor.cjs")(app,page,workspace,requests);

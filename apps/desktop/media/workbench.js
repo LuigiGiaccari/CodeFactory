@@ -164,7 +164,10 @@ function createAttachmentChips(by, post, review) {
 (() => {
   const by = id => document.getElementById(id);
   const settings = by("settingsDialog");
-  by("settingsToggle").addEventListener("click", () => settings.showModal());
+  const usageDetails = by("desktopUsageDetails");
+  by("summaryStatus").after(usageDetails);
+  usageDetails.hidden = false;
+  by("settingsToggle").addEventListener("click", () => { if (!settings.open) settings.showModal(); });
   by("setup").addEventListener("click", () => settings.close());
   const api = window.codefactory;
   const workspaceMenu = by("workspaceMenuToggle");

@@ -16,6 +16,11 @@
     files: [by("sideFiles"), by("sideFilesPane")],
     browser: [by("sideBrowser"), by("sideBrowserPane")],
   };
+  const viewPicker = by("sideViewPicker");
+  for (const [name, [tab]] of Object.entries(views)) {
+    viewPicker.add(new Option(tab.title, name));
+  }
+  viewPicker.onchange = () => views[viewPicker.value][0].click();
   let view = "conversations";
   let expanded = !narrow.matches;
   let workspaceKey, activeId, sessionItems = [], locked = false;
@@ -113,6 +118,7 @@
     const label = count ? "Attention inbox · " + count + (count === 1 ? " conversation needs" : " conversations need") + " your input" : "Attention inbox";
     by("sideAttention").setAttribute("aria-label",label);
     by("sideAttention").title = label;
+    viewPicker.querySelector('[value="attention"]').textContent = count ? "Attention inbox (" + count + ")" : "Attention inbox";
   }
   async function refreshAttention() {
     const ticket = ++attentionTicket;
@@ -230,6 +236,14 @@
     return error?.message || "The request could not be completed.";
   }
   function updateLayout() {
+    const paneHeading = views[view][1].querySelector(".side-heading");
+    if (viewPicker.parentElement !== paneHeading) {
+      const wasFocused = viewPicker === document.activeElement;
+      paneHeading.prepend(viewPicker);
+      views[view][1].hidden = false;
+      if (wasFocused) viewPicker.focus({preventScroll:true});
+    }
+    viewPicker.value = view;
     document.body.dataset.sideView = view;
     document.body.classList.toggle("side-collapsed", !expanded);
     toggle.setAttribute("aria-expanded", String(expanded));
@@ -257,7 +271,7 @@
     if (expanded) return collapse();
     expanded = true;
     updateLayout();
-    views[view][0].focus();
+    (viewPicker.offsetWidth ? viewPicker : views[view][0]).focus();
   };
   by("sideScrim").onclick = by("sideClose").onclick = collapse;
   narrow.addEventListener("change", () => { expanded = !narrow.matches; updateLayout(); });
@@ -1010,6 +1024,7 @@
       const lines = filePreview.value.split("\n");
       const lineCount = result.lastLine ? result.lastLine-result.firstLine+1 : lines.length;
       const firstLine = result.firstLine ?? 1;
+      lineNumbers.parentElement.style.setProperty("--gutter-width", Math.max(4, String(firstLine + lineCount - 1).length + 2) + "ch");
       lineNumbers.textContent = Array.from({length:lineCount}, (_, index) => firstLine + index).join("\n");
       filePreview.scrollTop = lineNumbers.scrollTop = top;
       filePreview.scrollLeft = left;
@@ -1146,9 +1161,7 @@
     row.dataset.path = entry.path;
     if (directory) row.setAttribute("aria-expanded", "false");
     if (!directory && !selectedRepository && entry.path === selectedFile) row.setAttribute("aria-current", "true");
-    const glyph = document.createElement("span");
-    glyph.className = "file-glyph";
-    glyph.setAttribute("aria-hidden", "true");
+    const glyph = by(directory ? "sideDirectoryGlyph" : "sideFileGlyph").content.cloneNode(true);
     row.append(glyph, document.createTextNode(entry.name));
     item.append(row);
     return item;

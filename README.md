@@ -14,7 +14,7 @@ Download your package from [CodeFactory Releases](https://github.com/LuigiGiacca
 
 Updates use the public GitHub release and verify the downloaded package's size and SHA-256 digest. Your provider profile and conversations remain in their external data directories.
 
-Open **Help → About CodeFactory** to see the running desktop version, source commit and platform. **Copy build info** includes the full commit for issue reports.
+On Desktop, open **Settings** to see the installed version, check for updates, or change the appearance. Open **Help → About CodeFactory** to see the running desktop version, source commit and platform. **Copy build info** includes the full commit for issue reports.
 
 To upgrade from Desktop 0.1.1–0.1.4, use **Check for updates**, approve the update, close all CodeFactory windows, and reopen Desktop after installation. Future releases use the restart action.
 
@@ -216,7 +216,7 @@ In interactive chat, use `/ask`, `/plan`, `/act`, `/execute` or `/compact`. **Co
 
 Choose **Restart from a message** in Desktop or VS Code, select a user turn, and review the proposed file changes. **Restart and keep files** opens a new conversation with the earlier history and an editable draft. In VS Code, **Restart and restore reviewed files** also restores the recorded file contents and removes files that the conversation created during those turns. Changes made by shell commands are outside these checkpoints. A conflicting file or a turn without checkpoints still allows a conversation-only restart. Costs already incurred stay with the original session.
 
-In Desktop, choose **Restart from here** on the saved prompt that started a main conversation turn. To restart work that you later steered, choose that turn’s opening prompt. Side questions retain their place in the transcript. **Restart and keep files** is the default. To undo individual edits, select a filename to inspect its checkpoint diff, check the files you want to restore or remove, then choose **Restart with selected files**. Files changed since the edit are marked in the list and stay untouched.
+In Desktop, choose **Restart from here** on the saved prompt that started a main conversation turn. To restart work that you later steered, choose that turn’s opening prompt. Side questions retain their place in the transcript. **Restart and keep files** is the default. To undo individual edits, select a filename to inspect its checkpoint diff, then check the files to restore or remove. The restart button shows how many files it will restore and remove. Files changed since the edit are marked in the list and stay untouched.
 
 In the restarted chat, select the link beneath its title to open the original conversation at the chosen prompt. Use the return link to go back to the restarted chat. Each conversation keeps its own draft.
 
@@ -269,7 +269,7 @@ Open **Conversation messages** to send a note to another saved conversation in t
 
 ### Conversation usage and account budget
 
-Open **Usage** to see when the conversation started, what it has cost, and how much of the model's context window it uses. Each bar represents one inference. Its segments show uncached input, cache reads, cache writes and output. Select a model to inspect its calls and cache efficiency. CodeFactory shows which calls have usage data and uses profile prices when it estimates charges.
+Desktop shows the context estimate above the message box. Open **Usage** to see when the conversation started, what it has cost, and how much of the model's context window it uses. Each bar represents one inference. Its segments show uncached input, cache reads, cache writes and output. Select a model to inspect its calls and cache efficiency. CodeFactory shows which calls have usage data and uses profile prices when it estimates charges.
 
 For Pliny connections, the same view shows the remaining account budget returned by the configured gateway. Choose **Refresh** to check it immediately. CodeFactory recognizes a Pliny credential environment-variable name or gateway hostname. For a custom gateway or credential name, set `"budgetProvider": "pliny"` inside the external profile’s `connection` object. Set it to `"none"` to disable the lookup.
 
@@ -342,7 +342,7 @@ Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. With t
 
 Use **Back in Files** and **Forward in Files** to revisit file selections, reading positions, or recorded turn diffs. Opening a new location after going back starts a new forward history for that workspace.
 
-Choose **Pin** on a file preview to keep it open while you read other files. Switch between tabs to return to each file’s selection and scroll position. Other files open in one reusable preview tab. Desktop remembers pinned files for each workspace.
+Choose **Pin** on a file preview to keep it open while you read other files. Pinned tabs show a pin above the preview. The temporary tab uses italic text. Switch between tabs to return to each file’s selection and scroll position. Other files open in one reusable preview tab. Desktop remembers pinned files for each workspace.
 
 Choose **Find in files** to search for case-sensitive text. Set **Folder** to a workspace-relative directory such as `src` and **Filename pattern** to a name or wildcard such as `*.ts`. Leave either field empty to broaden the search. Results are grouped by path and show the matching line. Press **Enter** to preview a match, **F3** to advance within those results, or **Back to results** to return to the list. Choose **Ask about these lines** or **Add selected lines to message** to use the selection in a conversation.
 
@@ -366,7 +366,7 @@ In Desktop, select multiple files from the attachment picker or drag text files 
 
 To share a screenshot, paste it into the message box with **Ctrl+V**. Select the thumbnail to preview it or remove it from the draft. You can send the image on its own or add a question. If the current model or routing profile cannot accept images, use **Choose image-capable model** beside the composer. The image reaches the model when you send the message.
 
-Drag the right edge of **Files** or **Browser** to resize it. You can also focus the divider and use the Left and Right arrow keys, Home, or End. Desktop remembers the width of each pane separately. The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
+Drag the right edge of **Files** or **Browser** to resize it. You can also focus the divider and use the Left and Right arrow keys, Home, or End. Desktop remembers the width of each pane separately. Use the icon rail to switch sidebar views in a wide window. In a smaller window, choose a view using the labeled picker at the top of the sidebar. The sidebar toggle makes more room for chat. On narrow windows it opens the sidebar as a drawer.
 
 The message box stays visible while you read the conversation. In Desktop, press **Enter** for a new line or **Ctrl+Enter** to send. Scroll up during a response to pause automatic scrolling, then choose **Jump to latest** to follow it again. Formatted replies support headings, lists, and **Copy** on fenced code blocks. Open **Tools** in Desktop or **Conversation actions** in VS Code for background jobs, messages, instructions, memory, worktrees, restart, context compaction, and reports. When Desktop proposes a file edit, **Apply change** and **Decline** appear in the review window.
 

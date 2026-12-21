@@ -77,10 +77,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
         button.append(label);
         button.setAttribute("aria-label","Locate folder: " + path);
       } else {
-        const icon = document.createElement("span");
-        icon.className = "side-nav-icon icon-files";
-        icon.setAttribute("aria-hidden","true");
-        button.prepend(icon);
+        button.prepend(by("projectFolderGlyph").content.cloneNode(true));
       }
       if (path === focused) button.focus({preventScroll:true});
     }

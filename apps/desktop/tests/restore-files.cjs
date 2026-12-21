@@ -43,8 +43,11 @@ exports.verify=async function verify(page,workspace,engineHome) {
   assert.ok(await page.locator("#forkRestore").isDisabled());
   await page.getByRole("button",{name:"Select all available"}).click();
   assert.ok(await restore.isChecked() && await remove.isChecked() && !await changed.isChecked());
+  assert.equal(await page.locator("#forkRestore").textContent(),"Restart, restore 1 file and remove 1 file");
   await page.getByRole("button",{name:"Clear selection"}).click();
   await restore.check();
+  assert.equal(await page.locator("#forkRestore").textContent(),"Restart and restore 1 file");
+  assert.match(await page.locator("#restoreDiff .restore-addition").first().innerText(),/^\+/);
   const updated='{"rounding":"manual"}\n';
   await fs.writeFile(path.join(workspace,"rounding.json"),updated);
   await page.locator("#forkRestore").click();
@@ -52,6 +55,8 @@ exports.verify=async function verify(page,workspace,engineHome) {
   assert.ok(await page.locator("#forkRestore").isDisabled());
   assert.equal(await remove.isChecked(),false);
   await remove.check();
+  assert.equal(await page.locator("#forkRestore").textContent(),"Restart and remove 1 file");
+  assert.equal(await page.locator("#restoreDiff .restore-removal").last().innerText(),"-INV-314,1");
   assert.match(await page.locator("#restoreDiff").innerText(),/^-INV-314,1/m);
   await page.locator("#forkRestore").click();
   await page.waitForFunction(text=>!document.querySelector("#restartDialog").open && document.querySelector("#prompt").value===text,prompt);

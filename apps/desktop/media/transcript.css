@@ -5,8 +5,7 @@
   padding: 0;
   border: 0;
   white-space: normal;
-  font-size: .96rem;
-  line-height: 1.55;
+  font: var(--type-body) var(--ui);
 }
 #chat .chat-turn + .chat-turn { margin-top: 1.5rem }
 #chat .chat-turn[data-role="user"] {
@@ -22,8 +21,7 @@
   align-items: center;
   gap: .45rem;
   margin: 0 0 .45rem;
-  font-size: .84rem;
-  font-weight: 650;
+  font: 600 var(--type-control) var(--ui);
   color: var(--text);
 }
 #chat .turn-author .side-brandmark svg {
@@ -31,7 +29,7 @@
   height: 15px;
 }
 #chat [data-role="user"] .turn-author {
-  font-size: .74rem;
+  font: 600 var(--type-meta) var(--ui);
   color: var(--secondary);
   margin-bottom: .15rem;
 }
@@ -39,7 +37,7 @@
 #chat .turn-body.reply-markdown { white-space: normal }
 #chat .restart-from-here {
   margin-left:auto; padding:.1rem .35rem; border:1px solid transparent;
-  font:500 .74rem/1.35 system-ui; color:var(--secondary); background:transparent;
+  font:500 var(--type-meta) var(--ui); color:var(--secondary); background:transparent;
 }
 #chat .restart-from-here:is(:hover,:focus-visible) { color:var(--text); background:var(--hover) }
 #chat .turn-body > :where(p,ol,ul,h3,h4,h5,h6) { max-width: 74ch; margin: 0 }
@@ -47,8 +45,8 @@
 #chat .turn-body > :is(ul,ol) { padding-left: 1.6em }
 #chat .turn-body li + li { margin-top: .16rem }
 #chat .turn-body :is(h3,h4,h5,h6) { font-size: 1em; line-height: 1.4; font-weight: 650 }
-#chat .turn-body h3 { font-size: 1.12em }
-#chat .turn-body code { font: .9em/1.55 Consolas, "SFMono-Regular", monospace; tab-size: 4 }
+#chat .turn-body h3 { font:600 var(--type-heading) var(--ui) }
+#chat .turn-body code { font: var(--type-code) var(--mono); tab-size: 4 }
 #chat .reply-file {
   display: inline;
   padding: 0;
@@ -80,7 +78,7 @@
   padding: .24rem .55rem;
   border-bottom: 1px solid var(--side-edge);
   color: var(--secondary);
-  font-size: .75rem;
+  font: var(--type-meta) var(--ui);
 }
 #chat .code-language { margin-right: auto; overflow-wrap: anywhere }
 #chat .copy-feedback { flex: none }
@@ -90,7 +88,7 @@
   gap: .45rem;
   margin-top: .45rem;
   color: var(--secondary);
-  font-size: .78rem;
+  font: var(--type-meta) var(--ui);
 }
 #chat .transcript-copy {
   padding: .18rem .45rem;
@@ -124,7 +122,7 @@
 }
 #chat .turn-work summary {
   padding: .5rem .75rem;
-  font-size: .79rem;
+  font: var(--type-control) var(--ui);
   cursor: pointer;
 }
 #chat .turn-work summary::marker { color: var(--secondary) }
@@ -132,7 +130,7 @@
 #chat .turn-work summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
 #chat .work-count { margin-inline-start: .65rem; color: var(--secondary) }
 #chat .sent-attachment { margin-top: .4rem; overflow-wrap: anywhere }
-#chat .sent-attachment summary { cursor: pointer; font-size: .85rem }
+#chat .sent-attachment summary { cursor: pointer; font: var(--type-control) var(--ui) }
 #chat .sent-attachment summary:focus-visible { outline: 2px solid var(--focus) }
 #chat .sent-attachment pre {
   margin: .35rem 0 0;
@@ -142,15 +140,15 @@
   background: var(--field);
   color: var(--text);
   white-space: pre-wrap;
-  font: .8rem/1.5 Consolas, monospace;
+  font: var(--type-code) var(--mono);
 }
 #chat .work-body { border-top: 1px solid var(--side-edge); padding: .65rem .75rem }
 #chat .delivery-evidence { margin-block-end: .6rem }
 #chat .delivery-tests { margin: .25rem 0 }
 #chat .delivery-remote { white-space: pre-wrap; overflow-wrap: anywhere }
-#chat .work-body h4 { margin: 0; font-size: .8rem; overflow-wrap: anywhere }
+#chat .work-body h4 { margin: 0; font: 600 var(--type-control) var(--ui); overflow-wrap: anywhere }
 #chat .work-body h4:not(:first-child) { margin-top: .75rem }
-#chat .work-path { display:block; max-width:100%; padding:2px 0; border:0; background:transparent; color:var(--accent); font:600 .8rem system-ui; overflow-wrap:anywhere; text-align:start; text-decoration:underline; text-underline-offset:3px }
+#chat .work-path { display:block; max-width:100%; padding:2px 0; border:0; background:transparent; color:var(--accent); font:600 var(--type-control) var(--ui); overflow-wrap:anywhere; text-align:start; text-decoration:underline; text-underline-offset:3px }
 #chat .work-path:not(:first-child) { margin-top:.75rem }
 #chat .work-body pre {
   margin: .25rem 0 0;
@@ -158,20 +156,20 @@
   overflow: auto;
   white-space: pre;
   tab-size: 4;
-  font: .78rem/1.5 Consolas, "SFMono-Regular", monospace;
+  font: var(--type-code) var(--mono);
 }
 #chat .work-command { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4rem .8rem }
 #chat .turn-job {
   display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3rem .8rem; align-items:center;
   margin:.45rem 0 .75rem; padding:.6rem .8rem; border:1px solid var(--side-edge);
-  border-radius:8px; background:var(--field); font-size:.8rem;
+  border-radius:8px; background:var(--field); font:var(--type-control) var(--ui);
 }
 #chat .turn-job strong { font-weight:600 }
 #chat .turn-job-state { justify-self:end; color:var(--secondary) }
 #chat .turn-job:is([data-state="starting"],[data-state="running"]) .turn-job-state { color:var(--accent) }
-#chat .turn-job code { overflow-wrap:anywhere; white-space:pre-wrap; font-size:.8rem }
+#chat .turn-job code { overflow-wrap:anywhere; white-space:pre-wrap; font:var(--type-code) var(--mono) }
 #chat .turn-job button { justify-self:end }
-#chat .work-exit, #chat .work-stream { font-size: .72rem; line-height: 1.5; color: var(--secondary) }
+#chat .work-exit, #chat .work-stream { font: var(--type-meta) var(--ui); color: var(--secondary) }
 #chat .work-exit { font-weight: normal }
 #chat .work-stream { margin-top: .35rem }
 #chat .work-output .source-location, #jobMonitorOutput .source-location {
