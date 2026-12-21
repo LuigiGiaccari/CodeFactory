@@ -116,15 +116,16 @@ test("only the user's own assignment can move a consultation outside the pool or
 
 test("parallel investigators preserve reads when their routed model rejects a round",async t=>{
   const questions = ["Alpha","Beta","Gamma"];
+  const nativeId = "functions.read_file:0";
   const {engine,workspace,home,calls} = await setup(t,request=>{
     const last = request.messages.at(-1);
-    const invoke = (name,args) => ({tool_calls:[{id:name,type:"function",function:{name,arguments:JSON.stringify(args)}}]});
+    const invoke = (name,args,id=name) => ({tool_calls:[{id,type:"function",function:{name,arguments:JSON.stringify(args)}}]});
     if (request.tools?.some(tool=>tool.function.name==="investigate")) {
       if (last.role === "tool") return {content:last.content};
       return invoke("investigate",{questions,...(last.content.includes("reviewer") && {model:"reviewer"})});
     }
     const question = request.messages[1].content;
-    if (last.role==="user") return invoke("read_file",{path:question+".txt"});
+    if (last.role==="user") return invoke("read_file",{path:question+".txt"},nativeId);
     if (request.model==="two/worker") return new Response("",{status:{Alpha:413,Beta:429,Gamma:401}[question]});
     return {content:last.content};
   });
@@ -146,6 +147,15 @@ test("parallel investigators preserve reads when their routed model rejects a ro
       }
     }
     const {ledger} = await readSession(home,workspace,result.sessionId);
+    const replays = calls.slice(before).filter(call => questions.includes(call.messages[1]?.content) && call.messages.at(-1).role==="tool");
+    assert.equal(replays.length,pinned ? 3 : 5);
+    for (const {model,messages} of replays) {
+      const assistant = messages.at(-2), callId = assistant.tool_calls[0].id;
+      assert.equal(messages.at(-1).tool_call_id,callId);
+      assert.ok(!("toolCallModel" in assistant));
+      if (model === "two/worker") assert.equal(callId,nativeId);
+      else assert.match(callId,/^[a-zA-Z0-9_-]{1,64}$/);
+    }
     assert.equal(ledger.filter(entry=>entry.kind==="investigation").length,pinned ? 6 : 8);
     assert.equal(result.cost.calls,calls.length-before);
   }

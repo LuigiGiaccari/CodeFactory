@@ -6,6 +6,7 @@ import os from "node:os";
 import http from "node:http";
 import { once } from "node:events";
 import { createEngine } from "../packages/engine/index.js";
+import { readManifest, readSession, withSession } from "../packages/engine/sessions.js";
 
 test("retries a failed model, applies an approved tool, and resumes only in its workspace", async t => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "cf-session-"));
@@ -72,4 +73,77 @@ test("retries a failed model, applies an approved tool, and resumes only in its 
   await assert.rejects(engine.conversationHistory({workspace:two,sessionId:result.sessionId}), /not found/);
   assert.deepEqual(await engine.sessions(two), []);
   await assert.rejects(engine.run({ workspace: two, prompt: "Continue", sessionId: result.sessionId }), /not found/);
+});
+
+test("switching models replays tool calls with matching portable IDs and preserves the original journal", async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-tool-replay-"));
+  t.after(() => fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
+  const workspace = path.join(tmp,"repo"), home = path.join(tmp,"data"), profilePath = path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(path.join(workspace,"note.txt"),"saved evidence");
+  await fs.writeFile(profilePath,JSON.stringify({
+    version:1,connection:{baseURL:"http://localhost",stream:false},models:[{id:"first"},{id:"second"}],
+    defaultProfile:"main",profiles:[{id:"main",pool:["first","second"],rules:[]}],
+  }));
+  const nativeId = "functions.read_file:0";
+  const replayModels = [];
+  t.mock.method(globalThis,"fetch",async (_url,{body}) => {
+    const {model,messages} = JSON.parse(body);
+    const assistant = messages.find(message => message.tool_calls);
+    const call = assistant?.tool_calls[0];
+    if (!call) {
+      return Response.json({choices:[{message:{tool_calls:[{id:nativeId,type:"function",
+        function:{name:"read_file",arguments:JSON.stringify({path:"note.txt"})}}]}}]});
+    }
+    const result = messages.find(message => message.role === "tool");
+    replayModels.push(model);
+    if ("toolCallModel" in assistant || result?.tool_call_id !== call.id ||
+        (model === "first" ? call.id !== nativeId : !/^[a-zA-Z0-9_-]{1,64}$/.test(call.id)))
+      return Response.json({error:{code:"invalid_value",param:"tool_call_id"}},{status:400});
+    return Response.json({choices:[{message:{content:result.content}}]});
+  });
+  const engine = await createEngine({profilePath,home});
+  const start = {workspace,model:"first",prompt:"Read note.txt."};
+  const {sessionId} = await engine.run(start);
+  const resumed = await createEngine({profilePath,home});
+  const followup = {workspace,model:"second",sessionId,prompt:"What did the file contain?"};
+  assert.equal((await resumed.run(followup)).text,"saved evidence");
+  // Start a legacy journal with only one successful responder, then add a second.
+  const legacy = await engine.run(start);
+  await withSession(home,workspace,legacy.sessionId,async (session,_root,save) => {
+    for (const message of session.messages) delete message.toolCallModel;
+    await save();
+  });
+  const legacyFollowup = {...followup,sessionId:legacy.sessionId};
+  for (const model of ["first","second","second"])
+    assert.equal((await resumed.run({...legacyFollowup,model})).text,"saved evidence");
+  assert.deepEqual(replayModels,["first","second","first","first","second","second"]);
+  for (const id of [sessionId,legacy.sessionId]) {
+    const stored = await readSession(home,workspace,id);
+    assert.equal(stored.messages.find(message => message.tool_calls).tool_calls[0].id,nativeId);
+    assert.equal(stored.messages.find(message => message.role === "tool").tool_call_id,nativeId);
+  }
+
+  const {messages} = await readSession(home,workspace,legacy.sessionId);
+  for (const [scenario,model] of [["single","first"],["mixed","second"],["unknown","second"],
+    ["archived aggregate","second"],["tail aggregate","second"],["partial","second"]]) {
+    const archivedId = await withSession(home,workspace,undefined,async (session,_root,save) => {
+      session.messages = messages;
+      const completed = {kind:"completion",status:"success",model};
+      session.ledger = Array.from({length:129},() => ({...completed}));
+      // Checkpoints aggregate every call kind and status. A different model
+      // there must stay ambiguous even when only one model appears in the tail.
+      if (scenario === "mixed") session.ledger[0] = {kind:"classification",status:"failed",model:"first"};
+      if (scenario === "unknown") delete session.ledger[0].model;
+      if (scenario === "archived aggregate") session.ledger[0].kind = "import-total";
+      if (scenario === "tail aggregate") session.ledger[128].kind = "import-total";
+      if (scenario === "partial") session.partialCostHistory = true;
+      await save();
+      return session.sessionId;
+    });
+    const manifest = await readManifest(home,workspace,archivedId);
+    assert.equal(manifest.ledgerCheckpoint.count,128,scenario);
+    const answer = await resumed.run({...followup,sessionId:archivedId,model});
+    assert.equal(answer.text,"saved evidence",scenario);
+  }
 });
