@@ -342,6 +342,23 @@ test("legacy archive manifests replay their ledger once and retain original inst
   assert.deepEqual(next.historyParts,manifest.historyParts);
 });
 
+test("old aggregate checkpoints recover zero-cost sources from the sealed ledger",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-legacy-cost-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(tmp,"workspace"),home=path.join(tmp,"data");
+  await fs.mkdir(workspace);
+  const ledger=Array.from({length:129},(_,i)=>({kind:i ? "completion" : "import-total",model:"first",
+    cost:{source:i ? "measured" : "estimated",currency:"USD",amount:0}}));
+  const manifest=await packJournal(home,workspace,{messages:[],ledger});
+  const costs=manifest.ledgerCheckpoint.costs;
+  for (const row of [costs,...costs.models]) delete row.currencies[0].importedSources;
+  const old=await expandJournal(home,manifest,["ledger"],true);
+  const next=await packJournal(home,workspace,old,manifest);
+  const migrated=await expandJournal(home,next,["ledger"],true);
+  assert.equal(migrated.ledger.length,1);
+  assert.deepEqual(summarizeCosts(migrated.ledger,migrated.archivedCosts),summarizeCosts(ledger));
+});
+
 test("reopening and forking a compacted turn preserves the active user and byte-sealed tool results",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-large-tools-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));

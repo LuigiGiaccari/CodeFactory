@@ -3,7 +3,33 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import {execFile} from "node:child_process";
+import {randomUUID} from "node:crypto";
+import {promisify} from "node:util";
+import {fileURLToPath} from "node:url";
+import {tailBytes} from "../packages/engine/job-store.js";
 import { retainedJobLog,readJobLog } from "../packages/engine/job-log.js";
+
+test("the background worker keeps complete Unicode characters at the start of its output tail",async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),"cf-worker-tail-"));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true,maxRetries:3}));
+  const workspace=path.join(dir,"workspace"), home=path.join(dir,"home");
+  await fs.mkdir(workspace);
+  const marker="🚀build.ts:5:9";
+  const suffix=marker+".".repeat(tailBytes-Buffer.byteLength(marker)-1);
+  const contents="é"+suffix;
+  await fs.writeFile(path.join(workspace,"diagnostic.txt"),contents);
+  const args=["-e","process.stdout.write(require('node:fs').readFileSync('diagnostic.txt'))"];
+  await fs.writeFile(path.join(dir,"request.json"),JSON.stringify({id:randomUUID(),workspace,executable:process.execPath,args}));
+  const worker=fileURLToPath(new URL("../packages/engine/job-worker.js",import.meta.url));
+  await promisify(execFile)(process.execPath,[worker,dir,home]);
+  const state=JSON.parse(await fs.readFile(path.join(dir,"state.json"),"utf8"));
+  assert.equal(state.state,"succeeded",state.error);
+  assert.equal(state.truncated,true);
+  assert.equal(state.output.slice(0,marker.length),marker);
+  assert.equal(state.output,suffix);
+  assert.deepEqual((await readJobLog(dir,state)).parts,[contents]);
+});
 
 test("retained job output joins chunks, preserves both ends within its disk limit, and supports old jobs",async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),"cf-retained-log-"));

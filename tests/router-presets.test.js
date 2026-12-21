@@ -75,6 +75,27 @@ test("a declared balanced upgrade replaces retired IDs only in the selected pres
   assert.equal(selectRoute(config,{model:"my-balanced",mode:"plan"}).model,"lab/coder");
 });
 
+test("upgrading a Balanced coder also migrates the preset's decision routing references", () => {
+  const raw=fixture(), roles=raw.routerModels;
+  const oldRoles={...roles,coder:"retired-coder"};
+  const balance={id:"balance",pool:Object.values(oldRoles),rules:[{name:"coding",prefer:["retired-coder"]}],
+    decisionRouter:{model:"separate-selector",path:"v1/select",roles:oldRoles}};
+  raw.routerModels={...roles,previousBalancedCoders:["retired-coder"]};
+  raw.profiles=[balance];
+  raw.defaultProfile="balance";
+  for (const selector of ["separate-selector","retired-coder"]) {
+    balance.decisionRouter.model=selector;
+    const config=normalizeProfile(raw);
+    const migrated=config.profiles.find(group=>group.id==="balance");
+    assert.deepEqual(migrated.decisionRouter,{roles,path:"v1/select",
+      model:selector==="retired-coder"?roles.coder:selector});
+    assert.equal(selectRoute(config,{mode:"act"}).model,roles.coder);
+    assert.deepEqual(normalizeProfile(config),config);
+    assert.equal(balance.decisionRouter.roles.coder,"retired-coder");
+    assert.equal(balance.decisionRouter.model,selector);
+  }
+});
+
 test("role assignments require valid, distinct private catalog IDs", () => {
   for (const change of [m => delete m.planner, m => {m.smallWorker=m.coder;},
     m => {m.longContext="absent";}, m => {m.previousBalancedCoders="retired";}]) {

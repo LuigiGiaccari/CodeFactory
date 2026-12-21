@@ -34,19 +34,21 @@ test("JSON and streamed replies expose only the answer after a leading reasoning
   const {baseURL} = await fixture(t, res => {
     if (stream) {
       res.setHeader("content-type","text/event-stream");
-      res.end([...content].map(char => event(packet({content:char}))).join("") + "data: [DONE]\n\n");
+      const chunks=stream==="whole" ? [content] : [...content];
+      res.end(chunks.map(text => event(packet({content:text}))).join("") + "data: [DONE]\n\n");
     } else res.end(JSON.stringify({choices:[{message:{content}}]}));
   });
-  for (stream of [false,true]) {
+  for (stream of [false,true,"whole"]) {
     for (const [source,expected] of [
       [" \n<THINK>internal</THINK>\r\n<thinking>more</thinking>\nDone.","Done."],
+      ["<thinking>İstanbul and İzmir</THINKING>const total = 42;","const total = 42;"],
       ["<think>unfinished",""], ["<","<"], ["  indented","  indented"],
       ["Example: <think>x</think>","Example: <think>x</think>"],
       ["```xml\n<think>literal</think>\n```","```xml\n<think>literal</think>\n```"],
     ]) {
       content=source;
       const chunks=[];
-      const result=await complete({...prompt,connection:{baseURL,stream},onText:text=>chunks.push(text)});
+      const result=await complete({...prompt,connection:{baseURL,stream:Boolean(stream)},onText:text=>chunks.push(text)});
       assert.equal(chunks.join(""),expected);
       assert.equal(result.text,expected);
     }

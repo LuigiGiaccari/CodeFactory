@@ -59,11 +59,13 @@ function conversationInsights(by,post,estimateDraft,desktop) {
   function costText(row, detailed) {
     const parts = [];
     for (const group of row?.currencies || []) {
+      const measured = group.measuredCalls || group.importedSources?.measured;
+      const estimated = group.estimatedCalls || group.importedSources?.estimated;
       if (detailed) {
-        if (group.measuredCalls || group.importedTotal) parts.push(charge(group.currency,group.measured)+" reported");
-        if (group.estimatedCalls) parts.push(charge(group.currency,group.estimated)+" estimated");
+        if (measured) parts.push(charge(group.currency,group.measured)+" reported");
+        if (estimated) parts.push(charge(group.currency,group.estimated)+" estimated");
       } else {
-        const source = group.estimatedCalls ? (group.measuredCalls || group.importedTotal ? " incl. estimates" : " estimated") : " reported";
+        const source = estimated ? (measured ? " incl. estimates" : " estimated") : " reported";
         parts.push(charge(group.currency,group.total)+source);
       }
     }

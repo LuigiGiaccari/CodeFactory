@@ -264,11 +264,12 @@ export async function evidenceWindow(home,manifest,index,signal) {
 
 function costPrefix(manifest, parts, count) {
   const checkpoint = manifest.ledgerCheckpoint;
-  // Legacy checkpoints predate per-model totals. Replay their immutable ledger
-  // segments so a resumed conversation has the same breakdown as a new one.
+  // Replay older checkpoints that lack failure counts, per-model totals or the
+  // sources of imported costs. A zero charge may be measured or estimated.
   return checkpoint?.count === count && checkpoint.through === parts.at(-1)?.hash &&
     Array.isArray(checkpoint.costs?.models) && checkpoint.costs.tokenMix &&
-    Number.isSafeInteger(checkpoint.costs.failedCalls) ? checkpoint.costs : undefined;
+    Number.isSafeInteger(checkpoint.costs.failedCalls) &&
+    !checkpoint.costs.currencies.some(group => group.importedTotal && !group.importedSources) ? checkpoint.costs : undefined;
 }
 
 async function loadActiveMessages(home, manifest, parts, record) {
