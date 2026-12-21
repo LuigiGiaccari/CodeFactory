@@ -70,6 +70,26 @@ test("the alternate selector is opt-in, metered separately, and receives only th
     [["success",7],["failed",3]]);
 });
 
+test("a paid routing decision pauses before dispatch and its preview contains the dispatched decision input",async t=>{
+  const {engine,workspace,requests}=await setup(t,request=>request.questions ? answer("planner") :
+    Response.json({choices:[{message:{content:"Done."}}],usage:{cost_usd:1}}));
+  const {sessionId}=await engine.run({workspace,prompt:"Unrelated original conversation"});
+  const scope={workspace,sessionId};
+  await engine.setConversationBudget({...scope,budget:{currency:"USD",amount:1}});
+  const options={...scope,profile:"trial",prompt:"Please review this.",attachments:[{name:"notes.txt",text:"attachment sentinel"}]};
+  await assert.rejects(engine.run({...options,approveBudget:()=>false}),{code:"BUDGET_REACHED"});
+  assert.equal(requests.length,1);
+  assert.deepEqual((await engine.requestInsights(scope)).requests.map(row=>row.kind),["completion"]);
+  const resumed=await engine.run({...options,approveBudget:pause=>{assert.equal(pause.spent,1);return true;}});
+  assert.equal(resumed.model,"review");
+  assert.deepEqual(requests.map(item=>item.model),["code","selector","review"]);
+  const snapshots=(await engine.requestInsights(scope)).requests;
+  assert.deepEqual(snapshots.map(row=>row.kind),["completion","routing-decision","completion"]);
+  assert.equal(snapshots[1].model,"selector");
+  assert.deepEqual(snapshots[1].sections.map(row=>row.text),[requests[1].input,JSON.stringify(requests[1].questions)]);
+  assert.doesNotMatch(JSON.stringify(snapshots[1]),/Unrelated original conversation|attachment sentinel/);
+});
+
 test("a tool round rechecks the full input threshold and retries preserve the eligible order",async t=>{
   const {engine,workspace,requests}=await setup(t,request=>{
     if (request.questions) return answer("smallWorker");

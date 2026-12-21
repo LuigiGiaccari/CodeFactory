@@ -96,7 +96,10 @@ export function reviewImage(name, bytes) {
 }
 
 export async function readImage(file) {
-  const stat=await fs.lstat(file);
+  return readRegularImage(file,await fs.lstat(file));
+}
+
+async function readRegularImage(file,stat) {
   if (!stat.isFile() || !stat.size || stat.size>imageLimit) throw Error("Choose a regular image file of up to 4 MiB.");
   const handle=await fs.open(file,"r");
   try {
@@ -111,6 +114,25 @@ export async function readImage(file) {
     if (!unchanged(await handle.stat(),stat)) throw Error("Image changed while reading.");
     return reviewImage(path.basename(file),bytes);
   } finally { await handle.close(); }
+}
+
+export const viewImageTool = {type:"function",function:{name:"view_image",
+  description:"Inspect a static PNG, JPEG or WebP inside the workspace by relative path. The image is supplied to an image-capable model on this turn.",
+  parameters:{type:"object",properties:{path:{type:"string"}},required:["path"],additionalProperties:false}}};
+
+function encodeImage(image) {
+  const base64=image.bytes.toString("base64");
+  return {base64,url:"data:"+image.mimeType+";base64,"+base64};
+}
+
+const imageTokens = image => 85+170*Math.ceil(image.width/512)*Math.ceil(image.height/512);
+
+export async function readWorkspaceImage(root,name) {
+  const {file,stat}=await targetFile(root,name);
+  if (!stat || stat.nlink!==1) throw Error("Choose an existing, regular workspace image without aliases.");
+  const image=await readRegularImage(file,stat);
+  return {...encodeImage(image),tokens:imageTokens(image),size:image.bytes.length,
+    label:path.relative(root,file).split(path.sep).join("/")+" ("+image.width+"×"+image.height+")"};
 }
 
 export function selection(name,startLine,endLine,text) {
@@ -159,11 +181,8 @@ export function turnAttachments(items, {estimateOnly=false} = {}) {
       total+=image.size ?? image.bytes.length;
       if (total>2*imageLimit) throw Error("Choose up to 8 MiB of images per turn.");
       if (estimateOnly) images.push({width:image.width,height:image.height});
-      else {
-        const base64=image.bytes.toString("base64");
-        images.push({base64,url:"data:"+image.mimeType+";base64,"+base64});
-      }
-      tokens+=85+170*Math.ceil(image.width/512)*Math.ceil(image.height/512);
+      else images.push(encodeImage(image));
+      tokens+=imageTokens(image);
       sections.push("Image: "+image.name+" ("+image.width+"×"+image.height+")");
     } else if (item.kind==="selection") {
       const {name,startLine,endLine,text}=selection(item.name,item.startLine,item.endLine,item.text);

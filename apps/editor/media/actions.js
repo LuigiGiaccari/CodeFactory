@@ -217,7 +217,7 @@ function memoryControls(by,post) {
   };
 }
 
-function suggestionControls(by,post) {
+function suggestionControls(by,post,composerText=()=>by("prompt").value,setComposer=text=>{by("prompt").value=text;}) {
   const prompt=by("prompt"), hint=by("promptHint"), improve=by("improve"), toggle=by("toggleSuggestions");
   const useFollowup=by("useFollowup"), regenerate=by("regenerateFollowup"), review=by("rewriteDialog");
   const defaultHint="Ask a question or describe a change";
@@ -253,7 +253,7 @@ function suggestionControls(by,post) {
   }
   function begin(followup,draft,regenerate=false) {
     modelFollowup=false;
-    request={ticket:++ticket,followup,original:prompt.value};
+    request={ticket:++ticket,followup,original:composerText()};
     post("suggest",{ticket,conversationKey:key,followup,draft,promptAction:followup ? undefined : "improve",
       ...(followup && {replyIndex:eligible,regenerate}),model:by("models").value,profile:by("presets").value});
     draw();
@@ -276,7 +276,7 @@ function suggestionControls(by,post) {
     },650);
   }
   function accept(text) {
-    prompt.value=text;
+    setComposer(text);
     prompt.oninput();
     prompt.focus();
   }
@@ -293,7 +293,7 @@ function suggestionControls(by,post) {
     const preview=rewrite;
     rewrite=undefined;
     review.close();
-    if (!preview || preview.key!==key || prompt.value!==preview.original) return;
+    if (!preview || preview.key!==key || composerText()!==preview.original) return;
     if (use) accept(preview.text);
     else {
       prompt.focus();
@@ -323,7 +323,7 @@ function suggestionControls(by,post) {
     timer=undefined;
     lastTurn=eligible;
     if (request?.followup) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
-    const draft=prompt.value || ghost;
+    const draft=composerText() || ghost;
     begin(false,draft);
     hint.textContent="Improving prompt…";
     prompt.focus();
@@ -381,7 +381,7 @@ function suggestionControls(by,post) {
       } else if (m.type==="suggestion" && request && m.conversationKey===key && m.ticket===request.ticket) {
         const {original,followup}=request;
         request=undefined;
-        if (prompt.value!==original) { invalidate(); return; }
+        if (composerText()!==original) { invalidate(); return; }
         if (m.text && !followup && original) {
           rewrite={original,text:m.text,key,start:prompt.selectionStart,end:prompt.selectionEnd,direction:prompt.selectionDirection};
           by("originalPrompt").textContent=original;

@@ -14,6 +14,7 @@ export async function runSideQuestion(parent, save, answer) {
   let stored = false, answered = false;
   async function saveExchange() {
     parent.ledger = scratch.ledger;
+    if (scratch.spendingBudget) parent.spendingBudget = scratch.spendingBudget;
     if (scratch.partialCostHistory) parent.partialCostHistory = true;
     if (!stored && messages[start]) {
       const attachments = scratch.restartTurns[0]?.attachments;

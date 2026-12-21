@@ -9,18 +9,22 @@ const follow="What happened to the widget suite?";
 const steer="Keep the build read-only.";
 const queued="Record the build result next.";
 const revised="Verify the settlement reference first.";
+const pastedLog="\r\n"+Array.from({length:10},(_,i)=>"Receipt line "+i+"  ").join("\r\n")+"\r\n";
 const side="Explain the side-only folder.";
 const resume="Continue the main build discussion.";
 const completion=content=>({choices:[{message:{role:"assistant",content},finish_reason:"stop"}],usage:{prompt_tokens:4,completion_tokens:2}});
 
 exports.provider=function provider() {
   let release,overlap=false;
+  const followups=[];
   return {
+    followups,
     async reply(body) {
       const last=body.messages.at(-1);
       if (last.role==="tool" && last.tool_call_id==="parallel-search")
         return completion("Test conversation finished.");
       if (last.role!=="user") return;
+      if ([steer,revised+pastedLog,queued].includes(last.content)) followups.push(last.content);
       if (last.content===first) {
         await new Promise((resolve,reject)=>{
           const timer=setTimeout(()=>{release=null;reject(Error("The second conversation never reached the provider."));},25000);
@@ -35,11 +39,8 @@ exports.provider=function provider() {
           function:{name:"search_workspace",arguments:JSON.stringify({query:"tests",mode:"path"})}}]},finish_reason:"tool_calls"}]};
       }
       if (last.content===steer) return completion("Kept the build read-only.");
-      if (last.content===revised) return completion("Settlement reference verified.");
-      if (last.content===queued) {
-        assert.ok(body.messages.some(message=>message.content==="Kept the build read-only."));
-        return completion("Queued build result recorded.");
-      }
+      if (last.content===revised+pastedLog) return completion("Settlement reference verified.");
+      if (last.content===queued) return completion("Queued build result recorded.");
       if (last.content===side) return completion("Side-only folder explained.");
       if (last.content===resume) {
         assert.ok(!JSON.stringify(body.messages).toLowerCase().includes("side-only"));
@@ -86,27 +87,37 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     if (managed) {
       const extra = "Double-check the settlement reference, using the original receipt and the retained build report to confirm the amount matches the final ledger.";
       await sender.locator("#prompt").fill(extra);
+      await sender.locator("#prompt").evaluate((input,text)=>{
+        input.setSelectionRange(input.value.length,input.value.length);
+        const data=new DataTransfer();
+        data.setData("text/plain",text);
+        input.dispatchEvent(new ClipboardEvent("paste",{bubbles:true,cancelable:true,clipboardData:data}));
+      },pastedLog);
+      await sender.locator("#pastedText summary").waitFor();
       await sender.locator("#queueTurn").click();
       const row = sender.locator("#pendingTurns li").filter({hasText:extra});
       await row.locator(".queue-summary").press("Enter");
-      assert.equal(await row.locator(".queue-preview").innerText(),extra);
+      assert.equal(await row.locator(".queue-preview").textContent(),extra+pastedLog);
       await row.getByRole("button",{name:"Move up"}).press("Enter");
       await row.getByRole("button",{name:"Edit",exact:true}).click();
-      await sender.getByRole("textbox",{name:"Edit queued follow-up"}).fill(revised);
+      const editor=sender.getByRole("textbox",{name:"Edit queued follow-up"});
+      await editor.evaluate((input,end)=>{input.focus();input.setSelectionRange(0,end);},extra.length);
+      await editor.pressSequentially(revised);
       await sender.locator("#prompt").fill(composerDraft);
     } else await sender.locator("#pendingTurns").getByText("Queued · "+queued).waitFor();
     await send(recipient,second);
+    await reply(recipient,"Test conversation finished.");
     if (managed) {
-      await reply(recipient,"Test conversation finished.");
       await sender.waitForFunction(()=>document.querySelector("#cancel").disabled &&
         document.querySelector("#steerTurn").hidden);
       assert.equal(await sender.locator("#pendingTurns li").count(),2);
       assert.equal(await sender.locator("#followupQueueState").innerText(),"Paused");
       await sender.getByRole("textbox",{name:"Edit queued follow-up"}).press("Control+Enter");
-      assert.equal(await sender.locator("#pendingTurns .queue-preview").first().innerText(),revised);
+      assert.equal(await sender.locator("#pendingTurns .queue-preview").first().textContent(),revised+pastedLog);
       await sender.locator("#pauseFollowups").click();
     }
-    await Promise.all([reply(sender,"Queued build result recorded."),reply(recipient,"Test conversation finished.")]);
+    await reply(sender,"Queued build result recorded.");
+    assert.deepEqual(probe.followups,managed ? [steer,revised+pastedLog,queued] : [steer,queued]);
     if (managed) {
       assert.equal(await sender.locator("#prompt").inputValue(),composerDraft);
       await sender.locator("#chat").getByText("Settlement reference verified.",{exact:true}).waitFor();

@@ -430,9 +430,9 @@
     const hit = pendingDraftMatch;
     if (!hit || hit.workspaceKey !== workspaceKey || hit.sessionId !== (activeId || "new")) return;
     pendingDraftMatch = undefined;
-    const prompt = by("prompt"), end = hit.index + hit.text.length;
+    const prompt = by("prompt");
     prompt.focus();
-    if (prompt.value.slice(hit.index,end) === hit.text) prompt.setSelectionRange(hit.index,end);
+    prompt.dispatchEvent(new CustomEvent("select-draft-text",{detail:hit}));
   }
   function openDraftMatch(sessionId,hit) {
     if (locked || select.disabled) return;

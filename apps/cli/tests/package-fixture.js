@@ -33,7 +33,7 @@ function provider(requests, stream) {
       res.writeHead(503).end();return;
     }
     let completion;
-    try { completion = stream.reply?.(body) || attachments.reply(body) || restart.reply(body) || quality.reply(body) || catalog.reply(body) || conversation.reply(body) || repair.reply(body); }
+    try { completion = await stream.reply?.(body) || attachments.reply(body) || restart.reply(body) || quality.reply(body) || catalog.reply(body) || conversation.reply(body) || repair.reply(body); }
     catch {
       res.writeHead(400, {"content-type": "application/json"});
       res.end(JSON.stringify({error: {message: "Unexpected repair tool trace."}}));

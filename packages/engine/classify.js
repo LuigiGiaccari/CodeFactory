@@ -37,8 +37,9 @@ export async function classifyRequest(profile, request, {complete,signal}) {
       options:completionOptions(profile,{thinking:false},config.model),messages,tools:[],signal:requestSignal});
     signal?.throwIfAborted();
     return timeout.aborted ? undefined : decode(result.text,config.categories);
-  } catch {
+  } catch (error) {
     signal?.throwIfAborted();
+    if (error.code==="BUDGET_REACHED") throw error;
     return undefined;
   }
 }

@@ -5,6 +5,42 @@ import path from "node:path";
 import { setup } from "./package-fixture.js";
 import sample from "../../../tests/attachment-fixture.cjs";
 
+test("packaged run honors conversation read approval before sending a workspace screenshot to a vision model",async t=>{
+  const {workspace,json,requests,profile,stream}=await setup(t);
+  const root=await workspace("screenshots"), ctx=["--workspace",root];
+  const config=JSON.parse(await fs.readFile(profile,"utf8"));
+  config.models.push({id:"vision",images:true});
+  config.profiles[0].pool.push("vision");
+  await fs.writeFile(profile,JSON.stringify(config));
+  await fs.writeFile(path.join(root,"rendered.png"),sample.png);
+  const encoded=sample.png.toString("base64");
+  stream.reply=body=>{
+    const last=body.messages.at(-1);
+    let message;
+    if (last.content==="Inspect the rendered screenshot.") {
+      message={role:"assistant",content:null,tool_calls:[{id:"rendered",type:"function",
+        function:{name:"view_image",arguments:JSON.stringify({path:"rendered.png"})}}]};
+    } else if (Array.isArray(last.content)) {
+      assert.equal(body.model,"vision");
+      assert.deepEqual(last.content[1],{type:"image_url",image_url:{url:"data:image/png;base64,"+encoded}});
+      message={role:"assistant",content:"Received the rendered image."};
+    } else message={role:"assistant",content:last.content};
+    return {choices:[{message,finish_reason:message.tool_calls?"tool_calls":"stop"}]};
+  };
+  await json(["permissions",...ctx,"--auto-approve","none"]);
+  const command=["run",...ctx,"--mode","act","--prompt","Inspect the rendered screenshot."];
+  const denied=await json(command);
+  assert.match(denied.text,/did not approve/);
+  assert.ok(!JSON.stringify(requests).includes(encoded));
+  const session=[...ctx,"--session",denied.sessionId];
+  await json(["permissions",...session,"--auto-approve","read"]);
+  const result=await json([...command,"--session",denied.sessionId]);
+  assert.deepEqual(result.attempted,["standard","vision"]);
+  assert.equal(result.text,"Received the rendered image.");
+  const report=await json(["report",...session,"--description","Inspect image receipt.","--include-transcript"]);
+  assert.ok(!(await fs.readFile(report.path,"utf8")).includes(encoded));
+});
+
 test("packaged CLI sends only chosen source and image, retries on a capable model and resumes from text history",async t=>{
   const {workspace,home,json,fail,requests,profile}=await setup(t);
   const root=await workspace("swatches");
