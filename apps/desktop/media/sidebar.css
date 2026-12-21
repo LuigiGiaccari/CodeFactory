@@ -108,18 +108,18 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideConversationPane { gap:4px; container:conversation-pane / inline-size }
 .side-actions { display:flex; align-items:center; gap:3px }
 :is(#workspaceSidebar,#projectToolDrawer) .file-history-button { min-width:28px; min-height:28px; padding:2px 6px; font-size:1rem }
-#quickOpenDialog, #fileTextDialog {
+#quickOpenDialog, #fileTextDialog, #commandPalette {
   width:min(620px,calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px);
   padding:clamp(12px,3vw,20px); border:1px solid var(--side-edge); border-radius:12px; box-shadow:0 12px 36px #0003;
 }
-:is(#quickOpenDialog,#fileTextDialog) h2 { font:600 var(--type-heading) var(--ui); overflow-wrap:anywhere }
-:is(#quickOpenDialog,#fileTextDialog) .side-heading { margin-bottom:10px }
-:is(#quickOpenDialog,#fileTextDialog) .side-heading button { background:transparent; color:var(--secondary); padding:3px 8px }
-:is(#quickOpenDialog,#fileTextDialog) :is(input,select) {
+:is(#quickOpenDialog,#fileTextDialog,#commandPalette) h2 { font:600 var(--type-heading) var(--ui); overflow-wrap:anywhere }
+:is(#quickOpenDialog,#fileTextDialog,#commandPalette) .side-heading { margin-bottom:10px }
+:is(#quickOpenDialog,#fileTextDialog,#commandPalette) .side-heading button { background:transparent; color:var(--secondary); padding:3px 8px }
+:is(#quickOpenDialog,#fileTextDialog,#commandPalette) :is(input,select) {
   min-width:0; min-height:34px; padding:6px 10px; border:1px solid var(--border); border-radius:6px;
   background:var(--field); color:var(--text); font:400 var(--type-control) var(--ui);
 }
-#quickOpenInput, #fileTextInput { display:block; width:100%; margin:0 }
+#quickOpenInput, #fileTextInput, #commandInput { display:block; box-sizing:border-box; width:100%; margin:0 }
 #quickOpenResults { padding:0; margin:8px 0 0; list-style:none; max-height:45vh; overflow:auto }
 #quickOpenResults:empty { display:none }
 #quickOpenResults li { padding:6px 10px; border-inline-start:2px solid transparent; cursor:pointer; display:grid; gap:2px; overflow-wrap:anywhere }
@@ -128,20 +128,23 @@ body.side-collapsed #workspaceSidebar { display:none }
 #quickOpenResults strong { font:600 var(--type-control) var(--ui) }
 #quickOpenResults span { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #quickOpenStatus:not(:empty) { margin-top:10px }
-#commandPalette { width:min(32rem,calc(100vw - 32px)); padding:16px }
-#commandPalette .side-heading { margin-bottom:12px }
-#commandInput { width:100% }
-#commandList { max-height:48vh; overflow:auto; margin:8px 0 0 }
-#commandList [role="group"] + [role="group"] { margin-top:6px; border-top:1px solid var(--side-edge) }
-#commandList h3 { margin:0; padding:8px 10px 4px; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
+#commandList { max-height:48vh; overflow:auto; margin:10px 0 0 }
+#commandList [role="group"] + [role="group"] { margin-top:10px; padding-top:6px; border-top:1px solid var(--side-edge) }
+#commandList h3 { margin:0; padding:6px 10px; color:var(--secondary); font:600 var(--type-meta) var(--ui) }
 #commandList [role="option"] {
   display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:2px 10px;
-  border-inline-start:2px solid transparent; padding:6px 10px 6px 8px; cursor:pointer;
+  border-inline-start:2px solid transparent; border-radius:4px; padding:6px 10px 6px 8px; cursor:pointer;
   font:500 var(--type-control) var(--ui); overflow-wrap:anywhere;
 }
 #commandList [aria-selected="true"] { border-inline-start-color:var(--accent); background:var(--side-selected) }
 #commandList [aria-disabled="true"] { color:var(--secondary); cursor:default }
-#commandList kbd { grid-column:2; justify-self:end; color:var(--secondary); font:400 var(--type-meta) var(--mono) }
+#commandList kbd {
+  display:inline-flex; align-items:center; gap:2px; grid-column:2; justify-self:end;
+  color:var(--secondary); font:400 var(--type-meta) var(--mono); white-space:nowrap;
+}
+#commandList kbd span {
+  padding:0 4px; border:1px solid var(--side-edge); border-radius:4px; background:var(--field); color:var(--text);
+}
 #commandList small { grid-column:1 / -1; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 @media (forced-colors:active) { #commandList [aria-selected="true"] { border-inline-start-color:Highlight } }
 #commandStatus:empty { display:none }
@@ -380,12 +383,21 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 #projectToolDrawer #projectDiffList button[aria-current="true"] { color:var(--accent); background:var(--side-selected) }
 #projectDiffList small { flex:none; margin-left:auto; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#projectToolDrawer #projectDiffRawToggle { margin-inline-start:auto }
+#projectToolDrawer #projectDiffRawToggle[aria-expanded="true"] { color:var(--accent); background:var(--side-selected) }
 #projectDiffPatch {
-  flex:1; min-height:4rem; overflow:auto; margin:0; padding:6px 0; border:1px solid var(--side-edge);
-  border-radius:6px; background:var(--field); font:400 var(--type-code) var(--mono); white-space:pre; tab-size:4;
+  flex:1; min-height:4rem; min-width:0; overflow:auto; border:1px solid var(--side-edge);
+  border-radius:6px; background:var(--field); font:400 var(--type-code) var(--mono); tab-size:4;
 }
-#projectDiffPatch span { display:block; min-width:100%; width:max-content; padding:0 6px; min-height:1lh }
-#projectDiffPatch .diff-hunk { color:var(--syntax-keyword) }
+#projectDiffRaw { margin:0; padding:8px; white-space:pre; font:inherit }
+#projectDiffPatch .diff-hunk {
+  margin:8px 0 4px; padding:4px 8px; border-block:1px solid var(--side-edge);
+  background:var(--surface); color:var(--secondary); font:600 var(--type-meta) var(--ui);
+}
+#projectDiffPatch .diff-hunk:first-child { margin-top:0; border-top:0 }
+#projectDiffPatch .diff-code { display:grid; grid-template-columns:2ch minmax(0,1fr); min-height:1lh; padding:0 8px }
+#projectDiffPatch .diff-code code { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit }
+#projectDiffPatch .diff-note { padding:4px 8px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--secondary) }
 #projectDiffPatch .diff-add { background:color-mix(in srgb,#48a868 18%,transparent) }
 #projectDiffPatch .diff-remove { background:color-mix(in srgb,#cd6365 18%,transparent) }
 #projectToolRail {
