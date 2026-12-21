@@ -5,6 +5,7 @@
     </button>
     <div id="workspaceMenu" class="workbench-menu" popover="auto" role="group" aria-label="Choose workspace">
       <div id="recentWorkspaces" aria-label="Recent workspaces"></div>
+      <button id="openWorkspaceStandalone" type="button" hidden></button>
       <button id="chooseWorkspace" type="button">Browse…</button>
     </div>
     <div class="conversation-title-row">
@@ -143,6 +144,7 @@
         <button id="expandPrompt" type="button" aria-label="Expand editor" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
       </div>
       <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
+      <div id="removedPaste" hidden><span id="removedPasteStatus" role="status"></span> <button type="button" id="undoPasteRemoval">Undo</button></div>
       <div id="mentionPicker" hidden><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
       <div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <button type="button" id="mentionKeep">Keep attachment</button> <button type="button" id="mentionRemove">Remove attachment</button></div>
       <div class="pending-input">
@@ -168,6 +170,7 @@
         <button id="editRetry" type="button" hidden>Edit and retry</button>
         <button id="reportFailure" type="button" hidden>Report a problem</button>
       </div>
+      <p id="attachmentMessageHint" role="status" hidden></p>
       <div id="imageCompatibility" hidden>
         <span id="imageCompatibilityHint" role="status"></span>
         <button id="chooseImageModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog">Choose image-capable model</button>
@@ -203,8 +206,8 @@
           </label>
           <button id="usageFromWritingTools" type="button" aria-haspopup="dialog" aria-controls="insightsDialog">Usage</button>
         </div>
-        <button id="cancel" type="button" disabled hidden>Stop</button>
-        <button id="send" type="submit" title="Send (Ctrl+Enter)" aria-keyshortcuts="Control+Enter">Send <kbd aria-hidden="true">Ctrl+Enter</kbd></button>
+        <button id="cancel" type="button" aria-description="Stop the current conversation turn. Background jobs will keep running. Open a job’s output to cancel it." disabled hidden>Stop turn</button>
+        <button id="send" type="submit" title="Send (Ctrl+Enter)" aria-describedby="attachmentMessageHint" aria-keyshortcuts="Control+Enter">Send <kbd aria-hidden="true">Ctrl+Enter</kbd></button>
       </div>
     </form>
   </div>

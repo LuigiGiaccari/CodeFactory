@@ -118,7 +118,7 @@ async function* candidates(root, folder, signal, selectedPath) {
   }
 }
 
-export async function searchWorkspace({ query, mode = "text", folder = ".", fileGlob }, root, signal, {previewLocations = false, selectedPath} = {}) {
+export async function searchWorkspace({ query, mode = "text", folder = ".", fileGlob }, root, signal, {previewLocations = false, selectedPath, pageSize = matchLimit, cursor} = {}) {
   signal?.throwIfAborted();
   if (typeof query !== "string" || !query.trim() || query.length > 256 || /[\0\r\n]/u.test(query))
     throw new Error("Use a single-line literal search of 1 to 256 characters.");
@@ -141,7 +141,9 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
     if (groups[rank].length < matchLimit) groups[rank].push(match);
   }
   const full = () => groups[0].length === matchLimit && totalMatches > matchLimit;
-  let bytes = 0, entries = 0, truncated = false;
+  let bytes = cursor?.bytesBeforeFile || 0, entries = 0, truncated = false, nextCursor;
+  let resuming = Boolean(cursor);
+  const changed = () => Error("The search results changed. Search again.");
   const limit = selectedPath ? selectedFileLimit : fileLimit;
   const buffer = Buffer.allocUnsafe(limit + 1);
   const skippedPaths = [];
@@ -149,6 +151,7 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
   for await (const name of candidates(root, scope, signal, selectedPath)) {
     signal?.throwIfAborted();
     if (!name || ++entries > entryBudget) { truncated = true; limitReason = "entry"; break; }
+    if (resuming && name !== cursor.path) continue;
     if (!includeFile(name) || mode === "path" && !name.toLowerCase().includes(lowerQuery)) continue;
     const file = path.resolve(root, name);
     try {
@@ -156,6 +159,8 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
       if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + path.sep) ||
           path.relative(file, await fs.realpath(file)) !== "") continue;
       const stat = await fs.lstat(file);
+      const revision = [stat.dev,stat.ino,stat.size,stat.ctimeMs,stat.mtimeMs].join(":");
+      if (resuming && revision !== cursor.revision) throw changed();
       if (!stat.isFile() || (previewLocations && stat.nlink !== 1)) continue;
       if (mode === "path") {
         const base = path.posix.basename(name).toLowerCase();
@@ -195,9 +200,13 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
         searchedFile = true;
         // Stop at the last complete line of a bounded prefix. Iterate without
         // allocating an array of millions of empty lines for newline-heavy files.
-        let start = 0, number = 0;
+        const resume = resuming ? cursor : undefined;
+        resuming = false;
+        let start = resume?.lineStart || 0, number = resume ? resume.line - 1 : 0;
         const endings = /\r\n|[\r\n]/g;
+        endings.lastIndex = start;
         while (start < text.length) {
+          const lineStart = start;
           const ending = endings.exec(text);
           if (!ending && byteLimited) break;
           const line = text.slice(start,ending?.index ?? text.length);
@@ -208,11 +217,15 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
             signal?.throwIfAborted();
           }
           if (selectedPath) throughLine = number;
-          let at = line.indexOf(query);
+          let at = line.indexOf(query,resume?.line === number ? resume.offset : 0);
           if (at < 0) continue;
           const whole = !previewLocations && exactSymbol?.exec(line);
           if (whole) at = whole.index;
           do {
+            if (previewLocations && totalMatches === pageSize) {
+              nextCursor = {path:name,line:number,lineStart,offset:at,revision,bytesBeforeFile:bytes-length};
+              break;
+            }
             const snippetStart = Math.max(at - 80, 0);
             const match = { path: name, line: number, text: line.slice(snippetStart, at + query.length + 80) };
             if (previewLocations) Object.assign(match,{column:at+1,snippetOffset:at-snippetStart});
@@ -220,7 +233,7 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
             if (!previewLocations || full()) break;
             at = line.indexOf(query,at + query.length);
           } while (at >= 0);
-          if (full()) break;
+          if (nextCursor || full()) break;
         }
       } else if (previewLocations) {
         skippedCount++;
@@ -229,10 +242,12 @@ export async function searchWorkspace({ query, mode = "text", folder = ".", file
     } catch (error) {
       if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error.code)) throw error;
     }
-    if (full()) break;
+    if (nextCursor || full()) break;
   }
+  if (resuming) throw changed();
   if (selectedPath && !searchedFile) throw new Error("Choose a visible, non-ignored UTF-8 workspace file without aliases.");
-  return JSON.stringify({ matches: groups.flat().slice(0, matchLimit), truncated: truncated || totalMatches > matchLimit || byteLimited,
+  return JSON.stringify({ matches: groups.flat().slice(0, matchLimit), truncated: truncated || Boolean(nextCursor) || totalMatches > matchLimit || byteLimited,
+    ...(nextCursor ? {nextCursor} : {}),
     ...(previewLocations && skippedCount ? {skippedCount,skippedPaths} : {}),
     ...(previewLocations && limitReason ? {limitReason} : {}),
     ...(selectedPath ? {throughLine,byteLimited} : {}) });

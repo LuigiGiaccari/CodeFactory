@@ -173,6 +173,7 @@ dialog:modal { max-height:85vh; overflow:auto }
 #restartDialog,#jobsDialog { width:42rem;max-width:90vw }
 dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto }
 #jobsDialog label,#mailDialog label {display:block;margin:.7rem 0}
+.mail-reply {display:block;margin-top:.4rem}
 #memoryFields,#jobFields {border:0; margin:0; padding:0; min-width:0}
 #memoryFields {margin-bottom:.55rem}
 #jobArgs > div {display:flex; align-items:center; gap:.6rem; margin:.5rem 0}

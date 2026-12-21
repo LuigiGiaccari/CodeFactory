@@ -6,6 +6,8 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   let generation = 0, timer, pending, acceptFirst = false;
   const skipped = by("fileTextSkipped"), files = by("fileTextFile"), back = by("fileTextWorkspace");
   const navigation = by("matchNavigation");
+  const more = by("fileTextMore"), groups = new Map(), skippedFiles = new Map(), unavailable = new Set();
+  let continuation, lineCount = 0, skippedCount = 0;
   let matches = [], selected = -1, scrollTop = 0;
   let selectedPath, selectedRepository;
 
@@ -17,6 +19,13 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       void search("").catch(() => {});
     }
     results.replaceChildren();
+    groups.clear();
+    skippedFiles.clear();
+    unavailable.clear();
+    lineCount = skippedCount = 0;
+    continuation = undefined;
+    more.hidden = true;
+    more.disabled = false;
     matches = [];
     selected = -1;
     navigation.hidden = true;
@@ -29,79 +38,74 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     acceptFirst = false;
   }
   function render(found, query) {
-    const groups = new Map();
     for (const match of found.matches) {
       const key = JSON.stringify([match.repository,match.path]);
-      if (!groups.has(key)) groups.set(key,[]);
-      groups.get(key).push(match);
-    }
-    let lines = 0;
-    for (const fileMatches of groups.values()) {
-      const {path,repositoryLabel} = fileMatches[0];
-      const group = document.createElement("section"), heading = document.createElement("h3");
-      group.className = "file-text-group";
-      heading.textContent = repositoryLabel ? repositoryLabel + " · " + path : path;
-      group.append(heading);
-      const byLine = new Map();
-      for (const match of fileMatches) {
-        if (!byLine.has(match.line)) byLine.set(match.line,[]);
-        byLine.get(match.line).push(match);
+      if (!groups.has(key)) {
+        const group = document.createElement("section"), heading = document.createElement("h3");
+        group.className = "file-text-group";
+        heading.textContent = match.repositoryLabel ? match.repositoryLabel + " · " + match.path : match.path;
+        group.append(heading);
+        results.append(group);
+        groups.set(key,{group,heading,lines:new Map()});
       }
-      lines += byLine.size;
-      for (const [line,occurrences] of [...byLine].sort((a,b) => a[0]-b[0])) {
+      const {group,heading,lines} = groups.get(key);
+      if (!lines.has(match.line)) {
         const row = document.createElement("button"), number = document.createElement("small");
         const snippet = document.createElement("code");
         row.type = "button";
-        row.dataset.path = path;
-        row.dataset.line = line;
-        number.textContent = line;
+        row.dataset.path = match.path;
+        row.dataset.line = match.line;
+        number.textContent = match.line;
         const first = matches.length;
-        let last, cursor;
-        for (const match of occurrences.sort((a,b) => a.column-b.column)) {
-          const start = match.column-1, left = start-match.snippetOffset;
-          if (cursor === undefined) {
-            if (left) snippet.append("…");
-            cursor = left;
-          } else if (cursor < left) {
-            const end = Math.min(left,last.left+last.text.length);
-            snippet.append(last.text.slice(cursor-last.left,end-last.left));
-            if (end < left) snippet.append("…");
-            cursor = left;
-          }
-          const mark = document.createElement("mark");
-          mark.textContent = query;
-          mark.dataset.occurrence = matches.length;
-          mark.title = "Column " + match.column;
-          snippet.append(match.text.slice(cursor-left,match.snippetOffset),mark);
-          matches.push({row,mark,match,query});
-          cursor = start+query.length;
-          last = {left,text:match.text};
-        }
-        snippet.append(last.text.slice(cursor-last.left));
-        row.setAttribute("aria-label",heading.textContent + ", line " + line + ", " + snippet.textContent);
         row.append(number,snippet);
         row.onclick = event => {
           const occurrence = event.target.closest("mark")?.dataset.occurrence;
           choose(occurrence !== undefined ? Number(occurrence) : matches[selected]?.row === row ? selected : first);
         };
         group.append(row);
+        lines.set(match.line,{row,snippet});
+        lineCount++;
       }
-      results.append(group);
+      const line = lines.get(match.line), {row,snippet} = line;
+      const start = match.column-1, left = start-match.snippetOffset;
+      let cursor = line.end ?? left;
+      if (line.trailing) {
+        const end = Math.max(cursor,Math.min(left,line.left+line.text.length));
+        line.trailing.data = line.text.slice(cursor-line.left,end-line.left);
+        if (end < left) snippet.append("…");
+        cursor = Math.max(cursor,left);
+      } else if (left) snippet.append("…");
+      const mark = document.createElement("mark");
+      mark.textContent = query;
+      mark.dataset.occurrence = matches.length;
+      mark.title = "Column " + match.column;
+      const trailing = document.createTextNode(match.text.slice(match.snippetOffset+query.length));
+      snippet.append(match.text.slice(cursor-left,match.snippetOffset),mark,trailing);
+      matches.push({row,mark,match,query});
+      Object.assign(line,{left,text:match.text,end:start+query.length,trailing});
+      row.setAttribute("aria-label",heading.textContent + ", line " + match.line + ", " + snippet.textContent);
     }
     const count = matches.length, fileCount = groups.size;
-    status.textContent = count ? lines + " matching line" + (lines === 1 ? "" : "s") +
+    continuation = found.continuation;
+    more.hidden = !continuation;
+    more.textContent = "Load more matches";
+    status.textContent = count ? lineCount + " matching line" + (lineCount === 1 ? "" : "s") +
       " in " + fileCount + " file" + (fileCount === 1 ? "." : "s.") : "No matching lines.";
-    if (count > lines) status.textContent += " " + count + " occurrences.";
+    if (continuation) status.textContent += " Showing the first " + count + " occurrences.";
+    else if (count > lineCount) status.textContent += " " + count + " occurrences.";
     if (found.limitReason === "entry") status.textContent += " Workspace scan stopped at the 20,000-entry limit.";
     else if (found.limitReason === "bytes") status.textContent += " Workspace scan stopped at the 32 MiB read limit.";
-    else if (found.truncated && !found.byteLimited) status.textContent += " Search limit reached.";
+    else if (found.truncated && !continuation && !found.byteLimited) status.textContent += " Search limit reached.";
     if (selectedPath) {
       status.textContent += " Searched " + selectedPath + (found.throughLine ? " through line " + found.throughLine : " through 0 complete lines") + ".";
       if (found.byteLimited) status.textContent += " Search is limited to the first 8 MiB.";
-    } else if (found.skippedCount || found.truncated) {
-      if (found.skippedCount)
-        status.textContent += " Skipped " + found.skippedCount + (found.skippedCount === 1 ? " file" : " files") + " over 512 KiB.";
-      const paths = found.skippedFiles?.slice() || (found.skippedPaths || []).map(path=>({path}));
+    } else if (found.skippedCount || skippedCount || found.truncated) {
+      skippedCount += found.skippedCount || 0;
+      if (skippedCount)
+        status.textContent += " Skipped " + skippedCount + (skippedCount === 1 ? " file" : " files") + " over 512 KiB.";
+      for (const item of found.skippedFiles || (found.skippedPaths || []).map(path=>({path})))
+        skippedFiles.set(JSON.stringify([item.repository,item.path]),item);
+      const paths = [...skippedFiles.values()];
       const current = !folder.value.trim() && !pattern.value.trim() && currentFile();
       const inScope = current?.largeFile && (repository.value==="*" || (current.repository || "")===repository.value);
       if (inScope && !paths.some(item => item.path===current.path && (item.repository || "")===(current.repository || ""))) paths.push(current);
@@ -113,11 +117,16 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
         return option;
       }));
       skipped.hidden = !paths.length;
-      if (!folder.value.trim() && !pattern.value.trim() && found.skippedCount > (found.skippedFiles || found.skippedPaths || []).length)
+      if (!folder.value.trim() && !pattern.value.trim() && skippedCount > skippedFiles.size)
         status.textContent += " Open another large file in Files to select it here.";
     }
-    if (found.unavailable?.length) status.textContent += " Unavailable: "+found.unavailable.join(", ")+".";
-    if (acceptFirst) results.querySelector("button")?.click();
+    for (const label of found.unavailable || []) unavailable.add(label);
+    if (unavailable.size) status.textContent += " Unavailable: "+[...unavailable].join(", ")+".";
+    if (acceptFirst) { acceptFirst = false; results.querySelector("button")?.click(); }
+  }
+  function fetchPage(query,next) {
+    const scope = selectedPath ? {} : {folder:folder.value.trim() || undefined,fileGlob:pattern.value.trim() || undefined};
+    return search(query,selectedPath,{...scope,continuation:next},selectedPath ? selectedRepository : repository.value);
   }
   function refresh() {
     invalidate();
@@ -127,8 +136,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     timer = setTimeout(async () => {
       pending = ticket;
       try {
-        const scope = selectedPath ? {} : {folder:folder.value.trim() || undefined,fileGlob:pattern.value.trim() || undefined};
-        const found = await search(query,selectedPath,scope,selectedPath ? selectedRepository : repository.value);
+        const found = await fetchPage(query);
         if (dialog.open && ticket === generation) render(found,query);
       } catch (error) {
         if (dialog.open && ticket === generation)
@@ -153,11 +161,40 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     }
     openMatch(item.match,item.query);
     navigation.hidden = false;
-    by("matchPosition").textContent = (index+1) + " of " + matches.length;
-    by("previousMatch").disabled = by("nextMatch").disabled = matches.length < 2;
+    updatePosition();
   }
+  function updatePosition() {
+    by("matchPosition").textContent = (selected+1) + " of " + matches.length + (continuation ? "+" : "");
+    by("previousMatch").disabled = by("nextMatch").disabled = matches.length < 2 && !continuation;
+  }
+  async function loadMore(advance) {
+    if (pending !== undefined) return;
+    if (!continuation) { refresh(); input.focus(); return; }
+    const ticket = generation, query = input.value, before = matches.length, previous = selected;
+    pending = ticket;
+    more.disabled = true;
+    try {
+      const found = await fetchPage(query,continuation);
+      if (ticket !== generation) return;
+      render(found,query);
+      if (selected >= 0) updatePosition();
+      if (advance && !navigation.hidden && !dialog.open && previous === selected && matches[before]) choose(before);
+      else if (dialog.open && matches[before]) matches[before].row.focus();
+    } catch (error) {
+      if (ticket !== generation) return;
+      continuation = undefined;
+      if (!dialog.open && !navigation.hidden) dialog.showModal();
+      status.textContent = error.message.replace(/^Error invoking remote method 'codefactory:files': Error: /,"");
+      more.textContent = "Search again";
+      more.hidden = false;
+    } finally {
+      if (pending === ticket) { pending = undefined; more.disabled = false; }
+    }
+  }
+  more.onclick = () => loadMore(false);
   function step(offset) {
-    if (matches.length > 1) choose((selected + matches.length + offset) % matches.length);
+    if (offset > 0 && selected === matches.length-1 && continuation) void loadMore(true);
+    else if (matches.length > 1) choose((selected + matches.length + offset) % matches.length);
   }
   by("previousMatch").onclick = () => step(-1);
   by("nextMatch").onclick = () => step(1);

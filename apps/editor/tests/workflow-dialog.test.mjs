@@ -1381,7 +1381,10 @@ for (const client of ["editor","desktop"]) {
     const respond=extra=>ui.receive({...refresh,ticket:ui.sent.at(-1).ticket,...extra});
     ui.click("mail");
     respond();
+    assert.equal(ui.get("recipient").value,"");
+    assert.equal(ui.get("sendMail").disabled,true);
     ui.get("recipient").value="recipient";
+    ui.get("recipient").onchange();
     ui.get("mailText").value="First update";
     ui.click("sendMail");
     const send=ui.sent.at(-1);
@@ -1411,6 +1414,36 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("sendMail").disabled,true);
     assert.equal(ui.get("olderMail").hidden,true);
     respond();
-    assert.equal(ui.get("sendMail").disabled,false);
+    assert.equal(ui.get("sendMail").disabled,true);
+  });
+  test(client+" keeps identical drafts addressed to different conversations and disables a missing sender",()=>{
+    const ui=view(client), address=ui.get("recipient"), text=ui.get("mailText"), inbox=ui.get("inbox");
+    const recipients=[{sessionId:"alpha",title:"Diagnostics"},{sessionId:"beta",title:"Release"}];
+    const messages=[{from:"alpha",text:"A note",sentAt:"Monday"},{from:"deleted",text:"Old note",sentAt:"Friday"}];
+    const respond=(fields={})=>ui.receive({type:"inbox",ticket:ui.sent.at(-1).ticket,recipients,messages,...fields});
+    ui.click("mail"); respond();
+    const reply=inbox.children[0].children[2];
+    assert.equal(reply["aria-label"],"Reply to Diagnostics");
+    assert.equal(inbox.children[1].children[2].disabled,true);
+    text.value="Unaddressed text";
+    reply.onclick();
+    assert.equal(address.value,"alpha");
+    assert.equal(text.value,"");
+    text.value="Same draft"; ui.click("sendMail");
+    assert.equal(ui.sent.at(-1).to,"alpha");
+    address.value="beta";address.onchange();
+    text.value="Same draft";
+    respond({sent:true,refreshFailed:true});
+    assert.equal(address.value,"beta");
+    assert.equal(text.value,"Same draft");
+    assert.match(ui.get("mailDialog[role=status]").textContent,/Message sent.*refresh/);
+    address.value="";address.onchange();
+    assert.equal(text.value,"Unaddressed text");
+    address.value="beta";address.onchange();
+    ui.click("refreshMail");respond({recipients:[recipients[0]]});
+    assert.equal(ui.get("sendMail").disabled,true);
+    assert.equal(address.value,"beta");
+    assert.match(address.children.at(-1).text,/Unavailable.*Release/);
+    assert.equal(text.value,"Same draft");
   });
 }
