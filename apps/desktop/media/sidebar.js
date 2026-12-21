@@ -664,6 +664,21 @@
     if (changed && filter.value.trim()) updateSearch();
     else renderSessions();
   }
+  by("sideConversationPane").addEventListener("pointerdown",event => {
+    if (event.pointerType !== "mouse" || event.button !== 0) return;
+    const row = event.target.closest(".side-session-list button:has(.side-title)");
+    if (!row) return;
+    // A refresh may move the pressed conversation away from a stationary pointer.
+    // Keep that click on the original row, but honor a deliberate drag off it.
+    row.setPointerCapture(event.pointerId);
+    function cancelDrag(move) {
+      if (move.pointerId !== event.pointerId ||
+          (move.clientX === event.clientX && move.clientY === event.clientY)) return;
+      if (!row.contains(document.elementFromPoint(move.clientX,move.clientY))) row.releasePointerCapture(move.pointerId);
+    }
+    row.addEventListener("pointermove",cancelDrag);
+    row.addEventListener("lostpointercapture",()=>row.removeEventListener("pointermove",cancelDrag),{once:true});
+  });
   function renderSavedSessions(list,pinnedList) {
     const existing = new Map(), recent = [], pinned = [];
     for (const parent of [list,pinnedList]) for (const item of Array.from(parent.children)) {
