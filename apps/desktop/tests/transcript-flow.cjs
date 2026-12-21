@@ -73,6 +73,28 @@ module.exports = async function verifyTranscript(app, page, workspace) {
       await page.locator(".reply-actions").nth(index).getByText("Copied", {exact:true}).waitFor();
       assert.equal(await app.evaluate(() => globalThis.transcriptTestClipboard.text), expected);
     }
+
+    const lines = Array.from({length:35}, (_, i) => "const line" + (i+1) + " = " + i + ";\r\n");
+    const fence = "```js\r\n";
+    await emit({type:"clear"}, {type:"running"}, {type:"delta",text:fence + lines.slice(0,17).join("")});
+    await body.getByText("const line17", {exact:false}).first().waitFor();
+    assert.equal(await body.locator(".code-disclosure").count(),0);
+    await emit({type:"delta",text:lines[17]});
+    const fold = body.getByRole("button",{name:/^Show (all \d+ lines|fewer lines)$/});
+    await body.getByRole("button",{name:"Show all 18 lines"}).waitFor();
+    const visibleCode = body.locator("pre:visible code");
+    assert.equal(await visibleCode.textContent(),lines.slice(0,12).join(""));
+    await fold.press("Enter");
+    await emit({type:"delta",text:lines.slice(18).join("") + "```\r\nNext step."}, {type:"finished"});
+    await body.getByText("Next step.",{exact:true}).waitFor();
+    assert.equal(await fold.getAttribute("aria-expanded"),"true");
+    assert.equal(await visibleCode.textContent(),lines.join(""));
+    await fold.press("Space");
+    await body.getByRole("button",{name:"Show all 35 lines"}).waitFor();
+    assert.equal(await visibleCode.locator(".syntax-keyword").count(),12);
+    await body.getByRole("button",{name:"Copy code"}).click();
+    await body.getByText("Copied",{exact:true}).waitFor();
+    assert.equal(await app.evaluate(() => globalThis.transcriptTestClipboard.text),lines.join(""));
   } finally {
     await app.evaluate(({clipboard}) => {
       clipboard.writeText = globalThis.transcriptTestClipboard.original;

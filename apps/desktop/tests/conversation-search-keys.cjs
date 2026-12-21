@@ -10,7 +10,8 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
     session.messages = [
       {role:"user",content:"Review the change in density."},
       {role:"assistant",content:"## Results\n\n" + "Additional measurement.\n\n".repeat(75) +
-        "The **change in density** was small.\n\n" + "Another measurement.\n\n".repeat(75)},
+        "The **change in density** was small.\n\n" + "Another measurement.\n\n".repeat(75) +
+        "```js\n" + "sample();\n".repeat(30) + "recordFinalReading();\n```"},
     ];
     await save();
     return session.sessionId;
@@ -57,6 +58,17 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   await page.keyboard.press("Control+Shift+f");
   await filter.press("Escape");
   assert.equal(await page.evaluate(() => CSS.highlights.has("conversation-match")),false);
+  await page.keyboard.press("Control+Shift+f");
+  await filter.fill("recordFinalReading");
+  await filter.press("Enter");
+  await page.locator('#chat article.search-hit .code-disclosure[aria-expanded="true"]').waitFor();
+  assert.ok(await page.evaluate(() => {
+    const range = [...CSS.highlights.get("conversation-match")][0];
+    const bounds = range.getBoundingClientRect(), chat = document.querySelector("#chat").getBoundingClientRect();
+    return range.toString() === "recordFinalReading" && bounds.top >= chat.top && bounds.bottom <= chat.bottom;
+  }));
+  await page.keyboard.press("Control+Shift+f");
+  await filter.press("Escape");
   await page.evaluate(scope=>window.codefactory.organizeConversation({...scope,action:"unpin"}),scope);
   await page.getByRole("button",{name:"hello",exact:true}).click();
   await page.locator('#chat article[data-message-index="1"]').getByText("sample answer",{exact:true}).waitFor();

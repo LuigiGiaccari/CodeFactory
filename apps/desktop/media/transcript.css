@@ -112,6 +112,31 @@
   white-space: pre;
   overflow-wrap: normal;
 }
+#chat .code-disclosure {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  width: 100%;
+  min-height: 30px;
+  padding: .3rem .8rem;
+  border: 0;
+  border-top: 1px solid var(--side-edge);
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent);
+  font: 600 var(--type-meta) var(--ui);
+}
+#chat .code-disclosure::before {
+  content: "";
+  width: .4rem;
+  height: .4rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+#chat .code-disclosure[aria-expanded="true"]::before { transform: translateY(1px) rotate(225deg) }
+#chat .code-disclosure:hover { background: var(--hover) }
+#chat .code-disclosure:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
 @media (forced-colors: active) {
   #chat .reply-file { color: LinkText }
   #chat .chat-turn[data-role="user"], #chat .code-block { border: 1px solid CanvasText }

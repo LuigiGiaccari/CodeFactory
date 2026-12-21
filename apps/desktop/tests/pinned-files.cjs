@@ -8,6 +8,7 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   const row=ref=>page.locator('#sideTree [data-path="'+ref+'"]');
   const tab=ref=>page.locator('#sideFileTabs [role="tab"][data-path="'+ref+'"]');
   const preview=page.locator("#sideFilePreview"), pin=page.locator("#sidePinFile");
+  const expand=page.getByRole("button",{name:"Expand preview",exact:true});
   const text=Array.from({length:2600},(_,i)=>"const total"+(i+1)+" = invoice.net + invoice.tax;").join("\n");
   await fs.writeFile(name(ledger),text);
   await fs.writeFile(name(receipt),"export const receipt = 6;\n");
@@ -18,7 +19,7 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   const panel=page.getByRole("tabpanel",{name:"Preview · "+ledger,exact:true});
   assert.ok(await panel.isVisible());
   const tabBox=await tab(ledger).boundingBox();
-  for (const action of [search,pin,page.getByRole("button",{name:"Close file preview"})]) {
+  for (const action of [search,expand,pin,page.getByRole("button",{name:"Close file preview"})]) {
     const box=await action.boundingBox();
     assert.ok(box && box.x>=tabBox.x+tabBox.width-1 && Math.abs(box.y+box.height/2-tabBox.y-tabBox.height/2)<=2,
       "Active file tab and preview actions share one row");
@@ -28,6 +29,8 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await page.locator("#fileTextInput").press("Escape");
   await page.locator("#sideNextLines:enabled").click();
   await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.startsWith("const total129 ="));
+  const prompt=page.locator("#prompt"), initialDraft=await prompt.inputValue();
+  await prompt.fill("Review the selected ledger lines.");
   await preview.focus();
   const location=await preview.evaluate(node=>{
     const start=node.value.indexOf("const total139");
@@ -36,6 +39,35 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
     return {start,top:node.scrollTop};
   });
   assert.ok(location.top>0);
+  const docked=await preview.boundingBox();
+  await expand.press("Enter");
+  const reader=page.getByRole("region",{name:"Expanded file preview"});
+  await reader.waitFor();
+  const wide=await preview.boundingBox();
+  assert.ok(wide.width>docked.width && wide.height>docked.height);
+  assert.equal(await preview.evaluate(node=>node===document.activeElement),true);
+  assert.deepEqual(await preview.evaluate(node=>[node.selectionStart,node.selectionEnd,node.selectionDirection]),[location.start,location.start+14,"backward"]);
+  assert.ok(await reader.getByRole("tabpanel",{name:"Preview · "+ledger,exact:true}).isVisible());
+  await preview.press("Control+f");
+  await page.getByRole("heading",{name:"Find in "+ledger,exact:true}).waitFor();
+  await page.locator("#fileTextInput").press("Escape");
+  assert.ok(await reader.isVisible());
+  await reader.getByRole("button",{name:"Back to chat",exact:true}).click();
+  await reader.waitFor({state:"hidden"});
+  assert.equal(await prompt.inputValue(),"Review the selected ledger lines.");
+  assert.ok(await expand.evaluate(node=>node===document.activeElement));
+  // Search intentionally releases the previous selection. Make a new selection in
+  // the reader and ensure its exact range survives a second trip to the sidebar.
+  await expand.click();
+  await preview.focus();
+  await preview.evaluate((node,expected)=>{
+    node.setSelectionRange(expected.start,expected.start+14,"backward");
+    node.scrollTop=expected.top;
+  },location);
+  await page.keyboard.press("Escape");
+  await reader.waitFor({state:"hidden"});
+  assert.deepEqual(await preview.evaluate(node=>[node.selectionStart,node.selectionEnd,node.selectionDirection,node.scrollTop]),
+    [location.start,location.start+14,"backward",location.top]);
   await pin.click();
   await row(example).click();
   await page.waitForFunction(()=>document.getElementById("sideFilePreview").value.includes("sidebarFixture"));
@@ -139,5 +171,6 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await waitText(receiptText);
   await page.locator("#sideCloseFile").click();
   await Promise.all([fs.unlink(name(ledger)),fs.unlink(name(receipt))]);
+  await prompt.fill(initialDraft);
   await page.locator("#sideFilesRefresh").click();
 };
