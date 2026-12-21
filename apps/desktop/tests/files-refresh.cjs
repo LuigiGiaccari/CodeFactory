@@ -46,7 +46,7 @@ module.exports = async function verifyFileRefresh(page, workspace) {
   assert.equal(await files.count(),506);
   assert.equal(await orders.getAttribute("aria-expanded"),"true");
   assert.equal(await row.getAttribute("aria-current"),"true");
-  assert.equal(await page.locator("#sideFileTitle").textContent(),name);
+  assert.equal(await page.locator("#sideFileTitle").getAttribute("data-path"),name);
   assert.equal(await preview.evaluate(node=>node.scrollTop),top);
   assert.equal(await page.locator("#sideAddSelection").isDisabled(),true);
   if (process.env.CODEFACTORY_QA_SCREENSHOT_DIR) {

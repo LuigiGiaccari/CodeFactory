@@ -725,7 +725,7 @@
   function renderSessions() {
     const title = sessionItems.find(item => item.sessionId === activeId)?.title;
     heading.textContent = title || (activeId ? "Conversation" : "New conversation");
-    heading.title = heading.textContent;
+    heading.title = activeId ? "Rename conversation: " + heading.textContent : heading.textContent;
     const list = by("sideSessionList"), pinnedList = by("sidePinnedList");
     const oldAction = document.activeElement?.dataset.actionsFor;
     const query = filter.value.trim();
@@ -886,7 +886,7 @@
   for (const event of ["pointerdown","focusin"]) {
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
-      else if (e.target !== addSelection && e.target !== askSelection && e.target !== by("sidePinFile") &&
+      else if (e.target !== addSelection && e.target !== askSelection && !by("sidePinFile").contains(e.target) &&
           !by("sideFileTabs").contains(e.target) && !pageControls.contains(e.target) &&
           !by("matchNavigation").contains(e.target)) clearHighlight();
     });
@@ -1109,7 +1109,6 @@
       markSelected();
       by("sidePreviewPane").hidden = false;
     }
-    by("sideFileTitle").textContent = repositoryLabel ? repositoryLabel+" / "+path : path;
     if (!refresh && !paging) {
       setPreviewText("");
       lineNumbers.textContent = "";
@@ -1125,7 +1124,6 @@
       selectedFile = path;
       selectedRepository=repository;
       selectedRepositoryLabel=result.repositoryLabel || repositoryLabel;
-      by("sideFileTitle").textContent = selectedRepositoryLabel ? selectedRepositoryLabel+" / "+path : path;
       const pageMoved = refresh && page && result.firstLine !== page.startLine;
       previewAtLine = result.firstLine ? (pageMoved ? result.firstLine : atLine ?? result.firstLine) : undefined;
       markSelected();

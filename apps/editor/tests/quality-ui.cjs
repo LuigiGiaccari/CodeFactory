@@ -143,6 +143,8 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   assert.equal(completed.messages.length+completed.historyParts.messages.reduce((n,part)=>n+part.count,0),quality.count+6);
   assert.ok(completed.ledger.filter(row=>row.kind==="suggestion" && row.status==="success").length>=4);
   // This real archived conversation is too large to embed in an issue.
+  const actions=frame.locator("#conversationActionsToggle");
+  if (await actions.count()) await actions.click();
   await frame.locator("#troubleshoot").click();
   await frame.locator("#includeTranscript").check();
   await frame.locator("#description").fill("Report the catalog comparison.");

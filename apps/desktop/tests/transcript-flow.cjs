@@ -1,6 +1,12 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
 
-module.exports = async function verifyTranscript(app, page) {
+module.exports = async function verifyTranscript(app, page, workspace) {
+  const folder = path.join(workspace,"transcript-fixture");
+  await fs.mkdir(folder,{recursive:true});
+  await fs.writeFile(path.join(folder,"guide.md"),"Guide");
+  await fs.writeFile(path.join(folder,"retry.js"),"// Retry\n".repeat(42));
   await require("../../editor/tests/markdown-ui.cjs")(page,true);
   const contentsId = await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith("/index.html")).webContents.id);
@@ -9,7 +15,7 @@ module.exports = async function verifyTranscript(app, page) {
     for (const message of messages) target.send("codefactory:response", message);
   }, {contentsId, messages});
   const code = 'const sample = "<button>literal text</button>";\r\n\r\n  log(sample);\r\n';
-  const first = "### Example\n\nUse **bold** and `inline` text. See [the retry guide](docs/guide.md) and src/retry.js:42.\n\n- One\n- Two\n\n````js\r\n";
+  const first = "### Example\n\nUse **bold** and `inline` text. See [the retry guide](transcript-fixture/guide.md) and transcript-fixture/retry.js:42. Compare [missing guide](transcript-fixture/missing.md).\n\n- One\n- Two\n\n````js\r\n";
   const last = "````\r\n\nDone.";
   await emit({type:"clear"}, {type:"running"}, {type:"delta", text:first + code.slice(0, -1)});
   const body = page.locator('#chat [data-role="assistant"] .turn-body');
@@ -28,7 +34,9 @@ module.exports = async function verifyTranscript(app, page) {
   assert.deepEqual(await body.locator("li").allTextContents(), ["One", "Two"]);
   assert.equal(await body.locator("p > strong").textContent(), "bold");
   assert.equal(await body.locator("p > code").textContent(), "inline");
-  assert.deepEqual(await body.locator(".reply-file").allTextContents(), ["the retry guide","src/retry.js:42"]);
+  await body.getByRole("button",{name:"transcript-fixture/retry.js:42"}).waitFor();
+  assert.deepEqual(await body.locator(".reply-file").allTextContents(), ["the retry guide","transcript-fixture/retry.js:42"]);
+  assert.equal(await body.getByText("missing guide",{exact:true}).evaluate(el => el.tabIndex),-1);
   const rendered = await body.innerHTML();
   const source = first + code + last;
 
@@ -53,6 +61,7 @@ module.exports = async function verifyTranscript(app, page) {
     const prompt = "Keep **this** prompt literal.";
     await emit({type:"clear"}, {type:"resumed", history:[{role:"user", text:prompt}, {role:"assistant", text:source}]});
     await page.locator('#chat [data-role="user"]').getByText(prompt, {exact:true}).waitFor();
+    await body.getByRole("button",{name:"transcript-fixture/retry.js:42"}).waitFor();
     assert.equal(await body.innerHTML(), rendered);
     assert.equal(await copyReply.count(), 1);
     const earlier = "# Earlier reply\n\n" + source;

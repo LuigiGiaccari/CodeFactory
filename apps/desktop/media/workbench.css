@@ -17,7 +17,7 @@ body > header {
 }
 .conversation-heading { min-width: 0; flex: 1 1 10rem }
 .conversation-title-row { display:flex; flex-wrap:wrap; gap:3px 9px; align-items:center }
-.conversation-title-row h1 { min-width:0 }
+.conversation-title-row h1 { min-width:0; max-width:100%; margin:0; line-height:1 }
 #restartDialog {
   --restore-added:#91dfae; --restore-removed:#ffaba9;
   width:min(680px,calc(100vw - 32px)); max-width:calc(100vw - 32px); padding:clamp(12px,3vw,20px); border-radius:12px;
@@ -93,13 +93,22 @@ body > header {
 #jobMonitorToggle[data-state="failed"]::before { background:#ca6b59 }
 #jobMonitorToggle[aria-expanded="true"] { border-color:var(--accent) }
 #conversationTitle {
-  margin: 1px 0 0;
+  display:block;
+  max-width:100%;
+  margin:1px 0 0;
+  padding:0;
+  background:transparent;
+  color:var(--text);
+  border:0;
+  text-align:start;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font: 600 var(--type-title) var(--ui);
   letter-spacing: -.02em;
 }
+#conversationTitle:disabled { opacity:1; cursor:default }
+#conversationTitle:is(:hover,:focus-visible):enabled { text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:3px }
 .workspace-picker {
   display: flex;
   align-items: center;
@@ -128,7 +137,7 @@ body > header {
 #activeProfile, #desktop-version { display:block; font:400 var(--type-meta) var(--ui); color:var(--secondary); overflow-wrap:anywhere }
 #desktop-version { font-variant-numeric:tabular-nums }
 #location { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-#toolsToggle, #attachToggle, #send, #cancel {
+#conversationActionsToggle, #toolsToggle, #attachToggle, #send, #cancel {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -138,10 +147,15 @@ body > header {
   border-radius: 7px;
 }
 #toolsToggle { height:32px; anchor-name:--tools-trigger; border-color:var(--side-edge) }
-.conversation-buttons { display:flex; align-items:center; gap:1px }
-.conversation-buttons button { display:grid; place-items:center; flex:none; width:28px; height:30px; padding:0; border:0; border-radius:6px; color:var(--secondary); background:transparent }
-.conversation-buttons button:hover:enabled { color:var(--text); background:var(--hover) }
-.conversation-buttons #conversationRef { margin-inline:4px; font:400 var(--type-meta) var(--mono); color:var(--secondary) }
+#conversationActionsToggle { height:32px; anchor-name:--conversation-actions; color:var(--secondary); border-color:transparent; background:transparent }
+#conversationActionsToggle:hover:enabled { color:var(--text); background:var(--hover) }
+#conversationActionsMenu { position-anchor:--conversation-actions; right:anchor(right); top:calc(anchor(bottom) + 6px) }
+#conversationActionsMenu button { display:flex; gap:9px; align-items:center }
+#conversationActionsMenu .ui-icon { flex:none; color:var(--secondary) }
+#conversationActionsMenu .menu-section { border-top:1px solid var(--side-edge); padding-top:4px; margin-top:4px }
+.conversation-reference { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0 4px 4px; padding:6px 5px 9px; border-bottom:1px solid var(--side-edge); color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+.conversation-reference:has([hidden]) { display:none }
+.conversation-reference code { font-family:var(--mono); user-select:text }
 #desktop-install, #desktop-update-notice { color:var(--accent); border:1px solid currentColor; padding:5px 9px; font:600 var(--type-control) var(--ui) }
 #desktop-restart-status { flex-basis:100%; color:var(--text); font:400 var(--type-control) var(--ui); overflow-wrap:anywhere }
 #desktop-restart-status:empty { display:none }

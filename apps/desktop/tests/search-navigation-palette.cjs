@@ -66,10 +66,10 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await atMatch(43);
   await page.locator("#nextMatch").click();
   await atMatch(1);
-  assert.notEqual(await title.textContent(),lastPath);
+  assert.notEqual(await title.getAttribute("data-path"),lastPath);
   await page.keyboard.press("Shift+F3");
   await atMatch(43);
-  assert.equal(await title.textContent(),lastPath);
+  assert.equal(await title.getAttribute("data-path"),lastPath);
   // A new hit on disk must not alter the original result set on Back.
   await fs.writeFile(path.join(workspace,"navigation-c.txt"),query);
   await page.locator("#backToMatches").click();
@@ -95,7 +95,7 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   const second = await rows.nth(1).getAttribute("data-path");
   await rows.first().click();
   await page.locator("#sideFilePreview").press("F3");
-  await page.waitForFunction(path => document.getElementById("sideFileTitle").textContent === path,second);
+  await page.waitForFunction(path => document.getElementById("sideFileTitle")?.dataset.path === path,second);
   await page.locator("#backToMatches").click();
   assert.equal(await folder.inputValue(),"scope-fixture");
   assert.equal(await pattern.inputValue(),"*.ts");

@@ -15,7 +15,7 @@ function openWindow(storage) {
   })};
   const strip=document.createElement(), pin=document.createElement(), opened=[];
   const controls={sideFileTabs:strip,sidePinFile:pin,sideTabPin:{content:{cloneNode:()=>({})}}};
-  const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout});
+  const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout,ResizeObserver:class { observe() {} }});
   const tabs=createFileTabs(id=>controls[id],{
     getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)
   },location=>opened.push(location));
