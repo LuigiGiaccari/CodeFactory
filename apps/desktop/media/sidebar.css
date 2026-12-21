@@ -203,7 +203,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-row-actions[aria-expanded="true"] { anchor-name:--row-actions }
 #sideRowMenu { position-anchor:--row-actions; right:anchor(right); top:calc(anchor(bottom) + 2px); position-try-fallbacks:flip-block; min-width:128px }
 #sideNameForm { display:grid; gap:8px }
-#projectList li,#projectChats li { display:flex; align-items:center }
+#projectList li,#projectChats li,#projectFolders li { display:flex; align-items:center }
+#sideProjectsPane li button.project-remove-folder { width:auto; flex:none; padding:4px 6px; color:var(--secondary); font-size:.77rem }
+#projectFolderStatus:empty { display:none }
 #workspaceSidebar button.side-rename-button { display:grid; place-items:center; width:26px; height:26px; flex:none; padding:3px; background:transparent; color:var(--secondary) }
 #workspaceSidebar .side-rename-button .ui-icon { width:14px; height:14px }
 #sideNameForm label { font-size:.85rem; color:var(--secondary) }

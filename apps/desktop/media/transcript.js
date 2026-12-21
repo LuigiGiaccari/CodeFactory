@@ -1,5 +1,6 @@
 // Desktop-specific controls for the shared conversation renderer.
 function createDesktopTranscript(chat, openRestart) {
+  const search = createTranscriptFind(chat);
   const brandmark = document.querySelector("#workspaceSidebar .side-brandmark");
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -307,5 +308,5 @@ function createDesktopTranscript(chat, openRestart) {
     else chat.append(article);
     return writer;
   }
-  return {row,setUserIndex,syncRestart,showUserTurn,setWorkspace};
+  return {row,setUserIndex,syncRestart,showUserTurn,setWorkspace,search};
 }

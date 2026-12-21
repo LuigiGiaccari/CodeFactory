@@ -129,6 +129,7 @@ module.exports = async function verifySidebar(app,page,workspace) {
   assert.equal(await page.locator("#chat article.search-hit").count(),0);
   await page.locator("#sideConversations").click();
   await page.locator("#sideSessionFilter").press("Escape");
+  await require("./transcript-find.cjs")(app,page,workspace);
   await history.filter({hasText:"hello"}).click();
   await page.locator('#chat article[data-message-index="1"]').getByText("sample answer",{exact:true}).waitFor();
 

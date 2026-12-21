@@ -17,6 +17,7 @@
     Conversation: [
       ["new","New conversation","chat draft"],
       ["sideFilterToggle","Search conversations","find chat titles messages",undefined,"Control+Shift+F"],
+      ["findInConversation","Find in this conversation","search transcript current chat messages"],
       ["expandPrompt","","expand collapse prompt composer editor"],
       ["manageSchedule","Scheduled follow-up","schedule later reminder",conversation],
       ["parallel","Open parallel conversation","second chat window"],

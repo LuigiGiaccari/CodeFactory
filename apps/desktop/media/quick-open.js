@@ -4,7 +4,7 @@ function createQuickOpen(by, search, openFile, recentFiles) {
   const results = by("quickOpenResults");
   const status = by("quickOpenStatus");
   const repository = by("quickOpenRepository");
-  let generation = 0, timer, pending, selected = -1, line, acceptFirst = false;
+  let generation = 0, timer, pending, selected = -1, line, column, acceptFirst = false;
   let recent = [];
 
   function select(index) {
@@ -21,14 +21,14 @@ function createQuickOpen(by, search, openFile, recentFiles) {
     if (!path) return;
     const saved = recent[index];
     dialog.close();
-    openFile(path,line,saved,option.dataset.repository,option.dataset.repositoryLabel);
+    openFile(path,line,column,saved,option.dataset.repository,option.dataset.repositoryLabel);
   }
   function reset() {
     generation++;
     clearTimeout(timer);
     results.replaceChildren();
     recent = [];
-    line = undefined;
+    line = column = undefined;
     select(-1);
     acceptFirst = false;
     input.setAttribute("aria-expanded","false");
@@ -79,6 +79,7 @@ function createQuickOpen(by, search, openFile, recentFiles) {
         const found = await search(query,repository.value);
         if (generation !== ticket || !dialog.open) return;
         line = found.line;
+        column = found.column;
         const files = found.files || found.paths.map(path=>({path}));
         render(files);
         status.textContent = found.truncated ? "Search limit reached. Try a more specific path." :

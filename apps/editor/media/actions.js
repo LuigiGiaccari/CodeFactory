@@ -461,7 +461,34 @@ function formatJobCommand({command,args}) {
 }
 if (typeof module !== "undefined") module.exports = {formatJobCommand};
 
-function conversationActions(by,post) {
+// Mail belongs to the sending conversation, including in secondary desktop windows.
+// Separate recipient keys let two windows edit different replies independently.
+function mailDraftStorage(editor) {
+  const prefix=owner=>"codefactory.mail."+owner+".";
+  function read(key) { return editor ? editor.getState()?.[key] : localStorage.getItem(key); }
+  function write(key,value) {
+    if (editor) {
+      const state={...editor.getState()};
+      if (value) state[key]=value; else delete state[key];
+      editor.setState(state);
+    } else if (value) localStorage.setItem(key,value);
+    else localStorage.removeItem(key);
+  }
+  function keys(owner) {
+    const all=editor ? Object.keys(editor.getState() || {}) : Array.from({length:localStorage.length},(_,i)=>localStorage.key(i));
+    return all.filter(key=>key?.startsWith(prefix(owner)));
+  }
+  return {
+    recipients:owner=>keys(owner).filter(key=>key.startsWith(prefix(owner)+"to:")).map(key=>key.slice(prefix(owner).length+3)),
+    text:(owner,to)=>read(prefix(owner)+"to:"+to) || "",
+    save:(owner,to,text)=>write(prefix(owner)+"to:"+to,text),
+    selected:owner=>read(prefix(owner)+"selected") || "",
+    select:(owner,to)=>write(prefix(owner)+"selected",to),
+    discard:owner=>{ for (const key of keys(owner)) write(key,""); }
+  };
+}
+
+function conversationActions(by,post,mailStore) {
   const click=(id,fn)=>{by(id).onclick=fn;};
   const menu = by("conversationActions");
   if (menu) menu.onclick = event => {
@@ -475,7 +502,7 @@ function conversationActions(by,post) {
   let review, jobTimer, selectedJob, reuseId, mailCursor, running=false, jobTicket=0, jobPending=false;
   let jobWorkspace, jobDialogVisit=0;
   let actionConversationKey, restartTicket=0, requestedIndex;
-  let mailTicket=0, pendingMail;
+  let mailTicket=0, pendingMail, mailOwner;
   const mailDrafts=new Map(), mailLabels=new Map();
   let mailRecipient="", mailRecipients=new Map(), mailMessages=[];
   for (const [button,dialog] of [["closeJobs","jobsDialog"],["closeRestart","restartDialog"],
@@ -645,22 +672,29 @@ function conversationActions(by,post) {
   }
   function rememberMailDraft() {
     const text=by("mailText").value;
+    if ((mailDrafts.get(mailRecipient) || "")===text) return;
     if (text) mailDrafts.set(mailRecipient,text);
     else mailDrafts.delete(mailRecipient);
+    if (mailOwner) mailStore.save(mailOwner,mailRecipient,text);
   }
   function addressMail(to,assignUnaddressed=false) {
     rememberMailDraft();
     if (assignUnaddressed && !mailRecipient && to && !mailDrafts.has(to) && mailDrafts.has("")) {
       mailDrafts.set(to,mailDrafts.get(""));
       mailDrafts.delete("");
+      if (mailOwner) {
+        mailStore.save(mailOwner,to,mailDrafts.get(to));
+        mailStore.save(mailOwner,"","");
+      }
     }
     mailRecipient=to;
+    if (mailOwner) mailStore.select(mailOwner,to);
     by("recipient").value=to;
     by("mailText").value=mailDrafts.get(to) || "";
     mailControls();
   }
   by("recipient").onchange=()=>addressMail(by("recipient").value,true);
-  by("mailText").oninput=mailControls;
+  by("mailText").oninput=()=>{rememberMailDraft();mailControls();};
   function renderMail(m) {
     mailRecipients=new Map(m.recipients.map(s=>[s.sessionId,s.title || "Conversation"]));
     const options=[new Option("Choose a conversation…","")];
@@ -702,7 +736,26 @@ function conversationActions(by,post) {
     say("mailDialog",type==="sendMessage"?"Sending message…":"Loading messages…");
     post(type,{...fields,conversationKey:actionConversationKey,ticket:pendingMail.ticket});
   }
+  function clearDeliveredDraft(owner,to,text) {
+    if (owner===mailOwner) rememberMailDraft();
+    if (owner && mailStore.text(owner,to)===text) mailStore.save(owner,to,"");
+    if (owner!==mailOwner || mailDrafts.get(to)!==text) return;
+    mailDrafts.delete(to);
+    if (mailRecipient===to) {
+      mailRecipient="";
+      by("recipient").value="";
+      by("mailText").value=mailDrafts.get("") || "";
+      if (owner) mailStore.select(owner,"");
+      mailControls();
+    }
+  }
   click("mail",()=>{
+    if (mailOwner) {
+      mailDrafts.clear();
+      for (const id of mailStore.recipients(mailOwner)) mailDrafts.set(id,mailStore.text(mailOwner,id));
+      mailRecipient=mailStore.selected(mailOwner);
+      by("mailText").value=mailDrafts.get(mailRecipient) || "";
+    }
     if (!pendingMail && !by("mailText").value) addressMail("");
     by("mailDialog").showModal();
     requestMail("inbox");
@@ -714,7 +767,14 @@ function conversationActions(by,post) {
       requestMail("sendMessage",{to:mailRecipient,text:by("mailText").value});
   });
   function receive(m) {
-    if (m.type==="running" || m.type==="finished") {
+    if (m.type==="location") {
+      mailOwner=m.draftKey;
+    } else if (m.type==="deletedChatDraft") {
+      mailStore.discard(m.draftKey);
+    } else if (m.type==="mailDelivered") {
+      clearDeliveredDraft(m.draftKey,m.to,m.text);
+      if (pendingMail && m.ticket===pendingMail.ticket) pendingMail.delivered=true;
+    } else if (m.type==="running" || m.type==="finished") {
       actionConversationKey=m.conversationKey;
       running=m.type==="running";jobControls(jobPending);
     } else if (m.type==="ready") {
@@ -722,6 +782,7 @@ function conversationActions(by,post) {
       by("jobs").hidden=!(m.hasJobSession || m.sessionId);
       for (const id of ["restart","mail"]) by(id).hidden=!m.sessionId;
     } else if (m.type==="clear") {
+      mailOwner=undefined;
       actionConversationKey=undefined;
       restartTicket++;
       for (const dialog of dialogs) if (by(dialog).open) by(dialog).close();
@@ -784,14 +845,7 @@ function conversationActions(by,post) {
       }
       if (m.items.some(j=>["running","starting"].includes(j.state))) jobTimer=setTimeout(requestJobs,1500);
     } else if (m.type==="inbox" && pendingMail && m.ticket===pendingMail.ticket) {
-      rememberMailDraft();
-      if (m.sent && mailDrafts.get(pendingMail.to)===pendingMail.text) {
-        mailDrafts.delete(pendingMail.to);
-        if (mailRecipient===pendingMail.to) {
-          mailRecipient="";
-          by("mailText").value=mailDrafts.get("") || "";
-        }
-      }
+      if (m.sent && !pendingMail.delivered) clearDeliveredDraft(mailOwner,pendingMail.to,pendingMail.text);
       pendingMail=undefined;
       if (m.refreshFailed) {
         by("recipient").value=mailRecipient;

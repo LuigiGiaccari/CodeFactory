@@ -12,6 +12,15 @@ module.exports = async function verifyQuickOpen(page,workspace) {
   }
   await page.locator("#sideFindFile").click();
   const input = page.locator("#quickOpenInput");
+  await input.fill("examples/"+name+":8000:6");
+  await input.press("Enter");
+  await page.waitForFunction(()=>{
+    const field = document.getElementById("sideFilePreview");
+    const offset = field.value.indexOf("Line 8000 in ");
+    return offset >= 0 && document.activeElement === field && field.selectionStart === offset+5 &&
+      field.selectionEnd === field.selectionStart && document.getElementById("sidePreviewStatus").textContent.includes("Column 6");
+  });
+  await page.keyboard.press("Control+p");
   await input.fill(name+":8000");
   const options = page.locator("#quickOpenResults [role=option]");
   await options.nth(1).waitFor();

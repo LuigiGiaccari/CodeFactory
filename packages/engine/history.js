@@ -106,19 +106,26 @@ const partCount = parts => parts.reduce((count,part) => count + part.count,0);
 
 // The cursor is an absolute ledger offset. Appends and segment sealing can
 // proceed between reads without changing the meaning of an older page.
-export async function inferencePage(home,manifest,before) {
+export async function inferencePage(home,manifest,before,failures) {
   const parts = descriptors(manifest,"ledger"), tail = manifest.ledger ?? [];
   let end = partCount(parts) + tail.length;
   const upper = before === undefined ? end : before;
   if (!Number.isSafeInteger(upper) || upper < 0 || upper > end) throw Error("Choose a valid inference history cursor.");
-  const lower = Math.max(0,upper - 100), inferences = [];
+  const lower = failures ? 0 : Math.max(0,upper - 100), inferences = [];
   for (let i=parts.length;i>=0 && end>lower;i--) {
     const part = parts[i], start = end - (part?.count ?? tail.length);
-    if (start < upper) {
+    if (start < upper && !(failures && part?.hasFailures === false)) {
       const entries = part ? await readPart(home,part) : tail;
       for (let j=Math.min(end,upper)-1;j>=Math.max(lower,start);j--) {
         const entry = entries[j-start];
-        if (entry.kind !== "import-total") inferences.push(inferenceUsage(entry,j+1));
+        if (entry.kind === "import-total") continue;
+        if (failures && (entry.status !== "failed" ||
+            (failures.model !== undefined && (entry.model ?? null) !== failures.model))) continue;
+        if (inferences.length === 100) {
+          // The next page includes this older matching call, even across a long gap.
+          return {inferences:inferences.reverse(),before:j+1};
+        }
+        inferences.push(inferenceUsage(entry,j+1));
       }
     }
     end = start;
@@ -258,7 +265,8 @@ function costPrefix(manifest, parts, count) {
   // Legacy checkpoints predate per-model totals. Replay their immutable ledger
   // segments so a resumed conversation has the same breakdown as a new one.
   return checkpoint?.count === count && checkpoint.through === parts.at(-1)?.hash &&
-    Array.isArray(checkpoint.costs?.models) && checkpoint.costs.tokenMix ? checkpoint.costs : undefined;
+    Array.isArray(checkpoint.costs?.models) && checkpoint.costs.tokenMix &&
+    Number.isSafeInteger(checkpoint.costs.failedCalls) ? checkpoint.costs : undefined;
 }
 
 async function loadActiveMessages(home, manifest, parts, record) {
@@ -346,6 +354,7 @@ export async function packJournal(home,workspace,record,previous = {}) {
       if (i - start + 1 < recordsPerPart && size < bytesPerPart) continue;
       const rows = entries.slice(start,i+1);
       const part = await storePart(home,workspace,rows);
+      if (key === "ledger" && !rows.some(entry=>entry.status==="failed")) part.hasFailures=false;
       if (key === "messages") {
         part.hasUser = rows.some(message => message.role === "user");
         if (!rows.some(visibleText)) part.hasVisibleText = false;

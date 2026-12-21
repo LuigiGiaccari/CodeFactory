@@ -283,6 +283,20 @@ async function main() {
     assert.equal(await page.locator("#sessions").inputValue(),failedId);
     assert.equal(calls.at(-1).messages.at(-1).content,"continue after error");
     pass("Provider failure preserves the session for retry");
+    await page.locator("#openInsights").click();
+    const inferenceSection=page.locator("#usageInferenceDetails");
+    if (await inferenceSection.getAttribute("open")===null) await inferenceSection.locator(":scope > summary").click();
+    const failureFilter=page.getByRole("button",{name:/^Failed calls \([1-9]/});
+    await failureFilter.press("Enter");
+    const debug=page.locator("#inferenceDebug[open] #inferenceJson");
+    await debug.filter({hasText:/"status": "failed"/}).waitFor();
+    const failedBars=inferenceSection.locator("#inferenceChart button");
+    assert.ok((await failedBars.allTextContents()).length>0);
+    for (const bar of await failedBars.all()) assert.match(await bar.getAttribute("aria-label"),/ · failed · /);
+    await failureFilter.press("Enter");
+    await inferenceSection.locator('#inferenceChart button[aria-label*=" · success · "]').first().waitFor();
+    await page.locator("#closeInsights").click();
+    pass("Failed calls filters real history, selects a failure for debugging, and restores successful calls");
 
     await page.locator("#prompt").fill("Draft from first workspace");
     await selectPath(app,page,"#chooseWorkspace",two);

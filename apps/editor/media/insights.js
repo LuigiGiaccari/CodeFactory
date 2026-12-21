@@ -246,11 +246,11 @@ function gitReviewControls(by,post) {
 }
 
 function inferenceHistory(by) {
-  const selector=by("inferenceModel"), chart=by("inferenceChart");
+  const selector=by("inferenceModel"), chart=by("inferenceChart"), failed=by("failedInferences");
   const groups=[["read","Cache read"],["write","Cache write"],["input","Uncached input"],["output","Output"],["unclassified","Unclassified"]];
   const modelKey=model => model == null ? "unknown" : "model:"+model;
   const number=value=>Number.isFinite(value)?value.toLocaleString():"unreported";
-  let cost, page=[], selected, cursor, earlier, back=[], currentModels;
+  let cost, page=[], selected, cursor, earlier, back=[], currentModels, failedOnly=false, loadingFilter=false;
   function describe(call) {
     const mix=call.tokenMix, usage=call.usage;
     const values=[usage?.cachedInputTokens,usage?.cacheWriteTokens,mix?.inputReported ? mix.input : undefined,usage?.outputTokens,mix?.unclassified];
@@ -277,6 +277,10 @@ function inferenceHistory(by) {
       if (currentModels?.some(m=>modelKey(m.model)===previous)) selector.value=previous;
     }
     const row=currentModels?.find(m=>modelKey(m.model)===selector.value) ?? cost;
+    const failedCount=row?.failedCalls ?? 0;
+    failed.textContent="Failed calls ("+number(failedCount)+")";
+    failed.disabled=!failedOnly && !failedCount;
+    failed.setAttribute("aria-pressed",String(failedOnly));
     const sample=row?.cacheSample;
     by("inferenceTotals").textContent=row ? number(row.calls)+" recorded calls · "+
       number(row.tokens?.totalTokens)+" total tokens · "+
@@ -312,8 +316,9 @@ function inferenceHistory(by) {
       chart.append(button);
     }
     select(visible.find(call=>call.index===selected) ?? visible.at(-1));
-    by("inferencePage").textContent=page.length ? "Calls "+page[0].index+"–"+page.at(-1).index+
-      (selector.value ? " · "+visible.length+" matching" : "") : "No individual calls recorded.";
+    by("inferencePage").textContent=loadingFilter ? "Loading calls…" : page.length ? "Calls "+page[0].index+"–"+page.at(-1).index+
+      (selector.value || failedOnly ? " · "+visible.length+" matching" : "") :
+      failedOnly ? "No failed calls for this selection." : "No individual calls recorded.";
     by("olderInferences").hidden=earlier==null;
     by("newerInferences").hidden=!back.length;
   }
@@ -326,16 +331,33 @@ function inferenceHistory(by) {
     buttons[next].focus();
     buttons[next].click();
   };
-  selector.onchange=draw;
   return {
     latest() { return cursor==null; },
+    filter() {
+      if (!failedOnly) return;
+      return selector.value ? {model:selector.value==="unknown" ? null : selector.value.slice(6)} : {};
+    },
     connect(fetchPage) {
+      function reloadFilter() {
+        loadingFilter=true;
+        selected=cursor=earlier=undefined; back=[]; page=[];
+        draw();
+        fetchPage(undefined,"filter");
+      }
+      failed.onclick=()=>{
+        failedOnly=!failedOnly;
+        if (failedOnly) by("inferenceDebug").open=true;
+        reloadFilter();
+      };
+      selector.onchange=()=>{ if (failedOnly) reloadFilter(); else draw(); };
       by("olderInferences").onclick=()=>fetchPage(earlier,"older");
       by("newerInferences").onclick=()=>fetchPage(back.at(-1),"newer");
     },
-    setCost(value) { cost=value; draw(); },
-    reset() { cost=currentModels=cursor=earlier=selected=undefined; back=[];page=[]; selector.replaceChildren(new Option("All models",""));draw(); },
+    setCost(value) { cost=value && !value.models && currentModels ? {...value,models:currentModels} : value; draw(); },
+    reset() { cost=currentModels=cursor=earlier=selected=undefined; back=[];page=[]; failedOnly=loadingFilter=false; selector.replaceChildren(new Option("All models",""));draw(); },
+    filterError(message) { loadingFilter=false;draw();by("inferencePage").textContent=message; },
     show(m,direction) {
+      loadingFilter=false;
       if (direction==="older") back.push(cursor);
       else if (direction==="newer") back.pop();
       else back=[];
@@ -386,9 +408,10 @@ function requestUsage(by,post,history,displayedEstimate) {
       ". Unpriced calls do not contribute. A call in progress can exceed the threshold." : cost?.display ?? "";
   }
   function page(before,nav) {
-    if (!conversationKey || (nav && (!loaded || pending))) return;
+    if (!conversationKey || (nav && nav!=="filter" && (!loaded || pending))) return;
     direction=nav; pending=true;
-    post("getRequestInsights",{conversationKey,before,ticket:++ticket});
+    const failures=history.filter();
+    post("getRequestInsights",{conversationKey,before,ticket:++ticket,...(failures && {failures})});
   }
   function updateLive() {
     if (!dialog.open || !changed || pending) return;
@@ -460,7 +483,8 @@ function requestUsage(by,post,history,displayedEstimate) {
     }
     if (!next && !budget) return;
     direction=undefined; pending=true;
-    post("setConversationBudget",{conversationKey,budget:next,previousBudget:budget,ticket:++ticket});
+    const failures=history.filter();
+    post("setConversationBudget",{conversationKey,budget:next,previousBudget:budget,ticket:++ticket,...(failures && {failures})});
     by("saveBudget").disabled=true;
   };
   return {open,receive(m) {
@@ -488,6 +512,7 @@ function requestUsage(by,post,history,displayedEstimate) {
     if (m.type==="usageSummaryStatus") by("summaryStatus").textContent=m.text;
     if (m.ticket!=null && m.ticket!==ticket) return;
     if (m.type==="requestInsightsError") {
+      if (direction==="filter") history.filterError(m.message);
       pending=false; direction=undefined;
       by("budgetStatus").textContent=m.message;
       by("saveBudget").disabled=running || !loaded;

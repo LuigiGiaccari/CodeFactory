@@ -110,6 +110,8 @@
   <section class="inference-section" aria-labelledby="inferenceHeading">
     <div class="summary-header"><h3 id="inferenceHeading">Tokens per inference</h3>
       <select id="inferenceModel" aria-label="Filter inferences by model"><option value="">All models</option></select>
+      <button id="failedInferences" type="button" aria-pressed="false" aria-controls="inferenceChart inferenceDebug"
+        aria-description="Show only failed calls for the selected model and inspect the most recent failure." disabled>Failed calls (0)</button>
     </div>
     <p id="inferenceTotals"></p><p id="inferenceMix"></p>
     <div id="inferenceChart" role="group" aria-label="Inferences in chronological order"></div>
@@ -264,8 +266,10 @@
     <label>Message <textarea id="schedulePrompt" rows="3" required aria-describedby="scheduleLength"></textarea></label>
     <p id="scheduleLength" role="status"></p>
     <label>Next run (local time) <input id="scheduleAt" type="datetime-local" step="1" required></label>
-    <div class="tools"><label>Remaining runs <input id="scheduleCount" type="number" min="1" max="10" value="1" required></label>
-      <label>Minutes between runs <input id="scheduleInterval" type="number" min="1" max="43200" value="20" required></label></div>
+    <label>Frequency <select id="scheduleFrequency"><option value="once">Run once</option><option value="repeat">Repeat</option></select></label>
+    <div class="tools" id="scheduleRecurrence" hidden><label>Remaining runs <input id="scheduleCount" type="number" min="2" max="10" value="2" required disabled></label>
+      <label>Minutes between runs <input id="scheduleInterval" type="number" min="1" max="43200" value="20" required disabled></label></div>
+    <p id="schedulePreview" role="status"></p>
     <p id="scheduleAttachmentNote" role="status" hidden></p>
     <button id="saveSchedule" type="submit" aria-description="Schedule only the message text shown here. Attachments stay in your draft.">Schedule</button>
     <button id="cancelScheduleEdit" type="button" hidden>Cancel edit</button>

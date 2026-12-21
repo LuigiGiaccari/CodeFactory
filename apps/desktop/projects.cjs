@@ -37,10 +37,30 @@ function extendProject(project, additions) {
   for (const dir of additions) {
     if (folders.some(item => sameFolder(item,dir))) continue;
     // A different folder can later appear at a reconnected folder's old path.
-    if (Object.values(identities).some(id => path.isAbsolute(id) && sameFolder(dir,id))) identities[dir] = randomUUID();
+    if (!identities[dir] && Object.values(identities).some(id => path.isAbsolute(id) && sameFolder(dir,id))) identities[dir] = randomUUID();
     folders.push(dir);
   }
-  return {...project,folders,...(Object.keys(identities).length && {folderIdentities:identities})};
+  const updated = {...project,folders,...(Object.keys(identities).length && {folderIdentities:identities})};
+  if (updated.removedFolder && folders.some(dir=>sameFolder(dir,updated.removedFolder.path))) delete updated.removedFolder;
+  return updated;
+}
+
+function removeProjectFolder(project, folder) {
+  const index = project.folders.indexOf(folder);
+  if (index < 0) throw Error("That folder is no longer in this project.");
+  const folders = project.folders.filter(dir => dir !== folder);
+  return {...project, folders, lastFolder:project.lastFolder === folder ? folders[0] : project.lastFolder,
+    removedFolder:{path:folder,index,token:randomUUID()}};
+}
+
+function undoProjectFolderRemoval(project, token) {
+  const removed = project.removedFolder;
+  if (!removed || removed.token !== token || project.folders.includes(removed.path))
+    throw Error("The project folders changed. Check the current folder list.");
+  const {removedFolder,...restored} = project;
+  restored.folders = [...project.folders];
+  restored.folders.splice(removed.index,0,removed.path);
+  return restored;
 }
 
 function reconnectProjectFolder(project, source, destination) {
@@ -137,4 +157,5 @@ async function searchProjectSessions(project,home,query,signal,searchSessions,wo
 }
 
 module.exports = {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-  workspaceIdentity, projectLocations, projectSessions, searchProjectSessions, sameFolder, attentionItems, unavailableFolders, reconnectProjectFolder};
+  workspaceIdentity, projectLocations, projectSessions, searchProjectSessions, sameFolder, attentionItems, unavailableFolders, reconnectProjectFolder,
+  removeProjectFolder, undoProjectFolderRemoval};

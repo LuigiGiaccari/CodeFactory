@@ -89,7 +89,8 @@ async function initialize() {
   const {createBrowserPane} = require("./browser.cjs");
   const {revisionReviews} = require("./review-revisions.cjs");
   const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-    workspaceIdentity, projectLocations, projectSessions, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder, attentionItems} = require("./projects.cjs");
+    workspaceIdentity, projectLocations, projectSessions, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder, attentionItems,
+    removeProjectFolder, undoProjectFolderRemoval} = require("./projects.cjs");
   const {listDirectory, previewFile, findFiles, findText, resolveLocations,searchRepositories,findInRepositories} = require("./workspace-files.cjs");
   await fs.mkdir(data, { recursive: true });
   const settingsFile = path.join(data, "settings.json");
@@ -771,6 +772,28 @@ async function initialize() {
       for (const other of conversations.values()) other.reportSetup();
     }
     async function chooseProject(request) {
+      if (request.type === "removeProjectFolder" || request.type === "undoProjectFolderRemoval") {
+        const project = currentProject();
+        if (!project || request.id !== project.id) throw Error("Select the project again.");
+        const removing = request.type === "removeProjectFolder";
+        const updated = removing ? removeProjectFolder(project,request.folder) : undoProjectFolderRemoval(project,request.token);
+        const folder = updated.folders.includes(currentWorkspace) ? currentWorkspace : await availableFolder(updated);
+        const affected = [...conversations.values()].filter(other => removing && other !== chat &&
+          other.projectId() === project.id && other.workspace() === request.folder);
+        await save(s => {
+          if (projectById(s,project.id) !== project) throw Error("The project changed. Try again.");
+          if (affected.some(other => other.attention || (other.host.activeWorkspace() && !other.host.selectionTarget())))
+            throw Error("Finish the turn in the other window before removing its folder.");
+          return {projects:s.projects.map(item=>item.id === project.id ? updated : item),
+            ...(!parallel && {workspace:folder})};
+        });
+        const changed = currentWorkspace !== folder;
+        currentWorkspace = folder;
+        for (const other of affected) void other.host.handle({type:"openProject",id:project.id});
+        for (const other of conversations.values()) other.reportSetup();
+        announceProjectHistory(project.id);
+        return changed;
+      }
       if (request.type === "openSidebarConversation") {
         const {folder,treeId,sessionId} = request;
         const {home,workspace} = await sidebarConversationLocation({projectId:null,folder,treeId});

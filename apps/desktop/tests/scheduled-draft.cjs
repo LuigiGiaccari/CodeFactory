@@ -34,8 +34,16 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   await message.fill(shortened);
   const time=page.locator("#scheduleAt"), count=page.locator("#scheduleCount"), interval=page.locator("#scheduleInterval");
   const initialTime=await time.inputValue();
+  const frequency=page.getByRole("combobox",{name:"Frequency"}), preview=page.locator("#schedulePreview");
+  assert.equal(await frequency.inputValue(),"once");
+  assert.ok(await interval.isHidden());
+  assert.ok(await interval.isDisabled());
+  await frequency.selectOption("repeat");
   await count.fill("3");
   await interval.fill("45");
+  const localRuns=await page.evaluate(()=>Array.from({length:3},(_,i)=>
+    new Date(new Date(document.querySelector("#scheduleAt").value).getTime()+i*45*60000).toLocaleString()));
+  for (const run of localRuns) assert.ok((await preview.textContent()).includes(run));
   await page.locator("#saveSchedule").click();
   await page.locator("#cancelSchedule").waitFor();
   assert.ok((await page.locator("#scheduledDetails").textContent()).startsWith(shortened+" — "));
@@ -50,7 +58,7 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   assert.equal(await count.inputValue(),"3");
   assert.equal(await interval.inputValue(),"45");
   await message.fill("Discard this change");
-  await count.fill("1");
+  await frequency.selectOption("once");
   await page.getByRole("button",{name:"Cancel edit",exact:true}).click();
   await edit.click();
   assert.equal(await message.inputValue(),shortened);
@@ -70,7 +78,12 @@ module.exports = async function verifyScheduledDraft(page,stageAttachment) {
   await edit.click();
   assert.equal(await time.inputValue(),next);
   assert.equal(await message.inputValue(),"Check the updated follow-up");
-  await page.getByRole("button",{name:"Cancel edit",exact:true}).click();
+  await interval.fill("");
+  await frequency.selectOption("once");
+  assert.ok(await interval.isHidden());
+  await page.getByRole("button",{name:"Save changes",exact:true}).click();
+  await edit.waitFor();
+  assert.match(await page.locator("#scheduledDetails").innerText(),/1 remaining/);
   await page.locator("#cancelSchedule").click();
   await page.locator("#schedulePrompt").waitFor();
   assert.equal(await message.inputValue(),raw);

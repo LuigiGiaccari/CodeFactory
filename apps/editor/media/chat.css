@@ -113,6 +113,7 @@ button { cursor:pointer } button:disabled { opacity:.55 } button:focus-visible,s
 #summaryStatus:empty { display:none }
 .inference-section { min-width:0; margin:1.2rem 0; padding-block:.8rem; border-block:1px solid color-mix(in srgb,currentColor 22%,transparent) }
 #inferenceModel { max-width:100% }
+#failedInferences[aria-pressed=true] { border-color:currentColor; font-weight:600 }
 #inferenceChart { display:flex; align-items:stretch; overflow-x:auto; gap:3px; padding:.3rem 2px; min-height:4rem }
 #inferenceChart button { display:flex; flex-direction:column; justify-content:flex-end; padding:0; border:0; flex:0 0 .85rem; height:4rem; border-radius:0; background:color-mix(in srgb,currentColor 7%,transparent) }
 #inferenceChart button[aria-pressed=true] { outline:2px solid currentColor }

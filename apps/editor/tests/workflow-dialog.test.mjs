@@ -31,7 +31,8 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
   };
   get("prompt").form=get("form");
   get("prompt").maxLength=200000;
-  const storage = {getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value),removeItem:key=>saved.delete(key)};
+  const storage = {get length(){return saved.size;},key:i=>[...saved.keys()][i],
+    getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value),removeItem:key=>saved.delete(key)};
   const transport = {postMessage:message=>sent.push(message),onMessage:fn=>{receive=fn;},
     getState:()=>saved.get("state"),setState:state=>saved.set("state",state)};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
@@ -44,7 +45,9 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false}={}) {
     get childElementCount(){return this.children.length;},
     querySelector(selector){return this.children.find(node=>"."+node.className===selector);},
   })};
-  if (transcriptSource) window.createDesktopTranscript=vm.runInNewContext(transcriptSource+"\ncreateDesktopTranscript",{document});
+  if (transcriptSource) window.createDesktopTranscript=vm.runInNewContext(transcriptSource+"\ncreateDesktopTranscript",{
+    document,createTranscriptFind:()=>({close(){}})
+  });
   if (withQueue) window.createDesktopFollowupQueue=vm.runInNewContext(queueScript+"\ncreateDesktopFollowupQueue",{document});
   class Option { constructor(text,value) { this.text=text; this.value=value; } }
   vm.runInNewContext(client==="desktop" ? desktopPaste+"\n"+script : script,{window,document,Option,performance,setTimeout,clearTimeout,localStorage:storage,CustomEvent,crypto:{randomUUID},
@@ -419,6 +422,13 @@ for (const client of ["desktop","editor"]) test(client+" schedules follow-ups, s
   assert.equal(ui.get("scheduleAttachmentNote").hidden,false);
   assert.equal(ui.get("scheduleAttachmentNote").textContent,"This follow-up sends only the message text. Your draft keeps 2 attachments.");
   assert.equal(ui.get("saveSchedule").ariaDescription,ui.get("scheduleAttachmentNote").textContent);
+  assert.equal(ui.get("scheduleFrequency").value,"once");
+  ui.get("scheduleInterval").value="";
+  ui.get("scheduleForm").onsubmit({preventDefault(){}});
+  assert.equal(ui.sent.at(-1).remaining,1);
+  assert.equal("intervalMinutes" in ui.sent.at(-1),false);
+  ui.get("scheduleFrequency").value="repeat";
+  ui.get("scheduleFrequency").onchange();
   ui.get("scheduleCount").value = "3";
   ui.get("scheduleInterval").value = "20";
   ui.get("scheduleForm").onsubmit({preventDefault(){}});
@@ -467,7 +477,8 @@ for (const client of ["desktop","editor"]) test(client+" keeps a stale edit visi
   assert.match(ui.get("scheduledDetails").textContent,/1 remaining/);
   ui.click("editSchedule");
   assert.equal(prompt.value,"Saved follow-up");
-  assert.equal(ui.get("scheduleCount").value,1);
+  assert.equal(ui.get("scheduleFrequency").value,"once");
+  assert.equal(ui.get("scheduleCount").disabled,true);
 });
 
 for (const client of ["desktop","editor"]) test(client+" reserves one composer for a scheduled or foreground turn in either arrival order",()=>{
@@ -1500,5 +1511,52 @@ for (const client of ["editor","desktop"]) {
     assert.equal(address.value,"beta");
     assert.match(address.children.at(-1).text,/Unavailable.*Release/);
     assert.equal(text.value,"Same draft");
+  });
+  test(client+" restores unsent inbox drafts per sender and recipient across restarts",()=>{
+    const saved=new Map(), recipients=[{sessionId:"alpha",title:"Diagnostics"},{sessionId:"beta",title:"Notes"}];
+    let ui=view(client,{saved});
+    function open(id) {
+      ui.receive({type:"clear"});
+      ui.receive({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id});
+      ui.receive({type:"ready",sessions:[],sessionId:id,conversationKey:id,modelCatalog:[],favoriteModels:[],presets:[]});
+      ui.click("mail");
+      ui.receive({type:"inbox",ticket:ui.sent.at(-1).ticket,recipients,messages:[]});
+    }
+    function write(text) {
+      ui.get("mailText").value=text;
+      ui.get("mailText").oninput();
+    }
+    function address(id) {
+      ui.get("recipient").value=id;
+      ui.get("recipient").onchange();
+    }
+    open("handoff");
+    address("alpha"); write("Windows passed");
+    address("beta"); write("Prepare notes");
+    address(""); write("Unaddressed note");
+    address("alpha");
+    open("investigation");
+    assert.equal(ui.get("recipient").value,"");
+    assert.equal(ui.get("mailText").value,"");
+    address("alpha"); write("Someone else's message");
+    ui=view(client,{saved});
+    open("handoff");
+    assert.equal(ui.get("recipient").value,"alpha");
+    assert.equal(ui.get("mailText").value,"Windows passed");
+    ui.click("sendMail");
+    open("investigation");
+    ui.receive({type:"mailDelivered",draftKey:"project.handoff",to:"alpha",text:"Windows passed"});
+    assert.equal(ui.get("mailText").value,"Someone else's message");
+    open("handoff");
+    assert.equal(ui.get("mailText").value,"Unaddressed note");
+    address("beta");
+    assert.equal(ui.get("mailText").value,"Prepare notes");
+    address("alpha");
+    assert.equal(ui.get("mailText").value,"");
+    ui.receive({type:"deletedChatDraft",draftKey:"project.handoff"});
+    open("handoff");
+    assert.equal(ui.get("mailText").value,"");
+    address("beta");
+    assert.equal(ui.get("mailText").value,"");
   });
 }

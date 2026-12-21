@@ -3,6 +3,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
   const dialog = by("newProjectDialog"), name = by("newProjectName");
   const status = by("projectChatStatus");
   const multiDialog = by("multiFolderDialog");
+  const undoFolder = by("undoProjectFolder"), folderStatus = by("projectFolderStatus");
   const search = by("projectChatSearch");
   const searchScope = by("projectSearchScope");
   let project, workspace, sessionId, historyRequest = 0, visible = false, running = false;
@@ -60,7 +61,9 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     pendingSearch = undefined;
   }
   function renderFolders() {
-    const focused = folders.contains(document.activeElement) && document.activeElement.dataset.key;
+    const focused = document.activeElement.dataset;
+    const undoFocused = document.activeElement === undoFolder;
+    const previousRemoval = undoFolder.dataset.path;
     folders.replaceChildren();
     for (const path of project?.folders || []) {
       const disconnected = missing.has(path);
@@ -79,8 +82,27 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
       } else {
         button.prepend(by("projectFolderGlyph").content.cloneNode(true));
       }
-      if (path === focused) button.focus({preventScroll:true});
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "project-remove-folder";
+      remove.textContent = "Remove";
+      remove.dataset.removeFolder = path;
+      remove.disabled = running;
+      remove.setAttribute("aria-label","Remove " + folderLabel(path) + " from project");
+      remove.setAttribute("aria-description","Remove this folder from the project. Its files and saved chats stay on disk. Add the folder back to reopen its chats.");
+      remove.onclick = () => api.postMessage({type:"removeProjectFolder",id:project.id,folder:path});
+      button.parentElement.append(remove);
+      if (path === focused.key || (undoFocused && path === previousRemoval)) button.focus({preventScroll:true});
+      if (path === focused.removeFolder) remove.focus({preventScroll:true});
     }
+    const removed = project?.removedFolder;
+    undoFolder.hidden = !removed;
+    undoFolder.disabled = running;
+    undoFolder.dataset.path = removed?.path || "";
+    let message = removed ? "Removed " + folderName(removed.path) + ". Files and saved chats are kept." : "";
+    if (project && !project.folders.length) message += (message ? " " : "") + "Add a folder to start a conversation.";
+    folderStatus.textContent = message;
+    if (removed && focused.removeFolder === removed.path) undoFolder.focus({preventScroll:true});
     updateNewChatControls();
   }
   async function refreshHistory() {
@@ -195,6 +217,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     by("projectContents").hidden = !project;
     by("projectMultiChat").hidden = !(project?.folders.length > 1);
     if (previousId !== project?.id) missing.clear();
+    if (searchScope.value && !project?.folders.includes(JSON.parse(searchScope.value).folder)) searchScope.value = "";
     renderFolders();
     if (previousId !== project?.id) {
       search.value = "";
@@ -224,6 +247,9 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
   };
   dialog.addEventListener("close",() => by("newProject").focus());
   by("projectAddFolder").onclick = () => api.postMessage({type:"addProjectFolder",id:project.id});
+  undoFolder.onclick = () => {
+    if (!running && project?.removedFolder) api.postMessage({type:"undoProjectFolderRemoval",id:project.id,token:project.removedFolder.token});
+  };
   by("projectNewChat").onclick = () => {
     openProject({folder:workspace,newChat:true});
     openChat();
