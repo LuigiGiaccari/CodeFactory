@@ -1,3 +1,24 @@
+// Textareas display CRLF and CR as LF. Patch only the edited span into the
+// stored follow-up so changing its question preserves the pasted log verbatim.
+function editedQueueText(raw,display,selection,pasted) {
+  const normalize=text=>text.replace(/\r\n?/g,"\n");
+  if (!raw.includes("\r") && !pasted?.includes("\r")) return display;
+  const previous=normalize(raw);
+  const [from,to]=selection || [previous.length,0];
+  let start=0, suffix=0;
+  while (start<Math.min(from,display.length) && previous[start]===display[start]) start++;
+  const maxSuffix=Math.min(previous.length-to,Math.min(previous.length,display.length)-start);
+  while (suffix<maxSuffix && previous.at(-1-suffix)===display.at(-1-suffix)) suffix++;
+  const inserted=display.slice(start,display.length-suffix);
+  function rawOffset(offset) {
+    let index=0;
+    for (let i=0;i<offset;i++,index++) if (raw[index]==="\r" && raw[index+1]==="\n") index++;
+    return index;
+  }
+  return raw.slice(0,rawOffset(start))+(pasted && normalize(pasted)===inserted ? pasted : inserted)+
+    raw.slice(rawOffset(previous.length-suffix));
+}
+
 function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,resume,sendNext}) {
   const list = by("pendingTurns"), header = by("followupQueueHeader"), toggle = by("pauseFollowups");
   let key, paused = false, expanded, edit, state, lastRender;
@@ -56,10 +77,10 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
   }
   function finishEdit(save) {
     const {id,text} = edit;
-    if (save && !text.trim()) return;
+    if (save && (!text.trim() || text.length>200000)) return;
     edit = undefined;
     store(".queueEdit","");
-    if (save) setItems(getItems().map(item => item.id === id ? {...item,text:text.trim()} : item));
+    if (save) setItems(getItems().map(item => item.id === id ? {...item,text} : item));
     else render(state);
     focus(id,"edit");
   }
@@ -123,11 +144,19 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
         input.dataset.queueId = item.id; input.dataset.queueAction = "input";
         controls.set(item.id+":input",input);
         const save = action(item.id,"save","Save",() => finishEdit(true));
-        save.disabled = !input.value.trim();
+        let selection,pasted;
+        input.onpaste=event=>{pasted=event.clipboardData?.getData("text/plain");};
+        input.onbeforeinput=()=>{selection=[input.selectionStart,input.selectionEnd];};
+        function validate() {
+          save.disabled = !edit.text.trim() || edit.text.length>200000;
+          save.title=edit.text.length>200000 ? "Shorten this follow-up to 200,000 characters." : "";
+        }
+        validate();
         input.oninput = () => {
-          edit.text = input.value;
+          edit.text = editedQueueText(edit.text,input.value,selection,pasted);
+          selection=pasted=undefined;
           store(".queueEdit",JSON.stringify(edit));
-          save.disabled = !edit.text.trim();
+          validate();
         };
         input.onkeydown = event => {
           if (event.key === "Escape" || event.key === "Enter" && (event.ctrlKey || event.metaKey)) {

@@ -3,7 +3,8 @@ import { accountBudgetReader } from "./provider-budget.js";
 import { classifyRequest, completionOptions } from "./classify.js";
 import { decideRoute, decisionCompletion } from "./decision-router.js";
 import { fileTurnFailure, issueReporting, prepareIssue, publishIssue } from "./issues.js";
-import { defaultProfilePath, loadProfile, listModels, modelCatalog } from "./profile.js";
+import { defaultProfilePath, loadProfile, listModels, modelCatalog, priceTier } from "./profile.js";
+import { budgetPause, checkedBudget, requestInspector } from "./request-insights.js";
 import { writeReport } from "./reports.js";
 import { automaticInputLimit, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
@@ -25,7 +26,7 @@ import { captureEdit, captureEdits, restartActions } from "./restart.js";
 import { collectRules, focusOn, instructionsChanged, privateRuleFilter, privateToolArguments, rulePaths } from "./rules.js";
 import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
-import { attachmentLayout, readSelection, readImage, turnAttachments } from "./attachments.js";
+import { attachmentLayout, readSelection, readImage, readWorkspaceImage, turnAttachments, viewImageTool } from "./attachments.js";
 import { trackTurn } from "./turn-activity.js";
 import { runSideQuestion } from "./side-question.js";
 import { projectContext } from "./project-context.js";
@@ -51,26 +52,53 @@ function conversationCost(session, includeModels = false) {
   const {models,...summary} = summarizeCosts(session.ledger || [],session.archivedCosts);
   const partialHistory = session.partialCostHistory || !Array.isArray(session.ledger);
   const display = formatCostSummary(summary) + (partialHistory ? " Earlier calls have no accounting data." : "");
-  return { ...summary, ...(includeModels ? {models} : {}), partialHistory, display };
+  return { ...summary, partialHistory, display, ...(includeModels && {models}),
+    ...(session.spendingBudget && {budget:session.spendingBudget}) };
 }
 
-function meteredProvider(config, session, save) {
+function meteredProvider(config, session, save, {inspector,root,previewFilter,approveBudget}) {
   if (!Array.isArray(session.ledger)) { session.ledger = []; session.partialCostHistory = true; }
   let writing = Promise.resolve();
-  function record(entry) {
-    const operation = writing.then(() => {
-      session.ledger.push(entry);
-      return save();
-    });
+  function write(action) {
+    const operation = writing.then(action);
     writing = operation.catch(() => {});
     return operation;
   }
+  function record(entry) {
+    return write(()=>{ session.ledger.push(entry); return save(); });
+  }
+  let pendingApproval, refused;
+  async function raise(pause,signal) {
+    const approved=pause.next>pause.spent && pause.next<=Number.MAX_SAFE_INTEGER && await approveBudget?.(pause);
+    signal?.throwIfAborted();
+    if (approved !== true) {
+      refused=Object.assign(Error("Conversation budget reached ("+pause.currency+" "+pause.amount+
+        "). Raise the threshold in Usage to continue."),{code:"BUDGET_REACHED"});
+      throw refused;
+    }
+    await write(()=>{
+      session.spendingBudget=checkedBudget({currency:pause.currency,amount:pause.next});
+      return save();
+    });
+  }
   return async (kind, options) => {
-    const { pricing, promptCache } = config.models.find(entry => entry.id === options.model) ?? {};
+    const model = config.models.find(entry => entry.id === options.model) ?? {};
+    const { pricing, promptCache } = model;
+    // Concurrent investigators may finish and record spend while the user
+    // reviews a raise. Recheck immediately before dispatching the next call.
+    while (session.spendingBudget && priceTier(model)!=="free") {
+      options.signal?.throwIfAborted();
+      if (refused) throw refused;
+      const pause=budgetPause(session.spendingBudget,conversationCost(session));
+      if (!pause && !pendingApproval) break;
+      pendingApproval ??= raise(pause,options.signal).finally(()=>{pendingApproval=undefined;});
+      await pendingApproval;
+    }
     let response;
+    const onRequest=body=>inspector.capture(root,session.sessionId,kind,body,previewFilter());
     try {
-      response = kind === "routing-decision" ? await decisionCompletion(options) :
-        await complete({ ...options, promptCache, cacheHistory: kind === "completion" });
+      response = kind === "routing-decision" ? await decisionCompletion({...options,onRequest}) :
+        await complete({ ...options, onRequest, promptCache, cacheHistory: kind === "completion" });
     }
     catch (error) {
       if (error.requestStarted) {
@@ -83,7 +111,11 @@ function meteredProvider(config, session, save) {
   };
 }
 
-const readTools = new Set(["read_file","search_workspace","editor_context","recall_memory","chat_evidence","project_read","project_search","list_jobs","job_output"]);
+const readTools = new Set(["read_file","view_image","search_workspace","editor_context","recall_memory","chat_evidence","project_read","project_search","list_jobs","job_output"]);
+function imageRoute(config, request) {
+  const routing={...request,hasImages:true,diagnostic:true};
+  return applyWorkerBudget(resolveSelection(config,routing),selectRoute(config,routing),[],[],true);
+}
 // Tool IDs belong to one assistant message. Some providers reuse them in later turns.
 function interruptedToolResults(messages, end = messages.length) {
   const answered = new Set();
@@ -121,6 +153,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const approveEdit = approvalFor(permissions?.edit,input.approveEdit,input.allowAutoEdit);
   const approveCommand = approvalFor(permissions?.commands,input.approveCommand,input.allowAutoCommand);
   const attachment=input.prepared;
+  const workspaceImages=[];
+  let viewedTokens=0;
   const selectionPaths = toolsEnabled ? attachment.selectionPaths : [];
   let paths = input.paths == null
     ? rulePaths(selectionPaths).reduce(focusOn, rulePaths(session.rulePaths ?? []))
@@ -132,7 +166,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     const filter=attachment.sections.length ? secondaryText(config,privateLines) : privateRuleFilter(privateLines);
     return text=>{
       if (typeof text!=="string") return text;
-      for (const image of attachment.images) text=text.replaceAll(image.url,"[image omitted]").replaceAll(image.base64,"[image omitted]");
+      for (const image of [...attachment.images,...workspaceImages]) text=text.replaceAll(image.url,"[image omitted]").replaceAll(image.base64,"[image omitted]");
       return filter(text);
     };
   };
@@ -183,6 +217,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
     ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(renameDefinition?[renameDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools,investigationTool] : [])] : [];
   if (toolsEnabled && input.stopSchedule) tools.push(stopScheduleTool);
   const effectiveRequest = directive ? {...request,content:request.content.slice(directive.prefix)} : request;
+  if (toolsEnabled && imageRoute(config,{...features,model,profile,mode:session.mode,prompt:effectiveRequest.content,
+    estimatedTokens:0}).candidates.length) tools.push(viewImageTool);
   const live = new Map([[storedRequest,effectiveRequest]]);
   const liveMessage = message => {
     if (live.has(message)) return live.get(message);
@@ -210,10 +246,19 @@ async function runTurn(config, home, session, root, save, request, input, permis
       if ((message.tool_calls || message.role === "tool") && history[index+1]?.role !== "tool")
         result.push(...interruptedToolResults(history,index+1));
     }
+    if (includeImages && workspaceImages.length) {
+      // Chat Completions accepts image parts on user messages. Keep all tool replies
+      // together, then supply their labeled images only in the live provider view.
+      const lastTool=result.findLastIndex(message=>message.role==="tool");
+      result.splice(lastTool<0 ? result.length : lastTool+1,0,{role:"user",content:workspaceImages.flatMap(image=>[
+        {type:"text",text:"Workspace image returned by view_image: "+image.label},
+        {type:"image_url",image_url:{url:image.url}}
+      ])});
+    }
     return result;
   };
   const toolTokens = tools.length ? estimateTokens(tools) : 0;
-  const estimateInput = () => estimateTokens(providerMessages()) + attachment.tokens + toolTokens;
+  const estimateInput = () => estimateTokens(providerMessages()) + attachment.tokens + viewedTokens + toolTokens;
   const routing = { stickyModelId:session.lastModel, ...features, prompt:effectiveRequest.content, profile, model, mode:session.mode,
     hasImages:attachment.images.length>0 || features.hasImages, estimatedTokens:estimateInput() };
   // Resolve aliases and the candidate pool against the actual draft before spending its memory budget.
@@ -244,7 +289,11 @@ async function runTurn(config, home, session, root, save, request, input, permis
         preview.excluded.context.length>0 && preview.candidates.every(id=>preview.excluded.context.includes(id))};
   }
   const { activity } = input;
-  const trackedCall = meteredProvider(config, session, save);
+  const trackedCall = meteredProvider(config, session, save, {inspector:input.inspector,root,approveBudget:input.approveBudget,
+    previewFilter:()=>{
+      const redact=secondaryText(config,[...privateLines,...(notes ? [notes] : [])]);
+      return text=>redact(clean(text));
+    }});
   const decisionOptions = {signal,cache:new Map(),complete:options=>trackedCall("routing-decision",options)};
   function choose(request,route,task) {
     if (!experiment || route.candidates.length <= 1) return route;
@@ -376,7 +425,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     activity.phase("compaction",{model:selected});
     return compactContext({config, model:selected, session, reason, trackedCall, save, signal,
       allowSummary:(id,messages)=>withinWorkerBudget({...selection,fixed:selection.fixed===id},id,messages),
-      resolve:liveMessage,reservedTokens:toolTokens+attachment.tokens+estimateTokens(systemMessages()),clean:secondaryText(config,privateLines)});
+      resolve:liveMessage,reservedTokens:toolTokens+attachment.tokens+viewedTokens+estimateTokens(systemMessages()),clean:secondaryText(config,privateLines)});
   };
   const threshold = config.compaction?.threshold ?? 0.9;
   const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
@@ -408,6 +457,23 @@ async function runTurn(config, home, session, root, save, request, input, permis
       if (approved !== true) return {content:"The user did not approve this read."};
     }
     if (mcp?.definitions.some(tool => tool.function.name === call.name)) return {content:await mcp.invoke(call)};
+    if (call.name === "view_image") {
+      if (!known) throw Error("No eligible image-capable model. Select a model or routing profile with image support.");
+      if (workspaceImages.length+attachment.images.length>=8) throw Error("Use up to eight images per turn.");
+      const args=JSON.parse(call.arguments);
+      if (!args || typeof args.path!=="string" || Object.keys(args).length!==1)
+        throw Error("Provide only an image path relative to the primary workspace.");
+      const image=await readWorkspaceImage(root,args.path);
+      signal?.throwIfAborted();
+      const bytes=attachment.images.reduce((sum,item)=>sum+Buffer.byteLength(item.base64,"base64"),image.size);
+      if (workspaceImages.reduce((sum,item)=>sum+item.size,bytes)>8*1024*1024) throw Error("Use up to 8 MiB of images per turn.");
+      const next=imageRoute(config,{...routing,estimatedTokens:estimateInput()+image.tokens});
+      if (!next.candidates.length) throw Error("The image exceeds the available image-capable route's input limit.");
+      workspaceImages.push(image);
+      viewedTokens+=image.tokens;
+      nextImageRoute=next;
+      return {content:"Opened workspace image "+image.label+" for this turn."};
+    }
     if (known && permissions && (call.name === "investigate" || jobTools.some(tool=>tool.function.name===call.name))) {
       const output = call.name === "investigate" ? await investigate(call) : await runJob(call);
       const redact = secondaryText(config,privateLines);
@@ -441,7 +507,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
   const eligible = selectMain(false);
   if (!eligible.candidates.length) throw Error("This request exceeds the automatic worker input budget.");
-  const choice = await choose(routing,eligible,input.prompt ?? "");
+  let choice = await choose(routing,eligible,input.prompt ?? ""), nextImageRoute;
   const attempted = [];
   let current = 0;
   let fullText = "";
@@ -548,7 +614,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       tool_calls:result.toolCalls.map(c => ({id:c.id,type:"function",function:{name:c.name,arguments:c.arguments}}))};
     const stored = {...assistant,content:clean(assistant.content),tool_calls:assistant.tool_calls.map((c,i) => {
       if (isMemory(result.toolCalls[i])) return {...c,function:{...c.function,arguments:"{}"}};
-      const args = privateLines.size || attachment.sections.length ? privateToolArguments(c.function.arguments,clean) : c.function.arguments;
+      const args = privateLines.size || attachment.sections.length || workspaceImages.length ? privateToolArguments(c.function.arguments,clean) : c.function.arguments;
       return {...c,function:{...c.function,arguments:args}};
     })};
     messages.push(stored);
@@ -571,6 +637,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
       messages.push(record);
       if (record.content !== content) live.set(record, {...record,content});
     }
+    if (nextImageRoute) {
+      choice=nextImageRoute;
+      nextImageRoute=undefined;
+      current=0;
+      routing.hasImages=true;
+    }
     await save();
   }
   throw new Error("Session reached the tool turn limit.");
@@ -580,6 +652,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
   home = dataHome(), preferencesHome = home } = {}) {
   const file = await fs.realpath(profilePath);
   const config = await loadProfile(file);
+  const inspector = requestInspector();
   const mcpSettings = mcpProfileSettings(file,config);
   const router = routerPreferences(preferencesHome,file,config);
   async function routingConfig(root) {
@@ -588,6 +661,29 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
   }
   return {
     readSelection, readImage,
+    async requestInsights({workspace,sessionId}) {
+      if (!sessionId) return {requests:[],budget:null};
+      const root=await fs.realpath(workspace || process.cwd());
+      const session=await readManifest(home,root,sessionId);
+      return {requests:inspector.read(root,sessionId),budget:session.spendingBudget ?? null};
+    },
+    async setConversationBudget({workspace,sessionId,budget,previousBudget,mode,actPermissions}) {
+      const next=checkedBudget(budget);
+      return withWorktreeRun(home,workspace,()=>withActiveSession(home,workspace,sessionId,async (session,_root,save)=>{
+        const current=session.spendingBudget;
+        if (previousBudget!==undefined && (previousBudget?.amount!==current?.amount || previousBudget?.currency!==current?.currency))
+          throw Error("The conversation budget changed. Reopen Usage and review its current value.");
+        if (!sessionId) {
+          session.promptDraft=true;
+          session.mode=validMode(mode ?? "act");
+          applyDraftPermissions(session,{actPermissions});
+        }
+        if (next) session.spendingBudget=next;
+        else delete session.spendingBudget;
+        await save();
+        return {sessionId:session.sessionId,budget:next};
+      },preferencesHome));
+    },
     providerBudget: accountBudgetReader(config.connection),
     responseDetail: ({workspace,value}={}) => responseDetail(preferencesHome,workspace,value),
     ...mcpSettings.actions,
@@ -680,7 +776,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         session.mode = validMode(session.mode ?? input.mode ?? "act");
         const {privateLines} = await collectRules({config,root,includeProject:false});
         try {
-          const result = await suggest({config,session,input,trackedCall:meteredProvider(config,session,save),
+          const result = await suggest({config,session,input,trackedCall:meteredProvider(config,session,save,{
+            inspector,root,previewFilter:()=>secondaryText(config,privateLines),approveBudget:input.approveBudget}),
             clean:secondaryText(config,privateLines)});
           if (reply) {
             input.signal?.throwIfAborted();
@@ -695,15 +792,15 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         }
       },preferencesHome));
     },
-    async compact({ workspace, sessionId, profile, model: requestedModel, signal, includeModels }) {
+    async compact({ workspace, sessionId, profile, model: requestedModel, signal, includeModels, approveBudget }) {
       if (!sessionId) throw new Error("Select a conversation.");
       return withWorktreeRun(home, workspace, () => withActiveSession(home, workspace, sessionId, async (session, root, save) => {
         const config = await routingConfig(root);
         const selection = resolveSelection(config,{profile,model:requestedModel});
         const summaryModel = selection.fixed === undefined ? undefined : requireModel(config,requestedModel);
         const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config,{profile:selection.group.id}).model;
-        const trackedCall = meteredProvider(config, session, save);
         const {privateLines} = await collectRules({config,root,includeProject:false});
+        const trackedCall = meteredProvider(config, session, save, {inspector,root,approveBudget,previewFilter:()=>secondaryText(config,privateLines)});
         const compacted = await compactContext({config, model, requestedSummaryModel:summaryModel, session, reason:"manual", trackedCall, save, signal,
           allowSummary:(id,messages)=>withinWorkerBudget(selection,id,messages),
           clean:secondaryText(config,privateLines)});
@@ -716,7 +813,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     presetLabels: () => Object.fromEntries(config.profiles
       .filter(group => typeof group.displayName === "string" && group.displayName.trim())
       .map(group => [group.id,group.displayName.trim()])),
-    canRouteImages: selection => selectRoute(config,{...selection,hasImages:true,diagnostic:true}).candidates.length > 0,
+    canRouteImages: selection => imageRoute(config,selection).candidates.length > 0,
     route(options) {
       const directive = turnModel(config,options?.prompt);
       return selectRoute(withRouterPriorities(config,router.readSync()),directive
@@ -774,7 +871,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           const routeConfig = await routingConfig(root);
           return runSideQuestion(session,save,(scratch,saveExchange,userIndex) =>
             runConversation(routeConfig,home,scratch,root,saveExchange,request,
-              {...input,prepared,activity,work:{files:[],commands:[]},preferencesHome,steering:undefined,
+              {...input,prepared,activity,inspector,work:{files:[],commands:[]},preferencesHome,steering:undefined,
                 onAttachmentReceipt:receipt => input.onAttachmentReceipt?.({...receipt,index:userIndex})}));
         }
         applyDraftPermissions(session,input);
@@ -786,9 +883,9 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         } else session.mode = validMode(input.mode ?? session.mode ?? "act");
         const previousTurn = session.restartTurns?.at(-1);
         const work={files:[],commands:[]};
-        try { return await runConversation(await routingConfig(root), home, session, root, save, request, {...input,prepared,activity,work,preferencesHome}); }
+        try { return await runConversation(await routingConfig(root), home, session, root, save, request, {...input,prepared,activity,work,preferencesHome,inspector}); }
         catch (error) {
-          session.outcome = input.signal?.aborted ? "cancelled" : "failed";
+          session.outcome = input.signal?.aborted || error.code==="BUDGET_REACHED" ? "cancelled" : "failed";
           const turn = session.restartTurns?.at(-1);
           if (turn && turn !== previousTurn) {
             turn.metrics = activity.finish(session.outcome);
