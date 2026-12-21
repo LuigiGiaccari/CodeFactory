@@ -112,6 +112,11 @@
   const setProjectsVisible = createProjectsPane(by,api,showProjects,() => {
     if (narrow.matches) collapse();
     by("prompt").focus();
+  },sidebarRenameButton);
+  const hierarchy = createConversationHierarchy(by,api,sidebarRenameButton,() => {
+    if (!filter.value.trim() && !draftsOnly) renderSessions();
+  },() => {
+    if (narrow.matches) collapse();
   });
   let attentionTicket = 0;
   function showPendingCount(count) {
@@ -219,15 +224,19 @@
     if (message.type === "pullWatchlistChanged" && expanded && view === "attention") void displayWatches();
     if (message.type === "attentionChanged" || message.type === "location" || message.type === "ready") void refreshAttention();
     if (message.type === "desktopSetup") {
+      hierarchy.setSetup(message);
       const project = message.projects?.find(item => item.id === message.projectId);
       by("attentionScope").textContent = project?.name || message.activePath || message.workspace || "";
     }
+    if (["desktopSetup","attentionChanged","projectHistoryChanged","sidebarSessions","sidebarHistoryChanged","ready"].includes(message.type))
+      void hierarchy.refresh();
     if (message.type === "showAttentionConversation") {
       views.conversations[0].click();
       if (narrow.matches) collapse();
       by("prompt").focus();
     }
   });
+  window.addEventListener("focus",() => void hierarchy.refresh());
   function openWorkspaceFile(path,line,column,options) {
     expanded = true;
     views.files[0].click();
@@ -314,8 +323,9 @@
       pickerOrigin=undefined;
       clearHighlight();
     }
-    selectResizablePane(expanded && !narrow.matches ? view : null);
+    selectResizablePane(expanded && !narrow.matches ? view : null, views[view][0]);
     setProjectsVisible(expanded && view === "projects");
+    hierarchy.setVisible(expanded && view === "conversations");
     if (view === "attention") {
       void refreshAttention();
       if (expanded) void displayWatches();
@@ -400,17 +410,35 @@
     event.preventDefault();
     event.stopPropagation();
   });
-  by("sideNameAction").onclick = () => {
-    const session = sessionItems.find(item => item.sessionId === menuFor);
-    rowMenu.hidePopover();
-    if (!session) return;
-    renaming = {workspaceKey,sessionId:session.sessionId};
-    nameInput.value = session.title || "";
+  function sidebarRenameButton(target,title) {
+    const trigger = button("",() => {
+      const container = trigger.closest("ul,.side-group-heading");
+      openRename(target,title,() => trigger.isConnected ? trigger :
+        container?.querySelector('button[data-rename-key="'+CSS.escape(trigger.dataset.renameKey)+'"]'));
+    });
+    trigger.className = "side-rename-button";
+    trigger.dataset.renameKey = JSON.stringify([target.projectId,target.folder,target.treeId,target.sessionId]);
+    label(trigger,"Rename "+(target.sessionId ? "conversation " : "project ")+title);
+    trigger.setAttribute("aria-haspopup","dialog");
+    trigger.append(by("sideRenameGlyph").content.cloneNode(true));
+    return trigger;
+  }
+  function openRename(target,title,returnFocus) {
+    const isProject = !target.sessionId;
+    renaming = {target,returnFocus};
+    by("sideNameHeading").textContent = isProject ? "Rename project" : "Rename conversation";
+    by("sideNameLabel").textContent = isProject ? "Project name" : "Conversation title";
+    nameInput.value = title || "";
     by("sideNameError").textContent = "";
     by("sideNameSave").disabled = !nameInput.value.trim();
     renameDialog.showModal();
     nameInput.focus();
     nameInput.select();
+  }
+  by("sideNameAction").onclick = () => {
+    const session = sessionItems.find(item => item.sessionId === menuFor);
+    rowMenu.hidePopover();
+    if (session) openRename({workspaceKey,sessionId:session.sessionId},session.title,() => triggerFor(session.sessionId));
   };
   by("sidePinAction").onclick = async () => {
     const request = {sessionId:menuFor,workspaceKey,action:by("sidePinAction").textContent === "Pin" ? "pin" : "unpin"};
@@ -419,25 +447,29 @@
     try { await api.organizeConversation(request); }
     catch (error) { if (workspaceKey === request.workspaceKey) by("sideOrganizeStatus").textContent = errorText(error); }
   };
-  nameInput.oninput = () => { by("sideNameSave").disabled = !nameInput.value.trim(); };
+  nameInput.oninput = () => { by("sideNameSave").disabled = renaming?.saving || !nameInput.value.trim(); };
   by("sideNameForm").onsubmit = async event => {
     event.preventDefault();
     const request = renaming;
-    if (!request || !nameInput.value.trim()) return;
+    if (!request || request.saving || !nameInput.value.trim()) return;
+    request.saving = true;
     by("sideNameSave").disabled = true;
     try {
-      await api.organizeConversation({...request,action:"rename",title:nameInput.value.trim()});
+      const title = nameInput.value.trim();
+      if (request.target.sessionId) await api.organizeConversation({...request.target,action:"rename",title});
+      else await api.renameProject(request.target.projectId,title);
       if (renaming === request && renameDialog.open) renameDialog.close();
     } catch (error) {
       if (renaming === request) {
+        request.saving = false;
         by("sideNameError").textContent = errorText(error);
-        by("sideNameSave").disabled = false;
+        by("sideNameSave").disabled = !nameInput.value.trim();
       }
     }
   };
   by("sideNameCancel").onclick = () => renameDialog.close();
   renameDialog.addEventListener("close",() => {
-    if (renaming?.workspaceKey === workspaceKey) (triggerFor(renaming.sessionId) || filterToggle).focus();
+    (renaming?.returnFocus() || (viewPicker.offsetWidth ? viewPicker : views[view][0])).focus({preventScroll:true});
     renaming = undefined;
   });
   function clearSearchHit() {
@@ -679,25 +711,21 @@
       }
       existing.delete(id);
       const row = item.firstElementChild;
-      if (draft) {
-        row.setAttribute("aria-label",name+" · Unsent");
-        row.removeAttribute("title");
-        row.setAttribute("aria-description",hasText && hasAttachments ? "Unsent text and attachments. Open to continue your message."
-          : hasText ? "Unsent text. Open to continue writing." : "Unsent attachments. Open to review them.");
-      } else {
-        row.removeAttribute("aria-description");
-        label(row,name);
-      }
+      row.setAttribute("aria-label",draft ? name+" · Unsent" : name);
       row.disabled = locked;
       if (id === (activeId || "new")) row.setAttribute("aria-current","true");
       else row.removeAttribute("aria-current");
-      if (row.firstElementChild.textContent !== name) row.firstElementChild.textContent = name;
+      const text = row.querySelector(".side-title");
+      if (text.textContent !== name) text.textContent = name;
+      const draftHelp = hasText && hasAttachments ? "Unsent text and attachments. Open to continue your message."
+        : hasText ? "Unsent text. Open to continue writing." : hasAttachments ? "Unsent attachments. Open to review them." : "";
+      showSidebarStatus(row,hierarchy.status(id) || session,draftHelp);
       const oldMarker = row.querySelector(".side-draft-marker");
       if (draft && !oldMarker) {
         const marker = document.createElement("span");
         marker.className = "side-draft-marker";
         marker.textContent = "Unsent";
-        row.firstElementChild.after(marker);
+        text.after(marker);
       } else if (!draft) oldMarker?.remove();
       const date = new Date(session.updatedAt);
       const oldTime = row.querySelector("time");
@@ -743,12 +771,12 @@
     } else renderSavedSessions(list,pinnedList);
     const hasPins = !!pinnedList.childElementCount;
     pinnedList.hidden = !hasPins;
-    by("sideHistoryHeading").textContent = draftsOnly ? "Drafts" : query ? "Search results" : hasPins ? "Pinned" : "Recent";
-    by("sideRecentHeading").hidden = !hasPins || !list.childElementCount;
-    list.setAttribute("aria-label",query ? "Matching conversations" : draftsOnly ? "Draft conversations" : "Recent conversations");
+    by("sidePinnedHeading").hidden = !hasPins;
+    by("sideHistoryHeading").textContent = draftsOnly ? "Drafts" : query ? "Search results" : "Chats";
+    list.setAttribute("aria-label",query ? "Matching conversations" : draftsOnly ? "Draft conversations" : "Saved conversations");
+    hierarchy.render(!!query || draftsOnly,locked,list.childElementCount + pinnedList.childElementCount);
     if (rowMenu.matches(":popover-open") && !triggerFor(menuFor)) rowMenu.hidePopover();
-    const notice = query ? searchNotice : list.childElementCount || hasPins ? "" :
-      draftsOnly ? "No unfinished drafts in this workspace." : "No conversations yet.";
+    const notice = query ? searchNotice : draftsOnly && !list.childElementCount ? "No unfinished drafts in this workspace." : "";
     by("sideSessionEmpty").hidden = !notice;
     by("sideSessionEmpty").textContent = notice;
     (oldAction ? triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
@@ -1531,8 +1559,7 @@
       if (m.type === "finished" && m.work?.files.length && changedFiles.active()) void changedFiles.refresh();
       if (locked) {conversationKey = m.conversationKey;clearHighlight();}
       else updateSelection();
-      for (const row of by("sideConversationPane").querySelectorAll(".side-session-list button:not(.side-row-actions)"))
-        row.disabled = locked;
+      renderSessions();
     } else if (m.type === "browserState") browserState(m);
   });
   updateLayout();

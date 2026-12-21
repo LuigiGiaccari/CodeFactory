@@ -1,7 +1,12 @@
 function createPaneResizer(updateBrowserBounds) {
   const divider = document.getElementById("sideDivider");
   const sidebar = document.getElementById("workspaceSidebar");
-  const minimum = { files: 240, browser: 280 };
+  const minimum = () => {
+    if (view === "browser") return 280;
+    if (view === "files") return 240;
+    // Wide windows include a 52px icon rail alongside the navigation tree.
+    return innerWidth >= 1100 ? 256 : 204;
+  };
   const chatMinimum = 400;
   const key = () => "codefactory.paneWidth." + view;
   const maximum = () => innerWidth - chatMinimum;
@@ -10,7 +15,7 @@ function createPaneResizer(updateBrowserBounds) {
   function apply(width) {
     const style = document.body.style;
     if (Number.isFinite(width)) {
-      width = Math.max(minimum[view], Math.min(maximum(), Math.round(width)));
+      width = Math.max(minimum(), Math.min(maximum(), Math.round(width)));
       style.setProperty("--side-width", width + "px");
     } else {
       style.removeProperty("--side-width");
@@ -22,6 +27,7 @@ function createPaneResizer(updateBrowserBounds) {
 
   function restore() {
     if (!view) return;
+    divider.setAttribute("aria-valuemin", minimum());
     divider.setAttribute("aria-valuemax", maximum());
     const stored = Number(localStorage.getItem(key()));
     apply(stored > 0 ? stored : undefined);
@@ -69,7 +75,7 @@ function createPaneResizer(updateBrowserBounds) {
     if (drag && event.key === "Escape") { endDrag(false); return; }
     if (!view || drag) return;
     const width = Number(divider.getAttribute("aria-valuenow"));
-    const targets = { ArrowLeft: width - 16, ArrowRight: width + 16, Home: minimum[view], End: maximum() };
+    const targets = { ArrowLeft: width - 16, ArrowRight: width + 16, Home: minimum(), End: maximum() };
     if (!Object.hasOwn(targets, event.key)) return;
     event.preventDefault();
     apply(targets[event.key]);
@@ -80,14 +86,13 @@ function createPaneResizer(updateBrowserBounds) {
   window.addEventListener("storage", event => {
     if (view && !drag && (event.key === key() || event.key === null)) restore();
   });
-  return function selectPane(name) {
+  return function selectPane(name, tab) {
     endDrag(false);
-    view = Object.hasOwn(minimum, name) ? name : undefined;
+    view = name;
     divider.hidden = !view;
     if (!view) { document.body.style.removeProperty("--side-width"); return; }
-    divider.setAttribute("aria-label", view === "files" ? "Files pane width" : "Browser pane width");
-    divider.setAttribute("aria-controls", view === "files" ? "sideFilesPane" : "sideBrowserPane");
-    divider.setAttribute("aria-valuemin", minimum[view]);
+    divider.setAttribute("aria-label", tab.title + " pane width");
+    divider.setAttribute("aria-controls", tab.getAttribute("aria-controls"));
     restore();
   };
 }
