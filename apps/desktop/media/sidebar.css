@@ -145,12 +145,20 @@ body.side-collapsed #workspaceSidebar { display:none }
 #commandStatus:empty { display:none }
 #matchNavigation:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center }
 #fileTextSkipped:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
+.file-text-query { display:flex; align-items:stretch; gap:6px }
+.file-text-query input { flex:1; min-width:0 }
+#fileTextFilters { display:inline-flex; align-items:center; gap:7px; background:var(--field); color:var(--secondary); font:500 var(--type-control) var(--ui) }
+#fileTextFilters[hidden] { display:none }
+#fileTextFilters::after { content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg) }
+#fileTextFilters[aria-expanded="true"]::after { transform:translateY(1px) rotate(225deg) }
+#fileTextChips:not(:empty) { display:flex; flex-wrap:wrap; gap:4px; margin:6px 0 }
+#fileTextChips button { display:flex; align-items:center; gap:6px; max-width:100%; min-height:24px; padding:2px 8px; border-radius:12px; background:var(--field); color:var(--text); font:500 var(--type-meta) var(--ui) }
+#fileTextChips button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#fileTextChips button::after { content:"×" / ""; color:var(--secondary) }
 #fileTextScope:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr)); gap:8px; margin:8px 0 }
-#fileTextScope label, #quickOpenDialog .file-repository:not([hidden]) { display:grid; gap:4px; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#fileTextScope label, .file-repository:not([hidden]) { display:grid; gap:4px; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
 #fileTextScope input, .file-repository select { width:100% }
-#fileTextScope .file-repository { grid-column:1 / -1 }
-#fileTextScope .file-repository[hidden] { display:none }
-#quickOpenDialog .file-repository:not([hidden]) { margin:8px 0 }
+.file-repository:not([hidden]) { margin:8px 0 }
 #fileTextResults { max-height:48vh; overflow:auto }
 .file-text-group { padding:8px 0 }
 .file-text-group + .file-text-group { border-top:1px solid var(--side-edge) }
@@ -207,6 +215,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideProjectsPane li button.project-remove-folder { width:auto; flex:none; padding:4px 6px; color:var(--secondary); font-size:.77rem }
 #projectFolderStatus:empty { display:none }
 #workspaceSidebar button.side-rename-button { display:grid; place-items:center; width:26px; height:26px; flex:none; padding:3px; background:transparent; color:var(--secondary) }
+#workspaceSidebar button.side-new-chat { display:grid; place-items:center; flex:none; width:26px; height:26px; padding:0; background:transparent; color:var(--secondary); font-size:1.15rem }
 #workspaceSidebar .side-rename-button .ui-icon { width:14px; height:14px }
 #sideNameForm label { font-size:.85rem; color:var(--secondary) }
 #sideNameInput { width:100%; padding:7px 9px }

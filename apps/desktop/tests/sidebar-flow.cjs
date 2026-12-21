@@ -27,7 +27,7 @@ module.exports = async function verifySidebar(app,page,workspace) {
   } finally { await page.mouse.up(); }
   await page.waitForFunction(id=>document.getElementById("sessions").value===id,saved);
   const recent = page.getByRole("heading", { name:"Chats", exact:true });
-  const create = page.getByRole("button", { name:"New conversation", exact:true });
+  const create = page.getByRole("button", { name:"New conversation without a project", exact:true });
   const recentBox = await recent.boundingBox(), createBox = await create.boundingBox();
   assert(recentBox && createBox && recentBox.x < createBox.x &&
     recentBox.y + recentBox.height >= createBox.y && createBox.y + createBox.height >= recentBox.y);

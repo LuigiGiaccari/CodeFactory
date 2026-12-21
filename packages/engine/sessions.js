@@ -238,6 +238,12 @@ export async function organizeSession(home, workspace, {sessionId,action,title})
   });
 }
 
+export async function hasConversationRename(home, workspace, sessionId) {
+  const stem = await preferenceStem(home,workspace,sessionId);
+  try { await fs.access(stem+".title"); return true; }
+  catch (error) { if (error.code === "ENOENT") return false; throw error; }
+}
+
 export { publishJournal };
 
 export async function acknowledgeAttention(home,workspace,{sessionId,updatedAt}) {

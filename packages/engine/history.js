@@ -204,7 +204,7 @@ export async function suggestionEntries(session,followup,signal,home) {
 
 // Yield only the records shown in chat. Both paging and search use the raw
 // journal index so links survive segmentation and skipped tool messages.
-export async function* visibleMessages(home,manifest,before,signal,workTurns,first=0) {
+export async function* visibleMessages(home,manifest,before,signal,terminalTurns,first=0) {
   const parts = descriptors(manifest,"messages");
   let end = partCount(parts) + manifest.messages.length;
   if (before === undefined) before = end;
@@ -215,7 +215,7 @@ export async function* visibleMessages(home,manifest,before,signal,workTurns,fir
     // Archive segments filled with tool output can be much larger than the
     // conversation on screen. Older descriptors have no hint and are read.
     const hidden = i < parts.length && parts[i].hasVisibleText === false;
-    if (before > start && (!hidden || workTurns?.size)) {
+    if (before > start && (!hidden || terminalTurns?.size)) {
       const rows = i === parts.length ? manifest.messages : hidden ? [] : await readPart(home,parts[i]);
       for (let index=Math.min(before,end)-1;index>=Math.max(start,first);index--) {
         // Legacy unsegmented journals may have no disk reads between thousands
@@ -230,12 +230,14 @@ export async function* visibleMessages(home,manifest,before,signal,workTurns,fir
           yield {index,role:row.role,text,...(row.role === "assistant" && row.tool_calls?.length && {thinking:true}),
             ...(row.sideQuestion && {sideQuestion:true}),
             ...(row.steering && {steering:true}),
-            ...(row.sideQuestion && row.attachments && {attachments:row.attachments})};
-        else if (workTurns?.has(index)) {
-          // A stopped generation can have confirmed work without a final
-          // provider reply. Display that work at its own tool boundary.
-          const stopped=workTurns.get(index).metrics?.outcome === "cancelled";
-          yield {index,role:"assistant",text:stopped ? "Turn stopped." : "Turn failed."};
+            ...(row.sideQuestion && row.attachments && {attachments:row.attachments}),
+            ...(row.sideQuestion && row.turnEnd && {turnEnd:row.turnEnd})};
+        else if (terminalTurns?.has(index)) {
+          // A turn may stop on a hidden tool result. Keep its outcome after
+          // any earlier commentary, even if it made no recorded edits.
+          const outcome = terminalTurns.get(index).metrics?.outcome;
+          yield {index,role:"assistant",text:outcome === "cancelled" ? "Turn stopped." :
+            outcome === "complete" ? "Turn finished." : "Turn failed."};
         }
       }
     }
@@ -381,11 +383,16 @@ export async function packJournal(home,workspace,record,previous = {}) {
 export async function historyPage(home,manifest,{before,limit=50}) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw Error("Choose a valid history cursor and a limit between 1 and 200.");
   const entries = [];
-  const workTurns=new Map((manifest.restartTurns ?? []).filter(turn=>turn.work).map(turn=>[turn.work.index,turn]));
   const attachments=new Map((manifest.restartTurns ?? []).filter(turn=>turn.attachments).map(turn=>[turn.start,turn.attachments]));
+  const terminalTurns = new Map();
+  for (const turn of manifest.restartTurns ?? []) {
+    if (turn.work || turn.metrics?.endedAt)
+      terminalTurns.set(turn.endIndex ?? turn.work?.index ?? turn.start,turn);
+  }
   let pageBytes = 0;
-  for await (const entry of visibleMessages(home,manifest,before,undefined,workTurns)) {
-    const work=workTurns.get(entry.index)?.work;
+  for await (const entry of visibleMessages(home,manifest,before,undefined,terminalTurns)) {
+    const turn = terminalTurns.get(entry.index);
+    const work = turn?.work;
     const bytes = Buffer.byteLength(entry.text) + (work?.bytes ?? 0);
     // Keep individual messages intact and first paint bounded.
     if (entries.length === limit || (entries.length && pageBytes+bytes>1024*1024)) {
@@ -394,6 +401,7 @@ export async function historyPage(home,manifest,{before,limit=50}) {
     }
     if (work) [entry.work]=await readPart(home,work.part);
     if (attachments.has(entry.index)) entry.attachments=attachments.get(entry.index);
+    if (turn?.metrics?.endedAt) entry.turnEnd = {endedAt:turn.metrics.endedAt,outcome:turn.metrics.outcome};
     entries.push(entry);
     pageBytes += bytes;
   }

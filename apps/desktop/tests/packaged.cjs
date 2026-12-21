@@ -25,7 +25,7 @@ async function checkComposerLayout(app, page) {
     size);
   };
   try {
-    for (const size of [[1180,720], [1024,768], [900,650], [460,440]]) {
+    for (const size of [[1180,720], [1024,768], [900,650], [720,640], [460,440]]) {
       await resize(size);
       if (size[0] === 1180) {
         const labels = await page.locator(".side-nav-label").evaluateAll(nodes => nodes.map(label => {
@@ -108,7 +108,7 @@ async function checkComposerLayout(app, page) {
     await page.keyboard.press("Escape");
     await page.locator("#toolsMenu").waitFor({state:"hidden"});
   } finally { await resize(original); }
-  console.log("The transcript scrolls independently and the header, composer and Send fit at four window sizes.");
+  console.log("The transcript scrolls independently and the header, composer and Send fit at five window sizes.");
 }
 
 async function main() {

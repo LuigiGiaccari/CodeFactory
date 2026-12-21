@@ -209,7 +209,11 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
       button.dataset.key = item.id;
       button.title = item.name;
       const edit = renameButton({projectId:item.id},item.name);
-      button.parentElement.append(edit);
+      const add = newProjectConversationButton(item.id,openChat);
+      labelProjectConversationButton(add,item.name);
+      add.disabled = running;
+      button.parentElement.append(add,edit);
+      if (focus?.newProjectChat === item.id) add.focus({preventScroll:true});
       if (focus?.renameKey === edit.dataset.renameKey) edit.focus({preventScroll:true});
       if (focus?.key === item.id) button.focus({preventScroll:true});
     }
@@ -251,8 +255,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     if (!running && project?.removedFolder) api.postMessage({type:"undoProjectFolderRemoval",id:project.id,token:project.removedFolder.token});
   };
   by("projectNewChat").onclick = () => {
-    openProject({folder:workspace,newChat:true});
-    openChat();
+    startProjectDraft({id:project.id,folder:workspace},openChat);
   };
 
   by("projectMultiChat").onclick = () => {
@@ -275,8 +278,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
   multiDialog.addEventListener("close",() => {
     if (multiDialog.returnValue !== "start" || running) return;
     const readFolders = Array.from(by("projectReadFolders").querySelectorAll(":checked"),input => input.value);
-    openProject({folder:workspace,newChat:true,readFolders});
-    openChat();
+    startProjectDraft({id:project.id,folder:workspace,readFolders},openChat);
   });
   api.onMessage(message => {
     if (message.type === "clear" || message.type === "workflowState") {

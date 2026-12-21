@@ -1,4 +1,4 @@
-function conversationInsights(by,post,estimateDraft) {
+function conversationInsights(by,post,estimateDraft,desktop) {
   const dialog = by("insightsDialog"), detail = by("responseDetail");
   const format = number => Number.isFinite(number) ? number.toLocaleString() : "Unavailable";
   const percent = ratio => ratio.toLocaleString(undefined,{style:"percent",maximumFractionDigits:1});
@@ -96,19 +96,35 @@ function conversationInsights(by,post,estimateDraft) {
       body.append(tr);
     }
   }
-  function contextMeter() {
-    const meter = by("usageContextMeter"), label = by("usageContextLabel");
+  function renderContext() {
+    const label = by("usageContextLabel");
     const {estimatedTokens, inputLimit} = estimate || {};
-    meter.hidden = !(Number.isFinite(estimatedTokens) && inputLimit > 0);
-    const explanation = Number.isFinite(estimatedTokens) ? format(estimatedTokens)+" estimated input tokens"+
-      (inputLimit > 0 ? " of "+format(inputLimit)+" usable" : " · limit unknown") : "Input estimate unavailable";
+    const known = Number.isFinite(estimatedTokens) && estimatedTokens >= 0;
+    const capacity = Number.isFinite(inputLimit) && inputLimit > 0;
+    const ratio = known && capacity ? estimatedTokens / inputLimit : undefined;
+    const explanation = known ? format(estimatedTokens)+" estimated input tokens"+
+      (capacity ? " of "+format(inputLimit)+" usable" : " · limit unknown") : "Input estimate unavailable";
+    if (desktop) {
+      let summary = "Unavailable";
+      if (estimate?.overBudget || ratio > 1) summary = "Over context limit";
+      else if (ratio !== undefined) summary = (ratio > 0 && ratio < .01 ? "<1%" : "~"+ratio.toLocaleString(undefined,{style:"percent",maximumFractionDigits:0}))+" of context";
+      else if (known) summary = "~"+format(estimatedTokens)+" tokens";
+      label.textContent = summary;
+      openButton.dataset.overBudget = String(!!estimate?.overBudget || ratio > 1);
+      openButton.setAttribute("aria-label","Next request · "+summary+". View conversation usage");
+      openButton.title = explanation+". View conversation usage";
+      return explanation;
+    }
+    const meter = by("usageContextMeter");
+    meter.hidden = ratio === undefined;
     label.title = explanation;
     label.textContent = explanation;
     if (!meter.hidden) {
-      meter.value = Math.min(1,estimatedTokens/inputLimit);
+      meter.value = Math.min(1,ratio);
       meter.setAttribute("aria-valuetext",explanation);
       meter.title = explanation;
     }
+    return explanation;
   }
   function render() {
     const total = cost?.tokens?.totalTokens;
@@ -133,7 +149,7 @@ function conversationInsights(by,post,estimateDraft) {
     const cacheHelp = !cost?.calls && !cost?.importedTotals && !cost?.partialHistory ? "No provider calls recorded." : callHelp+" "+tokenHelp;
     stripHits.setAttribute("aria-description",cacheHelp);
     renderMix();
-    contextMeter();
+    const contextExplanation = renderContext();
     if (!dialog.open) return;
     by("insightCalls").textContent = callCount;
     by("insightCost").textContent = costText(cost,true);
@@ -145,7 +161,7 @@ function conversationInsights(by,post,estimateDraft) {
       ? percent(sample.hits/sample.input)+" · "+sample.calls+"/"+cost.calls+" calls"
       : "Unavailable";
     by("insightHitsHelp").textContent = cacheHelp;
-    by("insightContext").textContent = by("usageContextLabel").textContent;
+    by("insightContext").textContent = contextExplanation;
     by("insightWindow").textContent = estimate?.contextWindow != null ? format(estimate.contextWindow)+" tokens"+(estimate.model ? " · "+estimate.model : "") : "Unspecified";
     by("insightWindow").title = estimate?.model || "";
     by("insightThreshold").textContent = estimate?.compactAt != null ? format(estimate.compactAt)+" estimated input tokens" : "Unavailable";

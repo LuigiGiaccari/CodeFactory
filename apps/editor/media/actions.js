@@ -205,6 +205,10 @@ function memoryControls(by,post) {
     }
     if (action==="memorySave") drafts.delete(id);
     entries=message.entries;
+    const projectOption=scope.querySelector('option[value="project"]');
+    if (message.scopes?.includes("project")) {
+      if (!projectOption) scope.add(new Option("Project","project"));
+    } else projectOption?.remove();
     by("memoryEnabled").checked=message.settings.enabled;
     const ids=new Set(["",...entries.map(note=>note.id),...drafts.keys()]);
     list.replaceChildren(...Array.from(ids,key=>new Option(optionLabel(key),key)));
