@@ -154,15 +154,13 @@ async function main() {
   if (values.version) { console.log(version); return; }
   if (values.help || !command) { console.log(help); return; }
   streaming = command === "run" && values.stream === true;
+  artifactOutput = command === "run" && "artifacts-dir" in values;
   if (values.stream && !streaming) throw Error("Use --stream with run.");
   if (streaming && values.json) throw Error("Choose one output mode: --stream or --json.");
   const customizations=cliCustomizations(command,values);
   const resources=command==="skills" || command==="agents";
   if (values.all && !resources) throw Error("Use --all with skills or agents.");
-  if ("artifacts-dir" in values) {
-    if (command !== "run") throw Error("Use --artifacts-dir with run.");
-    artifactOutput = true;
-  }
+  if ("artifacts-dir" in values && !artifactOutput) throw Error("Use --artifacts-dir with run.");
   if (streaming) process.once("SIGTERM", cancel);
   if (values.workspace === "") throw Error("Choose a directory with --workspace.");
   for (const selector of ["model","profile"]) {

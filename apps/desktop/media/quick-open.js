@@ -105,7 +105,7 @@ function createQuickOpen(by, search, openFile, recentFiles) {
     else return;
     event.preventDefault();
   };
-  dialog.addEventListener("close",reset);
+  dialog.addEventListener("close",() => { if (!dialog.open) reset(); });
   function open() {
     if (dialog.open || by("sideFindFile").disabled || document.querySelector("dialog[open]")) return;
     input.value = "";
