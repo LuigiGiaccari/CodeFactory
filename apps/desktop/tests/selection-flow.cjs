@@ -148,6 +148,31 @@ module.exports = async function verifySelections(app,page,workspace,requests) {
     await page.locator("#sideGo").click();
     await page.waitForFunction(()=>document.querySelector("#sidePageTitle").textContent==="PRIVATE_PAGE_TITLE" &&
       !document.querySelector("#sideBrowserStatus").textContent);
+    // Review and remove a single annotated crop before sending the two text excerpts.
+    await page.locator("#annotatePreview").click();
+    const canvas=page.locator("#annotationCanvas");
+    await canvas.waitFor();
+    const bounds=await canvas.boundingBox();
+    await page.mouse.move(bounds.x+18,bounds.y+16);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x+2,bounds.y+2);
+    await page.mouse.up();
+    const selection=await page.locator("#annotationRegion").textContent();
+    const dimensions=/Selected (\d+) × (\d+)/.exec(selection);
+    assert.ok(dimensions,selection);
+    await page.locator("#annotationComment").fill("The tooltip covers this label.");
+    await page.locator("#stageAnnotation").click();
+    await page.getByRole("button",{name:"Preview Preview region.png",exact:true}).click();
+    await page.waitForFunction(([width,height])=>{
+      const crop=document.querySelector("#attachmentImage");
+      return crop.complete && crop.naturalWidth===width && crop.naturalHeight===height;
+    },dimensions.slice(1).map(Number));
+    const caption=await page.locator("#attachmentText").textContent();
+    assert.match(caption,/Viewport \d+ × \d+ CSS pixels at \d+% zoom\nRegion \(\d+, \d+\), \d+ × \d+ CSS pixels\nThe tooltip covers this label\./);
+    assert.ok(!caption.includes(url));
+    await page.locator("#removeAttachment").click();
+    if (await page.locator("#attachmentsDialog").isVisible()) await page.locator("#closeAttachments").click();
+    assert.equal(requests.length,before);
     const oversized=await selectWebPhrase(app,url,"long");
     assert.equal(oversized?.length,68000,"Chromium truncated a selected browser excerpt");
     await page.waitForFunction(()=>document.querySelector("#sideBrowserStatus").textContent.includes("64 KiB"));

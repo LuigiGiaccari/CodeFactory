@@ -148,6 +148,39 @@ exports.createEditorContext = function(vscode,targetFile,lastEditor,makeSelectio
     const endLine=range.end.character===0 && range.end.line>range.start.line?range.end.line:range.end.line+1;
     return makeSelection(name,range.start.line+1,endLine,text);
   }
+  const symbolDocuments=new WeakMap();
+  async function mentionSymbols(workspace,search,signal) {
+    const root=await rootOf(workspace);
+    const {items}=await query(root,{kind:"workspaceSymbols",query:search},signal);
+    const choices=[],documents=new Map();
+    for (const {path:ref,line,label} of items.slice(0,12)) {
+      signal?.throwIfAborted();
+      if (!documents.has(ref)) {
+        const file=await fileFor(root,ref);
+        documents.set(ref,await vscode.workspace.openTextDocument(vscode.Uri.file(file)));
+      }
+      const doc=documents.get(ref);
+      if (doc.isClosed || line<1 || line>doc.lineCount) continue;
+      const choice={kind:"symbol",path:ref,line,label};
+      symbolDocuments.set(choice,{doc,version:doc.version});
+      choices.push(choice);
+    }
+    return choices;
+  }
+  async function mention(workspace,item) {
+    const file=await fileFor(await rootOf(workspace),item.path);
+    const doc=await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+    if (item.kind==="symbol") {
+      const observed=symbolDocuments.get(item);
+      if (observed?.doc!==doc || observed.version!==doc.version || doc.isClosed)
+        throw Error("The document changed since this symbol was found. Search again.");
+      return makeSelection(item.path,item.line,item.line,doc.lineAt(item.line-1).text);
+    }
+    const text=doc.getText();
+    if (Buffer.byteLength(text)>64000 || !text.isWellFormed() || /[\x00-\x08\x0e-\x1f\x7f]/u.test(text))
+      throw Error("Choose a UTF-8 text file of 64 KB or less.");
+    return {name:item.path,text};
+  }
   async function open(workspace,item) {
     const file=await fileFor(await rootOf(workspace),item.path);
     const doc=await vscode.workspace.openTextDocument(vscode.Uri.file(file));
@@ -157,6 +190,6 @@ exports.createEditorContext = function(vscode,targetFile,lastEditor,makeSelectio
   const {beforeEdit,afterEdit}=require("./edit-diagnostics.cjs").editDiagnostics(vscode,{rootOf,fileFor,relative,bounded,severities});
   const {renameTool,renamePlanner}=require("./rename.cjs");
   const prepareRename=renamePlanner(vscode,{rootOf,fileFor,relative,pos,providerResult});
-  return {query,open,selection,tools:{definitions:[tool,renameTool],beforeEdit,afterEdit,prepareRename,
+  return {query,open,selection,mention,mentionSymbols,tools:{definitions:[tool,renameTool],beforeEdit,afterEdit,prepareRename,
     invoke:async(call,{workspace,signal})=>JSON.stringify(await query(workspace,JSON.parse(call.arguments),signal))}};
 };

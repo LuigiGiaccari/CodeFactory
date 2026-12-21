@@ -117,6 +117,8 @@ module.exports = async function verifySidebar(app,page,workspace) {
   await fs.mkdir(path.join(workspace,"src"));
   const code="export const sidebarFixture = 42;";
   await fs.writeFile(path.join(workspace,"src","example.js"),code);
+  await require("../../../tests/composer-mentions-fixture.cjs")(page,{query:"sidebarFixt",
+    option:"sidebarFixture · src/example.js:1",reference:"@src/example.js#L1",expected:code,desktop:true});
   await page.locator("#sideFiles").click();
   await page.locator('#sideTree [data-path="src"]').click();
   await page.locator('#sideTree [data-path="src/example.js"]').click();

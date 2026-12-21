@@ -88,6 +88,7 @@ exports.activate = (context) => {
       getSetupPermissions:parallel ? undefined : key => context.workspaceState.get("codefactory.setupPermissions."+key),
       setSetupPermissions:parallel ? undefined : (key,value) => context.workspaceState.update("codefactory.setupPermissions."+key,value),
       editorContext:await language,
+      workspaceMentions:await load("engine/workspace-mentions.js"),
       chooseImage:async()=> (await vscode.window.showOpenDialog({canSelectMany:false,canSelectFolders:false,
         openLabel:"Attach image",filters:{Images:["png","jpg","jpeg","webp"]}}))?.[0]?.fsPath,
       post: (msg) => currentPanel.webview.postMessage(msg),

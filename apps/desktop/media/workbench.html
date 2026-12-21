@@ -122,10 +122,11 @@
     </div>
     <form id="composer" aria-label="Compose a message">
       <div class="prompt-editor">
-        <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate promptHint" rows="3" maxlength="200000" placeholder="Ask a question or describe a change"></textarea>
+        <textarea id="prompt" aria-label="Message" aria-describedby="contextEstimate promptHint" aria-autocomplete="list" aria-controls="mentionOptions" rows="3" maxlength="200000" placeholder="Message or @mention a file or symbol"></textarea>
         <button id="expandPrompt" type="button" aria-label="Expand editor" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
       </div>
       <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
+      <div id="mentionPicker" hidden><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
       <div class="pending-input">
         <button type="button" id="steerTurn" hidden title="Deliver a correction before the next agent action">Steer task</button>
         <button type="button" id="queueTurn" hidden title="Send a separate turn after this one completes">Queue follow-up</button>
