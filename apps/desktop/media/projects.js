@@ -4,6 +4,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
   const status = by("projectChatStatus");
   const multiDialog = by("multiFolderDialog");
   const search = by("projectChatSearch");
+  const searchScope = by("projectSearchScope");
   let project, workspace, sessionId, historyRequest = 0, visible = false, running = false;
   let searchTimer, pendingSearch, openFirst = false;
   let missing = new Set();
@@ -30,6 +31,19 @@ function createProjectsPane(by, api, showProjects, openChat) {
   }
   function openProject(fields) {
     if (!running && project) api.postMessage({type:"openProject",id:project.id,...fields});
+  }
+  function locationLabel(location) {
+    const folder = folderLabel(location.folder);
+    return location.treeId ? folder + " · " + location.treeLabel : folder;
+  }
+  function updateSearchLocations(locations) {
+    const selected = searchScope.value;
+    const options = locations.map(location => new Option(locationLabel(location),
+      JSON.stringify({folder:location.folder,treeId:location.treeId})));
+    searchScope.replaceChildren(new Option("All project folders",""),...options);
+    if (selected && !options.some(option => option.value === selected))
+      searchScope.add(new Option("Unavailable location",selected));
+    searchScope.value = selected;
   }
   function updateNewChatControls() {
     const unavailable = running || !workspace || missing.has(workspace);
@@ -78,12 +92,16 @@ function createProjectsPane(by, api, showProjects, openChat) {
     searchTimer = undefined;
     if (!project || !visible) { cancelSearch(); return; }
     const query = search.value.trim();
+    const scope = searchScope.value ? JSON.parse(searchScope.value) : undefined;
     if (!query) cancelSearch();
     try {
       if (query) pendingSearch = {id:project.id,ticket};
-      const result = query ? await api.searchProject(project.id,query) : await api.projectSessions(project.id);
+      const result = query ? await api.searchProject(project.id,query,scope) : await api.projectSessions(project.id);
       if (ticket !== historyRequest) return;
-      const sessions = query ? result.rows : result.sessions;
+      updateSearchLocations(result.locations);
+      let sessions = query ? result.rows : result.sessions;
+      if (!query && scope) sessions = sessions.filter(chat =>
+        chat.folder === scope.folder && (!scope.treeId || chat.treeId === scope.treeId));
       if (result.missing.length !== missing.size || result.missing.some(path=>!missing.has(path))) {
         missing = new Set(result.missing);
         renderFolders();
@@ -100,7 +118,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
         button.dataset.chat = chat.sessionId;
         button.dataset.key = JSON.stringify([chat.folder,chat.treeId,chat.sessionId,chat.index]);
         const folder = document.createElement("small");
-        folder.textContent = folderLabel(chat.folder);
+        folder.textContent = locationLabel(chat);
         button.title = title + "\n" + chat.folder;
         button.append(folder);
         if (chat.snippet) {
@@ -114,8 +132,8 @@ function createProjectsPane(by, api, showProjects, openChat) {
         }
         if (button.dataset.key === focused) button.focus({preventScroll:true});
       }
-      if (!sessions.length && missing.size) status.textContent = "Reconnect an unavailable folder to see its conversations.";
-      else if (!query) status.textContent = sessions.length ? "" : "No conversations in this project yet.";
+      if (!sessions.length && (scope ? missing.has(scope.folder) : missing.size)) status.textContent = "Reconnect an unavailable folder to see its conversations.";
+      else if (!query) status.textContent = sessions.length ? "" : scope ? "No conversations in this location." : "No conversations in this project yet.";
       else if (result.truncated) status.textContent = "Showing the first 60 matches. Refine your search to see others.";
       else status.textContent = sessions.length ? sessions.length + (sessions.length === 1 ? " match" : " matches") :
         "No matching conversations in this project.";
@@ -135,6 +153,13 @@ function createProjectsPane(by, api, showProjects, openChat) {
     chats.replaceChildren();
     status.textContent = search.value.trim() ? "Searching…" : "";
     searchTimer = setTimeout(refreshHistory,140);
+  };
+  searchScope.onchange = () => {
+    cancelSearch();
+    openFirst = false;
+    chats.replaceChildren();
+    status.textContent = search.value.trim() ? "Searching…" : "Loading conversations…";
+    void refreshHistory();
   };
   by("projectContents").addEventListener("keydown",event => {
     if (event.isComposing || !search.value.trim() || (event.target !== search && !chats.contains(event.target))) return;
@@ -169,6 +194,7 @@ function createProjectsPane(by, api, showProjects, openChat) {
     renderFolders();
     if (previousId !== project?.id) {
       search.value = "";
+      searchScope.replaceChildren(new Option("All project folders",""));
       openFirst = false;
       chats.replaceChildren();
       status.textContent = project ? "Loading conversations…" : "";

@@ -9,4 +9,9 @@ async function clickTool(frame, selector) {
   await action.click();
 }
 
-module.exports = { openTools, clickTool };
+async function openWritingTools(frame) {
+  const trigger=frame.locator("#writingTools");
+  if (await trigger.count() && !await frame.locator("#writingMenu").isVisible()) await trigger.click();
+}
+
+module.exports = { openTools, clickTool, openWritingTools };

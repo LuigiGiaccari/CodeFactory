@@ -78,25 +78,26 @@ function workspaceIdentity(project,root) {
 
 const disconnected = error => ["ENOENT","ENOTDIR","EACCES","EPERM"].includes(error.code);
 
-async function projectSessions(project, home, listSessions, worktrees) {
-  const rows = await Promise.all(project.folders.map(async folder => {
+async function projectLocations(project,worktrees) {
+  const missing = await unavailableFolders(project);
+  const folders = await Promise.all(project.folders.filter(folder => !missing.includes(folder)).map(async folder => {
     try {
       const trees = await worktrees({workspace:folder});
-      const groups = await Promise.all([{workspace:folder},...trees].map(async tree => {
-        try {
-          const sessions = await listSessions(home,tree.workspace);
-          return sessions.map(item => ({...item,folder,...(tree.id && {treeId:tree.id})}));
-        } catch (error) {
-          if (disconnected(error)) return [];
-          throw error;
-        }
-      }));
-      return groups.flat();
+      return [{folder,workspace:folder},...trees.map(tree => ({folder,workspace:tree.workspace,treeId:tree.id,
+        treeLabel:tree.branch || tree.title || path.basename(tree.workspace)}))];
     } catch (error) {
-      // Other roots remain browsable while a project folder is disconnected.
       if (disconnected(error)) return [];
       throw error;
     }
+  }));
+  return {locations:folders.flat(),missing};
+}
+
+async function projectSessions(project, home, listSessions, worktrees, locations) {
+  locations ??= (await projectLocations(project,worktrees)).locations;
+  const rows = await Promise.all(locations.map(async ({workspace,...scope}) => {
+    try { return (await listSessions(home,workspace)).map(item => ({...item,...scope})); }
+    catch (error) { if (disconnected(error)) return []; throw error; }
   }));
   return rows.flat().sort((a,b) => Number(!!b.pinned)-Number(!!a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -110,32 +111,30 @@ function attentionItems(saved,live) {
   return [...items,...live].sort((a,b) => order[a.status]-order[b.status] || b.updatedAt.localeCompare(a.updatedAt));
 }
 
-async function searchProjectSessions(project,home,query,signal,searchSessions,worktrees) {
+async function searchProjectSessions(project,home,query,signal,searchSessions,worktrees,scope) {
   const rows = [], limit = 60;
-  const missing = await unavailableFolders(project);
-  for (const folder of project.folders) {
+  const {locations,missing} = await projectLocations(project,worktrees);
+  if (scope != null && (!project.folders.includes(scope.folder) ||
+      (scope.treeId != null && !locations.some(location => location.folder === scope.folder && location.treeId === scope.treeId))))
+    throw Error("That search location is unavailable. Choose another folder or worktree.");
+  for (const {workspace,...location} of locations) {
     signal.throwIfAborted();
-    if (missing.includes(folder)) continue;
-    let trees;
-    try { trees = await worktrees({workspace:folder}); }
+    if (scope && (location.folder !== scope.folder || (scope.treeId && location.treeId !== scope.treeId))) continue;
+    let found;
+    try { found = await searchSessions(home,workspace,query,signal); }
     catch (error) { if (disconnected(error)) continue; throw error; }
-    for (const tree of [{workspace:folder},...trees]) {
-      let found;
-      try { found = await searchSessions(home,tree.workspace,query,signal); }
-      catch (error) { if (disconnected(error)) continue; throw error; }
-      for (const group of found.groups) {
-        const chat = {folder,sessionId:group.sessionId,title:group.title,...(tree.id && {treeId:tree.id})};
-        const hits = group.titleMatch ? [{snippet:group.titleMatch},...group.matches] : group.matches;
-        for (const hit of hits) {
-          if (rows.length === limit) return {rows,missing,truncated:true};
-          rows.push({...chat,...hit});
-        }
+    for (const group of found.groups) {
+      const chat = {...location,sessionId:group.sessionId,title:group.title};
+      const hits = group.titleMatch ? [{snippet:group.titleMatch},...group.matches] : group.matches;
+      for (const hit of hits) {
+        if (rows.length === limit) return {rows,locations,missing,truncated:true};
+        rows.push({...chat,...hit});
       }
-      if (found.truncated) return {rows,missing,truncated:true};
     }
+    if (found.truncated) return {rows,locations,missing,truncated:true};
   }
-  return {rows,missing,truncated:false};
+  return {rows,locations,missing,truncated:false};
 }
 
 module.exports = {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-  workspaceIdentity, projectSessions, searchProjectSessions, sameFolder, attentionItems, unavailableFolders, reconnectProjectFolder};
+  workspaceIdentity, projectLocations, projectSessions, searchProjectSessions, sameFolder, attentionItems, unavailableFolders, reconnectProjectFolder};
