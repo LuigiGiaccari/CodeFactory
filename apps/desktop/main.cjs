@@ -1044,7 +1044,11 @@ async function initialize() {
         }
       });
       win.on("focus",() => { if (activeTab) void activeTab.refreshHistory(); });
-      win.on("close",() => { for (const tab of conversations.values()) tab.crashMonitor.stop(); });
+      win.on("close", event => activity.willCloseWindow(event, () => {
+        if (!win.isDestroyed()) win.close();
+      }, () => {
+        for (const tab of conversations.values()) tab.crashMonitor.stop();
+      }));
       win.once("closed",() => {
         mainWindow = activeTab = undefined;
         for (const tab of [...conversations.values()]) {

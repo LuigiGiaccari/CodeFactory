@@ -49,14 +49,36 @@ const turns = new Set(["run", "executePlan", "takeScheduled"]);
 
 function createDesktopActivity() {
   const pending = new Map();
-  let jobRevision = 0, draining = false;
+  let jobRevision = 0, draining = false, closeAfterDrafts;
 
   async function track(type, action) {
     // A turn may launch a detached job and finish while the native worker probe is pending.
     if (turns.has(type) || type === "jobStart") jobRevision++;
     pending.set(action, type);
     try { return await action; }
-    finally { pending.delete(action); }
+    catch (error) {
+      // Keep the editor that owns a failed save available for retry, even
+      // if this tab began saving after the user requested the window close.
+      if (type === "closeSavedConversationTab") closeAfterDrafts = undefined;
+      throw error;
+    } finally {
+      pending.delete(action);
+      if (closeAfterDrafts && !hasPendingDraftSave()) {
+        const close = closeAfterDrafts;
+        closeAfterDrafts = undefined;
+        close();
+      }
+    }
+  }
+
+  function hasPendingDraftSave() {
+    return [...pending.values()].includes("closeSavedConversationTab");
+  }
+
+  function willCloseWindow(event, close, closing) {
+    if (!hasPendingDraftSave()) return closing();
+    event.preventDefault();
+    closeAfterDrafts = close;
   }
 
   function willQuit(event, quit, exiting) {
@@ -74,7 +96,7 @@ function createDesktopActivity() {
     });
   }
 
-  return {pending, track, willQuit, jobRevision: () => jobRevision};
+  return {pending, track, willCloseWindow, willQuit, jobRevision: () => jobRevision};
 }
 
 function pendingActionMessage(type) {
