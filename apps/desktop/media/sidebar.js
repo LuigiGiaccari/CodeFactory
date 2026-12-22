@@ -77,7 +77,10 @@
     updateDraft(textDrafts,event.detail.draftKey,event.detail.hasText);
   });
   const dateFormat = new Intl.DateTimeFormat(undefined, { month:"short", day:"numeric" });
-  const fileTree = by("sideTree");
+  const fileTree = by("sideTree"), treePicker = by("sideTreeRepository"), treeNotice = by("sideTreeNotice");
+  const treeWorkspace = by("sideFileWorkspace");
+  let treeRepository = "", primaryPath = "", revealRequest = 0;
+  const directoryReads = new WeakMap();
   const filePreview = by("sideFilePreview");
   const fileReader = by("fileReader");
   const backToChat = by("backToChat");
@@ -103,7 +106,7 @@
     ()=>isPaneVisible("files"), files=>{
       chatEdits = new Set(files.map(file=>file.path));
       markEditedRows();
-    });
+    },updateTreeWorkspace);
   let recordedFile, previewAtLine;
   let shownLocation, selectionCleared = false;
   let filePage, largeFile = false, pagePositions = new Map();
@@ -211,6 +214,8 @@
   api.onMessage(message => {
     if (message.type === "pullWatchlistChanged") refreshVisibleWatches();
     if (message.type === "desktopSetup") {
+      primaryPath = message.activePath || "";
+      updateTreeWorkspace();
       hierarchy.setSetup(message);
       const project = message.projects?.find(item => item.id === message.projectId);
       chatScope.querySelector('[value="project"]').disabled = !project;
@@ -263,6 +268,11 @@
         if ([...picker.options].some(option => option.value === selected)) picker.value = selected;
       }
     }
+    treePicker.replaceChildren(...folders.map(entry=>new Option(entry.repositoryLabel,entry.repository)));
+    treePicker.parentElement.hidden = folders.length < 2;
+    if (treeRepository && !folders.some(entry=>entry.repository === treeRepository)) changeTreeRepository("");
+    treePicker.value = treeRepository;
+    updateTreeWorkspace();
     textSearch.changeWorkspace(!!workspaceKey);
     return true;
   }
@@ -399,7 +409,7 @@
     const nowVisible = isPaneVisible("files");
     if (nowVisible && !filesVisible && workspaceKey) refreshFileChanges();
     filesVisible = nowVisible;
-    if (nowVisible && !treeRequested && workspaceKey) reloadTree();
+    if (nowVisible && !treeRequested && workspaceKey) reloadTree(false);
     if (fileReader.hidden && !isPaneVisible("files")) pickerOrigin=undefined;
     selectResizablePane(sidebarOpen && !narrow.matches ? view : null, views[view][0]);
     projectDiffs.setVisible(projectTool === "diffs");
@@ -674,7 +684,7 @@
       item.className = "side-match-group";
       const name = group.title || "Untitled conversation";
       item.setAttribute("aria-label",name);
-      const key = JSON.stringify([group.projectId,group.folder,group.treeId,group.sessionId]);
+      const key = searchGroupKey(group);
       function open(hit) {
         if (group.currentWorkspace) return resumeSession(group.sessionId,hit);
         api.postMessage({type:group.projectId ? "openProject" : "openSidebarConversation",id:group.projectId,
@@ -717,6 +727,52 @@
     }
     return refocus;
   }
+  const searchMore = by("sideSearchMore");
+  function searchGroupKey(group) {
+    return JSON.stringify([group.projectId,group.folder,group.treeId,group.sessionId]);
+  }
+  async function loadSearchPage(ticket,query,continuation) {
+    const request = {workspaceKey,query,scope:chatScope.value,continuation};
+    pendingSearch = request;
+    searchMore.setAttribute("aria-disabled","true");
+    let focusNext;
+    try {
+      const results = await api.searchConversations(request);
+      if (ticket !== searchTicket) return;
+      const previous = continuation ? searchResult.groups : [];
+      const last = previous.at(-1), first = results.groups[0];
+      if (continuation && first && document.activeElement === searchMore)
+        focusNext = searchGroupKey(first) + (first.titleMatch ? "" : "."+first.matches[0].index);
+      if (last && first && searchGroupKey(last) === searchGroupKey(first)) {
+        last.matches.push(...first.matches);
+        results.groups.shift();
+      }
+      searchResult = {...results,groups:[...previous,...results.groups]};
+      const count = searchResult.groups.reduce((sum,group) => sum + Number(!!group.titleMatch) + group.matches.length,0);
+      searchNotice = results.truncated ? count + " matches shown." :
+        count ? count + (count === 1 ? " match" : " matches") + " · ↑↓ to choose · Enter to open" : "No matching conversations.";
+    } catch {
+      if (ticket !== searchTicket) return;
+      searchNotice = continuation ? "Could not load more matches. Try again." : "Could not search saved conversations.";
+    } finally {
+      if (pendingSearch === request) {
+        pendingSearch = undefined;
+        searchMore.removeAttribute("aria-disabled");
+      }
+    }
+    const pane = by("sideConversationPane"), top = pane.scrollTop;
+    renderSessions();
+    if (continuation) pane.scrollTop = top;
+    if (focusNext) [...searchResults.querySelectorAll("button[data-search-key]")].find(row=>row.dataset.searchKey === focusNext)?.focus({preventScroll:true});
+    if (openFirst && openFirst.workspaceKey === workspaceKey && openFirst.query === query && document.activeElement === filter) {
+      openFirst = undefined;
+      searchResults.querySelector("button[data-search-key]:enabled")?.click();
+    }
+  }
+  searchMore.onclick = () => {
+    if (searchResult?.continuation && !pendingSearch)
+      void loadSearchPage(searchTicket,filter.value.trim(),searchResult.continuation);
+  };
   function updateSearch() {
     clearTimeout(searchTimer);
     const query = filter.value.trim();
@@ -730,28 +786,7 @@
       return;
     }
     renderSessions();
-    searchTimer = setTimeout(async () => {
-      const request = {workspaceKey,query,scope:chatScope.value};
-      pendingSearch = request;
-      try {
-        const results = await api.searchConversations(request);
-        if (ticket !== searchTicket) return;
-        searchResult = results;
-        const count = results.groups.reduce((sum,group) => sum + Number(!!group.titleMatch) + group.matches.length,0);
-        searchNotice = results.truncated ? "Showing the first 60 matches. Refine your search to see others."
-          : count ? count + (count === 1 ? " match" : " matches") + " · ↑↓ to choose · Enter to open" : "No matching conversations.";
-      } catch {
-        if (ticket !== searchTicket) return;
-        searchNotice = "Could not search saved conversations.";
-      } finally {
-        if (pendingSearch === request) pendingSearch = undefined;
-      }
-      renderSessions();
-      if (openFirst && openFirst.workspaceKey === workspaceKey && openFirst.query === query && document.activeElement === filter) {
-        openFirst = undefined;
-        searchResults.querySelector("button[data-search-key]:enabled")?.click();
-      }
-    },140);
+    searchTimer = setTimeout(() => loadSearchPage(ticket,query),140);
   }
   function refreshSessions(items) {
     const changed = items.length !== sessionItems.length || items.some((item,index) =>
@@ -873,6 +908,7 @@
     hierarchy.render(!!query,list.childElementCount + pinnedList.childElementCount);
     if (rowMenu.matches(":popover-open") && !triggerFor(menuFor.key)) rowMenu.hidePopover();
     const notice = query ? searchNotice : "";
+    searchMore.hidden = !(query && searchResult?.continuation);
     by("sideSessionEmpty").hidden = !notice;
     by("sideSessionEmpty").textContent = notice;
     (oldAction ? triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
@@ -908,7 +944,7 @@
   by("sideConversationPane").addEventListener("keydown",event => {
     if (search.hidden || event.isComposing) return;
     if (!event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
-        (event.target === filter || event.target.matches("button[data-search-key]"))) {
+        (event.target === filter || event.target === searchMore || event.target.matches("button[data-search-key]"))) {
       const items = [...searchResults.querySelectorAll("button[data-search-key]:enabled")];
       if (event.key === "Enter" && event.target === filter) {
         event.preventDefault();
@@ -918,7 +954,7 @@
       }
       if (items.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
         event.preventDefault();
-        const cycle = [filter,...items];
+        const cycle = searchMore.hidden ? [filter,...items] : [filter,...items,searchMore];
         const step = event.key === "ArrowDown" ? 1 : -1;
         cycle[(cycle.indexOf(event.target) + step + cycle.length) % cycle.length].focus();
         return;
@@ -938,7 +974,7 @@
 
   function markSelected() {
     for (const row of fileTree.querySelectorAll("button[data-path]")) {
-      if (!selectedRepository && row.dataset.path === selectedFile) row.setAttribute("aria-current", "true");
+      if (treeRepository === selectedRepository && row.dataset.path === selectedFile) row.setAttribute("aria-current", "true");
       else row.removeAttribute("aria-current");
     }
     treeSplit.reveal();
@@ -1306,6 +1342,7 @@
     previewId = undefined;
     clearHighlight();
     selectedFile = undefined;
+    by("sideRevealFile").hidden = true;
     selectedRepository = selectedRepositoryLabel = "";
     previewAtLine = undefined;
     filePage = undefined;
@@ -1350,6 +1387,7 @@
     if (saved) fileHistory.visit(saved);
     else if (!refresh && !paging && diff === undefined) fileHistory.hide();
     const request = ++previewRequest;
+    treeNotice.hidden = true;
     const historical = diff !== undefined;
     const anchor = historical && recordedChangeAnchor(diff);
     const atLine = saved ? saved.atLine : refresh ? previewAtLine : line ?? anchor?.line;
@@ -1366,7 +1404,7 @@
     previewLines=undefined;
     filePage = undefined;
     largeFile = false;
-    by("sideSearchCurrentFile").hidden = true;
+    by("sideRevealFile").hidden = by("sideSearchCurrentFile").hidden = true;
     pageControls.hidden = true;
     previewId = undefined;
     validateRange();
@@ -1406,7 +1444,7 @@
       markSelected();
       by("sidePreviewPane").hidden = false;
       largeFile = result.size > 512 * 1024;
-      by("sideSearchCurrentFile").hidden = false;
+      by("sideRevealFile").hidden = by("sideSearchCurrentFile").hidden = false;
       if (result.truncated && result.firstLine !== undefined) {
         filePage = {startLine:result.firstLine,endLine:result.lastLine,revision:result.revision};
         by("sidePreviousLines").disabled = result.firstLine <= 1;
@@ -1527,7 +1565,7 @@
         previewId = previousId;
         largeFile = wasLarge;
         previewLines=previousLines;
-        by("sideSearchCurrentFile").hidden = !previewId;
+        by("sideRevealFile").hidden = by("sideSearchCurrentFile").hidden = !previewId;
         validateRange();
         pageControls.hidden = false;
         status.textContent = "Lines " + filePage.startLine + "–" + filePage.endLine + " · " + message;
@@ -1549,8 +1587,8 @@
   };
   function markEdited(row) {
     const path = row.dataset.path;
-    const kinds = gitEdits.get(path) || [];
-    const inChat = chatEdits.has(path);
+    const kinds = !treeRepository && gitEdits.get(path) || [];
+    const inChat = !treeRepository && chatEdits.has(path);
     if (!kinds.length && !inChat) {
       delete row.dataset.change;
       row.title = path;
@@ -1584,9 +1622,10 @@
   function fileEntry(entry) {
     const item = document.createElement("li");
     const directory = entry.kind === "directory";
+    const repository = treeRepository, repositoryLabel = treePicker.selectedOptions[0]?.text;
     let children;
     const row = button("", () => {
-      if (!directory) return preview(entry.path,{focus:true});
+      if (!directory) return preview(entry.path,{focus:true,repository,repositoryLabel});
       if (children) {
         children.remove();
         children = undefined;
@@ -1603,15 +1642,23 @@
     row.title = entry.path;
     if (!directory) markEdited(row);
     if (directory) row.setAttribute("aria-expanded", "false");
-    if (!directory && !selectedRepository && entry.path === selectedFile) row.setAttribute("aria-current", "true");
+    if (!directory && repository === selectedRepository && entry.path === selectedFile) row.setAttribute("aria-current", "true");
     const glyph = by(directory ? "sideDirectoryGlyph" : "sideFileGlyph").content.cloneNode(true);
     row.append(glyph, document.createTextNode(entry.name));
     item.append(row);
     return item;
   }
-  async function listDirectory(list, path, cursor) {
+  function listDirectory(list,path,cursor) {
+    const active = directoryReads.get(list);
+    if (active?.generation === treeGeneration) return active.pending;
+    const pending = readDirectory(list,path,cursor);
+    directoryReads.set(list,{generation:treeGeneration,pending});
+    return pending.finally(()=>{ if (directoryReads.get(list)?.pending === pending) directoryReads.delete(list); });
+  }
+  async function readDirectory(list, path, cursor) {
     const generation = treeGeneration;
     const loadedPages = Number(list.dataset.pages || 0);
+    delete list.dataset.cursor;
     list.querySelector(":scope > .side-list-status")?.remove();
     const note = document.createElement("li");
     note.className = "side-muted side-list-status";
@@ -1624,7 +1671,7 @@
       const entries = [];
       let page, pageCount = 0, next = cursor;
       do {
-        page = await api.files({ action:"list", path, workspaceKey, cursor:next });
+        page = await api.files({action:"list",path,workspaceKey,cursor:next,repository:treeRepository,sessionId:fileSessionId});
         if (generation !== treeGeneration || !note.isConnected) return;
         entries.push(...page.entries);
         next = page.nextCursor;
@@ -1645,6 +1692,7 @@
         if (focus?.isConnected) focus.focus({preventScroll:true});
       }
       if (page.nextCursor) {
+        list.dataset.cursor = page.nextCursor;
         note.replaceChildren(button("Load more", () => listDirectory(list, path, page.nextCursor)));
       } else if (page.truncated || list.childElementCount === 1) {
         note.textContent = page.truncated ? "Directory listing limited." : "Empty folder.";
@@ -1653,11 +1701,70 @@
       if (generation === treeGeneration && note.isConnected) note.textContent = errorText(error);
     }
   }
-  async function reloadTree() {
+  function updateTreeWorkspace() {
+    const secondary = treeRepository && !changedFiles.active();
+    treeWorkspace.textContent = secondary ? treePicker.selectedOptions[0]?.text || treeRepository : treeWorkspace.dataset.primaryLabel || "";
+    treeWorkspace.title = secondary ? treeRepository : primaryPath || treeWorkspace.textContent;
+  }
+  function changeTreeRepository(repository) {
+    treeRepository = treePicker.value = repository;
+    updateTreeWorkspace();
+    ++treeGeneration;
+    treeRequested = false;
+    fileTree.replaceChildren();
+    delete fileTree.dataset.pages;
+    delete fileTree.dataset.cursor;
+    treeNotice.hidden = true;
+    if (workspaceKey && isPaneVisible("files")) void reloadTree(false);
+  }
+  treePicker.onchange = () => changeTreeRepository(treePicker.value);
+  by("sideRevealFile").onclick = async () => {
+    const path = selectedFile, repository = selectedRepository, ticket = ++revealRequest;
+    if (!path || !previewId) return;
+    if (treeRepository !== repository) changeTreeRepository(repository);
+    changedFiles.all(true);
+    showWorkspaceFiles();
+    const generation = treeGeneration;
+    const current = () => ticket === revealRequest && generation === treeGeneration &&
+      selectedFile === path && selectedRepository === repository && isPaneVisible("files");
+    treeNotice.hidden = true;
+    let list = fileTree, relative = "";
+    for (const name of path.split("/")) {
+      relative = relative ? relative + "/" + name : name;
+      let row, refreshed = false;
+      do {
+        await directoryReads.get(list)?.pending;
+        if (!current() || !list.isConnected) return;
+        row = [...list.children].map(item=>item.firstElementChild).find(button=>button?.dataset.path === relative);
+        if (row) break;
+        // A preview can originate outside the tree after this directory was loaded.
+        // Refresh a missing path once to pick up newly added files or expired pages.
+        const cursor = list.dataset.cursor;
+        if (!cursor && refreshed) break;
+        if (!cursor) refreshed = true;
+        await listDirectory(list,list.dataset.directory || "",cursor);
+      } while (current());
+      if (!row) {
+        treeNotice.textContent = "Could not reveal this path. Refresh Files and try again.";
+        treeNotice.hidden = false;
+        return;
+      }
+      if (relative === path) {
+        row.setAttribute("aria-current","true");
+        row.focus({preventScroll:true});
+        row.scrollIntoView({block:"nearest"});
+        return;
+      }
+      if (row.getAttribute("aria-expanded") !== "true") row.click();
+      list = row.nextElementSibling;
+      if (!list) return;
+    }
+  };
+  async function reloadTree(refreshPreview = true) {
     const generation = ++treeGeneration;
     treeRequested = true;
     if (!workspaceKey) return;
-    if (!fileReader.hidden && selectedFile !== undefined) void preview(selectedFile,{refresh:true,repository:selectedRepository,repositoryLabel:selectedRepositoryLabel});
+    if (refreshPreview && !fileReader.hidden && selectedFile !== undefined) void preview(selectedFile,{refresh:true,repository:selectedRepository,repositoryLabel:selectedRepositoryLabel});
     for (const list of [fileTree, ...fileTree.querySelectorAll("ul")]) {
       if (generation !== treeGeneration) return;
       if (list.isConnected) await listDirectory(list, list.dataset.directory || "");
@@ -1756,6 +1863,7 @@
       if (selectedFile===origin.path && selectedRepository===origin.repository) pickerOrigin=origin;
     } else if (m.type === "ready") {
       loadTextDrafts();
+      for (const id of m.savedTabTextDrafts || []) textDrafts.add(id);
       attachmentDrafts = new Set(m.attachmentDrafts);
       if (conversationKey !== m.conversationKey) {
         pickerOrigin=undefined;
@@ -1777,6 +1885,9 @@
       restartOrigin = m.state.forkedFrom;
       returnToRestart = m.returnToRestart;
       showRestartLinks();
+    } else if (m.type === "savedTabDraft") {
+      updateDraft(textDrafts,m.draftKey,m.hasText);
+      updateDraft(attachmentDrafts,m.draftKey,m.hasAttachments);
     } else if (m.type === "sidebarSessions" && m.workspaceKey === workspaceKey) {
       refreshSessions(m.sessions);
     } else if (m.type === "attached") {
@@ -1799,8 +1910,8 @@
       if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();
       if (renameDialog.open) closeRename();
       by("sideOrganizeStatus").textContent = "";
-      by("sideFileWorkspace").textContent = m.workspace;
-      by("sideFileWorkspace").title = m.workspace;
+      treeWorkspace.dataset.primaryLabel = m.workspace;
+      updateTreeWorkspace();
       sessionItems = [];
       restartOrigin = returnToRestart = undefined;
       showRestartLinks();
@@ -1816,6 +1927,8 @@
       gitEdits.clear();
       ++changeGeneration;
       fileTree.replaceChildren();
+      treeNotice.hidden = true;
+      delete fileTree.dataset.cursor;
       delete fileTree.dataset.pages;
       treeRequested = false;
       if (isPaneVisible("files") && workspaceKey) { refreshFileChanges(); reloadTree(); }

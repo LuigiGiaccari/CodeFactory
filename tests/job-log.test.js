@@ -8,6 +8,7 @@ import {randomUUID} from "node:crypto";
 import {promisify} from "node:util";
 import {fileURLToPath} from "node:url";
 import {tailBytes} from "../packages/engine/job-store.js";
+import monitor from "../apps/desktop/media/job-monitor.js";
 import { retainedJobLog,readJobLog } from "../packages/engine/job-log.js";
 
 test("the background worker keeps complete Unicode characters at the start of its output tail",async t=>{
@@ -51,4 +52,35 @@ test("retained job output joins chunks, preserves both ends within its disk limi
   assert.equal(saved.omittedBytes,9);
   assert.deepEqual(saved.parts,[header.toString()+first.toString(),last.subarray(3).toString()+"END"]);
   assert.equal((await fs.stat(path.join(dir,"retained.log"))).size,1024*1024+8);
+});
+
+test("job search keeps the same repeated occurrence across UTF-8 tail rotations",async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),"cf-job-search-rotate-"));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const log=retainedJobLog(), half=512*1024;
+  const row=id=>Buffer.from("record "+id+" "+"é".repeat(70)+"hit"+"b".repeat(70)+"\n");
+  const prefix=Buffer.concat([row(1),Buffer.from("🚀"),row(2),row(3)]);
+  log.append(Buffer.alloc(half,65));
+  log.append(prefix);
+  log.append(Buffer.alloc(half-prefix.length,66));
+  await log.save(dir);
+  const old=monitor.jobLogMatches(await readJobLog(dir,{}),"hit",1);
+  assert.equal(old.count,3);
+  assert.equal(old.selected.index,1);
+  const anchor=old.anchor;
+  const rowBytes=row(1).length;
+  log.append(Buffer.concat([row(4),Buffer.from("x")]));
+  await log.save(dir);
+  const rotated=await readJobLog(dir,{});
+  assert.equal(rotated.byteStarts[1],half+rowBytes+1); // The tail starts inside the emoji.
+  const current=monitor.jobLogMatches(rotated,"hit",1,anchor);
+  assert.equal(current.count,3);
+  assert.equal(current.selected.index,0);
+  assert.deepEqual(current.anchor,anchor);
+  assert.match(current.selected.part.slice(0,current.selected.offset),/record 2 /);
+  log.append(Buffer.from("abcd"));
+  await log.save(dir);
+  const later=monitor.jobLogMatches(await readJobLog(dir,{}),"hit",current.selected.index,current.anchor);
+  assert.deepEqual(later.anchor,anchor);
+  assert.equal(later.selected.index,0);
 });

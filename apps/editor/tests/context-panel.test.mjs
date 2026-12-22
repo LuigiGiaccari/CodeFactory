@@ -79,6 +79,33 @@ test("attachment removal can only be undone on its originating draft and before 
   assert.deepEqual(panel.values(),[]);
 });
 
+test("overlapping saves publish one complete composer and a failed replacement retains the previous bytes",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-parallel-drafts-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+  const workspace=path.join(tmp,"workspace");
+  await fs.mkdir(workspace);
+  const store=draftAttachmentStore(path.join(tmp,"data")), key="workspace.saved";
+  const create=()=>contextPanel({savedTabDrafts:store},async()=>{},()=>{});
+  const tabs=[create(),create()];
+  for (const [i,tab] of tabs.entries()) {
+    await tab.selectDraft(key,undefined,false,workspace);
+    await tab.add({kind:"text",name:"note.txt",text:"attachment "+i});
+  }
+  const saves=await Promise.allSettled(tabs.map((tab,i)=>tab.saveTab(key,{text:"draft "+i})));
+  const winner=saves.findIndex(result=>result.status==="fulfilled");
+  assert.notEqual(winner,-1);
+  assert.match(saves[1-winner].reason.message,/Another draft was saved/);
+  await assert.rejects(store.save(key,workspace,new Map(),new Map()),/newer saved tab draft/);
+  const restored=create();
+  assert.equal((await restored.selectDraft(key,undefined,false,workspace)).text,"draft "+winner);
+  assert.equal(restored.values()[0].text,"attachment "+winner);
+  await restored.add({name:"failed.txt",text:"Never published."});
+  await assert.rejects(restored.saveTab(key,{text:"A".repeat(4*1024*1024)}),/too large/);
+  const intact=create();
+  assert.equal((await intact.selectDraft(key,undefined,false,workspace)).text,"draft "+winner);
+  assert.deepEqual(intact.values(),[{kind:"text",name:"note.txt",text:"attachment "+winner}]);
+});
+
 test("durable drafts adopt New once, preserve selected code across chats and erase sent snapshots",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-context-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
@@ -103,6 +130,25 @@ test("durable drafts adopt New once, preserve selected code across chats and era
   await restored.selectDraft("ws.first",undefined,false,root);
   assert.deepEqual(restored.values(),[]);
   assert.equal((await fs.readdir(path.join(data,"draft-attachments"))).length,1);
+});
+
+test("permanently deleting a restored draft lets a reimported conversation save a new one",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-reimport-draft-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+  const workspace=path.join(tmp,"workspace"),key="workspace.saved";
+  await fs.mkdir(workspace);
+  const store=draftAttachmentStore(path.join(tmp,"data"));
+  const panel=()=>contextPanel({savedTabDrafts:store},async()=>{},()=>{});
+  const original=panel(),reopened=panel();
+  await original.selectDraft(key,undefined,false,workspace);
+  await original.saveTab(key,{text:"Original draft"});
+  assert.equal((await reopened.selectDraft(key,undefined,false,workspace)).text,"Original draft");
+  await store.save(key,workspace,new Map());
+  await reopened.reset();
+  await reopened.selectDraft("workspace.new",undefined,false,workspace);
+  await reopened.selectDraft(key,undefined,false,workspace);
+  await reopened.saveTab(key,{text:"New draft for the reimport"});
+  assert.equal((await panel().selectDraft(key,undefined,false,workspace)).text,"New draft for the reimport");
 });
 
 test("attachment actions use only the results and file chosen in the active workspace",async()=>{

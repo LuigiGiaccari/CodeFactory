@@ -674,6 +674,32 @@ function conversationCitation(label,target) {
     saveDraft(key,composerText());
     if (pastes) saveDraft(key+".pastes",pastes.metadata());
   }
+  const closeTabDialog=by("closeConversationTabDialog");
+  function setTabClosing(pending) {
+    for (const button of closeTabDialog.querySelectorAll("button")) button.disabled=pending;
+    closeTabDialog.oncancel=pending ? event=>event.preventDefault() : null;
+  }
+  if (closeTabDialog) {
+    const requestClose=save=>{
+      const sessionId=by("sessions").value;
+      if (!sessionId) {closeTabDialog.close();post("closeConversationTab");return;}
+      const composer=save ? {text:composerText(),pastes:pastes?.metadata() || "",mentions:readDraft(draftKey+".mentions"),
+        model:readDraft(draftKey+".model")} : undefined;
+      if (save && imagePastePending?.()) {
+        by("closeConversationTabStatus").textContent="Wait for the pasted image to finish attaching.";
+        return;
+      }
+      if (save && readDraft(draftKey,true).trim()) {
+        by("closeConversationTabStatus").textContent="This conversation already has a draft in the main tab. Keep editing to preserve both drafts.";
+        return;
+      }
+      setTabClosing(true);
+      by("closeConversationTabStatus").textContent=save ? "Saving draft…" : "Closing…";
+      post("closeSavedConversationTab",{sessionId,conversationKey:currentLocation,composer});
+    };
+    by("saveCloseConversationTab").onclick=()=>requestClose(true);
+    by("confirmCloseConversationTab").onclick=()=>requestClose(false);
+  }
   function selectDraft(location) {
     workspaceKey = location.workspaceKey;
     if (currentLocation !== location.conversationKey || draftKey !== location.draftKey) clearDraftEstimate();
@@ -1158,8 +1184,25 @@ function conversationCitation(label,target) {
     } else if (m.type === "location") {
       transcript?.setWorkspace(m.workspaceKey);
       by("location").textContent = m.workspace;
+      if (m.savedComposer) {
+        const {text,pastes,mentions,model,id}=m.savedComposer;
+        try {
+          for (const [suffix,value] of [["",text],[".pastes",pastes],[".mentions",mentions],[".model",model]])
+            saveDraft(m.draftKey+suffix,value);
+          if (!transport.secondary) post("adoptSavedTabComposer",{draftKey:m.draftKey,id});
+        } catch {
+          selectDraft(m);
+          setComposer(text,pastes);
+          status.textContent="The saved draft is open. Local storage is full; its saved copy is retained.";
+          return;
+        }
+      }
       selectDraft(m);
       estimateDraft();
+    } else if (m.type==="closeTabFailed" && closeTabDialog) {
+      setTabClosing(false);
+      by("closeConversationTabStatus").textContent=m.message;
+      by("saveCloseConversationTab").focus();
     } else if (m.type === "running") {
       reservedSchedule = undefined;
       if (m.scheduledPrompt || m.executingPlan) {

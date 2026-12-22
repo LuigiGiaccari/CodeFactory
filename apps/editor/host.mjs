@@ -199,8 +199,8 @@ export function createChatHost(api) {
         await api.setNewDraftMode(undefined,undefined);
       }
     }
-    await context.selectDraft(draftKey,adoptFrom,firstWorkspace,workspace);
-    post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey, draftKey, conversationKey, adoptFrom, firstWorkspace });
+    const savedComposer=await context.selectDraft(draftKey,adoptFrom,firstWorkspace,workspace);
+    post("location", { workspace: workspace ? basename(workspace) : "No workspace", workspaceKey, draftKey, conversationKey, adoptFrom, firstWorkspace, savedComposer });
     context.report();
   }
   async function refresh(adoptNewDraft=false, firstWorkspace=false, resumed) {
@@ -223,6 +223,7 @@ export function createChatHost(api) {
     }
     if (sessionId) followups = await instance.followupPreference?.({workspace,sessionId}) !== false;
     responseDetail = await instance.responseDetail?.({workspace}) ?? "compact";
+    const savedTabTextDrafts=[];
     post("ready", {
       hasProviderBudget: Boolean(instance.providerBudget),
       models, imageRoutes, responseDetail,
@@ -230,7 +231,8 @@ export function createChatHost(api) {
       customizations:draftCustomizations ?? await instance.customizationSelection?.({workspace,sessionId}),
       canChooseCustomizations:Boolean(workspace && instance.customizationCatalog),
       selectedPreset:await instance.routingPreset?.({workspace}) ?? "",
-      attachmentDrafts: await context.attachmentDrafts(sessions),
+      attachmentDrafts: await context.attachmentDrafts(sessions,id=>savedTabTextDrafts.push(id)),
+      savedTabTextDrafts,
       newDraftSessionId,
       modelCatalog: instance.modelCatalog(),
       favoriteModels: await instance.favoriteModels({workspace}).catch(() => []),
@@ -352,6 +354,7 @@ export function createChatHost(api) {
   }
   async function dispatch(message) {
     try {
+      if (message.type==="adoptSavedTabComposer") return await context.finishRestore(message.draftKey,message.id);
       if (await context.handle(message,workspace)) return;
       if (message.type === "setup") {
         const selected = await api.chooseProfile();
@@ -543,6 +546,7 @@ export function createChatHost(api) {
         if (!sessionId || message.conversationKey !== key) return;
         const scope = {workspace,sessionId};
         const draftKey=locationKey()+"."+sessionId;
+        const home = api.getEngineScope?.();
         let instance;
         try {
           instance = await getEngine();
@@ -556,6 +560,7 @@ export function createChatHost(api) {
           } else if (message.type === "cancelSchedule") {
             await instance.cancelScheduledFollowup({...scope,id:message.id});
           }
+          if (message.type!=="getSchedule") api.scheduleChanged?.(home,scope.workspace,scope.sessionId);
           if (message.type==="createSchedule" || message.type==="editSchedule")
             post("scheduleCommitted",{conversationKey:key,draftKey,edit:message.type==="editSchedule",draftRevision:message.draftRevision});
         } catch (error) {
@@ -1019,6 +1024,7 @@ export function createChatHost(api) {
           started = true;
           eligibleTurn = undefined;
           conversationKey = randomUUID();
+          if (scheduledId) api.scheduleChanged?.(api.getEngineScope?.(),workspace,sessionId);
           acceptsSteering = !message.sideQuestion;
           const activeTitle = !sessionId && (scheduledPrompt || message.prompt)?.trim().slice(0,100);
           post("running",{conversationKey,sideQuestion:message.sideQuestion === true,...(message.type==="executePlan" && {executingPlan:true}),...(activeTitle && {activeTitle}),...(scheduledPrompt && {scheduledPrompt})});
@@ -1145,7 +1151,11 @@ export function createChatHost(api) {
               endedAt:lastTurn?.endedAt ?? new Date().toISOString(),
               userMessageIndex,...(work && {replyIndex,work})});
           }
-          if (scheduledId && !lifetime.signal.aborted) await showSchedule(await getEngine(),5000);
+          if (scheduledId && !lifetime.signal.aborted) {
+            await showSchedule(await getEngine(),5000);
+            // The model can cancel the remaining occurrences during the turn.
+            if (started) api.scheduleChanged?.(api.getEngineScope?.(),workspace,sessionId);
+          }
         }
       }
     } catch (error) {
@@ -1382,7 +1392,17 @@ export function createChatHost(api) {
       return context.addFiles(files);
     });
   }
-  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, discardAttachmentDraft:context.discardParked,
+  function closeSavedTab(key,id,composer) {
+    return enqueue(async()=>{
+      if (!id || id!==sessionId || key!==conversationKey || !selectionTarget()) throw Error("This conversation changed. Keep editing and try again.");
+      if (composer) return context.saveTab(locationKey()+"."+sessionId,composer);
+      else await context.discardSavedTab();
+    });
+  }
+  return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, closeSavedTab, discardAttachmentDraft:context.discardParked,
+    refreshSchedule:async () => {
+      if (engine && engineScope===api.getEngineScope?.() && sessionId && !lifetime.signal.aborted) await showSchedule(engine);
+    },
     isRunning:()=>runRequested, activeWorkspace:()=>workspace, activeTree:()=>tree,
     activeSession:({includeRunning=false}={})=>sessionId ?? (includeRunning && runRequested ? activeUsageSession : undefined), cancel: () => {
     context.clearMentions();

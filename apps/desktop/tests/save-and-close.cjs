@@ -1,0 +1,93 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const {openTab} = require("./conversation-tab.cjs");
+
+module.exports = async function verify({app,page,home,selectPath,pass,images,before=false}) {
+  const peer=await openTab(app,()=>page.locator("#newConversationTab").click());
+  const prompt=peer.locator("#prompt"), dialog=peer.locator("#closeConversationTabDialog");
+  const dismiss=peer.getByRole("button",{name:"Close conversation tab",exact:true});
+  await prompt.fill("Review the release checklist");
+  await peer.locator("#send").click();
+  await peer.waitForFunction(()=>!!document.querySelector("#sessions").value && document.querySelector("#cancel").disabled);
+  const id=await peer.locator("#sessions").inputValue(), row='[data-session-id="'+id+'"]';
+  await prompt.fill("Compare these release checks.");
+  const raw=Array.from({length:18},(_,i)=>"check "+(i+1)+" passed").join("\r\n");
+  await prompt.evaluate((element,text)=>{
+    element.setSelectionRange(element.value.length,element.value.length);
+    const data=new DataTransfer();
+    data.setData("text/plain",text);
+    element.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
+  },raw);
+  await peer.locator("#pastedText summary").waitFor();
+  const file=path.join(home,"release-checklist.txt");
+  await fs.writeFile(file,"Release candidate reviewed.");
+  await selectPath(app,peer,"#attach",file);
+  await peer.getByRole("button",{name:"Preview release-checklist.txt"}).waitFor();
+  const display=await prompt.inputValue();
+  await dismiss.click();
+  await dialog.waitFor();
+  if (images) {
+    await fs.mkdir(images,{recursive:true});
+    for (const theme of ["dark","light"]) {
+      await peer.evaluate(value=>window.codefactory.setTheme(value),theme);
+      await peer.waitForFunction(value=>document.documentElement.dataset.theme===value,theme);
+      const {x,y,width,height}=await dialog.boundingBox();
+      await peer.screenshot({path:path.join(images,"draft-"+(before?"before":"after")+"-"+theme+".png"),
+        clip:{x:x-10,y:y-10,width:width+20,height:height+20}});
+    }
+  }
+  if (before) return;
+  await dialog.getByRole("button",{name:"Keep editing"}).click();
+  assert.equal(await prompt.inputValue(),display);
+  await dismiss.click();
+  // Fail one atomic manifest publication in the isolated test profile.
+  await app.evaluate(()=>{
+    const fs=process.getBuiltinModule("node:fs/promises"), rename=fs.rename;
+    fs.rename=async function(source,target) {
+      if (String(target).endsWith("items.json") && String(target).includes("draft-attachments")) {
+        fs.rename=rename;
+        throw Error("Test draft storage unavailable");
+      }
+      return rename.call(this,source,target);
+    };
+  });
+  await dialog.getByRole("button",{name:"Save draft and close"}).click();
+  await dialog.getByText("Test draft storage unavailable").waitFor();
+  assert.equal(await prompt.inputValue(),display);
+  await Promise.all([peer.waitForEvent("close"),dialog.getByRole("button",{name:"Save draft and close"}).click()]);
+  await page.locator(row).first().locator(".side-draft-marker").waitFor();
+  // Reopen in another secondary tab, then in the main tab.
+  const reopened=await openTab(app,()=>page.locator("#newConversationTab").click());
+  await reopened.locator(row).first().click();
+  const check=async target=>{
+    await target.locator("#pastedText summary").waitFor();
+    assert.equal(await target.locator("#prompt").inputValue(),display);
+    await target.locator("#pastedText summary").click();
+    assert.equal((await target.locator("#pastedText pre").innerText()).replaceAll("\r\n","\n"),raw.replaceAll("\r\n","\n"));
+    await target.getByRole("button",{name:"Preview release-checklist.txt"}).click();
+    await target.getByText("Release candidate reviewed.",{exact:true}).waitFor();
+    await target.locator("#closeAttachments").click();
+  };
+  await check(reopened);
+  await reopened.getByRole("button",{name:"Close conversation tab",exact:true}).click();
+  await Promise.all([reopened.waitForEvent("close"),reopened.getByRole("button",{name:"Save draft and close"}).click()]);
+  await page.locator(row).first().click();
+  await check(page);
+  await page.getByRole("button",{name:"Remove release-checklist.txt"}).click();
+  await page.locator(".attachment-chip").waitFor({state:"detached"});
+  await page.locator("#new").click();
+  await page.waitForFunction(()=>!document.querySelector("#sessions").value);
+  const alternate=await openTab(app,()=>page.locator("#newConversationTab").click());
+  await alternate.locator(row).first().click();
+  await alternate.waitForFunction(id=>document.querySelector("#sessions").value===id,id);
+  await alternate.locator("#prompt").fill("Independent tab draft.");
+  await alternate.getByRole("button",{name:"Close conversation tab",exact:true}).click();
+  await alternate.getByRole("button",{name:"Save draft and close"}).click();
+  await alternate.getByText("This conversation already has a draft in the main tab.",{exact:false}).waitFor();
+  await Promise.all([alternate.waitForEvent("close"),alternate.getByRole("button",{name:"Discard and close"}).click()]);
+  await page.locator(row).first().click();
+  await page.locator("#pastedText summary").waitFor();
+  assert.equal(await page.locator("#prompt").inputValue(),display,"Discard preserves the separate main-tab draft");
+  pass("Save draft and close keeps a failed save editable and restores the message, folded paste and attachment on reopening in secondary and main tabs");
+};

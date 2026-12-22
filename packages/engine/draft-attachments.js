@@ -27,6 +27,14 @@ async function boundedRead(file, limit) {
 // Each primary-window draft has a private manifest. Immutable snapshots keep the
 // reviewed content independent of the original file, browser page or clipboard.
 export function draftAttachmentStore(home) {
+  // The desktop process shares this store across its tabs. Reads also prune
+  // orphan payloads, so serialize them with manifest publication and moves.
+  let pending=Promise.resolve();
+  function serialize(operation) {
+    const result=pending.then(operation);
+    pending=result.catch(()=>{});
+    return result;
+  }
   async function directory(key, workspace, reading=false) {
     const dir = path.join(home,"draft-attachments",digest(key));
     for (const folder of [path.dirname(dir),dir]) {
@@ -48,16 +56,21 @@ export function draftAttachmentStore(home) {
     }
     if (!items.size) await fs.rmdir(dir);
   }
-  async function load(key, workspace) {
-    const dir = await directory(key,workspace,true);
-    if (!dir) return new Map();
-    let entries;
-    try { entries = JSON.parse(await boundedRead(path.join(dir,"items.json"),64*1024)); }
+  async function readManifest(dir) {
+    try { return JSON.parse(await boundedRead(path.join(dir,"items.json"),4*1024*1024)); }
     catch (error) {
       if (error.code !== "ENOENT") throw Error("Unable to read the saved draft attachment list.");
+    }
+  }
+  async function load(key, workspace, onComposer) {
+    const dir = await directory(key,workspace,true);
+    if (!dir) return new Map();
+    const manifest=await readManifest(dir);
+    if (manifest===undefined) {
       await prune(dir,new Map()).catch(()=>{});
       return new Map();
     }
+    const entries=manifest?.version===1 ? manifest.items : manifest;
     if (!Array.isArray(entries) || entries.length > 8) throw Error("Invalid draft attachment list.");
     const items = new Map();
     let imageBytes = 0;
@@ -84,11 +97,12 @@ export function draftAttachmentStore(home) {
       items.set(id,item);
     }
     await prune(dir,items).catch(()=>{});
+    if (manifest.composer) onComposer?.(manifest.composer);
     return items;
   }
-  async function save(key, workspace, items, previous) {
+  async function save(key, workspace, items, previous, composer) {
     const dir = await directory(key,workspace);
-    if (!items.size) {
+    if (!items.size && !composer) {
       await fs.rm(path.join(dir,"items.json"),{force:true});
       await prune(dir,items).catch(()=>{});
       return;
@@ -114,7 +128,9 @@ export function draftAttachmentStore(home) {
         }
         entries.push(entry);
       }
-      await fs.writeFile(temp,JSON.stringify(entries),{flag:"wx",mode:0o600});
+      const manifest=JSON.stringify(composer ? {version:1,composer,items:entries} : entries);
+      if (Buffer.byteLength(manifest)>4*1024*1024) throw Error("This draft is too large to save. Keep editing and shorten the message.");
+      await fs.writeFile(temp,manifest,{flag:"wx",mode:0o600});
       await publishFile(temp,path.join(dir,"items.json"));
     } catch (error) {
       await Promise.all(added.map(file=>fs.rm(file,{force:true})));
@@ -126,7 +142,7 @@ export function draftAttachmentStore(home) {
     const src = await directory(from,fromWorkspace), dest = await directory(to,toWorkspace);
     await fs.rename(src,dest);
   }
-  async function withAttachments(prefix,ids,workspace) {
+  async function withAttachments(prefix,ids,workspace,markText,tabSavesOnly) {
     const root = path.join(home,"draft-attachments");
     let names;
     try {
@@ -140,9 +156,38 @@ export function draftAttachmentStore(home) {
     const found = [];
     for (const id of ids) {
       const dir = digest(prefix+id);
-      if (names.has(dir) && await fs.lstat(path.join(root,dir,"items.json")).then(s=>s.isFile(),()=>false)) found.push(id);
+      if (!names.has(dir)) continue;
+      const manifest=await readManifest(path.join(root,dir)).catch(()=>undefined);
+      if (!manifest || (tabSavesOnly && !manifest.composer)) continue;
+      if (typeof manifest.composer?.text==="string" && manifest.composer.text.trim()) markText?.(id);
+      if ((manifest.items || manifest).length) found.push(id);
     }
     return found;
   }
-  return {load,save,move,withAttachments};
+  function updateTab(key,workspace,expectedId,items,composer) {
+    return serialize(async()=>{
+      let existing;
+      const previous=await load(key,workspace,value=>{existing=value;});
+      if (existing?.id!==expectedId || (!existing && previous.size))
+        throw Error("Another draft was saved for this conversation. Your tab remains open.");
+      await save(key,workspace,items,previous,composer);
+    });
+  }
+  return {
+    load:(...args)=>serialize(()=>load(...args)),
+    save:(key,workspace,items,previous)=>serialize(async()=>{
+      // An existing primary view cannot replace a newer tab handoff until it
+      // has adopted that revision. Deleting the conversation clears all drafts.
+      if (previous) {
+        const dir=await directory(key,workspace,true);
+        const removingUnreadable=!items.size && [...previous.values()].some(item=>item.kind==="missing" && item.name==="Unreadable draft attachment list");
+        const manifest=dir && await readManifest(dir).catch(error=>{if (!removingUnreadable) throw error;});
+        if (manifest?.composer)
+          throw Error("This conversation has a newer saved tab draft. Reopen it before updating attachments.");
+      }
+      return save(key,workspace,items,previous);
+    }),
+    move:(...args)=>serialize(()=>move(...args)),
+    updateTab,withAttachments,
+  };
 }

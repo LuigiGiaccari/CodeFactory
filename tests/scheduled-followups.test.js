@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
-import { acknowledgeAttention, listSessions } from "../packages/engine/sessions.js";
+import { acknowledgeAttention, listSessions, listSessionSchedules, organizeSession, preferenceStem, withSession } from "../packages/engine/sessions.js";
+import { cancelScheduledFollowup } from "../packages/engine/scheduled-followups.js";
 import { createChatHost } from "../apps/editor/host.mjs";
 
 async function fixture(t, responder) {
@@ -99,6 +100,39 @@ test("editing a schedule invalidates stale offers and rejects stale edits after 
   await engine.cancelScheduledFollowup({...scope,id:updated.id});
   await assert.rejects(other.editScheduledFollowup({...edit,expected:afterRun}),/schedule changed/);
   assert.equal(await engine.scheduledFollowup(scope),null);
+});
+
+test("the schedule inventory reads renamed and overdue chats through locks without claiming them and reports unreadable sidecars",async t=>{
+  const {engine,scope,home,calls}=await fixture(t,async ()=>({content:"Done."}));
+  const {workspace,sessionId}=scope;
+  const create=()=>withSession(home,workspace,null,async (session,_root,save)=>{
+    session.title="Another chat";
+    await save();
+    return session.sessionId;
+  });
+  const broken=await create(), unscheduled=await create();
+  await fs.writeFile((await preferenceStem(home,workspace,broken))+".schedule","{");
+  await fs.writeFile((await preferenceStem(home,workspace,unscheduled))+".schedule","{}");
+  await organizeSession(home,workspace,{sessionId,action:"rename",title:"Overnight build"});
+  let now=Date.now();
+  t.mock.method(Date,"now",()=>now);
+  const item=await engine.scheduleFollowup({...scope,prompt:"Watch",nextAt:now+60000,remaining:2,intervalMinutes:20});
+  now+=120000;
+  const file=await preferenceStem(home,workspace,sessionId);
+  const before=await fs.readFile(file+".schedule","utf8");
+  await withSession(home,workspace,sessionId,async ()=>{
+    const {rows,unavailable}=await listSessionSchedules(home,workspace);
+    assert.deepEqual(rows,[{...item,sessionId,title:"Overnight build"}]);
+    assert.deepEqual(unavailable,[broken]);
+    assert.equal(await fs.readFile(file+".schedule","utf8"),before);
+  });
+  assert.equal(calls.length,1);
+  await engine.run({...scope,scheduledId:item.id});
+  await assert.rejects(cancelScheduledFollowup(home,scope,item.id,item),/schedule changed/);
+  const updated=await engine.scheduledFollowup(scope);
+  assert.equal(updated.remaining,1);
+  await cancelScheduledFollowup(home,scope,updated.id,updated);
+  assert.deepEqual((await listSessionSchedules(home,workspace)).rows,[]);
 });
 
 test("a reopened chat dispatches its saved prompt and can stop when the scheduled condition is met",{timeout:8000},async t=>{

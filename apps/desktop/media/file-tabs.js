@@ -41,7 +41,7 @@ function createFileTabs(by,storage,open) {
     if (current) {
       const folders=current.path.split(/[\\/]/);
       const filename=folders.pop();
-      const root=current.repositoryLabel || by("sideFileWorkspace").textContent;
+      const root=current.repositoryLabel || by("sideFileWorkspace").dataset.primaryLabel;
       const folder=[root,...folders].filter(Boolean).join(" / ");
       by("readerFilename").textContent=filename;
       by("readerFilename").title=current.path;

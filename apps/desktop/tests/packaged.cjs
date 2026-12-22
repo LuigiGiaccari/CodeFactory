@@ -313,6 +313,7 @@ async function main() {
   }
 }
 main().then(async () => {
+  await require("./workspace-schedules.cjs")(path.resolve(process.argv[2]));
   await require("./close-during-turn.cjs")(path.resolve(process.argv[2]));
   if (process.platform === "win32") await require("./packaged-workflows.cjs")();
 }).catch((e) => {

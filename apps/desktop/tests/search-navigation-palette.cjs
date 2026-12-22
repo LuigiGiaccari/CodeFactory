@@ -32,6 +32,19 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.equal(await page.locator("#command-sideFindFile kbd").textContent(),"Ctrl+P");
   await commands.press("Enter");
   await page.locator("#quickOpenInput").press("Escape");
+  for (const [name,id] of [["File diffs","railDiffs"],["File browser","railFiles"],["Web browser","railBrowser"]]) {
+    await findAction(name);
+    await list.getByRole("option",{name,exact:true}).waitFor();
+    await commands.press("Enter");
+    await page.locator("#"+id+'[aria-expanded="true"]').waitFor();
+    await findAction(name);
+    await commands.press("Enter");
+    assert.ok(await page.locator("#closeProjectTool").isVisible());
+    await page.locator("#closeProjectTool").click();
+  }
+  await findAction("Open terminal in project root");
+  assert.equal(await commands.getAttribute("aria-activedescendant"),"command-railTerminal");
+  await commands.press("Escape");
   await findAction("expand");
   assert.match(await page.locator("#command-expandPrompt").textContent(),/Expand editor.*Ctrl\+Shift\+Enter/);
   await commands.press("Enter");

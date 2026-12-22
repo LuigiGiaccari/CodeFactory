@@ -17,7 +17,7 @@ function openWindow(storage) {
   const readerFilename=document.createElement(), readerFolder=document.createElement();
   const glyph={content:{cloneNode:()=>({})}};
   const controls={sideFileTabs:strip,sidePinFile:pin,sideTabPin:glyph,sideFileGlyph:glyph,
-    sideFileWorkspace:{textContent:"ledger"},readerFilename,readerFolder};
+    sideFileWorkspace:{dataset:{primaryLabel:"ledger"},textContent:"secondary tree"},readerFilename,readerFolder};
   const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout,ResizeObserver:class { observe() {} }});
   const tabs=createFileTabs(id=>controls[id],{
     getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)

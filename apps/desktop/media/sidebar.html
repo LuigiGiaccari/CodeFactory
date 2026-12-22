@@ -68,6 +68,7 @@
       <input id="projectChatSearch" type="search" aria-label="Search project conversations" placeholder="Search titles and messages" maxlength="256" autocomplete="off" aria-controls="projectChats">
       <ul id="projectChats" aria-label="Project conversations"></ul>
       <p id="projectChatStatus" class="side-muted" role="status"></p>
+      <button id="projectSearchMore" type="button" class="side-small" aria-controls="projectChats" hidden>Load more matches</button>
       <p id="projectChatActionStatus" class="side-muted" role="status"></p>
     </div>
     <details id="projectWatches">
@@ -122,7 +123,9 @@
     </div>
     <p id="sideOrganizeStatus" class="side-muted" role="alert"></p>
     <p id="sideSessionEmpty" class="side-muted" role="status">No conversations yet.</p>
+    <button id="sideSearchMore" type="button" class="side-small" aria-controls="sideSessionList" hidden>Load more matches</button>
     <div class="side-footer">
+      <button id="workspaceSchedules" type="button" aria-haspopup="dialog" aria-controls="workspaceSchedulesDialog" title="Manage scheduled follow-ups across conversations">Scheduled follow-ups</button>
       <button id="importChat" type="button" aria-label="Import conversation" title="Import conversation">Import</button>
     </div>
   </section>
@@ -144,6 +147,8 @@
     <ul id="sideChangedList" aria-label="Files changed in this conversation" hidden></ul>
     <template id="sideFileGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file"/></svg></template>
     <template id="sideDirectoryGlyph"><svg class="ui-icon tree-disclosure" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></template>
+    <label class="file-repository" id="sideTreeScope" hidden>Browse folder<select id="sideTreeRepository"></select></label>
+    <p id="sideTreeNotice" class="side-muted" role="status" hidden></p>
     <ul id="sideTree" aria-label="Workspace files"></ul>
     <div id="fileTreeDivider" role="separator" aria-label="File tree height" aria-controls="sideTree" aria-orientation="horizontal" tabindex="0" hidden></div>
     <template id="sideTabPin"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></template>
@@ -218,6 +223,7 @@
         <button id="toggleFileDock" type="button" aria-label="Preview below tree" title="Preview below tree" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M3 9h14"/></svg></button>
         <button id="backToChat" type="button" aria-label="Back to chat" aria-keyshortcuts="Escape" title="Back to chat (Escape)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg><span>Back to chat</span></button>
         <button id="sideSearchCurrentFile" type="button" aria-label="Search this file" aria-haspopup="dialog" aria-keyshortcuts="Control+F" title="Search this file (Ctrl+F)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
+        <button id="sideRevealFile" type="button" aria-label="Reveal in Files" title="Reveal in Files" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg></button>
         <button id="sidePinFile" type="button" aria-label="Pin file preview" aria-pressed="false" title="Pin this file preview" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></button>
         <button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
       </div>
@@ -340,5 +346,21 @@
     <p id="sideNameError" class="side-muted" role="alert"></p>
     <div><button id="sideNameCancel" type="button">Cancel</button><button id="sideNameSave" type="submit">Save</button></div>
   </form>
+</dialog>
+<dialog id="workspaceSchedulesDialog" aria-labelledby="workspaceSchedulesHeading">
+  <div class="side-heading"><h2 id="workspaceSchedulesHeading">Scheduled follow-ups</h2>
+    <form method="dialog"><button class="side-small" aria-label="Close scheduled follow-ups">Close</button></form>
+  </div>
+  <p class="side-muted">Follow-ups run when their conversation is open. Times are local.</p>
+  <ul id="workspaceScheduleList" aria-label="Scheduled follow-ups by next run"></ul>
+  <form id="workspaceScheduleForm" hidden>
+    <h3 id="workspaceScheduleSelection"></h3>
+    <label id="workspaceScheduleDate">Next run (local time) <input type="datetime-local" step="1" id="workspaceScheduleAt" required></label>
+    <button type="submit" id="workspaceScheduleSave">Save time</button>
+    <button type="button" id="workspaceScheduleBack">Back</button>
+  </form>
+  <p role="status" id="workspaceScheduleStatus"></p>
+  <details id="workspaceScheduleUnavailable" hidden><summary>Some schedules could not be checked</summary><ul></ul></details>
+  <button type="button" id="workspaceScheduleRefresh">Refresh schedules</button>
 </dialog>
 <div id="sideDivider" role="separator" aria-orientation="vertical" tabindex="0" hidden></div>

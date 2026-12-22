@@ -71,8 +71,9 @@
   <div id="sideFileTabs" role="tablist" aria-label="File previews" hidden></div>
 </div>
 <dialog id="closeConversationTabDialog" aria-labelledby="closeConversationTabHeading">
-  <h2 id="closeConversationTabHeading">Discard the draft in this tab?</h2>
-  <form method="dialog"><button autofocus>Keep editing</button><button type="button" id="confirmCloseConversationTab">Discard and close</button></form>
+  <h2 id="closeConversationTabHeading">Close this tab with an unsent draft?</h2>
+  <p id="closeConversationTabStatus" role="status"></p>
+  <form method="dialog"><button autofocus>Keep editing</button><button type="button" id="saveCloseConversationTab" hidden>Save draft and close</button><button type="button" id="confirmCloseConversationTab">Discard and close</button></form>
 </dialog>
 <dialog id="chatRemovalDialog" aria-labelledby="chatRemovalHeading" aria-describedby="chatRemovalTitle chatRemovalHelp">
   <h2 id="chatRemovalHeading">Archive or delete this conversation?</h2>
@@ -121,6 +122,7 @@
         <label>Find in saved output <input id="jobLogQuery" type="search" maxlength="1024"></label>
         <div class="monitor-search-controls">
           <button type="button" id="jobLogNext" disabled>Next match</button>
+          <button type="button" id="jobLogRefresh" hidden>Search latest output</button>
           <button type="button" id="jobLogLive">Back to live output</button>
         </div>
         <span id="jobLogCoverage"></span>

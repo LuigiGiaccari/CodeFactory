@@ -15,6 +15,7 @@ body > header {
   gap: 8px;
   border-bottom: 1px solid var(--side-edge);
 }
+#closeConversationTabDialog form { display:flex; flex-wrap:wrap; gap:.5rem }
 .conversation-heading { min-width: 0; flex: 1 1 10rem }
 .conversation-title-row { display:flex; flex-wrap:wrap; gap:3px 9px; align-items:center }
 .conversation-title-row h1 { min-width:0; max-width:100%; margin:0; line-height:1 }

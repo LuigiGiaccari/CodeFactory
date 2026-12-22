@@ -30,6 +30,13 @@ module.exports = async function verifyFileRefresh(page, workspace) {
   const row = page.locator(`#sideTree [data-path="${name}"]`);
   await row.click();
   await page.waitForFunction(value=>document.getElementById("sideFilePreview").value===value,text);
+  // Revealing the preview must expand the closed ancestors and page forward to the file.
+  await page.locator('#sideTree [data-path="src"]').click();
+  await row.waitFor({state:"detached"});
+  await page.locator("#sideRevealFile").click();
+  await page.waitForFunction(path=>document.activeElement?.dataset.path===path,name);
+  assert.equal(await row.getAttribute("aria-current"),"true");
+  assert.equal(await files.count(),505);
   const preview = page.locator("#sideFilePreview");
   await preview.focus();
   await preview.evaluate(node => node.setSelectionRange(400,430));

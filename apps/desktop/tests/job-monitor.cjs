@@ -103,6 +103,13 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
   await chip.locator(".attachment-remove").click();
   await chip.waitFor({state:"detached"});
   assert.equal(await page.locator("#prompt").inputValue(),"Follow up on the build");
+  await panel.getByRole("button",{name:"Find in output"}).click();
+  const search = panel.getByLabel("Find in saved output");
+  await search.fill("Tests are watching");
+  await panel.getByText("Match 1 of 2",{exact:true}).waitFor();
+  await panel.getByRole("button",{name:"Next match"}).click();
+  await panel.getByRole("button",{name:"Search latest output"}).click();
+  await panel.getByText("Match 2 of 2",{exact:true}).waitFor();
   const original = await app.evaluate(({BrowserWindow})=>{
     const win=BrowserWindow.getAllWindows()[0];
     const size=win.getContentSize();
@@ -130,8 +137,17 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
     });
     assert.ok(region.top>=region.panelTop && region.bottom<=region.panelBottom,
       "The job panel must show the entire Cancel job button: "+JSON.stringify(region));
+    // The click listener disables refresh synchronously, before an asynchronous
+    // acknowledgement can arrive and hide it for the terminal job.
+    const refreshLocked = cancelJob.evaluate(button=>new Promise(resolve=>{
+      button.addEventListener("click",()=>resolve(document.getElementById("jobLogRefresh").disabled),{once:true});
+    }));
     await cancelJob.click();
+    assert.equal(await refreshLocked,true);
     await toggle.filter({hasText:"Cancelled"}).waitFor();
+    await panel.getByText("Complete saved output.",{exact:true}).waitFor();
+    assert.equal(await search.inputValue(),"Tests are watching");
+    assert.equal(await panel.locator("#jobLogCount").textContent(),"Match 2 of 2");
   } finally {
     await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),original);
   }

@@ -25,6 +25,22 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   await page.waitForFunction(name=>document.getElementById("sideFilePreview").value.startsWith("// "+name),secondaryName);
   assert.equal(await preview.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),"export const "+word+" = 'EUR';");
   await page.locator("#sidePinFile").click();
+  await page.getByRole("button",{name:"Reveal in Files",exact:true}).click();
+  await page.waitForFunction(file=>document.activeElement?.dataset.path === file &&
+    document.activeElement.getAttribute("aria-current") === "true",file);
+  assert.equal(await page.locator("#sideTreeRepository").inputValue(),secondary);
+  const treeWorkspace=page.locator("#sideFileWorkspace");
+  assert.equal(await treeWorkspace.textContent(),secondaryName);
+  assert.equal(await treeWorkspace.getAttribute("title"),secondary);
+  assert.equal(await page.locator("#readerFolder").textContent(),secondaryName+" / common");
+  assert.equal(await preview.evaluate(node=>node.value.split("\n")[0]),"// "+secondaryName);
+  await page.locator("#sideTreeRepository").selectOption("");
+  assert.equal(await treeWorkspace.textContent(),primaryName);
+  assert.equal(await treeWorkspace.getAttribute("title"),primary);
+  assert.equal(await page.locator("#readerFolder").textContent(),secondaryName+" / common");
+  assert.equal(await page.locator('#sideTree [aria-current="true"]').count(),0);
+  await page.getByRole("button",{name:"Reveal in Files",exact:true}).click();
+  await page.waitForFunction(file=>document.activeElement?.dataset.path === file,file);
 
   await preview.press("Control+f");
   await page.locator("#fileTextHeading").filter({hasText:"Find in "+secondaryName+" · "+file}).waitFor();
@@ -117,7 +133,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   await fs.mkdir(registry,{recursive:true});
   await fs.writeFile(path.join(registry,treeId+".json"),JSON.stringify({id:treeId,branch,workspace:root,path:root,sourceWorkspace:second}));
   const term = "pressure-boundary";
-  for (const [dir,title,count] of [[first,"Batch observations",70],[second,"Intake",1],[root,"Maintenance record",1]]) {
+  for (const [dir,title,count] of [[first,term+" batch observations",70],[second,"Intake",1],[root,"Maintenance record",1]]) {
     await withSession(home,dir,undefined,async(session,_root,save) => {
       session.title = title;
       session.outcome = "complete";
@@ -128,8 +144,32 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   const input = page.locator("#projectChatSearch"), scope = page.getByLabel("Search location",{exact:true});
   const hits = page.locator("#projectChats button[data-chat]");
   await input.fill(term);
-  await page.getByText("Showing the first 60 matches. Refine your search to see others.").waitFor();
+  await page.locator("#projectSearchMore").waitFor();
   assert.equal(await hits.count(),60);
+  await page.locator("#projectSearchMore").press("Enter");
+  await page.getByText("73 matches",{exact:true}).waitFor();
+  assert.equal(await hits.count(),73);
+  assert.equal(new Set(await hits.evaluateAll(buttons=>buttons.map(button=>button.dataset.key))).size,73);
+  assert.ok(await hits.nth(60).evaluate(button=>button===document.activeElement));
+  assert.equal(await input.inputValue(),term);
+  assert.equal(await page.locator("#projectSearchMore").isVisible(),false);
+  await page.keyboard.press("Control+Shift+f");
+  const globalInput = page.locator("#sideSessionFilter"), globalScope = page.locator("#sideChatScope");
+  await globalInput.fill("pressure-boundary");
+  for (const scope of ["all","project"]) {
+    await globalScope.selectOption(scope);
+    await page.locator("#sideSearchMore").waitFor();
+    await page.locator("#sideSearchMore").press("Enter");
+    await page.locator("#sideSessionEmpty").filter({hasText:"73 matches"}).waitFor();
+    const matches = page.locator("#sideSessionList button[data-search-key]");
+    assert.equal(await matches.count(),73);
+    assert.ok(await matches.nth(60).evaluate(button=>button===document.activeElement));
+    assert.equal(await page.locator("#sideSearchMore").isVisible(),false);
+    assert.equal(await globalInput.inputValue(),"pressure-boundary");
+  }
+  await globalScope.selectOption("all");
+  await globalInput.press("Escape");
+  await page.locator("#sideProjects").click();
   await input.fill("");
   await scope.selectOption({label:path.basename(second)});
   await input.fill(term);

@@ -250,6 +250,20 @@ test("workspace search returns literal title and visible message matches at thei
   const common=await searchSessions(home,one,"Continue");
   assert.equal(common.truncated,true);
   assert.equal(common.groups[0].matches.length,60);
+  const firstPage=await searchSessions(home,one,"Continue",undefined,{paged:true});
+  await withSession(home,one,archived,async(session,_root,save)=>{
+    session.messages.push({role:"user",content:"Continue from a newer turn."});
+    await save();
+  });
+  const expected=messages.map((row,index)=>row.content==="Continue" ? index : -1).filter(index=>index>=0).reverse();
+  const indices=firstPage.groups[0].matches.map(hit=>hit.index);
+  let cursor=firstPage.nextCursor;
+  while (cursor) {
+    const next=await searchSessions(home,one,"Continue",undefined,{paged:true,cursor});
+    indices.push(...next.groups.flatMap(group=>group.matches.map(hit=>hit.index)));
+    cursor=next.nextCursor;
+  }
+  assert.deepEqual(indices,expected);
   await assert.rejects(searchSessions(home,one,"Geometry",AbortSignal.abort()),{name:"AbortError"});
 });
 

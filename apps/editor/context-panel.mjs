@@ -62,6 +62,8 @@ export function contextPanel(api,getEngine,post) {
   const parkedAttachments=new Map();
   let attachments=new Map();
   const store=api.draftAttachments;
+  const savedTabs=api.savedTabDrafts;
+  const restoredTabs=new Map();
   let draftKey, draftWorkspace, source, result, setupAttachments;
   let removedAttachment;
   let mentionSearch, mentionResults;
@@ -147,39 +149,65 @@ export function contextPanel(api,getEngine,post) {
     source=result=undefined;
     if (attachments.size) await replace(new Map());
     else {removedAttachment=undefined; report();}
+    restoredTabs.delete(draftKey);
   }
   return {
     add,addAll,addFiles,findMentions,clearMentions,
-    discardParked: key=>parkedAttachments.delete(key),
+    discardParked(key) {parkedAttachments.delete(key);restoredTabs.delete(key);},
+    async saveTab(key,composer) {
+      if (!savedTabs || key!==draftKey) throw Error("The conversation changed. Keep editing and try again.");
+      await savedTabs.updateTab(key,draftWorkspace,restoredTabs.get(key),attachments,{...composer,id:randomUUID()});
+      return {draftKey:key,hasText:!!composer.text.trim(),hasAttachments:!!attachments.size};
+    },
+    async finishRestore(key,id) {
+      if (store && key===draftKey && id && id===restoredTabs.get(key)) {
+        await store.updateTab(key,draftWorkspace,id,attachments);
+        restoredTabs.delete(key);
+      }
+    },
+    async discardSavedTab() {
+      if (!savedTabs || !restoredTabs.has(draftKey)) return;
+      await savedTabs.updateTab(draftKey,draftWorkspace,restoredTabs.get(draftKey),new Map());
+      restoredTabs.delete(draftKey);
+    },
     reset,
-    async attachmentDrafts(sessions) {
+    async attachmentDrafts(sessions,markText) {
       if (!api.imageDrafts || !draftKey) return;
       const prefix = draftKey.slice(0,draftKey.indexOf(".")+1);
       const ids = sessions.map(s=>s.sessionId);
-      if (store) return store.withAttachments(prefix,ids,draftWorkspace);
-      return ids.filter(id=>(prefix+id === draftKey ? attachments : parkedAttachments.get(prefix+id))?.size);
+      if (store) return store.withAttachments(prefix,ids,draftWorkspace,markText);
+      const tabDrafts=savedTabs ? await savedTabs.withAttachments(prefix,ids,draftWorkspace,markText,true) : [];
+      return ids.filter(id=>(prefix+id === draftKey ? attachments : parkedAttachments.get(prefix+id))?.size || tabDrafts.includes(id));
     },
     invalidateSelection() {source=result=undefined;clearMentions();},
     async selectDraft(key,adoptFrom,firstWorkspace,workspace) {
       if (key===draftKey) {draftWorkspace=workspace;return;}
+      let composer;
       clearMentions();
       removedAttachment=undefined;
       setupAttachments=firstWorkspace && attachments.size ? {from:draftKey,fromWorkspace:draftWorkspace,to:key} : undefined;
       if (draftKey && draftKey===adoptFrom) {
         if (store && attachments.size) await store.move(draftKey,draftWorkspace,key,workspace);
       } else {
-        if (!store && draftKey && attachments.size) parkedAttachments.set(draftKey,attachments);
+        if (!store && draftKey && (attachments.size || restoredTabs.has(draftKey))) parkedAttachments.set(draftKey,attachments);
         if (store) {
-          try { attachments=await store.load(key,workspace); }
+          try { attachments=await store.load(key,workspace,value=>{composer=value;}); }
           catch {
             attachments=new Map([[randomUUID(),{kind:"missing",originalKind:"text",name:"Unreadable draft attachment list"}]]);
           }
-        } else attachments=parkedAttachments.get(key) || new Map();
+        } else if (parkedAttachments.has(key) || !savedTabs || key.endsWith(".new")) {
+          attachments=parkedAttachments.get(key) || new Map();
+        } else {
+          const saved=await savedTabs.load(key,workspace,value=>{composer=value;});
+          attachments=composer ? saved : new Map();
+        }
         parkedAttachments.delete(key);
       }
       draftKey=key;
       draftWorkspace=workspace;
       source=result=undefined;
+      if (composer) restoredTabs.set(key,composer.id);
+      return composer;
     },
     report,
     receiptHeadings() {
@@ -197,7 +225,10 @@ export function contextPanel(api,getEngine,post) {
       if (items.some(item=>item.kind==="missing")) throw Error("Reattach or remove the missing attachments before sending.");
       return items;
     },
-    sent:reset,
+    async sent() {
+      if (savedTabs) await this.discardSavedTab();
+      await reset();
+    },
     async handle(message,workspace) {
       switch (message.type) {
         case "attachMention": {

@@ -285,7 +285,6 @@ function createAttachmentChips(by, post, review) {
     by("welcomeWorkspace").hidden = !!message.workspace;
     by("setupActions").hidden = !!(message.profileName && message.workspace);
     workspaceMenu.title = message.activePath || "Choose workspace";
-    by("sideFileWorkspace").title = message.activePath || "";
     const list = by("recentWorkspaces");
     list.replaceChildren();
     const standalone = by("openWorkspaceStandalone");
@@ -401,10 +400,6 @@ function createAttachmentChips(by, post, review) {
   new MutationObserver(markSelected).observe(reader,{attributes:true,attributeFilter:["hidden","data-docked"]});
   const confirmClose = document.getElementById("closeConversationTabDialog");
   const close = () => api.postMessage({type:"closeConversationTab"});
-  document.getElementById("confirmCloseConversationTab").onclick = () => {
-    confirmClose.close();
-    close();
-  };
   api.onMessage(message => {
     if (message.type === "showConversationTab") {
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
@@ -431,7 +426,13 @@ function createAttachmentChips(by, post, review) {
         dismiss.textContent = "×";
         dismiss.onclick = () => {
           if (api.secondary && (document.getElementById("prompt").value.trim() ||
-              document.querySelector("#attachment button, #pastedText summary"))) confirmClose.showModal();
+              document.querySelector("#attachment button, #pastedText summary"))) {
+            const saved=!!document.getElementById("sessions").value;
+            document.getElementById("saveCloseConversationTab").hidden=!saved;
+            document.getElementById("closeConversationTabStatus").textContent=saved
+              ? "Save to continue this draft when you reopen the conversation." : "This new conversation has no saved history to reopen.";
+            confirmClose.showModal();
+          }
           else close();
         };
         group.append(select,dismiss);

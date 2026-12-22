@@ -50,9 +50,11 @@ export async function editScheduledFollowup(home, input) {
   },"Scheduled follow-up",1000));
 }
 
-export async function cancelScheduledFollowup(home, scope, id) {
+export async function cancelScheduledFollowup(home, scope, id, expected) {
   return withSessionMetadata(home,scope.workspace,scope.sessionId,stem=>updateFile(stem+".schedule",{},data=>{
-    if (!data.schedule || data.schedule.id !== id) throw Error("The schedule changed. Open it again.");
+    if (!data.schedule || data.schedule.id !== id || (expected &&
+        (expected.nextAt!==data.schedule.nextAt || expected.remaining!==data.schedule.remaining)))
+      throw Error("The schedule changed. Open it again.");
     delete data.schedule;
   },"Scheduled follow-up",1000));
 }

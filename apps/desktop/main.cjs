@@ -99,7 +99,7 @@ async function initialize() {
   const {createBrowserPane,chooseConversationBrowser} = require("./browser.cjs");
   const {revisionReviews} = require("./review-revisions.cjs");
   const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-    workspaceIdentity, projectLocations, projectSessions, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder,
+    workspaceIdentity, projectLocations, projectSessions, conversationSearchPage, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder,
     removeProjectFolder, undoProjectFolderRemoval} = require("./projects.cjs");
   const {listDirectory, previewFile, findFiles, findText, resolveLocations,searchRepositories,findInRepositories} = require("./workspace-files.cjs");
   await fs.mkdir(data, { recursive: true });
@@ -278,6 +278,77 @@ async function initialize() {
       throw Error("The conversation changed. Refresh the current conversation.");
     return result;
   });
+  const {listSessionSchedules} = await import(pathToFileURL(path.join(__dirname,"engine/sessions.js")).href);
+  const {scheduledFollowup,editScheduledFollowup,cancelScheduledFollowup} =
+    await import(pathToFileURL(path.join(__dirname,"engine/scheduled-followups.js")).href);
+  async function workspaceScheduleList() {
+    const rows = [], unavailable = [];
+    for (const project of [null,...(settings.projects || [])]) {
+      const home = projectHome(dataHome(),project);
+      const group = project?.name || "Without a project";
+      try {
+        const {locations,missing} = await sidebarLocations(project,location => unavailable.push(group+" · "+location));
+        unavailable.push(...missing.map(folder => group+" · "+folder));
+        const folders=project?.folders || standaloneFolders();
+        const labels=new Map(folders.length ? searchRepositories(folders[0],folders.slice(1))
+          .map((item,index)=>[folders[index],item.repositoryLabel]) : []);
+        for (const {folder,treeId,treeLabel,workspace} of locations) {
+          const location = [group,folder,treeLabel].filter(Boolean).join(" · ");
+          try {
+            const result = await listSessionSchedules(home,workspace);
+            const label=[group,labels.get(folder) || folder,treeLabel].filter(Boolean).join(" · ");
+            rows.push(...result.rows.map(row => ({...row,projectId:project?.id ?? null,folder,treeId,location,label})));
+            if (result.unavailable.length) unavailable.push(location+" ("+result.unavailable.length+" unreadable)");
+          } catch { unavailable.push(location); }
+        }
+      } catch { unavailable.push(group); }
+    }
+    rows.sort((a,b) => a.nextAt-b.nextAt || a.title.localeCompare(b.title));
+    return {rows,unavailable};
+  }
+  function notifyScheduleChange(home,workspace,sessionId,source) {
+    for (const other of conversations.values()) {
+      other.send({type:"workspaceSchedulesChanged"});
+      const current=publishedWorkspace(other);
+      if (other === source || !current || other.sessionHome() !== home || other.host.activeSession() !== sessionId) continue;
+      // Older settings can name the same workspace through two filesystem aliases.
+      async function refreshPeer() {
+        if (!sameFolder(workspace,current)) {
+          const [target,peer]=await Promise.all([physicalWorkspace(workspace),physicalWorkspace(current)]);
+          if (!target || target!==peer) return;
+        }
+        if (other.sessionHome()===home && publishedWorkspace(other)===current && other.host.activeSession()===sessionId)
+          await other.host.refreshSchedule();
+      }
+      void refreshPeer().catch(error => console.error("Refresh scheduled follow-up:",error.message));
+    }
+  }
+  ipcMain.handle("codefactory:workspace-schedules", async (event,request) => {
+    if (!fromChat(event)) throw Error("Open a Desktop window to manage scheduled follow-ups.");
+    if (request?.action === "list") return workspaceScheduleList();
+    if (!["reschedule","cancel"].includes(request?.action) || !request.expected?.id)
+      throw Error("Choose a scheduled follow-up.");
+    const {home,workspace} = await sidebarConversationLocation(request);
+    const scope = {workspace,sessionId:request.sessionId}, expected=request.expected;
+    await trackAction("manageSchedule",withWorktreeRun(home,workspace,async () => {
+      if (request.action === "cancel") return cancelScheduledFollowup(home,scope,expected.id,expected);
+      const current = await scheduledFollowup(home,scope);
+      await editScheduledFollowup(home,{...current,...scope,expected,nextAt:request.nextAt});
+    }));
+    notifyScheduleChange(home,workspace,scope.sessionId);
+  });
+  function searchContinuation(chat,slot,key,token) {
+    if (!token) { delete chat[slot]; return; }
+    const page = chat[slot];
+    if (!page || page.key !== key || page.token !== token) throw Error("The search results changed. Search again.");
+    return page.cursor;
+  }
+  function finishSearchPage(chat,slot,key,result) {
+    const {nextCursor,...page} = result;
+    const continuation = nextCursor && randomUUID();
+    chat[slot] = continuation && {key,token:continuation,cursor:nextCursor};
+    return {...page,truncated:!!continuation,continuation};
+  }
   ipcMain.handle("codefactory:search-conversations", async (event, request) => {
     const chat = fromChat(event);
     const workspace = publishedWorkspace(chat);
@@ -292,8 +363,9 @@ async function initialize() {
       const scope = request.scope ?? "folder";
       if (!["all","project","folder"].includes(scope) || (scope === "project" && !currentProject))
         throw Error("Choose an available conversation search scope.");
-      const groups = [];
-      let remaining = 60;
+      const locationsToSearch = [];
+      const key = JSON.stringify([request.workspaceKey,chat.projectId(),scope,request.query]);
+      const cursor = searchContinuation(chat,"chatSearchPage",key,request.continuation);
       const projects = scope === "all" ? [null,...(settings.projects || [])] : [currentProject];
       const current = await physicalWorkspace(workspace);
       for (const project of projects) {
@@ -305,19 +377,14 @@ async function initialize() {
         const locations = scope === "folder" ? (workspace ? [{...chatLocation(chat),workspace,physical:current}] : []) :
           (await sidebarLocations(project)).locations;
         for (const location of locations) {
-          controller.signal.throwIfAborted();
-          const found = await searchSessions(home,location.workspace,request.query,controller.signal,{limit:remaining});
-          for (const group of found.groups) {
-            groups.push({...group,projectId:project?.id ?? null,projectName:project?.name,
-              folder:location.folder,folderLabel:labels.get(location.folder) || location.folder,treeId:location.treeId,treeLabel:location.treeLabel,
-              currentWorkspace:current === location.physical && (project?.id ?? null) === (chat.projectId() ?? null)});
-            remaining -= Number(!!group.titleMatch) + group.matches.length;
-          }
-          if (found.truncated) return {groups,truncated:true};
+          locationsToSearch.push({home,workspace:location.workspace,projectId:project?.id ?? null,projectName:project?.name,
+            folder:location.folder,folderLabel:labels.get(location.folder) || location.folder,treeId:location.treeId,treeLabel:location.treeLabel,
+            currentWorkspace:current === location.physical && (project?.id ?? null) === (chat.projectId() ?? null)});
         }
       }
+      const result = await conversationSearchPage(locationsToSearch,request.query,controller.signal,searchSessions,cursor);
       controller.signal.throwIfAborted();
-      return {groups,truncated:false};
+      return finishSearchPage(chat,"chatSearchPage",key,result);
     } catch (error) {
       if (controller.signal.aborted) return {groups:[],truncated:false};
       throw error;
@@ -481,13 +548,12 @@ async function initialize() {
     }
     let entry;
     if (request.repository || request.qualifyRepository) {
-      if (!previewId) throw Error("Secondary repositories are available for read-only file previews.");
       entry = (await permittedRepositories(chat,workspace,request)).find(item=>item.repository === request.repository);
       if (!entry) throw Error("This repository is outside the active conversation.");
       if (entry.repository) await checkReadRoot(entry.root);
     }
     const result = previewId ? await previewFile(entry?.root || workspace,request.path,request.atLine,readTextPage,request.page) :
-      await listDirectory(workspace,request.path,request.cursor);
+      await listDirectory(entry?.root || workspace,request.path,request.cursor);
     if (entry) {
       if (entry.repository) await checkReadRoot(entry.root);
       if (!(await permittedRepositories(chat,workspace,request)).some(item=>item.root===entry.root))
@@ -595,6 +661,29 @@ async function initialize() {
     } else if (msg?.type === "selectConversationTab") {
       const target = Array.from(conversations.values()).find(item => item.contents.id === msg.id);
       if (target) focusChat(target);
+    } else if (msg?.type === "closeSavedConversationTab") {
+      if (chat.closingSavedTab) return;
+      const finish = async () => {
+        if (!chat.secondary || chat!==activeTab || conversations.size<2 || chat.host.isRunning())
+          throw Error("Return to the saved conversation before closing it.");
+        let composer;
+        if (msg.composer) {
+          if (!["text","pastes","mentions","model"].every(key=>typeof msg.composer[key]==="string" && msg.composer[key].length<=2000000))
+            throw Error("Unable to save this draft. Keep editing and try again.");
+          for (const other of conversations.values()) {
+            if (other!==chat && other.workspaceKey===chat.workspaceKey && other.host.activeSession()===msg.sessionId)
+              throw Error("This conversation is open in another tab. Keep editing to preserve both drafts.");
+          }
+          const {text,pastes,mentions,model}=msg.composer;
+          composer={text,pastes,mentions,model};
+        }
+        const saved=await chat.host.closeSavedTab(msg.conversationKey,msg.sessionId,composer);
+        if (saved) for (const other of conversations.values()) other.send({type:"savedTabDraft",...saved});
+        if (conversations.has(chat.contents)) closeTab(chat);
+      };
+      chat.closingSavedTab=true;
+      void trackAction("closeSavedConversationTab",finish()).catch(error=>
+        chat.send({type:"closeTabFailed",message:error.message})).finally(()=>{chat.closingSavedTab=false;});
     } else if (msg?.type === "closeConversationTab") {
       if (chat === activeTab && !chat.host.isRunning() && conversations.size > 1) closeTab(chat);
     } else if (msg?.sessionId && ["resume","openProject","openSidebarConversation"].includes(msg.type)) {
@@ -668,16 +757,21 @@ async function initialize() {
     });
     return process.platform === "win32" ? resolved?.toLowerCase() : resolved;
   }
-  async function sidebarLocations(project) {
+  async function sidebarLocations(project,onUnavailable) {
     const home = projectHome(dataHome(),project);
     const {worktrees} = worktreeActions({home});
-    const {locations,missing} = await projectLocations(project || {folders:standaloneFolders()},worktrees);
+    const {locations,missing} = await projectLocations(project || {folders:standaloneFolders()},onUnavailable
+      ? async input => {
+        try { return await worktrees(input); }
+        catch { onUnavailable(input.workspace+" (worktrees unavailable)"); return []; }
+      } : worktrees);
     // Older selection tables can contain both a checkout and its managed worktree.
     // Keep the source folder + worktree identifier as the navigation target.
     const byWorkspace = new Map();
     const keys = await Promise.all(locations.map(loc => physicalWorkspace(loc.workspace)));
     for (const [index,loc] of locations.entries()) {
       const key = keys[index];
+      if (!key) onUnavailable?.(loc.workspace);
       if (key && (!byWorkspace.has(key) || (loc.treeId && !sameFolder(loc.folder,loc.workspace))))
         byWorkspace.set(key,{...loc,physical:key});
     }
@@ -868,7 +962,7 @@ async function initialize() {
     const sessions = await projectSessions(project,home,listSessions,worktrees,locations);
     return {sessions,locations,missing};
   });
-  ipcMain.handle("codefactory:search-project", async (event, id, query, scope) => {
+  ipcMain.handle("codefactory:search-project", async (event, id, query, scope, continuation) => {
     const chat = fromChat(event);
     if (!chat || chat.projectId() !== id) throw Error("Choose a project to search its conversations.");
     chat.projectSearch?.abort();
@@ -877,9 +971,11 @@ async function initialize() {
     const controller = new AbortController();
     chat.projectSearch = controller;
     try {
-      const results = await searchProjectSessions(project,home,query,controller.signal,searchSessions,worktreeActions({home}).worktrees,scope);
+      const key = JSON.stringify([id,query,scope]);
+      const cursor = searchContinuation(chat,"projectSearchPage",key,continuation);
+      const results = await searchProjectSessions(project,home,query,controller.signal,searchSessions,worktreeActions({home}).worktrees,scope,cursor);
       controller.signal.throwIfAborted();
-      return results;
+      return finishSearchPage(chat,"projectSearchPage",key,results);
     } finally { if (chat.projectSearch === controller) chat.projectSearch = undefined; }
   });
   function announceProjectHistory(id,metadataChanged=false) {
@@ -1149,6 +1245,7 @@ async function initialize() {
       });
     }
     const host = createChatHost({
+      scheduleChanged: (home,workspace,id) => notifyScheduleChange(home,workspace,id,chat),
       themedChatRemoval:true,
       workspaceMentions,
       promptDrafts:secondary ? undefined : settings.promptDrafts,
@@ -1156,6 +1253,7 @@ async function initialize() {
       getSetupPermissions:secondary ? undefined : key => settings.setupActPermissions?.[key],
       setSetupPermissions:secondary ? undefined : (key,value) => save(s=>({setupActPermissions:{...s.setupActPermissions,[key]:value}})),
       draftAttachments: secondary ? undefined : primaryAttachments,
+      savedTabDrafts: secondary ? primaryAttachments : undefined,
       imageDrafts: true,
       getEngineScope: sessionHome,
       getWorkspaceIdentity: locationIdentity,
