@@ -29,9 +29,9 @@ async function location(home, workspace) {
 
 // Keep the sidebar fields together on the first line of the same atomic JSON
 // manifest, so even a cold sidebar can list chats without loading transcripts.
-function serializeManifest({sessionId,title,updatedAt,outcome,promptDraft,attentionAt,attentionHeader,...body}) {
+function serializeManifest({sessionId,title,updatedAt,outcome,promptDraft,firstDraftTitle,firstDraftEmpty,attentionAt,attentionHeader,...body}) {
   const header = JSON.stringify({sessionId,title,updatedAt,...(outcome && {outcome}),attentionHeader:true,...(attentionAt && {attentionAt}),
-    ...(promptDraft && {promptDraft:true})});
+    ...(promptDraft && {promptDraft:true}),...(firstDraftTitle && {firstDraftTitle,...(firstDraftEmpty && {firstDraftEmpty:true})})});
   return header.slice(0,-1) + ",\n" + JSON.stringify(body).slice(1);
 }
 
@@ -76,11 +76,12 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
     const header = await readSessionHeader(path.join(dir,name),needOutcome);
     const { sessionId, title, outcome, promptDraft } = header;
     const updatedAt = needOutcome ? header.attentionAt ?? header.updatedAt : header.updatedAt;
-    if (promptDraft && sessionId!==includeDraftId) return null;
-    const display = await sidebarFields(snapshot,stem,title);
+    if ((promptDraft || header.firstDraftEmpty) && sessionId!==includeDraftId) return null;
+    const display = await sidebarFields(snapshot,stem,header.firstDraftTitle || title);
     const reviewed = needOutcome && entries.has(stem+".reviewed") &&
       await fs.readFile(path.join(dir,stem+".reviewed"),"utf8") === updatedAt;
-    return { sessionId, ...display, updatedAt, ...(promptDraft && {promptDraft:true}), ...(archived && {archived:true}),
+    return { sessionId, ...display, updatedAt, ...(header.firstDraftTitle && {firstDraft:true}), ...(header.firstDraftEmpty && {firstDraftEmpty:true}),
+      ...(promptDraft && {promptDraft:true}), ...(archived && {archived:true}),
       ...(needOutcome && {outcome,reviewed}) };
   }
   const journals = [...entries].filter(entry => entry.endsWith(".json"));
@@ -124,7 +125,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
       if (error.cause?.code !== "ENOENT") throw error;
     });
     if (!manifest) continue;
-    const display = current ? await sidebarFields(current,sessionId,manifest.title).catch(error=>{
+    const display = current ? await sidebarFields(current,sessionId,manifest.firstDraftTitle || manifest.title).catch(error=>{
       if (error.code !== "ENOENT") throw error; // Deleted since the directory snapshot.
     }) : session;
     if (!display) continue;

@@ -33,6 +33,12 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await fs.mkdir(dir,{recursive:true});
     await fs.writeFile(path.join(dir,"request.json"),JSON.stringify({id,startedAt,command:"check-release",args:["harbor"]}));
     await fs.writeFile(path.join(dir,"state.json"),JSON.stringify({state:"failed",updatedAt:startedAt,exitCode:1,output:"Failed release probe"}));
+    const {retainedJobLog}=await import("../../../packages/engine/job-log.js");
+    const retained=retainedJobLog();
+    retained.append(Buffer.from("Gate failed: HARBOR-007\n"));
+    retained.append(Buffer.alloc(1100000,46));
+    retained.append(Buffer.from("\nRetry failed: harbor-007\n"));
+    await retained.save(dir);
     await fs.writeFile(path.join(desktop,"settings.json"),JSON.stringify({workspace,selectedSessions:{[workspace]:current}}));
     const profile=path.join(home,"provider.json");
     await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:1/v1",stream:false},
@@ -67,6 +73,22 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await row.getByText(/failed · exit 1/).waitFor();
     await row.getByRole("button",{name:/Open output/}).click();
     await page.locator("#workspaceJobOutput").filter({hasText:"Failed release probe"}).waitFor();
+    await page.locator("#workspaceJobFind").click();
+    const query=page.locator("#workspaceJobQuery"), count=page.locator("#workspaceJobMatch");
+    await query.fill("harbor-007");
+    await count.getByText("Match 1 of 2",{exact:true}).waitFor();
+    await page.locator("#workspaceJobCoverage").getByText(/intervening bytes omitted/).waitFor();
+    const mark=page.locator("#workspaceJobExcerpt mark");
+    assert.equal(await mark.innerText(),"HARBOR-007");
+    await page.locator("#workspaceJobPrevious").click();
+    await count.getByText("Match 2 of 2",{exact:true}).waitFor();
+    assert.equal(await mark.innerText(),"harbor-007");
+    await page.locator("#workspaceJobNext").click();
+    await count.getByText("Match 1 of 2",{exact:true}).waitFor();
+    await query.fill("missing from retained output");
+    await count.getByText("No matches in saved output.").waitFor();
+    await page.locator("#workspaceJobCloseSearch").click();
+    await page.locator("#workspaceJobOutput").filter({hasText:"Failed release probe"}).waitFor();
     await page.locator("#jobScope").selectOption("chat");
     await page.getByText("No background jobs.",{exact:true}).waitFor();
     await page.locator("#closeJobs").click();
@@ -81,7 +103,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await page.locator("#jobScope option[value=chat]").evaluate(option=>option.disabled),true);
     await page.locator("#closeJobs").click();
     assert.equal(await page.locator("#prompt").inputValue(),"Unsaved harbor question");
-    console.log("Desktop passed: working-line navigation and return to filtered hunk, workspace job output with original draft intact.");
+    console.log("Desktop passed: working-line navigation and return to filtered hunk, cross-chat retained job search with previous/next matches and gap coverage, and the original draft intact.");
   } finally {
     if (app) await app.close();
     await fs.rm(root,{recursive:true,force:true,maxRetries:4});

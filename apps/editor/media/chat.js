@@ -669,6 +669,14 @@ function conversationCitation(label,target) {
     }
   }
   let awaitingDraftReady = false, currentLocation, workspaceKey;
+  let firstDraftKey,firstDraftVisible;
+  function syncFirstDraftVisibility() {
+    if (!firstDraftKey || firstDraftKey!==draftKey || locked) return;
+    const visible=!!composerText().trim() || !!(imageNames.length || hasMissingAttachments || hasTextAttachments);
+    if (visible===firstDraftVisible) return;
+    firstDraftVisible=visible;
+    post("firstDraftVisibility",{conversationKey:currentLocation,visible});
+  }
   function saveComposer(key) {
     if (!key) return;
     saveDraft(key,composerText());
@@ -682,14 +690,14 @@ function conversationCitation(label,target) {
   if (closeTabDialog) {
     const requestClose=save=>{
       const sessionId=by("sessions").value;
-      if (!sessionId) {closeTabDialog.close();post("closeConversationTab");return;}
+      if (!save && !sessionId) {closeTabDialog.close();post("closeConversationTab");return;}
       const composer=save ? {text:composerText(),pastes:pastes?.metadata() || "",mentions:readDraft(draftKey+".mentions"),
         model:readDraft(draftKey+".model")} : undefined;
       if (save && imagePastePending?.()) {
         by("closeConversationTabStatus").textContent="Wait for the pasted image to finish attaching.";
         return;
       }
-      if (save && readDraft(draftKey,true).trim()) {
+      if (save && sessionId && readDraft(draftKey,true).trim()) {
         by("closeConversationTabStatus").textContent="This conversation already has a draft in the main tab. Keep editing to preserve both drafts.";
         return;
       }
@@ -1131,6 +1139,7 @@ function conversationCitation(label,target) {
       imageNames = items.filter(item => item.kind === "image").map(item => item.name);
       hasMissingAttachments = items.some(item => item.kind === "missing");
       hasTextAttachments = items.some(item => item.kind === "text" || item.kind === "selection");
+      if (m.type==="attached" && m.draftKey===draftKey) syncFirstDraftVisibility();
       const attachmentNote=by("scheduleAttachmentNote");
       attachmentNote.hidden=!items.length;
       const staged=items.length===1 ? items[0].label || items[0].name : items.length+" attachments";
@@ -1165,6 +1174,10 @@ function conversationCitation(label,target) {
       updateSend();
     } else if (m.type === "ready") {
       savedSession = !!m.sessionId;
+      const firstDraft=!editor && !transport.secondary && m.sessions.find(row=>row.sessionId===m.sessionId && row.firstDraft);
+      firstDraftKey=firstDraft ? draftKey : undefined;
+      firstDraftVisible=firstDraft && !firstDraft.firstDraftEmpty;
+      syncFirstDraftVisibility();
       by("manageSchedule").hidden = !savedSession;
       // Resuming can render user messages before the restart scope is ready.
       transcript?.syncRestart();
@@ -1733,12 +1746,13 @@ function conversationCitation(label,target) {
   by("sessions").onchange = (e) => {
     if (e.target.value) post("resume", { sessionId: e.target.value });
   };
-  prompt.oninput = () => {
+  prompt.oninput = event => {
     context.links?.sync();
     submittedDraft=undefined;
     workflowInput=expandedWorkflow=undefined;
     suggestions.invalidate();
     saveComposer(draftKey);
+    if (!event?.submitting) syncFirstDraftVisibility();
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
     estimateDraft();
   };
@@ -1763,7 +1777,7 @@ function conversationCitation(label,target) {
     if (clearComposer) {
       const draft={text:composerText(),pastes:pastes?.metadata(),mentions:context.links?.take()};
       setComposer("");
-      prompt.oninput();
+      prompt.oninput({submitting:true});
       submittedDraft=draft;
     }
     lock(true);

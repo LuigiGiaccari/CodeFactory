@@ -323,6 +323,16 @@
   <ul id="workspaceJobList" aria-label="Workspace jobs"></ul>
   <p id="workspaceJobStatus" role="status"></p>
   <pre id="workspaceJobOutput" tabindex="0" aria-label="Selected job output" hidden></pre>
+    <button id="workspaceJobFind" type="button" aria-controls="workspaceJobSearch" hidden>Find in output</button>
+    <section id="workspaceJobSearch" aria-label="Search retained job output" hidden>
+      <label>Find in saved output <input id="workspaceJobQuery" type="search" maxlength="1024"></label>
+      <button id="workspaceJobPrevious" type="button">Previous match</button>
+      <button id="workspaceJobNext" type="button">Next match</button>
+      <button id="workspaceJobCloseSearch" type="button">Back to output</button>
+      <p role="status" id="workspaceJobMatch"></p>
+      <p id="workspaceJobCoverage"></p>
+      <pre id="workspaceJobExcerpt" tabindex="0" aria-label="Matching output" hidden></pre>
+    </section>
   <button id="workspaceJobRefresh" type="button">Refresh jobs</button>
 </section>
 <button id="closeJobs">Close jobs</button></dialog>
