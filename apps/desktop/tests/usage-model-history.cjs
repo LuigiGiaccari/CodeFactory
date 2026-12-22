@@ -9,6 +9,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
     session.ledger=Array.from({length:370},(_,i)=>({
       model:i<210 && i%2===0 ? "early" : "recent",
       status:i===200 || i===369 ? "failed" : "success",
+      ...(i===369 ? {durationMs:12850} : i===200 ? {durationMs:425} : {}),
       kind:"completion",usage:{inputTokens:16,outputTokens:4},
     }));
     await save();
@@ -23,6 +24,11 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const bars=section.locator("#inferenceChart button");
   await section.locator('#inferenceChart [data-index="370"][aria-pressed="true"]').waitFor();
   assert.equal(await bars.count(),100);
+  const latest=section.locator('#inferenceChart [data-index="370"]');
+  const seconds=(12.85).toLocaleString(undefined,{maximumFractionDigits:2})+" s";
+  assert.ok((await latest.getAttribute("title")).includes("Duration: "+seconds));
+  assert.equal(await latest.getAttribute("aria-label"),await latest.getAttribute("title"));
+  assert.equal(await section.locator("#inferenceDetails").textContent(),await latest.getAttribute("title"));
   assert.equal(await section.locator('#inferenceChart [aria-label*=" · early · "]').count(),0);
   const model=section.locator("#inferenceModel"), earlier=section.locator("#olderInferences"), newer=section.locator("#newerInferences");
   const budget=page.locator("#usageBudgetDetails");
@@ -32,6 +38,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await model.selectOption({label:"early"});
   const waitSelected=index=>section.locator('#inferenceChart [data-index="'+index+'"][aria-pressed="true"]').waitFor();
   await waitSelected(209);
+  assert.match(await section.locator("#inferenceDetails").textContent(),/Duration: Not recorded/);
   assert.equal(await bars.count(),100);
   assert.equal(await budget.locator("#budgetCurrency").inputValue(),"EUR");
   assert.equal(await budget.locator("#budgetAmount").inputValue(),"123.45");
@@ -52,6 +59,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const failed=section.getByRole("button",{name:"Failed calls (1)",exact:true});
   await failed.click();
   await waitSelected(201);
+  assert.match(await section.locator("#inferenceDetails").textContent(),/Duration: 425 ms/);
   const debug=JSON.parse(await section.locator("#inferenceDebug[open] #inferenceJson").innerText());
   assert.deepEqual([debug.index,debug.model,debug.status],[201,"early","failed"]);
   assert.equal(await bars.count(),1);

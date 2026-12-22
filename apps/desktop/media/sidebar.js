@@ -28,7 +28,7 @@
     closeProjectTool();
     setDocked(false);
     backToDiff.hidden=false;
-    void preview(path,{line,focus:true,diffSource:source});
+    void preview(path,{line,focus:true,diffSource:source,repository:treeRepository,repositoryLabel:diffPicker.selectedOptions[0]?.text});
   });
   backToDiff.onclick=()=>{
     backToDiff.hidden=true;
@@ -90,6 +90,8 @@
   });
   const dateFormat = new Intl.DateTimeFormat(undefined, { month:"short", day:"numeric" });
   const fileTree = by("sideTree"), treePicker = by("sideTreeRepository"), treeNotice = by("sideTreeNotice");
+  const diffPicker = by("projectDiffRepository");
+  diffPicker.onchange = () => changeTreeRepository(diffPicker.value);
   const treeWorkspace = by("sideFileWorkspace");
   let treeRepository = "", primaryPath = "", revealRequest = 0;
   const directoryReads = new WeakMap();
@@ -281,9 +283,12 @@
       }
     }
     treePicker.replaceChildren(...folders.map(entry=>new Option(entry.repositoryLabel,entry.repository)));
+    diffPicker.replaceChildren(...(folders.length ? folders.map(entry=>new Option(entry.repositoryLabel,entry.repository))
+      : [new Option(treeWorkspace.dataset.primaryLabel || "Current workspace","")]));
+    diffPicker.disabled = folders.length < 2;
     treePicker.parentElement.hidden = folders.length < 2;
     if (treeRepository && !folders.some(entry=>entry.repository === treeRepository)) changeTreeRepository("");
-    treePicker.value = treeRepository;
+    diffPicker.value = treePicker.value = treeRepository;
     updateTreeWorkspace();
     textSearch.changeWorkspace(!!workspaceKey);
     return true;
@@ -914,6 +919,7 @@
     searchTimer = setTimeout(() => loadSearchPage(ticket,query),140);
   }
   function refreshSessions(items) {
+    items=items.filter(item=>!item.firstDraftEmpty);
     const changed = items.length !== sessionItems.length || items.some((item,index) =>
       item.sessionId !== sessionItems[index]?.sessionId || item.updatedAt !== sessionItems[index]?.updatedAt ||
       item.title !== sessionItems[index]?.title || item.pinned !== sessionItems[index]?.pinned);
@@ -947,7 +953,8 @@
     for (const session of sessionItems) {
       const id = session.sessionId;
       const hasText = textDrafts.has(id), hasAttachments = attachmentDrafts.has(id);
-      const draft = hasText || hasAttachments;
+      const draft = session.firstDraft || hasText || hasAttachments;
+      const markerLabel=session.firstDraft ? "Draft" : "Unsent";
       const name = session.title || "Untitled conversation";
       let item = existing.get(id);
       if (!item) {
@@ -967,20 +974,20 @@
       }
       existing.delete(id);
       const row = item.firstElementChild;
-      row.setAttribute("aria-label",draft ? name+" · Unsent" : name);
+      row.setAttribute("aria-label",draft ? name+" · "+markerLabel : name);
       if (id === (activeId || "new")) row.setAttribute("aria-current","true");
       else row.removeAttribute("aria-current");
       const text = row.querySelector(".side-title");
       if (text.textContent !== name) text.textContent = name;
-      const draftHelp = hasText && hasAttachments ? "Unsent text and attachments. Open to continue your message."
+      const draftHelp = session.firstDraft ? "Saved first message. Open to continue writing before sending." : hasText && hasAttachments ? "Unsent text and attachments. Open to continue your message."
         : hasText ? "Unsent text. Open to continue writing." : hasAttachments ? "Unsent attachments. Open to review them." : "";
-      const oldMarker = row.querySelector(".side-draft-marker");
+      let oldMarker = row.querySelector(".side-draft-marker");
       if (draft && !oldMarker) {
-        const marker = document.createElement("span");
-        marker.className = "side-draft-marker";
-        marker.textContent = "Unsent";
-        text.after(marker);
+        oldMarker = document.createElement("span");
+        oldMarker.className = "side-draft-marker";
+        text.after(oldMarker);
       } else if (!draft) oldMarker?.remove();
+      if (draft && oldMarker.textContent!==markerLabel) oldMarker.textContent=markerLabel;
       const date = new Date(session.updatedAt);
       const oldTime = row.querySelector("time");
       let updated = "";
@@ -1845,7 +1852,8 @@
     treeWorkspace.title = secondary ? treeRepository : primaryPath || treeWorkspace.textContent;
   }
   function changeTreeRepository(repository) {
-    treeRepository = treePicker.value = repository;
+    treeRepository = treePicker.value = diffPicker.value = repository;
+    projectDiffs.setScope(workspaceKey,treeRepository,fileSessionId);
     updateTreeWorkspace();
     ++treeGeneration;
     treeRequested = false;
@@ -1987,6 +1995,13 @@
     by("sideBrowserHint").hidden = !!url;
     by("sideBrowserSelectionHint").hidden = !url;
   }
+  function openSelectionPreview(target) {
+    if (target.conversationKey!==conversationKey) return;
+    const origin={view,expanded,path:target.path,repository:target.repository || ""};
+    openWorkspaceFile(target.path,undefined,undefined,{repository:target.repository,
+      repositoryLabel:target.repositoryLabel || by("fileTextRepository").options[0]?.dataset.repositoryLabel});
+    if (selectedFile===origin.path && selectedRepository===origin.repository) pickerOrigin=origin;
+  }
   api.onMessage(m => {
     if (m.type === "showRowAction" && m.sessionId === activeId && m.workspaceKey === workspaceKey) {
       by(m.action === "report" ? "troubleshoot" : "deleteChat").click();
@@ -1994,11 +2009,21 @@
       showProjects();
     } else if (m.type === "openQuickFile") {
       quickOpen.open();
-    } else if (m.type === "openSelectionPreview" && m.conversationKey === conversationKey) {
-      const origin={view,expanded,path:m.path,repository:m.repository || ""};
-      openWorkspaceFile(m.path,undefined,undefined,{repository:m.repository,
-        repositoryLabel:m.repositoryLabel || by("fileTextRepository").options[0]?.dataset.repositoryLabel});
-      if (selectedFile===origin.path && selectedRepository===origin.repository) pickerOrigin=origin;
+    } else if (m.type === "openSelectionPreview") {
+      openSelectionPreview(m);
+    } else if (m.type === "batchAttached") {
+      const status=by("status");
+      status.textContent=m.summary;
+      for (const target of m.previews || []) {
+        if (target.conversationKey!==conversationKey) continue;
+        const button=document.createElement("button");
+        button.type="button";
+        const file=[target.repositoryLabel,target.path].filter(Boolean).join(" / ");
+        button.textContent=m.previews.length===1 ? "Choose lines from this file" : "Choose lines from "+file;
+        button.title=file;
+        button.onclick=()=>openSelectionPreview(target);
+        status.append(" ",button);
+      }
     } else if (m.type === "ready") {
       loadTextDrafts();
       for (const id of m.savedTabTextDrafts || []) textDrafts.add(id);
@@ -2018,6 +2043,7 @@
     } else if (m.type === "workflowState" && conversationKey && conversationKey === m.conversationKey) {
       fileSessionId = m.sessionId;
       const changedSearchScope = setSearchRepositories(m.fileRepositories);
+      projectDiffs.setScope(workspaceKey,treeRepository,fileSessionId);
       setPreviewRepositories(m.state.projectRoots || []);
       if (changedSearchScope) quickOpen.changeScope();
       restartOrigin = m.state.forkedFrom;
@@ -2035,12 +2061,14 @@
       updateDraft(attachmentDrafts,m.draftKey,false);
     } else if (m.type === "location" && (m.workspaceChanged || workspaceKey !== m.workspaceKey)) {
       workspaceKey = m.workspaceKey;
-      projectDiffs.setWorkspace(m.hasWorkspace ? workspaceKey : undefined);
       for (const button of [railButtons.diffs, railButtons.files, by("railTerminal")]) button.disabled = !m.hasWorkspace;
       if (!m.hasWorkspace && (projectTool === "files" || projectTool === "diffs")) closeProjectTool();
       hierarchy.setWorkspace(workspaceKey,m.projectId);
       fileSessionId = undefined;
+      treeWorkspace.dataset.primaryLabel = m.workspace;
+      searchFolderKey = undefined;
       setSearchRepositories();
+      projectDiffs.setScope(m.hasWorkspace ? workspaceKey : undefined,treeRepository,fileSessionId);
       textDrafts.clear();
       attachmentDrafts.clear();
       textSearch.changeWorkspace(!!workspaceKey);
@@ -2048,7 +2076,6 @@
       if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();
       if (renameDialog.open) closeRename();
       by("sideOrganizeStatus").textContent = "";
-      treeWorkspace.dataset.primaryLabel = m.workspace;
       updateTreeWorkspace();
       sessionItems = [];
       restartOrigin = returnToRestart = undefined;
@@ -2075,6 +2102,7 @@
       fileSessionId = undefined;
       quickOpen.changeScope(true);
       setSearchRepositories();
+      projectDiffs.setScope(workspaceKey,treeRepository,fileSessionId);
       CSS.highlights.delete("conversation-match");
       if (m.type === "resumed" && Number.isSafeInteger(m.focusIndex) && m.focusText)
         selectedMatch = {sessionId:m.sessionId,index:m.focusIndex,text:m.focusText};

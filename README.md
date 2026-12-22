@@ -266,7 +266,7 @@ codefactory restart fork --session <id> --turn 2 --restore --revision <review-to
 
 ### Background builds and tests
 
-In Act, ask the agent to start a long build in the background and follow it to completion. It can start a job under the conversation's command permissions, inspect its output and exit status, or request cancellation. Each wait can last up to ten minutes. The same job appears in **Background jobs**. In Desktop, choose **Workspace** there to inspect jobs from other chats and open their output while keeping your current draft. An observed command exit is included in the turn's work summary.
+In Act, ask the agent to start a long build in the background and follow it to completion. It can start a job under the conversation's command permissions, inspect its output and exit status, or request cancellation. Each wait can last up to ten minutes. The same job appears in **Background jobs**. In Desktop, choose **Workspace** there to inspect jobs from other chats and open their output while keeping your current draft. Use **Find in output** to search the retained log, move between matches and check how much of the log is available. An observed command exit is included in the turn's work summary.
 
 Open **Background jobs** in a saved Act conversation. Enter the executable and add one row per argument. A path containing spaces goes in a single row. Check the command preview and working directory, then choose **Review and start**. You can continue chatting, reopen the conversation, inspect the job's state and output, or cancel its process tree. Each job keeps a bounded 32 KiB view of stdout and stderr. The CLI supports the same one-use command approvals as foreground commands.
 
@@ -289,7 +289,7 @@ codefactory job cancel --session <id> --id <job-id>
 
 ### Schedule a follow-up
 
-In Desktop, open **Chats → Scheduled follow-ups** to see next run times and remaining runs across saved conversations. You can reschedule or cancel an overdue follow-up here before opening its chat.
+In Desktop, open **Chats → Scheduled follow-ups** to see next run times and remaining runs across saved conversations. Choose **Edit follow-up** to change the message, next local run time, interval and remaining run count. You can also cancel a follow-up here.
 
 Open **Tools → Scheduled follow-up** in Desktop or **Conversation actions → Scheduled follow-up** in VS Code. In a saved conversation, enter the message, choose a first run in local time, and select 1–10 runs spaced 1 minute to 30 days apart. For example, schedule “Check the build. Stop following up when it finishes.” The scheduled turn can cancel the remaining runs once that condition is met. It uses the selected model and routing profile, the conversation's current mode and its normal tool permissions.
 
@@ -315,7 +315,7 @@ Open **Conversation messages** to send a note to another saved conversation in t
 
 ### Conversation usage and account budget
 
-Desktop shows the estimated share of usable context beside the model selector. Select **Next request** to see the estimated input tokens, usable capacity, and the conversation’s cost, provider calls and total tokens. Expand **Inference history** to inspect calls, or **Tokens, context and models** for the context window and per-model totals. The **×** button and **Escape** close the dialog. Each bar represents one inference. Its segments show uncached input, cache reads, cache writes and output. Select a model to inspect its calls and cache efficiency. CodeFactory shows which calls have usage data and uses profile prices when it estimates charges.
+Desktop shows the estimated share of usable context beside the model selector. Select **Next request** to see the estimated input tokens, usable capacity, and the conversation’s cost, provider calls and total tokens. Expand **Inference history** to inspect calls, or **Tokens, context and models** for the context window and per-model totals. The **×** button and **Escape** close the dialog. Each bar represents one inference. Hover over a bar or select it to see the call’s recorded duration. Older calls without timing data show **Not recorded**. Its segments show uncached input, cache reads, cache writes and output. Select a model to inspect its calls and cache efficiency. CodeFactory shows which calls have usage data and uses profile prices when it estimates charges.
 
 For Pliny connections, the same view shows the remaining account budget returned by the configured gateway. Choose **Refresh** to check it immediately. CodeFactory recognizes a Pliny credential environment-variable name or gateway hostname. For a custom gateway or credential name, set `"budgetProvider": "pliny"` inside the external profile’s `connection` object. Set it to `"none"` to disable the lookup.
 
@@ -422,7 +422,7 @@ To read a file alongside the chat, select **Preview below tree** in the file pre
 
 Choose **Find in files** to search workspace contents. **Match case** is on by default. Turn it off to include other capitalizations, or enable **Whole word** to exclude partial words. Set **Folder** to a workspace-relative directory such as `src` and **Filename pattern** to a name or wildcard such as `*.ts`. Leave either field empty to broaden the search. Results are grouped by path, with each occurrence highlighted. Use the arrow keys to move the focus outline between result rows. Press **Enter** to preview a match, **F3** to advance within those results, or **Back to results** to return to the list. Choose **Ask about these lines** or **Add selected lines to message** to use the selection in a conversation.
 
-Open **File diffs** to review Git changes. Filter by path or choose **Staged**, **Unstaged**, or **Untracked** to narrow the list. The counts show how many changes match each type. Select a file to see the old and new line numbers beside its patch. Replaced lines highlight changed words and punctuation. Select a linked number in the **New** column to open that line in the working file. Choose **Back to diff** to resume at the same hunk. Choose **Raw patch** for the original Git output.
+Open **File diffs** to review Git changes in the folder selected in **Files**. In a multi-repository conversation, use the repository selector above the change list to switch folders. Filter by path or choose **Staged**, **Unstaged**, or **Untracked** to narrow the list. The counts show how many changes match each type. Select a file to see the old and new line numbers beside its patch. Replaced lines highlight changed words and punctuation. Select a linked number in the **New** column to open that line in the working file. Choose **Back to diff** to resume at the same hunk. Choose **Raw patch** for the original Git output.
 
 In a multi-folder chat, choose **All chat folders** in **Quick Open** or **Find in files** to search across the repositories selected for that conversation. Results identify the repository, so you can distinguish files with the same relative path. You can preview and quote lines from a secondary repository with read-only access.
 
@@ -480,7 +480,7 @@ Failed provider requests leave a local diagnostic report even when an eligible b
 
 To correct a folded paste, expand its preview and choose **Edit paste**. **Save** updates its text and word count in place. **Cancel** keeps the original paste.
 
-When closing a secondary tab with a saved conversation, choose **Save draft and close** to keep your message, folded pastes and attachments for the next time you open that conversation.
+When closing a secondary tab before its first send, choose **Save draft and close**. Reopen the **Draft** entry in **Chats** to recover the message, folded pastes and attachments. The same action saves unsent follow-ups in existing conversations.
 
 The main desktop window remembers your selected conversation in each workspace, including **New conversation**. Switching back or restarting restores that selection, its draft text and private local copies of its unsent attachments. If a saved attachment is unavailable, choose **Reattach** or remove it before sending. Each additional conversation tab keeps its own selection and draft while it is open.
 
@@ -498,7 +498,7 @@ The CLI accepts workspace-relative, inclusive line ranges and image files. Repea
 codefactory run --workspace . --select src/main.ts:10-14 --image screenshot.png --prompt "Explain how the selected code produces the highlighted result."
 ```
 
-In Desktop, open **Attach → Choose file and lines…** and pick a workspace file. In the numbered preview, highlight the code or enter its first and last lines. Check the selection count and choose **Add selected lines to message** to attach up to 256 lines. To keep the excerpt while returning to the chat, choose **Back to chat**, then open **Attach** and check the path and line range under **Attach highlighted lines** before adding it. In VS Code, highlight the code and use **CodeFactory: Attach Selected Code** or the chat's **Attach selected code** button. The extension captures the exact selection, including unsaved edits within a workspace file. Both graphical clients let you choose an image, review the pending text and images, and remove individual items before sending.
+In Desktop, open **Attach → Choose file and lines…** and pick a workspace file. If **Attach files…** skips an oversized workspace text file, choose **Choose lines from this file** beside its name to open the same preview. Other attached files stay in the draft. In the numbered preview, highlight the code or enter its first and last lines. Check the selection count and choose **Add selected lines to message** to attach up to 256 lines. To keep the excerpt while returning to the chat, choose **Back to chat**, then open **Attach** and check the path and line range under **Attach highlighted lines** before adding it. In VS Code, highlight the code and use **CodeFactory: Attach Selected Code** or the chat's **Attach selected code** button. The extension captures the exact selection, including unsaved edits within a workspace file. Both graphical clients let you choose an image, review the pending text and images, and remove individual items before sending.
 
 Each message accepts up to eight attachments. Each selection can span up to 256 lines and 64 KiB. Static PNG, JPEG and WebP files can be up to 4 MiB each and 8 MiB together, with a limit of 32 megapixels and 16,384 pixels per side. Choose a route or model configured to accept images. The provider receives the pixels on that turn, including retries and tool follow-ups. Saved history retains the selected text and an image receipt with the filename and dimensions. Reattach the image to send its pixels on a later turn.
 

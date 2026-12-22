@@ -230,7 +230,8 @@ async function initialize() {
     let result;
     if (request.action==="list") result=await listWorkspaceJobs(home,workspace);
     else if (request.action==="output")
-      result=await jobActions(home).jobOutput({workspace,sessionId:request.sessionId,id:request.id});
+      result=await jobActions(home).jobOutput({workspace,sessionId:request.sessionId,id:request.id,
+        includeRetainedLog:request.includeRetainedLog===true});
     else throw Error("Choose a background job.");
     if (publishedWorkspace(chat)!==workspace || chat.sessionHome()!==home || request.workspaceKey!==chat.workspaceKey)
       throw Error("The workspace changed. Open Background jobs again.");
@@ -340,14 +341,15 @@ async function initialize() {
   ipcMain.handle("codefactory:workspace-schedules", async (event,request) => {
     if (!fromChat(event)) throw Error("Open a Desktop window to manage scheduled follow-ups.");
     if (request?.action === "list") return workspaceScheduleList();
-    if (!["reschedule","cancel"].includes(request?.action) || !request.expected?.id)
+    if (!["edit","reschedule","cancel"].includes(request?.action) || !request.expected?.id)
       throw Error("Choose a scheduled follow-up.");
     const {home,workspace} = await sidebarConversationLocation(request);
     const scope = {workspace,sessionId:request.sessionId}, expected=request.expected;
     await trackAction("manageSchedule",withWorktreeRun(home,workspace,async () => {
       if (request.action === "cancel") return cancelScheduledFollowup(home,scope,expected.id,expected);
-      const current = await scheduledFollowup(home,scope);
-      await editScheduledFollowup(home,{...current,...scope,expected,nextAt:request.nextAt});
+      const fields=request.action==="reschedule" ? await scheduledFollowup(home,scope) :
+        {prompt:request.prompt,remaining:request.remaining,intervalMinutes:request.intervalMinutes};
+      await editScheduledFollowup(home,{...fields,...scope,expected,nextAt:request.nextAt});
     }));
     notifyScheduleChange(home,workspace,scope.sessionId);
   });
@@ -480,6 +482,12 @@ async function initialize() {
       throw Error("This conversation has no additional read folders.");
     return searchRepositories(workspace,roots).map(entry => ({...entry,root:entry.repository || workspace}));
   }
+  async function readRepository(chat,workspace,request) {
+    const entry = (await permittedRepositories(chat,workspace,request)).find(item=>item.repository === request.repository);
+    if (!entry) throw Error("This repository is outside the active conversation.");
+    if (entry.repository) await checkReadRoot(entry.root);
+    return entry;
+  }
   ipcMain.handle("codefactory:files", async (event, request) => {
     const chat = fromChat(event);
     const workspace = publishedWorkspace(chat);
@@ -491,9 +499,12 @@ async function initialize() {
       const controller = new AbortController();
       chat[slot] = controller;
       try {
-        const result = request.action === "treeChanges" ? await listProjectDiffs(workspace,controller.signal) :
-          request.action === "projectDiffs" ? await listProjectDiffGroups(workspace,controller.signal) :
-          await readProjectDiff(workspace,request.kind,request.path,controller.signal);
+        const entry = request.repository && await readRepository(chat,workspace,request);
+        const root = entry?.root || workspace;
+        const result = request.action === "treeChanges" ? await listProjectDiffs(root,controller.signal) :
+          request.action === "projectDiffs" ? await listProjectDiffGroups(root,controller.signal) :
+          await readProjectDiff(root,request.kind,request.path,controller.signal);
+        if (entry) await readRepository(chat,workspace,request);
         controller.signal.throwIfAborted();
         if (workspace !== publishedWorkspace(chat) || request.workspaceKey !== chat.workspaceKey)
           throw Error("The project changed. Open the diff again.");
@@ -566,16 +577,12 @@ async function initialize() {
     }
     let entry;
     if (request.repository || request.qualifyRepository) {
-      entry = (await permittedRepositories(chat,workspace,request)).find(item=>item.repository === request.repository);
-      if (!entry) throw Error("This repository is outside the active conversation.");
-      if (entry.repository) await checkReadRoot(entry.root);
+      entry = await readRepository(chat,workspace,request);
     }
     const result = previewId ? await previewFile(entry?.root || workspace,request.path,request.atLine,readTextPage,request.page) :
       await listDirectory(entry?.root || workspace,request.path,request.cursor);
     if (entry) {
-      if (entry.repository) await checkReadRoot(entry.root);
-      if (!(await permittedRepositories(chat,workspace,request)).some(item=>item.root===entry.root))
-        throw Error("A chat folder changed. Open the file again.");
+      await readRepository(chat,workspace,request);
       Object.assign(result,{repository:entry.repository,repositoryLabel:entry.repositoryLabel,sessionId:request.sessionId});
     }
     if (chat.host.activeWorkspace() !== workspace || chat.workspaceKey !== request.workspaceKey)
@@ -689,14 +696,18 @@ async function initialize() {
           if (!["text","pastes","mentions","model"].every(key=>typeof msg.composer[key]==="string" && msg.composer[key].length<=2000000))
             throw Error("Unable to save this draft. Keep editing and try again.");
           for (const other of conversations.values()) {
-            if (other!==chat && other.workspaceKey===chat.workspaceKey && other.host.activeSession()===msg.sessionId)
+            if (msg.sessionId && other!==chat && other.workspaceKey===chat.workspaceKey && other.host.activeSession()===msg.sessionId)
               throw Error("This conversation is open in another tab. Keep editing to preserve both drafts.");
           }
           const {text,pastes,mentions,model}=msg.composer;
           composer={text,pastes,mentions,model};
         }
         const saved=await chat.host.closeSavedTab(msg.conversationKey,msg.sessionId,composer);
-        if (saved) for (const other of conversations.values()) other.send({type:"savedTabDraft",...saved});
+        if (saved) for (const other of conversations.values()) {
+          other.send({type:"savedTabDraft",...saved});
+          if (!msg.sessionId && other!==chat && other.workspaceKey===chat.workspaceKey) void other.refreshHistory();
+        }
+        if (saved && !msg.sessionId) announceProjectHistory(chat.projectId(),true);
         if (conversations.has(chat.contents)) closeTab(chat);
       };
       chat.closingSavedTab=true;
@@ -725,7 +736,7 @@ async function initialize() {
   const {selectionFromPreview,reviewImage,readImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readTextPage} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
-  const {dataHome,listSessions,searchSessions,organizeSession,readManifest,readHistoryPage,acknowledgeAttention} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const {dataHome,listSessions,searchSessions,organizeSession,readManifest,readHistoryPage,acknowledgeAttention,withSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const {exportConversation} = await import(pathToFileURL(path.join(__dirname,"engine/transcript.js")).href);
   const {createProjectConversation,selectedProjectRoots} = await import(pathToFileURL(path.join(__dirname,"engine/project-context.js")).href);
   const {setWorkspaceStorageAliases,projectRootPaths} = await import(pathToFileURL(path.join(__dirname,"engine/workspace-storage.js")).href);
@@ -1246,15 +1257,42 @@ async function initialize() {
       } finally { await fs.rm(temporary,{force:true}); }
       return path.basename(filePath);
     }
+    async function draftProjectRoots(scope,projectId,workspace) {
+      const project=projectById(settings,projectId), missing=await unavailableFolders(project);
+      return selectedProjectRoots({home:scope,preferencesHome:dataHome(),workspace,
+        folders:project.folders.filter(folder=>!missing.includes(folder))});
+    }
     function createScopedEngine(profilePath,scope) {
       const projectId = currentProjectId;
       return engineMod.createEngine({profilePath,home:scope,preferencesHome:dataHome(),
-        ...(projectId && {projectMemory:true,defaultProjectRoots:async workspace => {
-          const project = projectById(settings,projectId);
-          const missing = await unavailableFolders(project);
-          const folders = project.folders.filter(folder => !missing.includes(folder));
-          return selectedProjectRoots({home:scope,preferencesHome:dataHome(),workspace,folders});
-        }})});
+        ...(projectId && {projectMemory:true,defaultProjectRoots:workspace=>draftProjectRoots(scope,projectId,workspace)})});
+    }
+    async function publishFirstDraft({workspace,sessionId,title,mode,actPermissions,customizations},stage) {
+      const home=sessionHome(), projectId=currentProjectId;
+      return withWorktreeRun(home,workspace,()=>withSession(home,workspace,sessionId,async(session,root,save)=>{
+        if (sessionId && !session.promptDraft) throw Error("This conversation changed. Keep editing and try again.");
+        if (projectId && !session.projectRoots) session.projectRoots=await draftProjectRoots(home,projectId,root);
+        if (actPermissions) session.actPermissions=actPermissions;
+        if (customizations) session.customizations=customizations;
+        session.mode=mode;
+        session.firstDraftTitle=title;
+        delete session.promptDraft;
+        return stage(session.sessionId,save);
+      },false,dataHome()));
+    }
+    async function setFirstDraftVisibility(workspace,id,visible) {
+      const home=sessionHome(), projectId=currentProjectId, key=chat.workspaceKey;
+      const changed=await withWorktreeRun(home,workspace,()=>withSession(home,workspace,id,async(session,_root,save)=>{
+        if (!session.firstDraftTitle || !!session.firstDraftEmpty===!visible) return false;
+        if (visible) delete session.firstDraftEmpty;
+        else session.firstDraftEmpty=true;
+        await save();
+        return true;
+      }));
+      if (changed) {
+        await Promise.all([...conversations.values()].filter(other=>other.workspaceKey===key).map(other=>other.refreshHistory()));
+        announceProjectHistory(projectId,true);
+      }
     }
     const reviews = new Set();
     function review(title,proposal,signal) {
@@ -1265,6 +1303,23 @@ async function initialize() {
         publishTabs();
       });
     }
+    async function selectionFilePreview(workspace,file,key,sessionId) {
+      if (!file || !key || host.selectionTarget()!==key || publishedWorkspace(chat)!==workspace) return;
+      const relativeTo = root => {
+        const name=path.relative(root,file);
+        if (name && !path.isAbsolute(name) && name!==".." && !name.startsWith(".."+path.sep))
+          return name.split(path.sep).join("/");
+      };
+      const primary=relativeTo(workspace);
+      if (primary) return {path:primary,conversationKey:key};
+      const repositories=await permittedRepositories(chat,workspace,{sessionId},true);
+      for (const entry of repositories) {
+        const name=relativeTo(entry.root);
+        if (name && host.selectionTarget()===key) return {path:name,repository:entry.repository,
+          repositoryLabel:entry.repositoryLabel,conversationKey:key};
+      }
+      throw Error("Choose a file inside this conversation’s workspace or one of its additional read folders.");
+    }
     const host = createChatHost({
       scheduleChanged: (home,workspace,id) => notifyScheduleChange(home,workspace,id,chat),
       themedChatRemoval:true,
@@ -1273,6 +1328,8 @@ async function initialize() {
       savePromptDrafts:secondary ? undefined : promptDrafts => save({promptDrafts}),
       getSetupPermissions:secondary ? undefined : key => settings.setupActPermissions?.[key],
       setSetupPermissions:secondary ? undefined : (key,value) => save(s=>({setupActPermissions:{...s.setupActPermissions,[key]:value}})),
+      publishFirstDraft:secondary ? publishFirstDraft : undefined,
+      setFirstDraftVisibility,
       draftAttachments: secondary ? undefined : primaryAttachments,
       savedTabDrafts: secondary ? primaryAttachments : undefined,
       imageDrafts: true,
@@ -1457,21 +1514,16 @@ async function initialize() {
       chooseSelectionPreview: async workspace => {
         const key=host.selectionTarget(), sessionId=host.activeSession();
         const file=await pick("Select source file",["openFile"]);
-        if (!file || !key || host.selectionTarget()!==key || publishedWorkspace(chat)!==workspace) return;
-        const relativeTo = root => {
-          const name=path.relative(root,file);
-          if (name && !path.isAbsolute(name) && name!==".." && !name.startsWith(".."+path.sep))
-            return name.split(path.sep).join("/");
-        };
-        const primary=relativeTo(workspace);
-        if (primary) return {path:primary,conversationKey:key};
-        const repositories=await permittedRepositories(chat,workspace,{sessionId},true);
-        for (const entry of repositories) {
-          const name=relativeTo(entry.root);
-          if (name && host.selectionTarget()===key) return {path:name,repository:entry.repository,
-            repositoryLabel:entry.repositoryLabel,conversationKey:key};
-        }
-        throw Error("Choose a file inside this conversation’s workspace or one of its additional read folders.");
+        return selectionFilePreview(workspace,file,key,sessionId);
+      },
+      skippedFilePreview: async (workspace,file) => {
+        const key=host.selectionTarget();
+        const preview=await selectionFilePreview(workspace,file,key,host.activeSession());
+        if (!preview) return;
+        if (preview.repository) await checkReadRoot(preview.repository);
+        // Validate that the bounded reader can actually show this skipped file.
+        await previewFile(preview.repository || workspace,preview.path,undefined,readTextPage);
+        if (host.selectionTarget()===key) return preview;
       },
       manualReportIssues: false,
       showReport: async filename => {

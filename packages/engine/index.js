@@ -337,6 +337,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   if (!input.contextOnly || save || request.content) messages.push(storedRequest);
   if (save) {
     delete session.promptDraft;
+    delete session.firstDraftTitle;
     const layout = attachment.sections.length && !input.executePlan
       ? attachmentLayout(input.prompt.trim() ? input.prompt : "",attachment.sections,storedRequest.content,clean,imageNote,input.attachmentHeadings) : undefined;
     (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft}),

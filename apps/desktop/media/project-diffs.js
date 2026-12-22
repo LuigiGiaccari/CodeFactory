@@ -6,7 +6,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
   const filter = by("projectDiffFilter"), kindFilter = by("projectDiffKind");
   const pages = by("projectDiffPages"), previous = by("projectDiffPrevious"), next = by("projectDiffNext");
   const pageSize = 100;
-  let workspaceKey, selected, visible = false, generation = 0;
+  let workspaceKey, repository, sessionId, selected, visible = false, generation = 0;
   let groups, matches = [], offset = 0;
   let returnPoint;
 
@@ -169,7 +169,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
     showDiff("");
     report("Loading diff…");
     try {
-      const result = await request({action:"projectDiff",workspaceKey,path,kind});
+      const result = await request({action:"projectDiff",workspaceKey,repository,sessionId,path,kind});
       if (current !== generation) return;
       showDiff(result.diff,result.workingChanges);
       const detail = result.notice || (!result.diff && "No diff available for this change.");
@@ -193,7 +193,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
     }
     report("Loading changes…");
     try {
-      const result = await request({action:"projectDiffs",workspaceKey});
+      const result = await request({action:"projectDiffs",workspaceKey,repository,sessionId});
       if (current !== generation) return;
       groups = result;
       filter.disabled = kindFilter.disabled = false;
@@ -278,9 +278,11 @@ function createProjectDiffs(by, request, errorText, openFile) {
       void reload();
     },
     discardReturn() { returnPoint=undefined; },
-    setWorkspace(key) {
-      if (workspaceKey === key) return;
+    setScope(key,folder,session) {
+      if (workspaceKey === key && repository === folder && sessionId === session) return;
       workspaceKey = key;
+      repository = folder;
+      sessionId = session;
       returnPoint=undefined;
       selected = undefined;
       filter.value = "";

@@ -56,6 +56,83 @@ function jobLogMatches(log,word,matchIndex,previous) {
   return {count,selected,anchor};
 }
 
+function jobLogCoverage(log,running) {
+  if (log.tailOnly) return "This older job saved only its final output.";
+  if (log.omittedBytes) return "First and last 512 KiB saved · "+log.omittedBytes.toLocaleString()+" intervening bytes omitted.";
+  return running ? "Searching a snapshot of the running job." : "Complete saved output.";
+}
+
+function workspaceJobSearchControls(by,refresh) {
+  const search=by("workspaceJobSearch"), query=by("workspaceJobQuery"), find=by("workspaceJobFind");
+  const output=by("workspaceJobOutput"), excerpt=by("workspaceJobExcerpt"), status=by("workspaceJobMatch");
+  const previous=by("workspaceJobPrevious"), next=by("workspaceJobNext"), coverage=by("workspaceJobCoverage");
+  let log, running=false, count=0, index=0, anchor;
+  function render(oldAnchor) {
+    const word=query.value, found=log && word ? jobLogMatches(log,word,index,oldAnchor) : {};
+    count=found.count || 0;
+    anchor=found.anchor;
+    previous.disabled=next.disabled=count<2;
+    excerpt.replaceChildren();
+    excerpt.hidden=!found.selected;
+    if (found.selected) {
+      const {part,offset}=found.selected, end=offset+word.length;
+      index=found.selected.index;
+      const mark=document.createElement("mark");
+      mark.textContent=part.slice(offset,end);
+      excerpt.append(part.slice(Math.max(0,offset-600),offset),mark,part.slice(end,end+600));
+      status.textContent="Match "+(index+1)+" of "+count;
+      excerpt.scrollTop+=mark.getBoundingClientRect().top-excerpt.getBoundingClientRect().top-excerpt.clientHeight/2;
+    } else {
+      index=0;
+      status.textContent=!log ? "Loading saved output…" : word ? "No matches in saved output." : "Enter text to find a match.";
+    }
+  }
+  function move(step) {
+    if (!count) return;
+    index=(index+step+count)%count;
+    render();
+  }
+  function reset() {
+    log=anchor=undefined;
+    index=count=0;
+    query.value=coverage.textContent="";
+    excerpt.replaceChildren();
+    search.hidden=find.hidden=true;
+  }
+  find.onclick=()=>{
+    find.hidden=output.hidden=true;
+    search.hidden=false;
+    render();
+    query.focus();
+    refresh();
+  };
+  by("workspaceJobCloseSearch").onclick=()=>{
+    reset();
+    find.hidden=output.hidden=false;
+    find.focus();
+  };
+  query.oninput=()=>{index=0;render();};
+  query.onkeydown=event=>{
+    if(event.key==="Enter") { event.preventDefault();move(event.shiftKey ? -1 : 1); }
+  };
+  previous.onclick=()=>move(-1);
+  next.onclick=()=>move(1);
+  return {
+    reset,
+    needsLog(force,active) {return !search.hidden && (force || !log || (running && !active));},
+    show(details) {
+      output.hidden=!search.hidden;
+      find.hidden=!search.hidden;
+      if (!search.hidden && details.log) {
+        log=details.log;
+        running=["starting","running"].includes(details.state);
+        coverage.textContent=jobLogCoverage(log,running);
+        render(anchor);
+      }
+    }
+  };
+}
+
 if (typeof module !== "undefined") module.exports = {jobLogMatches};
 if (typeof document !== "undefined") (() => {
   const api = window.codefactory;
@@ -346,9 +423,7 @@ if (typeof document !== "undefined") (() => {
       if (!snapshotWasRunning && document.activeElement === refreshLog) query.focus();
       refreshLog.hidden = !snapshotWasRunning;
       refreshLog.disabled = false;
-      by("jobLogCoverage").textContent = savedLog.tailOnly ? "This older job saved only its final output." :
-        savedLog.omittedBytes ? "First and last 512 KiB saved · "+savedLog.omittedBytes.toLocaleString()+" intervening bytes omitted." :
-        active(job) ? "Searching a snapshot of the running job." : "Complete saved output.";
+      by("jobLogCoverage").textContent = jobLogCoverage(savedLog,active(job));
       findMatches(matchAnchor);
     } else if (!search.hidden && snapshotWasRunning && !active(job)) {
       refreshRequested = true;

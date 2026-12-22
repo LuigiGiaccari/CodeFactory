@@ -84,6 +84,11 @@ module.exports = async function workspaceSchedules(executablePath) {
     await manager.getByText("Some schedules could not be checked").click();
     await manager.getByText(/Disconnected/).waitFor();
     assert.deepEqual(await scheduledFollowup(projectHome,remote.owner),overdue);
+    await page.locator("#workspaceSchedulesDialog").press("Escape");
+    const draft="Keep my local release draft.";
+    await page.locator("#prompt").fill(draft);
+    await launch.click();
+    await first.filter({hasText:"Weekly release"}).waitFor();
     // Another process can renew a pending follow-up without sending an IPC event.
     // Keep the keyboard on its exact time when the due-time rescan updates the row.
     const nearDue={...overdue,nextAt:Date.now()+2500}, renewed={...overdue,nextAt:Date.now()+60000};
@@ -98,19 +103,29 @@ module.exports = async function workspaceSchedules(executablePath) {
     await fs.writeFile(remote.stem+".schedule",JSON.stringify({schedule:renewed}));
     await timeAt(renewed.nextAt).waitFor();
     assert.ok(await timeAt(renewed.nextAt).evaluate(time=>document.activeElement===time));
-    await first.getByRole("button",{name:"Reschedule"}).click();
+    await first.getByRole("button",{name:"Edit follow-up"}).click();
+    const message=manager.getByLabel("Message",{exact:true}), runs=manager.getByLabel("Runs remaining");
+    const interval=manager.getByLabel("Minutes between runs");
+    assert.equal(await message.inputValue(),renewed.prompt);
+    await message.fill("Review the weekly release report.");
+    await runs.fill("1");
+    assert.ok(await interval.isDisabled());
+    await runs.fill("4");
+    await interval.fill("60");
     const next=await page.evaluate(()=>{
       const date=new Date(Date.now()+7*86400000);
       date.setHours(15,35,10,0);
       return new Date(+date-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
     });
     await manager.getByLabel("Next run (local time)").fill(next);
-    await manager.getByRole("button",{name:"Save time"}).click();
+    await manager.getByRole("button",{name:"Save changes"}).click();
     const row=rows.filter({hasText:"Weekly release"});
     await row.locator("time:not(.overdue)").waitFor();
     const edited=await scheduledFollowup(projectHome,remote.owner);
     assert.equal(edited.nextAt,new Date(next).getTime());
-    assert.equal(edited.remaining,3);
+    assert.equal(edited.remaining,4);
+    assert.equal(edited.intervalMinutes,60);
+    assert.equal(edited.prompt,"Review the weekly release report.");
     assert.equal(edited.model,"fixture");
     assert.notEqual(edited.id,overdue.id);
     assert.equal(await page.locator("#sessions").inputValue(),local.owner.sessionId);
@@ -132,12 +147,13 @@ module.exports = async function workspaceSchedules(executablePath) {
     await manager.getByText(/No follow-ups found in available conversations/).waitFor();
     await page.waitForFunction(()=>document.querySelector("#manageSchedule").textContent==="Scheduled follow-up");
     await manager.getByRole("button",{name:"Close scheduled follow-ups"}).click();
+    assert.equal(await page.locator("#prompt").inputValue(),draft);
     assert.equal(await page.locator("#sessions").inputValue(),local.owner.sessionId);
     await clickTool(page,"#manageSchedule");
     await page.locator("#schedulePrompt").waitFor();
     assert.ok(await page.locator("#cancelSchedule").isHidden());
     assert.deepEqual(calls,[],"Managing schedules must not deliver an overdue prompt.");
-    console.log("The desktop schedule manager lists closed and overdue chats, reports missing folders, reschedules and cancels across projects, and leaves the current chat in place.");
+    console.log("Workspace schedules lists closed and overdue chats, edits all four fields in another project's follow-up, and preserves the current draft and schedule model.");
   } finally {
     if (app) await app.close();
     server.closeAllConnections();
