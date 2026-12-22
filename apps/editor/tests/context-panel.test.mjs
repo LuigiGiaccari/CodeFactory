@@ -79,6 +79,33 @@ test("attachment removal can only be undone on its originating draft and before 
   assert.deepEqual(panel.values(),[]);
 });
 
+test("overlapping saves publish one complete composer and a failed replacement retains the previous bytes",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-parallel-drafts-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+  const workspace=path.join(tmp,"workspace");
+  await fs.mkdir(workspace);
+  const store=draftAttachmentStore(path.join(tmp,"data")), key="workspace.saved";
+  const create=()=>contextPanel({savedTabDrafts:store},async()=>{},()=>{});
+  const tabs=[create(),create()];
+  for (const [i,tab] of tabs.entries()) {
+    await tab.selectDraft(key,undefined,false,workspace);
+    await tab.add({kind:"text",name:"note.txt",text:"attachment "+i});
+  }
+  const saves=await Promise.allSettled(tabs.map((tab,i)=>tab.saveTab(key,{text:"draft "+i})));
+  const winner=saves.findIndex(result=>result.status==="fulfilled");
+  assert.notEqual(winner,-1);
+  assert.match(saves[1-winner].reason.message,/Another draft was saved/);
+  await assert.rejects(store.save(key,workspace,new Map(),new Map()),/newer saved tab draft/);
+  const restored=create();
+  assert.equal((await restored.selectDraft(key,undefined,false,workspace)).text,"draft "+winner);
+  assert.equal(restored.values()[0].text,"attachment "+winner);
+  await restored.add({name:"failed.txt",text:"Never published."});
+  await assert.rejects(restored.saveTab(key,{text:"A".repeat(4*1024*1024)}),/too large/);
+  const intact=create();
+  assert.equal((await intact.selectDraft(key,undefined,false,workspace)).text,"draft "+winner);
+  assert.deepEqual(intact.values(),[{kind:"text",name:"note.txt",text:"attachment "+winner}]);
+});
+
 test("durable drafts adopt New once, preserve selected code across chats and erase sent snapshots",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-context-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true}));

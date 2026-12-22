@@ -9,8 +9,13 @@
     Workspace: [
       ["chooseWorkspace","Open folder","workspace directory browse"],
       ["newProject","New project","group folders"],
+      ["workspaceSchedules","Manage scheduled follow-ups","workspace schedules overdue reminders reschedule cancel"],
       ["sideFindFile","Find file","quick open filename path",workspace],
       ["sideFindText","Find in files","search workspace contents text",workspace],
+      ["railDiffs","","git changes staged unstaged patch",workspace],
+      ["railFiles","","explorer folder tree",workspace],
+      ["railBrowser","","web address url"],
+      ["railTerminal","","console shell working directory",workspace],
       ["trees","Worktrees","isolated workspace branch"],
       ["rules","Instructions","workspace rules"],
     ],
@@ -62,6 +67,7 @@
 
   function unavailable({target,requirement}) {
     if (target.hidden) return requirement || "Unavailable in this view.";
+    if (target.disabled && target.closest("#projectToolRail")) return requirement || "Currently unavailable.";
     if (target.disabled && !by("cancel").disabled) return "Wait for the current turn to finish.";
     return target.disabled ? target.dataset.unavailableReason || requirement || "Currently unavailable." : "";
   }
@@ -89,6 +95,10 @@
     if (action.target.id === "sideFindText") {
       if (by("sideToggle").getAttribute("aria-expanded") === "false") by("sideToggle").click();
       by("sideFiles").click();
+    }
+    if (action.target.closest("#projectToolRail") && action.target.getAttribute("aria-expanded") === "true") {
+      (action.target.id === "railBrowser" ? by("sideAddress") : by("closeProjectTool")).focus();
+      return;
     }
     action.target.click();
   }
@@ -152,7 +162,10 @@
     }));
     if (!keepSelection) list.scrollTop = 0;
     by("commandStatus").textContent = matches.length ? "" : "No matching actions.";
-    select(matches.length ? Math.max(0,matches.indexOf(previous)) : -1);
+    const phrase = input.value.trim().toLowerCase();
+    const preferred = previous || matches.find(action => actionName(action).toLowerCase() === phrase) ||
+      matches.find(action => actionName(action).toLowerCase().startsWith(phrase));
+    select(matches.length ? Math.max(0,matches.indexOf(preferred)) : -1);
   }
   const observer = new MutationObserver(() => { if (dialog.open) render(true); });
   for (const {target} of actions) observer.observe(target,{attributes:true,attributeFilter:["hidden","disabled","data-unavailable-reason","data-selection-label"]});

@@ -268,7 +268,7 @@ Leave **Working folder in workspace** empty to run at the workspace root, or ent
 
 To repeat a finished job, choose **Use this command again** in the Desktop job monitor or in **Background jobs**. The launcher restores its working folder, program and each argument, including empty arguments. You can edit them and choose **Review and start** for a fresh approval.
 
-Choose **Find in output** in either Desktop view to search a snapshot of the selected job's saved output. A file location in a match opens the workspace file at the reported line and column. The monitor keeps your search and highlight. Use **Next match** for later occurrences and **Back to live output** to follow the job again. The log survives a restart and retains the first and last 512 KiB when output exceeds 1 MiB. Search identifies any omitted bytes. Jobs created by earlier versions can search the output they retained.
+Choose **Find in output** in either Desktop view to search the selected job's saved output. **Search latest output** includes new lines from a running job and keeps the selected match when it is still available. Search refreshes automatically when the job finishes. A file location in a match opens the workspace file at the reported line and column. Use **Next match** for later occurrences and **Back to live output** to follow the job again. The log survives a restart and retains the first and last 512 KiB when output exceeds 1 MiB. Search identifies any omitted bytes. Jobs created by earlier versions can search the output they retained.
 
 Select diagnostic lines in the live or searched output and choose **Ask about this output**. Desktop attaches a snapshot to your current draft with the command and its exit status when available. You can preview or remove the excerpt before sending.
 
@@ -282,6 +282,8 @@ codefactory job cancel --session <id> --id <job-id>
 ```
 
 ### Schedule a follow-up
+
+In Desktop, open **Chats → Scheduled follow-ups** to see next run times and remaining runs across saved conversations. You can reschedule or cancel an overdue follow-up here before opening its chat.
 
 Open **Tools → Scheduled follow-up** in Desktop or **Conversation actions → Scheduled follow-up** in VS Code. In a saved conversation, enter the message, choose a first run in local time, and select 1–10 runs spaced 1 minute to 30 days apart. For example, schedule “Check the build. Stop following up when it finishes.” The scheduled turn can cancel the remaining runs once that condition is met. It uses the selected model and routing profile, the conversation's current mode and its normal tool permissions.
 
@@ -392,7 +394,7 @@ In **Chats**, expand **Without a project** or a named project to find a saved ch
 
 Open **Needs attention** in Chats to see conversations waiting for input, finished turns to review and running conversations. Each row shows its folder and status. Choose **Mark reviewed** to clear a finished turn from this view.
 
-Use the pencil beside a project or conversation to rename it. For chats in the current folder, the row menu offers **Rename**, **Pin** and, after a turn finishes, **Mark reviewed**. Search covers titles and saved messages in the current workspace, including older pages. Select a highlighted snippet to jump to that message, or select a matching title to resume at the latest reply.
+Use the pencil beside a project or conversation to rename it. For chats in the current folder, the row menu offers **Rename**, **Pin** and, after a turn finishes, **Mark reviewed**. Search covers titles and saved messages in the current workspace, including older pages. After the first 60 hits, choose **Load more matches** to continue with the same query and scope. Select a highlighted snippet to jump to that message, or select a matching title to resume at the latest reply.
 
 In Desktop, select the saved conversation title to rename it. Open **Actions** beside **Tools** for the conversation ID, **Copy original prompt**, **Rename conversation**, **Export conversation as Markdown**, **Report a bug**, and **Delete conversation**. In VS Code, these actions are buttons in the chat header. Deleting a conversation asks for confirmation.
 
@@ -403,6 +405,8 @@ Reopen a chat to continue its unsent message. Select **New** to return to an uns
 **Files** opens the active workspace or task worktree. Expand a folder, use **Load more** for a large directory, and select a text file for a read-only preview in the central column. The tree marks edited and new files, including changes recorded in the current conversation. **Refresh** updates the open preview and keeps the expanded folders and reading position. Select a web link in a conversation to choose the built-in browser or your default external browser. **Browser** opens HTTP and HTTPS pages beside the conversation and supports back, forward and reload. Switching views keeps the page open. Each conversation tab has its own temporary browsing session. Browsing a page or previewing a file does not attach it to a model request.
 
 Choose **Find file** in Files or press **Ctrl+P** to open **Quick Open**. With the search box empty, choose a recently opened file to restore its reading position in this workspace. Type a filename or workspace-relative path to search. Each result shows its parent folder. Add a line number, such as `invoice-total.cjs:15`, to open that line in the preview. Use the arrow keys to select a result and Enter to open it.
+
+Choose **Reveal in Files** in the preview to expand its parent folders and focus the file in the tree. In a multi-folder chat this selects the repository that owns the file.
 
 Use **Back in Files** and **Forward in Files** to revisit file selections, reading positions, or recorded turn diffs. Opening a new location after going back starts a new forward history for that workspace.
 
@@ -444,7 +448,7 @@ Choose **Comment on this change** to leave a note on a specific block in the dif
 
 If the agent revises the same file during that turn, choose **Compare with previous proposal** to see how its proposed text changed after your feedback. The review shows your earlier comments and where their lines changed. Choose **Back to workspace comparison** to inspect what **Apply change** would write.
 
-Press **Ctrl+Shift+P** to find Desktop actions by name or keyboard shortcut. Try “Expand editor”, “Scheduled follow-up”, “Search conversations”, or “Ctrl+P”, then press **Enter**. Unavailable actions explain what you need to open or select.
+Press **Ctrl+Shift+P** to find Desktop actions by name or keyboard shortcut. Try “File diffs”, “File browser”, “Web browser”, or “Open terminal in project root”, then press **Enter**. Unavailable actions explain what you need to open or select.
 
 Type “attach” in the action palette to choose files or images for the current draft. **Choose file and lines…** opens a source file to select an excerpt. **Attach highlighted lines** stages the selection already shown in the file preview. Both actions are also available from the composer's **Attach** menu.
 
@@ -463,6 +467,8 @@ Choose **Copy reply** beneath an answer to copy its original Markdown, including
 Hover over a result table or focus it with **Tab** to reveal **Copy table**. Choose **Copy for spreadsheet** to paste the header and cells into separate columns, or **Copy as Markdown** to keep the table's formatting and links.
 
 Each conversation keeps its own draft, including the unsent draft under **New conversation**. Sending clears the composer so you can start a follow-up immediately. If a recorded turn fails or is cancelled, choose **Edit and retry** on that turn to recover its text. You can resend the edited message while keeping a follow-up you already started typing. Switching conversations in the same window also restores their pending attachments.
+
+When closing a secondary tab with a saved conversation, choose **Save draft and close** to keep your message, folded pastes and attachments for the next time you open that conversation.
 
 The main desktop window remembers your selected conversation in each workspace, including **New conversation**. Switching back or restarting restores that selection, its draft text and private local copies of its unsent attachments. If a saved attachment is unavailable, choose **Reattach** or remove it before sending. Each additional conversation tab keeps its own selection and draft while it is open.
 

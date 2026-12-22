@@ -1,0 +1,116 @@
+const assert = require("node:assert/strict");
+const {randomUUID} = require("node:crypto");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const http = require("node:http");
+const {once} = require("node:events");
+const launchCandidate = require("./launch-candidate.cjs");
+const {clickTool} = require("../../editor/tests/conversation-tools.cjs");
+
+module.exports = async function workspaceSchedules(executablePath) {
+  const {withSession,preferenceStem}=await import("../../../packages/engine/sessions.js");
+  const {scheduleFollowup,scheduledFollowup}=await import("../../../packages/engine/scheduled-followups.js");
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-workspace-schedules-"));
+  const home=path.join(root,"profile"), desktop=path.join(home,"desktop");
+  const workspace=path.join(root,"Workspace"), projectFolder=path.join(root,"Project files");
+  const project={id:randomUUID(),name:"Delivery",folders:[projectFolder,path.join(root,"Disconnected")]};
+  const projectHome=path.join(desktop,"projects",project.id);
+  const calls=[];
+  const server=http.createServer((request,response)=>{
+    calls.push(request.url);
+    response.writeHead(500).end();
+  });
+  let app;
+  async function seed(scopeHome,folder,title,prompt,remaining) {
+    const sessionId=await withSession(scopeHome,folder,null,async (session,_root,save)=>{
+      session.title=title;
+      session.messages=[{role:"user",content:title},{role:"assistant",content:"Ready."}];
+      await save();
+      return session.sessionId;
+    });
+    const owner={workspace:folder,sessionId};
+    const schedule=await scheduleFollowup(scopeHome,{...owner,prompt,remaining,intervalMinutes:45,
+      nextAt:Date.now()+86400000,model:"fixture"});
+    return {owner,schedule,stem:await preferenceStem(scopeHome,folder,sessionId)};
+  }
+  try {
+    await Promise.all([fs.mkdir(workspace),fs.mkdir(projectFolder),fs.mkdir(desktop,{recursive:true})]);
+    const local=await seed(home,workspace,"Build review","Review the local build",2);
+    const remote=await seed(projectHome,projectFolder,"Weekly release","Review release status",3);
+    // Reproduce an overdue item while its conversation is closed.
+    const overdue={...remote.schedule,nextAt:Date.now()-3600000};
+    await fs.writeFile(remote.stem+".schedule",JSON.stringify({schedule:overdue}));
+    await fs.writeFile(path.join(desktop,"settings.json"),JSON.stringify({
+      workspace,projects:[project],selectedSessions:{[workspace]:local.owner.sessionId}
+    }));
+    server.listen(0,"127.0.0.1");
+    await once(server,"listening");
+    const profile=path.join(home,"provider.json");
+    await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:"+server.address().port+"/v1",stream:false},
+      models:[{id:"fixture",priceTier:"free"}],profiles:[{id:"default",pool:["fixture"],rules:[]}],defaultProfile:"default"}));
+    const env={...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:profile};
+    delete env.ELECTRON_RUN_AS_NODE;
+    app=await launchCandidate({executablePath,env,timeout:30000});
+    const page=await app.firstWindow();
+    await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,local.owner.sessionId);
+    const launch=page.locator("#workspaceSchedules"), manager=page.locator("#workspaceSchedulesDialog");
+    await launch.click();
+    const rows=manager.locator("#workspaceScheduleList li"), first=rows.first();
+    await first.filter({hasText:"Weekly release"}).waitFor();
+    assert.match(await first.innerText(),/Delivery[\s\S]+Overdue[\s\S]+3 runs remaining/);
+    assert.equal(await first.locator("time").getAttribute("datetime"),new Date(overdue.nextAt).toISOString());
+    assert.equal(await rows.count(),2);
+    await manager.getByText("Some schedules could not be checked").click();
+    await manager.getByText(/Disconnected/).waitFor();
+    assert.deepEqual(await scheduledFollowup(projectHome,remote.owner),overdue);
+    await first.getByRole("button",{name:"Reschedule"}).click();
+    const next=await page.evaluate(()=>{
+      const date=new Date(Date.now()+7*86400000);
+      date.setHours(15,35,10,0);
+      return new Date(+date-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
+    });
+    await manager.getByLabel("Next run (local time)").fill(next);
+    await manager.getByRole("button",{name:"Save time"}).click();
+    const row=rows.filter({hasText:"Weekly release"});
+    await row.getByText(/Next run/).waitFor();
+    const edited=await scheduledFollowup(projectHome,remote.owner);
+    assert.equal(edited.nextAt,new Date(next).getTime());
+    assert.equal(edited.remaining,3);
+    assert.equal(edited.model,"fixture");
+    assert.notEqual(edited.id,overdue.id);
+    assert.equal(await page.locator("#sessions").inputValue(),local.owner.sessionId);
+    // Protect the displayed snapshot and offer recovery if another writer holds the sidecar.
+    await fs.writeFile(remote.stem+".schedule.lock","");
+    try {
+      await row.getByRole("button",{name:"Cancel follow-up"}).click();
+      await manager.locator("#workspaceScheduleSave").click();
+      await manager.locator("#workspaceScheduleStatus").filter({hasText:/being edited by another client/}).waitFor();
+      assert.equal((await scheduledFollowup(projectHome,remote.owner)).id,edited.id);
+    } finally { await fs.unlink(remote.stem+".schedule.lock"); }
+    await manager.locator("#workspaceScheduleSave").click();
+    await row.waitFor({state:"detached"});
+    assert.equal(await scheduledFollowup(projectHome,remote.owner),null);
+    await rows.filter({hasText:"Build review"}).getByRole("button",{name:"Cancel follow-up"}).click();
+    await manager.locator("#workspaceScheduleSave").click();
+    await manager.getByText(/No follow-ups found in available conversations/).waitFor();
+    await page.waitForFunction(()=>document.querySelector("#manageSchedule").textContent==="Scheduled follow-up");
+    await manager.getByRole("button",{name:"Close scheduled follow-ups"}).click();
+    assert.equal(await page.locator("#sessions").inputValue(),local.owner.sessionId);
+    await clickTool(page,"#manageSchedule");
+    await page.locator("#schedulePrompt").waitFor();
+    assert.ok(await page.locator("#cancelSchedule").isHidden());
+    assert.deepEqual(calls,[],"Managing schedules must not deliver an overdue prompt.");
+    console.log("The desktop schedule manager lists closed and overdue chats, reports missing folders, reschedules and cancels across projects, and leaves the current chat in place.");
+  } finally {
+    if (app) await app.close();
+    server.closeAllConnections();
+    server.close();
+    await fs.rm(root,{recursive:true,force:true,maxRetries:4});
+  }
+};
+
+if (require.main===module) module.exports(path.resolve(process.argv[2])).catch(error=>{
+  console.error(error);
+  process.exitCode=1;
+});

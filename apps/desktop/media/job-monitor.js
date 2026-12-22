@@ -1,15 +1,76 @@
-(() => {
+// An end position in the original byte stream identifies an occurrence even
+// when identical neighbouring lines rotate out of the retained tail.
+function jobLogMatches(log,word,matchIndex,previous) {
+  const pattern = new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"gi");
+  const encoder = new TextEncoder();
+  const lengthAt = (bytes,end) => new TextDecoder("utf-8",{ignoreBOM:true})
+    .decode(bytes.subarray(0,end),{stream:end < bytes.length}).length;
+  let count = 0, selected, retained;
+  for (const [partIndex,part] of log.parts.entries()) {
+    let expectedEnd;
+    if (previous?.byteEnd !== undefined && log.byteStarts) {
+      const relative = previous.byteEnd-log.byteStarts[partIndex];
+      if (relative > 0) {
+        const bytes = log.rawParts?.[partIndex] || encoder.encode(part);
+        if (relative <= bytes.length) expectedEnd = lengthAt(bytes,relative)-previous.extraUnits;
+      }
+    }
+    for (const match of part.matchAll(pattern)) {
+      const index = count++, offset = match.index;
+      if (index <= matchIndex) selected = {part,partIndex,offset,index};
+      if (expectedEnd === offset+word.length) retained = {part,partIndex,offset,index};
+      else if (previous?.before !== undefined &&
+          part.slice(Math.max(0,offset-previous.before.length),offset) === previous.before &&
+          part.startsWith(previous.after,offset+word.length) &&
+          (!retained || Math.abs(index-matchIndex) < Math.abs(retained.index-matchIndex)))
+        retained = {part,partIndex,offset,index};
+    }
+  }
+  selected = retained || selected;
+  if (!selected) return {count};
+  const {part,partIndex,offset} = selected, end = offset+word.length;
+  let anchor;
+  if (log.byteStarts) {
+    const raw = log.rawParts?.[partIndex];
+    let byteEnd, extraUnits;
+    if (raw) {
+      // The decoder emits whole characters, and can emit a replacement and
+      // the following character together. Remember both the byte and the bias.
+      let low = 0, high = raw.length;
+      while (low < high) {
+        const mid = Math.floor((low+high)/2);
+        if (lengthAt(raw,mid) < end) low = mid+1;
+        else high = mid;
+      }
+      byteEnd = low;
+      extraUnits = lengthAt(raw,low)-end;
+    } else {
+      extraUnits = Number(end < part.length && /[\uD800-\uDBFF]/.test(part[end-1]) && /[\uDC00-\uDFFF]/.test(part[end]));
+      byteEnd = encoder.encode(part.slice(0,end+extraUnits)).length;
+    }
+    anchor = {byteEnd:log.byteStarts[partIndex]+byteEnd,extraUnits};
+  } else {
+    // Older tail-only jobs do not record a byte position.
+    anchor = {before:part.slice(Math.max(0,offset-60),offset),after:part.slice(end,end+60)};
+  }
+  return {count,selected,anchor};
+}
+
+if (typeof module !== "undefined") module.exports = {jobLogMatches};
+if (typeof document !== "undefined") (() => {
   const api = window.codefactory;
   const by = id => document.getElementById(id);
   const toggle = by("jobMonitorToggle"), panel = by("jobMonitorPanel");
   const select = by("jobMonitorSelect"), output = by("jobMonitorOutput"), cancel = by("jobMonitorCancel");
   const reuse = by("jobMonitorReuse");
   const search = by("jobLogSearch"), query = by("jobLogQuery"), excerpt = by("jobLogExcerpt");
+  const refreshLog = by("jobLogRefresh");
   const ask = by("jobAskOutput"), selectionStatus = by("jobSelectionStatus");
   const chat = by("chat");
   let jobLink;
   let selection, conversationKey, busy = false, attaching = false;
   let savedLog, matchIndex = 0, matchCount = 0;
+  let matchAnchor, refreshRequested = false, snapshotWasRunning = false;
   const active = item => item && (item.state === "running" || item.state === "starting");
   const labels = {starting:"Starting",running:"Running",succeeded:"Passed",failed:"Failed",
     cancelled:"Cancelled",interrupted:"Interrupted"};
@@ -177,11 +238,14 @@
     clearTimeout(timer);
     if (!workspaceKey || !sessionId) return;
     api.postMessage({type:action,monitorTicket:++ticket,workspaceKey,sessionId,
-      id:selectedId,exactJob:!!jobLink,includeOutput:!panel.hidden,includeRetainedLog:!search.hidden && !savedLog});
+      id:selectedId,exactJob:!!jobLink,includeOutput:!panel.hidden,includeRetainedLog:!search.hidden && (!savedLog || refreshRequested)});
   }
   function clearSearch() {
     clearSelection();
     savedLog = undefined;
+    matchAnchor = undefined;
+    refreshRequested = snapshotWasRunning = false;
+    refreshLog.hidden = true;
     matchIndex = matchCount = 0;
     query.value = "";
     search.hidden = excerpt.hidden = true;
@@ -189,8 +253,9 @@
     excerpt.replaceChildren();
     by("jobLogCoverage").textContent = by("jobLogCount").textContent = "";
   }
-  function findMatches() {
+  function findMatches(previous) {
     clearSelection();
+    matchAnchor = undefined;
     const word = query.value;
     const count = by("jobLogCount"), next = by("jobLogNext");
     next.disabled = true;
@@ -200,20 +265,20 @@
       count.textContent = savedLog ? "Enter text to find a match." : "Loading saved output…";
       return;
     }
-    const literal = word.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
-    const pattern = new RegExp(literal,"gi");
-    for (const part of savedLog.parts) {
-      for (const match of part.matchAll(pattern)) {
-        if (matchCount++ !== matchIndex) continue;
-        const start = Math.max(0,match.index-600), end = match.index+match[0].length;
-        excerpt.toggleAttribute("data-before",start > 0);
-        excerpt.toggleAttribute("data-after",end+600 < part.length);
-        const job = items.find(item=>item.id===selectedId);
-        void renderOutputLinks(excerpt,part.slice(start,end+600),job?.folder,{start:match.index-start,end:end-start});
-        const mark = excerpt.querySelector("mark");
-        excerpt.scrollTop = mark.getBoundingClientRect().top-excerpt.getBoundingClientRect().top-excerpt.clientHeight/2;
-      }
-    }
+    const found = jobLogMatches(savedLog,word,matchIndex,previous);
+    matchCount = found.count;
+    matchAnchor = found.anchor;
+    if (found.selected) {
+      const {part,offset,index} = found.selected, end = offset+word.length;
+      matchIndex = index;
+      const start = Math.max(0,offset-600);
+      excerpt.toggleAttribute("data-before",start > 0);
+      excerpt.toggleAttribute("data-after",end+600 < part.length);
+      const job = items.find(item=>item.id===selectedId);
+      void renderOutputLinks(excerpt,part.slice(start,end+600),job?.folder,{start:offset-start,end:end-start});
+      const mark = excerpt.querySelector("mark");
+      excerpt.scrollTop = mark.getBoundingClientRect().top-excerpt.getBoundingClientRect().top-excerpt.clientHeight/2;
+    } else matchIndex = 0;
     count.textContent = matchCount ? "Match "+(matchIndex+1)+" of "+matchCount : "No matches in saved output.";
     next.disabled = matchCount < 2;
   }
@@ -239,6 +304,11 @@
     findMatches();
   }
   by("jobMonitorFind").onclick = find;
+  refreshLog.onclick = () => {
+    if (cancelling) return;
+    refreshRequested = true;
+    request();
+  };
   by("jobLogLive").onclick = live;
   by("jobLogNext").onclick = () => moveMatch(1);
   query.oninput = () => { matchIndex=0; findMatches(); };
@@ -267,12 +337,20 @@
     cancel.hidden = !active(job);
     reuse.hidden = active(job);
     cancel.disabled = cancelling === job.id;
-    if (!search.hidden && job.log && !savedLog) {
+    if (!search.hidden && job.log) {
       savedLog = job.log;
+      refreshRequested = false;
+      snapshotWasRunning = active(job);
+      if (!snapshotWasRunning && document.activeElement === refreshLog) query.focus();
+      refreshLog.hidden = !snapshotWasRunning;
+      refreshLog.disabled = false;
       by("jobLogCoverage").textContent = savedLog.tailOnly ? "This older job saved only its final output." :
         savedLog.omittedBytes ? "First and last 512 KiB saved · "+savedLog.omittedBytes.toLocaleString()+" intervening bytes omitted." :
         active(job) ? "Searching a snapshot of the running job." : "Complete saved output.";
-      findMatches();
+      findMatches(matchAnchor);
+    } else if (!search.hidden && snapshotWasRunning && !active(job)) {
+      refreshRequested = true;
+      request();
     }
     const text = [job.output,job.error].filter(Boolean).join("\n");
     output.dataset.placeholder = active(job) ? "Waiting for output…" : "No output.";
@@ -333,7 +411,7 @@
   };
   cancel.onclick = () => {
     cancelling = selectedId;
-    cancel.disabled = true;
+    refreshLog.disabled = cancel.disabled = true;
     request("jobCancel");
   };
   // Discover jobs started from another window when returning to this one.
@@ -364,6 +442,7 @@
     if (message.type === "jobs" && message.sessionId === sessionId && !cancelling) request();
     if (message.type !== "jobMonitor" || message.ticket !== ticket) return;
     cancelling = undefined;
+    refreshLog.disabled = false;
     if (message.stale) return;
     if (message.error) {
       if (!panel.hidden) by("jobMonitorState").textContent = message.error;
@@ -379,7 +458,7 @@
       } else if (!items.length) closePanel();
       if (!panel.hidden) renderPanel(message);
     }
-    if (items.some(active) || (!panel.hidden && message.error))
+    if (message.ticket === ticket && (items.some(active) || (!panel.hidden && message.error)))
       timer = setTimeout(request,message.error ? 4000 : 1000);
   });
 })();

@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { isUtf8 } from "node:buffer";
 import path from "node:path";
 import { publishFile } from "./private-json.js";
 
@@ -48,6 +49,11 @@ export async function readJobLog(dir,state) {
   }
   if (data.length < 8 || data.length > 8+2*half) throw Error("The retained job log is incomplete.");
   const omittedBytes = Number(data.readBigUInt64LE());
-  const parts = omittedBytes ? [data.toString("utf8",8,8+half),data.toString("utf8",8+half)] : [data.toString("utf8",8)];
-  return {parts,omittedBytes};
+  const chunks = omittedBytes ? [data.subarray(8,8+half),data.subarray(8+half)] : [data.subarray(8)];
+  const parts = chunks.map(chunk=>chunk.toString("utf8"));
+  // A rotated boundary can bisect a character. Re-encoding its replacement
+  // would shift later byte positions, so retain the original bytes in that case.
+  const rawParts = chunks.map(chunk=>isUtf8(chunk) ? null : chunk);
+  return {parts,omittedBytes,byteStarts:omittedBytes ? [0,half+omittedBytes] : [0],
+    ...(rawParts.some(Boolean) && {rawParts})};
 }

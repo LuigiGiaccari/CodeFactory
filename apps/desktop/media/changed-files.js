@@ -65,10 +65,10 @@ function createChangedFiles(by,read,closePreview,showRecorded,visible,onFiles) {
       if (request === ticket) status.textContent = "Could not load changed files. Refresh to try again.";
     }
   }
-  function filter(on) {
+  function filter(on,keepPreview = false) {
     if (active === on) return;
     active = on;
-    closePreview();
+    if (!keepPreview) closePreview();
     by("sideFilesPane").dataset.filter = on ? "changed" : "all";
     all.setAttribute("aria-pressed",String(!on));
     changed.setAttribute("aria-pressed",String(on));
@@ -86,5 +86,5 @@ function createChangedFiles(by,read,closePreview,showRecorded,visible,onFiles) {
     if (active) closePreview();
     void refresh();
   }
-  return {all:()=>filter(false),filter,selectTurn,cancelOpen:()=>++openTicket,setScope,refresh,active:()=>active};
+  return {all:keepPreview=>filter(false,keepPreview),filter,selectTurn,cancelOpen:()=>++openTicket,setScope,refresh,active:()=>active};
 }

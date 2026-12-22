@@ -332,6 +332,7 @@ async function main() {
     pass("Launching a second instance restores the minimized chat with its draft intact");
     await require("./draft-usability.cjs")({app,page,home,calls,selectPath,waitIdle,pass});
     await require("./paste-and-export.cjs")({app,page,home,calls,waitIdle,pass,queueApproval});
+    await require("./save-and-close.cjs")({app,page,home,selectPath,pass});
 
     const root = path.join(home, "repair");
     await fs.mkdir(root);

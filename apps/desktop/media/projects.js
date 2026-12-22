@@ -5,7 +5,8 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
   const multiDialog = by("multiFolderDialog");
   const undoFolder = by("undoProjectFolder"), folderStatus = by("projectFolderStatus");
   const search = by("projectChatSearch");
-  const searchScope = by("projectSearchScope");
+  const searchScope = by("projectSearchScope"), more = by("projectSearchMore");
+  let continuation;
   let project, workspace, sessionId, historyRequest = 0, visible = false, running = false;
   let searchTimer, pendingSearch, openFirst = false;
   let missing = new Set();
@@ -106,7 +107,12 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     if (removed && focused.removeFolder === removed.path) undoFolder.focus({preventScroll:true});
     updateNewChatControls();
   }
-  async function refreshHistory() {
+  more.onclick = () => {
+    if (continuation && !pendingSearch) void refreshHistory(true);
+  };
+  async function refreshHistory(append = false) {
+    if (!append) { more.hidden = true; continuation = undefined; }
+    more.setAttribute("aria-disabled",String(append));
     const ticket = ++historyRequest;
     clearTimeout(searchTimer);
     searchTimer = undefined;
@@ -116,7 +122,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     if (!query) cancelSearch();
     try {
       if (query) pendingSearch = {id:project.id,ticket};
-      const result = query ? await api.searchProject(project.id,query,scope) : await api.projectSessions(project.id);
+      const result = query ? await api.searchProject(project.id,query,scope,append ? continuation : undefined) : await api.projectSessions(project.id);
       if (ticket !== historyRequest) return;
       updateSearchLocations(result.locations);
       let sessions = query ? result.rows : result.sessions;
@@ -127,7 +133,9 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
         renderFolders();
       }
       const focused = chats.contains(document.activeElement) && document.activeElement.dataset;
-      chats.replaceChildren();
+      const nextIndex = append ? chats.childElementCount : 0;
+      const focusNext = append && document.activeElement === more;
+      if (!append) chats.replaceChildren();
       for (const chat of sessions) {
         const title = chat.title || "Untitled conversation";
         const button = row(chats,title,() => {
@@ -158,20 +166,25 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
         }
         if (button.dataset.key === focused?.key) button.focus({preventScroll:true});
       }
-      if (!sessions.length && (scope ? missing.has(scope.folder) : missing.size)) status.textContent = "Reconnect an unavailable folder to see its conversations.";
+      continuation = result.continuation;
+      more.hidden = !continuation;
+      if (focusNext) chats.children[nextIndex]?.firstElementChild?.focus({preventScroll:true});
+      const count = chats.childElementCount;
+      if (!count && (scope ? missing.has(scope.folder) : missing.size)) status.textContent = "Reconnect an unavailable folder to see its conversations.";
       else if (!query) status.textContent = sessions.length ? "" : scope ? "No conversations in this location." : "No conversations in this project yet.";
-      else if (result.truncated) status.textContent = "Showing the first 60 matches. Refine your search to see others.";
-      else status.textContent = sessions.length ? sessions.length + (sessions.length === 1 ? " match" : " matches") :
+      else if (result.truncated) status.textContent = count + " matches shown.";
+      else status.textContent = count ? count + (count === 1 ? " match" : " matches") :
         "No matching conversations in this project.";
       if (query && openFirst && document.activeElement === search) chats.querySelector("button:enabled")?.click();
     } catch (error) {
       if (ticket === historyRequest) status.textContent = error.message || "Could not load project conversations.";
     } finally {
       if (pendingSearch?.ticket === ticket) pendingSearch = undefined;
-      if (ticket === historyRequest) openFirst = false;
+      if (ticket === historyRequest) { openFirst = false; more.removeAttribute("aria-disabled"); }
     }
   }
   search.oninput = () => {
+    more.hidden = true; continuation = undefined;
     ++historyRequest;
     openFirst = false;
     clearTimeout(searchTimer);
@@ -188,8 +201,9 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     void refreshHistory();
   };
   by("projectContents").addEventListener("keydown",event => {
-    if (event.isComposing || !search.value.trim() || (event.target !== search && !chats.contains(event.target))) return;
+    if (event.isComposing || !search.value.trim() || (event.target !== search && event.target !== more && !chats.contains(event.target))) return;
     const buttons = [...chats.querySelectorAll("button:enabled")];
+    if (!more.hidden) buttons.push(more);
     const index = buttons.indexOf(event.target);
     if (event.key === "Enter" && event.target === search) {
       if (buttons.length) buttons[0].click();
@@ -300,7 +314,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
       updateNewChatControls();
     }
   });
-  window.addEventListener("focus",refreshHistory);
+  window.addEventListener("focus",() => void refreshHistory());
   return function setVisible(next) {
     if (visible === next) return;
     visible = next;

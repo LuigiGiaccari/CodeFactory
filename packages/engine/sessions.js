@@ -84,7 +84,7 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60}={}) {
+export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor}={}) {
   if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
   const groups = [];
   query = query.trim();
@@ -99,25 +99,30 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
       suffix:text.slice(end,end+72) + (text.length > end+72 ? "…" : "")};
   }
   let count = 0;
-  for (const {sessionId,title} of await listSessions(home,workspace,signal)) {
+  // Snapshot the remaining conversation order. Message continuations use stable journal indices.
+  const sessions = cursor?.sessions || await listSessions(home,workspace,signal);
+  for (const [position,{sessionId,title}] of sessions.entries()) {
+    const before = position === 0 ? cursor?.before : undefined;
+    const full = next => ({groups,truncated:true,
+      ...(paged && {nextCursor:{sessions:sessions.slice(position),before:next}})});
     signal?.throwIfAborted();
     if (sessionId === evidenceFor) continue;
     const manifest = await readManifest(home,workspace,sessionId).catch(error=>{
       if (error.cause?.code !== "ENOENT") throw error;
     });
     if (!manifest) continue;
-    const titleMatch = !evidenceFor && match(title || "");
+    const titleMatch = before === undefined && !evidenceFor && match(title || "");
     const group = {sessionId,title,titleMatch,matches:[]};
     if (titleMatch) {
-      if (count === limit) return {groups,truncated:true};
+      if (count === limit) return full();
       count++;
       groups.push(group);
     }
-    for await (const {index,role,text,sideQuestion} of visibleMessages(home,manifest,undefined,signal)) {
+    for await (const {index,role,text,sideQuestion} of visibleMessages(home,manifest,before,signal)) {
       if (evidenceFor && sideQuestion) continue;
       const snippet = match(text);
       if (!snippet) continue;
-      if (count === limit) return {groups,truncated:true};
+      if (count === limit) return full(index+1);
       count++;
       if (!titleMatch && !group.matches.length) groups.push(group);
       group.matches.push({index,role,snippet});
@@ -127,6 +132,37 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
 }
 
 const validId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+// Inspect only saved schedules. Opening their conversations would arm overdue timers.
+export async function listSessionSchedules(home,workspace) {
+  const {root,dir} = await location(home,workspace);
+  await outsideWorkspace(dir,root);
+  const rows = [], unavailable = [];
+  let names;
+  try { names = await fs.readdir(dir); }
+  catch (error) { if (error.code === "ENOENT") return {rows,unavailable}; throw error; }
+  const entries = new Set(names);
+  for (const name of names) {
+    if (!name.endsWith(".schedule")) continue;
+    const sessionId = name.slice(0,-9);
+    if (!validId.test(sessionId) || !entries.has(sessionId+".json")) continue;
+    try {
+      const {schedule} = await readJson(path.join(dir,name),{});
+      if (schedule == null) continue;
+      const {id,prompt,nextAt,remaining,intervalMinutes} = schedule;
+      if (typeof id !== "string" || typeof prompt !== "string" || !Number.isSafeInteger(nextAt) ||
+          Math.abs(nextAt)>8640000000000000 || !Number.isInteger(remaining) || remaining < 1)
+        throw Error("Invalid schedule.");
+      const stem = path.join(dir,sessionId);
+      const {title} = await readSessionHeader(stem+".json");
+      const displayTitle = entries.has(sessionId+".title") ? await fs.readFile(stem+".title","utf8") : title;
+      rows.push({sessionId,title:displayTitle,id,prompt,nextAt,remaining,intervalMinutes});
+    } catch (error) {
+      if (error.code !== "ENOENT") unavailable.push(sessionId);
+    }
+  }
+  return {rows,unavailable};
+}
 
 export async function preferenceStem(home,workspace,sessionId) {
   if (typeof sessionId !== "string" || !validId.test(sessionId)) throw Error("Choose a valid session ID.");
