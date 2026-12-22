@@ -387,11 +387,59 @@ test("recognizes in-stream errors and refuses incomplete or unsupported tool req
   for (const bad of [
     packet({ tool_calls: [{ index: 0, type: "custom" }] }),
     packet({ tool_calls: [{ index: 0, function: { name: "no_id" } }] }),
-    packet({ tool_calls: [{ index: 0, id: "x", function: { name: "truncated", arguments: "{" } }] }, "length")
+    packet({ tool_calls: [{ index: 0, id: "x", function: { name: "blocked", arguments: "{" } }] }, "content_filter"),
+    packet({ tool_calls: [{ index: 0, id: "x", function: { arguments: 7 } }] }, "length"),
+    packet({ tool_calls: [{ id: "x", function: "invalid" }] }, "length"),
+    packet({ tool_calls: [null] }, "length"),
+    packet({ tool_calls: [{}] }, "length")
   ]) {
     data = bad;
-    await assert.rejects(complete({ ...prompt, connection: { baseURL } }), e => !e.retryable && /tool call/.test(e.message));
+    await assert.rejects(complete({ ...prompt, connection: { baseURL } }), e =>
+      e.transportReason === "invalid_response" && !e.retryable && /tool call/.test(e.message));
   }
+});
+
+test("a native output limit discards the whole unexecuted tool batch and retains the call diagnostics", async t => {
+  const calls = [
+    {index:0,id:"first",type:"function",function:{name:"write_file",arguments:'{"path":"private-fixture"}'}},
+    {index:1,id:"second",type:"function",function:{name:"read_file",arguments:'{"path":'}},
+  ];
+  const usage = {prompt_tokens:120, completion_tokens:4096};
+  const tools = ["write_file","read_file"].map(name => ({type:"function",function:{name,parameters:{type:"object"}}}));
+  let stream, reason, content;
+  const {baseURL} = await fixture(t, res => {
+    if (stream) {
+      res.writeHead(200, {"content-type":"text/event-stream"});
+      res.end(event(packet({content,tool_calls:calls})) + event(packet({},reason)) +
+        event({choices:[],usage}) + "data: [DONE]\n\n");
+    } else {
+      res.end(JSON.stringify({choices:[{message:{content,tool_calls:calls},finish_reason:reason}],usage}));
+    }
+  });
+  for (stream of [false,true]) {
+    for (reason of ["length","max_tokens"]) {
+      for (content of [null,"I will look."]) {
+        const seen = [];
+        await assert.rejects(complete({...prompt,tools,connection:{baseURL,stream},onText:text=>seen.push(text)}), e => {
+          assert.equal(e.transportReason,"tool_output_truncated");
+          assert.equal(e.providerFinishReason,reason);
+          assert.equal(e.receivedToolCalls,true);
+          assert.equal(e.requestStarted,true);
+          assert.equal(e.responseHttpStatus,200);
+          assert.deepEqual(e.usage,{inputTokens:120,outputTokens:4096});
+          assert.equal(e.visibleTextEmitted,Boolean(content));
+          assert.equal(e.retryable,!content);
+          assert.equal(e.toolCalls,undefined);
+          assert.doesNotMatch(e.message,/private-fixture/);
+          return true;
+        });
+        assert.equal(seen.join(""),content ?? "");
+      }
+    }
+  }
+  content = null;
+  await assert.rejects(complete({...prompt,connection:{baseURL,stream}}), e =>
+    e.receivedToolCalls && e.transportReason === "tool_output_truncated" && !e.retryable);
 });
 
 test("HTTP and in-band validation errors retain the rejected field and constraint without copying request data", async t => {

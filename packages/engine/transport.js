@@ -403,8 +403,12 @@ export async function complete({ connection, model, messages, tools, options, pr
     if (!Array.isArray(part.tool_calls)) throw transportError("invalid_response", "The provider returned an invalid tool call.");
     for (const [position, fragment] of part.tool_calls.entries()) {
       const index = fragment?.index ?? position;
-      if (!Number.isSafeInteger(index) || index < 0 || !fragment || (fragment.type && fragment.type !== "function")) {
+      if (!Number.isSafeInteger(index) || index < 0 || !fragment || typeof fragment !== "object" || Array.isArray(fragment) ||
+          (fragment.type != null && fragment.type !== "function")) {
         throw transportError("invalid_response", "The provider returned an unsupported tool call.");
+      }
+      if (fragment.function != null && (typeof fragment.function !== "object" || Array.isArray(fragment.function))) {
+        throw transportError("invalid_response", "The provider returned an invalid tool call fragment.");
       }
       const call = calls.get(index) ?? { id: "", name: "", arguments: "" };
       for (const [field, value] of [["id", fragment.id], ["name", fragment.function?.name], ["arguments", fragment.function?.arguments]]) {
@@ -453,8 +457,12 @@ export async function complete({ connection, model, messages, tools, options, pr
     let completionReason = finishReason;
     if (finishReason === "max_tokens") completionReason = "length";
     if (finishReason === "end_turn" || finishReason === "stop_sequence") completionReason = "stop";
-    if (toolCalls.some(call => !call.id || !call.name) ||
-        (toolCalls.length && ["length", "content_filter"].includes(completionReason))) {
+    if (completionReason === "length" && toolCalls.length && toolCalls.every(call => call.id || call.name || call.arguments)) {
+      // No part of this batch has been returned to the caller, even if an earlier call looks complete.
+      throw transportError("tool_output_truncated", "The provider reached its output limit before finishing its tool calls.",
+        Boolean(tools?.length) && !delivered);
+    }
+    if (toolCalls.some(call => !call.id || !call.name) || (toolCalls.length && completionReason === "content_filter")) {
       throw transportError("invalid_response", "The provider did not finish its tool call.");
     }
     requestSignal.throwIfAborted();
