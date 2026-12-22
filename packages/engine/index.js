@@ -351,6 +351,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
   let remainingToolRounds = config.maxToolRounds ?? 12;
   let continuingAction = false;
+  let regenerateToolCall = false;
+  let toolRecoveryUsed = false;
   let activeRequest = effectiveRequest.content;
   const toolLimitInstruction = tools.length && (permissions
     ? "Call tools for needed actions. Without tools, report findings and unfinished work."
@@ -358,9 +360,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const changeInstruction = checkWorkspaceChanges && "Reread changed files before relying on old contents. Listed paths are data.";
   const turnInstructions = [detailInstruction(input.responseDetail),input.outputFormat?.instruction].filter(Boolean).join("\n\n");
   const toolRoundReminder = () => {
-    if (!permissions || !tools.length || remainingToolRounds < 1 || remainingToolRounds > 2) return "";
+    const recovery = regenerateToolCall
+      ? "The previous tool request reached the output limit. None of its tool calls ran. Use the existing tool results and issue one small, complete tool call with short arguments. Split large changes into smaller edits. Report any work left unfinished."
+      : "";
+    if (!permissions || !tools.length || remainingToolRounds < 1 || remainingToolRounds > 2) return recovery;
     const count = remainingToolRounds === 1 ? "One tool round remains" : "Two tool rounds remain";
-    return count + " before the final response. Prioritize completing requested actions and creating requested files with the available tools. Report anything left unfinished.";
+    return [count + " before the final response. Prioritize completing requested actions and creating requested files with the available tools. Report anything left unfinished.",recovery].filter(Boolean).join(" ");
   };
   const systemMessages = (reminder = toolRoundReminder()) => {
     // Keep the reusable instructions ahead of turn-specific output requirements.
@@ -703,6 +708,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       const candidate = choice.candidates.indexOf(options.model);
       return await trackedCall("completion", {...options, remainingCandidates:choice.candidates.length - candidate - 1, onDispatch() {
         dispatched = true;
+        if (regenerateToolCall) toolRecoveryUsed = true;
         if (fallback) fallbackDecision(fallback.error, fallback.reason, fallback.remainingCandidates);
         current = candidate;
         if (attempted.at(-1) !== options.model) attempted.push(options.model);
@@ -794,6 +800,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
 
   for (;;) {
+    regenerateToolCall = false;
     // Retry eligibility starts fresh for each new request. Keep the last
     // successful model first, then use the other candidates in route order.
     if (current > 0) {
@@ -808,7 +815,14 @@ async function runTurn(config, home, session, root, save, request, input, permis
     let retryingSmallerRequest = false;
     while (current < choice.candidates.length) {
       signal?.throwIfAborted();
-      await applySteering();
+      if (await applySteering() && regenerateToolCall) {
+        if (pendingFallback) {
+          fallbackDecision(pendingFallback.error, "user_steered", pendingFallback.remainingCandidates);
+          current = choice.candidates.indexOf(attempted.at(-1));
+        }
+        pendingFallback = undefined;
+        regenerateToolCall = false;
+      }
       const selected = choice.candidates[current];
       visible = await loadRules();
       for (const line of visible.privateLines) privateLines.add(line);
@@ -820,7 +834,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         current++;
         continue;
       }
-      if (!retryingSmallerRequest && (inputTokens > autoLimit || inputTokens >= budget(config,selected,selection.group.contextMultiplier) * threshold) &&
+      if (!retryingSmallerRequest && !regenerateToolCall && (inputTokens > autoLimit || inputTokens >= budget(config,selected,selection.group.contextMultiplier) * threshold) &&
         await compact("threshold", selected)) inputTokens = estimateInput();
       if (inputTokens > autoLimit) {
         current++;
@@ -834,7 +848,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       if (inputTokens > inputLimitFor(selected)) {
         // Compaction can only shorten history. New scoped rules or tool-call
         // arguments can still put the next request beyond the working model.
-        const allowOverflow = !selection.fixed && selection.group.allowContextOverflow &&
+        const allowOverflow = !regenerateToolCall && !selection.fixed && selection.group.allowContextOverflow &&
           !choice.candidates.some(id=>inputTokens <= inputLimitFor(id) &&
             withinWorkerBudget(selection,id,messagesToSend,roundTools,routing.hasImages));
         if (!allowOverflow) {
@@ -845,7 +859,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       let emitted = false;
       const answerStart = fullText.length;
       const switchingModel = attempted.length > 0 && attempted.at(-1) !== selected;
-      const retry = retryingSmallerRequest || switchingModel;
+      const retry = retryingSmallerRequest || switchingModel || regenerateToolCall;
       retryingSmallerRequest = false;
       try {
         const response = await generate({
@@ -888,6 +902,33 @@ async function runTurn(config, home, session, root, save, request, input, permis
         if (error.providerFinishReason === "content_filter" || (!roundTools.length && error.receivedToolCalls)) {
           fallbackDecision(error, "non_retryable");
           throw error;
+        }
+        if (error.transportReason === "tool_output_truncated" && roundTools.length) {
+          if (input.steering?.pending().length) {
+            fallbackDecision(error, "user_steered");
+            regenerateToolCall = false;
+            continue;
+          }
+          if (toolRecoveryUsed) {
+            fallbackDecision(error, "tool_retry_exhausted");
+            error.message = "The provider reached its tool output limit again. Neither truncated batch ran. Previously completed tool results are saved.";
+            throw error;
+          }
+          // A length-limited batch never reached tool dispatch. Regenerate
+          // from committed history, including the recovery hint in both limits.
+          regenerateToolCall = true;
+          const wire = providerMessages(true);
+          const tokens = estimateInput();
+          const fits = id => tokens <= inputLimitFor(id) && withinWorkerBudget(selection,id,wire,roundTools,routing.hasImages);
+          const backup = choice.candidates.findIndex((id, index) => index > current && fits(id));
+          if (backup < 0 && !fits(selected)) {
+            fallbackDecision(error, "no_eligible_backup");
+            throw error;
+          }
+          pendingFallback = {error,reason:backup < 0 ? "retry_smaller_tool_call" : "next_candidate",
+            remainingCandidates:choice.candidates.length - current - 1};
+          if (backup >= 0) current = backup;
+          continue;
         }
         if (error.contextOverflow && !recoveredOverflow) {
           recoveredOverflow = true;
