@@ -440,6 +440,39 @@ test("Desktop summarizes a single call, handles older calls and restores the cha
   assert.equal(ui.get("inferenceChart").childElementCount,2);
 });
 
+for (const client of ["desktop","editor"]) test(client+" shows the conversation cost and opens the limit editor from the composer",()=>{
+  const ui=view(client), conversationKey="editing", button=ui.get("editConversationBudget");
+  ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[],canEditConversationBudget:true});
+  const budget={currency:"USD",amount:5};
+  ui.receive({type:"cost",cost:{calls:0,budget}});
+  assert.equal(button.textContent,"Cost USD 0 / USD 5");
+  assert.equal(button.disabled,false);
+  const cost=summarizeCosts([
+    {cost:{source:"estimated",amount:0.0123,currency:"USD"}},
+    {cost:{source:"measured",amount:0.2,currency:"EUR"}},
+    {cost:{source:"unknown"}},
+  ]);
+  ui.receive({type:"cost",cost:{...cost,budget}});
+  assert.equal(button.textContent,"Cost ~USD 0.0123 / USD 5 · EUR 0.2 · partial cost");
+  ui.click("editConversationBudget");
+  assert.equal(ui.active(),"insightsDialog");
+  assert.equal(ui.get("usageBudgetDetails").open,true);
+  assert.equal(ui.get("budgetAmount").disabled,true);
+  const state={type:"requestInsights",conversationKey,requests:[],inferences:[]};
+  ui.receive({...state,budget,cost:{...cost,budget},ticket:ui.sent.at(-1).ticket});
+  assert.equal(ui.get("budgetAmount").disabled,false);
+  ui.get("budgetAmount").value="";
+  ui.get("budgetForm").onsubmit({preventDefault(){}});
+  assert.equal(ui.sent.at(-1).type,"setConversationBudget");
+  assert.equal(ui.sent.at(-1).budget,null);
+  ui.receive({...state,budget:null,cost,ticket:ui.sent.at(-1).ticket});
+  ui.click("closeInsights");
+  assert.equal(button.textContent,"Cost EUR 0.2 + ~USD 0.0123 / Unlimited · partial cost");
+  ui.receive({type:"clear"});
+  assert.equal(button.textContent,"Cost — / —");
+  assert.equal(button.disabled,true);
+});
+
 for (const client of ["desktop","editor"]) test(client+" searches request snapshots and scopes threshold changes to the selected conversation",()=>{
   const ui=view(client), conversationKey="selected";
   ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});
@@ -1223,6 +1256,42 @@ for (const client of ["editor","desktop"]) {
     respond(late);
     assert.equal(ui.get("routerDialog").open,false);
     assert.equal(ui.get("routerSettings").disabled,true);
+  });
+  test(client+" saves and resets a subagent fallback order independently of its caller",()=>{
+    const ui=view(client), conversationKey="scope";
+    ui.receive({type:"ready",sessions:[],modelCatalog:[],presets:["frontier"],favoriteModels:[],conversationKey});
+    ui.click("routerSettings");
+    const profile={id:"frontier",pool:["large"],priority:["large"],defaultOrder:["large"],
+      subagents:{pool:["small","tiny","free"],priority:[],defaultOrder:["small","tiny"]}};
+    const respond=()=>ui.receive({type:"routerSettings",conversationKey,ticket:ui.sent.at(-1).ticket,
+      defaultProfile:"frontier",profiles:[profile]});
+    const target=ui.get("routerTarget");
+    const edit=value=>{target.value=value; target.onchange();};
+    const rows=()=>ui.get("routerOrder").children.map(row=>row.dataset.model);
+    respond();
+    assert.deepEqual(rows(),["large"]);
+    edit("subagents");
+    assert.deepEqual(rows(),["small","tiny"]);
+    assert.deepEqual(ui.get("routerCandidate").children.map(option=>option.value),["free"]);
+    ui.get("routerOrder").children[1].children[0].children[1].children[0].onclick();
+    edit("conversation");
+    assert.deepEqual(rows(),["large"]);
+    assert.equal(ui.get("routerSave").disabled,false);
+    edit("subagents");
+    assert.deepEqual(rows(),["tiny","small"]);
+    ui.click("routerSave");
+    const update=ui.sent.at(-1);
+    assert.deepEqual(JSON.parse(JSON.stringify(update)),{type:"saveRouterSettings",ticket:update.ticket,
+      conversationKey,profile:"frontier",priority:["large"],previousPriority:["large"],
+      subagentPriority:["tiny","small"],previousSubagentPriority:[]});
+    profile.subagents.priority=["tiny","small"];
+    respond();
+    assert.equal(target.value,"subagents");
+    ui.click("routerReset");
+    assert.deepEqual(rows(),["small","tiny"]);
+    ui.click("routerSave");
+    assert.deepEqual(Array.from(ui.sent.at(-1).subagentPriority),[]);
+    assert.deepEqual(Array.from(ui.sent.at(-1).previousSubagentPriority),["tiny","small"]);
   });
   test(client+" opens router settings on the selected virtual model and shows its catalog label",()=>{
     const ui=view(client), conversationKey="scope";

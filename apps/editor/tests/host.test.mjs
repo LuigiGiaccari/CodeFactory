@@ -672,7 +672,7 @@ test("router settings only read and save priority in the active provider and tru
   const conversationKey=events.findLast(event=>event.type==="ready").conversationKey;
   await host.handle({type:"getRouterSettings",conversationKey,ticket:"load",workspace:"another"});
   assert.deepEqual(events.at(-1),{type:"routerSettings",conversationKey,ticket:"load",...settings});
-  const order={profile:"fast",priority:["b"],previousPriority:[]};
+  const order={profile:"fast",priority:["b"],previousPriority:[],subagentPriority:["a"],previousSubagentPriority:[]};
   const save={type:"saveRouterSettings",conversationKey,ticket:"save",...order,workspace:"another",profilePath:"other.json"};
   trusted=false;
   await host.handle(save);
