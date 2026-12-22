@@ -22,6 +22,8 @@ export function safeTransportDiagnostics(value) {
     ...(transportReasons.has(value?.transportReason) && {transportReason:value.transportReason}),
     ...(typeof value?.visibleTextEmitted === "boolean" && {visibleTextEmitted:value.visibleTextEmitted}),
     ...(Number.isInteger(value?.responseHttpStatus) && value.responseHttpStatus >= 100 && value.responseHttpStatus <= 599 && {responseHttpStatus:value.responseHttpStatus}),
+    ...(Number.isSafeInteger(value?.requestedOutputTokens) && value.requestedOutputTokens > 0 && {requestedOutputTokens:value.requestedOutputTokens}),
+    ...(Number.isSafeInteger(value?.observedOutputTokens) && value.observedOutputTokens >= 0 && {observedOutputTokens:value.observedOutputTokens}),
   };
 }
 
@@ -35,7 +37,7 @@ const errorNames = new Set([
 const fieldNames = new Set([
   "messages", "role", "content", "type", "text", "tool_calls", "function", "name", "arguments", "id",
   "tool_use", "tool_result", "tool_use_id", "tool_call_id", "toolUse", "toolResult", "toolUseId",
-  "input", "tools", "parameters", "input_schema", "model", "max_tokens", "temperature", "reasoning_effort",
+  "input", "tools", "parameters", "input_schema", "model", "max_tokens", "max_completion_tokens", "temperature", "reasoning_effort",
   "thinking", "cache_control", "stream", "stream_options", "tool_choice",
 ]);
 const reasons = {

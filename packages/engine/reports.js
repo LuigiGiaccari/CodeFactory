@@ -4,9 +4,9 @@ import path from "node:path";
 import { privateRuleFilter } from "./rules.js";
 import { maxReportedFinishReasons, safeFinishReason, safeProviderDetails, safeTransportDiagnostics } from "./provider-details.js";
 import { visibleReplyText } from "./visible-reply.js";
-import { reportedProviderFailures, safeCallFailure, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
+import { reportedEmptyOutputLimits, reportedProviderFailures, safeCallFailure, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
 
-export const productVersion = "0.1.51";
+export const productVersion = "0.1.52";
 
 // Environment values can reach free text through tools, user messages, or a
 // provider response. Keep profile-supplied credentials out of secondary uses.
@@ -63,7 +63,7 @@ export function turnDiagnostics(session) {
     ...(failure?.type === "provider" && safeTransportDiagnostics(failure)),
     ...(providerDetails && {providerDetails}),
   } : undefined;
-  return {outcome,mode,...(detail && {failure:detail}), ...reportedProviderFailures(turn),
+  return {outcome,mode,...(detail && {failure:detail}), ...reportedProviderFailures(turn), ...reportedEmptyOutputLimits(turn),
     ...(lastFailedCompletion && {lastFailedCompletion}),
     ...(Array.isArray(reasons) && reasons.length > 0 && {
       providerFinishReasons:reasons.slice(-maxReportedFinishReasons).map(reason => safeFinishReason(reason) ?? null),
@@ -88,6 +88,7 @@ export async function writeReport({ home, config, workspace, session, cost, desc
     description: clean(description.trim()), platform: process.platform, architecture: process.arch,
     messagesByRole: roles, lastOutcome: diagnostics.outcome, lastUpdated: session.updatedAt,
     ...(diagnostics.failure && {failure:diagnostics.failure}), mode:diagnostics.mode,
+    ...(diagnostics.emptyOutputLimits && {emptyOutputLimits:diagnostics.emptyOutputLimits}),
     ...(diagnostics.providerFailures && {providerFailures:diagnostics.providerFailures}),
     ...(diagnostics.lastFailedCompletion && {lastFailedCompletion:diagnostics.lastFailedCompletion}),
     ...(diagnostics.earlierProviderFailuresOmitted && {earlierProviderFailuresOmitted:true}),
