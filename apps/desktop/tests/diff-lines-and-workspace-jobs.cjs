@@ -72,6 +72,15 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await page.locator("#closeJobs").click();
     assert.equal(await page.locator("#sessions").inputValue(),current);
     assert.equal(await page.locator("#prompt").inputValue(),"Keep this release draft.");
+    await page.locator("#new").click();
+    await page.waitForFunction(()=>!document.querySelector("#sessions").value);
+    await page.locator("#prompt").fill("Unsaved harbor question");
+    await clickTool(page,"#jobs");
+    await page.locator("#workspaceJobList li").filter({hasText:"Harbor smoke tests"}).waitFor();
+    assert.equal(await page.locator("#jobScope").inputValue(),"workspace");
+    assert.equal(await page.locator("#jobScope option[value=chat]").evaluate(option=>option.disabled),true);
+    await page.locator("#closeJobs").click();
+    assert.equal(await page.locator("#prompt").inputValue(),"Unsaved harbor question");
     console.log("Desktop passed: working-line navigation and return to filtered hunk, workspace job output with original draft intact.");
   } finally {
     if (app) await app.close();

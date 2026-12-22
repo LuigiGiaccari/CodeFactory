@@ -118,9 +118,9 @@ export async function readProjectDiff(root,kind,path,signal) {
     try {
       const {stat}=await targetFile(root,path,{literalGitPath:true});
       if (stat?.isFile() && stat.nlink===1) {
-        const working=await run(["diff",...flags,"--unified=0","--",path],256*1024);
+        const working=await run(["diff",...flags,"--unified=0","--inter-hunk-context=0","--",path],256*1024);
         const hunks=[...working.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)];
-        if (!working || hunks.length || !/^Binary files /m.test(working))
+        if (!/^Binary files /m.test(working))
           result.workingChanges=hunks.map(([,first,count,,replacement])=>({
             first:Number(first),count:Number(count ?? 1),replacement:Number(replacement ?? 1)
           }));

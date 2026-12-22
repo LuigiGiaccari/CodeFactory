@@ -37,13 +37,15 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await fs.writeFile(path.join(desktop,"settings.json"),JSON.stringify({workspace,projects:[project],selectedSessions:{[workspace]:active}}));
     const profile=path.join(home,"provider.json");
     await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:48999/v1"},
-      models:[{id:"fixture",priceTier:"free"}],profiles:[{id:"fixture",pool:["fixture"],rules:[]}],defaultProfile:"fixture"}));
+      models:[{id:"fixture",priceTier:"free"}],profiles:[{id:"standard",pool:["fixture"],rules:[]}],defaultProfile:"standard"}));
     const env={...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:profile};
     delete env.ELECTRON_RUN_AS_NODE;
     app=await launchCandidate({executablePath,env,timeout:30000});
     const page=await app.firstWindow();
     const chat=page.locator("#chat"), work=chat.locator(".turn-work");
-    await work.locator("summary").waitFor();
+    await work.locator("summary").waitFor({timeout:15000}).catch(async error=>{
+      throw Error("Could not resume smoke tests: "+(await page.locator("body").innerText()).slice(0,3200),{cause:error});
+    });
     await chat.press("Control+f");
     for (const term of ["harbor-nightly","docs/shiplist.md","Exit 1","check-release"]) {
       assert.equal(await work.evaluate(details=>details.open),false);
