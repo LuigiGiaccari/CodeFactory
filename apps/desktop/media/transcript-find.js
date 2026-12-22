@@ -12,7 +12,8 @@ function transcriptMatches(body, pattern) {
   for (let node=walker.nextNode(); node; node=walker.nextNode()) {
     const parent = node.parentElement;
     if (!node.length || parent.closest(".code-toolbar,.code-excerpt,.code-disclosure,.table-toolbar")) continue;
-    const next = parent.closest("p,li,h1,h2,h3,h4,h5,h6,pre,td,th,summary") || body;
+    const ancestor = parent.closest("p,li,h1,h2,h3,h4,h5,h6,pre,td,th,summary");
+    const next = ancestor && body.contains(ancestor) ? ancestor : body;
     if (next !== block) {
       finish();
       block=next; nodes=[]; ends=[]; text="";
@@ -37,7 +38,7 @@ function createTranscriptFind(chat) {
   const by = id=>document.getElementById(id);
   const panel=by("transcriptFind"), input=by("transcriptQuery"), status=by("transcriptMatchCount");
   const previous=by("transcriptPrevious"), next=by("transcriptNext"), earlier=by("earlier");
-  const bodies=".turn-body,.sent-attachment summary,.sent-attachment pre";
+  const bodies=".turn-body,.sent-attachment summary,.sent-attachment pre,.work-body > .work-path,.work-command > code,.work-command > .work-exit";
   let cache=new WeakMap();
   let groups=[], total=0, selected=-1, step=0, timer, error="", opener;
   const groupAt=index=>groups.find(group=>index>=group.first && index<group.first+group.offsets.length);
@@ -51,8 +52,11 @@ function createTranscriptFind(chat) {
     current.priority=2;
     CSS.highlights.set("transcript-current",current);
     if (!reveal) return;
-    for (let el=group.block; el && el!==chat; el=el.parentElement)
-      if (el.tagName==="DETAILS") el.open=true;
+    for (let el=group.block; el && el!==chat; el=el.parentElement) {
+      if (el.tagName!=="DETAILS" || el.open) continue;
+      el.open=true;
+      if (el.classList.contains("turn-work")) el.dispatchEvent(new Event("reveal-work"));
+    }
     const pre=group.block.closest("pre");
     if (pre) {
       if (pre.hidden) pre.parentElement.querySelector('.code-disclosure[aria-expanded="false"]')?.click();

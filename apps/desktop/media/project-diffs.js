@@ -1,4 +1,4 @@
-function createProjectDiffs(by, request, errorText) {
+function createProjectDiffs(by, request, errorText, openFile) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
   const refresh = by("projectDiffRefresh");
   const review = by("projectDiffReview"), raw = by("projectDiffRaw"), rawToggle = by("projectDiffRawToggle");
@@ -8,6 +8,7 @@ function createProjectDiffs(by, request, errorText) {
   const pageSize = 100;
   let workspaceKey, selected, visible = false, generation = 0;
   let groups, matches = [], offset = 0;
+  let returnPoint;
 
   function report(message = "") {
     status.textContent = message;
@@ -67,11 +68,23 @@ function createProjectDiffs(by, request, errorText) {
     }
   }
 
-  function showDiff(diff) {
+  function showDiff(diff,workingChanges=[]) {
     const lines = diff.replace(/\n$/,"").split(/\r?\n/);
     const rows = document.createDocumentFragment();
     let inHunk = false, oldLine, newLine;
     let removed = [], replacement = 0;
+    let changeIndex=0, shift=0;
+    function workingLine(line) {
+      if (!workingChanges) return;
+      while (changeIndex<workingChanges.length) {
+        const change=workingChanges[changeIndex];
+        if (line<change.first || (!change.count && line===change.first)) break;
+        if (line<change.first+change.count) return;
+        shift+=change.replacement-change.count;
+        changeIndex++;
+      }
+      return line+shift;
+    }
     for (const line of lines) {
       const range = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
       if (range) {
@@ -102,11 +115,21 @@ function createProjectDiffs(by, request, errorText) {
           row.className = "diff-code";
           if (line[0] === "+") row.classList.add("diff-add");
           if (line[0] === "-") row.classList.add("diff-remove");
-          const old = document.createElement("span"), current = document.createElement("span");
+          const target=line[0] !== "-" && workingLine(newLine);
+          const old = document.createElement("span"), current = document.createElement(target ? "button" : "span");
           old.className = "diff-old-line";
           current.className = "diff-new-line";
           if (line[0] !== "+") old.textContent = oldLine++;
           if (line[0] !== "-") current.textContent = newLine++;
+          if (target) {
+            current.type="button";
+            current.title="Open "+selected.path+" at working line "+target;
+            current.setAttribute("aria-label",current.title);
+            current.onclick=()=>{
+              returnPoint={button:current,top:patch.scrollTop,left:patch.scrollLeft,listTop:list.scrollTop};
+              openFile(selected.path,target,line.slice(1));
+            };
+          } else if (line[0] !== "-") current.title="This staged line is unavailable in the working file.";
           const sign = document.createElement("span"), code = document.createElement("code");
           sign.textContent = line[0];
           code.textContent = line.slice(1);
@@ -148,7 +171,7 @@ function createProjectDiffs(by, request, errorText) {
     try {
       const result = await request({action:"projectDiff",workspaceKey,path,kind});
       if (current !== generation) return;
-      showDiff(result.diff);
+      showDiff(result.diff,result.workingChanges);
       const detail = result.notice || (!result.diff && "No diff available for this change.");
       report([detail,result.truncated && "Diff truncated."].filter(Boolean).join(" "));
     } catch (error) {
@@ -243,11 +266,22 @@ function createProjectDiffs(by, request, errorText) {
     setVisible(value) {
       if (visible === value) return;
       visible = value;
+      if (returnPoint) {
+        if (visible) {
+          patch.scrollTo(returnPoint.left,returnPoint.top);
+          list.scrollTop=returnPoint.listTop;
+          returnPoint.button.focus({preventScroll:true});
+          returnPoint=undefined;
+        }
+        return;
+      }
       void reload();
     },
+    discardReturn() { returnPoint=undefined; },
     setWorkspace(key) {
       if (workspaceKey === key) return;
       workspaceKey = key;
+      returnPoint=undefined;
       selected = undefined;
       filter.value = "";
       kindFilter.value = "all";

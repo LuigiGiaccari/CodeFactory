@@ -222,6 +222,20 @@ async function initialize() {
       throw Error("Choose a project to open a terminal.");
     return openProjectTerminal(workspace);
   });
+  const {jobActions,listWorkspaceJobs}=await import(pathToFileURL(path.join(__dirname,"engine/jobs.js")).href);
+  ipcMain.handle("codefactory:workspace-jobs",async (event,request)=>{
+    const chat=fromChat(event), workspace=publishedWorkspace(chat), home=chat?.sessionHome();
+    if (!workspace || !request?.workspaceKey || request.workspaceKey!==chat.workspaceKey)
+      throw Error("Open a workspace to inspect its background jobs.");
+    let result;
+    if (request.action==="list") result=await listWorkspaceJobs(home,workspace);
+    else if (request.action==="output")
+      result=await jobActions(home).jobOutput({workspace,sessionId:request.sessionId,id:request.id});
+    else throw Error("Choose a background job.");
+    if (publishedWorkspace(chat)!==workspace || chat.sessionHome()!==home || request.workspaceKey!==chat.workspaceKey)
+      throw Error("The workspace changed. Open Background jobs again.");
+    return result;
+  });
   ipcMain.handle("codefactory:pick-job-folder", async event => {
     const chat=fromChat(event), workspace=publishedWorkspace(chat), sessionId=chat?.host.activeSession();
     if (!workspace || !sessionId) throw Error("Open a saved conversation to choose a working folder.");
@@ -361,12 +375,12 @@ async function initialize() {
     try {
       const currentProject = settings.projects?.find(item => item.id === chat.projectId());
       const scope = request.scope ?? "folder";
-      if (!["all","project","folder"].includes(scope) || (scope === "project" && !currentProject))
+      if (!["all","project","folder","archived"].includes(scope) || (scope === "project" && !currentProject))
         throw Error("Choose an available conversation search scope.");
       const locationsToSearch = [];
       const key = JSON.stringify([request.workspaceKey,chat.projectId(),scope,request.query]);
       const cursor = searchContinuation(chat,"chatSearchPage",key,request.continuation);
-      const projects = scope === "all" ? [null,...(settings.projects || [])] : [currentProject];
+      const projects = scope === "all" || scope === "archived" ? [null,...(settings.projects || [])] : [currentProject];
       const current = await physicalWorkspace(workspace);
       for (const project of projects) {
         controller.signal.throwIfAborted();
@@ -382,7 +396,7 @@ async function initialize() {
             currentWorkspace:current === location.physical && (project?.id ?? null) === (chat.projectId() ?? null)});
         }
       }
-      const result = await conversationSearchPage(locationsToSearch,request.query,controller.signal,searchSessions,cursor);
+      const result = await conversationSearchPage(locationsToSearch,request.query,controller.signal,searchSessions,cursor,scope === "archived");
       controller.signal.throwIfAborted();
       return finishSearchPage(chat,"chatSearchPage",key,result);
     } catch (error) {
@@ -405,6 +419,10 @@ async function initialize() {
       if (!workspace || request.workspaceKey !== chat.workspaceKey)
         throw Error("Choose a workspace to organize its conversations.");
       home = chat.sessionHome();
+    }
+    if (request.action === "readArchive") {
+      const page = await readHistoryPage(home,{workspace,sessionId:request.sessionId,before:request.before});
+      return {before:page.before,entries:page.entries.map(({index,role,text})=>({index,role,text}))};
     }
     if (request.action === "copy" || request.action === "export") {
       const markdown = await exportConversation(home,{workspace,sessionId:request.sessionId});
@@ -700,7 +718,6 @@ async function initialize() {
   const engineMod = await import(pathToFileURL(path.join(__dirname, "engine/index.js")).href);
   const {replacementDiff} = await import(pathToFileURL(path.join(__dirname,"engine/review-diff.js")).href);
   const reviewRevision = revisionReviews(replacementDiff);
-  const {jobActions} = await import(pathToFileURL(path.join(__dirname, "engine/jobs.js")).href);
   const {formatJobCommand} = require("./media/actions.js");
   const {defaultProfilePath} = await import(pathToFileURL(path.join(__dirname, "engine/profile.js")).href);
   const {privateActions} = await import(pathToFileURL(path.join(__dirname,"engine/private-state.js")).href);
@@ -708,7 +725,7 @@ async function initialize() {
   const {selectionFromPreview,reviewImage,readImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readTextPage} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
-  const {dataHome,listSessions,searchSessions,organizeSession,readManifest,acknowledgeAttention} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const {dataHome,listSessions,searchSessions,organizeSession,readManifest,readHistoryPage,acknowledgeAttention} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const {exportConversation} = await import(pathToFileURL(path.join(__dirname,"engine/transcript.js")).href);
   const {createProjectConversation,selectedProjectRoots} = await import(pathToFileURL(path.join(__dirname,"engine/project-context.js")).href);
   const {setWorkspaceStorageAliases,projectRootPaths} = await import(pathToFileURL(path.join(__dirname,"engine/workspace-storage.js")).href);

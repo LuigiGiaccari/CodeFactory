@@ -86,7 +86,7 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor}={}) {
+export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false}={}) {
   if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
   const groups = [];
   query = query.trim();
@@ -102,7 +102,8 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
   }
   let count = 0;
   // Snapshot the remaining conversation order. Message continuations use stable journal indices.
-  const sessions = cursor?.sessions || await listSessions(home,workspace,signal);
+  const sessions = cursor?.sessions || (await listSessions(home,workspace,signal,false,undefined,{includeArchived:archivedOnly}))
+    .filter(session=>!archivedOnly || session.archived);
   for (const [position,{sessionId,title,pinned}] of sessions.entries()) {
     const before = position === 0 ? cursor?.before : undefined;
     const full = next => ({groups,truncated:true,

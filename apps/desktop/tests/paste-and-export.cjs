@@ -147,7 +147,7 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   await page.waitForFunction(()=>!document.querySelector("#sessions").value);
   const row=page.locator('[data-session-id="'+activeId+'"]');
   await row.waitFor({state:"detached"});
-  await page.getByText("Archived chats",{exact:true}).click();
+  await page.locator("#sideArchive > summary").click();
   await page.getByRole("button",{name:"Restore Kept after cancel"}).click();
   await row.click();
   await page.waitForFunction(text=>document.querySelector("#prompt").value===text,draft);

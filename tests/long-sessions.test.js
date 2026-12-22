@@ -264,6 +264,13 @@ test("workspace search returns literal title and visible message matches at thei
     cursor=next.nextCursor;
   }
   assert.deepEqual(indices,expected);
+  await organizeSession(home,one,{sessionId:archived,action:"archive"});
+  const archivedHits=query=>searchSessions(home,one,query,undefined,{archivedOnly:true});
+  assert.deepEqual((await searchSessions(home,one,"[a].")).groups.map(g=>g.sessionId),[legacy]);
+  assert.deepEqual((await archivedHits("[a].")).groups.map(g=>[g.sessionId,g.matches.length]),[[archived,2]]);
+  assert.equal((await archivedHits("geometry")).groups[0].titleMatch.match,"Geometry");
+  await organizeSession(home,one,{sessionId:archived,action:"restore"});
+  assert.deepEqual((await archivedHits("geometry")).groups,[]);
   await assert.rejects(searchSessions(home,one,"Geometry",AbortSignal.abort()),{name:"AbortError"});
 });
 

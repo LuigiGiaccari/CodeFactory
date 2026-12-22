@@ -36,7 +36,7 @@
       ["memory","Memory","notes"],
       ["showPlan","View plan","saved plan","Save a plan in this conversation."],
       ["executePlan","Execute plan","run saved plan","Save a plan in this conversation."],
-      ["jobs","Background jobs","command monitor output",conversation],
+      ["jobs","Background jobs","command monitor workspace output",workspace],
       ["mail","Conversation messages","inbox mail",conversation],
       ["restart","Restart or summarize from a message","fork undo turn summarize through",conversation],
       ["compact","Compact context","summarize",conversation],

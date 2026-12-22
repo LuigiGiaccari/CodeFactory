@@ -23,7 +23,19 @@
   const drawer = by("projectToolDrawer");
   const railButtons = {diffs:by("railDiffs"), files:by("railFiles"), browser:by("railBrowser")};
   const panes = {diffs:by("projectDiffPane"), files:views.files[1], browser:views.browser[1]};
-  const projectDiffs = createProjectDiffs(by, api.files, errorText);
+  const backToDiff=by("backToDiff");
+  const projectDiffs = createProjectDiffs(by, api.files, errorText,(path,line,source)=>{
+    closeProjectTool();
+    setDocked(false);
+    backToDiff.hidden=false;
+    void preview(path,{line,focus:true,diffSource:source});
+  });
+  backToDiff.onclick=()=>{
+    backToDiff.hidden=true;
+    setReader(false);
+    setProjectTool("diffs");
+    updateLayout();
+  };
   let projectTool;
   let priorSideView;
   let expanded = !narrow.matches;
@@ -444,7 +456,8 @@
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], :popover-open")) return;
     if (!fileReader.hidden && !fileReader.inert) {
       event.preventDefault();
-      setReader(false,true);
+      if (!backToDiff.hidden) backToDiff.click();
+      else setReader(false,true);
     } else if (projectTool) {
       event.preventDefault();
       closeProjectTool(true);
@@ -677,6 +690,54 @@
     mark.textContent = snippet.match;
     container.append(snippet.prefix,mark,snippet.suffix);
   }
+  function archiveTarget({projectId,folder,treeId,sessionId}) { return {projectId,folder,treeId,sessionId}; }
+  function openArchive(group,hit) {
+    const dialog = by("archiveReader"), messages = by("archiveReaderMessages"), status = by("archiveReaderStatus");
+    const earlier = by("archiveReaderEarlier"), newer = by("archiveReaderNewer");
+    const target = archiveTarget(group);
+    const reading = {};
+    dialog.reading = reading;
+    by("archiveReaderTitle").textContent = group.title || "Untitled conversation";
+    by("archiveReaderLocation").textContent = ["Archived",group.projectName,group.folder,group.treeLabel].filter(Boolean).join(" · ");
+    messages.replaceChildren();
+    earlier.hidden = newer.hidden = true;
+    dialog.showModal();
+    async function read(pages) {
+      earlier.disabled = newer.disabled = true;
+      status.textContent = "Loading messages…";
+      try {
+        const page = await api.organizeConversation({...target,action:"readArchive",before:pages.at(-1)});
+        if (!dialog.open || dialog.reading !== reading) return;
+        const fragment = document.createDocumentFragment();
+        let selectedMark;
+        for (const entry of page.entries) {
+          const article = document.createElement("article"), author = document.createElement("strong"), body = document.createElement("p");
+          author.textContent = entry.role === "user" ? "You" : "CodeFactory";
+          const offset = hit?.index === entry.index ? entry.text.indexOf(hit.snippet.match) : -1;
+          if (offset >= 0) {
+            matchText(body,{prefix:entry.text.slice(0,offset),match:hit.snippet.match,suffix:entry.text.slice(offset+hit.snippet.match.length)});
+            selectedMark = body.querySelector("mark");
+          } else body.textContent = entry.text;
+          article.append(author,body);
+          fragment.append(article);
+        }
+        messages.replaceChildren(fragment);
+        status.textContent = page.entries.length ? "" : "No messages in this conversation.";
+        earlier.hidden = page.before == null;
+        newer.hidden = pages.length === 1;
+        earlier.onclick = () => void read([...pages,page.before]);
+        newer.textContent = hit && pages.length === 2 ? "Latest messages" : "Newer messages";
+        newer.onclick = () => void read(pages.slice(0,-1));
+        messages.scrollTop = 0;
+        selectedMark?.scrollIntoView({block:"center"});
+      } catch (error) {
+        if (dialog.reading === reading) status.textContent = errorText(error);
+      } finally {
+        if (dialog.reading === reading) earlier.disabled = newer.disabled = false;
+      }
+    }
+    void read(hit ? [undefined,hit.index+1] : [undefined]);
+  }
   function renderSearch(fragment,oldFocus) {
     let refocus;
     for (const group of searchResult?.groups || []) {
@@ -686,6 +747,7 @@
       item.setAttribute("aria-label",name);
       const key = searchGroupKey(group);
       function open(hit) {
+        if (chatScope.value === "archived") return openArchive(group,hit);
         if (group.currentWorkspace) return resumeSession(group.sessionId,hit);
         api.postMessage({type:group.projectId ? "openProject" : "openSidebarConversation",id:group.projectId,
           folder:group.folder,treeId:group.treeId,sessionId:group.sessionId,focusIndex:hit?.index,focusText:hit?.snippet.match});
@@ -703,7 +765,23 @@
       groupHeader.className = "side-session-row";
       const session = group.currentWorkspace && sessionItems.find(item => item.sessionId === group.sessionId);
       groupHeader.append(heading);
-      groupHeader.append(session ? actionsButton(session) : actionsButton(group,"search"));
+      if (chatScope.value === "archived") {
+        const restore = button("Restore",async () => {
+          restore.disabled = true;
+          try {
+            await api.organizeConversation({...archiveTarget(group),action:"restore"});
+            by("sideOrganizeStatus").textContent = "Restored "+name+".";
+            updateSearch();
+            if (!document.activeElement || document.activeElement === document.body) filter.focus();
+          } catch (error) {
+            restore.disabled = false;
+            by("sideOrganizeStatus").textContent = errorText(error);
+          }
+        });
+        restore.setAttribute("aria-label","Restore "+name);
+        groupHeader.classList.add("side-archive-heading");
+        groupHeader.append(restore);
+      } else groupHeader.append(session ? actionsButton(session) : actionsButton(group,"search"));
       const location = document.createElement("small");
       location.className = "side-match-location";
       location.textContent = [group.projectName || "Without a project",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
@@ -1313,6 +1391,10 @@
     updateLayout();
   };
   function setReader(open, focus = false) {
+    if (!open && !backToDiff.hidden) {
+      backToDiff.hidden=true;
+      projectDiffs.discardReturn();
+    }
     if (open) {
       if (toolOverlays()) setProjectTool(undefined);
       if (narrow.matches) expanded = false;
@@ -1370,7 +1452,11 @@
     changePage(first,prior?.revision === filePage.revision ? prior.lastLine : first+127);
   };
   async function preview(path, {diff, line, column, match, focus = false, refresh = false, page, saved,fromTab=false,highlightRange=false,
-    fromHistory=false,repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
+    fromHistory=false,diffSource,repository=saved?.repository || "",repositoryLabel=saved?.repositoryLabel || ""} = {}) {
+    if (!backToDiff.hidden && diffSource===undefined && !refresh && !page) {
+      backToDiff.hidden=true;
+      projectDiffs.discardReturn();
+    }
     if (pickerOrigin && (pickerOrigin.path!==path || pickerOrigin.repository!==repository)) pickerOrigin=undefined;
     if (repository && !previewRoots.has(repository)) return;
     if (!saved && !refresh && !page && diff===undefined && line===undefined) saved=fileTabs.pinned(path,repository);
@@ -1479,7 +1565,10 @@
             const start = lines.slice(0,index).reduce((sum,text) => sum + text.length + 1,0);
             range = {start,end:start + lines[index].length,line:index+1};
             status.textContent = "Line " + line + (result.truncated ? " · Partial preview" : "");
-            if (column !== undefined) {
+            if (diffSource!==undefined && lines[index]!==diffSource) {
+              range=undefined;
+              status.textContent="The working line changed. Return to the diff and refresh it.";
+            } else if (column !== undefined) {
               // The range reader retains a UTF-8 BOM that the search decoder omits.
               const offset = column-1 + (match && line === 1 && lines[index].startsWith("\uFEFF") ? 1 : 0);
               if (match && !lines[index].startsWith(match.text,offset-match.snippetOffset)) {

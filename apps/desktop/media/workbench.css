@@ -2,6 +2,11 @@
   --reading-width: 800px;
   --workbench-gutter: clamp(14px, 3vw, 36px);
 }
+#workspaceJobList { list-style:none; padding:0; max-height:40vh; overflow:auto }
+#workspaceJobList li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3em .7em; align-items:center; padding:.45em 0; border-bottom:1px solid var(--border) }
+#workspaceJobList code { overflow-wrap:anywhere; grid-column:1 }
+#workspaceJobList button { grid-column:2; grid-row:span 2 }
+#workspaceJobOutput { max-height:30vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
 
 body > header {
   grid-area: top;
@@ -726,6 +731,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #removedPaste, #attachmentMessageHint { margin:.25rem 0; font-size:.9em; }
 #pastedText summary { cursor:pointer; font-size:.9em; }
 #pastedText pre { white-space: pre-wrap; overflow-wrap:anywhere; }
+#editPasteDialog { width:min(38rem,90vw); box-sizing:border-box }
+#editPasteText { width:100%; box-sizing:border-box; resize:vertical; max-height:50vh; font:inherit }
+#editPasteStatus:empty { display:none }
 
 #centralTabs {
   grid-area:tabs; min-width:0; display:flex; align-items:stretch; gap:4px;

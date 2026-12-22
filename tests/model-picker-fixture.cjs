@@ -53,7 +53,7 @@ async function verify(frame, reply) {
   await frame.locator("#modelEmpty").waitFor();
   assert.deepEqual(await ids(), []);
   assert.equal(await trigger.textContent(), "Quick edit");
-  await filter("All");
+  await frame.getByRole("button",{name:"Clear filters",exact:true}).click();
   await frame.locator("#modelAutomatic").click();
   assert.equal(await trigger.textContent(), "Automatic model");
 }
