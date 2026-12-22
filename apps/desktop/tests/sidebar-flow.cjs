@@ -285,7 +285,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#sideGo").click();
     await eventually(async()=> (await webPage(base+"/first"))?.title==="First");
     assert.deepEqual(await webPage(base+"/first"),{title:"First",bridge:"undefined",node:"undefined"});
-    assert.equal(await attached(),1);
+    await eventually(async()=>await attached()===1);
     await app.evaluate(({webContents},target)=>{
       const guest=webContents.getAllWebContents().find(contents=>contents.getURL()===target);
       guest.focus();

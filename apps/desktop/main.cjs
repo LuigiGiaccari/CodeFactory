@@ -376,12 +376,24 @@ async function initialize() {
     }
   }
   ipcMain.handle("codefactory:workspace-schedules", async (event,request) => {
-    if (!fromChat(event)) throw Error("Open a Desktop window to manage scheduled follow-ups.");
+    const chat=fromChat(event);
+    if (!chat) throw Error("Open a Desktop window to manage scheduled follow-ups.");
     if (request?.action === "list") return workspaceScheduleList();
-    if (!["edit","reschedule","cancel"].includes(request?.action) || !request.expected?.id)
+    if (!["open","edit","reschedule","cancel"].includes(request?.action) || !request.expected?.id)
       throw Error("Choose a scheduled follow-up.");
     const {home,workspace} = await sidebarConversationLocation(request);
     const scope = {workspace,sessionId:request.sessionId}, expected=request.expected;
+    if (request.action==="open") {
+      const current=await scheduledFollowup(home,scope);
+      if (!current || current.id!==expected.id || current.nextAt!==expected.nextAt ||
+          current.remaining!==expected.remaining || (current.nextAt<=Date.now())!==request.due)
+        throw Error("This follow-up changed. Review its updated time before opening the chat.");
+      const {projectId,folder,treeId,sessionId}=request;
+      await trackAction("openScheduledConversation",navigateSavedConversation(chat,{
+        type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId,openInTab:true
+      }));
+      return;
+    }
     await trackAction("manageSchedule",withWorktreeRun(home,workspace,async () => {
       if (request.action === "cancel") return cancelScheduledFollowup(home,scope,expected.id,expected);
       const fields=request.action==="reschedule" ? await scheduledFollowup(home,scope) :
@@ -671,6 +683,11 @@ async function initialize() {
     }
     return result;
   });
+  ipcMain.handle("codefactory:queue-files", (event,request) => {
+    const chat=fromChat(event);
+    if (!chat || !request) throw Error("Open a conversation to manage its queued attachments.");
+    return trackAction("followupAttachments",chat.host.queueFiles(request));
+  });
   ipcMain.handle("codefactory:add-file-selection", async (event, request) => {
     const chat=fromChat(event);
     if (!chat?.preview || request?.previewId!==chat.previewId || request.workspaceKey!==chat.workspaceKey)
@@ -783,10 +800,12 @@ async function initialize() {
             if (msg.sessionId && other!==chat && other.workspaceKey===chat.workspaceKey && other.host.activeSession()===msg.sessionId)
               throw Error("This conversation is open in another tab. Keep editing to preserve both drafts.");
           }
-          const {text,pastes,mentions,model}=msg.composer;
-          composer={text,pastes,mentions,model};
+          const {text,pastes,mentions,model,pending="",queuePaused="",queueEdit=""}=msg.composer;
+          if (typeof pending!=="string" || typeof queueEdit!=="string" || !["","1"].includes(queuePaused))
+            throw Error("Unable to save the follow-up queue.");
+          composer={text,pastes,mentions,model,pending,queuePaused,queueEdit};
         }
-        const saved=await chat.host.closeSavedTab(msg.conversationKey,msg.sessionId,composer);
+        const saved=await chat.host.closeSavedTab(msg.conversationKey,msg.sessionId,composer,msg.discardQueue);
         if (saved) for (const other of conversations.values()) {
           other.send({type:"savedTabDraft",...saved});
           if (!msg.sessionId && other!==chat && other.workspaceKey===chat.workspaceKey) void other.refreshHistory();
@@ -1044,9 +1063,9 @@ async function initialize() {
       !chat.win.isDestroyed() && chat.workspace() && sameFolder(chat.workspace(),folder) &&
       chat.projectId() === projectId && (chat.host.activeTree()?.id ?? chat.initialSession?.treeId) === treeId &&
       (chat.host.activeSession({includeRunning:true}) ?? chat.initialSession?.sessionId) === sessionId);
-    const peer = matches.find(chat => chat.host.isRunning()) || (!matches.includes(origin) &&
-      (matches.find(chat => chat.win === origin.win) || matches[0]));
-    if (peer) {
+    const peer = matches.find(chat => chat.host.isRunning()) || matches.find(chat => chat === origin) ||
+      matches.find(chat => chat.win === origin.win) || matches[0];
+    if (peer && (peer !== origin || busy || request.openInTab)) {
       peer.send({type:"showAttentionConversation"});
       focusChat(peer);
       if (Number.isSafeInteger(focusIndex) && !peer.host.isRunning()) {
@@ -1055,7 +1074,7 @@ async function initialize() {
       }
       return peer;
     }
-    if (!busy) {
+    if (!busy && !request.openInTab) {
       origin.send({type:"showConversationTab"});
       origin.sidebarSearchRequest=request;
       await origin.host.handle(request);
@@ -1575,6 +1594,7 @@ async function initialize() {
           other.send({type:"deletedChatDraft",draftKey});
         }
         await primaryAttachments.save(draftKey,workspace,new Map());
+        await primaryAttachments.discardFollowups(draftKey,workspace);
       },
       checkDeleteConversation: ({workspace,sessionId},action) => {
         for (const other of conversations.values()) {
@@ -1636,9 +1656,9 @@ async function initialize() {
       },
       chooseAttachment: () => pick("Attach text file", ["openFile"]),
       readAttachmentImage: readImage,
-      chooseAttachmentFiles: async imagesOnly => {
+      chooseAttachmentFiles: async (imagesOnly,queued=false) => {
         const result=await dialog.showOpenDialog(win,{
-          buttonLabel:"Attach to draft",properties:["openFile","multiSelections"],
+          buttonLabel:queued ? "Attach to follow-up" : "Attach to draft",properties:["openFile","multiSelections"],
           ...(imagesOnly && {filters:[{name:"Images",extensions:["png","jpg","jpeg","webp"]}]}),
         });
         return result.canceled ? [] : result.filePaths;

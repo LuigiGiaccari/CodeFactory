@@ -23,6 +23,9 @@
         time.textContent=day+" "+timeFormat.format(due);
       }
       time.setAttribute("aria-label",time.textContent+" · "+time.title);
+      const open=time.closest("li").querySelector('[data-action="open"]');
+      open.dataset.due=String(late>=0);
+      open.textContent=late>=0 ? "Open chat and run follow-up" : "Open chat in new tab";
     }
   }
   function node(tag,text) {
@@ -75,6 +78,22 @@
     editButton.type="button";
     editButton.dataset.action="edit";
     editButton.onclick=()=>edit(row,"edit");
+    const open=node("button","");
+    open.type="button";
+    open.dataset.action="open";
+    open.onclick=async()=>{
+      if (saving) return;
+      saving=dialog.inert=true;
+      const {id,nextAt,remaining,sessionId,projectId,folder,treeId}=row;
+      try {
+        await api.workspaceSchedules({action:"open",sessionId,projectId,folder,treeId,
+          expected:{id,nextAt,remaining},due:open.dataset.due==="true"});
+        dialog.close();
+      } catch (error) {
+        dialog.inert=false;
+        await load(error.message,id,"open");
+      } finally { saving=dialog.inert=false; }
+    };
     const more=node("button","⋯");
     more.type="button";
     more.dataset.action="more";
@@ -88,7 +107,10 @@
     cancel.autofocus=true;
     cancel.onclick=()=>{ menu.hidePopover(); edit(row,"cancel"); };
     menu.append(cancel);
-    footer.append(meta,editButton,more,menu);
+    const actions=document.createElement("div");
+    actions.className="agenda-actions";
+    actions.append(open,editButton,more,menu);
+    footer.append(meta,actions);
     li.append(header,prompt,footer);
     return li;
   }
