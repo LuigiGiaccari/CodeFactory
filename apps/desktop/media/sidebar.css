@@ -175,6 +175,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceScheduleFields textarea { resize:vertical }
 #workspaceScheduleFields :disabled { opacity:.65 }
 #workspaceScheduleFields :focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+#workspaceScheduleConflicts fieldset { margin:0 0 10px; padding:8px; border:1px solid var(--side-edge); min-width:0 }
+#workspaceScheduleConflicts legend { font-weight:600 }
+#workspaceScheduleConflicts label { display:flex; align-items:baseline; gap:6px; padding:4px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:8em; overflow:auto }
 #workspaceScheduleSave { color:var(--on-accent); background:var(--accent); border:1px solid transparent }
 #workspaceScheduleStatus:empty { display:none }
 #quickOpenResults { padding:0; margin:8px 0 0; list-style:none; max-height:45vh; overflow:auto }
@@ -547,7 +550,8 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 }
 #projectDiffPatch .diff-columns:first-child { margin-top:0; border-top:0 }
 #projectDiffPatch .diff-columns span { text-align:end }
-#projectDiffPatch .diff-hunk { grid-column:3/-1; margin:0; font:inherit; font-weight:600 }
+#projectDiffPatch .diff-hunk-actions { grid-column:3/-1; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 8px }
+#projectDiffPatch .diff-hunk { margin:0; font:inherit; font-weight:600 }
 #projectDiffPatch .diff-code { min-height:1lh }
 #projectDiffPatch :is(.diff-old-line,.diff-new-line) { color:var(--secondary); text-align:end; font-variant-numeric:tabular-nums; user-select:none }
 #projectDiffPatch .diff-code code { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit }

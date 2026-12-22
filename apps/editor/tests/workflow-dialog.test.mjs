@@ -369,6 +369,22 @@ for (const client of ["desktop","editor"]) test(client+" recalls sent prompts in
   ui.receive(location("selected"));
   ui.receive(ready);
   assert.equal(prompt.value,"kept typing");
+  ui.receive({type:"attached",draftKey:"project.selected",items:[{id:"file-1",kind:"text",label:"south-budget.txt"}]});
+  press("ArrowUp");
+  ui.receive({...ui.sent.at(-1),prompts:["Review north"],before:5});
+  assert.equal(ui.get("promptRecall").hidden,false);
+  assert.match(ui.get("promptRecallDetail").textContent,/south-budget.txt/);
+  press("ArrowUp");
+  const pendingPage=ui.sent.at(-1);
+  type("Review north again");
+  ui.receive({...pendingPage,prompts:["A late older page"],before:null});
+  prompt.form.onsubmit({preventDefault(){}});
+  assert.equal(ui.sent.at(-1).prompt,"Review north again");
+  assert.equal(ui.sent.at(-1).recalled,true);
+  assert.equal(prompt.value,"kept typing");
+  assert.equal(ui.get("promptRecall").hidden,true);
+  ui.receive({type:"sendFailed",prompt:"Review north again",attachments:[]});
+  assert.equal(prompt.value,"kept typing");
 });
 
 for (const client of ["desktop","editor"]) test(client+" reviews a workflow in its composer and retains newer typing",()=>{

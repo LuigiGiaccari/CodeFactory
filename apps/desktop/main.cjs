@@ -149,7 +149,9 @@ async function initialize() {
     const tabs = Array.from(conversations.values(), chat => {
       const sessionId = chat.host.activeSession({includeRunning:true});
       const unreadIndex = settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),sessionId)];
-      return {id:chat.contents.id, title:chat.title || chat.attention?.title || "New conversation",
+      const savedTitle = chat.title || chat.attention?.title;
+      return {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",
+        draft:!savedTitle && !!chat.draftTitle,
         status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),
         sessionId,unreadIndex};
     });
@@ -373,12 +375,15 @@ async function initialize() {
       }));
       return;
     }
-    await trackAction("manageSchedule",withWorktreeRun(home,workspace,async () => {
+    try { await trackAction("manageSchedule",withWorktreeRun(home,workspace,async () => {
       if (request.action === "cancel") return cancelScheduledFollowup(home,scope,expected.id,expected);
       const fields=request.action==="reschedule" ? await scheduledFollowup(home,scope) :
         {prompt:request.prompt,remaining:request.remaining,intervalMinutes:request.intervalMinutes};
       await editScheduledFollowup(home,{...fields,...scope,expected,nextAt:request.nextAt});
-    }));
+    })); } catch (error) {
+      if (request.action==="edit" && error.code==="SCHEDULE_CHANGED") return {changed:true,latest:error.latest};
+      throw error;
+    }
     notifyScheduleChange(home,workspace,scope.sessionId);
   });
   function searchContinuation(chat,slot,key,token) {
@@ -521,6 +526,21 @@ async function initialize() {
     const workspace = publishedWorkspace(chat);
     if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
       throw Error("Choose a workspace to browse its files.");
+    if (request.action === "addDiffHunk") {
+      if (!request.conversationKey || request.conversationKey !== chat.host.selectionTarget() ||
+          request.sessionId !== chat.host.activeSession())
+        throw Error("Return to the conversation and reopen this change.");
+      const {path:name,kind,hunk} = request;
+      const range=typeof hunk==="string" && /^@@ (-\d+(?:,\d+)? \+\d+(?:,\d+)?) @@/.exec(hunk);
+      if (typeof name !== "string" || !name || !range ||
+          !["staged","unstaged","untracked"].includes(kind)) throw Error("Reopen the change to add it.");
+      const entry = request.repository && await readRepository(chat,workspace,request);
+      const label = (entry ? entry.repositoryLabel+"/" : "")+name;
+      const text = label+" ("+kind+")\n"+hunk;
+      if (Buffer.byteLength(text) > 64*1024) throw Error("This change exceeds the 64 KiB text attachment limit.");
+      await chat.host.attachSelection({kind:"text",name:"Diff · "+label+" · "+kind+" · "+range[1],text},workspace,request.conversationKey);
+      return;
+    }
     if (["projectDiffs","projectDiff","treeChanges"].includes(request.action)) {
       const slot = request.action === "treeChanges" ? "treeChangesRequest" : "projectDiffRequest";
       chat[slot]?.abort();
@@ -713,7 +733,13 @@ async function initialize() {
       if (chat.initialSession) msg = {...msg,focusIndex:chat.initialSession.focusIndex,focusText:chat.initialSession.focusText};
     }
     if (msg?.type === "ready") publishTabs();
-    if (msg?.type === "readReply") {
+    if (msg?.type === "draftTabTitle") {
+      if (msg.conversationKey === chat.tabLocation && typeof msg.title === "string" && msg.title.length <= 160 &&
+          msg.title !== chat.draftTitle) {
+        chat.draftTitle = msg.title;
+        publishTabs();
+      }
+    } else if (msg?.type === "readReply") {
       if (chat === activeTab && chat.win.isFocused() && chat.host.activeSession() === msg.sessionId &&
           Number.isSafeInteger(msg.index) && settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),msg.sessionId)] === msg.index)
         void trackAction("readReply",storeUnreadReply(chat,msg.sessionId,undefined,msg.index)).catch(error =>
@@ -1141,6 +1167,10 @@ async function initialize() {
       return res.canceled ? undefined : res.filePaths[0];
     };
     const send = msg => {
+      if (msg.type === "location" && msg.conversationKey !== chat.tabLocation) {
+        chat.tabLocation = msg.conversationKey;
+        chat.draftTitle = "";
+      }
       if (msg.type === "ready" || msg.type === "sidebarSessions") {
         const id = msg.type === "ready" ? msg.sessionId : host.activeSession({includeRunning:true});
         const title = msg.sessions?.find(row => row.sessionId === id)?.title;
@@ -1577,6 +1607,8 @@ async function initialize() {
       },
       chooseImage: () => pick("Attach image",["openFile"],[{name:"Images",extensions:["png","jpg","jpeg","webp"]}]),
       chooseSelectionFile: () => pick("Select source file",["openFile"]),
+      queueLinePreview:(workspace,name,page)=>previewFile(workspace,name,undefined,readTextPage,page),
+      queueLineSearch:(workspace,name,query,cursor)=>findText(workspace,query,searchWorkspace,undefined,name,{matchCase:false},cursor),
       chooseSelectionPreview: async workspace => {
         const key=host.selectionTarget(), sessionId=host.activeSession();
         const file=await pick("Select source file",["openFile"]);

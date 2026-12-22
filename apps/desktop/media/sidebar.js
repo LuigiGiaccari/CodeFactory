@@ -30,6 +30,15 @@
     setDocked(false);
     backToDiff.hidden=false;
     void preview(path,{line,focus:true,diffSource:source,repository:treeRepository,repositoryLabel:diffPicker.selectedOptions[0]?.text});
+  },async change=>{
+    const key = conversationKey;
+    await api.files({action:"addDiffHunk",...change,conversationKey:key});
+    if (key !== conversationKey) return;
+    closeProjectTool();
+    setReader(false,true);
+    if (narrow.matches) returnToChat();
+    by("prompt").focus();
+    by("status").textContent = "Change attached to your next message.";
   });
   backToDiff.onclick=()=>{
     backToDiff.hidden=true;
@@ -1236,7 +1245,8 @@
     if (!selectedRows) previewInk.style.removeProperty("--wrapped-height");
     by("sidePreviewPane").toggleAttribute("data-selection",selectedRows>0);
     by("sideSelectionCount").textContent=message;
-    const reason = locked ? "Wait for the current turn to finish." : addingSelection ? "Attaching the selection…" :
+    const reason = !by("promptRecall").hidden ? "Return to your draft to attach files." :
+      locked ? "Wait for the current turn to finish." : addingSelection ? "Attaching the selection…" :
       !previewId || !conversationKey || !selectedRows ? "Select lines in a file first." : valid ? "" : message;
     attachHighlighted.disabled = Boolean(reason);
     attachHighlighted.dataset.unavailableReason = reason;

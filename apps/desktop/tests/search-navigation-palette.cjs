@@ -45,6 +45,19 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await findAction("Open terminal in project root");
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-railTerminal");
   await commands.press("Escape");
+  await findAction("skills and agents");
+  await commands.press("Enter");
+  await page.locator("#customizationsDialog[open]").press("Escape");
+  await findAction("writing tools");
+  for (const id of ["writingTools","customizations","improve","responseDetail","openInsights"])
+    await list.locator("#command-"+id).waitFor();
+  await commands.press("Enter");
+  assert.ok(await page.locator("#writingMenu").evaluate(node=>node.contains(document.activeElement)));
+  await page.keyboard.press("Escape");
+  await findAction("response detail");
+  await commands.press("Enter");
+  assert.ok(await page.locator("#responseDetail").evaluate(node=>node===document.activeElement));
+  await page.keyboard.press("Escape");
   await findAction("expand");
   assert.match(await page.locator("#command-expandPrompt").textContent(),/Expand editor.*Ctrl\+Shift\+Enter/);
   await commands.press("Enter");

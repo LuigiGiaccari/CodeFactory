@@ -27,7 +27,9 @@ async function verify(executablePath) {
     server.listen(0,"127.0.0.1");await once(server,"listening");
     const desktop=path.join(root,"desktop"),profile=path.join(root,"provider.json");
     await Promise.all([fs.mkdir(workspace),fs.mkdir(desktop)]);
-    await fs.writeFile(receipt,"first outside\nretained snapshot\nlast outside");
+    const receiptLines=["first outside","retained snapshot","last outside",
+      ...Array.from({length:39},(_,i)=>"Receipt entry "+(i+4)+": reviewed")];
+    await fs.writeFile(receipt,receiptLines.join("\r\n")+"\r\n");
     await fs.writeFile(image,png);
     await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:"+server.address().port+"/v1",stream:false},
       models:[{id:"sample-vision",images:true},{id:"sample-text"}],profiles:[{id:"standard",pool:["sample-vision"],rules:[]}],defaultProfile:"standard"}));
@@ -64,9 +66,63 @@ async function verify(executablePath) {
     await row().locator(".queue-summary").click();
     await choose(row().getByRole("button",{name:"Add image…"}),image);
     await row().getByText("2 files",{exact:true}).waitFor();
+    const large=path.join(workspace,"release-notes.txt");
+    const entries=Array.from({length:350},(_,i)=>i===320 ? "Approval received" : "Release entry "+(i+1)+" "+ "x".repeat(220));
+    await fs.writeFile(large,entries.join("\n"));
+    await choose(row().getByRole("button",{name:"Add lines…"}),large);
+    const paged=page.locator("#queueLineDialog");
+    await paged.getByText("release-notes.txt · Showing lines 1–128",{exact:true}).waitFor();
+    await paged.getByRole("button",{name:"Next lines"}).click();
+    await paged.getByText("release-notes.txt · Showing lines 129–256",{exact:true}).waitFor();
+    await paged.getByRole("button",{name:"Previous lines"}).click();
+    await paged.getByText("release-notes.txt · Showing lines 1–128",{exact:true}).waitFor();
+    const findNext=paged.getByRole("button",{name:"Find next"});
+    await paged.getByRole("searchbox").fill("Release entry");
+    for (let i=1;i<=51;i++) {
+      await findNext.click();
+      await paged.getByText(i+" of "+(i<=50 ? "50+" : "100+"),{exact:true}).waitFor();
+    }
+    assert.equal(await paged.getByLabel("First line").inputValue(),"51");
+    await paged.getByRole("searchbox").fill("approval");
+    await findNext.click();
+    await paged.getByText("Selected line 321",{exact:true}).waitFor();
+    assert.equal(await paged.getByLabel("Last line").inputValue(),"321");
+    await paged.getByRole("button",{name:"Cancel"}).click();
+    await row().getByText("2 files",{exact:true}).waitFor();
     await choose(row().getByRole("button",{name:"Add lines…"}),receipt);
-    await page.locator("#queueLineStart").fill("2");await page.locator("#queueLineEnd").fill("2");
-    await page.locator("#queueLineDialog").getByRole("button",{name:"Add lines"}).click();
+    const picker=page.locator("#queueLineDialog"), first=picker.getByLabel("First line"), last=picker.getByLabel("Last line");
+    const source=picker.getByRole("textbox",{name:"Source lines"}), add=picker.getByRole("button",{name:"Add lines"});
+    await picker.getByText("receipt.txt · 42 lines",{exact:true}).waitFor();
+    assert.equal((await picker.locator("#queueLineNumbers").innerText()).split("\n").at(-1),"42");
+    await last.fill("400");
+    await picker.getByText("This file ends at line 42.").waitFor();
+    assert.equal(await add.isDisabled(),true);
+    assert.equal(await last.inputValue(),"400");
+    const query=picker.getByRole("searchbox");
+    await query.fill("SNAPSHOT");await query.press("Enter");
+    await picker.getByText("1 of 1",{exact:true}).waitFor();
+    assert.equal(await first.inputValue(),"2");assert.equal(await last.inputValue(),"2");
+    // Extend the match through a newline using the native source control.
+    await source.press("Shift+ArrowDown");
+    await page.waitForFunction(()=>document.querySelector("#queueLineEnd").value==="3");
+    await query.fill("retained snapshot");await query.press("Enter");
+    await picker.getByText("Selected line 2",{exact:true}).waitFor();
+    if (process.env.CODEFACTORY_QUEUE_LINES_EVIDENCE) {
+      await fs.mkdir(process.env.CODEFACTORY_QUEUE_LINES_EVIDENCE,{recursive:true});
+      for (const theme of ["dark","light"]) {
+        await page.evaluate(theme=>window.codefactory.setTheme(theme),theme);
+        await page.waitForFunction(theme=>document.documentElement.dataset.theme===theme,theme);
+        await picker.screenshot({path:path.join(process.env.CODEFACTORY_QUEUE_LINES_EVIDENCE,"queue-lines-after-"+theme+".png")});
+      }
+    }
+    // A real read failure must leave the same file and range ready for retry.
+    await fs.rename(receipt,receipt+".parked");
+    await add.click();
+    await picker.locator("#queueLineStatus").filter({hasText:/regular workspace file|does not exist|not found|ENOENT/i}).waitFor();
+    assert.equal(await first.inputValue(),"2");assert.equal(await last.inputValue(),"2");
+    assert.doesNotMatch(await picker.locator("#queueLineStatus").innerText(),/Error invoking remote method/);
+    await fs.rename(receipt+".parked",receipt);
+    await add.click();
     await row().getByText("3 files",{exact:true}).waitFor();
     await row().getByRole("button",{name:/^Remove (?!.*lines).*receipt\.txt/}).click();
     await row().getByText("2 files",{exact:true}).waitFor();

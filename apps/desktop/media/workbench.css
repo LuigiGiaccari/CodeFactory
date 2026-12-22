@@ -155,6 +155,21 @@ body > header {
 #pendingTurns .queue-file { display:inline-flex; max-width:100%; align-items:center; gap:2px }
 #pendingTurns .queue-file button { max-width:100%; overflow-wrap:anywhere; font-size:.78rem }
 #queuePreviewDialog { max-width:min(54rem,90vw) }
+#queueLineDialog { width:min(46rem,90vw); max-height:90vh; overflow:auto }
+#queueLineDialog h2 { margin-bottom:.2em }
+#queueLinePath { margin-top:0; color:var(--secondary); overflow-wrap:anywhere }
+#queueLineFind { margin-block:.6rem }
+#queueLineQuery { flex:1; min-width:8ch }
+#queueLineDialog input { box-sizing:border-box; color:var(--text); background:var(--field); border:1px solid var(--side-edge); border-radius:5px; padding:.35rem .5rem; font:inherit }
+.queue-line-reader { display:flex; background:var(--field); border:1px solid var(--side-edge); border-radius:5px; overflow:hidden }
+#queueLineDialog .queue-line-reader :is(pre,textarea) { box-sizing:border-box; height:clamp(7rem,25vh,18rem); min-height:0; max-height:none; margin:0; padding:6px 8px; border:0; border-radius:0; white-space:pre; font:400 var(--type-code) var(--mono) }
+#queueLineDialog #queueLineNumbers { flex:none; text-align:right; color:var(--secondary); border-inline-end:1px solid var(--side-edge); overflow:hidden; user-select:none }
+#queueLineDialog #queueLineSource { flex:1; width:0; resize:none; overflow:auto; background:transparent; color:var(--text); tab-size:4 }
+#queueLineHelp,#queueLineMatch { color:var(--secondary); font-size:.84rem }
+#queueLineStart,#queueLineEnd { width:7ch }
+#queueLineForm .tools:last-child { justify-content:flex-end }
+#queueLineStatus { min-height:1.4em; margin:.4rem 0 }
+#queueLineAdd:enabled { color:var(--on-accent); background:var(--accent) }
 #queuePreviewImage { max-height:60vh; max-width:100%; object-fit:contain }
 #restartLinks { display:flex; flex-wrap:wrap; gap:0 12px; margin-top:1px }
 #restartLinks button { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:2px 0; border:0;
@@ -882,6 +897,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #conversationTabBar,#openConversationTabs,#openConversationTabs > span { display:flex; align-items:center; flex:0 1 auto; min-width:0 }
 #conversationTabBar { min-width:min(9rem,65%) }
 #openConversationTabs { overflow-x:auto; scrollbar-width:thin }
+#conversationTabTip { position:fixed; inset:auto; margin:0; max-width:min(32rem,calc(100vw - 12px)); padding:5px 9px;
+  border:1px solid var(--side-edge); border-radius:4px; background:var(--surface); color:var(--fg); overflow-wrap:anywhere; pointer-events:none }
 #conversationTabBar button { min-height:28px; border:0; background:transparent; color:var(--secondary); border-radius:4px }
 #openConversationTabs > span { min-width:6rem; border-bottom:2px solid transparent }
 #openConversationTabs > span:has([aria-selected="true"]):has(.close-conversation-tab:not([hidden])) { min-width:8rem; flex-shrink:.75 }
