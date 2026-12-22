@@ -132,6 +132,25 @@ test("durable drafts adopt New once, preserve selected code across chats and era
   assert.equal((await fs.readdir(path.join(data,"draft-attachments"))).length,1);
 });
 
+test("permanently deleting a restored draft lets a reimported conversation save a new one",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-reimport-draft-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+  const workspace=path.join(tmp,"workspace"),key="workspace.saved";
+  await fs.mkdir(workspace);
+  const store=draftAttachmentStore(path.join(tmp,"data"));
+  const panel=()=>contextPanel({savedTabDrafts:store},async()=>{},()=>{});
+  const original=panel(),reopened=panel();
+  await original.selectDraft(key,undefined,false,workspace);
+  await original.saveTab(key,{text:"Original draft"});
+  assert.equal((await reopened.selectDraft(key,undefined,false,workspace)).text,"Original draft");
+  await store.save(key,workspace,new Map());
+  await reopened.reset();
+  await reopened.selectDraft("workspace.new",undefined,false,workspace);
+  await reopened.selectDraft(key,undefined,false,workspace);
+  await reopened.saveTab(key,{text:"New draft for the reimport"});
+  assert.equal((await panel().selectDraft(key,undefined,false,workspace)).text,"New draft for the reimport");
+});
+
 test("attachment actions use only the results and file chosen in the active workspace",async()=>{
   const root=path.resolve("project"), other=path.resolve("other"), posts=[], opened=[];
   const item={path:"src/main.js",line:2,column:3,label:"calculate"};

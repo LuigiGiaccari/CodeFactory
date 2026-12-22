@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createEngine } from "../../../packages/engine/index.js";
 import { createChatHost } from "../host.mjs";
-import { readSession } from "../../../packages/engine/sessions.js";
+import { organizeSession, readSession } from "../../../packages/engine/sessions.js";
 import { git } from "../../../packages/engine/worktrees.js";
 import hostFlow from "./host-flow.cjs";
 
@@ -65,6 +65,75 @@ test("conversation actions use the selected session and require confirmation bef
   assert.ok(last("deletedChatDraft").draftKey.endsWith("."+first.sessionId));
 });
 
+test("importing an archived transcript keeps the current chat selected until the import is restored",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-archived-import-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const home=path.join(tmp,"home"),workspace=path.join(tmp,"project"),file=path.join(tmp,"transcript.json"),profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  const engine=await createEngine({profilePath,home});
+  const transcript=title=>fs.writeFile(file,JSON.stringify({title,messages:[{role:"user",content:title}]}));
+  await transcript("Open chat");
+  const open=await engine.importConversation({workspace,file});
+  await transcript("Archived import");
+  const saved=await engine.importConversation({workspace,file});
+  await engine.archiveConversation({workspace,sessionId:saved.sessionId});
+  const events=[];
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>profilePath,
+    chooseTranscript:()=>file,post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  await host.handle({type:"resume",sessionId:open.sessionId});
+  await host.handle({type:"importChat"});
+  assert.equal(host.activeSession(),open.sessionId);
+  assert.match(events.at(-1).text,/Archived chats/);
+  await organizeSession(home,workspace,{sessionId:saved.sessionId,action:"restore"});
+  await host.handle({type:"importChat"});
+  assert.equal(host.activeSession(),saved.sessionId);
+  assert.equal((await engine.sessions(workspace)).length,2);
+});
+
+test("the archive dialog accepts one choice for the displayed chat and preserves its draft",async t=>{
+  let records=["first","second"].map(sessionId=>({sessionId,title:sessionId}));
+  const events=[],archived=[],deletedDrafts=[];
+  const engine={
+    models:()=>[],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>records,actPermissions:async()=>({current:{},defaults:{}}),
+    run:async({sessionId})=>({sessionId,text:"Done."}),
+    conversationHistory:async()=>[],archiveConversation:async({sessionId})=>{
+      archived.push(sessionId);
+      records=records.filter(row=>row.sessionId!==sessionId);
+    },
+  };
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>"/workspace",getProfile:()=>"",
+    themedChatRemoval:true,deleteConversationDraft:key=>deletedDrafts.push(key),post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  const send=(type,fields={})=>host.handle({type,conversationKey:events.findLast(m=>m.type==="ready")?.conversationKey,...fields});
+  const ticket=()=>events.findLast(m=>m.type==="chooseChatRemoval").ticket;
+  await send("ready");
+  await send("resume",{sessionId:"first"});
+  await send("deleteChat");
+  const firstTicket=ticket();
+  await send("resume",{sessionId:"second"});
+  await send("resolveChatRemoval",{choice:"archive",ticket:firstTicket});
+  await send("deleteChat");
+  const beforeRun=ticket();
+  await send("run",{prompt:"A scheduled follow-up"});
+  assert.ok(events.some(m=>m.type==="dismissChatRemoval"));
+  await send("resolveChatRemoval",{choice:"archive",ticket:beforeRun});
+  await send("deleteChat");
+  await send("resolveChatRemoval",{choice:"cancel",ticket:ticket()});
+  await send("resolveChatRemoval",{choice:"archive",ticket:ticket()});
+  assert.deepEqual(archived,[]);
+  await send("deleteChat");
+  await send("resolveChatRemoval",{choice:"archive",ticket:ticket()});
+  assert.deepEqual(archived,["second"]);
+  assert.deepEqual(deletedDrafts,[]);
+  assert.equal(events.some(m=>m.type==="deletedChatDraft"),false);
+  assert.equal(host.activeSession(),undefined);
+  assert.deepEqual(events.findLast(m=>m.type==="ready").sessions.map(row=>row.sessionId),["first"]);
+});
+
 test("a run queued during deletion stays with its original conversation",async t=>{
   let records=[{sessionId:"original",title:"Original chat"}],confirm,remove;
   const runs=[], events=[],permissions={current:{},defaults:{}};
@@ -102,6 +171,36 @@ test("a run queued during deletion stays with its original conversation",async t
   assert.match(events.findLast(m=>m.type==="error").message,/conversation changed/);
 });
 
+test("a model save at turn completion stays with its chat when another chat opens",async t=>{
+  const events=[], writes=[], selected=new Map(), started=Promise.withResolvers(), completed=Promise.withResolvers();
+  const records=["first","second"].map(sessionId=>({sessionId,title:sessionId}));
+  const engine={
+    models:()=>["chosen"],modelCatalog:()=>[],favoriteModels:async()=>[],sessions:async()=>records,
+    actPermissions:async()=>({current:{},defaults:{}}),conversationHistory:async()=>[],
+    async run({sessionId}) {started.resolve();await completed.promise;return {sessionId,text:"Done."};},
+    async conversationModel({sessionId,model}) {
+      if (model!==undefined) {writes.push([sessionId,model]);selected.set(sessionId,model);}
+      return selected.get(sessionId);
+    },
+  };
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>"/workspace",getProfile:()=>"",
+    post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  await host.handle({type:"resume",sessionId:"first"});
+  const run=host.handle({type:"run",queued:true,prompt:"Follow up",model:""});
+  await started.promise;
+  const key=events.findLast(m=>m.type==="running").conversationKey;
+  const saving=host.handle({type:"setConversationModel",conversationKey:key,model:"chosen"});
+  completed.resolve();
+  await Promise.all([run,saving]);
+  const switching=host.handle({type:"resume",sessionId:"second"});
+  const stale=host.handle({type:"setConversationModel",conversationKey:key,model:""});
+  await Promise.all([switching,stale]);
+  assert.deepEqual(writes,[["first","chosen"]]);
+  assert.equal(events.findLast(m=>m.type==="ready").sessionId,"second");
+});
+
 test("Act defaults survive restart and a private draft keeps its override through its first send",async t=>{
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-permissions-"));
   t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
@@ -126,8 +225,8 @@ test("Act defaults survive restart and a private draft keeps its override throug
     return host;
   };
   const ready = () => events.findLast(event=>event.type==="ready");
-  const permissions = (host,scope,value,previous) => host.handle({type:"setActPermissions",scope,permissions:value,
-    previousPermissions:previous,conversationKey:ready().conversationKey});
+  const permissions = (host,scope,value,previous,draftModel) => host.handle({type:"setActPermissions",scope,permissions:value,
+    previousPermissions:previous,draftModel,conversationKey:ready().conversationKey});
   let host = await open();
   assert.deepEqual(ready().actPermissions.current,initial);
   assert.equal(ready().actPermissions.inheritsDefaults,true);
@@ -139,10 +238,11 @@ test("Act defaults survive restart and a private draft keeps its override throug
   host = await open();
   assert.deepEqual(ready().actPermissions.current,full);
   assert.equal(ready().selectedPreset,"alternate");
-  await host.handle({type:"run",prompt:"Create saved chat."});
+  await host.handle({type:"run",prompt:"Create saved chat.",model:"sample"});
   const saved = ready().sessionId;
+  assert.equal(ready().conversationModel,"sample");
   await host.handle({type:"new"});
-  await permissions(host,"conversation",manual,full);
+  await permissions(host,"conversation",manual,full,"sample");
   const privateDraft = ready().newDraftSessionId;
   assert.ok(privateDraft);
   assert.deepEqual(ready().sessions.map(chat=>chat.sessionId),[saved]);
@@ -150,6 +250,7 @@ test("Act defaults survive restart and a private draft keeps its override throug
   host = await open();
   t.after(()=>host.cancel());
   assert.equal(ready().newDraftSessionId,privateDraft);
+  assert.equal(ready().conversationModel,"sample");
   assert.deepEqual(ready().actPermissions.current,manual);
   assert.deepEqual(ready().actPermissions.defaults,full);
   await host.handle({type:"run",prompt:"Send only this draft."});
@@ -178,7 +279,18 @@ test("Act defaults survive restart and a private draft keeps its override throug
   assert.deepEqual(budgetedCost.budget,{currency:"USD",amount:2});
   assert.equal(budgetedCost.models[0].model,"sample");
   await host.handle({type:"resume",sessionId:saved});
+  assert.equal(ready().conversationModel,"sample");
   assert.deepEqual(ready().actPermissions.current,full);
+  await host.handle({type:"setConversationModel",conversationKey:ready().conversationKey,model:""});
+  // An old renderer can offer its draft pin for migration after a newer panel chose Automatic.
+  await host.handle({type:"setConversationModel",conversationKey:ready().conversationKey,model:"sample",onlyIfUnset:true});
+  assert.equal(events.at(-1).model,"");
+  host.cancel();
+  host = await open();
+  assert.equal(ready().conversationModel,"");
+  assert.deepEqual(ready().actPermissions.current,full);
+  await host.handle({type:"resume",sessionId:privateDraft});
+  assert.deepEqual(ready().actPermissions.current,manual);
   host.cancel();
   folder=selected=undefined;
   host = await open();

@@ -142,7 +142,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
     });
   }
   const input = page.locator("#projectChatSearch"), scope = page.getByLabel("Search location",{exact:true});
-  const hits = page.locator("#projectChats button");
+  const hits = page.locator("#projectChats button[data-chat]");
   await input.fill(term);
   await page.locator("#projectSearchMore").waitFor();
   assert.equal(await hits.count(),60);

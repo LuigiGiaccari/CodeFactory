@@ -72,7 +72,8 @@ function actPermissionControls(by, post) {
     if (apply.disabled) return;
     const permissions = Object.fromEntries(categories.map(([key, input]) => [key, input.checked]));
     const ticket = waitFor("saving");
-    post("setActPermissions", {scope:scope.value, permissions, previousPermissions:previous, conversationKey, ticket});
+    post("setActPermissions", {scope:scope.value, permissions, previousPermissions:previous,
+      draftModel:by("models").value, conversationKey, ticket});
   };
   return message => {
     if (message.type === "clear" || (["location", "ready", "running"].includes(message.type) && conversationKey !== message.conversationKey)) {

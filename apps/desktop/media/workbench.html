@@ -75,6 +75,12 @@
   <p id="closeConversationTabStatus" role="status"></p>
   <form method="dialog"><button autofocus>Keep editing</button><button type="button" id="saveCloseConversationTab" hidden>Save draft and close</button><button type="button" id="confirmCloseConversationTab">Discard and close</button></form>
 </dialog>
+<dialog id="chatRemovalDialog" aria-labelledby="chatRemovalHeading" aria-describedby="chatRemovalTitle chatRemovalHelp">
+  <h2 id="chatRemovalHeading">Archive or delete this conversation?</h2>
+  <p id="chatRemovalTitle"></p>
+  <p id="chatRemovalHelp">Restore an archived conversation from Archived chats. Deleting permanently removes the conversation and its draft.</p>
+  <form method="dialog" class="tools"><button value="cancel" autofocus>Cancel</button><button value="archive">Archive</button><button value="delete">Delete permanently</button></form>
+</dialog>
 <dialog id="commandPalette" aria-labelledby="commandHeading">
   <div class="side-heading"><h2 id="commandHeading">Find an action</h2>
     <form method="dialog"><button class="side-small" aria-label="Close action search">×</button></form>

@@ -686,3 +686,5 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #conversationTabBar button:hover { color:var(--fg); background:var(--hover) }
 #openConversationTabs .close-conversation-tab { padding-inline:6px; font-size:1rem }
 #newConversationTab { flex:none; width:30px; padding:0; font-size:1.15rem }
+#chatRemovalTitle { font-weight:600; overflow-wrap:anywhere }
+#chatRemovalDialog button[value="delete"] { color:var(--review-error) }

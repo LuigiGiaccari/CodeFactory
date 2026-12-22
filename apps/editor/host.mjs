@@ -17,6 +17,7 @@ export function createChatHost(api) {
   let draftCustomizations;
   let followups = true, eligibleTurn, suggestionRequest;
   let connectionTest;
+  let removalTicket;
   let conversationKey=randomUUID();
   let baseWorkspace, tree, mode = "act", importFile;
   let reportPath, reportId, issuePreview, issueUrl, draftIssueRepository, uncertainSubmission;
@@ -114,6 +115,7 @@ export function createChatHost(api) {
     }
   }
   function changeConversation(id) {
+    removalTicket=undefined;
     draftCustomizations=undefined;
     gitReviewEvidence=undefined;
     clearTimeout(scheduleTimer);
@@ -225,6 +227,7 @@ export function createChatHost(api) {
     post("ready", {
       hasProviderBudget: Boolean(instance.providerBudget),
       models, imageRoutes, responseDetail,
+      conversationModel:sessionId ? await instance.conversationModel?.({workspace,sessionId}) : undefined,
       customizations:draftCustomizations ?? await instance.customizationSelection?.({workspace,sessionId}),
       canChooseCustomizations:Boolean(workspace && instance.customizationCatalog),
       selectedPreset:await instance.routingPreset?.({workspace}) ?? "",
@@ -446,7 +449,7 @@ export function createChatHost(api) {
             throw Error("Conversation permissions changed. Reopen permissions to see the current settings.");
           const result = await instance.setActPermissions({workspace,sessionId,scope,permissions,
             previousPermissions:unsaved && draftPermissions ? undefined : previousPermissions,
-            draftMode:unsaved && workspace ? mode : undefined});
+            draftMode:unsaved && workspace ? mode : undefined,draftModel:message.draftModel});
           if (result.draftSessionId) await refreshSession(result.draftSessionId);
           else if (unsaved) {
             if (!workspace) await api.setSetupPermissions?.(locationKey(),result.current);
@@ -454,6 +457,17 @@ export function createChatHost(api) {
           }
         }
         post("actPermissions",{conversationKey,ticket:message.ticket,...await permissionsFor(instance)});
+      } else if (message.type === "setConversationModel") {
+        if (!sessionId || message.conversationKey !== conversationKey) return;
+        const instance = await getEngine();
+        let model, error;
+        try {
+          model = await instance.conversationModel({workspace,sessionId,model:message.model,onlyIfUnset:message.onlyIfUnset === true});
+        } catch (problem) {
+          error = problem.message;
+          model = await instance.conversationModel({workspace,sessionId});
+        }
+        post("conversationModel",{conversationKey,model,ticket:message.ticket,error});
       } else if (message.type === "getModelFavorites" || message.type === "setModelFavorite") {
         const instance = await getEngine();
         const favoriteModels = message.type === "getModelFavorites" ? await instance.favoriteModels({workspace}) :
@@ -748,8 +762,13 @@ export function createChatHost(api) {
       } else if (message.type === "reloadConversationList" && workspace) {
         const sessions = (await (await getEngine()).sessions(workspace)).filter(item=>!item.promptDraft);
         post("conversationList",{sessions,sessionId,conversationKey});
-      } else if (["copyPrompt","renameChat","exportChat","deleteChat"].includes(message.type)) {
+      } else if (["copyPrompt","renameChat","exportChat","deleteChat","resolveChatRemoval"].includes(message.type)) {
         if (!workspace || !sessionId || message.conversationKey!==conversationKey || lifetime.signal.aborted) return;
+        if (message.type === "resolveChatRemoval") {
+          if (!removalTicket || message.ticket !== removalTicket) return;
+          removalTicket=undefined;
+          if (!["archive","delete"].includes(message.choice)) return;
+        }
         const instance = await getEngine();
         const target = {workspace,sessionId};
         if (message.type === "copyPrompt") {
@@ -765,28 +784,41 @@ export function createChatHost(api) {
           const name = await api.saveTranscript(markdown);
           if (name) post("notice",{text:"Saved conversation as "+name+"."});
         } else {
-          const record = (await instance.sessions(workspace)).find(item=>item.sessionId===sessionId);
-          if (!record) throw Error("This conversation is unavailable in the current workspace.");
-          const detail = (record.title || sessionId)+"\n\nThis permanently removes the saved conversation and its draft.";
-          if (!await api.confirmAction("Delete this conversation?",detail) || lifetime.signal.aborted) return;
+          const action = message.type === "resolveChatRemoval" ? message.choice : "delete";
+          if (message.type === "deleteChat") {
+            const record = (await instance.sessions(workspace)).find(item=>item.sessionId===sessionId);
+            if (!record) throw Error("This conversation is unavailable in the current workspace.");
+            if (api.themedChatRemoval) {
+              if (runRequested) return;
+              removalTicket=randomUUID();
+              post("chooseChatRemoval",{conversationKey,ticket:removalTicket,title:record.title || sessionId});
+              return;
+            }
+            const detail = (record.title || sessionId)+"\n\nThis permanently removes the saved conversation and its draft.";
+            if (!await api.confirmAction("Delete this conversation?",detail)) return;
+          }
+          if (lifetime.signal.aborted) return;
           if (runRequested) {
-            post("notice",{text:"A turn is starting in this conversation. Finish it before deleting."});
+            post("notice",{text:"Finish the turn that is starting in this conversation first."});
             return;
           }
-          api.checkDeleteConversation?.(target);
-          await instance.deleteConversation(target);
+          api.checkDeleteConversation?.(target,action);
+          if (action === "archive") await instance.archiveConversation(target);
+          else await instance.deleteConversation(target);
           api.conversationListChanged?.(workspace);
-          const draftKey=locationKey()+"."+sessionId;
-          post("deletedChatDraft",{draftKey});
           try {
-            await api.deleteConversationDraft?.(draftKey,workspace,sessionId);
-            await context.reset();
+            if (action === "delete") {
+              const draftKey=locationKey()+"."+sessionId;
+              post("deletedChatDraft",{draftKey});
+              await api.deleteConversationDraft?.(draftKey,workspace,sessionId);
+              await context.reset();
+            }
             await api.setSelectedSession?.(workspace,undefined);
           } finally {
             changeConversation(undefined);
             await activateWorkspace();
           }
-          post("notice",{text:"Conversation deleted."});
+          post("notice",{text:action === "archive" ? "Conversation archived." : "Conversation deleted."});
         }
       } else if (message.type === "importChat" || message.type==="importChoice") {
         if (!workspace) throw Error("Choose a workspace for the imported conversation.");
@@ -799,6 +831,10 @@ export function createChatHost(api) {
         }
         if (!importFile) throw Error("Choose a transcript file first.");
         const result=await instance.importConversation({workspace,file:importFile,task:message.task,speaker:message.speaker});
+        if (!result.imported && !(await instance.sessions(workspace)).some(row=>row.sessionId===result.sessionId)) {
+          post("notice",{text:"To reopen this import, restore it from Archived chats in CodeFactory Desktop."});
+          return;
+        }
         await resume(instance,result.sessionId);
         post("notice",{text:(result.imported?"Imported ":"Opened existing import with ")+result.messageCount+" messages."});
       } else if (message.type==="startProjectAction") {
@@ -1038,6 +1074,7 @@ export function createChatHost(api) {
             attachments: message.type==="run" && !message.queued ? context.values() : [],
             attachmentHeadings: message.type==="run" && !message.queued ? context.receiptHeadings() : undefined,
             editorTools: api.editorContext?.tools,
+            rememberModel:typeof message.model === "string",
             model: message.model || undefined,
             profile: message.profile || undefined,
             signal: controller.signal,
@@ -1273,7 +1310,7 @@ export function createChatHost(api) {
     if (message.type==="suggest" && (!runRequested || (message.followup && !busy))) return suggest(message);
     if ((runRequested || activeUsageSession) && usageReads.has(message.type)) return dispatch(message);
     // A reloaded renderer needs the committed transcript when the active run settles.
-    if (runRequested && message.type !== "ready") {
+    if (runRequested && message.type !== "ready" && message.type !== "setConversationModel") {
       if (message.type==="queryContext") {
         contextQueryError(message,"Wait for the current response to finish before searching editor context.");
         return Promise.resolve();
@@ -1284,6 +1321,10 @@ export function createChatHost(api) {
     const startsRun = message.type === "run" || message.type === "executePlan";
     const origin = message.conversationKey ?? conversationKey, originWorkspace=workspace;
     if (startsRun) {
+      if (origin === conversationKey && removalTicket) {
+        removalTicket=undefined;
+        post("dismissChatRemoval",{conversationKey});
+      }
       context.clearMentions();
       estimation?.abort();
       settledOutcome = undefined;

@@ -20,6 +20,24 @@ async function fixture(t) {
   return {home,workspace,other,record,add,sessionId,stem,folder};
 }
 
+test("archive and restore preserve the transcript and its pin within the original workspace",async t=>{
+  const {home,workspace,other,add,sessionId}=await fixture(t);
+  await add(other);
+  const original=await readSession(home,workspace,sessionId);
+  const organize=action=>organizeSession(home,workspace,{sessionId,action});
+  await organize("pin");
+  await organize("archive");
+  assert.deepEqual(await listSessions(home,workspace),[]);
+  assert.deepEqual((await searchSessions(home,workspace,"Imported")).groups,[]);
+  assert.equal((await listSessions(home,other))[0].sessionId,sessionId);
+  const [archived]=await listSessions(home,workspace,undefined,true,undefined,{includeArchived:true});
+  assert.equal(archived.archived,true);
+  assert.equal(archived.pinned,true);
+  await organize("restore");
+  assert.deepEqual(await readSession(home,workspace,sessionId),original);
+  assert.equal((await listSessions(home,workspace))[0].pinned,true);
+});
+
 test("deletion removes only this workspace's conversation records, including deterministic import preferences",async t=>{
   const {home,workspace,other,record,add,sessionId,stem,folder}=await fixture(t);
   await assert.rejects(deleteSession(home,other,sessionId),/not found/i);
@@ -27,7 +45,7 @@ test("deletion removes only this workspace's conversation records, including det
   assert.equal((await add(other)).sessionId,sessionId);
   const {sessionId:retained}=await add(workspace,"retained");
   await fs.writeFile(path.join(workspace,"work.txt"),"preserve");
-  for (const suffix of ["title","pin","reviewed","followup","followup-1","issue-reporting","schedule"])
+  for (const suffix of ["title","pin","archived","reviewed","followup","followup-1","issue-reporting","schedule"])
     await fs.writeFile(stem+"."+suffix,"old");
   for (const kind of ["plans","mail"]) {
     await fs.mkdir(folder(kind),{recursive:true});

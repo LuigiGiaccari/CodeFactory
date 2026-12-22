@@ -54,7 +54,7 @@ async function readSessionHeader(file, needOutcome) {
   } finally { await handle.close(); }
 }
 
-export async function listSessions(home, workspace, signal, needOutcome=false, includeDraftId) {
+export async function listSessions(home, workspace, signal, needOutcome=false, includeDraftId, {includeArchived=false}={}) {
   const { dir } = await location(home, workspace);
   let names;
   try { names = await fs.readdir(dir); }
@@ -62,15 +62,17 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   const items = [];
   const entries = new Set(names);
   async function readItem(name) {
+    const stem = name.slice(0,-5);
+    const archived = entries.has(stem+".archived");
+    if (archived && !includeArchived) return null;
     const header = await readSessionHeader(path.join(dir,name),needOutcome);
     const { sessionId, title, outcome, promptDraft } = header;
     const updatedAt = needOutcome ? header.attentionAt ?? header.updatedAt : header.updatedAt;
     if (promptDraft && sessionId!==includeDraftId) return null;
-    const stem = name.slice(0,-5);
     const displayTitle = entries.has(stem+".title") ? await fs.readFile(path.join(dir,stem+".title"),"utf8") : title;
     const reviewed = needOutcome && entries.has(stem+".reviewed") &&
       await fs.readFile(path.join(dir,stem+".reviewed"),"utf8") === updatedAt;
-    return { sessionId, title:displayTitle, updatedAt, ...(promptDraft && {promptDraft:true}),
+    return { sessionId, title:displayTitle, updatedAt, ...(promptDraft && {promptDraft:true}), ...(archived && {archived:true}),
       ...(needOutcome && {outcome,reviewed}), ...(entries.has(stem+".pin") && {pinned:true}) };
   }
   const journals = names.filter(entry => entry.endsWith(".json"));
@@ -101,7 +103,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
   let count = 0;
   // Snapshot the remaining conversation order. Message continuations use stable journal indices.
   const sessions = cursor?.sessions || await listSessions(home,workspace,signal);
-  for (const [position,{sessionId,title}] of sessions.entries()) {
+  for (const [position,{sessionId,title,pinned}] of sessions.entries()) {
     const before = position === 0 ? cursor?.before : undefined;
     const full = next => ({groups,truncated:true,
       ...(paged && {nextCursor:{sessions:sessions.slice(position),before:next}})});
@@ -112,7 +114,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     });
     if (!manifest) continue;
     const titleMatch = before === undefined && !evidenceFor && match(title || "");
-    const group = {sessionId,title,titleMatch,matches:[]};
+    const group = {sessionId,title,...(pinned && {pinned}),titleMatch,matches:[]};
     if (titleMatch) {
       if (count === limit) return full();
       count++;
@@ -199,7 +201,7 @@ export async function deleteSession(home,workspace,sessionId) {
     const jobs = await jobActions(home).jobs({workspace,sessionId});
     if (jobs.some(job=>!terminal(job.state)))
       throw Error("Wait for this conversation's background jobs to finish or cancel them before deleting.");
-    const sidecar = new RegExp("^"+sessionId+"\\.(title|pin|reviewed|issue-reporting|followup(?:-\\d+)?|schedule)$",
+    const sidecar = new RegExp("^"+sessionId+"\\.(title|pin|archived|reviewed|issue-reporting|followup(?:-\\d+)?|schedule)$",
       process.platform==="win32" ? "i" : "");
     const prefix = sessionId.toLowerCase()+".json.";
     const files = (await fs.readdir(dir)).filter(name => {
@@ -270,12 +272,13 @@ export async function replyFollowup(home,{workspace,sessionId,replyIndex},change
 // Keep each sidebar preference independent of the conversation writer. An
 // active turn can save its journal without overwriting a rename or a pin.
 export async function organizeSession(home, workspace, {sessionId,action,title}) {
-  if (!["rename","pin","unpin"].includes(action)) throw Error("Unknown conversation action.");
+  if (!["rename","pin","unpin","archive","restore"].includes(action)) throw Error("Unknown conversation action.");
   if (action === "rename" && (typeof title !== "string" || !title.trim() ||
       title.trim().length > 100 || /[\p{Cc}]/u.test(title))) throw Error("Enter a title of 1 to 100 characters on one line.");
   return withSessionMetadata(home,workspace,sessionId,async stem=>{
-    const file = stem+(action === "rename" ? ".title" : ".pin");
-    if (action === "unpin") return fs.rm(file,{force:true});
+    const suffix = {rename:".title",pin:".pin",unpin:".pin",archive:".archived",restore:".archived"}[action];
+    const file = stem+suffix;
+    if (action === "unpin" || action === "restore") return fs.rm(file,{force:true});
     const tmp = file+"."+randomUUID()+".tmp";
     try {
       await fs.writeFile(tmp,action === "rename" ? title.trim() : "",{mode:0o600,flag:"wx"});
@@ -284,10 +287,14 @@ export async function organizeSession(home, workspace, {sessionId,action,title})
   });
 }
 
-export async function hasConversationRename(home, workspace, sessionId) {
+export async function renamedConversationTitle(home, workspace, sessionId) {
   const stem = await preferenceStem(home,workspace,sessionId);
-  try { await fs.access(stem+".title"); return true; }
-  catch (error) { if (error.code === "ENOENT") return false; throw error; }
+  try { return await fs.readFile(stem+".title","utf8"); }
+  catch (error) { if (error.code === "ENOENT") return undefined; throw error; }
+}
+
+export async function hasConversationRename(home, workspace, sessionId) {
+  return (await renamedConversationTitle(home,workspace,sessionId)) !== undefined;
 }
 
 export { publishJournal };

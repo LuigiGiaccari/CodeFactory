@@ -52,8 +52,12 @@ async function verify(frame, resume) {
   await apply();
 
   await trigger("Full Automatic").waitFor();
+  const model = frame.locator("#models");
+  await model.click();
+  await frame.locator('#modelList [data-model="quick-edit"] .model-choice').click();
   await frame.locator("#new").click();
   assert.match(await trigger("Ask every time").getAttribute("aria-description"),/require approval/);
+  assert.equal(await model.evaluate(button => button.value), "");
   await open("Ask every time","defaults");
   await read.check();
   await apply();
@@ -61,10 +65,13 @@ async function verify(frame, resume) {
 
   await resume(saved);
   await open("Full Automatic");
+  assert.equal(await model.evaluate(button => button.value), "quick-edit");
   await full.uncheck();
   await read.check();
   await apply();
   await trigger("Auto-allow reads").waitFor();
+  await model.click();
+  await frame.locator("#modelAutomatic").click();
 }
 
 module.exports = {verify};

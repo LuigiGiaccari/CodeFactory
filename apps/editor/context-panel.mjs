@@ -149,6 +149,7 @@ export function contextPanel(api,getEngine,post) {
     source=result=undefined;
     if (attachments.size) await replace(new Map());
     else {removedAttachment=undefined; report();}
+    restoredTabs.delete(draftKey);
   }
   return {
     add,addAll,addFiles,findMentions,clearMentions,

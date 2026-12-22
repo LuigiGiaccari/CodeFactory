@@ -1,4 +1,4 @@
-function createProjectsPane(by, api, showProjects, openChat, renameButton) {
+function createProjectsPane(by, api, showProjects, openChat, renameButton, actionsButton) {
   const projectList = by("projectList"), folders = by("projectFolders"), chats = by("projectChats");
   const dialog = by("newProjectDialog"), name = by("newProjectName");
   const status = by("projectChatStatus");
@@ -150,11 +150,10 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
         folder.textContent = locationLabel(chat);
         button.title = title + "\n" + chat.folder;
         button.append(folder);
-        if (!query) {
-          const edit = renameButton({projectId:project.id,folder:chat.folder,treeId:chat.treeId,sessionId:chat.sessionId},title);
-          button.parentElement.append(edit);
-          if (edit.dataset.renameKey === focused?.renameKey) edit.focus({preventScroll:true});
-        }
+        showSidebarPin(button,chat.pinned);
+        const actions = actionsButton({...chat,projectId:project.id},"project");
+        button.parentElement.append(actions);
+        if (actions.dataset.actionKey === focused?.actionKey) actions.focus({preventScroll:true});
         if (chat.snippet) {
           if (chat.index === undefined) snippetText(button.firstChild,chat.snippet);
           else {
@@ -202,7 +201,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
   };
   by("projectContents").addEventListener("keydown",event => {
     if (event.isComposing || !search.value.trim() || (event.target !== search && event.target !== more && !chats.contains(event.target))) return;
-    const buttons = [...chats.querySelectorAll("button:enabled")];
+    const buttons = [...chats.querySelectorAll("button[data-chat]:enabled")];
     if (!more.hidden) buttons.push(more);
     const index = buttons.indexOf(event.target);
     if (event.key === "Enter" && event.target === search) {
@@ -239,6 +238,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton) {
     if (searchScope.value && !project?.folders.includes(JSON.parse(searchScope.value).folder)) searchScope.value = "";
     renderFolders();
     if (previousId !== project?.id) {
+      by("projectChatActionStatus").textContent = "";
       search.value = "";
       searchScope.replaceChildren(new Option("All project folders",""));
       by("projectSearchLocation").hidden = true;

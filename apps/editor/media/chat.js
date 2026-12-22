@@ -278,8 +278,15 @@ function conversationCitation(label,target) {
     else prompt.value=text;
   }
   const suggestions = suggestionControls(by,post,composerText,setComposer);
+  let modelOwner, modelTicket = 0, pendingModel;
+  function persistModel(model,onlyIfUnset=false) {
+    pendingModel = ++modelTicket;
+    post("setConversationModel",{conversationKey:modelOwner,model,ticket:pendingModel,onlyIfUnset});
+  }
   const models = modelPicker(by, post, () => {
-    if (!editor && draftKey) saveDraft(draftKey+".model",by("models").value);
+    const model = by("models").value;
+    if (modelOwner && modelOwner === reportingKey) persistModel(model);
+    else if (draftKey) saveDraft(draftKey+".model",model);
     estimateDraft();
   }, !editor);
   const permissions = actPermissionControls(by, post);
@@ -588,7 +595,7 @@ function conversationCitation(label,target) {
     return locked || setupIncomplete || awaitingDraftReady || prompt.readOnly;
   }
   function draftBlocked(requestedModel) {
-    const waitingForModel = !editor && by("draftModelNotice")?.hidden === false;
+    const waitingForModel = by("draftModelNotice")?.hidden === false;
     return composerUnavailable() || missingPreset || savingPreset ||
       (waitingForModel && !requestedModel);
   }
@@ -696,7 +703,10 @@ function conversationCitation(label,target) {
   function selectDraft(location) {
     workspaceKey = location.workspaceKey;
     if (currentLocation !== location.conversationKey || draftKey !== location.draftKey) clearDraftEstimate();
-    if (!editor && currentLocation !== location.conversationKey) awaitingDraftReady = true;
+    if (currentLocation !== location.conversationKey) {
+      awaitingDraftReady = true;
+      modelOwner = pendingModel = undefined;
+    }
     currentLocation = location.conversationKey;
     updateSend();
     if (draftKey===location.draftKey) return placeRetry();
@@ -712,7 +722,7 @@ function conversationCitation(label,target) {
       saveDraft(draftKey+".mentions","");
       saveDraft(draftKey,"");
       saveDraft(draftKey+".pastes","");
-      if (!editor && !readDraft(location.draftKey+".model")) {
+      if (!readDraft(location.draftKey+".model")) {
         saveDraft(location.draftKey+".model",readDraft(draftKey+".model"));
         saveDraft(draftKey+".model","");
       }
@@ -724,10 +734,8 @@ function conversationCitation(label,target) {
       saveDraft(draftKey+".mentions","");
       saveDraft(draftKey,"");
       saveDraft(draftKey+".pastes","");
-      if (!editor) {
-        saveDraft(location.draftKey+".model",readDraft(draftKey+".model"));
-        saveDraft(draftKey+".model","");
-      }
+      saveDraft(location.draftKey+".model",readDraft(draftKey+".model"));
+      saveDraft(draftKey+".model","");
       saveDraft(location.draftKey+".failed",failedMessage);
       saveDraft(location.draftKey+".failedSide",failedSide ? "1" : "");
       saveDraft(draftKey+".failedSide","");
@@ -1099,8 +1107,23 @@ function conversationCitation(label,target) {
       for (const s of m.sessions) by("sessions").add(new Option(s.title || s.sessionId, s.sessionId));
       if (m.sessionId) by("sessions").value = m.sessionId;
     }
-    if (m.type === "ready") awaitingDraftReady = false;
-    models.receive(m, !editor && draftKey && m.type === "ready" ? readDraft(draftKey+".model") : undefined);
+    let restoredModel;
+    if (m.type === "ready") {
+      awaitingDraftReady = false;
+      modelOwner = (m.hasJobSession || m.sessionId) ? m.conversationKey : undefined;
+      const localModel = draftKey ? readDraft(draftKey+".model") : "";
+      restoredModel = pendingModel ? by("models").value : m.conversationModel ?? localModel;
+      if (modelOwner && !pendingModel && m.conversationModel === undefined && localModel &&
+          m.modelCatalog.some(item=>item.id === localModel)) persistModel(localModel,true);
+      if (draftKey && m.conversationModel !== undefined) saveDraft(draftKey+".model","");
+    } else if (m.type === "conversationModel" && m.conversationKey === modelOwner && m.ticket === pendingModel) {
+      pendingModel = undefined;
+      restoredModel = m.model ?? (draftKey ? readDraft(draftKey+".model") : "");
+      if (draftKey && !m.error) saveDraft(draftKey+".model","");
+      if (m.error) status.textContent = m.error;
+    }
+    models.receive(m,restoredModel);
+    if (m.type === "conversationModel" && restoredModel !== undefined) estimateDraft();
     if (m.type === "attached" || m.type === "clear") {
       if (m.type === "clear") imageRoutes = undefined;
       const items = m.items || [];
