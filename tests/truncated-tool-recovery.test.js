@@ -161,10 +161,10 @@ for (const {label, model, first, repair, remaining, reason} of selections) {
   });
 }
 
-test("a second truncated tool batch ends the repair without executing either batch", async t => {
+test("an automatic round exhausts its distinct candidates once without executing clipped batches", async t => {
   const f = await setup(t, n => {
     if (n === 1) return firstRound();
-    assert.ok(n <= 3, "a clipped repair triggered a third generation attempt");
+    assert.ok(n <= pool.length + 1, "an exhausted candidate was retried");
     return truncatedBatch();
   });
   let id;
@@ -175,14 +175,14 @@ test("a second truncated tool batch ends the repair without executing either bat
     assert.equal(err.lastTurn.outcome, "failed");
     return Boolean(id);
   });
-  assert.deepEqual(f.requests.map(r => r.model), [sonnet, sonnet, backup]);
+  assert.deepEqual(f.requests.map(r => r.model), [sonnet, ...pool]);
   assert.deepEqual(f.reviews, ["prior.txt"]);
   assert.equal(await f.read("prior.txt"), "Previously accepted");
   for (const name of ["result.txt", "discarded.txt", "partial.txt"]) await assert.rejects(f.read(name), {code:"ENOENT"});
   const session = await f.saved(id);
   assert.equal(session.outcome, "failed");
   assert.deepEqual(session.ledger.map(c => [c.status, c.usage.outputTokens]),
-    [["success",17], ["failed",4096], ["failed",4096]]);
+    [["success",17], ...pool.map(() => ["failed",4096])]);
   assert.deepEqual(session.messages.filter(m => m.role === "tool").map(m => m.tool_call_id), ["observed", "committed"]);
   assert.equal(session.failure.transportReason, "tool_output_truncated");
 });

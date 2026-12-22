@@ -30,6 +30,42 @@ const prompt = { model: "fixture-model", messages: [{ role: "user", content: "He
 const packet = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
 const event = data => "data: " + JSON.stringify(data) + "\r\n\r\n";
 
+test("an explicit refusal is terminal even during a length cutoff or interrupted stream", async t => {
+  const replies = [
+    {content:null,refusal:"Declined."},
+    {content:[{type:"refusal",refusal:"Declined."}]}
+  ];
+  const {baseURL} = await fixture(t,(res) => {
+    const message = replies.shift();
+    if (message) return res.end(JSON.stringify({choices:[{message,finish_reason:"length"}]}));
+    res.setHeader("content-type","text/event-stream");
+    res.end(event(packet({refusal:"Declined."})));
+  });
+  for (let i=0;i<2;i++) {
+    const result = await complete({...prompt,connection:{baseURL,stream:false}});
+    assert.equal(result.text,"Declined.");
+    assert.equal(result.receivedRefusal,true);
+    assert.equal(result.finishReason,"stop");
+    assert.equal(result.providerFinishReason,"length");
+  }
+  await assert.rejects(complete({...prompt,connection:{baseURL,stream:true}}),
+    error => error.receivedRefusal === true && !error.retryable && error.transportReason === "stream_ended");
+});
+
+test("structured upstream auth and policy rejections override retryable proxy statuses", async t => {
+  for (const [code,flag] of [["invalid_api_key","credentialRejected"],["content_policy_violation","receivedRefusal"]]) {
+    const body = {error:{status:503,code,message:"Maximum context length exceeded"}};
+    for (const httpStatus of [503,200]) {
+      const {baseURL} = await fixture(t,res => {
+        res.writeHead(httpStatus,{"content-type":"application/json"});
+        res.end(JSON.stringify(body));
+      });
+      await assert.rejects(complete({...prompt,connection:{baseURL,stream:false}}), error =>
+        error[flag] === true && !error.retryable && !error.contextOverflow && error.providerDetails.code === code);
+    }
+  }
+});
+
 test("the recovery allowance uses measured output and respects the selected model's remaining capacity", () => {
   const usage = {inputTokens:120000, outputTokens:4096};
   assert.equal(retryOutputTokens({contextWindow:1000000}, usage, 121000), 8192);

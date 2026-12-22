@@ -76,9 +76,13 @@ export async function decideRoute(config,request,route,{complete = decisionCompl
       connectionCooldowns.set(config.connection,cooldowns);
     }
     if (Date.now() < (cooldowns.get(serviceKey) ?? 0)) return route;
-    const pending = complete({connection:config.connection,model:settings.model,path:settings.path ?? "decisions",body,signal,
+    const pending = complete({connection:config.connection,model:settings.model,path:settings.path ?? "decisions",body,signal,operationRecovery:()=>"deterministic_route",
       timeoutMs:Math.min(4000,Math.ceil(config.connection.timeoutMs))})
-      .then(({data}) => chooseRole(data,choices))
+      .then(async result => {
+        const role = chooseRole(result.data,choices);
+        if (!role) await result.recordUnusable?.("deterministic_route");
+        return role;
+      })
       .catch(error => {
         signal?.throwIfAborted();
         if (error.status === 429) {

@@ -6,6 +6,7 @@ import { mcpPrivacyFilter, scrub } from "./reports.js";
 import { privateRuleFilter } from "./rules.js";
 import { automaticInputLimit, hasRoutingPreference, resolveSelection, selectRoute } from "./router.js";
 import { suggestionEntries } from "./history.js";
+import { retryableOperation } from "./model-operation.js";
 
 export function secondaryText(config,privateLines) {
   const c = config.connection;
@@ -172,15 +173,20 @@ export async function suggest({config,session,input,preferredModel,trackedCall,c
     const messages = messagesFor(safe,session,clean,limitFor(model),system,visibleOnly,history);
     if (!messages || !withinWorkerBudget(selection,model,messages)) continue;
     try {
-      const answer = await trackedCall("suggestion",{model,connection:config.connection,messages,
+      const eligibleBackup = error=>retryableOperation(error) && index<candidates.length-1 ? "backup_available" : undefined;
+      const answer = await trackedCall("suggestion",{model,connection:config.connection,messages,operationRecovery:eligibleBackup,
         options:completionOptions(config,followup ? {thinking:!!dedicatedModel || preferred.includes(model)} : route,model),signal});
-      if (answer.toolCalls?.length || !answer.text?.trim() || answer.text.length>24000)
-        throw Object.assign(Error("The provider did not return a usable prompt suggestion."),{retryable:true});
+      if (answer.toolCalls?.length || !answer.text?.trim() || answer.text.length>24000) {
+        const error=Object.assign(Error("The provider did not return a usable prompt suggestion."),
+          {retryable:!answer.receivedRefusal && answer.finishReason!=="content_filter"});
+        await answer.recordUnusable?.(eligibleBackup(error));
+        throw error;
+      }
       const text = followup ? followupParagraph(answer) : answer.text.trim();
       return {model,suggestion:clean(text)};
     } catch (error) {
       signal?.throwIfAborted();
-      if (!error.retryable || index===candidates.length-1) throw error;
+      if (!retryableOperation(error) || index===candidates.length-1) throw error;
     }
   }
   throw Error("The draft exceeds the available suggestion context. Shorten it or select a larger model.");

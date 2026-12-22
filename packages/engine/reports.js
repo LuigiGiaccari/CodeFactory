@@ -4,9 +4,9 @@ import path from "node:path";
 import { privateRuleFilter } from "./rules.js";
 import { maxReportedFinishReasons, safeFinishReason, safeProviderDetails, safeTransportDiagnostics } from "./provider-details.js";
 import { visibleReplyText } from "./visible-reply.js";
-import { reportedEmptyOutputLimits, reportedProviderFailures, safeCallFailure, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
+import { lastProviderReportId, reportedEmptyOutputLimits, reportedOperationFailures, reportedProviderFailures, safeCallFailure, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
 
-export const productVersion = "0.1.56";
+export const productVersion = "0.1.57";
 
 // Environment values can reach free text through tools, user messages, or a
 // provider response. Keep profile-supplied credentials out of secondary uses.
@@ -63,7 +63,10 @@ export function turnDiagnostics(session) {
     ...(failure?.type === "provider" && safeTransportDiagnostics(failure)),
     ...(providerDetails && {providerDetails}),
   } : undefined;
-  return {outcome,mode,...(detail && {failure:detail}), ...reportedProviderFailures(turn), ...reportedEmptyOutputLimits(turn),
+  const standalone = reportedOperationFailures(session);
+  return {outcome,mode,...(detail && {failure:detail}), ...reportedProviderFailures(turn), ...reportedEmptyOutputLimits(turn), ...reportedOperationFailures(turn),
+    ...(standalone.operationFailures && {standaloneOperationFailures:standalone.operationFailures}),
+    ...(standalone.earlierOperationFailuresOmitted && {earlierStandaloneOperationFailuresOmitted:true}),
     ...(lastFailedCompletion && {lastFailedCompletion}),
     ...(Array.isArray(reasons) && reasons.length > 0 && {
       providerFinishReasons:reasons.slice(-maxReportedFinishReasons).map(reason => safeFinishReason(reason) ?? null),
@@ -73,25 +76,32 @@ export function turnDiagnostics(session) {
     ...(metrics?.outcome === outcome && Number.isSafeInteger(metrics.toolCalls) && metrics.toolCalls >= 0 && {toolCalls:metrics.toolCalls})};
 }
 
-export async function writeReport({ home, config, workspace, session, cost, description, includeTranscript = false, privateLines = [] }) {
+export async function writeReport({ home, config, workspace, session, cost, description, includeTranscript = false, privateLines = [], automatic = false, standaloneFailure }) {
   if (typeof description !== "string" || !description.trim() || description.length > 8000) throw new Error("Describe the issue in 1 to 8,000 characters.");
   if (typeof includeTranscript !== "boolean") throw new Error("Transcript consent must be explicit.");
+  if (automatic && includeTranscript) throw Error("Automatic provider reports cannot include a transcript.");
   const clean = reportSanitizer(config, workspace, home, privateLines);
   const reportId = randomUUID();
   const turns = session.messages;
   const roles = {};
   for (const message of turns) roles[message.role] = (roles[message.role] || 0) + 1;
-  const diagnostics = turnDiagnostics(session);
+  const diagnostics = standaloneFailure ? {outcome:"failed",...reportedOperationFailures({operationFailures:[standaloneFailure]})} : turnDiagnostics(session);
   const report = {
     formatVersion: 2, product: "CodeFactory", version: productVersion, reportId,
     createdAt: new Date().toISOString(), sessionId: session.sessionId,
     description: clean(description.trim()), platform: process.platform, architecture: process.arch,
     messagesByRole: roles, lastOutcome: diagnostics.outcome, lastUpdated: session.updatedAt,
+    ...(automatic && {automaticReason:"provider_failure"}),
+    ...(standaloneFailure && {operationScope:"standalone"}),
     ...(diagnostics.failure && {failure:diagnostics.failure}), mode:diagnostics.mode,
     ...(diagnostics.emptyOutputLimits && {emptyOutputLimits:diagnostics.emptyOutputLimits}),
     ...(diagnostics.providerFailures && {providerFailures:diagnostics.providerFailures}),
     ...(diagnostics.lastFailedCompletion && {lastFailedCompletion:diagnostics.lastFailedCompletion}),
     ...(diagnostics.earlierProviderFailuresOmitted && {earlierProviderFailuresOmitted:true}),
+    ...(diagnostics.operationFailures && {operationFailures:diagnostics.operationFailures}),
+    ...(diagnostics.earlierOperationFailuresOmitted && {earlierOperationFailuresOmitted:true}),
+    ...(!automatic && diagnostics.standaloneOperationFailures && {standaloneOperationFailures:diagnostics.standaloneOperationFailures}),
+    ...(!automatic && diagnostics.earlierStandaloneOperationFailuresOmitted && {earlierStandaloneOperationFailuresOmitted:true}),
     ...(diagnostics.providerFinishReasons && {providerFinishReasons:diagnostics.providerFinishReasons}),
     ...(diagnostics.earlierFinishReasonsOmitted && {earlierFinishReasonsOmitted:true}),
     elapsedMs:diagnostics.elapsedMs, toolCalls:diagnostics.toolCalls, cost,
@@ -108,4 +118,17 @@ export async function writeReport({ home, config, workspace, session, cost, desc
   const file = path.join(dir, reportId + ".json");
   await fs.writeFile(file, JSON.stringify(report, null, 2) + "\n", { flag: "wx", mode: 0o600 });
   return { reportId, path: file };
+}
+
+export async function providerReportPath(home, session) {
+  const id = lastProviderReportId(session);
+  if (!id) throw Error("No saved provider report is available for this conversation.");
+  const file = path.join(await fs.realpath(home),"reports",id+".json");
+  if (path.relative(await fs.realpath(file),file) || !(await fs.lstat(file)).isFile())
+    throw Error("Invalid local provider report.");
+  const report = JSON.parse(await fs.readFile(file,"utf8"));
+  if (report.reportId !== id || report.sessionId !== session.sessionId || report.product !== "CodeFactory" ||
+      report.automaticReason !== "provider_failure" || Object.hasOwn(report,"transcript"))
+    throw Error("The provider report does not belong to this conversation.");
+  return file;
 }
