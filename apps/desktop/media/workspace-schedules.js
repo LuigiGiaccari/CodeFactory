@@ -3,9 +3,26 @@
   const dialog=by("workspaceSchedulesDialog"), list=by("workspaceScheduleList"), status=by("workspaceScheduleStatus");
   const form=by("workspaceScheduleForm"), time=by("workspaceScheduleAt"), save=by("workspaceScheduleSave");
   const refresh=by("workspaceScheduleRefresh");
-  let revision=0, selected, action, timer, saving=false;
+  let revision=0, selected, action, timer, clock, saving=false;
   const localFormat = new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",
     minute:"2-digit",second:"2-digit",timeZoneName:"short"});
+  const dayFormat=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",year:"numeric"});
+  const timeFormat=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"});
+  function updateTimes() {
+    const now=new Date();
+    for (const time of list.querySelectorAll("time")) {
+      const due=new Date(time.dateTime), late=now-due;
+      time.classList.toggle("overdue",late>=0);
+      if (late>=0) {
+        const minutes=Math.floor(late/60000);
+        time.textContent=minutes<1 ? "Due now" : "Overdue by "+(minutes<60 ? minutes+"m" : minutes<1440 ? Math.floor(minutes/60)+"h" : Math.floor(minutes/1440)+"d");
+      } else {
+        const day=due.toDateString()===now.toDateString() ? "Today" : dayFormat.format(due);
+        time.textContent=day+" "+timeFormat.format(due);
+      }
+      time.setAttribute("aria-label",time.textContent+" · "+time.title);
+    }
+  }
   function node(tag,text) {
     const element=document.createElement(tag);
     element.textContent=text;
@@ -29,25 +46,42 @@
     clearTimeout(timer);
   }
   function makeRow(row) {
-    const li=document.createElement("li"), controls=document.createElement("div");
+    const li=document.createElement("li"), header=document.createElement("div"), footer=document.createElement("div");
+    header.className="agenda-heading";
+    footer.className="agenda-footer";
     li.dataset.scheduleId=row.id;
     const location=node("small",row.label);
     location.title=row.location;
-    li.append(node("strong",row.title || "Untitled conversation"),location);
+    const title=node("strong",row.title || "Untitled conversation");
     const prompt=node("p",row.prompt);
     prompt.className="schedule-prompt";
-    const next=node("time",(row.nextAt<=Date.now() ? "Overdue · " : "Next run · ")+localFormat.format(row.nextAt));
+    const next=document.createElement("time");
     next.dateTime=new Date(row.nextAt).toISOString();
-    li.append(prompt,next,node("small",row.remaining+" run"+(row.remaining===1 ? "" : "s")+" remaining"+
+    next.title=localFormat.format(row.nextAt);
+    next.tabIndex=0;
+    header.append(title,next);
+    const meta=document.createElement("div");
+    meta.append(location,node("small",row.remaining+" run"+(row.remaining===1 ? "" : "s")+" remaining"+
       (row.remaining>1 ? " · every "+row.intervalMinutes+" min" : "")));
-    for (const [label,kind] of [["Reschedule","reschedule"],["Cancel follow-up","cancel"]]) {
-      const button=node("button",label);
-      button.type="button";
-      button.dataset.action=kind;
-      button.onclick=()=>edit(row,kind);
-      controls.append(button);
-    }
-    li.append(controls);
+    const reschedule=node("button","Reschedule");
+    reschedule.type="button";
+    reschedule.dataset.action="reschedule";
+    reschedule.onclick=()=>edit(row,"reschedule");
+    const more=node("button","⋯");
+    more.type="button";
+    more.dataset.action="more";
+    more.setAttribute("aria-label","More actions for "+title.textContent);
+    const menu=document.createElement("div");
+    menu.popover="auto";
+    menu.className="agenda-menu";
+    more.popoverTargetElement=menu;
+    const cancel=node("button","Cancel follow-up");
+    cancel.type="button";
+    cancel.autofocus=true;
+    cancel.onclick=()=>{ menu.hidePopover(); edit(row,"cancel"); };
+    menu.append(cancel);
+    footer.append(meta,reschedule,more,menu);
+    li.append(header,prompt,footer);
     return li;
   }
   async function load(message="",focusId,focusAction) {
@@ -61,6 +95,7 @@
       const id=focusId ?? focused.closest("li")?.dataset.scheduleId;
       const kind=focusAction ?? focused.dataset.action;
       list.replaceChildren(...rows.map(makeRow));
+      updateTimes();
       if (id) {
         const row=Array.from(list.children).find(li=>li.dataset.scheduleId===id);
         (Array.from(row?.querySelectorAll("button") || []).find(button=>button.dataset.action===kind) || refresh).focus();
@@ -70,8 +105,6 @@
       partial.querySelector("ul").replaceChildren(...unavailable.map(label=>node("li",label)));
       const empty=unavailable.length ? "No follow-ups found in available conversations." : "No scheduled follow-ups.";
       status.textContent=[message,!rows.length && empty].filter(Boolean).join(" ");
-      const future=rows.find(row=>row.nextAt>Date.now());
-      if (future) timer=setTimeout(()=>void load(),Math.min(2147483647,Math.max(1,future.nextAt-Date.now())));
     } catch (error) {
       if (ticket===revision && dialog.open) status.textContent=error.message;
     }
@@ -88,12 +121,14 @@
     by("workspaceScheduleUnavailable").hidden=true;
     status.textContent="Checking schedules…";
     dialog.showModal();
+    clearInterval(clock);
+    clock=setInterval(updateTimes,1000*30);
     void load();
   };
   by("workspaceScheduleBack").onclick=()=>{
     const id=selected?.id;
     showList();
-    void load("",id,action);
+    void load("",id,action==="cancel" ? "more" : action);
   };
   form.onsubmit=async event=>{
     event.preventDefault();
@@ -124,6 +159,7 @@
     if (event.newState === "closed") {
       ++revision;
       clearTimeout(timer);
+      clearInterval(clock);
       selected=undefined;
     }
   });

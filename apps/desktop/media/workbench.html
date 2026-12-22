@@ -100,15 +100,18 @@
   <div class="conversation-content">
     <div class="transcript-pane">
       <div id="transcriptFind" role="search" aria-label="Find in this conversation" hidden>
+        <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>
         <input id="transcriptQuery" type="text" placeholder="Find in this conversation" aria-label="Find in this conversation" autocomplete="off" maxlength="512">
         <span id="transcriptMatchCount" role="status"></span>
-        <button id="transcriptPrevious" type="button" aria-label="Previous conversation match" title="Previous match (Shift+Enter)">↑</button>
-        <button id="transcriptNext" type="button" aria-label="Next conversation match" title="Next match (Enter)">↓</button>
-        <button id="transcriptFindClose" type="button" aria-label="Close conversation search" title="Close (Esc)">×</button>
+        <button id="transcriptPrevious" type="button" aria-label="Previous conversation match" title="Previous match (Shift+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
+        <button id="transcriptNext" type="button" aria-label="Next conversation match" title="Next match (Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
+        <button id="transcriptFindClose" type="button" aria-label="Close conversation search" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
       </div>
       <button id="earlier" type="button" hidden>Load earlier messages</button>
       <section id="chat" aria-label="Conversation" role="log" tabindex="0"></section>
-      <button id="jumpLatest" type="button" hidden>Jump to latest</button>
+      <div class="transcript-end">
+        <button id="jumpLatest" type="button" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg>Jump to latest</button>
+      </div>
     </div>
     <aside id="jobMonitorPanel" aria-labelledby="jobMonitorHeading" hidden>
       <div class="monitor-heading">
@@ -120,19 +123,20 @@
       <small id="jobMonitorFolder"></small>
       <div class="monitor-controls">
         <span id="jobMonitorState" role="status"></span>
-        <button id="jobMonitorFind" type="button" aria-controls="jobLogSearch">Find in output</button>
-        <button id="jobMonitorReuse" type="button" hidden>Use this command again</button>
+        <button id="jobMonitorFind" type="button" aria-label="Find in output" title="Find in output (Ctrl+F)" aria-controls="jobLogSearch"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
+        <button id="jobMonitorReuse" type="button" hidden>Edit and rerun</button>
         <button id="jobMonitorCancel" type="button" hidden>Cancel job</button>
       </div>
       <div id="jobLogSearch" hidden>
-        <label>Find in saved output <input id="jobLogQuery" type="search" maxlength="1024"></label>
         <div class="monitor-search-controls">
-          <button type="button" id="jobLogNext" disabled>Next match</button>
-          <button type="button" id="jobLogRefresh" hidden>Search latest output</button>
-          <button type="button" id="jobLogLive">Back to live output</button>
+          <input id="jobLogQuery" type="search" maxlength="1024" placeholder="Find in output" aria-label="Find in saved output">
+          <span role="status" id="jobLogCount"></span>
+          <button type="button" id="jobLogPrevious" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled>↑</button>
+          <button type="button" id="jobLogNext" aria-label="Next match" title="Next match (Enter)" disabled>↓</button>
+          <button type="button" id="jobLogLive" aria-label="Back to live output" title="Back to live output (Esc)">×</button>
         </div>
         <span id="jobLogCoverage"></span>
-        <span role="status" id="jobLogCount"></span>
+        <button type="button" id="jobLogRefresh" hidden>Search latest output</button>
       </div>
       <pre id="jobLogExcerpt" role="region" aria-label="Matching job output" tabindex="0" hidden></pre>
       <pre id="jobMonitorOutput" role="region" aria-label="Job output" tabindex="0"></pre>
@@ -260,6 +264,33 @@
   <form method="dialog"><button id="copyBuildInfo" type="button">Copy build info</button><button type="submit" autofocus>Done</button></form>
   <p id="buildCopyStatus" role="status"></p>
 </dialog>
+<template id="desktopMemoryLayout">
+  <div class="memory-heading">
+    <h2 id="memoryHeading">Private memory</h2>
+    <button id="closeMemory" type="button" class="dialog-close" aria-label="Close memory" title="Close memory"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+  </div>
+  <fieldset id="memoryFields" aria-label="Private memory">
+    <label class="memory-setting"><input id="memoryEnabled" type="checkbox"> Use memory in conversations</label>
+    <div class="memory-layout">
+      <section id="memoryBrowser" aria-labelledby="memoryListHeading">
+        <div class="memory-list-heading"><h3 id="memoryListHeading">Saved notes</h3><button type="button" id="memoryNew">New note</button></div>
+        <input id="memoryQuery" type="search" aria-label="Search notes" placeholder="Search full note text">
+        <select id="memoryFilter" aria-label="Filter by scope"><option value="">All scopes</option><option value="user">Personal</option><option value="workspace">Workspace</option></select>
+        <select id="memoryList" aria-label="Saved notes" hidden></select>
+        <p id="memoryMatches" role="status" hidden></p>
+        <ul id="memoryRows" aria-labelledby="memoryListHeading"></ul>
+      </section>
+      <section id="memoryEditor" aria-labelledby="memoryEditorHeading">
+        <button type="button" id="memoryBack">‹ Back to notes</button>
+        <h3 id="memoryEditorHeading">New note</h3>
+        <label id="memoryScopeField">Scope <select id="memoryScope" aria-label="Memory scope"><option value="user">Personal</option><option value="workspace">Workspace</option></select></label>
+        <textarea id="memoryText" aria-label="Note" rows="7" maxlength="8000"></textarea>
+        <div class="memory-actions"><button type="button" id="memorySave">Save note</button><button type="button" id="memoryRemove">Remove note</button></div>
+      </section>
+    </div>
+  </fieldset>
+  <p id="memoryStatus" role="status"></p>
+</template>
 <template id="desktopAttachmentLayout">
   <div class="attachment-review-header">
     <h2 id="attachmentReviewHeading">Attachments for the next message</h2>

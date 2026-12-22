@@ -257,12 +257,12 @@ if (typeof document !== "undefined") (() => {
     clearSelection();
     matchAnchor = undefined;
     const word = query.value;
-    const count = by("jobLogCount"), next = by("jobLogNext");
-    next.disabled = true;
+    const count = by("jobLogCount"), next = by("jobLogNext"), prev = by("jobLogPrevious");
+    next.disabled = prev.disabled = true;
     matchCount = 0;
     excerpt.replaceChildren();
     if (!savedLog || !word) {
-      count.textContent = savedLog ? "Enter text to find a match." : "Loading saved output…";
+      count.textContent = savedLog ? "" : "Loading…";
       return;
     }
     const found = jobLogMatches(savedLog,word,matchIndex,previous);
@@ -279,8 +279,8 @@ if (typeof document !== "undefined") (() => {
       const mark = excerpt.querySelector("mark");
       excerpt.scrollTop = mark.getBoundingClientRect().top-excerpt.getBoundingClientRect().top-excerpt.clientHeight/2;
     } else matchIndex = 0;
-    count.textContent = matchCount ? "Match "+(matchIndex+1)+" of "+matchCount : "No matches in saved output.";
-    next.disabled = matchCount < 2;
+    count.textContent = matchCount ? (matchIndex+1)+" of "+matchCount : "No matches";
+    next.disabled = prev.disabled = matchCount < 2;
   }
   function find() {
     if (!selectedId) return;
@@ -311,6 +311,7 @@ if (typeof document !== "undefined") (() => {
   };
   by("jobLogLive").onclick = live;
   by("jobLogNext").onclick = () => moveMatch(1);
+  by("jobLogPrevious").onclick = () => moveMatch(-1);
   query.oninput = () => { matchIndex=0; findMatches(); };
   query.onkeydown = event => {
     if (event.key === "Enter") { event.preventDefault(); moveMatch(event.shiftKey ? -1 : 1); }
@@ -333,6 +334,7 @@ if (typeof document !== "undefined") (() => {
     by("jobMonitorCommand").textContent = formatJobCommand(job);
     by("jobMonitorFolder").textContent = job.folder ? "Working folder: " + job.folder : "";
     const state = status(job);
+    by("jobMonitorState").dataset.state=job.state;
     if (by("jobMonitorState").textContent !== state) by("jobMonitorState").textContent = state;
     cancel.hidden = !active(job);
     reuse.hidden = active(job);

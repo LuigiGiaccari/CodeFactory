@@ -68,7 +68,7 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
   await toggle.click();
   await select.selectOption(first);
   await output.filter({hasText:"Build succeeded"}).waitFor();
-  await panel.getByRole("button",{name:"Use this command again"}).press("Enter");
+  await panel.getByRole("button",{name:"Edit and rerun"}).press("Enter");
   const dialog=page.locator("#jobsDialog[open]");
   await dialog.getByText("Command copied.",{exact:false}).waitFor();
   assert.equal(await dialog.locator("#jobList").inputValue(),first);
@@ -106,10 +106,10 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
   await panel.getByRole("button",{name:"Find in output"}).click();
   const search = panel.getByLabel("Find in saved output");
   await search.fill("Tests are watching");
-  await panel.getByText("Match 1 of 2",{exact:true}).waitFor();
+  await panel.getByText("1 of 2",{exact:true}).waitFor();
   await panel.getByRole("button",{name:"Next match"}).click();
   await panel.getByRole("button",{name:"Search latest output"}).click();
-  await panel.getByText("Match 2 of 2",{exact:true}).waitFor();
+  await panel.getByText("2 of 2",{exact:true}).waitFor();
   const original = await app.evaluate(({BrowserWindow})=>{
     const win=BrowserWindow.getAllWindows()[0];
     const size=win.getContentSize();
@@ -147,7 +147,7 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
     await toggle.filter({hasText:"Cancelled"}).waitFor();
     await panel.getByText("Complete saved output.",{exact:true}).waitFor();
     assert.equal(await search.inputValue(),"Tests are watching");
-    assert.equal(await panel.locator("#jobLogCount").textContent(),"Match 2 of 2");
+    assert.equal(await panel.locator("#jobLogCount").textContent(),"2 of 2");
   } finally {
     await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),original);
   }

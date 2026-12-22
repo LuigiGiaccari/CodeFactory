@@ -31,7 +31,7 @@ exports.verifyActions = async function({page,app,openReview,clickTool,project}) 
     assert.equal(JSON.parse(await review.locator("#executable").textContent()),"node");
     assert.deepEqual(JSON.parse(await review.locator("#arguments").textContent()),["check.cjs",name.toLowerCase()]);
     await review.getByRole("button",{name:"Run once"}).click();
-    await page.locator("#jobsDialog[open] #jobState").filter({hasText:new RegExp("^"+state+"$")}).waitFor();
+    await page.locator("#jobsDialog[open] #jobState").filter({hasText:new RegExp("^"+state+"\\b")}).waitFor();
     assert.ok((await page.locator("#jobOutput").innerText()).includes(name.toLowerCase()+" in "+folder));
     await page.locator("#closeJobs").click();
     assert.equal(await page.locator("#sessions").inputValue(),"");

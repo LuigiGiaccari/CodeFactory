@@ -76,8 +76,10 @@ module.exports = async function workspaceSchedules(executablePath) {
       });
     } finally { await app.evaluate(()=>{globalThis.resumeScheduleScan();delete globalThis.resumeScheduleScan;}); }
     await first.filter({hasText:"Weekly release"}).waitFor();
-    assert.match(await first.innerText(),/Delivery[\s\S]+Overdue[\s\S]+3 runs remaining/);
+    assert.match(await first.innerText(),/Overdue[\s\S]+Delivery[\s\S]+3 runs remaining/);
     assert.equal(await first.locator("time").getAttribute("datetime"),new Date(overdue.nextAt).toISOString());
+    await first.locator("time").focus();
+    assert.match(await first.locator("time").getAttribute("aria-label"),/Overdue by .* · .+/);
     assert.equal(await rows.count(),2);
     await manager.getByText("Some schedules could not be checked").click();
     await manager.getByText(/Disconnected/).waitFor();
@@ -91,7 +93,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     await manager.getByLabel("Next run (local time)").fill(next);
     await manager.getByRole("button",{name:"Save time"}).click();
     const row=rows.filter({hasText:"Weekly release"});
-    await row.getByText(/Next run/).waitFor();
+    await row.locator("time:not(.overdue)").waitFor();
     const edited=await scheduledFollowup(projectHome,remote.owner);
     assert.equal(edited.nextAt,new Date(next).getTime());
     assert.equal(edited.remaining,3);
@@ -101,7 +103,8 @@ module.exports = async function workspaceSchedules(executablePath) {
     // Protect the displayed snapshot and offer recovery if another writer holds the sidecar.
     await fs.writeFile(remote.stem+".schedule.lock","");
     try {
-      await row.getByRole("button",{name:"Cancel follow-up"}).click();
+      await row.getByRole("button",{name:"More actions for Weekly release"}).press("Enter");
+      await row.getByRole("button",{name:"Cancel follow-up"}).press("Enter");
       await manager.locator("#workspaceScheduleSave").click();
       await manager.locator("#workspaceScheduleStatus").filter({hasText:/being edited by another client/}).waitFor();
       assert.equal((await scheduledFollowup(projectHome,remote.owner)).id,edited.id);
@@ -109,6 +112,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     await manager.locator("#workspaceScheduleSave").click();
     await row.waitFor({state:"detached"});
     assert.equal(await scheduledFollowup(projectHome,remote.owner),null);
+    await rows.filter({hasText:"Build review"}).getByRole("button",{name:"More actions for Build review"}).click();
     await rows.filter({hasText:"Build review"}).getByRole("button",{name:"Cancel follow-up"}).click();
     await manager.locator("#workspaceScheduleSave").click();
     await manager.getByText(/No follow-ups found in available conversations/).waitFor();
