@@ -76,14 +76,14 @@ module.exports=async function verifyParkedDraft(executablePath) {
     await page.keyboard.press("Control+Shift+p");
     await page.locator("#commandInput").fill("attach files");
     assert.equal(await page.locator("#command-attach").getAttribute("aria-disabled"),"true");
-    await page.getByText("Return to your draft to attach files.",{exact:true}).waitFor();
+    await page.locator("#commandPalette").getByText("Return to your draft to attach files.",{exact:true}).waitFor();
     await page.locator("#commandInput").press("Escape");
     await prompt.evaluate(field=>{
       const data=new DataTransfer();
       data.items.add(new File(["fixture"],"clipboard.png",{type:"image/png"}));
       field.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
     });
-    await page.locator("#status").getByText("Return to your draft to attach images.",{exact:true}).waitFor();
+    await page.locator("#status").filter({hasText:"Return to your draft to attach images."}).waitFor();
     await page.getByRole("button",{name:"Return to draft"}).click();
     assert.equal(await prompt.inputValue(),parked);
     await folded.waitFor();

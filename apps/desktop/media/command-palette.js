@@ -92,7 +92,7 @@
     if (!action || unavailable(action)) return;
     dialog.close();
     const reader = by("fileReader");
-    if (action.scope === "Conversation" && action.target.id !== "attachHighlighted" && !reader.hidden && !reader.contains(action.target))
+    if (action.scope === "Conversation" && action.target.id !== "attachHighlighted" && !reader.contains(action.target))
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
     if (action.target.id === "sideFilterToggle") {
       action.target.dispatchEvent(new Event("open-conversation-search"));
