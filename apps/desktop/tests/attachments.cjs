@@ -75,15 +75,15 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     assert.match(await rendered.locator("pre code").textContent(),/^  const cents = 12;/);
     const content=review.getByRole("region",{name:"Attachment content"});
     assert.ok(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-    const toggle=review.getByRole("button",{name:"Show Markdown source"});
-    await toggle.press("Enter");
+    const sourceToggle=review.getByRole("button",{name:"Show Markdown source"});
+    await sourceToggle.press("Enter");
     assert.equal(await review.locator("#attachmentText").textContent(),body);
     assert.equal(await rendered.isVisible(),false);
-    await toggle.press("Enter");
+    await sourceToggle.press("Enter");
     await rendered.waitFor();
     await compactPicker.selectOption({label:"release-notes.txt"});
     await page.waitForFunction(()=>document.querySelector("#attachmentText").classList.contains("attachment-prose"));
-    assert.ok(await toggle.isHidden());
+    assert.ok(await sourceToggle.isHidden());
     assert.ok(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await review.locator("#closeAttachments").click();
     for (const name of ["release-notes.md","release-notes.txt"])
