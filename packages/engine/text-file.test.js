@@ -110,6 +110,80 @@ test("workspace targets reject directory aliases and preserve the original line 
   assert.equal(await fs.readFile(file,"utf8"),"first");
 });
 
+test("approved files can share a new nested directory and use the normal edit checkpoint",async t=>{
+  const {root}=await setup(t);
+  const parent="generated/plans/current";
+  const changes=[];
+  let release;
+  const ready = new Promise(resolve=>{ release=resolve; });
+  let approvals=0;
+  const write = name => {
+    const ref=parent+"/"+name+".md", content="# "+name+"\n";
+    return workspaceCall({name:"write_file",arguments:JSON.stringify({path:ref,content})},root,async(proposal,compare)=>{
+      assert.deepEqual(proposal,{path:ref,content,exists:false});
+      assert.equal(compare,undefined);
+      await assert.rejects(fs.stat(path.join(root,"generated")),{code:"ENOENT"});
+      if (++approvals===2) release();
+      await ready;
+      return true;
+    },undefined,undefined,async edit=>{
+      assert.equal(edit.stat,undefined);
+      assert.equal(edit.file,path.join(root,ref));
+      assert.equal(edit.content,content);
+      return async()=>changes.push(await fs.readFile(edit.file,"utf8"));
+    });
+  };
+  assert.deepEqual(await Promise.all([write("one"),write("two")]),["Wrote "+parent+"/one.md","Wrote "+parent+"/two.md"]);
+  assert.deepEqual(changes.sort(),["# one\n","# two\n"]);
+  assert.deepEqual((await fs.readdir(path.join(root,parent))).sort(),["one.md","two.md"]);
+});
+
+test("unapproved, cancelled, and read-only operations leave missing parent directories untouched",async t=>{
+  const {root,home,tool}=await setup(t);
+  const ref="new/deeper/file.txt", write={path:ref,content:"text"};
+  const noApproval=()=>assert.fail("this operation cannot propose a new file");
+  await assert.rejects(tool("read_file",{path:ref},noApproval),{code:"ENOENT"});
+  await assert.rejects(tool("replace_text",{path:ref,oldText:"a",newText:"b"},noApproval),{code:"ENOENT"});
+  await assert.rejects(tool("write_file",{path:ref,content:"\0"},noApproval),/valid UTF-8/);
+  for (const bad of ["../invalid/file.txt","new/.git/config/file"])
+    await assert.rejects(tool("write_file",{path:bad,content:"text"},noApproval),/outside/);
+  assert.match(await tool("write_file",write,()=>false),/did not approve/);
+  assert.match(await tool("write_file",write,()=>({revision:"Change the name"})),/requested changes/);
+  const stop=new AbortController();
+  await assert.rejects(tool("write_file",write,()=>{ stop.abort(); return true; },stop.signal),{name:"AbortError"});
+  for (const [mode,message] of [["ask",/read-only/],["plan",/only Markdown/]]) {
+    await assert.rejects(modeCall({name:"write_file",arguments:JSON.stringify(write)},
+      {root,home,session:{mode},approveEdit:noApproval}),message);
+  }
+  assert.deepEqual(await fs.readdir(root),[]);
+});
+
+test("a nested target created during approval keeps the competing writer's contents",async t=>{
+  const {root,tool}=await setup(t);
+  const ref="created/while/reviewing.md";
+  await assert.rejects(tool("write_file",{path:ref,content:"proposed"},async()=>{
+    await fs.mkdir(path.join(root,"created","while"),{recursive:true});
+    await fs.writeFile(path.join(root,ref),"concurrent");
+    return true;
+  }),/changed during approval/);
+  assert.equal(await fs.readFile(path.join(root,ref),"utf8"),"concurrent");
+});
+
+test("nested writes reject linked parents both before and after the edit review",async t=>{
+  const {root,home,tool}=await setup(t);
+  const linkType=process.platform==="win32"?"junction":"dir";
+  const linked=path.join(root,"linked");
+  await fs.symlink(home,linked,linkType);
+  const args={path:"linked/deeper/note.md",content:"fixture"};
+  await assert.rejects(tool("write_file",args,()=>assert.fail("linked parent reached approval")),/workspace directory/);
+  await fs.unlink(linked);
+  await assert.rejects(tool("write_file",args,async()=>{
+    await fs.symlink(home,linked,linkType);
+    return true;
+  }),/workspace directory/);
+  assert.deepEqual(await fs.readdir(home),[]);
+});
+
 test("exact replacement preserves BOM, mixed EOLs, markers and final newline with bounded contextual diff",async t=>{
   const {file,tool}=await setup(t);
   const original="\uFEFFprefix\r\none\r\ntwo\nthree\r\nuntouched 🧪";
