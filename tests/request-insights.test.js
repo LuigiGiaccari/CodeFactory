@@ -5,8 +5,33 @@ import os from "node:os";
 import path from "node:path";
 import { createEngine } from "../packages/engine/index.js";
 import { readManifest } from "../packages/engine/sessions.js";
-import { requestInspector } from "../packages/engine/request-insights.js";
+import { affordableOutputTokens, requestInspector } from "../packages/engine/request-insights.js";
 import fixture from "./conversation-fixture.cjs";
+
+test("the affordable output cap reserves input at the highest applicable cache rate",()=>{
+  const budget={currency:"USD",amount:5}, cost={currencies:[{currency:"EUR",total:30},{currency:"USD",total:2}]};
+  const pricing={currency:"USD",inputPerMillion:1,outputPerMillion:250000};
+  for (const rates of [{cacheReadPerMillion:2000},{cacheWritePerMillion:2000},{inputPerMillion:2000}]) {
+    const limit=target=>affordableOutputTokens({...pricing,...rates},budget,cost,1000,target);
+    assert.deepEqual(limit(99),{outputTokens:4,minimumCost:2.25});
+    assert.deepEqual(limit(2),{outputTokens:2,minimumCost:2.25});
+  }
+  assert.deepEqual(affordableOutputTokens({...pricing,inputPerMillion:2750},budget,cost,1000,9),{outputTokens:1,minimumCost:3});
+  assert.deepEqual(affordableOutputTokens({...pricing,inputPerMillion:2900},budget,cost,1000,9),{outputTokens:0,minimumCost:3.15});
+});
+
+test("free output still reserves paid input and unknown or incomparable rates preserve the requested cap",()=>{
+  const budget={currency:"USD",amount:1}, cost={currencies:[]}, target=8192;
+  const pricing={currency:"USD",inputPerMillion:1000,outputPerMillion:0};
+  assert.deepEqual(affordableOutputTokens(pricing,budget,cost,1000,target),{outputTokens:target,minimumCost:1});
+  assert.deepEqual(affordableOutputTokens(pricing,budget,cost,1500,target),{outputTokens:0,minimumCost:1.5});
+  const free={...pricing,inputPerMillion:0};
+  assert.deepEqual(affordableOutputTokens(free,budget,{currencies:[{currency:"USD",total:2}]},1000,target),{outputTokens:target,minimumCost:0});
+  for (const modelPrice of [undefined,{...pricing,currency:"EUR"},{currency:"USD",outputPerMillion:2},
+    {...pricing,outputPerMillion:undefined},{...pricing,cacheWritePerMillion:-1}])
+    assert.deepEqual(affordableOutputTokens(modelPrice,budget,cost,1,target),{outputTokens:target});
+  assert.deepEqual(affordableOutputTokens(pricing,null,cost,1000,target),{outputTokens:target});
+});
 
 async function setup(t,respond) {
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-request-insights-"));

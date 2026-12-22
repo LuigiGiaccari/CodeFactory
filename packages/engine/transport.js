@@ -87,18 +87,25 @@ function responseError(packet) {
   return new ProviderError("The model provider returned an error in the response.", retryable, undefined, packet);
 }
 
-// Size one length recovery from the provider's actual generation. A catalog
-// maximum describes capacity, not the allowance used by ordinary requests.
-export function retryOutputTokens(model, usage, estimatedInputTokens, previousInputEstimate = estimatedInputTokens) {
-  const previous = usage?.outputTokens;
-  if (!Number.isSafeInteger(previous) || previous < 1 ||
-      !Number.isSafeInteger(estimatedInputTokens) || estimatedInputTokens < 0) return undefined;
-  // The provider counted the previous request, before the recovery instruction.
+// Bound a recovery allowance by the destination and current input. The provider
+// measured the previous request, so account for any newly appended tool results.
+export function estimatedProviderInput(usage, estimatedInputTokens, previousInputEstimate = estimatedInputTokens) {
   const addedInput = Math.max(0, estimatedInputTokens - previousInputEstimate);
-  const input = Math.max(estimatedInputTokens, (usage.inputTokens ?? 0) + addedInput);
+  return Math.max(estimatedInputTokens, (usage?.inputTokens ?? 0) + addedInput);
+}
+
+export function boundedOutputTokens(model, desired, usage, estimatedInputTokens, previousInputEstimate = estimatedInputTokens) {
+  if (!Number.isSafeInteger(desired) || desired < 1 || !Number.isSafeInteger(estimatedInputTokens) || estimatedInputTokens < 0) return undefined;
+  const input = estimatedProviderInput(usage,estimatedInputTokens,previousInputEstimate);
   const headroom = (model?.contextWindow ?? Infinity) - input;
-  const limit = Math.floor(Math.min(previous + Math.min(previous, 8192), model?.maxOutputTokens ?? Infinity, headroom));
+  const limit = Math.floor(Math.min(desired, model?.maxOutputTokens ?? Infinity, headroom));
   return Number.isSafeInteger(limit) && limit > 0 ? limit : undefined;
+}
+
+export function retryOutputTokens(model, usage, estimatedInputTokens, previousInputEstimate = estimatedInputTokens, minimum = 0) {
+  const previous = usage?.outputTokens;
+  const growth = Number.isSafeInteger(previous) && previous > 0 ? previous + Math.min(previous,8192) : 0;
+  return boundedOutputTokens(model, Math.max(minimum,growth), usage, estimatedInputTokens, previousInputEstimate);
 }
 
 function addModelOptions(body, options) {
