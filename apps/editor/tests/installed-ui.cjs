@@ -299,9 +299,22 @@ async function exercise(phase,frame,workspace,vscode,checkpoint) {
 }
 
 exports.chatFrame = chatFrame;
+exports.dismissStartupWarning = async function(page) {
+  // VS Code can leave this sticky warning open after a slow extension host starts.
+  const warning=page.locator(".notifications-toasts .notification-toast")
+    .filter({has:page.getByText("Extension host did not start in 10 seconds, that might be a problem.",{exact:true})})
+    .filter({has:page.getByRole("button",{name:"Reload Window",exact:true})});
+  if (!await warning.isVisible()) return;
+  await warning.hover();
+  await warning.getByRole("toolbar",{name:"Notification Actions",exact:true})
+    .getByRole("button",{name:/^Clear Notification(?: \([^)]+\))?$/}).click();
+  await warning.waitFor({state:"hidden"});
+};
 exports.language=async function(browser,vscode) {
   await vscode.commands.executeCommand("codefactory.open");
-  await require("./language-flow.cjs").verify(await chatFrame(browser),vscode,{fresh,send,reply,native});
+  const frame=await chatFrame(browser);
+  await exports.dismissStartupWarning(frame.page());
+  await require("./language-flow.cjs").verify(frame,vscode,{fresh,send,reply,native});
 };
 exports.advanced = async function(browser,vscode,probe,checkpoint) {
   const workspace=vscode.workspace.workspaceFolders[0].uri.fsPath;

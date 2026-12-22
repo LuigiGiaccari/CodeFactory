@@ -121,6 +121,7 @@ exports.run = async function run(vscode = require("vscode")) {
     phase="model and tool settings";
     if (browser && !process.env.CODEFACTORY_QA_LANGUAGE_ONLY) {
       const frame=await installedUI.chatFrame(browser);
+      await installedUI.dismissStartupWarning(frame.page());
       await budget.verify(frame);
       await modelPicker.verify(frame, "editor result");
       await checkpoint("Provider budget and model selection");
