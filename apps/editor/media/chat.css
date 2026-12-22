@@ -280,7 +280,7 @@ body #mode, body #actPermissions[data-automatic="true"] {
 #permissionStatus:empty { display:none }
 .profile-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.3rem }
 #routerDialog { width:36rem; max-width:94vw; color:inherit; background:var(--surface,var(--vscode-editor-background,Canvas)) }
-#routerPreset { display:block; width:100%; margin-top:.3rem }
+#routerPreset, #routerTarget { display:block; width:100%; margin-top:.3rem }
 #routerOrderHeading { margin:1rem 0 .25rem; font-size:1em }
 #routerHelp, #routerStatus { font-size:.9em; margin:.4rem 0 }
 #routerOrder { padding:.1rem .2rem .1rem 2rem; margin:.6rem 0; max-height:min(42vh,21rem); overflow:auto; scrollbar-gutter:stable }

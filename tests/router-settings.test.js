@@ -132,3 +132,54 @@ test("running conversations and suggestions use a priority saved in another wind
   assert.equal(suggestion.model,"vision");
   assert.deepEqual(calls,["fast","other","vision","other","vision"]);
 });
+
+test("standard routers use independent worker orders, skip larger callers and keep free backups eligible",async t=>{
+  const {workspace,open,profilePath,raw}=await setup(t);
+  const lead="coordinator-70b", haiku="api/claude-haiku-5-5", kimi="api/kimi-k2.6";
+  const qwen="api/qwen-7b", compact="api/gemma-2b";
+  raw.defaultProfile="frontier";
+  raw.models=[{id:lead,priceTier:"free"},{id:haiku,priceTier:"paid"},{id:kimi,priceTier:"free"},
+    {id:qwen,priceTier:"free"},{id:compact,priceTier:"free"},
+    {id:"qwen-1b",priceTier:"paid"},{id:"qwen-3b"}];
+  raw.profiles=["frontier","balance","default"].map(id=>({
+    id,...(id==="default" && {modelId:"provider/auto-free"}),pool:[lead,kimi],sticky:true,rules:[{name:"lead",prefer:[lead]}],
+  }));
+  await fs.writeFile(profilePath,JSON.stringify(raw));
+  const engine=await open();
+  const worker=(profile,extra={})=>engine.route({profile,isSubAgent:true,callerModel:lead,...extra}).candidates;
+  assert.equal(worker("frontier")[0],haiku);
+  assert.equal(worker("balance")[0],kimi);
+  assert.deepEqual(worker("default"),[qwen,compact]);
+  assert.deepEqual(worker("default",{failedModels:[qwen]}),[compact]);
+  assert.deepEqual(worker("default",{callerModel:qwen}),[compact]);
+  assert.deepEqual(worker("default",{callerModel:compact,diagnostic:true}),[]);
+  const edit={workspace,profile:"frontier",priority:[lead],previousPriority:[],subagentPriority:[kimi],previousSubagentPriority:[]};
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(_url,{body})=>{
+    const {model,tools,messages}=JSON.parse(body);
+    calls.push(model);
+    if (model===kimi && !tools) return new Response("",{status:503});
+    const message = !tools ? {content:"Worker finding."} : messages.at(-1).role==="tool" ? {content:messages.at(-1).content} :
+      {tool_calls:[{id:"check",type:"function",function:{name:"consult_model",arguments:JSON.stringify({task:"Check this."})}}]};
+    return Response.json({choices:[{message}]});
+  });
+  await engine.saveRouterPriority(edit);
+  const reopened=await open();
+  assert.deepEqual((await reopened.routerSettings({workspace})).profiles[0].subagents.priority,[kimi]);
+  await assert.rejects(reopened.saveRouterPriority({...edit,previousPriority:[lead]}),/changed/);
+  const result=await reopened.run({workspace,profile:"frontier",prompt:"Get a second opinion."});
+  assert.equal(JSON.parse(result.text).model,haiku);
+  assert.deepEqual(calls,[lead,kimi,haiku,lead]);
+  // New worker settings survive a caller-only save by an older client.
+  await engine.saveRouterPriority({workspace,profile:"frontier",priority:[],previousPriority:[lead]});
+  assert.equal(worker("frontier",{stickyModelId:lead})[0],kimi);
+  await engine.saveRouterPriority({...edit,priority:[],subagentPriority:[],previousSubagentPriority:[kimi]});
+  assert.equal(worker("frontier")[0],haiku);
+  raw.models=raw.models.filter(entry=>![qwen,haiku,kimi].includes(entry.id));
+  for (const group of raw.profiles) group.pool=[lead,compact];
+  await fs.writeFile(profilePath,JSON.stringify(raw));
+  const removed=await open();
+  for (const profile of ["frontier","balance","default"]) {
+    assert.deepEqual(removed.route({profile,isSubAgent:true,callerModel:lead}).candidates,[compact]);
+  }
+});

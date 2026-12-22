@@ -1,6 +1,7 @@
 import { completionOptions } from "./classify.js";
 import { excerpt } from "./continuity.js";
 import { resolveSelection, selectRoute } from "./router.js";
+import { subagentFamilies } from "./subagent-routing.js";
 
 const normalized = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
 
@@ -89,14 +90,18 @@ export const consultModelTool = {type:"function",function:{name:"consult_model",
     model:{type:"string",description:"Requested concrete model ID, display name or alias. Omit for automatic worker selection."},
   },required:["task"],additionalProperties:false}}};
 
-export function workerRoute(config, routing, {draft,requested,task,tokens}) {
+export function workerRoute(config, routing, {draft,requested,task,tokens,callerModel}) {
   const {group,fixed} = resolveSelection(config,routing);
   if (requested !== undefined) requested = requireModel(config,requested);
   const model = requested && assignedInDraft(config,draft,requested) ? requested : fixed;
-  const request = {profile:group.id,model,isSubAgent:true,mode:routing.mode,
+  const request = {profile:group.id,model,isSubAgent:true,callerModel,mode:routing.mode,
     prompt:task,estimatedTokens:tokens,disabledModels:routing.disabledModels,failedModels:routing.failedModels};
   const choice = selectRoute(config,request);
-  const candidates = choice.candidates.filter(id => !choice.excluded.context.includes(id) && (!requested || id === requested));
+  const eligible = choice.candidates.filter(id => !choice.excluded.context.includes(id));
+  // On a standard subagent route the saved order and its backups take
+  // precedence over an eligible model suggested by the coordinator itself.
+  const automatic = !model && eligible.includes(requested) && subagentFamilies(group);
+  const candidates = requested && !automatic ? eligible.filter(id=>id===requested) : eligible;
   if (!candidates.length && requested && requested !== model)
     throw Error("The requested worker is outside the eligible models. Ask the user to name it for this operation.");
   if (!candidates.length) throw Error("The delegated task exceeds the available model context.");
@@ -105,22 +110,25 @@ export function workerRoute(config, routing, {draft,requested,task,tokens}) {
 
 // Reuse the already filtered route, so a failed worker cannot escape a pin or budget.
 export async function tryWorkerModels(candidates, signal, request) {
-  for (const [index,id] of candidates.entries()) {
+  for (const id of candidates) {
     try { return await request(id); }
     catch (error) {
       signal?.throwIfAborted();
-      if (!retryableOperation(error) || index===candidates.length-1) throw error;
+      if (!workerRecovery(candidates,id,error)) throw error;
     }
   }
 }
 
-export function retryableOperation(error) {
+export function retryableOperation(error, retryMissingModel = false) {
+  const details = error.providerDetails;
+  const missingModel = retryMissingModel && error.status === 404 &&
+    (details?.code === "model_not_found" || details?.type === "model_not_found");
   return !error.receivedRefusal && !["refusal","content_filter"].includes(error.providerFinishReason) &&
-    (error.retryable || error.contextOverflow);
+    (error.retryable || error.contextOverflow || missingModel);
 }
 
 export function workerRecovery(candidates,id,error) {
-  if (retryableOperation(error) && candidates.indexOf(id)<candidates.length-1)
+  if (retryableOperation(error,true) && candidates.indexOf(id)<candidates.length-1)
     return "backup_available";
 }
 

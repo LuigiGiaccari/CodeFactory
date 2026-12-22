@@ -34,9 +34,10 @@ export function createChatHost(api) {
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","editSchedule"]);
   const post = (type, data = {}) => api.post({ type, ...data });
   const contextQueryError = (message,error) => post("contextResults",{request:message.request,items:[],error});
-  function onUsageChanged({sessionId:owner}) {
+  function onUsageChanged({sessionId:owner,cost}) {
     if (lifetime.signal.aborted) return;
     activeUsageSession=owner;
+    if (cost) post("cost",{cost});
     post("usageChanged",{conversationKey});
   }
   const approveBudget = pause => api.confirmAction("Raise the conversation budget and continue?",
@@ -228,6 +229,7 @@ export function createChatHost(api) {
     responseDetail = await instance.responseDetail?.({workspace}) ?? "compact";
     const savedTabTextDrafts=[];
     post("ready", {
+      canEditConversationBudget:Boolean(workspace),
       hasProviderBudget: Boolean(instance.providerBudget),
       models, imageRoutes, responseDetail,
       conversationModel:sessionId ? await instance.conversationModel?.({workspace,sessionId}) : undefined,
@@ -255,7 +257,7 @@ export function createChatHost(api) {
     void refreshProviderBudget(instance);
     await postState(instance);
     await showSchedule(instance);
-    if (sessionId && instance.conversationCost)
+    if (instance.conversationCost)
       post("cost", { cost: await instance.conversationCost({ workspace, sessionId, includeModels:true }) });
   }
   async function refreshSession(id) {
@@ -424,7 +426,8 @@ export function createChatHost(api) {
         const {profile,priority,previousPriority,ticket} = message;
         if (message.type === "setSuggestionModel")
           await instance.suggestionModel({workspace,model:message.model,previousModel:message.previousModel});
-        const settings = message.type === "saveRouterSettings" ? await instance.saveRouterPriority({workspace,profile,priority,previousPriority}) :
+        const settings = message.type === "saveRouterSettings" ? await instance.saveRouterPriority({workspace,profile,priority,previousPriority,
+          ...(message.subagentPriority !== undefined && {subagentPriority:message.subagentPriority,previousSubagentPriority:message.previousSubagentPriority})}) :
           await instance.routerSettings({workspace});
         post("routerSettings",{conversationKey,ticket,...settings,
           ...(instance.suggestionModel && {suggestionModel:await instance.suggestionModel({workspace}),

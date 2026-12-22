@@ -74,6 +74,25 @@ function conversationInsights(by,post,estimateDraft,desktop) {
     if (parts.length) return parts.join(" · ");
     return row?.calls || row?.importedTotals ? "Cost unknown" : "No charges recorded";
   }
+  const budgetButton = by("editConversationBudget");
+  function renderComposerBudget() {
+    if (!cost) {
+      budgetButton.textContent = "Cost — / —";
+      return;
+    }
+    const {budget,currencies=[]} = cost;
+    const partial = cost.partialHistory || cost.unknownCalls || (!currencies.length && (cost.importedTotals || cost.calls));
+    const amount = group => (group.estimatedCalls || group.importedSources?.estimated ? "~" : "")+charge(group.currency,group.total);
+    // The engine compares only charges in the limit's currency. Show other
+    // currencies separately without implying an exchange rate.
+    const counted = budget ? currencies.filter(group=>group.currency===budget.currency) : currencies;
+    const other = budget ? currencies.filter(group=>group.currency!==budget.currency).map(amount) : [];
+    const spent = counted.map(amount).join(" + ") || (partial ? "Unknown" : budget ? charge(budget.currency,0) : "0");
+    const limit = budget ? budget.currency+" "+budget.amount : "Unlimited";
+    budgetButton.textContent = ["Cost "+spent+" / "+limit,...other,...(partial && spent!=="Unknown" ? ["partial cost"] : [])].join(" · ");
+    budgetButton.title = costText(cost,true)+". "+(budget ? "Spending limit "+limit+"." : "No spending limit.")+
+      (budgetButton.disabled ? " Choose a workspace to edit." : " Edit conversation spending limit.");
+  }
   function modelRows() {
     const body = by("insightModels");
     body.replaceChildren();
@@ -138,6 +157,7 @@ function conversationInsights(by,post,estimateDraft,desktop) {
     return explanation;
   }
   function render() {
+    renderComposerBudget();
     const total = cost?.tokens?.totalTokens;
     const callCount=cost?.importedTotals || cost?.partialHistory ? calls(cost.calls)+" recorded" : calls(cost?.calls ?? 0);
     // VS Code also displays totals in its always-visible usage strip.
@@ -187,7 +207,9 @@ function conversationInsights(by,post,estimateDraft,desktop) {
     modelRows();
   }
   const openButton = by("openInsights");
-  openButton.onclick = () => { dialog.showModal(); requests.open(); render(); estimateDraft(); };
+  function openUsage(editBudget) { dialog.showModal(); requests.open(editBudget); render(); estimateDraft(); }
+  openButton.onclick = () => openUsage(false);
+  budgetButton.onclick = () => openUsage(true);
   openButton.disabled = false;
   by("closeInsights").onclick = () => dialog.close();
   detail.onchange = () => post("setResponseDetail",{value:detail.value});
@@ -197,13 +219,18 @@ function conversationInsights(by,post,estimateDraft,desktop) {
       gitReview(message);
       const snapshot=requests.receive(message);
       if (snapshot) { cost=snapshot; render(); }
-      if (message.type === "clear") { cost=compact=estimate=undefined; }
+      if (message.type === "clear") {
+        cost=compact=estimate=undefined;
+        budgetButton.disabled=true;
+        budgetButton.title="Edit conversation spending limit";
+      }
       if (message.type === "cost") cost=message.cost;
       if (message.type === "workflowState") compact=message.state?.compaction;
       if (message.type === "ready" || message.type === "responseDetail") {
         detail.value=message.responseDetail ?? message.value ?? "compact";
         if (message.type === "responseDetail") estimateDraft();
       }
+      if (message.type === "ready") budgetButton.disabled=!message.canEditConversationBudget;
       if (["clear","cost","workflowState"].includes(message.type)) render();
     },
   };
@@ -544,12 +571,19 @@ function requestUsage(by,post,history,displayedEstimate) {
     if (!output.childElementCount) output.textContent=query && requests.length ? "No matching sections." : "No request previews in memory.";
     select(0,true);
   }
-  function open() {
+  const budgetSection=by("usageBudgetDetails"), budgetSummary=budgetSection.querySelector("summary");
+  let focusBudget=false;
+  function open(editBudget=false) {
     loaded=false;
     by("copySummary").disabled=by("saveSummary").disabled=true;
     by("summaryStatus").textContent="";
     by("saveBudget").disabled=true;
     if (editBaseline===undefined) currency.disabled=amount.disabled=true;
+    focusBudget=editBudget;
+    if (editBudget) {
+      budgetSection.open=true;
+      budgetSummary.focus();
+    }
     page(undefined,undefined);
   }
   search.oninput=draw;
@@ -627,6 +661,9 @@ function requestUsage(by,post,history,displayedEstimate) {
     by("insightStart").textContent=Number.isFinite(start) ? new Date(start).toLocaleString() : "Unavailable";
     refreshBudget();
     displayBudgetEdit();
+    if (running && editBaseline===undefined) by("budgetStatus").textContent+=" You can save after this turn finishes.";
+    if (focusBudget && !amount.disabled && document.activeElement===budgetSummary) amount.focus();
+    focusBudget=false;
     draw();
     updateLive();
     return m.cost;

@@ -59,6 +59,7 @@
   <ul id="pendingTurns" aria-label="Pending messages" hidden></ul>
 </div>
 <div class="prompt-tools">
+  <button id="editConversationBudget" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="Edit conversation spending limit" disabled>Cost — / —</button>
   <select id="mode" aria-label="Conversation mode" title="Conversation mode"><option value="ask">Ask</option><option value="plan">Plan</option><option value="act" selected>Act</option></select>
   <button id="actPermissions" type="button" aria-haspopup="dialog" aria-controls="actPermissionsDialog" hidden>Permissions</button>
   <button type="button" id="customizations" aria-haspopup="dialog" aria-controls="customizationsDialog" disabled>Skills &amp; agents</button>
@@ -224,6 +225,8 @@
   <select id="routerPreset"></select>
   <section id="routerEditor" hidden aria-labelledby="routerOrderHeading">
     <h3 id="routerOrderHeading">Model order</h3>
+    <label for="routerTarget">Choose models for</label>
+    <select id="routerTarget"><option value="conversation">Conversation</option><option value="subagents">Subagents</option></select>
     <p class="settings-unsaved" id="routerUnsaved" aria-live="polite" hidden>Unsaved changes</p>
     <p id="routerHelp"></p>
     <ol id="routerOrder" aria-label="Model order"></ol>

@@ -4,10 +4,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { outsideWorkspace } from "./private-directory.js";
 import { readJson, updateFile } from "./private-json.js";
+import { presetPriorities } from "./router.js";
+import { subagentPolicy } from "./subagent-routing.js";
 
 function checkedOrders(data) {
+  const ids = list => Array.isArray(list) && list.every(id => typeof id === "string");
   if (!data || typeof data !== "object" || Array.isArray(data) ||
-      !Object.values(data).every(ids => Array.isArray(ids) && ids.every(id => typeof id === "string")))
+      !Object.values(data).every(value => ids(value) || value && ids(value.priority) && ids(value.subagentPriority)))
     throw Error("Invalid saved router priorities.");
   return data;
 }
@@ -29,10 +32,16 @@ export function routerPreferences(home, profilePath, config) {
       const catchAll = group.rules.find(rule => Object.keys(rule.match ?? {}).length === 0);
       const defaults = [...new Set(catchAll?.prefer ?? [])].filter(id => pool.includes(id));
       const defaultOrder = defaults.length ? defaults : [...pool];
-      const saved = Object.hasOwn(orders,group.id) ? orders[group.id] : [];
+      const saved = presetPriorities(orders,group.id);
       // The provider may have retired models or moved them to another preset.
-      const priority = [...new Set(saved.filter(id => pool.includes(id)))];
-      return {id:group.id, ...(group.modelId !== undefined && {modelId:group.modelId}), pool, defaultOrder, priority};
+      const priority = [...new Set(saved.priority.filter(id => pool.includes(id)))];
+      const workers = subagentPolicy(config,group);
+      const workerPool = workers ?? pool;
+      const rule = group.rules.find(rule => rule.match?.worker === true);
+      const workerDefaults = workers ?? [...new Set(rule?.prefer ?? catchAll?.prefer ?? [])].filter(id => workerPool.includes(id));
+      const subagents = {pool:workerPool,defaultOrder:workerDefaults.length ? workerDefaults : workerPool,
+        priority:[...new Set(saved.subagentPriority.filter(id => workerPool.includes(id)))]};
+      return {id:group.id, ...(group.modelId !== undefined && {modelId:group.modelId}), pool, defaultOrder, priority, subagents};
     });
     return {defaultProfile:config.defaultProfile,profiles};
   }
@@ -72,17 +81,24 @@ export function routerPreferences(home, profilePath, config) {
         },"Routing preset",2000);
       },
       async routerSettings({workspace} = {}) { return settings(await read(workspace)); },
-      async saveRouterPriority({workspace,profile,priority,previousPriority}) {
+      async saveRouterPriority({workspace,profile,priority,previousPriority,subagentPriority,previousSubagentPriority}) {
         return updateFile(await outsideWorkspace(file,workspace),{},data => {
           const current = settings(checkedOrders(data)).profiles.find(group => group.id === profile);
           if (!current) throw Error("Choose a configured routing preset.");
-          if (!Array.isArray(priority) || priority.length > current.pool.length ||
-              !priority.every(id => current.pool.includes(id)) || new Set(priority).size !== priority.length)
-            throw Error("Choose each preferred model once from this routing preset.");
-          if (!Array.isArray(previousPriority) || previousPriority.length !== current.priority.length ||
-              !current.priority.every((id,index) => previousPriority[index] === id))
-            throw Error("Router priority changed. Reload the settings and try again.");
-          if (priority.length) Object.defineProperty(data,profile,{value:[...priority],enumerable:true,configurable:true});
+          function validate(order,previous,{pool,priority}) {
+            if (!Array.isArray(order) || order.length > pool.length ||
+                !order.every(id => pool.includes(id)) || new Set(order).size !== order.length)
+              throw Error("Choose each preferred model once from this routing preset.");
+            if (!Array.isArray(previous) || previous.length !== priority.length ||
+                !priority.every((id,index) => previous[index] === id))
+              throw Error("Router priority changed. Reload the settings and try again.");
+          }
+          validate(priority,previousPriority,current);
+          if (subagentPriority !== undefined || previousSubagentPriority !== undefined)
+            validate(subagentPriority,previousSubagentPriority,current.subagents);
+          const workers = subagentPriority ?? current.subagents.priority;
+          if (priority.length || workers.length) Object.defineProperty(data,profile,{
+            value:workers.length ? {priority,subagentPriority:workers} : priority,enumerable:true,configurable:true});
           else delete data[profile];
           return settings(data);
         },"Router settings",2000);
