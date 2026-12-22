@@ -204,8 +204,6 @@ exports.run = async function run(vscode = require("vscode")) {
       }
       phase="advanced workflows";
       await installedUI.advanced(browser,vscode,probe);
-      phase="editor language service";
-      await installedUI.language(browser,vscode);
     } else if (port) {
       const frame=await installedUI.chatFrame(browser);
       await frame.locator("#sessions option").nth(1).waitFor({ state: "attached" });

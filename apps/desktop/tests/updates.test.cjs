@@ -86,6 +86,46 @@ test("normal quit drains turn writes across tabs and arms install-on-exit only a
   assert.deepEqual([prevented, quits, installs], [2,1,1]);
 });
 
+test("window close waits for tab draft publication and keeps a failed draft editable", async () => {
+  const activity = createDesktopActivity();
+  let prevented = 0, closed = 0;
+  const close = () => activity.willCloseWindow({preventDefault: () => prevented++}, close, () => closed++);
+  const first = Promise.withResolvers();
+  const failed = activity.track("closeSavedConversationTab", first.promise);
+  close();
+  close();
+  first.reject(Error("Unable to publish draft"));
+  await assert.rejects(failed, /publish draft/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([prevented, closed], [2,0]);
+
+  const retry = Promise.withResolvers();
+  const saved = activity.track("closeSavedConversationTab", retry.promise);
+  close();
+  close();
+  assert.equal(closed, 0);
+  retry.resolve();
+  await saved;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([prevented, closed], [4,1]);
+});
+
+test("a later failing tab save cancels a close waiting on another tab", async () => {
+  const activity = createDesktopActivity();
+  const first = Promise.withResolvers(), later = Promise.withResolvers();
+  let closed = 0;
+  const close = () => activity.willCloseWindow({preventDefault() {}}, close, () => closed++);
+  const firstSave = activity.track("closeSavedConversationTab", first.promise);
+  close();
+  const laterSave = activity.track("closeSavedConversationTab", later.promise);
+  later.reject(Error("The second draft could not be saved"));
+  await assert.rejects(laterSave, /second draft/);
+  first.resolve();
+  await firstSave;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(closed, 0);
+});
+
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "cf-desktop-update-"));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));

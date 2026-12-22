@@ -218,7 +218,9 @@ def main():
                         else:
                             run(sys.executable,"apps/editor/package.py")
                             package = snapshot / f"apps/editor/dist/CodeFactory-Editor-{version}.vsix"
-                            run(sys.executable,"apps/editor/tests/installed.py",editor,package,tmp/"editor-test",timeout=660)
+                            for editor_group in ("workflows","language"):
+                                run(sys.executable,"apps/editor/tests/installed.py",editor,package,tmp/"editor-test",
+                                    "--group",editor_group,timeout=660)
                             prefix = "extension/engine/"
                             license_path = "extension/LICENSE.txt"
                         digest = inspect_package(package,prefix,license_path,snapshot,marker)
