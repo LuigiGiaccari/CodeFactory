@@ -77,4 +77,20 @@ test("workspace job history includes a project action started before the first c
   assert.deepEqual((await listWorkspaceJobs(home,workspace)).map(row=>[row.id,row.sessionId,row.state]),[[job.id,sessionId,"succeeded"]]);
   assert.deepEqual(await listWorkspaceJobs(home,other),[]);
   assert.deepEqual(await listSessions(home,workspace),[]);
+  const draftTitle="Check the setup output";
+  await withSession(home,workspace,sessionId,async(session,_root,save)=>{
+    delete session.promptDraft;
+    session.firstDraftTitle=draftTitle;
+    await save();
+  });
+  assert.equal((await listSessions(home,workspace))[0].title,draftTitle);
+  await withSession(home,workspace,sessionId,async(session,_root,save)=>{
+    session.firstDraftEmpty=true;
+    await save();
+  });
+  assert.deepEqual(await listSessions(home,workspace),[]);
+  const [selected]=await listSessions(home,workspace,undefined,false,sessionId);
+  assert.equal(selected.title,draftTitle);
+  assert.equal(selected.firstDraftEmpty,true);
+  assert.deepEqual((await listWorkspaceJobs(home,workspace)).map(row=>[row.id,row.title]),[[job.id,draftTitle]]);
 });

@@ -277,6 +277,10 @@ function inferenceHistory(by,desktop) {
   const groups=[["read","Cache read"],["write","Cache write"],["input","Uncached input"],["output","Output"],["unclassified","Unclassified"]];
   const modelKey=model => model == null ? "unknown" : "model:"+model;
   const number=value=>Number.isFinite(value)?value.toLocaleString():"unreported";
+  function duration(ms) {
+    if (!Number.isFinite(ms) || ms < 0) return "Not recorded";
+    return ms < 1000 ? number(ms)+" ms" : (ms/1000).toLocaleString(undefined,{maximumFractionDigits:2})+" s";
+  }
   let cost, page=[], selected, cursor, earlier, back=[], currentModels, failedOnly=false, loadingFilter=false;
   const single=desktop && by("singleInference");
   function showBreakdown(expanded) {
@@ -294,8 +298,7 @@ function inferenceHistory(by,desktop) {
     }
     if (!call) return;
     by("singleInferenceModel").textContent=call.model || "Unattributed";
-    by("singleInferenceDuration").textContent=Number.isFinite(call.durationMs) ?
-      (call.durationMs<1000 ? number(call.durationMs)+" ms" : (call.durationMs/1000).toLocaleString(undefined,{maximumFractionDigits:2})+" s") : "Not recorded";
+    by("singleInferenceDuration").textContent=duration(call.durationMs);
     const derivedTotal=call.usage?.inputTokens+call.usage?.outputTokens;
     by("singleInferenceTokens").textContent=number(call.usage?.totalTokens ?? (Number.isSafeInteger(derivedTotal) ? derivedTotal : undefined));
     by("singleInferenceCost").textContent=Number.isFinite(call.cost?.amount) ?
@@ -305,7 +308,7 @@ function inferenceHistory(by,desktop) {
   function describe(call) {
     const mix=call.tokenMix, usage=call.usage;
     const values=[usage?.cachedInputTokens,usage?.cacheWriteTokens,mix?.inputReported ? mix.input : undefined,usage?.outputTokens,mix?.unclassified];
-    return "Call "+call.index+" · "+(call.model || "Unattributed")+" · "+call.kind+" · "+call.status+" · "+
+    return "Call "+call.index+" · "+(call.model || "Unattributed")+" · "+call.kind+" · "+call.status+" · Duration: "+duration(call.durationMs)+" · "+
       groups.map(([,label],i)=>label+" "+number(values[i])).join(" · ")+
       " · "+(Number.isFinite(call.cost?.amount) ? call.cost.currency+" "+call.cost.amount+" "+call.cost.source : "Cost unknown");
   }

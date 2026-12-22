@@ -3,6 +3,8 @@
   const dialog=by("workspaceSchedulesDialog"), list=by("workspaceScheduleList"), status=by("workspaceScheduleStatus");
   const form=by("workspaceScheduleForm"), time=by("workspaceScheduleAt"), save=by("workspaceScheduleSave");
   const refresh=by("workspaceScheduleRefresh");
+  const prompt=by("workspaceSchedulePrompt"), runs=by("workspaceScheduleRuns"), interval=by("workspaceScheduleInterval");
+  runs.oninput=()=>{interval.disabled=runs.valueAsNumber<=1;};
   let revision=0, selected, action, timer, clock, saving=false;
   const localFormat = new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",
     minute:"2-digit",second:"2-digit",timeZoneName:"short"});
@@ -35,13 +37,18 @@
     list.hidden=true;
     refresh.hidden=true;
     status.textContent="";
-    const reschedule=kind==="reschedule";
-    by("workspaceScheduleSelection").textContent=(reschedule ? "Reschedule " : "Cancel follow-up for ")+(row.title || "Untitled conversation");
-    by("workspaceScheduleDate").hidden=time.disabled=!reschedule;
-    save.textContent=reschedule ? "Save time" : "Cancel follow-up";
+    const editing=kind==="edit", fields=by("workspaceScheduleFields");
+    by("workspaceScheduleSelection").textContent=(editing ? "Edit follow-up for " : "Cancel follow-up for ")+(row.title || "Untitled conversation");
+    fields.hidden=fields.disabled=!editing;
+    save.textContent=editing ? "Save changes" : "Cancel follow-up";
+    prompt.value=row.prompt;
+    runs.value=row.remaining;
+    interval.value=row.intervalMinutes;
+    interval.disabled=row.remaining===1;
     const date=new Date(row.nextAt);
     time.value=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
-    (reschedule ? time : by("workspaceScheduleBack")).focus();
+    time.defaultValue=time.value;
+    (editing ? prompt : by("workspaceScheduleBack")).focus();
     ++revision;
     clearTimeout(timer);
   }
@@ -64,10 +71,10 @@
     const meta=document.createElement("div");
     meta.append(location,node("small",row.remaining+" run"+(row.remaining===1 ? "" : "s")+" remaining"+
       (row.remaining>1 ? " · every "+row.intervalMinutes+" min" : "")));
-    const reschedule=node("button","Reschedule");
-    reschedule.type="button";
-    reschedule.dataset.action="reschedule";
-    reschedule.onclick=()=>edit(row,"reschedule");
+    const editButton=node("button","Edit follow-up");
+    editButton.type="button";
+    editButton.dataset.action="edit";
+    editButton.onclick=()=>edit(row,"edit");
     const more=node("button","⋯");
     more.type="button";
     more.dataset.action="more";
@@ -81,7 +88,7 @@
     cancel.autofocus=true;
     cancel.onclick=()=>{ menu.hidePopover(); edit(row,"cancel"); };
     menu.append(cancel);
-    footer.append(meta,reschedule,more,menu);
+    footer.append(meta,editButton,more,menu);
     li.append(header,prompt,footer);
     return li;
   }
@@ -136,8 +143,8 @@
   form.onsubmit=async event=>{
     event.preventDefault();
     if (!selected || saving) return;
-    const nextAt=new Date(time.value).getTime();
-    if (action==="reschedule" && (!Number.isFinite(nextAt) || nextAt<=Date.now())) {
+    const nextAt=time.value===time.defaultValue ? selected.nextAt : new Date(time.value).getTime();
+    if (action==="edit" && (!Number.isFinite(nextAt) || nextAt<=Date.now())) {
       status.textContent="Choose a next run in the future.";
       time.focus();
       return;
@@ -147,8 +154,9 @@
     const closeButton=dialog.querySelector('form[method="dialog"] button');
     closeButton.disabled=true;
     try {
-      await api.workspaceSchedules({action,sessionId,projectId,folder,treeId,expected:{id,nextAt:previous,remaining},nextAt});
-      const message=action==="cancel" ? "Follow-up canceled." : "Follow-up rescheduled.";
+      await api.workspaceSchedules({action,sessionId,projectId,folder,treeId,expected:{id,nextAt:previous,remaining},nextAt,
+        prompt:prompt.value,remaining:runs.valueAsNumber,intervalMinutes:interval.valueAsNumber});
+      const message=action==="cancel" ? "Follow-up canceled." : "Follow-up updated.";
       showList();
       refresh.focus();
       await load(message);

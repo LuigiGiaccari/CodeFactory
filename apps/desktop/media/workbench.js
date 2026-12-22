@@ -5,7 +5,6 @@ function createImagePaste(by, updateSend) {
   window.codefactory.onMessage(message => {
     if (message.type === "clear") conversationKey = undefined;
     if (message.type === "location" || message.type === "running") conversationKey = message.conversationKey;
-    if (message.type === "batchAttached") status.textContent = message.summary;
   });
   const composer = by("composer");
   composer.addEventListener("dragover", event => {
@@ -510,9 +509,11 @@ function createAttachmentChips(by, post, review) {
           if (api.secondary && (document.getElementById("prompt").value.trim() ||
               document.querySelector("#attachment button, #pastedText summary"))) {
             const saved=!!document.getElementById("sessions").value;
-            document.getElementById("saveCloseConversationTab").hidden=!saved;
+            const workspace=!!document.getElementById("welcomeWorkspace").hidden;
+            document.getElementById("saveCloseConversationTab").hidden=!workspace;
             document.getElementById("closeConversationTabStatus").textContent=saved
-              ? "Save to continue this draft when you reopen the conversation." : "This new conversation has no saved history to reopen.";
+              ? "Save to continue this draft when you reopen the conversation." : workspace
+                ? "Save this first message as a draft in Chats." : "Choose a workspace to save this draft in Chats.";
             confirmClose.showModal();
           }
           else close();
