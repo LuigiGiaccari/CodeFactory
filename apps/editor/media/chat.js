@@ -423,6 +423,7 @@ function conversationCitation(label,target) {
   let selectedPreset = "", missingPreset = false, savingPreset = false;
   let presetLabels = new Map();
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
+  const transcriptFind = editor ? undefined : window.createTranscriptFind?.(chat);
   const agents = subagentInspector(chat,by("subagentCount"),(start,id)=>
     post("subagentConversation",{conversationKey:reportingKey,start,id}));
   let schedule, reservedSchedule;
@@ -1542,7 +1543,7 @@ function conversationCitation(label,target) {
         if (!editor && transport.secondary) localStorage.removeItem("codefactory.draft."+m.draftKey+suffix);
       }
     } else if (m.type === "clear") {
-      transcript?.search.close(false);
+      transcriptFind?.close(false);
       agents.reset();
       submittedDraft=undefined;
       if (reservedSchedule) { reservedSchedule = undefined; lock(false); }
@@ -1608,7 +1609,7 @@ function conversationCitation(label,target) {
       if (m.conversationKey!==reportingKey) return;
       by("earlier").disabled=locked;
       historyGap?.removeAttribute("aria-busy");
-      transcript?.search.failed(m.message);
+      transcriptFind?.failed(m.message);
       status.textContent=m.message;
     } else if (m.type === "historyPage") {
       if (m.conversationKey!==undefined && m.conversationKey!==reportingKey) return;

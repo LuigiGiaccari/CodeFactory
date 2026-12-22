@@ -18,7 +18,10 @@ function protectedPasteRewrite(full,ranges) {
   const markers=editable.filter(part=>part.marker);
   const draft=editable.map(part=>part.marker || part.text).join("").trim();
   const leading=parts[first].text.match(/^\s*/)[0], trailing=parts[last].text.match(/\s*$/)[0];
-  return {draft,interleaved:markers.length>0, apply(rewritten) {
+  const display=part=>part.label || part.text;
+  const comparisonFrame={prefix:parts.slice(0,first).map(display).join("")+leading,
+    suffix:trailing+parts.slice(last+1).map(display).join(""),markers:markers.map(part=>[part.marker,part.label])};
+  return {draft,interleaved:markers.length>0,comparisonFrame, apply(rewritten) {
     const result=parts.slice(0,first);
     result.push({text:leading});
     let start=0;

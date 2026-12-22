@@ -56,17 +56,17 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   assert.equal(await suggestion.inputValue(),other);
   await suggestion.selectOption(original);
   await saved.waitFor();
-  const reset = page.locator("#routerReset"), resetLabel = await reset.textContent();
-  await reset.click();
+  const mode = page.locator("#routerOrderMode"), previousMode = await mode.inputValue();
+  await mode.selectOption(previousMode === "custom" ? "automatic" : "custom");
   assert.ok(await page.locator("#routerUnsaved").isVisible());
   await close.press("Escape");
   await keep.click();
-  assert.notEqual(await reset.textContent(),resetLabel);
+  assert.notEqual(await mode.inputValue(),previousMode);
   await close.click();
   await page.locator("#settingsDiscard").click();
   await openSettings("routerSettings");
   await page.locator("#suggestionModel:enabled").waitFor();
-  assert.equal(await reset.textContent(),resetLabel);
+  assert.equal(await mode.inputValue(),previousMode);
   await close.click();
   if (await page.locator("#closeSettings").isVisible()) await page.locator("#closeSettings").click();
 

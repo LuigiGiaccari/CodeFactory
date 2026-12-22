@@ -83,6 +83,7 @@
         <input id="prWatchUrl" type="url" required placeholder="https://github.com/owner/repo/pull/42">
         <button type="submit">Pin PR</button>
       </form>
+      <p id="prWatchOffline" class="side-muted" role="status" hidden></p>
       <ul id="prWatchList" aria-label="Watched pull requests"></ul>
       <p id="prWatchStatus" class="side-muted" role="status"></p>
       <button id="prWatchRefresh" type="button" class="side-small">Refresh pull requests</button>
@@ -243,7 +244,7 @@
     <div id="sidePreviewHeader">
       <div id="readerIdentity">
         <h1 id="readerFilename"></h1>
-        <span id="readerFolder"></span>
+        <span class="reader-folder-clip"><bdi id="readerFolder" dir="ltr"></bdi></span>
       </div>
       <div id="sidePreviewActions" role="group" aria-label="File preview actions">
         <button id="sideWrapLines" type="button" aria-label="Wrap lines" title="Wrap lines" aria-pressed="false" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5h15 M2.5 9h11.3a3 3 0 0 1 0 6H9m2.5-2.5L9 15l2.5 2.5 M2.5 14.5h3"/></svg></button>
@@ -293,11 +294,19 @@
 </section>
 <dialog id="multiFolderDialog" aria-labelledby="multiFolderTitle"><form method="dialog">
   <h2 id="multiFolderTitle">New multi-folder chat</h2>
-  <label for="projectPrimary">Writable folder for edits and commands</label>
-  <select id="projectPrimary"></select>
-  <fieldset id="projectReadFolders"><legend>Additional folders to read and search</legend></fieldset>
-  <button type="submit" value="cancel">Cancel</button>
-  <button id="startMultiChat" type="submit" value="start" disabled>Create conversation</button>
+  <div class="scope-body">
+    <div class="scope-primary">
+      <label for="projectPrimary">Writable folder for edits and commands</label>
+      <select id="projectPrimary" aria-describedby="projectPrimaryParent"></select>
+      <small id="projectPrimaryParent" class="scope-parent"></small>
+    </div>
+    <fieldset id="projectReadFolders"><legend>Additional folders to read and search</legend></fieldset>
+  </div>
+  <footer class="scope-actions">
+    <span id="projectScopeCount" role="status"></span>
+    <button type="submit" value="cancel">Cancel</button>
+    <button id="startMultiChat" type="submit" value="start" disabled>Create conversation</button>
+  </footer>
 </form></dialog>
 <dialog id="newProjectDialog" aria-labelledby="newProjectHeading">
   <h2 id="newProjectHeading">New project</h2>

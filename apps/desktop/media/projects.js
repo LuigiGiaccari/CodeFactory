@@ -289,22 +289,44 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   };
 
   function showReadFolders(selected) {
+    by("projectPrimaryParent").textContent=parentPath(primary.value);
+    primary.title=primary.value;
     for (const label of choices.querySelectorAll("label")) label.remove();
     for (const path of project.folders.filter(path => path !== primary.value && !missing.has(path))) {
       const label = document.createElement("label"), input = document.createElement("input");
       input.type = "checkbox";
       input.value = path;
       input.checked=selected.includes(path);
-      label.append(input,document.createTextNode(path));
+      input.setAttribute("aria-label",path);
+      label.title=path;
+      const name=document.createElement("strong"), parent=document.createElement("small");
+      name.textContent=folderName(path);
+      parent.className="scope-parent";
+      parent.textContent=parentPath(path);
+      label.append(input,name,parent);
       choices.append(label);
     }
     choices.onchange();
   }
   const readFolders=()=>Array.from(choices.querySelectorAll(":checked"),input=>input.value);
-  choices.onchange=()=>{by("startMultiChat").disabled=!primary.value || !choices.querySelector(":checked");};
+  choices.onchange=()=>{
+    const count=readFolders().length;
+    by("projectScopeCount").textContent=count+" read folder"+(count===1 ? "" : "s")+" selected";
+    by("startMultiChat").disabled=!primary.value || !count;
+  };
   primary.onchange=()=>showReadFolders(readFolders());
+  function parentPath(path) {
+    const base=path.replace(/[\\/]+$/,"");
+    const end=Math.max(base.lastIndexOf("/"),base.lastIndexOf("\\"));
+    if (end<0) return "";
+    return end===2 && /^[A-Za-z]:/.test(base) ? base.slice(0,3) : base.slice(0,end) || base[0];
+  }
   function setFolderChoices(available,selected,reads) {
-    primary.replaceChildren(...available.map(path=>new Option(path,path)));
+    primary.replaceChildren(...available.map(path=>{
+      const name=folderName(path);
+      const duplicate=available.some(other=>other!==path && folderName(other)===name);
+      return new Option(duplicate ? name+" · "+parentPath(path) : name,path);
+    }));
     primary.value=selected;
     showReadFolders(reads);
   }
