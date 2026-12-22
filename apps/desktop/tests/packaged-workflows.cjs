@@ -79,17 +79,21 @@ function provider() {
   return {server,calls,probe,subagents,followupCount:()=>followupCalls};
 }
 
-async function queueApproval(app, choices) {
-  await app.evaluate(({dialog},labels)=>{
-    const original=dialog.showMessageBox;
+async function queueApproval(app, choices, {capture=false}={}) {
+  const install=({dialog},{labels,capture})=>{
+    const original=dialog.showMessageBox, confirmations=[];
     dialog.showMessageBox=async (_owner,options)=>{
       const expected=labels.shift();
       const index=options.buttons.indexOf(expected);
       if (index<0 || options.type!=="question" || options.defaultId!==0 || options.cancelId!==0) throw Error("Unexpected approval choices");
+      if (capture) confirmations.push({at:Date.now(),message:options.message,detail:options.detail});
       if (!labels.length) dialog.showMessageBox=original;
       return {response:index,checkboxChecked:false};
     };
-  },choices);
+    return confirmations;
+  };
+  const args={labels:choices,capture};
+  return capture ? app.evaluateHandle(install,args) : app.evaluate(install,args);
 }
 
 async function send(page,text) {

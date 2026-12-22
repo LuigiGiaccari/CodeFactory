@@ -1788,7 +1788,13 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("treeApply").disabled,false);
     ui.click("treeApply");
     assert.equal(ui.sent.at(-1).id,tree.id);
+    const status=ui.get("treesDialog[role=status]");
+    ui.receive({type:"worktreeProgress",id:tree.id,text:"Checking the primary workspace…"});
+    ui.receive({type:"worktreeProgress",id:"other-tree",text:"Staging changes…"});
+    assert.equal(status.textContent,"Checking the primary workspace…");
     ui.click("closeTrees");
+    ui.receive({type:"worktreeProgress",id:tree.id,text:"Staging changes…"});
+    assert.equal(status.textContent,"Checking the primary workspace…");
 
     ui.click("rules");
     assert.equal(ui.active(),"rulesDialog");
