@@ -91,6 +91,56 @@ test("an ordinary stop at 4096 output tokens completes in one call", async t => 
   assert.equal((await saved(result.sessionId)).outcome, "complete");
 });
 
+for (const interrupted of [false,true]) {
+  test(`an untouched suffix request can move to another eligible model after a transient failure (interrupted=${interrupted})`, async t => {
+    const prefix = "Stored result: ", suffix = "three.";
+    const {calls, run, saved, workspace} = await setup(t, n => {
+      if (n === 1) return completion({tool_calls:[{id:"file",type:"function",
+        function:{name:"write_file",arguments:JSON.stringify({path:"count.txt",content:"3"})}}]},"tool_calls");
+      if (n === 2) return interrupted ? incompleteStream(prefix) : completion({content:prefix},"length");
+      if (n === 3) return Response.json({error:{message:"private-transient-marker"}},{status:503});
+      return completion({content:suffix},"stop");
+    }, {}, {maxToolRounds:1,backups:[{id:"backup"},{id:"reserve"}]});
+    let visible = "", writes = 0;
+    const result = await run({prompt:"Write the count file and give me its result.",onText:text => { visible += text; },
+      approveEdit() { writes++; return true; }});
+    const recovered = interrupted ? "reserve" : "backup";
+    assert.deepEqual(calls.map(c => c.model),["sample","sample",interrupted ? "backup" : "sample",recovered]);
+    assert.ok(calls.slice(2).every(c => !c.tools && c.messages.at(-2).content.endsWith(prefix)));
+    assert.deepEqual(calls[3].messages,calls[2].messages);
+    assert.equal(writes,1);
+    assert.equal(await fs.readFile(path.join(workspace,"count.txt"),"utf8"),"3");
+    assert.equal(result.text,visible);
+    assert.equal(visible,prefix + suffix);
+    assert.equal(result.model,recovered);
+    const session = await saved(result.sessionId), turn = session.restartTurns.at(-1);
+    assert.deepEqual(session.messages.map(m => m.role),["user","assistant","tool","assistant"]);
+    assert.equal(session.messages.at(-1).content,visible);
+    assert.deepEqual(session.ledger.map(c => c.status),["success",interrupted ? "failed" : "success","failed","success"]);
+    assert.equal(turn.providerFailures.at(-1).fallbackDecision.reason,"resume_with_backup");
+    assert.doesNotMatch(JSON.stringify(turn.providerFailures),/private-transient-marker|Stored result/);
+  });
+}
+
+for (const failure of ["unauthorized","nestedCredential","filtered","unexpectedTool"]) {
+  test(`a terminal ${failure} on the suffix preserves the checkpoint and prevents further dispatch`, async t => {
+    const {calls,run,saved} = await setup(t,n => {
+      if (n === 1) return completion({content:"Saved prefix."},"length");
+      if (failure === "unauthorized") return Response.json({error:{message:"Access denied."}},{status:403});
+      if (failure === "nestedCredential") return Response.json({error:{type:"authentication_error",code:"invalid_api_key"}},{status:503});
+      if (failure === "filtered") return completion({content:""},"content_filter");
+      return completion({tool_calls:[{id:"forbidden",type:"function",function:{name:"write_file",arguments:"{}"}}]},"tool_calls");
+    }, {}, {backups:[{id:"backup"}]});
+    let id;
+    await assert.rejects(run({toolsEnabled:false,prompt:"Give the result."}),error => { id=error.sessionId; return Boolean(id); });
+    assert.deepEqual(calls.map(c => c.model),["sample","sample"]);
+    const session = await saved(id);
+    assert.deepEqual(session.messages.map(m=>m.role),["user","assistant"]);
+    assert.equal(session.messages.at(-1).content,"Saved prefix.");
+    assert.equal(session.failure.fallbackDecision.reason,"non_retryable");
+  });
+}
+
 test("declining a budget increase saves the truncated reply without billing a continuation", async t => {
   const {calls, run, saved, engine, workspace} = await setup(t, () => completion({content:"Measured values: "}, "length"),
     {pricing:{currency:"USD", inputPerMillion:100000, outputPerMillion:0}});
@@ -144,6 +194,40 @@ test("a queued user correction takes precedence over an automatic continuation",
   assert.equal(session.outcome, "complete");
   assert.deepEqual(session.messages.map(m => m.content), ["Describe each group.", "The first group", "Just give me the total.", "The total is 12."]);
 });
+
+test("a correction during approval of a suffix budget prevents the undispatched continuation", async t => {
+  const {calls,run,engine,workspace,saved} = await setup(t,n => n === 1 ?
+    completion({content:"Partial report."},"length") : completion({content:"Three."},"stop"),
+  {pricing:{currency:"USD",inputPerMillion:100000,outputPerMillion:0}}, {backups:[{id:"backup"}]});
+  const {sessionId} = await engine.setConversationBudget({workspace,budget:{currency:"USD",amount:1}});
+  let pending = [], approvals = 0;
+  const result = await run({sessionId,prompt:"Describe everything.",toolsEnabled:false,
+    steering:{pending:()=>pending,received:()=>{ pending=[]; }},
+    approveBudget() { approvals++; pending=[{id:"one",text:"Only give the total."}]; return true; }});
+  assert.equal(approvals,1);
+  assert.equal(result.text,"Three.");
+  assert.deepEqual(calls.map(c=>c.model),["sample","sample"]);
+  assert.equal(calls[1].messages.at(-1).content,"Only give the total.");
+  assert.equal((await saved(sessionId)).ledger.length,2);
+});
+
+for (const suffix of [false,true]) {
+  test(`an explicit refusal is final even when output formatting could dispatch another model (suffix=${suffix})`, async t => {
+    const refusal = "I cannot provide that.";
+    const {calls,run,saved} = await setup(t,n => suffix && n === 1 ?
+      completion({content:"Partial. "},"length") : completion({refusal},"length"), {}, {backups:[{id:"backup"}]});
+    let sessionId;
+    await assert.rejects(run({prompt:"Give me JSON.",toolsEnabled:false,
+      outputFormat:{instruction:"Return JSON.",validationError:()=>"Expected an object."}}), error => {
+      sessionId = error.sessionId;
+      return error.code === "OUTPUT_SCHEMA_INVALID" && error.receivedRefusal;
+    });
+    assert.deepEqual(calls.map(c=>c.model),Array(suffix ? 2 : 1).fill("sample"));
+    const session = await saved(sessionId);
+    assert.equal(session.outcome,"failed");
+    assert.equal(session.messages.at(-1).content,(suffix ? "Partial. " : "") + refusal);
+  });
+}
 
 test("a cancelled side-question continuation saves its partial reply and leaves the parent resumable", async t => {
   const controller = new AbortController();
@@ -369,6 +453,22 @@ test("a tool-free malformed response can switch providers before any visible ans
   const failure = (await saved(result.sessionId)).restartTurns[0].providerFailures[0];
   assert.deepEqual(failure, {transportReason:"invalid_response",responseHttpStatus:200,visibleTextEmitted:false,
     fallbackDecision:{reason:"next_candidate",remainingCandidates:1}});
+});
+
+test("a complete unexpected tool call on a tool-free handoff is metered and diagnosed without execution", async t => {
+  const {calls,run,saved,workspace} = await setup(t,() => completion({tool_calls:[{id:"unexpected",type:"function",
+    function:{name:"write_file",arguments:JSON.stringify({path:"unexpected.md",content:"private-unrequested-edit"})}}]},"tool_calls"),
+  {}, {backups:[{id:"reserve"}]});
+  let id;
+  await assert.rejects(run({toolsEnabled:false,prompt:"Return the count."}),error => { id=error.sessionId; return Boolean(id); });
+  assert.deepEqual(calls.map(c=>c.model),["sample"]);
+  const session=await saved(id);
+  assert.equal(session.ledger[0].finishReason,"tool_calls");
+  assert.equal(session.ledger[0].status,"success");
+  assert.equal(session.failure.transportReason,"invalid_response");
+  assert.deepEqual(session.failure.fallbackDecision,{reason:"non_retryable",remainingCandidates:1});
+  assert.doesNotMatch(JSON.stringify(session),/private-unrequested-edit/);
+  await assert.rejects(fs.stat(path.join(workspace,"unexpected.md")),{code:"ENOENT"});
 });
 
 for (const [label, response, visible] of [

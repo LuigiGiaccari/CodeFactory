@@ -110,16 +110,26 @@ export function workerRoute(config, routing, {draft,requested,task,tokens,caller
 
 // Reuse the already filtered route, so a failed worker cannot escape a pin or budget.
 export async function tryWorkerModels(candidates, signal, request) {
-  for (const [index,id] of candidates.entries()) {
+  for (const id of candidates) {
     try { return await request(id); }
     catch (error) {
       signal?.throwIfAborted();
-      const details = error.providerDetails;
-      const missingWorker = error.status === 404 &&
-        (details?.code === "model_not_found" || details?.type === "model_not_found");
-      if ((!error.retryable && !error.contextOverflow && !missingWorker) || index===candidates.length-1) throw error;
+      if (!workerRecovery(candidates,id,error)) throw error;
     }
   }
+}
+
+export function retryableOperation(error, retryMissingModel = false) {
+  const details = error.providerDetails;
+  const missingModel = retryMissingModel && error.status === 404 &&
+    (details?.code === "model_not_found" || details?.type === "model_not_found");
+  return !error.receivedRefusal && !["refusal","content_filter"].includes(error.providerFinishReason) &&
+    (error.retryable || error.contextOverflow || missingModel);
+}
+
+export function workerRecovery(candidates,id,error) {
+  if (retryableOperation(error,true) && candidates.indexOf(id)<candidates.length-1)
+    return "backup_available";
 }
 
 export async function consultModel(config, args, {select,trackedCall,clean,signal,subagent}) {
@@ -132,9 +142,14 @@ export async function consultModel(config, args, {select,trackedCall,clean,signa
     const choice = await select(task,args.model,messages);
     return tryWorkerModels(choice.candidates,signal,id=>observer.attempt(id,async ()=>{
       const answer = await trackedCall("consultation",{model:id,connection:config.connection,messages,
+        operationRecovery:error=>workerRecovery(choice.candidates,id,error),
         options:completionOptions(config,choice,id),signal});
-      if (!answer.text?.trim() || answer.toolCalls?.length)
-        throw Object.assign(Error("The consulted model did not return a text response."),{retryable:true});
+      if (!answer.text?.trim() || answer.toolCalls?.length) {
+        const error=Object.assign(Error("The consulted model did not return a text response."),
+          {retryable:!answer.receivedRefusal && answer.finishReason!=="content_filter"});
+        await answer.recordUnusable?.(workerRecovery(choice.candidates,id,error));
+        throw error;
+      }
       const text = clean(answer.text);
       observer.message("Assistant",text);
       return JSON.stringify({model:id,text:excerpt(text,4000),...(text.length > 4000 && {truncated:true})});

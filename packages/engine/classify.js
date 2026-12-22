@@ -32,16 +32,20 @@ export async function classifyRequest(profile, request, {complete,signal}) {
     {role:"user",content:JSON.stringify({task:request.prompt.slice(0,config.maxChars),mode:request.mode,
       estimatedTokens:request.estimatedTokens,includesImages:Boolean(request.hasImages)})},
   ];
+  let result;
   try {
-    const result=await complete({connection:{...profile.connection,stream:false,timeoutMs},model:config.model,
+    result=await complete({connection:{...profile.connection,stream:false,timeoutMs},model:config.model,operationRecovery:()=>"deterministic_route",
+      operationTimeout:timeout,callerSignal:signal,
       options:completionOptions(profile,{thinking:false},config.model),messages,tools:[],signal:requestSignal});
     signal?.throwIfAborted();
-    return timeout.aborted ? undefined : decode(result.text,config.categories);
   } catch (error) {
     signal?.throwIfAborted();
     if (error.code==="BUDGET_REACHED") throw error;
     return undefined;
   }
+  const classification = timeout.aborted ? undefined : decode(result.text,config.categories);
+  if (!classification) await result.recordUnusable?.("deterministic_route");
+  return classification;
 }
 
 /** Resolve the reasoning options independently for each retry's actual model. */

@@ -21,6 +21,7 @@ export function safeTransportDiagnostics(value) {
   return {
     ...(transportReasons.has(value?.transportReason) && {transportReason:value.transportReason}),
     ...(typeof value?.visibleTextEmitted === "boolean" && {visibleTextEmitted:value.visibleTextEmitted}),
+    ...(value?.receivedRefusal === true && {receivedRefusal:true}),
     ...(Number.isInteger(value?.responseHttpStatus) && value.responseHttpStatus >= 100 && value.responseHttpStatus <= 599 && {responseHttpStatus:value.responseHttpStatus}),
     ...(Number.isSafeInteger(value?.requestedOutputTokens) && value.requestedOutputTokens > 0 && {requestedOutputTokens:value.requestedOutputTokens}),
     ...(Number.isSafeInteger(value?.observedOutputTokens) && value.observedOutputTokens >= 0 && {observedOutputTokens:value.observedOutputTokens}),
@@ -32,6 +33,7 @@ const errorNames = new Set([
   "invalid_type", "missing_required_parameter", "validation_error", "ValidationException", "BadRequestError", "APIError",
   "context_length_exceeded", "context_window_exceeded", "input_too_long", "model_not_found",
   "authentication_error", "invalid_api_key", "permission_error", "rate_limit_error", "rate_limit_exceeded",
+  "permission_denied", "access_denied", "content_policy_violation", "content_filter", "content_filtered", "refusal",
   "insufficient_quota", "api_error", "server_error", "overloaded_error", "service_unavailable", "timeout",
 ]);
 const fieldNames = new Set([

@@ -2,7 +2,7 @@ import { projected } from "./context.js";
 
 // Use a disposable Ask session. Its visible exchange, meter and inspector
 // references belong to the parent. Its transient tool context stays isolated.
-export async function runSideQuestion(parent, save, answer, finishFailure) {
+export async function runSideQuestion(parent, save, answer, finishFailure, finishReport) {
   if (!parent.messages.some(message => message.role === "user" && !message.sideQuestion) && !parent.messageOffset)
     throw Error("Start a conversation before asking a side question.");
   const messages = projected(parent).slice();
@@ -12,6 +12,7 @@ export async function runSideQuestion(parent, save, answer, finishFailure) {
   if (parent.archivedCosts) Object.defineProperty(scratch,"archivedCosts",{value:parent.archivedCosts});
   let stored = false, answered = false;
   async function saveExchange() {
+    if (scratch.restartTurns.at(-1)?.providerReportId) parent.lastProviderReportId = scratch.restartTurns.at(-1).providerReportId;
     parent.ledger = scratch.ledger;
     if (scratch.subagentTurns) parent.subagentTurns = scratch.subagentTurns;
     if (scratch.spendingBudget) parent.spendingBudget = scratch.spendingBudget;
@@ -33,7 +34,8 @@ export async function runSideQuestion(parent, save, answer, finishFailure) {
     // A projected context can omit archived turns or earlier side exchanges.
     // Public transcript indices always refer to the parent journal.
     const result = await answer(scratch,saveExchange,parentStart);
-    return {...result, mode:parent.mode, compaction:parent.compaction ?? null, compactionCount:parent.compaction?.count ?? 0,
+    const report = await finishReport?.(scratch,saveExchange);
+    return {...result,...report, mode:parent.mode, compaction:parent.compaction ?? null, compactionCount:parent.compaction?.count ?? 0,
       userMessageIndex:parentStart, replyIndex:(parent.messageOffset ?? 0)+parent.messages.length-1};
   } catch (error) {
     if (scratch.subagentTurns) parent.subagentTurns = scratch.subagentTurns;
@@ -50,6 +52,11 @@ export async function runSideQuestion(parent, save, answer, finishFailure) {
           sideQuestion:true,turnEnd:{endedAt,outcome}});
         await save();
       }
+    }
+    if (error.lastTurn) {
+      scratch.outcome = error.lastTurn.outcome;
+      if (scratch.restartTurns[0]) scratch.restartTurns[0].metrics = error.lastTurn;
+      Object.assign(error,await finishReport?.(scratch,saveExchange));
     }
     throw error;
   }

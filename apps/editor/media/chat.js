@@ -639,6 +639,7 @@ function conversationCitation(label,target) {
     if (by("retryDialog").open) by("sendRetry").disabled = by("send").disabled;
   }
   const retryButton=by("editRetry"), retryFallback=retryButton.parentElement;
+  let resumableFailureIndex;
   let failedMessage="", failedIndex="", failedSide=false, outgoingRow;
   let submittedDraft;
   function placeRetry() {
@@ -1025,7 +1026,7 @@ function conversationCitation(label,target) {
       "models","actPermissions","responseDetail",
       "sessions",
       "chooseWorkspace",
-      "send","editRetry",
+      "send","editRetry","continueFailedTask","openProviderReport",
       "report",
       "reportFailure",
       "mode","memory","trees","importChat","compact","executePlan","showPlan","rules","restart","earlier",
@@ -1163,6 +1164,11 @@ function conversationCitation(label,target) {
         estimateText.title=estimateText.textContent+(Number.isFinite(m.toolTokens) && Number.isFinite(m.imageTokens) ?
           ". Includes "+m.toolTokens+" tool-definition tokens and "+m.imageTokens+" image tokens." : "");
       }
+    }
+    if (m.type === "workflowState" && m.conversationKey === reportingKey) {
+      resumableFailureIndex = m.state?.resumableFailureIndex;
+      by("continueFailedTask").hidden = !Number.isSafeInteger(resumableFailureIndex);
+      by("openProviderReport").hidden = !m.state?.lastProviderReportId;
     }
     if (m.type === "workflowState" && !locked && m.state?.lastTurn)
       showMetrics(m.state.lastTurn,undefined,m.state.lastFailedTurnIndex);
@@ -1341,6 +1347,8 @@ function conversationCitation(label,target) {
       by("manageSchedule").hidden = true;
       if (by("scheduleDialog").open) by("scheduleDialog").close();
       runningKey=undefined; savedSession=false; by("sideQuestion").checked=false;
+      resumableFailureIndex = undefined;
+      by("continueFailedTask").hidden = by("openProviderReport").hidden = true;
       showLoadedSkills();
       activeFollowup = undefined;
       if (desktopQueue) { awaitingDraftReady = true; drawWaiting(); }
@@ -1756,10 +1764,11 @@ function conversationCitation(label,target) {
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
     estimateDraft();
   };
-  function submit(text,clearComposer,{queued=false}={}) {
+  function submit(text,clearComposer,{queued=false,resumeFailedTurn}={}) {
+    const useDraft = !queued && resumeFailedTurn === undefined;
     if ((!text.trim() && (editor || !imageNames.length)) || exceedsMessageLimit(text) || missingPreset || savingPreset ||
-        (queued ? draftBlocked() : by("send").disabled)) return false;
-    const sideQuestion = !queued && savedSession && by("sideQuestion").checked;
+        (useDraft ? by("send").disabled : draftBlocked())) return false;
+    const sideQuestion = useDraft && savedSession && by("sideQuestion").checked;
     if (sideQuestion) by("sideQuestion").checked=false;
     submittedAt = clock();
     row("You", text || imageNames.map(name => "Image: "+name).join("\n"),false,undefined,undefined,{sideQuestion,promptLength:text.length});
@@ -1781,7 +1790,7 @@ function conversationCitation(label,target) {
       submittedDraft=draft;
     }
     lock(true);
-    post("run", { prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}) });
+    post("run", { prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}),...(resumeFailedTurn !== undefined && {resumeFailedTurn}) });
     return true;
   }
   prompt.form.onsubmit = (e) => {
@@ -1807,6 +1816,12 @@ function conversationCitation(label,target) {
       prompt.focus();
     }
   };
+  by("continueFailedTask").onclick=()=>{
+    if (locked || !Number.isSafeInteger(resumableFailureIndex)) return;
+    submit("Continue the interrupted task from its saved progress. Use the existing tool results and completed changes. Check the current state before retrying an action with an uncertain outcome.",false,
+      {resumeFailedTurn:resumableFailureIndex});
+  };
+  by("openProviderReport").onclick=()=>post("showProviderReport",{conversationKey:reportingKey});
   by("closeRetry").onclick=()=>by("retryDialog").close();
   by("retryText").oninput=estimateDraft;
   by("retryDialog").onclose=estimateDraft;

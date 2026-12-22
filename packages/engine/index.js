@@ -5,8 +5,8 @@ import { decideRoute, decisionCompletion } from "./decision-router.js";
 import { fileTurnFailure, issueReporting, issueRepository, prepareIssue, publishIssue } from "./issues.js";
 import { defaultProfilePath, loadProfile, listModels, modelCatalog, priceTier } from "./profile.js";
 import { affordableOutputTokens, budgetPause, checkedBudget, DEFAULT_CONVERSATION_BUDGET, requestInspector } from "./request-insights.js";
-import { turnDiagnostics, writeReport } from "./reports.js";
-import { recordEmptyOutputLimit, recordProviderFailure, safeFallbackDecision, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
+import { providerReportPath, turnDiagnostics, writeReport } from "./reports.js";
+import { recordEmptyOutputLimit, recordOperationFailure, recordProviderFailure, safeFallbackDecision, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
 import { maxReportedFinishReasons, safeProviderDetails, safeTransportDiagnostics } from "./provider-details.js";
 import { automaticInputLimit, isModelExcluded, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
@@ -16,7 +16,7 @@ import { reviewChanges } from "./git-review.js";
 import { routerPreferences } from "./router-settings.js";
 import { dataHome, deleteSession, followupPreference, hasConversationRename, listSessions, organizeSession, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { boundedOutputTokens, complete, estimatedProviderInput, retryOutputTokens } from "./transport.js";
-import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
+import { modeCall, modeInstruction, planContents, resumableFailureIndex, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, draftTokenBreakdown, estimateTokens, projected } from "./context.js";
 import { listWorkflows, expandWorkflow } from "./workflows.js";
 import { applyWorkerBudget, withinWorkerBudget } from "./worker-budget.js";
@@ -92,7 +92,7 @@ function legacyToolOwner(session) {
   return owner;
 }
 
-function meteredProvider(config, session, save, {inspector,root,previewFilter,approveBudget,onUsageChanged,recordedFailures}) {
+function meteredProvider(config, session, save, {inspector,root,previewFilter,approveBudget,onUsageChanged,recordedFailures,activeTurn,standaloneHome}) {
   if (!Array.isArray(session.ledger)) { session.ledger = []; session.partialCostHistory = true; }
   let writing = Promise.resolve();
   function write(action) {
@@ -100,9 +100,22 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
     writing = operation.catch(() => {});
     return operation;
   }
-  async function record(entry, emptyOutputLimit) {
-    await write(()=>{
+  async function recordAuxiliaryFailure(kind,failure,recovery) {
+    const owner = activeTurn ?? session;
+    const entry = recordOperationFailure(owner,kind,failure,recovery);
+    if (!standaloneHome || !entry) return;
+    try {
+      const report = await writeReport({home:standaloneHome,config,workspace:root,session,cost:conversationCost(session),
+        automatic:true,standaloneFailure:entry,description:"A provider request failed during a standalone operation."});
+      session.lastProviderReportId = report.reportId;
+    } catch {
+      // The session ledger and its operation history still retain the failure.
+    }
+  }
+  async function record(entry, emptyOutputLimit, operationRecovery) {
+    await write(async ()=>{
       session.ledger.push(entry);
+      if (entry.failure && entry.kind !== "completion") await recordAuxiliaryFailure(entry.kind,entry.failure,operationRecovery);
       // The ledger may be archived, and later suggestions and side questions have their own calls.
       const turn = entry.kind === "completion" && session.restartTurns?.at(-1);
       if (turn) {
@@ -175,16 +188,18 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
     }
     catch (error) {
       if (error.requestStarted) {
-        const cancelled = error.name === "AbortError" || (kind === "routing-decision" && options.signal?.aborted);
+        const timedOut = options.operationTimeout?.aborted && !options.callerSignal?.aborted;
+        const cancelled = !timedOut && (error.name === "AbortError" || (kind === "routing-decision" && options.signal?.aborted));
         const entry = accountCall({model:options.model, kind, status:"failed", usage:error.usage, pricing, durationMs:Math.round(performance.now()-started),
           finishReason:error.providerFinishReason, failure:{
-            type:cancelled ? "caller_cancelled" : error.name === "ProviderError" ? "provider" : undefined,
-            ...safeTransportDiagnostics(error), providerDetails:error.providerDetails, httpStatus:error.status,
+            type:cancelled ? "caller_cancelled" : timedOut || error.name === "ProviderError" ? "provider" : undefined,
+            ...safeTransportDiagnostics(error), ...(timedOut && {transportReason:"timeout"}),providerDetails:error.providerDetails, httpStatus:error.status,
             retryable:error.retryable, finishReason:error.providerFinishReason,
             fallbackDecision:cancelled ? {reason:"cancelled",remainingCandidates:options.remainingCandidates} : error.fallbackDecision,
           }});
         if (entry.failure) recordedFailures?.set(error, entry.failure);
-        await record(entry);
+        const recovery = !cancelled && (timedOut || error.name === "ProviderError") ? options.operationRecovery?.(error) : undefined;
+        await record(entry,undefined,recovery);
       }
       throw error;
     }
@@ -194,8 +209,36 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
     }
     await record(accountCall({ model: options.model, kind, usage: response.usage, pricing, durationMs:Math.round(performance.now()-started),
       finishReason:response.providerFinishReason }), response.emptyOutputLimit);
+    if (kind !== "completion") {
+      let recorded = false;
+      response.recordUnusable = async recovery => {
+        if (recorded) return;
+        recorded = true;
+        await write(async ()=>{
+          await recordAuxiliaryFailure(kind,{type:"provider",...safeTransportDiagnostics(response),
+            transportReason:"invalid_response",finishReason:response.providerFinishReason},recovery);
+          return save();
+        });
+      };
+    }
     return response;
   };
+}
+
+async function saveProviderReport(home,config,workspace,session,save,previousTurn) {
+  const turn = session.restartTurns?.at(-1);
+  if (!turn || turn === previousTurn || !(turn.lastFailedCompletion || turn.providerFailures?.length ||
+      turn.emptyOutputLimits?.length || turn.operationFailures?.length)) return {};
+  try {
+    const report = await writeReport({home,config,workspace,session,cost:conversationCost(session),automatic:true,
+      description:"A provider request failed or reached its output limit during this turn."});
+    turn.providerReportId = session.lastProviderReportId = report.reportId;
+    await save();
+    return {lastProviderReportId:report.reportId};
+  } catch {
+    // The turn is already saved. An optional local report must never replay it.
+    return {providerReportUnavailable:true};
+  }
 }
 
 const readTools = new Set(["read_file","view_image","search_workspace","editor_context","recall_memory","chat_evidence","project_read","project_search","list_jobs","job_output"]);
@@ -493,7 +536,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const { activity } = input;
   if (custom.loadedSkills.length) activity.phase("skillsLoaded",{skills:custom.loadedSkills});
   const recordedFailures = new WeakMap();
-  const trackedCall = meteredProvider(config, session, save, {inspector:input.inspector,root,recordedFailures,approveBudget:input.approveBudget,onUsageChanged:input.onUsageChanged,
+  const trackedCall = meteredProvider(config, session, save, {inspector:input.inspector,root,recordedFailures,activeTurn:session.restartTurns.at(-1),approveBudget:input.approveBudget,onUsageChanged:input.onUsageChanged,
     previewFilter:()=>{
       const redact=secondaryText(config,[...privateLines,...(notes ? [notes] : [])]);
       return text=>redact(clean(text));
@@ -550,8 +593,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
       for (const line of current.privateLines) privateLines.add(line);
       return current.prompt;
     },
-    callModel:(messages,definitions,{id,route})=>trackedCall("investigation",{
-      connection:config.connection,model:id,messages,tools:definitions,signal,
+    callModel:(messages,definitions,{id,route,operationRecovery})=>trackedCall("investigation",{
+      connection:config.connection,model:id,messages,tools:definitions,signal,operationRecovery,
       options:completionOptions(config,route,id),
     }),
   });
@@ -747,19 +790,22 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (reason === "budget_declined" || reason === "cancelled") error.fallbackDecision = previous.fallbackDecision;
   }
 
-  async function generate(options, retry, fallback) {
+  async function generate(options, retry, fallback, continuingAnswer = false) {
     let dispatched = false;
     try {
       const candidate = choice.candidates.indexOf(options.model);
       return await trackedCall("completion", {...options, remainingCandidates:choice.candidates.length - candidate - 1,
         beforeDispatch() {
-          if ((outputRecovery || options.outputTokenLimit !== undefined) && input.steering?.pending().length) throw steeredRecovery;
+          if ((continuingAnswer || fallback || outputRecovery || options.outputTokenLimit !== undefined) &&
+              input.steering?.pending().length) throw steeredRecovery;
         }, onDispatch() {
         dispatched = true;
         if (outputRecovery && !outputRecovery.dispatched) {
           outputRecovery.dispatched = true;
-          outputRecoveries++;
-          editedSinceRecovery = false;
+          if (outputRecovery.spendRepair) {
+            outputRecoveries++;
+            editedSinceRecovery = false;
+          }
         }
         if (fallback) fallbackDecision(fallback.error, fallback.reason, fallback.remainingCandidates);
         current = candidate;
@@ -776,20 +822,35 @@ async function runTurn(config, home, session, root, save, request, input, permis
     if (!answer) return;
     messages.push({role:"assistant", content:clean(answer)});
     if (!input.sideQuestion) error.replyIndex = lastMessageIndex(session);
+    if (error.name === "ProviderError" && !stopsRecovery(error) && !signal?.aborted) {
+      error.message += input.sideQuestion ? " The partial side answer is saved." :
+        " The partial answer is saved. Continue this conversation to resume from it.";
+    }
   }
 
-  // Both an explicit output limit and a broken answer stream can leave a
-  // visible prefix. Request only its missing suffix, once, without tools.
+  function stopsRecovery(error) {
+    return error.receivedRefusal || error.credentialRejected || ["refusal","content_filter"].includes(error.providerFinishReason) ||
+      [401,403].includes(error.status) || ["tls_error","request_callback","response_callback"].includes(error.transportReason);
+  }
+
+  function malformedAnswer(error) {
+    return !error.receivedToolCalls && error.providerFinishReason === undefined &&
+      ["invalid_json","invalid_response"].includes(error.transportReason);
+  }
+
+  // A suffix request never includes tools. It can move through the remaining
+  // eligible destinations only while the user has seen none of its output.
   async function finishPartialAnswer(response, model) {
     let answer = response.text || "";
     const interrupted = response.interruption;
-    const filtered = () => {
-      const error = Object.assign(Error("The provider stopped the answer with its content filter."), {name:"ProviderError"});
-      fallbackDecision(error, "non_retryable");
-      return error;
-    };
+    const filtered = () => Object.assign(Error("The provider stopped the answer with its content filter."),
+      {name:"ProviderError",providerFinishReason:"content_filter"});
     try {
-      if (response.finishReason === "content_filter") throw filtered();
+      if (response.finishReason === "content_filter") {
+        const error = filtered();
+        fallbackDecision(error,"non_retryable");
+        throw error;
+      }
       if (!answer.trim()) throw Error("The provider reached its output limit before returning a visible answer.");
       const tail = [
         {role:"assistant", content:answer},
@@ -800,14 +861,17 @@ async function runTurn(config, home, session, root, save, request, input, permis
       let wire = request();
       let tokens = estimateInput(false) - (remainingToolRounds ? toolTokens : 0) + tailTokens;
       const fits = id => tokens <= inputLimitFor(id) && withinWorkerBudget(selection,id,wire,[],routing.hasImages);
-      const nextModel = () => interrupted ? choice.candidates.slice(current+1).find(fits) : undefined;
-      let backup = nextModel();
-      if (!backup && !fits(model) && !input.steering?.pending().length) {
+      const destinations = () => {
+        const backups = choice.candidates.slice(current + 1).filter(fits);
+        return (interrupted && backups.length) || !fits(model) ? backups : [model,...backups];
+      };
+      let candidates = destinations();
+      if (!candidates.length && !input.steering?.pending().length) {
         // Overflow compaction is local and cannot dispatch a paid summarizer.
         if (await compact("overflow",model)) {
           wire = request();
           tokens = estimateInput(false) - (remainingToolRounds ? toolTokens : 0) + tailTokens;
-          backup = nextModel();
+          candidates = destinations();
         }
       }
       signal?.throwIfAborted();
@@ -815,37 +879,70 @@ async function runTurn(config, home, session, root, save, request, input, permis
         if (interrupted) fallbackDecision(interrupted, "user_steered");
         return answer;
       }
-      if (!backup && !fits(model)) {
+      if (!candidates.length) {
         if (interrupted) {
           fallbackDecision(interrupted, "no_eligible_backup");
           throw interrupted;
         }
         throw Error("The remaining answer could not fit in the model's input budget.");
       }
-      const recovery = interrupted && {error:interrupted, reason:backup ? "resume_with_backup" : "resume_same_model",
-        remainingCandidates:choice.candidates.length - current - 1};
-      const next = await generate({
-        connection:config.connection, model:backup ?? model, messages:wire, tools:[], signal, systemSuffix:turnInstructions,
-        options:completionOptions(config,choice,backup ?? model,input.responseDetail),
-        onText(text) {
-          answer += text;
-          fullText += text;
-          activity.text();
-          onText?.(text,false);
-        },
-      }, true, recovery);
-      signal?.throwIfAborted();
-      if (next.finishReason === "content_filter") throw filtered();
-      if (next.finishReason === "length" && !next.toolCalls?.length && input.steering?.pending().length) return answer;
-      if (next.toolCalls?.length || next.finishReason !== "stop" || !next.text?.length) {
-        throw Error("The provider did not finish the continuation. The partial answer is saved.");
+      let previous = interrupted;
+      for (const [index,destination] of candidates.entries()) {
+        const recovery = previous && {error:previous, reason:destination === model ? "resume_same_model" : "resume_with_backup",
+          remainingCandidates:choice.candidates.length - current - 1};
+        const before = answer.length;
+        let receivedResponse = false;
+        try {
+          const next = await generate({
+            connection:config.connection, model:destination, messages:wire, tools:[], signal, systemSuffix:turnInstructions,
+            options:completionOptions(config,choice,destination,input.responseDetail),
+            onText(text) {
+              answer += text;
+              fullText += text;
+              activity.text();
+              onText?.(text,false);
+            },
+          }, true, recovery, true);
+          receivedResponse = true;
+          signal?.throwIfAborted();
+          if (next.finishReason === "content_filter") throw filtered();
+          if (next.finishReason === "length" && !next.toolCalls?.length && input.steering?.pending().length) return answer;
+          if (next.finishReason === "stop" && !next.toolCalls?.length && next.text?.length) {
+            if (next.receivedRefusal) response.receivedRefusal = true;
+            return answer;
+          }
+          throw Object.assign(Error("The provider did not finish the continuation."), {
+            name:"ProviderError",receivedToolCalls:Boolean(next.toolCalls?.length),receivedRefusal:next.receivedRefusal,
+            providerFinishReason:next.providerFinishReason,emptyOutputLimit:next.emptyOutputLimit,
+            retryable:!next.text?.length && !next.toolCalls?.length,
+          });
+        } catch (error) {
+          if (error === steeredRecovery) {
+            if (previous) fallbackDecision(previous,"user_steered");
+            return answer;
+          }
+          if (!receivedResponse && !error.requestStarted) throw error;
+          if (signal?.aborted || stopsRecovery(error) || error.receivedToolCalls) {
+            fallbackDecision(error,signal?.aborted ? "cancelled" : "non_retryable");
+            throw error;
+          }
+          if (input.steering?.pending().length) {
+            fallbackDecision(error,"user_steered");
+            return answer;
+          }
+          if (answer.length === before && index + 1 < candidates.length &&
+              (error.retryable || error.contextOverflow || malformedAnswer(error))) {
+            previous = error;
+            continue;
+          }
+          fallbackDecision(error,"continuation_failed");
+          throw error;
+        }
       }
-      return answer;
     } catch (error) {
       // Append once even on a budget refusal, cancellation or partial stream
       // failure. Saved history chunks are immutable after journal compaction.
       if (interrupted && !interrupted.fallbackDecision) recordBlockedFallback(interrupted, error);
-      if (error !== interrupted && error.requestStarted) fallbackDecision(error, signal?.aborted ? "cancelled" : "continuation_failed");
       savePartialAnswer(answer, error);
       throw error;
     }
@@ -869,7 +966,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     let retryingSmallerRequest = false;
     while (current < choice.candidates.length) {
       signal?.throwIfAborted();
-      if (await applySteering() && outputRecovery) {
+      if (await applySteering() && (outputRecovery || pendingFallback)) {
         if (pendingFallback) {
           fallbackDecision(pendingFallback.error, "user_steered", pendingFallback.remainingCandidates);
           current = choice.candidates.indexOf(attempted.at(-1));
@@ -950,8 +1047,14 @@ async function runTurn(config, home, session, root, save, request, input, permis
           throw Object.assign(Error("The provider reached its output limit before returning an answer or a complete tool call."),
             {emptyOutputLimit:response.emptyOutputLimit,usage:response.usage,requestedOutputTokens:response.requestedOutputTokens});
         }
+        if (response.toolCalls?.length && (!roundTools.length || response.toolCalls.length > 16)) {
+          throw Object.assign(Error("The provider requested unsupported tool use."),
+            {name:"ProviderError",retryable:false,transportReason:"invalid_response",receivedToolCalls:true,
+              providerFinishReason:response.providerFinishReason});
+        }
         if (!response.text?.trim() && !response.toolCalls?.length && !["length","content_filter"].includes(response.finishReason)) {
-          throw Object.assign(new Error("The provider returned no text or tool calls."), { retryable: true });
+          throw Object.assign(new Error("The provider returned no text or tool calls."),
+            {name:"ProviderError",retryable:true,transportReason:"invalid_response",receivedRefusal:response.receivedRefusal});
         }
         if (response.toolCalls?.length && outputTokenLimit) {
           // Refresh the measured input anchor for this model's next tool-enabled round.
@@ -979,16 +1082,16 @@ async function runTurn(config, home, session, root, save, request, input, permis
         }
         if (signal?.aborted || emitted) {
           const partial = emitted && !roundTools.length && !error.receivedToolCalls && fullText.slice(answerStart);
-          if (partial && partial.trim() && !signal?.aborted && error.providerFinishReason === undefined &&
+          if (partial && partial.trim() && !signal?.aborted && !stopsRecovery(error) && error.providerFinishReason === undefined &&
               ["stream_ended","connection_lost","timeout"].includes(error.transportReason)) {
             result = {text:partial, interruption:error};
             break;
           }
-          fallbackDecision(error, signal?.aborted ? "cancelled" : "partial_response");
+          fallbackDecision(error, signal?.aborted ? "cancelled" : stopsRecovery(error) ? "non_retryable" : "partial_response");
           if (partial) savePartialAnswer(partial, error);
           throw error;
         }
-        if (error.providerFinishReason === "content_filter" || (!roundTools.length && error.receivedToolCalls)) {
+        if (stopsRecovery(error) || (!roundTools.length && error.receivedToolCalls)) {
           fallbackDecision(error, "non_retryable");
           throw error;
         }
@@ -998,15 +1101,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
             outputRecovery = undefined;
             continue;
           }
-          // Consecutive clips share one repair. A confirmed edit permits one more
-          // distinct episode within this turn, even if later tool rounds remain.
-          if (outputRecoveries >= 2 || (outputRecoveries > 0 && !editedSinceRecovery)) {
-            fallbackDecision(error, error.emptyOutputLimit ? "empty_output_retry_exhausted" : "tool_retry_exhausted");
-            error.message = "The provider reached its output limit again without an answer or a complete tool call. Previously completed tool results are saved.";
-            throw error;
-          }
-          // No action ran. Fit the fresh request, including its hint, against each eligible model.
+          // A spent repair allowance prevents repeating the same destination.
+          // An automatic route may still try each remaining candidate once in this round.
           outputRecovery = error;
+          outputRecovery.spendRepair = outputRecoveries === 0 || (outputRecoveries < 2 && editedSinceRecovery);
           outputRecovery.inputEstimate = inputTokens;
           const wire = providerMessages(true);
           const tokens = estimateInput();
@@ -1017,6 +1115,14 @@ async function runTurn(config, home, session, root, save, request, input, permis
               (!(desired || error.usage?.outputTokens > 0) || retryOutputTokens(model,error.usage,tokens,inputTokens,desired) !== undefined);
           };
           const backup = choice.candidates.findIndex((id, index) => index > current && fits(id));
+          if (backup < 0 && !outputRecovery.spendRepair) {
+            const exhausted = error.emptyOutputLimit ? "empty_output_retry_exhausted" : "tool_retry_exhausted";
+            fallbackDecision(error, current + 1 < choice.candidates.length ? "no_eligible_backup" : exhausted);
+            const checkpoint = messages.some((message, index) => message.role === "tool" && index + (session.messageOffset ?? 0) > start)
+              ? "the saved tool results" : "the saved request";
+            error.message = "The provider reached its output limit again without an answer or a complete tool call. Continue this conversation from " + checkpoint + ".";
+            throw error;
+          }
           if (backup < 0 && !fits(selected)) {
             fallbackDecision(error, "no_eligible_backup");
             throw error;
@@ -1037,8 +1143,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         }
         // A malformed success response on a tool-free handoff contains no
         // completed action. Another eligible provider can answer the request.
-        const malformed = !roundTools.length && !error.receivedToolCalls && error.providerFinishReason === undefined &&
-          ["invalid_json","invalid_response"].includes(error.transportReason);
+        const malformed = !roundTools.length && malformedAnswer(error);
         if (!error.retryable && !error.contextOverflow && !malformed) {
           fallbackDecision(error, "non_retryable");
           throw error;
@@ -1068,7 +1173,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         respondingModel = choice.candidates[current];
         if (!directive) session.lastModel = respondingModel;
       }
-      if (checkActionAnnouncement && !input.steering?.pending().length && announcesToolAction(answer,activeRequest) &&
+      if (!result.receivedRefusal && checkActionAnnouncement && !input.steering?.pending().length && announcesToolAction(answer,activeRequest) &&
           !repeatsToolResult(answer)) {
         input.onToolCommentary?.();
         if (!roundTools.length) throw Error("The tool round limit was reached and the model returned only a progress update.");
@@ -1080,7 +1185,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       if (provisionalText) input.onAnswerConfirmed?.();
       const redact = secondaryText(config,privateLines);
       let diffReview;
-      if (!input.steering?.pending().length && reviewer && !input.sideQuestion &&
+      if (!result.receivedRefusal && !input.steering?.pending().length && reviewer && !input.sideQuestion &&
         (input.reviewModel || input.work.files.length || input.work.commands.length)) {
         if (reviewerEdited && reviewer !== respondingModel)
           diffReview = {model:reviewer,status:"skipped",text:"Diff review skipped. The selected reviewer authored edits in this turn."};
@@ -1088,16 +1193,28 @@ async function runTurn(config, home, session, root, save, request, input, permis
           clean:text => redact(clean(text)), signal});
       }
       if (input.outputFormat && !input.steering?.pending().length) {
-        const selectRepairModel = experiment && (messages => {
+        const selectRepairModels = messages => {
           const estimatedTokens = estimateTokens(messages);
           const request = {...routing,estimatedTokens,hasImages:false,diagnostic:true};
           const route = applyWorkerBudget(selection,selectRoute(config,request),messages);
           const fits = id => estimatedTokens <= budget(config,id,selection.group.contextMultiplier);
-          if (route.candidates.includes(respondingModel) && fits(respondingModel)) return respondingModel;
-          return route.candidates.find(id => !attempted.includes(id) && fits(id));
-        });
-        answer = await formatAnswer({config, model:respondingModel, answer, format:input.outputFormat,
-          selectRepairModel, clean:text => redact(clean(text)), trackedCall, signal});
+          const eligible = route.candidates.filter(id => !route.excluded.context.includes(id) && fits(id));
+          return [ ...(eligible.includes(respondingModel) ? [respondingModel] : []),
+            ...eligible.filter(id => !attempted.includes(id)) ].slice(0,2);
+        };
+        try {
+          if (result.receivedRefusal && input.outputFormat.validationError(answer)) {
+            const error = Object.assign(Error("The provider declined the requested structured output."),
+              {name:"ProviderError",code:"OUTPUT_SCHEMA_INVALID",receivedRefusal:true,providerFinishReason:result.providerFinishReason});
+            fallbackDecision(error,"non_retryable");
+            throw error;
+          }
+          answer = await formatAnswer({config,answer,format:input.outputFormat,
+            selectRepairModels,clean:text => redact(clean(text)),trackedCall,signal});
+        } catch (error) {
+          savePartialAnswer(answer,error);
+          throw error;
+        }
         fullText = answer;
       } else if (diffReview) {
         const note = "\n\n" + diffReview.text;
@@ -1129,7 +1246,6 @@ async function runTurn(config, home, session, root, save, request, input, permis
         ...(diffReview && {diffReview}),
         ...(review ?? {replyIndex:lastMessageIndex(session)}), cost: conversationCost(session,input.includeModels), ...stateOf(home, root, session) };
     }
-    if (!roundTools.length || result.toolCalls.length > 16) throw new Error("The provider requested unsupported tool use.");
     continuingAction = false;
     remainingToolRounds--;
     const assistant = {role:"assistant", content:result.text || null, toolCallModel:respondingModel,
@@ -1232,7 +1348,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         const model=input.model ? requireModel(active,input.model) : active.diffReview?.model ?? selectRoute(active,{profile:input.profile,intent:"review"}).model;
         const {privateLines}=await collectRules({config:active,root,includeProject:false});
         const clean=secondaryText(active,privateLines);
-        const trackedCall=meteredProvider(active,session,save,{root,inspector,approveBudget:input.approveBudget,
+        const trackedCall=meteredProvider(active,session,save,{root,inspector,standaloneHome:home,approveBudget:input.approveBudget,
           onUsageChanged:input.onUsageChanged,previewFilter:()=>clean});
         try {
           const result=await reviewChanges({root,target:input.target,ref:input.ref,config:active,model,clean,trackedCall,signal:input.signal});
@@ -1438,7 +1554,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         try {
           const preferredModel = await router.actions.suggestionModel({workspace:root});
           const result = await suggest({config,session,input,preferredModel,trackedCall:meteredProvider(config,session,save,{
-            inspector,root,previewFilter:()=>secondaryText(config,privateLines),approveBudget:input.approveBudget,onUsageChanged:input.onUsageChanged}),
+            inspector,root,standaloneHome:home,previewFilter:()=>secondaryText(config,privateLines),approveBudget:input.approveBudget,onUsageChanged:input.onUsageChanged}),
             clean:secondaryText(config,privateLines)});
           if (reply) {
             input.signal?.throwIfAborted();
@@ -1472,7 +1588,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         const summaryModel = selection.fixed === undefined ? undefined : requireModel(config,requestedModel);
         const model = config.models.some(m => m.id === session.lastModel) ? session.lastModel : selectRoute(config,{profile:selection.group.id}).model;
         const {privateLines} = await collectRules({config,root,includeProject:false});
-        const trackedCall = meteredProvider(config, session, save, {inspector,root,approveBudget,onUsageChanged,previewFilter:()=>secondaryText(config,privateLines)});
+        const trackedCall = meteredProvider(config, session, save, {inspector,root,standaloneHome:home,approveBudget,onUsageChanged,previewFilter:()=>secondaryText(config,privateLines)});
         const compacted = await compactContext({config, model, requestedSummaryModel:summaryModel, session, reason:"manual", trackedCall, save, signal,boundaryIndex:boundary,
           routeInputLimit:projectionLimit(selection,config.models.find(entry=>entry.id===model)),
           allowSummary:(id,messages)=>withinWorkerBudget(selection,id,messages),
@@ -1531,12 +1647,18 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       const {privateLines} = await collectRules({config,root,includeProject:false});
       return writeReport({ home, config, workspace, session, description, includeTranscript, privateLines,cost: conversationCost(session) });
     },
+    async providerReportPath({workspace,sessionId}) {
+      return providerReportPath(home,await readManifest(home,workspace,sessionId));
+    },
     prepareIssue: ({ reportId,attachmentMode }) => prepareIssue(home, config, reportId,attachmentMode),
     issueReporting: input => input.enabled === undefined ? issueReporting(home,config,input)
       : withWorktreeRun(home,input.workspace,() => issueReporting(home,config,input)),
     fileTurnFailure: input => withWorktreeRun(home,input.workspace,() => fileTurnFailure(home,config,input)),
     publishIssue: ({ reportId, previewId }) => publishIssue(home, config, reportId, previewId),
     async run(input) {
+      if (input.resumeFailedTurn !== undefined && (!input.sessionId || !Number.isSafeInteger(input.resumeFailedTurn) ||
+          input.resumeFailedTurn < 0 || input.sideQuestion || input.scheduledId || input.executePlan || input.attachments?.length))
+        throw Error("Select the interrupted task to continue from its saved progress.");
       if (input.mode !== undefined) validMode(input.mode);
       if (input.paths !== undefined) rulePaths(input.paths);
       if (input.executePlan === true && !input.sessionId) throw new Error("Select a conversation with a saved plan.");
@@ -1545,6 +1667,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       input.signal?.throwIfAborted();
       const activity = trackTurn(input.onActivity);
       return withWorktreeRun(home, input.workspace, () => withActiveSession(home, input.workspace, input.sessionId, async (session, root, save) => {
+        if (input.resumeFailedTurn !== undefined && input.resumeFailedTurn !== resumableFailureIndex(session))
+          throw Error("The conversation has changed. Reopen it to see its current progress.");
         await inheritProjectRoots(session,root,input.sessionId);
         if (input.scheduledId) {
           input.signal?.throwIfAborted();
@@ -1562,7 +1686,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
             runConversation(routeConfig,home,scratch,root,saveExchange,request,
               {...input,prepared,activity,inspector,work:{files:[],commands:[]},preferencesHome,projectMemoryHome,steering:undefined,sideTurnStart:userIndex,
                 onAttachmentReceipt:receipt => input.onAttachmentReceipt?.({...receipt,index:userIndex})}),
-            error => activity.finish(input.signal?.aborted || error.code === "BUDGET_REACHED" ? "cancelled" : "failed"));
+            error => activity.finish(input.signal?.aborted || error.code === "BUDGET_REACHED" ? "cancelled" : "failed"),
+            (scratch,saveExchange)=>saveProviderReport(home,routeConfig,root,scratch,saveExchange));
         }
         applyDraftPermissions(session,input);
         // Keep the composer's explicit pick, including Automatic. A routed
@@ -1576,7 +1701,10 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         } else session.mode = validMode(input.mode ?? session.mode ?? "act");
         const previousTurn = session.restartTurns?.at(-1);
         const work={files:[],commands:[]};
-        try { return await runConversation(await routingConfig(root), home, session, root, save, request, {...input,prepared,activity,work,preferencesHome,projectMemoryHome,inspector,fileFingerprints}); }
+        try {
+          const result = await runConversation(await routingConfig(root), home, session, root, save, request, {...input,prepared,activity,work,preferencesHome,projectMemoryHome,inspector,fileFingerprints});
+          return {...result,...await saveProviderReport(home,config,root,session,save,previousTurn)};
+        }
         catch (error) {
           session.outcome = input.signal?.aborted || error.code==="BUDGET_REACHED" ? "cancelled" : "failed";
           const turn = session.restartTurns?.at(-1);
@@ -1597,6 +1725,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           }
           await save();
           error.sessionId = session.sessionId;
+          Object.assign(error,await saveProviderReport(home,config,root,session,save,previousTurn));
           throw error;
         }
       },preferencesHome));
