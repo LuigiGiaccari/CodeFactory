@@ -58,6 +58,24 @@ module.exports = async function workspaceSchedules(executablePath) {
     await launch.click();
     const rows=manager.locator("#workspaceScheduleList li"), first=rows.first();
     await first.filter({hasText:"Weekly release"}).waitFor();
+    // Hold one list read while a close event from the previous opening is queued.
+    await app.evaluate((_,filename)=>{
+      const files=process.getBuiltinModule("node:fs/promises"), read=files.readFile;
+      const gate=new Promise(resolve=>{globalThis.resumeScheduleScan=()=>{files.readFile=read;resolve();};});
+      files.readFile=async(file,...args)=>{
+        if (file===filename) await gate;
+        return read(file,...args);
+      };
+    },remote.stem+".schedule");
+    try {
+      await manager.evaluate(async dialog=>{
+        const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
+        dialog.querySelector('form[method="dialog"] button').click();
+        document.getElementById("workspaceSchedules").click();
+        await closed;
+      });
+    } finally { await app.evaluate(()=>{globalThis.resumeScheduleScan();delete globalThis.resumeScheduleScan;}); }
+    await first.filter({hasText:"Weekly release"}).waitFor();
     assert.match(await first.innerText(),/Delivery[\s\S]+Overdue[\s\S]+3 runs remaining/);
     assert.equal(await first.locator("time").getAttribute("datetime"),new Date(overdue.nextAt).toISOString());
     assert.equal(await rows.count(),2);

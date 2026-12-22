@@ -120,7 +120,13 @@
   };
   refresh.onclick=()=>void load();
   dialog.addEventListener("cancel",event=>{ if (saving) event.preventDefault(); });
-  dialog.addEventListener("close",()=>{ ++revision; clearTimeout(timer); selected=undefined; });
+  dialog.addEventListener("beforetoggle",event=>{
+    if (event.newState === "closed") {
+      ++revision;
+      clearTimeout(timer);
+      selected=undefined;
+    }
+  });
   api.onMessage(message=>{
     if (message.type==="workspaceSchedulesChanged" && dialog.open && !selected) {
       clearTimeout(timer);
