@@ -317,8 +317,18 @@ body #mode, body #actPermissions[data-automatic="true"] {
 .mcp-group h3 { margin:.4rem 0; font-size:1em; font-weight:600 }
 .mcp-arg-row, .mcp-env-row { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin:.35rem 0 }
 .mcp-arg-row input { flex:1 1 8rem }
-.mcp-env-row { border-left:2px solid var(--side-edge,GrayText); padding-left:.6rem; margin-bottom:.65rem }
-.mcp-env-row input, .mcp-env-row select { flex:1 1 8rem; min-width:0 }
+.mcp-env-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) auto; align-items:end; gap:.4rem; border-left:2px solid var(--side-edge,GrayText); padding-left:.6rem; margin-bottom:.8rem }
+.mcp-env-row label { display:grid; min-width:0; gap:.2rem }
+.mcp-env-row input, .mcp-env-row select { min-width:0; width:100%; box-sizing:border-box }
+.mcp-env-row label:nth-child(3) { grid-column:1 / -1 }
+.mcp-env-row button { grid-column:3; grid-row:1 }
+@media (max-width:520px) {
+  .mcp-env-row { grid-template-columns:minmax(0,1fr) auto }
+  .mcp-env-row label:nth-child(2) { grid-column:1 / -1 }
+  .mcp-env-row button { grid-column:2 }
+}
+#mcpDialog .decision-heading { display:flex; align-items:center; justify-content:space-between; gap:.6rem }
+#mcpDialog:has(#mcpForm[hidden]) .mcp-form-actions { display:none }
 #mcpStatus:empty { display:none }
 .chat-citation {
   background: transparent;

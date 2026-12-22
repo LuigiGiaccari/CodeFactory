@@ -15,12 +15,22 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   assert.ok(await badge.isVisible());
   await page.getByRole("button", {name:"Remove argument"}).click();
   assert.ok(await badge.isHidden());
+  await page.locator("#mcpAddEnv").click();
+  await require("./compact-decision-dialog.cjs")(page,"#mcpDialog");
+  const variable=page.locator("#mcpEnv .mcp-env-row");
+  const [key,source,value]=await Promise.all(["Variable name","Value source","Host variable name"].map(label=>variable.getByLabel(label,{exact:true}).boundingBox()));
+  assert.ok(value.y>=Math.max(key.y+key.height,source.y+source.height)-1 && value.width>=key.width+source.width,
+    "The variable value has its own full row beneath the name and source");
+  await page.getByRole("button",{name:"Remove variable"}).click();
   await name.fill("unsaved-test");
   await name.press("Escape");
   await discard.waitFor();
   assert.ok(await active(keep));
   if (capture) await capture("unsaved-settings", page);
   await keep.press("Escape");
+  assert.equal(await name.inputValue(),"unsaved-test");
+  await page.locator("#mcpClose").click();
+  await keep.click();
   assert.equal(await name.inputValue(),"unsaved-test");
   await page.locator("#mcpCancel").click();
   await page.locator("#settingsDiscard").click();

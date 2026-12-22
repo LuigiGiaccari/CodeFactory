@@ -14,7 +14,7 @@ function createPaneResizer(updateBrowserBounds) {
     const dockedWidth = getComputedStyle(drawer).gridColumnStart === "drawer" ? drawer.offsetWidth : 0;
     return innerWidth - chatMinimum - document.getElementById("projectToolRail").offsetWidth - dockedWidth;
   };
-  let view, drag;
+  let view, drag, searchWidth;
 
   function apply(width) {
     const style = document.body.style;
@@ -33,11 +33,14 @@ function createPaneResizer(updateBrowserBounds) {
     if (!view) return;
     divider.setAttribute("aria-valuemin", minimum());
     divider.setAttribute("aria-valuemax", maximum());
-    const stored = Number(localStorage.getItem(key()));
+    const stored = view === "chatSearch" ? searchWidth ?? Math.max(
+      384 + (innerWidth >= 1100 ? 52 : 0), Number(localStorage.getItem("codefactory.paneWidth.conversations"))
+    ) : Number(localStorage.getItem(key()));
     apply(stored > 0 ? stored : undefined);
   }
   function save() {
-    localStorage.setItem(key(), divider.getAttribute("aria-valuenow"));
+    if (view === "chatSearch") searchWidth = Number(divider.getAttribute("aria-valuenow"));
+    else localStorage.setItem(key(), divider.getAttribute("aria-valuenow"));
   }
   function endDrag(commit) {
     if (!drag) return;
@@ -92,6 +95,7 @@ function createPaneResizer(updateBrowserBounds) {
   });
   return function selectPane(name, tab) {
     endDrag(false);
+    if (name !== view) searchWidth = undefined;
     view = name;
     divider.hidden = !view;
     if (!view) { document.body.style.removeProperty("--side-width"); return; }

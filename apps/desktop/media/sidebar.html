@@ -15,6 +15,7 @@
   <symbol id="cf-icon-delete" viewBox="0 0 20 20"><path d="M3 5.5h14 M7.5 5.5v-2h5v2 M5 5.5l.8 11h8.4l.8-11 M8.5 8.5v5 M11.5 8.5v5"/></symbol>
   <symbol id="cf-icon-search-file" viewBox="0 0 20 20"><path d="M3.3 2.7h7.2l3 3v2 M10.5 2.7v3h3 M3.3 2.7v13h4 M13 9a3 3 0 1 1-.01 0 M15.2 14l2.7 3"/></symbol>
   <symbol id="cf-icon-search" viewBox="0 0 20 20"><path d="M8.2 2.8a5.4 5.4 0 1 1-.01 0 M12.2 12.2l4.7 4.7"/></symbol>
+  <symbol id="cf-icon-branch" viewBox="0 0 20 20"><circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="5" r="2"/><path d="M5 6v8 M15 7v1a4 4 0 0 1-4 4H9a4 4 0 0 0-4 3"/></symbol>
   <symbol id="cf-icon-pin" viewBox="0 0 20 20"><path d="M6 3.5h8l-1.6 2.1v3.2l2.6 3H5l2.6-3V5.6z M10 12.2v4.6"/></symbol>
   <symbol id="cf-icon-expand" viewBox="0 0 20 20"><path d="M11 3h6v6 M17 3l-5.5 5.5 M9 17H3v-6 M3 17l5.5-5.5"/></symbol>
   <symbol id="cf-icon-sidebar" viewBox="0 0 20 20"><path d="M4 3.5h12a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 15V5A1.5 1.5 0 0 1 4 3.5z M7.5 4v12"/></symbol>
@@ -186,6 +187,14 @@
       <button id="projectDiffRawToggle" type="button" class="side-small" aria-expanded="false" aria-controls="projectDiffRaw" hidden>Raw patch</button>
       <button id="projectDiffExpand" type="button" class="side-small" aria-label="Expand diff" title="Expand diff" aria-controls="projectDiffPane" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
       <button id="projectDiffRefresh" type="button" class="side-small" aria-label="Refresh file diffs" title="Refresh file diffs"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
+    </div>
+    <div id="projectDiffFileBar" hidden>
+      <button id="projectDiffFileToggle" type="button" aria-expanded="false" aria-controls="projectDiffList projectDiffPages projectDiffRepository projectDiffFilter projectDiffKind">
+        <span id="projectDiffCurrentFile"></span><small id="projectDiffFilePosition"></small>
+        <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
+      </button>
+      <button id="projectDiffFilePrevious" type="button" class="side-small" aria-label="Previous changed file" title="Previous changed file"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
+      <button id="projectDiffFileNext" type="button" class="side-small" aria-label="Next changed file" title="Next changed file"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
     </div>
     <label class="file-repository">Repository<select id="projectDiffRepository" aria-controls="projectDiffList"></select></label>
     <div class="project-diff-filters">

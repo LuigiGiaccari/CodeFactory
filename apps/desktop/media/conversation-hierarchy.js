@@ -1,3 +1,33 @@
+// Sorted neighbors contain the longest shared beginning of each distinct title.
+function conversationTitlePrefixes(titles) {
+  const sorted = [...new Set(titles)].sort(), prefixes = new Map();
+  for (const [index,title] of sorted.entries()) {
+    let prefix = "";
+    for (const separator of title.matchAll(/[\s/\\:._–—-]+/gu)) {
+      const end = separator.index + separator[0].length;
+      if (end === title.length) break;
+      const candidate = title.slice(0,end);
+      if (!sorted[index-1]?.startsWith(candidate) && !sorted[index+1]?.startsWith(candidate)) break;
+      prefix = candidate;
+    }
+    prefixes.set(title,prefix);
+  }
+  return prefixes;
+}
+
+function setSidebarTitle(label,title,prefix) {
+  if (!prefix) {
+    if (label.childElementCount || label.textContent !== title) label.textContent = title;
+    return;
+  }
+  if (label.firstElementChild?.textContent === prefix && label.textContent === title) return;
+  const start = document.createElement("span"), tail = document.createElement("span");
+  start.className = "side-title-prefix";
+  start.textContent = prefix;
+  tail.textContent = title.slice(prefix.length);
+  label.replaceChildren(start,tail);
+}
+
 function sidebarGlyph(symbol) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
   svg.classList.add("ui-icon");
@@ -257,6 +287,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     // Keep controls connected during background refreshes so keyboard focus
     // and a pointer-down on a conversation survive metadata updates.
     const existing = new Map([...list.children].map(item=>[item.dataset.key,item]));
+    const prefixes = conversationTitlePrefixes(rows.map(row=>row.title || "New conversation"));
     for (const [index,row] of rows.entries()) {
       const key = activeList ? String(row.windowId) : JSON.stringify([row.folder,row.treeId,row.sessionId]);
       let item = existing.get(key);
@@ -282,7 +313,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       }
       const open = item.firstElementChild, title = row.title || "New conversation";
       const name = open.querySelector(".side-title");
-      if (name.textContent !== title) name.textContent = title;
+      setSidebarTitle(name,title,prefixes.get(title));
       open.setAttribute("aria-label",activeList ? "Show active conversation: "+title : title);
       if (activeList && row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");

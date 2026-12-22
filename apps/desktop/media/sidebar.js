@@ -444,7 +444,7 @@
     filesVisible = nowVisible;
     if (nowVisible && !treeRequested && workspaceKey) reloadTree(false);
     if (fileReader.hidden && !isPaneVisible("files")) pickerOrigin=undefined;
-    selectResizablePane(sidebarOpen && !narrow.matches ? view : null, views[view][0]);
+    syncSidebarSize();
     projectDiffs.setVisible(projectTool === "diffs");
     setProjectsVisible(sidebarOpen && view === "projects");
     hierarchy.setVisible(sidebarOpen && view === "conversations");
@@ -455,6 +455,10 @@
     expanded = false;
     updateLayout();
     toggle.focus();
+  }
+  function syncSidebarSize() {
+    const pane = view === "conversations" && by("sideConversationPane").hasAttribute("data-all-search") ? "chatSearch" : view;
+    selectResizablePane(sidebarContentVisible() && !narrow.matches ? pane : null, views[view][0]);
   }
   toggle.onclick = () => {
     if (compactFiles() || compactDiff()) { setProjectTool(undefined); expanded = false; }
@@ -657,7 +661,7 @@
   function openSearchHit(group,hit) {
     if (chatScope.value === "archived") return openArchive(group,hit);
     const searchContext = hit && {query:filter.value,scope:chatScope.value,group:searchGroupKey(group),
-      pages:searchResult.pages,expanded:[...expandedSearchGroups],top:by("sideConversationPane").scrollTop};
+      pages:searchResult.pages,expanded:[...expandedSearchGroups],top:searchScrollArea().scrollTop};
     const target = group.currentWorkspace ? {type:"resume",workspaceKey} :
       {type:group.projectId ? "openProject" : "openSidebarConversation",id:group.projectId,folder:group.folder,treeId:group.treeId};
     api.postMessage({...target,sessionId:group.sessionId,focusIndex:hit?.index,focusText:hit?.snippet.match,searchContext});
@@ -684,7 +688,7 @@
     renderSessions();
     const key=readingSearch.group+"."+readingSearch.index;
     const row=searchResults.querySelector('[data-search-key="'+CSS.escape(key)+'"]');
-    by("sideConversationPane").scrollTop=readingSearch.top;
+    searchScrollArea().scrollTop=readingSearch.top;
     if (row) {
       row.focus({preventScroll:true});
       row.scrollIntoView({block:"nearest"});
@@ -958,7 +962,7 @@
         searchMore.removeAttribute("aria-disabled");
       }
     }
-    const pane = by("sideConversationPane"), top = pane.scrollTop;
+    const pane = searchScrollArea(), top = pane.scrollTop;
     renderSessions(true);
     if (continuation) pane.scrollTop = top;
     if (readingSearch && searchResult?.continuation && readingSearch.pages>searchResult.pages && searchResult.continuation!==continuation)
@@ -1016,6 +1020,7 @@
   });
   function renderSavedSessions(list,pinnedList) {
     const existing = new Map(), recent = [], pinned = [];
+    const prefixes = conversationTitlePrefixes(sessionItems.map(session=>session.title || "Untitled conversation"));
     for (const parent of [list,pinnedList]) for (const item of Array.from(parent.children)) {
       const id = item.firstElementChild.dataset.sessionId;
       if (id) existing.set(id,item);
@@ -1049,7 +1054,7 @@
       if (id === (activeId || "new")) row.setAttribute("aria-current","true");
       else row.removeAttribute("aria-current");
       const text = row.querySelector(".side-title");
-      if (text.textContent !== name) text.textContent = name;
+      setSidebarTitle(text,name,prefixes.get(name));
       const draftHelp = session.firstDraft ? "Saved first message. Open to continue writing before sending." : hasText && hasAttachments ? "Unsent text and attachments. Open to continue your message."
         : hasText ? "Unsent text. Open to continue writing." : hasAttachments ? "Unsent attachments. Open to review them." : "";
       let oldMarker = row.querySelector(".side-draft-marker");
@@ -1097,6 +1102,12 @@
     const list = by("sideSessionList"), pinnedList = by("sidePinnedList");
     const oldAction = document.activeElement?.dataset.actionKey;
     const query = search.hidden ? "" : filter.value.trim();
+    const pane = by("sideConversationPane"), wide = !search.hidden && chatScope.value === "all";
+    if (pane.hasAttribute("data-all-search") !== wide) {
+      pane.toggleAttribute("data-all-search",wide);
+      syncSidebarSize();
+    }
+    pane.toggleAttribute("data-search-results",!!query);
     let refocus;
     if (!query) renderSavedSessions(list,pinnedList);
     else if (searchResultChanged || chatScope.value !== "archived") {
@@ -1119,6 +1130,9 @@
     by("sideSessionEmpty").hidden = !notice;
     by("sideSessionEmpty").textContent = notice;
     (oldAction ? triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
+  }
+  function searchScrollArea() {
+    return by("sideConversationPane").hasAttribute("data-search-results") ? by("sideFilteredHistory") : by("sideConversationPane");
   }
   filter.oninput = () => { openFirst = undefined; expandedSearchGroups.clear(); clearSearchHit(); updateSearch(); };
   chatScope.onchange = filter.oninput;

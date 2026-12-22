@@ -39,7 +39,21 @@ function createQuickOpen(by, search, openFile, recentFiles) {
       void search("").catch(() => {});
     }
   }
-  function render(files) {
+  function appendPart(element,path,start,end,hits) {
+    let position = start;
+    for (const hit of hits) {
+      const from = Math.max(start,hit.index), to = Math.min(end,hit.index+hit[0].length);
+      if (from >= to) continue;
+      const mark = document.createElement("mark");
+      mark.textContent = path.slice(from,to);
+      element.append(path.slice(position,from),mark);
+      position = to;
+    }
+    element.append(path.slice(position,end));
+  }
+  function render(files,query = "") {
+    const term = query.split(":")[0].replaceAll("\\","/").replace(/^(?:\.\/)+/,"");
+    const pattern = term && new RegExp(RegExp.escape(term),"giu");
     for (const [i,file] of files.entries()) {
       const {path,repository,repositoryLabel} = file;
       const option = document.createElement("li"), split = path.lastIndexOf("/");
@@ -50,9 +64,26 @@ function createQuickOpen(by, search, openFile, recentFiles) {
       option.setAttribute("role","option");
       option.setAttribute("aria-selected","false");
       const name = document.createElement("strong"), parent = document.createElement("span");
-      name.textContent = path.slice(split+1);
-      parent.textContent = split < 0 ? "./" : path.slice(0,split)+"/";
-      if (repositoryLabel) parent.textContent = repositoryLabel+" · "+parent.textContent;
+      const hits = pattern ? [...path.matchAll(pattern)] : [];
+      appendPart(name,path,split+1,path.length,hits);
+      if (repositoryLabel) parent.append(repositoryLabel+" · ");
+      let start = 0;
+      if (split > 0) {
+        const normalized = "/"+path.toLowerCase();
+        const peers = files.filter(other => other !== file && other.repository === repository)
+          .map(other => "/"+other.path.toLowerCase())
+          .filter(other => other.endsWith(normalized.slice(normalized.lastIndexOf("/"))));
+        if (peers.length) {
+          start = path.lastIndexOf("/",split-1)+1;
+          while (start && peers.some(other => other.endsWith("/"+path.slice(start).toLowerCase())))
+            start = path.lastIndexOf("/",start-2)+1;
+          if (hits.length && hits[0].index < start) start = 0;
+        }
+      }
+      if (start) parent.append("…/");
+      if (split < 0) parent.append("./");
+      else appendPart(parent,path,start,split+1,hits);
+      option.setAttribute("aria-label",option.title);
       option.append(name,parent);
       option.onclick = () => choose(i);
       results.append(option);
@@ -86,7 +117,7 @@ function createQuickOpen(by, search, openFile, recentFiles) {
         line = found.line;
         column = found.column;
         const files = found.files || found.paths.map(path=>({path}));
-        render(files);
+        render(files,query);
         status.textContent = found.truncated ? "Search limit reached. Try a more specific path." :
           files.length ? "" : "No matching files.";
         if (found.unavailable?.length) status.textContent += " Unavailable: "+found.unavailable.join(", ")+".";

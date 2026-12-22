@@ -492,6 +492,17 @@ function createAttachmentChips(by, post, review) {
 (() => {
   const api = window.codefactory, bar = document.getElementById("openConversationTabs");
   const reader = document.getElementById("fileReader");
+  const strip = document.getElementById("centralTabs"), files = document.getElementById("sideFileTabs");
+  const add = document.getElementById("newConversationTab"), title = document.querySelector(".conversation-title-row");
+  function updateTabStrip() {
+    const show = bar.childElementCount > 1 || files.childElementCount > 0;
+    const parent = show ? bar.parentElement : title;
+    if (show) strip.hidden = false;
+    if (add.parentElement !== parent) parent.moveBefore(add,show ? null : title.querySelector("#jobMonitorToggle"));
+    if (!show && strip.contains(document.activeElement)) add.focus({preventScroll:true});
+    strip.hidden = !show;
+  }
+  new MutationObserver(updateTabStrip).observe(files,{childList:true});
   function revealCurrentTab() {
     if (!bar.clientWidth || bar.scrollWidth <= bar.clientWidth) return;
     const current = bar.querySelector('[aria-selected="true"]')?.parentElement;
@@ -510,17 +521,6 @@ function createAttachmentChips(by, post, review) {
   new MutationObserver(markSelected).observe(reader,{attributes:true,attributeFilter:["hidden","data-docked"]});
   const confirmClose = document.getElementById("closeConversationTabDialog");
   const close = () => api.postMessage({type:"closeConversationTab"});
-  function sharedPrefix(title,titles) {
-    let prefix = "";
-    for (const separator of title.matchAll(/[\s/\\:._–—-]+/gu)) {
-      const end = separator.index + separator[0].length;
-      if (end === title.length) break;
-      const candidate = title.slice(0,end);
-      if (!titles.some(other => other !== title && other.startsWith(candidate))) break;
-      prefix = candidate;
-    }
-    return prefix;
-  }
   api.onMessage(message => {
     if (message.type === "showConversationTab") {
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
@@ -528,7 +528,7 @@ function createAttachmentChips(by, post, review) {
     }
     if (message.type !== "conversationTabs") return;
     const {tabs,current} = message;
-    const titles = tabs.map(tab => tab.title);
+    const prefixes = conversationTitlePrefixes(tabs.map(tab => tab.title));
     const switched = bar.dataset.active !== String(message.active);
     bar.dataset.current = String(current);
     bar.dataset.active = String(message.active);
@@ -570,7 +570,7 @@ function createAttachmentChips(by, post, review) {
       previous.delete(key);
       const [select,dismiss] = group.children;
       const [prefix, tail] = select.lastElementChild.children;
-      const shared = sharedPrefix(tab.title,titles);
+      const shared = prefixes.get(tab.title);
       prefix.textContent = shared;
       tail.textContent = tab.title.slice(shared.length);
       if (tab.status === "Approval needed") {
@@ -587,6 +587,7 @@ function createAttachmentChips(by, post, review) {
       dismiss.title = tab.running ? "Stop the turn before closing this tab" : "Close conversation tab";
     }
     for (const group of previous.values()) group.remove();
+    updateTabStrip();
     markSelected();
     if (switched && current === message.active) revealCurrentTab();
   });

@@ -58,6 +58,12 @@ async function checkComposerLayout(app, page) {
       await actions.focus();
       await actions.press("Enter");
       for (const id of ["copyPrompt","renameChat","exportChat","deleteChat","troubleshoot"]) await checkHeaderControl(id);
+      const labelStarts = await page.locator("#conversationActionsMenu button:visible").evaluateAll(buttons=>buttons.map(button=>{
+        const label=document.createRange();
+        label.selectNodeContents(button.lastChild);
+        return label.getBoundingClientRect().left;
+      }));
+      assert.ok(Math.max(...labelStarts)-Math.min(...labelStarts)<1,"Conversation action labels must align");
       assert.match(await page.locator("#conversationRef").innerText(),/^#[0-9a-f]{8}$/);
       await page.keyboard.press("Escape");
       assert.ok(await actions.evaluate(node => node === document.activeElement));

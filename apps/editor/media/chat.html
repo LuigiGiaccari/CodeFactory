@@ -113,12 +113,12 @@
   <div id="singleInference" hidden>
     <dl class="usage-overview">
       <div><dt>Model</dt><dd id="singleInferenceModel"></dd></div>
+      <div><dt>Status</dt><dd id="singleInferenceStatus"></dd></div>
       <div><dt>Duration</dt><dd id="singleInferenceDuration"></dd></div>
       <div><dt>Tokens</dt><dd id="singleInferenceTokens"></dd></div>
       <div><dt>Cost</dt><dd id="singleInferenceCost"></dd></div>
     </dl>
     <button id="toggleInferenceBreakdown" type="button" aria-expanded="false" aria-controls="inferenceHistoryFull">Show breakdown</button>
-    <span id="singleInferenceFailed" hidden>Failed call</span>
   </div>
   <div id="inferenceHistoryFull">
   <dl>
@@ -132,6 +132,7 @@
         aria-description="Show only failed calls for the selected model and inspect the most recent failure." disabled>Failed calls (0)</button>
     </div>
     <p id="inferenceTotals"></p><p id="inferenceMix"></p>
+    <div id="inferenceRowHead" aria-hidden="true" hidden><span>Call / model</span><span>Status</span><span>Duration</span><span>Tokens</span><span>Cost</span></div>
     <div id="inferenceChart" role="group" aria-label="Inferences in chronological order"></div>
     <ul class="usage-legend" aria-label="Inference token categories">
       <li><i class="mix-read"></i>Cache read</li><li><i class="mix-write"></i>Cache write</li>
@@ -139,6 +140,7 @@
       <li><i class="mix-unknown"></i>Unclassified</li>
     </ul>
     <p id="inferenceDetails" aria-live="polite"></p>
+    <details id="inferenceMissing" hidden><summary>Unavailable token breakdown</summary><p id="inferenceMissingDetail"></p></details>
     <div class="tools"><button id="olderInferences" type="button" hidden>Earlier calls</button><button id="newerInferences" type="button" hidden>Newer calls</button><span id="inferencePage"></span></div>
     <details id="inferenceDebug"><summary>Debug selected inference</summary><pre id="inferenceJson"></pre></details>
   </section>
@@ -190,7 +192,10 @@
   </div>
 </dialog>
 <dialog id="mcpDialog" aria-labelledby="mcpHeading">
-  <h2 id="mcpHeading">MCP servers</h2>
+  <div class="decision-heading"><h2 id="mcpHeading">MCP servers</h2>
+    <button id="mcpClose" class="dialog-close" type="button" aria-label="Close MCP servers" title="Close MCP servers"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button>
+  </div>
+  <div class="decision-body">
   <div id="mcpOverview">
     <p class="mcp-help">Enabled servers are available to Act in conversations using this profile.</p>
     <ul id="mcpList" aria-label="Configured servers"></ul>
@@ -200,7 +205,7 @@
       <ul id="mcpTestTools" aria-label="Available tools" tabindex="0" hidden></ul>
     </section>
     <p id="mcpEmpty" hidden>No MCP servers configured.</p>
-    <div class="tools"><button id="mcpAdd" type="button">Add server</button><button id="mcpClose" type="button">Close</button></div>
+    <div class="tools"><button id="mcpAdd" type="button">Add server</button></div>
   </div>
   <form id="mcpForm" autocomplete="off" hidden>
     <fieldset id="mcpFields"><legend id="mcpEditHeading"></legend>
@@ -211,10 +216,11 @@
       <label>Timeout (seconds)<input id="mcpTimeout" type="number" min=".001" max="300" step=".001" required></label>
       <div class="mcp-group"><h3>Environment variables</h3><div id="mcpEnv"></div><button id="mcpAddEnv" type="button">Add variable</button></div>
       <label class="mcp-enabled"><input id="mcpEnabled" type="checkbox"> Enabled</label>
-      <div class="tools"><button id="mcpSave" type="submit">Save server</button><button id="mcpCancel" type="button">Cancel</button></div>
     </fieldset>
   </form>
   <p id="mcpStatus" role="status"></p><button id="mcpReload" type="button" hidden>Reload</button>
+  </div>
+  <div class="tools mcp-form-actions"><button id="mcpCancel" type="button">Cancel</button><button id="mcpSave" type="submit" form="mcpForm">Save server</button></div>
 </dialog>
 <dialog id="routerDialog" aria-labelledby="routerHeading">
   <div class="decision-heading"><h2 id="routerHeading">Router settings</h2></div>

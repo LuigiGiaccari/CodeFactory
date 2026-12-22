@@ -261,7 +261,7 @@ function conversationCitation(label,target) {
   const composerText = () => pastes ? pastes.text() : prompt.value;
   let workflowTicket=0, workflowInput, expandedWorkflow;
   const workflowPicker=projectWorkflowPicker(by,post,outgoingText,()=>reportingKey,
-    command=>expandWorkflow(command),text=>submit(text,true));
+    command=>expandWorkflow(command),text=>submit(text,true),!editor && by("workflowPreview"));
   function expandWorkflow(command) {
     if (by("send").disabled) return;
     workflowInput=outgoingText();
@@ -1081,6 +1081,7 @@ function conversationCitation(label,target) {
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
     if (m.type==="workflowChoices") { workflowPicker.receive(m); return; }
+    if (m.type==="workflowPreview") { workflowPicker.receivePreview(m); return; }
     if (m.type==="workflowDraft") {
       if (m.ticket!==workflowTicket || m.conversationKey!==reportingKey || workflowInput!==outgoingText() || locked) return;
       const input=workflowInput;
@@ -1880,12 +1881,31 @@ function conversationCitation(label,target) {
   post("ready");
 })();
 
-function projectWorkflowPicker(by,post,read,owner,expand,sendText) {
+function projectWorkflowPicker(by,post,read,owner,expand,sendText,preview) {
   const field=by("prompt"), panel=by("workflowPicker"), choices=by("workflowChoices");
   const label=by("workflowPickerStatus"), literal=by("workflowSendText");
   let ticket=0, names, open=false, literalText;
+  let selected, previewCommand, previewTicket=0;
+  function clearSelection() {
+    selected=previewCommand=undefined;
+    previewTicket++;
+    if (preview) { preview.hidden=true; preview.textContent=""; }
+  }
+  function select(option,command) {
+    if (selected!==option) {
+      if (selected) { selected.setAttribute("aria-selected","false"); selected.tabIndex=-1; }
+      selected=option;
+      option.setAttribute("aria-selected","true");
+      option.tabIndex=0;
+    }
+    if (previewCommand===command) return;
+    previewCommand=command;
+    preview.textContent="";
+    post("previewWorkflow",{conversationKey:owner(),ticket:++previewTicket,prompt:command});
+  }
   function close() {
     ticket++;
+    clearSelection();
     open=false;
     names=literalText=undefined;
     panel.hidden=literal.hidden=true;
@@ -1901,21 +1921,31 @@ function projectWorkflowPicker(by,post,read,owner,expand,sendText) {
     literalText=undefined;
     literal.hidden=true;
     if (!matching.length) {
+      clearSelection();
       if (prefix) return unmatched(read());
       label.textContent="No project workflows in .codefactory/workflows.";
       return;
     }
-    label.textContent="Project workflows · Enter previews the first match";
+    label.textContent=preview ? "Project workflows · ↑ ↓ to choose · Enter to use in draft" : "Project workflows · Enter previews the first match";
     for (const name of matching) {
       const option=document.createElement("button");
       option.type="button";
       option.textContent="/"+name;
       option.title="Preview .codefactory/workflows/"+name+".md";
-      option.onclick=()=>expand("/"+name+match[2]);
+      const command="/"+name+match[2];
+      option.onclick=()=>expand(command);
+      if (preview) {
+        option.setAttribute("role","option");
+        option.setAttribute("aria-selected","false");
+        option.tabIndex=-1;
+        option.onfocus=()=>select(option,command);
+      }
       choices.append(option);
     }
+    if (preview) select(choices.firstElementChild,"/"+matching[0]+match[2]);
   }
   function unmatched(text) {
+    clearSelection();
     choices.replaceChildren();
     panel.hidden=literal.hidden=false;
     literalText=text;
@@ -1936,8 +1966,8 @@ function projectWorkflowPicker(by,post,read,owner,expand,sendText) {
     if (panel.hidden || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
     const first=choices.firstElementChild;
     if (event.key==="Escape") close();
-    else if (event.key==="ArrowDown" && first) first.focus();
-    else if (event.key==="Enter" && first) first.click();
+    else if (event.key==="ArrowDown" && first) (selected?.nextElementSibling || selected || first).focus();
+    else if (event.key==="Enter" && first) (selected || first).click();
     else return;
     event.preventDefault();
     event.stopPropagation();
@@ -1950,6 +1980,12 @@ function projectWorkflowPicker(by,post,read,owner,expand,sendText) {
     event.preventDefault();
   };
   return {close,refresh,unmatched,
+    receivePreview(message) {
+      if (!preview || !open || message.ticket!==previewTicket || message.conversationKey!==owner()) return;
+      preview.textContent=message.error || message.line || "Preview unavailable.";
+      preview.title=preview.textContent;
+      preview.hidden=false;
+    },
     showAll(items) { names=items; open=true; panel.hidden=false; render(); },
     receive(message) {
       if (!open || message.ticket!==ticket || message.conversationKey!==owner()) return;

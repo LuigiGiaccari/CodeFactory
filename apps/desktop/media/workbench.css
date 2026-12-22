@@ -81,7 +81,7 @@ body > header {
   --restore-added:#91dfae; --restore-removed:#ffaba9;
   width:min(680px,calc(100vw - 32px)); max-width:calc(100vw - 32px);
 }
-:is(#routerDialog,#restartDialog)[open] {
+:is(#routerDialog,#restartDialog,#mcpDialog)[open] {
   display:flex; flex-direction:column; max-height:calc(100dvh - 24px);
   overflow:hidden; padding:0; border:1px solid var(--side-edge); border-radius:12px; background:var(--surface);
 }
@@ -90,9 +90,13 @@ body > header {
 .decision-body { min-height:0; padding:12px 16px; overflow:auto; overscroll-behavior:contain }
 .decision-body > :first-child { margin-block-start:0 }
 .decision-body > :last-child { margin-block-end:0 }
-:is(#routerDialog,#restartDialog) > .tools { flex:none; flex-wrap:wrap; margin:0; padding:8px 14px; gap:6px; border-top:1px solid var(--side-edge) }
+:is(#routerDialog,#restartDialog,#mcpDialog) > .tools { flex:none; flex-wrap:wrap; margin:0; padding:8px 14px; gap:6px; border-top:1px solid var(--side-edge) }
+#mcpDialog > .tools { justify-content:flex-end }
+#mcpDialog .mcp-env-row label { color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#mcpDialog :is(input:not([type=checkbox]),select) { font:400 var(--type-control) var(--ui); color:var(--text); background:var(--surface); border:1px solid var(--side-edge); border-radius:5px; padding:6px 8px; min-height:32px }
+#mcpFields > label, #mcpForm .mcp-group { margin-top:.65rem }
 #routerDialog #routerOrder { max-height:none; overflow:visible; scrollbar-gutter:auto }
-#routerSave:enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
+:is(#routerSave,#mcpSave):enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
 :root[data-theme="light"] #restartDialog { --restore-added:#216535; --restore-removed:#993b3b }
 #restartDialog .decision-body > p { color:var(--secondary); font:400 var(--type-control) var(--ui) }
 #restartDialog .decision-body > label { display:grid; gap:4px; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
@@ -220,6 +224,17 @@ body > header {
 #conversationActionsToggle:hover:enabled { color:var(--text); background:var(--hover) }
 #conversationActionsMenu { position-anchor:--conversation-actions; right:anchor(right); top:calc(anchor(bottom) + 6px) }
 #conversationActionsMenu button { display:flex; gap:9px; align-items:center }
+#workflowPicker { border:1px solid var(--side-edge); border-radius:7px; padding:5px 7px }
+#workflowPickerStatus, #workflowPreview { font:400 var(--type-meta) var(--ui); color:var(--secondary) }
+#workflowChoices { display:grid; grid-template-columns:minmax(0,1fr); gap:1px; max-height:min(7rem,18vh); overflow:auto }
+#workflowChoices:not(:empty) { margin-block:3px }
+#workflowChoices button {
+  margin:0; padding:3px 8px; min-height:24px; text-align:start; border:0;
+  border-inline-start:3px solid transparent; border-radius:4px; background:transparent;
+  color:var(--text); font:500 var(--type-control) var(--ui); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#workflowChoices [aria-selected="true"] { border-inline-start-color:var(--accent); background:var(--side-selected); font-weight:650 }
+#workflowPreview { padding:4px 3px 0; border-top:1px solid var(--side-edge); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #branchChecksDialog { width:min(34rem,90vw); box-sizing:border-box }
 #branchChecksResult { white-space:pre-wrap; overflow-wrap:anywhere; max-height:50vh; overflow:auto }
 #conversationActionsMenu .ui-icon { flex:none; color:var(--secondary) }
@@ -381,13 +396,13 @@ body > main {
 }
 .settings-header form { margin:0 }
 :is(.insights-titlebar, .model-top, .settings-header, .attachment-review-header) h2 { margin:0; font:600 var(--type-heading) var(--ui) }
-:is(#insightsDialog, #modelDialog, #settingsDialog, #attachmentsDialog, #routerDialog, #restartDialog) .dialog-close {
+:is(#insightsDialog, #modelDialog, #settingsDialog, #attachmentsDialog, #routerDialog, #restartDialog, #mcpDialog) .dialog-close {
   display:grid; flex:none; place-items:center; width:32px; height:32px; padding:0;
   border:1px solid transparent; border-radius:5px; background:transparent; color:var(--secondary);
 }
 .dialog-close svg { display:block }
 .dialog-close span { display:none }
-:is(#insightsDialog, #modelDialog, #settingsDialog, #attachmentsDialog, #routerDialog, #restartDialog) .dialog-close:hover { background:var(--hover); color:var(--text) }
+:is(#insightsDialog, #modelDialog, #settingsDialog, #attachmentsDialog, #routerDialog, #restartDialog, #mcpDialog) .dialog-close:hover { background:var(--hover); color:var(--text) }
 .dialog-close:focus-visible { outline:2px solid var(--focus); outline-offset:1px }
 .memory-heading { display:flex; align-items:center; justify-content:space-between; padding:10px 14px; border-bottom:1px solid var(--side-edge) }
 .memory-heading h2 { margin:0; font:600 var(--type-heading) var(--ui) }
@@ -490,9 +505,31 @@ body > main {
 #insightsDialog #singleInference dl { grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr)); margin:2px 0 8px; overflow-wrap:anywhere }
 #singleInference { padding-bottom:10px; font-variant-numeric:tabular-nums }
 #toggleInferenceBreakdown { padding:3px 7px; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
-#singleInferenceFailed { margin-inline-start:.5rem; font-weight:600 }
 #singleInference:not([hidden]) + #inferenceHistoryFull .inference-section > :is(.summary-header,#inferenceTotals,#inferenceMix,#inferenceChart,.usage-legend,.tools) { display:none }
 #insightsDialog .inference-section { margin:0 0 12px; padding:0; border:0 }
+#insightsDialog .inference-section { container-type:inline-size }
+#inferenceRowHead:not([hidden]), #inferenceChart[data-layout=rows] button {
+  display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,.8fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,1.65fr);
+  gap:8px; align-items:baseline; padding:7px 10px; text-align:start; overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+}
+#inferenceRowHead { color:var(--secondary); font:500 var(--type-meta) var(--ui); border-bottom:1px solid var(--side-edge) }
+#inferenceChart[data-layout=rows] { display:grid; min-height:0; gap:0; overflow:visible; padding:0 }
+#inferenceChart[data-layout=rows] button { justify-content:stretch; width:100%; min-height:36px; height:auto; border:1px solid transparent; background:transparent; color:var(--text); font:400 var(--type-control) var(--ui) }
+#inferenceChart[data-layout=rows] button:hover { background:var(--hover) }
+#inferenceChart[data-layout=rows] button[aria-pressed=true] { outline:0; background:color-mix(in srgb,var(--accent) 15%,var(--surface)); border-inline-start:2px solid var(--accent) }
+#inferenceChart[data-layout=rows] button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+#inferenceChart[data-layout=rows] button span:first-child { font-weight:600 }
+#inferenceRowHead span:nth-child(4), #inferenceChart[data-layout=rows] button span:nth-child(4) { text-align:end }
+#inferenceChart[data-layout=rows] + .usage-legend, #inferenceMix:empty { display:none }
+#inferenceMissing { margin:6px 0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#inferenceMissing p { margin:.3rem 0 }
+@container (max-width:440px) {
+  #inferenceRowHead:not([hidden]) { display:none }
+  #inferenceChart[data-layout=rows] button { grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px 8px; border-bottom:1px solid var(--side-edge) }
+  #inferenceChart[data-layout=rows] button span:first-child { grid-column:span 2 }
+  #inferenceChart[data-layout=rows] button span:nth-child(n+3)::before { content:attr(data-label); display:block; font:500 var(--type-meta) var(--ui); color:var(--secondary) }
+  #inferenceChart[data-layout=rows] button span:nth-child(4) { text-align:start }
+}
 #usageMix { margin:4px 0 12px }
 #usageMixHeading { display:inline; margin-inline-end:8px; font:600 var(--type-control) var(--ui) }
 #usageMixBar { width:min(15rem,45vw) }
@@ -842,5 +879,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #conversationTabBar button:hover { color:var(--fg); background:var(--hover) }
 #openConversationTabs .close-conversation-tab { padding-inline:6px; font-size:1rem }
 #newConversationTab { flex:none; width:30px; padding:0; font-size:1.15rem }
+.conversation-title-row:has(> #newConversationTab) { flex-wrap:nowrap }
+.conversation-title-row > #newConversationTab { min-height:28px; color:var(--secondary); background:transparent; border:0; border-radius:4px }
+.conversation-title-row > #newConversationTab:hover { background:var(--hover); color:var(--text) }
+#centralTabs[hidden] { display:none }
 #chatRemovalTitle { font-weight:600; overflow-wrap:anywhere }
 #chatRemovalDialog button[value="delete"] { color:var(--review-error) }
