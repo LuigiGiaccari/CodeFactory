@@ -335,15 +335,19 @@ export function worktreeActions({home, config={}, now=Date.now}) {
         if (/^cleanup-\d{4}-\d\d-\d\d\.stamp$/.test(old) && old < path.basename(stamp)) await fs.rm(path.join(registry(home),old),{force:true});
       }
       const open = await Promise.all(openWorkspaces.map(dir => fs.realpath(dir)));
+      const cutoff = now() - keepDays * 86400000;
+      const retained = tree => !tree.createdAt || tree.createdAt > cutoff || open.some(dir=>contains(tree.path,dir));
       for (const entry of entries) {
         try {
+          // A maintenance lock would reject foreground Apply and conversation turns even on a checkout we must keep.
+          if (retained(entry)) { result.skipped++; continue; }
           const removed = await selected({workspace:entry.sourceWorkspace,id:entry.id},async tree => {
-            if (!tree.createdAt || open.some(dir=>contains(tree.path,dir))) return false;
+            if (retained(tree)) return false;
             const marker = (await git(tree.root,["config","--local","--get","branch."+tree.branch+".codefactoryWorktree"])).trim();
             if (marker !== tree.id || contains(tree.path,tree.root)) return false;
             const sessions = await listSessions(home,tree.workspace,undefined,false,undefined,{includeArchived:true});
             const last = Math.max(tree.createdAt,...sessions.map(s=>Date.parse(s.updatedAt)));
-            if (!Number.isFinite(last) || now()-last < keepDays * 86400000) return false;
+            if (!Number.isFinite(last) || last > cutoff) return false;
             await remove(tree,{onlyMerged:true});
             return true;
           });

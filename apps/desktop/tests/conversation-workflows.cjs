@@ -45,11 +45,16 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   async function awaitAction(action, type, notice, close) {
     // Register before clicking, including when we dismiss the dialog in the same turn.
     const response=await page.evaluate(({action,close,type,notice}) => new Promise((resolve,reject) => {
-      const timer = setTimeout(() => reject(Error("Missing host reply after " + action + ": " + type)), 30000);
+      const started = Date.now();
+      const elapsed = () => (Date.now()-started) + " ms";
+      const timer = setTimeout(() => {
+        const status=document.querySelector("dialog[open] [role=status]")?.textContent ?? "dialog closed";
+        reject(Error("Missing " + type + " after " + action + " (" + elapsed() + "): " + status));
+      }, 30000);
       window.codefactory.onMessage(message => {
         if (message.type === "error" && !message.background) {
           clearTimeout(timer);
-          reject(Error(action + ": " + message.message));
+          reject(Error(action + " failed after " + elapsed() + ": " + message.message));
         } else if (message.type === type && (!notice || message.notice === notice)) {
           clearTimeout(timer);
           resolve(message);
@@ -271,9 +276,12 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await git("-C",managed,"-c","user.name=Tester","-c","user.email=tester@example.invalid","commit","-qm","Finish task");
   await clickTool(page,"#trees");
   await queueApproval(app,["Confirm"]);
-  await page.locator("#treeApply").click();
-  await page.waitForFunction(()=>document.querySelector("#treesDialog [role=status]").textContent.includes("applied"));
+  await page.locator("#treeApply:enabled").waitFor();
+  const applied=await awaitAction("#treeApply","worktrees");
+  assert.equal(applied.notice,"Worktree changes applied.");
+  assert.equal(await page.locator("#treesDialog [role=status]").innerText(),applied.notice);
   assert.equal(await fs.readFile(path.join(project,"workflow.txt"),"utf8"),fixture.contents);
+  assert.equal((await git("show",":workflow.txt")).stdout,fixture.contents);
   const primary=await awaitAction("#treePrimary","worktrees");
   assert.equal(primary.active,undefined);
   assert.ok(primary.items.length);
