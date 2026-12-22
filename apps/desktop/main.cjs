@@ -138,13 +138,28 @@ async function initialize() {
     return chat !== other && id && id === other.host.activeSession({includeRunning:true}) &&
       chat.workspaceKey && chat.workspaceKey === other.workspaceKey;
   }
+  function replyKey(projectId,{folder,treeId},sessionId) {
+    const project = settings.projects?.find(item => item.id === projectId);
+    return JSON.stringify([workspaceIdentity(project,folder),treeId || null,sessionId]);
+  }
+  function storeUnreadReply(chat,sessionId,index,expected) {
+    const key = replyKey(chat.projectId(),chatLocation(chat),sessionId);
+    return save(current => {
+      const unreadReplies = {...current.unreadReplies};
+      if (index !== undefined) unreadReplies[key] = index;
+      else if (expected === undefined || unreadReplies[key] === expected) delete unreadReplies[key];
+      return {unreadReplies};
+    }).then(attentionChanged);
+  }
   function publishTabs() {
     for (const [win,active] of activeByWindow) {
       const members = tabsIn(win);
-      const tabs = members.map(chat => ({
-        id:chat.contents.id, title:chat.title || chat.attention?.title || "New conversation",
-        status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),
-      }));
+      const tabs = members.map(chat => {
+        const sessionId = chat.host.activeSession({includeRunning:true});
+        const unreadIndex = settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),sessionId)];
+        return {id:chat.contents.id, title:chat.title || chat.attention?.title || "New conversation",
+          status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,unreadIndex};
+      });
       for (const chat of members) {
         const peerRunning = [...conversations.values()].some(other => other.host.isRunning() && sameSavedChat(chat,other));
         chat.send({type:"conversationTabs",tabs,current:chat.contents.id,active:active.contents.id,peerRunning});
@@ -722,7 +737,12 @@ async function initialize() {
       if (chat.initialSession) msg = {...msg,focusIndex:chat.initialSession.focusIndex,focusText:chat.initialSession.focusText};
     }
     if (msg?.type === "ready") publishTabs();
-    if (msg?.type === "newConversationTab") {
+    if (msg?.type === "readReply") {
+      if (chat === activeByWindow.get(chat.win) && chat.win.isFocused() && chat.host.activeSession() === msg.sessionId &&
+          Number.isSafeInteger(msg.index) && settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),msg.sessionId)] === msg.index)
+        void trackAction("readReply",storeUnreadReply(chat,msg.sessionId,undefined,msg.index)).catch(error =>
+          chat.send({type:"error",background:true,message:error.message}));
+    } else if (msg?.type === "newConversationTab") {
       void trackAction("openConversationTab",openConversation(chat.workspace(),true,chat.projectId(),chatLocation(chat),chat.win)).catch(error =>
         chat.send({type:"error",background:true,message:error.message}));
     } else if (msg?.type === "selectConversationTab") {
@@ -915,7 +935,8 @@ async function initialize() {
     const current = roots[peers.indexOf(origin)];
     const archived = [];
     const [standalone,...projects] = groups.map(group => ({id:group.id,name:group.name,missing:group.missing,sessions:group.sessions.flatMap(({physical,...session}) => {
-      const row = {...session,projectId:group.id,currentWorkspace:group.id === projectId &&
+      const unread = Number.isSafeInteger(settings.unreadReplies?.[replyKey(group.id,session,session.sessionId)]);
+      const row = {...session,projectId:group.id,unread:unread || session.unread,currentWorkspace:group.id === projectId &&
         current === physical};
       if (row.archived) {
         archived.push({...row,projectName:group.name});
@@ -1167,7 +1188,11 @@ async function initialize() {
       if (msg.type === "ready" || msg.type === "sidebarSessions") {
         const id = msg.type === "ready" ? msg.sessionId : host.activeSession({includeRunning:true});
         const title = msg.sessions?.find(row => row.sessionId === id)?.title;
-        if (title !== chat.title) { chat.title = title; publishTabs(); }
+        if (title !== chat.title || id !== chat.tabSessionId) {
+          chat.title = title;
+          chat.tabSessionId = id;
+          publishTabs();
+        }
       }
       if (!contents.isDestroyed()) contents.send("codefactory:response",msg);
     };
@@ -1438,7 +1463,15 @@ async function initialize() {
             attentionChanged();
           }
         }
-        if (msg.type === "finished") { chat.attention = undefined; attentionChanged(); }
+        if (msg.type === "finished") {
+          chat.attention = undefined;
+          const id = host.activeSession();
+          const index = msg.outcome === "complete" ? msg.replyIndex : undefined;
+          if (id && (Number.isSafeInteger(index) || settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),id)] !== undefined))
+            void trackAction("unreadReply",storeUnreadReply(chat,id,index)).catch(error =>
+              send({type:"error",background:true,message:error.message}));
+          attentionChanged();
+        }
         if (msg.type === "runSettled") {
           for (const other of conversations.values()) {
             if (!other.host.isRunning() && sameSavedChat(chat,other)) void trackAction("ready",other.host.handle({type:"ready"}));
@@ -1516,7 +1549,9 @@ async function initialize() {
       saveTranscript: markdown => chat.saveTranscript(markdown),
       copyPrompt: text => clipboard.writeText(text),
       conversationListChanged: () => announceProjectHistory(currentProjectId,true),
-      deleteConversationDraft: async (draftKey,workspace) => {
+      deleteConversationDraft: async (draftKey,workspace,sessionId) => {
+        if (settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),sessionId)] !== undefined)
+          await storeUnreadReply(chat,sessionId,undefined);
         for (const other of conversations.values()) {
           if (other === chat) continue;
           other.host.discardAttachmentDraft(draftKey);

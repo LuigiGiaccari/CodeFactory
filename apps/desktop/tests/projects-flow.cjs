@@ -320,7 +320,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await require("./pr-watchlist-flow.cjs")(app,page);
   await page.locator("#sideConversations").click();
   const drawing = page.locator("#sideSessionList").getByRole("button",{name:"Compare the drawing specification",exact:true});
-  await drawing.locator('[data-label="Ready for review"]').waitFor();
+  await drawing.locator('[data-label="Reply read"]').waitFor();
   const attention = page.locator("#sideAttentionReview");
   await attention.locator("summary").press("Enter");
   const mark = attention.getByRole("button",{name:"Mark reviewed: Compare the drawing specification",exact:true});

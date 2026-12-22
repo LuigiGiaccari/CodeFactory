@@ -299,6 +299,79 @@ function conversationCitation(label,target) {
     if (pastes) pastes.restore(text,ranges);
     else prompt.value=text;
   }
+  // Keep the original draft, including folded pastes and mention links, until
+  // the user returns to it or edits a recalled prompt.
+  let recall, recallTicket=0;
+  function showRecalledPrompt() {
+    const restoring=recall.index<0;
+    const draft=recall.draft;
+    setComposer(restoring ? draft.text : recall.prompts[recall.index],restoring ? draft.pastes : undefined);
+    const caret=restoring ? draft.caret : prompt.value.length;
+    prompt.setSelectionRange(caret,caret);
+    workflowInput=expandedWorkflow=undefined;
+    workflowPicker.close();
+    estimateDraft();
+    if (restoring) recall=undefined;
+  }
+  function endPromptPreview(keep) {
+    const preview=recall;
+    recall=undefined;
+    if (!preview || preview.index<0) return;
+    if (keep) {
+      context.links?.sync();
+      saveComposer(draftKey);
+      updateSend();
+    } else {
+      setComposer(preview.draft.text,preview.draft.pastes);
+      prompt.setSelectionRange(preview.draft.caret,preview.draft.caret);
+    }
+  }
+  function requestOlderPrompts() {
+    recall.ticket=++recallTicket;
+    post("promptHistory",{conversationKey:reportingKey,ticket:recall.ticket,before:recall.before});
+  }
+  function atPromptEdge(older,caret) {
+    const edge=older ? 0 : prompt.value.length;
+    if (caret===edge || recall?.index>=0 && caret===prompt.value.length) return true;
+    const selection=window.getSelection?.();
+    if (!selection?.modify) return !(older ? prompt.value.slice(0,caret) : prompt.value.slice(caret)).includes("\n");
+    // Native line boundaries account for soft wrapping, font metrics and the
+    // current editor width. Leave ordinary vertical cursor movement intact.
+    const scroll=prompt.scrollTop;
+    selection.modify("move",older ? "backward" : "forward","lineboundary");
+    const atEdge=prompt.selectionStart===edge;
+    prompt.setSelectionRange(caret,caret);
+    prompt.scrollTop=scroll;
+    return atEdge;
+  }
+  prompt.form.addEventListener("keydown",event=>{
+    if (event.target!==prompt || event.defaultPrevented || !savedSession || prompt.readOnly || prompt.disabled ||
+        event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey ||
+        !["ArrowUp","ArrowDown"].includes(event.key) || prompt.selectionStart!==prompt.selectionEnd ||
+        !by("mentionPicker").hidden || !by("workflowPicker").hidden) return;
+    const older=event.key==="ArrowUp";
+    if (!recall && !older) return;
+    const caret=prompt.selectionStart;
+    if (!atPromptEdge(older,caret)) return;
+    event.preventDefault();
+    recall ??= {prompts:[],index:-1,draft:{text:composerText(),pastes:pastes?.metadata(),caret}};
+    if (!older && recall.ticket) {
+      // Reversing direction cancels the outstanding step.
+      recall.ticket=undefined;
+      if (recall.index<0) recall=undefined;
+      return;
+    }
+    if (recall.ticket) return;
+    if (older && recall.index+1===recall.prompts.length) {
+      if (recall.before!==null) requestOlderPrompts();
+      return;
+    }
+    recall.index+=older ? 1 : -1;
+    showRecalledPrompt();
+  });
+  prompt.form.addEventListener("beforeinput",event=>{
+    if (event.target===prompt) endPromptPreview(true);
+  },true);
   const suggestions = suggestionControls(by,post,composerText,setComposer);
   let modelOwner, modelTicket = 0, pendingModel;
   function persistModel(model,onlyIfUnset=false) {
@@ -740,8 +813,6 @@ function conversationCitation(label,target) {
     const requestClose=save=>{
       const sessionId=by("sessions").value;
       if (!save && !sessionId) {closeTabDialog.close();post("closeConversationTab");return;}
-      const composer=save ? {text:composerText(),pastes:pastes?.metadata() || "",mentions:readDraft(draftKey+".mentions"),
-        model:readDraft(draftKey+".model")} : undefined;
       if (save && imagePastePending?.()) {
         by("closeConversationTabStatus").textContent="Wait for the pasted image to finish attaching.";
         return;
@@ -750,6 +821,9 @@ function conversationCitation(label,target) {
         by("closeConversationTabStatus").textContent="This conversation already has a draft in the main tab. Keep editing to preserve both drafts.";
         return;
       }
+      if (save) endPromptPreview(true);
+      const composer=save ? {text:composerText(),pastes:pastes?.metadata() || "",mentions:readDraft(draftKey+".mentions"),
+        model:readDraft(draftKey+".model")} : undefined;
       setTabClosing(true);
       by("closeConversationTabStatus").textContent=save ? "Saving draft…" : "Closing…";
       post("closeSavedConversationTab",{sessionId,conversationKey:currentLocation,composer});
@@ -1101,6 +1175,21 @@ function conversationCitation(label,target) {
       by("peerConversationStatus").hidden = !peerConversationRunning;
       updateSend();
     }
+    if (m.type==="promptHistory") {
+      if (!recall?.ticket || m.ticket!==recall.ticket || m.conversationKey!==reportingKey) return;
+      recall.ticket=undefined;
+      if (m.error) {status.textContent=m.error;return;}
+      recall.before=m.before;
+      if (m.prompts.length) {
+        recall.prompts.push(...m.prompts);
+        recall.index++;
+        showRecalledPrompt();
+      } else if (recall.index<0) recall=undefined;
+      return;
+    }
+    if (["clear","running","mentionAttached"].includes(m.type) ||
+        m.type==="attached" && (m.removedId || m.replacedId || m.restoredId) ||
+        ["location","ready"].includes(m.type) && m.conversationKey!==reportingKey) endPromptPreview(false);
     if (m.type==="workflowChoices") { workflowPicker.receive(m); return; }
     if (m.type==="workflowPreview") { workflowPicker.receivePreview(m); return; }
     if (m.type==="workflowDraft") {
@@ -1823,6 +1912,7 @@ function conversationCitation(label,target) {
     if (e.target.value) post("resume", { sessionId: e.target.value });
   };
   prompt.oninput = event => {
+    recall=undefined;
     context.links?.sync();
     submittedDraft=undefined;
     workflowInput=expandedWorkflow=undefined;
@@ -1870,6 +1960,7 @@ function conversationCitation(label,target) {
   }
   prompt.form.onsubmit = (e) => {
     e.preventDefault();
+    endPromptPreview(true);
     const text=outgoingText();
     if (text!==expandedWorkflow && /^\/(?:[\w-]+(?:\s|$)|$)/.test(text) && !/^\/model(?:\s|$)/.test(text)) {
       expandWorkflow(text==="/" ? "/workflows" : text);

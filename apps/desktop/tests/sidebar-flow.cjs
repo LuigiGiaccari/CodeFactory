@@ -15,7 +15,7 @@ async function eventually(check) {
   assert.fail("Timed out waiting for the browser pane: "+check.toString());
 }
 
-module.exports = async function verifySidebar(app,page,workspace) {
+module.exports = async function verifySidebar(app,page,workspace,finishSecondConversation) {
   const history=page.locator("[data-session-id]");
   assert.equal(await history.count(),1);
   // Hold a real click while New clears the active chat and refreshes its history.
@@ -69,9 +69,19 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await peer.locator("#modelList [data-model=sample]").waitFor({state:"attached"});
     await peer.locator("#prompt").fill("A second workspace conversation");
     await peer.locator("#send").click();
-    await page.locator("[data-session-id]").filter({hasText:"A second workspace conversation"}).waitFor();
-    assert.equal(await page.locator("#chat article").first().locator(".turn-body").textContent(),"hello");
+    await peer.locator('#chat article[data-role="assistant"] .turn-body').filter({hasText:"sample"}).waitFor({state:"attached"});
     await focusTab(app,page);
+    finishSecondConversation();
+    const savedPeer = page.locator("[data-session-id]").filter({hasText:"A second workspace conversation"});
+    await savedPeer.locator('[data-status="unread"]').waitFor();
+    await page.getByRole("tab",{name:"A second workspace conversation · Unread reply",exact:true}).waitFor();
+    await focusTab(app,peer);
+    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].focus());
+    await peer.locator("#sideSessionList [data-session-id]").filter({hasText:"A second workspace conversation"})
+      .locator('[data-label="Reply read"]').waitFor();
+    await focusTab(app,page);
+    await savedPeer.locator('[data-status="complete"]').waitFor();
+    assert.equal(await page.locator("#chat article").first().locator(".turn-body").textContent(),"hello");
     const actions = page.getByRole("button",{name:"Actions for A second workspace conversation",exact:true});
     const peerSession = await actions.getAttribute("data-actions-for");
     const peerRow = page.locator('[data-session-id="'+peerSession+'"]');
