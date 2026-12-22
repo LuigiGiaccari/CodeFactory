@@ -549,6 +549,11 @@ export function createChatHost(api) {
         restartReview=undefined;
         post("restartPoints",{restartTicket:message.restartTicket,
           points:await (await getEngine()).restartPoints({workspace,sessionId,includeIndices:true})});
+      } else if (message.type === "forkLatest") {
+        if (!sessionId || message.conversationKey !== conversationKey) return;
+        const instance = await getEngine();
+        const fork = await instance.forkLatest({workspace,sessionId});
+        await resume(instance,fork.sessionId);
       } else if (message.type === "previewRestart") {
         if (message.conversationKey !== conversationKey) return;
         restartReview=undefined;
@@ -804,9 +809,10 @@ export function createChatHost(api) {
       } else if (["copyPrompt","renameChat","exportChat","deleteChat","resolveChatRemoval"].includes(message.type)) {
         if (!workspace || !sessionId || message.conversationKey!==conversationKey || lifetime.signal.aborted) return;
         if (message.type === "resolveChatRemoval") {
-          if (!removalTicket || message.ticket !== removalTicket) return;
+          if (!removalTicket || message.ticket !== removalTicket.id) return;
+          const expected = removalTicket.choice;
           removalTicket=undefined;
-          if (!["archive","delete"].includes(message.choice)) return;
+          if (!["archive","delete"].includes(message.choice) || (expected && message.choice !== expected)) return;
         }
         const instance = await getEngine();
         const target = {workspace,sessionId};
@@ -829,8 +835,9 @@ export function createChatHost(api) {
             if (!record) throw Error("This conversation is unavailable in the current workspace.");
             if (api.themedChatRemoval) {
               if (runRequested) return;
-              removalTicket=randomUUID();
-              post("chooseChatRemoval",{conversationKey,ticket:removalTicket,title:record.title || sessionId});
+              const choice = ["archive","delete"].includes(message.removalChoice) ? message.removalChoice : undefined;
+              removalTicket={id:randomUUID(),choice};
+              post("chooseChatRemoval",{conversationKey,ticket:removalTicket.id,title:record.title || sessionId,choice});
               return;
             }
             const detail = (record.title || sessionId)+"\n\nThis permanently removes the saved conversation and its draft.";
@@ -1396,7 +1403,7 @@ export function createChatHost(api) {
     }
     const foreground = !["ready","historyPage","jobList","inbox",...usageReads].includes(message.type);
     const changesContext = startsRun ||
-      ["new","resume","fork","openRestartOrigin","returnToRestart","chooseWorkspace","openProject","openSidebarConversation","createProject","reconnectProjectFolder","removeProjectFolder","undoProjectFolderRemoval","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
+      ["new","resume","fork","forkLatest","openRestartOrigin","returnToRestart","chooseWorkspace","openProject","openSidebarConversation","createProject","reconnectProjectFolder","removeProjectFolder","undoProjectFolderRemoval","setup","treeUse","treePrimary","treeCreate","importChoice","importChat","setMode"].includes(message.type);
     if (changesContext || (foreground && suggestionRequest?.automatic)) suggestionRequest?.controller.abort();
     if (changesContext || ["saveMcpServer","setMcpServerEnabled"].includes(message.type)) connectionTest?.controller.abort();
     // Keep reports, previews and workspace changes in arrival order, including

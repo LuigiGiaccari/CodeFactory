@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { readSession, withSession } from "./sessions.js";
+import { readSession, renamedConversationTitle, withSession } from "./sessions.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { lockEdit, NonRegularWorkspacePath, targetFile } from "./workspace.js";
 import { withWorktreeRun } from "./worktrees.js";
@@ -287,8 +287,42 @@ async function apply(home,root,edit,reverse=false) {
 }
 
 export function restartActions(home,preferencesHome=home) {
+  async function saveFork(root,source,point,{end,mode,title,latest=false}) {
+    return withSession(home,root,undefined,async (fork,_root,save)=>{
+      fork.messages=source.messages.slice(0,end);
+      fork.mode=mode ?? "act";
+      fork.title=title.slice(0,100);
+      fork.outcome="ready";
+      fork.forkedFrom={sessionId:source.sessionId,turn:point.turn,index:point.start};
+      if (source.projectRoots) fork.projectRoots = [...source.projectRoots];
+      fork.restartTurns=(source.restartTurns || []).filter(mark=>mark.start<end);
+      if (source.subagentTurns) fork.subagentTurns=Object.fromEntries(
+        Object.entries(source.subagentTurns).filter(([start])=>Number(start)<end));
+      fork.checkpointEdits=(source.checkpointEdits || []).filter(edit=>edit.start<end);
+      // Earlier turns may predate the current context projection or configuration.
+      // A fork at the end can carry forward the settings in effect there.
+      if (latest) {
+        for (const key of ["actPermissions","spendingBudget","conversationModel","customizations","compaction"]) {
+          if (source[key] !== undefined) fork[key] = source[key];
+        }
+      }
+      // Billing, jobs, schedules and writable plans belong to the source session.
+      await save();
+      return fork.sessionId;
+    },false,preferencesHome);
+  }
   return {
     selectedRestoreFiles,
+    async forkLatest({workspace,sessionId}) {
+      if (!sessionId) throw Error("Select a saved conversation to fork.");
+      return withWorktreeRun(home,workspace,()=>withSession(home,workspace,sessionId,async (source,root)=>{
+        const point=turnPoints(source).at(-1);
+        if (!point) throw Error("Send a message before forking this conversation.");
+        const title=await renamedConversationTitle(home,root,sessionId) || source.title || point.text;
+        const forkId=await saveFork(root,source,point,{end:source.messages.length,mode:source.mode,title:"Fork: "+title,latest:true});
+        return {sessionId:forkId};
+      }));
+    },
     async restartPoints({workspace,sessionId,includeIndices=false}) {
       return turnPoints(await readSession(home,workspace,sessionId)).map(({turn,start,text})=>({
         turn,text:text.length>160?text.slice(0,159)+"…":text,...(includeIndices && {index:start})
@@ -321,22 +355,9 @@ export function restartActions(home,preferencesHome=home) {
               restored.push(edit);
             }
           }
-          return await withSession(home,root,undefined,async (fork,_root,save)=>{
-            fork.messages=source.messages.slice(0,point.start);
-            fork.mode=(source.restartTurns || []).find(mark=>mark.start===point.start)?.mode ?? "act";
-            fork.title=("Restart: "+String(point.text).trim()).slice(0,100);
-            fork.outcome="ready";
-            fork.forkedFrom={sessionId,turn,index:point.start};
-            if (source.projectRoots) fork.projectRoots = [...source.projectRoots];
-            fork.restartTurns=(source.restartTurns || []).filter(mark=>mark.start<point.start);
-            if (source.subagentTurns) fork.subagentTurns=Object.fromEntries(
-              Object.entries(source.subagentTurns).filter(([start])=>Number(start)<point.start));
-            fork.checkpointEdits=(source.checkpointEdits || []).filter(edit=>edit.start<point.start);
-            // Ledger, plans, model projection and later private memory captures
-            // belong to the original conversation. The fork starts new accounting.
-            await save();
-            return {sessionId:fork.sessionId,prompt:point.text,restored:restored.map(edit=>edit.path)};
-          },false,preferencesHome);
+          const forkId=await saveFork(root,source,point,{end:point.start,
+            mode:(source.restartTurns || []).find(mark=>mark.start===point.start)?.mode,title:"Restart: "+String(point.text).trim()});
+          return {sessionId:forkId,prompt:point.text,restored:restored.map(edit=>edit.path)};
         } catch (error) {
           const failed=[];
           for (const edit of restored.reverse()) {

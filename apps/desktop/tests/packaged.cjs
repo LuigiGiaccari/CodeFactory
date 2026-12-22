@@ -322,6 +322,7 @@ async function main() {
   }
 }
 main().then(async () => {
+  await require("./conversation-filing.cjs")(path.resolve(process.argv[2]));
   await require("./first-message-draft.cjs")(path.resolve(process.argv[2]));
   await require("./retry-attachments.cjs")(path.resolve(process.argv[2]));
   await require("./recall-parked-draft.cjs")(path.resolve(process.argv[2]));

@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const {createProject, projectById, extendProject, selectedFolders, availableFolder,
-  workspaceIdentity, projectHome, projectSessions, searchProjectSessions, reconnectProjectFolder,
+  workspaceIdentity, projectHome, projectSessions, searchProjectSessions, filedProjectHistory, reconnectProjectFolder,
   removeProjectFolder,undoProjectFolderRemoval} = require("../projects.cjs");
 
 test("projects own their chat history across folders, including folders shared with other projects", async t => {
@@ -117,4 +117,35 @@ test("projects own their chat history across folders, including folders shared w
   await assert.rejects(scoped({folder:roots[0],treeId}),/unavailable/);
   await assert.rejects(scoped({folder:task}),/unavailable/);
   assert.deepEqual(visited,[task]);
+});
+
+test("filing a chat under another project preserves its owner in the destination list and search", async t => {
+  const {insertImportedSession,listSessions,organizeSession,searchSessions} = await import("../../../packages/engine/sessions.js");
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-project-filing-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+  const folder = path.join(tmp,"shared"), home = path.join(tmp,"data");
+  await fs.mkdir(folder);
+  const owner = createProject("Research",[folder]), destination = createProject("Delivery",[folder]);
+  // The same deterministic import ID can occur in two projects using the same folder.
+  const record = {title:"Benchmark discussion",messages:[{role:"user",content:"Measure throughput"}],ledger:[]};
+  const ownerHome = projectHome(home,owner);
+  const {sessionId} = await insertImportedSession(ownerHome,folder,"import",record);
+  await insertImportedSession(projectHome(home,destination),folder,"import",record);
+  await organizeSession(ownerHome,folder,{sessionId,action:"moveProject",destinationProjectId:destination.id});
+  const locations = [{folder,workspace:folder,physical:folder}];
+  const groups = await Promise.all([owner,destination].map(async project=>{
+    const root = projectHome(home,project);
+    const sessions = await projectSessions(project,root,listSessions,undefined,locations);
+    return {id:project.id,home:root,locations,sessions,missing:[]};
+  }));
+  const target = filedProjectHistory(groups,destination.id);
+  assert.deepEqual(new Set(target.sessions.map(row=>row.projectId)),new Set([owner.id,destination.id]));
+  const search = (project,catalog)=>searchProjectSessions(project,projectHome(home,project),"throughput",new AbortController().signal,
+    searchSessions,undefined,undefined,undefined,catalog);
+  const result = await search(destination,target);
+  assert.deepEqual(result.rows.map(row=>[row.projectId,row.sessionId]),[[owner.id,sessionId],[destination.id,sessionId]]);
+  assert.equal(result.locations.length,1);
+  const source = filedProjectHistory(groups,owner.id);
+  assert.deepEqual(source.sessions,[]);
+  assert.deepEqual((await search(owner,source)).rows,[]);
 });

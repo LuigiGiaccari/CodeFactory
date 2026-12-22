@@ -408,7 +408,7 @@ async function main() {
     const repairId = await page.locator("#sessions").inputValue();
     const repairCost = await page.locator("#cost").textContent();
     assert.ok(repairId && repairCost.startsWith("Conversation cost: "));
-    await page.locator('[data-actions-for="'+repairId+'"]').click();
+    await page.locator('[data-session-id="'+repairId+'"]').click({button:"right"});
     await page.getByRole("menuitem",{name:"Pin",exact:true}).click();
     await page.locator('#sidePinnedList [data-session-id="'+repairId+'"]').waitFor();
 

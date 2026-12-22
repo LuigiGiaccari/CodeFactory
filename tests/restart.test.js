@@ -30,6 +30,32 @@ async function fixture(t) {
   return {api,home,workspace,sessionId,context,write};
 }
 
+test("forking from the latest message preserves the whole conversation and starts independent accounting",async t=>{
+  const {api,workspace,home,sessionId}=await fixture(t);
+  await withSession(home,workspace,sessionId,async (source,_root,save)=>{
+    source.messages.push({role:"assistant",content:"Latest answer"});
+    source.mode="ask";
+    source.conversationModel="model-a";
+    source.actPermissions={terminal:false};
+    await save();
+  });
+  const source=await readSession(home,workspace,sessionId);
+  const fork=await api.forkLatest({workspace,sessionId});
+  assert.notEqual(fork.sessionId,sessionId);
+  const child=await readSession(home,workspace,fork.sessionId);
+  assert.deepEqual(child.messages,source.messages);
+  assert.deepEqual(child.ledger,[]);
+  assert.deepEqual(child.forkedFrom,{sessionId,turn:2,index:2});
+  assert.equal(child.mode,source.mode);
+  assert.equal(child.conversationModel,source.conversationModel);
+  assert.deepEqual(child.actPermissions,source.actPermissions);
+  await withSession(home,workspace,fork.sessionId,async (session,_root,save)=>{
+    session.messages.push({role:"user",content:"A new direction"});
+    await save();
+  });
+  assert.deepEqual(await readSession(home,workspace,sessionId),source);
+});
+
 test("restart restores repeated changes and removes created files only after review",async t=>{
   const {api,workspace,home,context,sessionId,write}=await fixture(t);
   const file=path.join(workspace,"existing"), created=path.join(workspace,"created");

@@ -764,9 +764,10 @@ function conversationCitation(label,target) {
   function composerUnavailable() {
     return locked || setupIncomplete || awaitingDraftReady || prompt.readOnly;
   }
+  let peerConversationRunning = false;
   function draftBlocked(requestedModel) {
     const waitingForModel = by("draftModelNotice")?.hidden === false;
-    return composerUnavailable() || missingPreset || savingPreset ||
+    return peerConversationRunning || composerUnavailable() || missingPreset || savingPreset ||
       (waitingForModel && !requestedModel);
   }
   function updateSend() {
@@ -779,7 +780,7 @@ function conversationCitation(label,target) {
     const needsEstimate = hasImages && /^\s*(?:\/model|(?:please\s+)?use)(?:\s|$)/i.test(draftText());
     const requested = needsEstimate && imageEstimate?.requestedModel;
     const blocked = draftBlocked(requested);
-    by("executePlan").disabled = locked || missingPreset || savingPreset;
+    by("executePlan").disabled = locked || peerConversationRunning || missingPreset || savingPreset;
     suggestions.updateButtons(blocked);
     const checking = needsEstimate && !imageEstimate;
     const unknown = needsEstimate && imageEstimate?.unavailable;
@@ -1230,6 +1231,11 @@ function conversationCitation(label,target) {
   }
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
+    if (!editor && m.type === "conversationTabs" && peerConversationRunning !== m.peerRunning) {
+      peerConversationRunning = m.peerRunning === true;
+      by("peerConversationStatus").hidden = !peerConversationRunning;
+      updateSend();
+    }
     if (m.type==="usageChanged" && m.conversationKey===runningKey && m.queueFileScope) {
       runFileScope=m.queueFileScope;
       drawWaiting();

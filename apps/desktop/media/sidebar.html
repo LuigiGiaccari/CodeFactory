@@ -12,11 +12,14 @@
   <symbol id="cf-icon-copy" viewBox="0 0 20 20"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M4.5 13H4a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 4 2.5h7.5A1.5 1.5 0 0 1 13 4v.5"/></symbol>
   <symbol id="cf-icon-rename" viewBox="0 0 20 20"><path d="m3 13 9.5-9.5a1.8 1.8 0 0 1 2.6 0l1.4 1.4a1.8 1.8 0 0 1 0 2.6L7 17l-4.5.5z M10.5 5.5l4 4"/></symbol>
   <symbol id="cf-icon-export" viewBox="0 0 20 20"><path d="M10 2.5v10 M6.5 9l3.5 3.5L13.5 9 M3 12.5v4h14v-4"/></symbol>
+  <symbol id="cf-icon-share" viewBox="0 0 20 20"><path d="M10 12.5v-10 M6.5 6l3.5-3.5L13.5 6 M3 12.5v4h14v-4"/></symbol>
   <symbol id="cf-icon-delete" viewBox="0 0 20 20"><path d="M3 5.5h14 M7.5 5.5v-2h5v2 M5 5.5l.8 11h8.4l.8-11 M8.5 8.5v5 M11.5 8.5v5"/></symbol>
   <symbol id="cf-icon-search-file" viewBox="0 0 20 20"><path d="M3.3 2.7h7.2l3 3v2 M10.5 2.7v3h3 M3.3 2.7v13h4 M13 9a3 3 0 1 1-.01 0 M15.2 14l2.7 3"/></symbol>
   <symbol id="cf-icon-search" viewBox="0 0 20 20"><path d="M8.2 2.8a5.4 5.4 0 1 1-.01 0 M12.2 12.2l4.7 4.7"/></symbol>
   <symbol id="cf-icon-branch" viewBox="0 0 20 20"><circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="5" r="2"/><path d="M5 6v8 M15 7v1a4 4 0 0 1-4 4H9a4 4 0 0 0-4 3"/></symbol>
   <symbol id="cf-icon-pin" viewBox="0 0 20 20"><path d="M6 3.5h8l-1.6 2.1v3.2l2.6 3H5l2.6-3V5.6z M10 12.2v4.6"/></symbol>
+  <symbol id="cf-icon-archive" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="4" rx="1"/><path d="M4 8v8h12V8 M8 10.5h4"/></symbol>
+  <symbol id="cf-icon-reviewed" viewBox="0 0 20 20"><path d="m3.5 10 4 4 9-9"/></symbol>
   <symbol id="cf-icon-expand" viewBox="0 0 20 20"><path d="M11 3h6v6 M17 3l-5.5 5.5 M9 17H3v-6 M3 17l5.5-5.5"/></symbol>
   <symbol id="cf-icon-sidebar" viewBox="0 0 20 20"><path d="M4 3.5h12a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 15V5A1.5 1.5 0 0 1 4 3.5z M7.5 4v12"/></symbol>
   <symbol id="cf-icon-file" viewBox="0 0 20 20"><path d="M5 2.5h6.5l4 4v10.8H5z M11 3v4h4"/></symbol>
@@ -108,6 +111,10 @@
       <section id="sideActiveSection" aria-labelledby="sideActiveHeading" hidden>
         <h3 id="sideActiveHeading">Active conversations</h3>
         <ul id="sideActiveList" class="side-session-list" aria-label="Open conversations"></ul>
+      </section>
+      <section id="sideSections" aria-labelledby="sideSectionsHeading" hidden>
+        <h3 id="sideSectionsHeading">Sections</h3>
+        <div id="sideSectionGroups"></div>
       </section>
       <section aria-labelledby="sideGroupsHeading">
         <h3 id="sideGroupsHeading">Projects</h3>
@@ -363,14 +370,34 @@
   <p id="quickOpenStatus" class="side-muted" role="status"></p>
 </dialog>
 <div id="sideRowMenu" class="workbench-menu" popover="auto" role="menu" aria-label="Conversation actions">
-  <button id="sideNameAction" type="button" role="menuitem">Rename</button>
-  <button id="sidePinAction" type="button" role="menuitem">Pin</button>
-  <button id="sideReviewAction" type="button" role="menuitem" hidden>Mark reviewed</button>
-  <button id="sideCopyAction" type="button" role="menuitem">Copy conversation</button>
-  <button id="sideExportAction" type="button" role="menuitem">Export as Markdown…</button>
-  <button id="sideReportAction" type="button" role="menuitem">Report a bug…</button>
-  <button id="sideRemoveAction" type="button" role="menuitem">Archive or delete…</button>
+  <div id="sideMenuRoot" role="group">
+    <button id="sidePinAction" data-icon="pin" aria-keyshortcuts="P" role="menuitem">Pin</button>
+    <button id="sideNameAction" data-icon="rename" aria-keyshortcuts="R" role="menuitem">Rename</button>
+    <button id="sideShareAction" data-icon="share" aria-haspopup="dialog" role="menuitem">Share…</button>
+    <button id="sideCopyAction" data-icon="copy" aria-haspopup="menu" role="menuitem">Copy</button>
+    <hr>
+    <button id="sideReadAction" data-icon="conversations" aria-keyshortcuts="U" role="menuitem">Mark as unread</button>
+    <button id="sideReviewAction" data-icon="reviewed" role="menuitem" hidden>Mark reviewed</button>
+    <button id="sideProjectAction" data-icon="folder" aria-haspopup="menu" role="menuitem">Move to project</button>
+    <button id="sideSectionAction" data-icon="file-tree" aria-haspopup="menu" role="menuitem">Move to section</button>
+    <hr>
+    <button id="sideForkAction" data-icon="branch" aria-haspopup="menu" role="menuitem">Fork</button>
+    <button id="sideWindowAction" data-icon="expand" aria-keyshortcuts="W" role="menuitem">Open in new window</button>
+    <button id="sideExportAction" data-icon="file" role="menuitem">Export as Markdown…</button>
+    <button id="sideReportAction" data-icon="bug" role="menuitem">Report a bug…</button>
+    <hr>
+    <button id="sideArchiveAction" data-icon="archive" aria-keyshortcuts="A" role="menuitem">Archive…</button>
+    <button id="sideDeleteAction" data-icon="delete" role="menuitem">Delete…</button>
+  </div>
+  <div id="sideMenuChoices" role="group" hidden></div>
 </div>
+<dialog id="sideShareDialog" aria-labelledby="sideShareTitle">
+  <h2 id="sideShareTitle">Share conversation</h2>
+  <p id="sideShareName"></p>
+  <button id="sideShareCopy" type="button">Copy Markdown transcript</button>
+  <button id="sideShareSave" type="button">Save Markdown file…</button>
+  <form method="dialog"><button>Cancel</button></form>
+</dialog>
 <template id="sideRenameGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m3.5 12.5 8.8-8.8a1.8 1.8 0 0 1 2.5 0l1.5 1.5a1.8 1.8 0 0 1 0 2.5l-8.8 8.8-5.1 1.1z M11 5l4 4"/></svg></template>
 <dialog id="archiveReader" aria-labelledby="archiveReaderTitle">
   <div class="side-heading"><h2 id="archiveReaderTitle"></h2>

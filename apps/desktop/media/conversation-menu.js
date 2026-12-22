@@ -1,0 +1,248 @@
+function createConversationMenu({by,api,workspace,hierarchy,openName,errorText}) {
+  const sidebar = by("workspaceSidebar"), menu = by("sideRowMenu");
+  const root = by("sideMenuRoot"), choices = by("sideMenuChoices"), share = by("sideShareDialog");
+  let current, shareTarget, parentItem;
+
+  function triggerFor(key) {
+    return sidebar.querySelector('[data-action-key="'+CSS.escape(key)+'"]');
+  }
+  function label(control,name) {
+    control.title = name;
+    control.setAttribute("aria-label",name);
+  }
+  function pinAction(session) {
+    return session.pinned ? "unpin" : "pin";
+  }
+  async function organize({target,status},options) {
+    try {
+      const notice = await api.organizeConversation({...target,...options});
+      if (notice) status.textContent = notice;
+    } catch (error) { status.textContent = errorText(error); }
+  }
+  function controls(session,source="local") {
+    const {sessionId,folder,treeId} = session;
+    const target = source === "local" ? {sessionId,workspaceKey:workspace()} :
+      {sessionId,projectId:session.projectId ?? null,folder,treeId};
+    const group = document.createElement("span");
+    group.className = "side-row-tools";
+    const pin = document.createElement("button"), more = document.createElement("button");
+    pin.type = more.type = "button";
+    pin.className = "side-quick-pin";
+    pin.append(sidebarGlyph("icon-pin"));
+    more.className = "side-more-actions";
+    more.textContent = "⋯";
+    const key = JSON.stringify([source,target,session.index]);
+    more.dataset.actionKey = key;
+    if (source === "local") more.dataset.actionsFor = sessionId;
+    more.setAttribute("aria-haspopup","menu");
+    more.setAttribute("aria-controls",menu.id);
+    more.setAttribute("aria-expanded","false");
+    more.chatAction = {target,key,source,status:by(source === "project" ? "projectChatActionStatus" : "sideOrganizeStatus")};
+    more.onclick = () => {
+      if (menu.matches(":popover-open") && current.key === key) close();
+      else open(more);
+    };
+    pin.onclick = async () => {
+      if (pin.disabled) return;
+      pin.disabled = true;
+      try { await organize(more.chatAction,{action:pinAction(more.chatAction.session)}); }
+      finally { pin.disabled = false; }
+    };
+    group.append(pin,more);
+    update(group,session);
+    return group;
+  }
+  function update(group,session) {
+    const pin = group.firstElementChild, more = group.lastElementChild;
+    const entry = more.chatAction, name = session.title || "Untitled conversation";
+    entry.session = session;
+    pin.setAttribute("aria-pressed",String(!!session.pinned));
+    label(pin,(session.pinned ? "Unpin " : "Pin ")+name);
+    label(more,(entry.source === "active" ? "Actions for active conversation " : "Actions for ")+name);
+    if (current?.key === entry.key && menu.matches(":popover-open")) {
+      more.setAttribute("aria-expanded","true");
+      current.session = session;
+      updateMenu();
+    }
+  }
+  for (const item of root.querySelectorAll("button")) {
+    const caption = document.createElement("span");
+    caption.textContent = item.textContent;
+    item.replaceChildren(sidebarGlyph("icon-"+item.dataset.icon),caption);
+    if (item.hasAttribute("aria-keyshortcuts")) {
+      const shortcut = document.createElement("kbd");
+      shortcut.textContent = item.getAttribute("aria-keyshortcuts");
+      shortcut.setAttribute("aria-hidden","true");
+      item.append(shortcut);
+    } else if (item.getAttribute("aria-haspopup") === "menu") {
+      item.setAttribute("aria-controls",choices.id);
+      item.setAttribute("aria-expanded","false");
+      item.append(sidebarGlyph("icon-forward"));
+    }
+  }
+  function updateMenu() {
+    const {session,target} = current;
+    const result = target.workspaceKey ? hierarchy().status(session.sessionId) : session;
+    current.reviewRevision = result && !result.reviewed && (!result.status || result.status === "Open") &&
+      ["complete","cancelled","failed"].includes(result.outcome) ? result.updatedAt : undefined;
+    by("sideReviewAction").hidden = !current.reviewRevision;
+    by("sidePinAction").querySelector("span").textContent = session.pinned ? "Unpin" : "Pin";
+    by("sideReadAction").querySelector("span").textContent = session.unread ? "Mark as read" : "Mark as unread";
+  }
+  function position() {
+    if (!menu.matches(":popover-open")) return;
+    const bounds = triggerFor(current.key)?.getBoundingClientRect();
+    if (!bounds) { menu.hidePopover(); return; }
+    const x = current.point?.x ?? bounds.right - menu.offsetWidth;
+    const y = current.point?.y ?? (bounds.bottom + 3 + menu.offsetHeight <= innerHeight ? bounds.bottom + 3 : bounds.top - menu.offsetHeight - 3);
+    menu.style.left = Math.max(6,Math.min(x,innerWidth-menu.offsetWidth-6))+"px";
+    menu.style.top = Math.max(6,Math.min(y,innerHeight-menu.offsetHeight-6))+"px";
+  }
+  function showRoot() {
+    root.hidden = false;
+    choices.hidden = true;
+    menu.setAttribute("aria-label","Conversation actions");
+    parentItem?.setAttribute("aria-expanded","false");
+    menu.scrollTop = 0;
+  }
+  function open(trigger,point) {
+    if (menu.matches(":popover-open")) menu.hidePopover();
+    current = {...trigger.chatAction,point};
+    current.status.textContent = "";
+    showRoot();
+    updateMenu();
+    trigger.setAttribute("aria-expanded","true");
+    menu.showPopover({source:trigger});
+    position();
+    by("sidePinAction").focus({preventScroll:true});
+  }
+  function close() {
+    menu.hidePopover();
+    triggerFor(current.key)?.focus({preventScroll:true});
+  }
+  function rowTrigger(element) {
+    return element.closest(".side-session-row,.side-scoped-row,#projectChats li,#sideAttentionRows li,.side-match-group")?.querySelector("[data-action-key]");
+  }
+  sidebar.addEventListener("contextmenu",event => {
+    const trigger = rowTrigger(event.target);
+    if (!trigger) return;
+    event.preventDefault();
+    open(trigger,{x:event.clientX,y:event.clientY});
+  });
+  sidebar.addEventListener("keydown",event => {
+    if (!(event.key === "ContextMenu" || event.shiftKey && event.key === "F10")) return;
+    const trigger = rowTrigger(event.target);
+    if (!trigger) return;
+    event.preventDefault();
+    open(trigger);
+  });
+  window.addEventListener("resize",position);
+  menu.addEventListener("beforetoggle", event => {
+    if (event.newState === "closed") triggerFor(current.key)?.setAttribute("aria-expanded","false");
+  });
+  function run(action,extras) {
+    close();
+    return organize(current,{action,...extras});
+  }
+  function editName(section) {
+    const {key,target,session} = current;
+    close();
+    openName(target,section ? "" : session.title,() => triggerFor(key),section);
+  }
+  function submenu(item,options) {
+    parentItem = item;
+    const back = document.createElement("button");
+    back.type = "button";
+    back.setAttribute("role","menuitem");
+    back.setAttribute("aria-label","Back to conversation actions");
+    back.append(sidebarGlyph("icon-back"),item.querySelector("span").textContent);
+    back.onclick = () => { showRoot(); position(); item.focus(); };
+    choices.replaceChildren(back);
+    for (const [title,action,selected] of options) {
+      const choice = document.createElement("button");
+      choice.type = "button";
+      choice.setAttribute("role",selected === undefined ? "menuitem" : "menuitemradio");
+      if (selected !== undefined) {
+        choice.setAttribute("aria-checked",String(selected));
+        choice.setAttribute("aria-label",title);
+      }
+      choice.textContent = title;
+      choice.onclick = action;
+      choices.append(choice);
+    }
+    item.setAttribute("aria-expanded","true");
+    menu.setAttribute("aria-label",item.querySelector("span").textContent);
+    root.hidden = true;
+    choices.hidden = false;
+    menu.scrollTop = 0;
+    position();
+    (back.nextElementSibling || back).focus();
+  }
+  by("sidePinAction").onclick = () => run(pinAction(current.session));
+  by("sideNameAction").onclick = () => editName(false);
+  by("sideReadAction").onclick = () => run(current.session.unread ? "markRead" : "markUnread");
+  by("sideReviewAction").onclick = () => run("reviewed",{updatedAt:current.reviewRevision});
+  by("sideShareAction").onclick = () => {
+    close();
+    shareTarget = current;
+    by("sideShareName").textContent = shareTarget.session.title || "Untitled conversation";
+    share.showModal();
+  };
+  for (const [id,action] of [["sideShareCopy","copy"],["sideShareSave","export"]]) {
+    by(id).onclick = () => { share.close(); void organize(shareTarget,{action}); };
+  }
+  by("sideCopyAction").onclick = event => submenu(event.currentTarget,[
+    ["Conversation as Markdown",() => run("copy")],["Title",() => run("copyTitle")],["Conversation ID",() => run("copyId")]
+  ]);
+  by("sideProjectAction").onclick = event => {
+    const {projects,projectId} = hierarchy().destinations();
+    const {session,target} = current;
+    const owner = Object.hasOwn(target,"projectId") ? target.projectId : projectId;
+    const filed = Object.hasOwn(session,"sidebarProjectId") ? session.sidebarProjectId : owner;
+    submenu(event.currentTarget,[{id:null,name:"Without a project"},...projects].map(({id,name})=>
+      [name,() => run("moveProject",{destinationProjectId:id}),id === filed]));
+  };
+  by("sideSectionAction").onclick = event => {
+    const {sections} = hierarchy().destinations();
+    const section = current.session.section || "";
+    const options = [["No section",() => run("moveSection",{section:""}),!section],
+      ...sections.map(name => [name,() => run("moveSection",{section:name}),name === section]),
+      ["New section…",() => editName(true)]];
+    submenu(event.currentTarget,options);
+  };
+  by("sideForkAction").onclick = event => submenu(event.currentTarget,[
+    ["From latest message",() => run("forkLatest")],["From an earlier message…",() => run("fork")]
+  ]);
+  for (const [id,action] of [["sideExportAction","export"],["sideReportAction","report"],["sideWindowAction","openWindow"],
+    ["sideArchiveAction","archivePrompt"],["sideDeleteAction","deletePrompt"]]) by(id).onclick = () => run(action);
+  menu.addEventListener("keydown",event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const items = [...(root.hidden ? choices : root).querySelectorAll("button:not([hidden])")];
+    const index = items.indexOf(document.activeElement);
+    if (event.key === "Tab") { close(); return; }
+    if (event.key === "Escape" || (event.key === "ArrowLeft" && root.hidden)) {
+      if (root.hidden) choices.firstElementChild.click();
+      else close();
+    } else if (event.key === "ArrowRight" && items[index]?.getAttribute("aria-haspopup") === "menu") items[index].click();
+    else if (event.key === "Home") items[0].focus();
+    else if (event.key === "End") items.at(-1).focus();
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      items[(index+step+items.length)%items.length].focus();
+    } else {
+      const shortcut = items.find(item => item.getAttribute("aria-keyshortcuts") === event.key.toUpperCase());
+      if (!shortcut || event.repeat) return;
+      shortcut.click();
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  function reconcile() {
+    if (menu.matches(":popover-open") && !triggerFor(current.key)) menu.hidePopover();
+  }
+  function reset() {
+    if (menu.matches(":popover-open")) menu.hidePopover();
+    if (share.open) share.close();
+  }
+  return {controls,update,triggerFor,reconcile,reset};
+}

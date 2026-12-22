@@ -126,6 +126,20 @@ test("a later failing tab save cancels a close waiting on another tab", async ()
   assert.equal(closed, 0);
 });
 
+test("pending tab drafts only defer closing their own window", async () => {
+  const activity = createDesktopActivity();
+  const first = {}, second = {}, closed = [];
+  const draft = Promise.withResolvers();
+  const save = activity.track("closeSavedConversationTab",draft.promise,first);
+  const close = win => activity.willCloseWindow({preventDefault() {}},() => close(win),() => closed.push(win),win);
+  close(first);
+  close(second);
+  assert.deepEqual(closed,[second]);
+  draft.resolve();
+  await save;
+  assert.deepEqual(closed,[second,first]);
+});
+
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "cf-desktop-update-"));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));

@@ -373,7 +373,14 @@ function createAttachmentChips(by, post, review) {
     if (message.type === "chooseChatRemoval") {
       removalRequest = message;
       by("chatRemovalTitle").textContent = message.title;
-      if (api.secondary) by("chatRemovalHelp").textContent = "Restore an archived conversation from Archived chats. Reopen it in this tab to continue its private draft. Deleting permanently removes the conversation and its draft.";
+      const archive = message.choice !== "delete", remove = message.choice !== "archive";
+      removalDialog.querySelector('[value="archive"]').hidden = !archive;
+      removalDialog.querySelector('[value="delete"]').hidden = !remove;
+      by("chatRemovalHeading").textContent = archive && remove ? "Archive or delete this conversation?"
+        : archive ? "Archive this conversation?" : "Delete this conversation?";
+      const archiveHelp = "Restore an archived conversation from Archived chats." +
+        (api.secondary ? " Reopen it in this tab to continue its private draft." : "");
+      by("chatRemovalHelp").textContent = [archive && archiveHelp,remove && "Deleting permanently removes the conversation and its draft."].filter(Boolean).join(" ");
       if (!removalDialog.open) removalDialog.showModal();
     } else if (removalDialog.open && (message.type === "clear" ||
         (message.type === "dismissChatRemoval" && message.conversationKey === removalRequest?.conversationKey))) {
@@ -664,11 +671,12 @@ function createAttachmentChips(by, post, review) {
         tail.textContent = "Approval needed · "+tab.title;
       }
 
-      const unread = !tab.running && Number.isSafeInteger(tab.unreadIndex);
+      const unread = !tab.running && (Number.isSafeInteger(tab.unreadIndex) || tab.markedUnread);
       select.querySelector("use").setAttribute("href",unread ? "#cf-status-unread" : "#cf-icon-conversations");
       group.classList.toggle("unread",unread);
       group.classList.toggle("draft-tab",tab.draft);
-      select.title = [tab.title,tab.draft && "Unsent draft",tab.status || (unread && "Unread reply")].filter(Boolean).join(" · ");
+      const unreadLabel = unread && (tab.markedUnread ? "Marked unread" : "Unread reply");
+      select.title = [tab.title,tab.draft && "Unsent draft",tab.status || unreadLabel].filter(Boolean).join(" · ");
       select.setAttribute("aria-label",select.title);
       group.classList.toggle("running",tab.running);
       dismiss.hidden = !selected || tabs.length === 1;

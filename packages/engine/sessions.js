@@ -62,7 +62,9 @@ async function sessionDirectorySnapshot(home,workspace) {
 
 async function sidebarFields({dir,entries},stem,title) {
   if (entries.has(stem+".title")) title = await fs.readFile(path.join(dir,stem+".title"),"utf8");
-  return {title,...(entries.has(stem+".pin") && {pinned:true})};
+  const {section,sidebarProjectId} = entries.has(stem+".sidebar") ? await readJson(path.join(dir,stem+".sidebar"),{}) : {};
+  return {title,...(entries.has(stem+".pin") && {pinned:true}),...(section && {section}),
+    ...(sidebarProjectId !== undefined && {sidebarProjectId})};
 }
 
 export async function listSessions(home, workspace, signal, needOutcome=false, includeDraftId, {includeArchived=false,includeDrafts=false}={}) {
@@ -95,7 +97,7 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false}={}) {
+export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false,includeSession}={}) {
   if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
   const groups = [];
   query = query.trim();
@@ -121,6 +123,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
       ...(paged && {nextCursor:{sessions:sessions.slice(position),before:next}})});
     signal?.throwIfAborted();
     if (sessionId === evidenceFor || (current && current.entries.has(sessionId+".archived") !== archivedOnly)) continue;
+    if (!current && includeSession && !includeSession(session)) continue;
     const manifest = await readManifest(home,workspace,sessionId).catch(error=>{
       if (error.cause?.code !== "ENOENT") throw error;
     });
@@ -128,10 +131,11 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     const display = current ? await sidebarFields(current,sessionId,manifest.firstDraftTitle || manifest.title).catch(error=>{
       if (error.code !== "ENOENT") throw error; // Deleted since the directory snapshot.
     }) : session;
-    if (!display) continue;
-    const {title,pinned} = display;
+    if (!display || (current && includeSession && !includeSession(display))) continue;
+    const {title,pinned,section,sidebarProjectId} = display;
     const titleMatch = before === undefined && !evidenceFor && match(title || "");
-    const group = {sessionId,title,...(pinned && {pinned}),titleMatch,matches:[]};
+    const group = {sessionId,title,...(pinned && {pinned}),...(section && {section}),
+      ...(sidebarProjectId !== undefined && {sidebarProjectId}),titleMatch,matches:[]};
     if (titleMatch) {
       if (count === limit) return full();
       count++;
@@ -219,7 +223,7 @@ export async function deleteSession(home,workspace,sessionId) {
     const jobs = await jobActions(home).jobs({workspace,sessionId});
     if (jobs.some(job=>!terminal(job.state)))
       throw Error("Wait for this conversation's background jobs to finish or cancel them before deleting.");
-    const sidecar = new RegExp("^"+sessionId+"\\.(title|pin|archived|reviewed|issue-reporting|followup(?:-\\d+)?|schedule)$",
+    const sidecar = new RegExp("^"+sessionId+"\\.(title|pin|archived|reviewed|sidebar|issue-reporting|followup(?:-\\d+)?|schedule)$",
       process.platform==="win32" ? "i" : "");
     const prefix = sessionId.toLowerCase()+".json.";
     const files = (await fs.readdir(dir)).filter(name => {
@@ -289,7 +293,23 @@ export async function replyFollowup(home,{workspace,sessionId,replyIndex},change
 
 // Keep each sidebar preference independent of the conversation writer. An
 // active turn can save its journal without overwriting a rename or a pin.
-export async function organizeSession(home, workspace, {sessionId,action,title}) {
+export async function organizeSession(home, workspace, {sessionId,action,title,destinationProjectId,section}) {
+  if (action === "moveSection" || action === "moveProject") {
+    if (action === "moveProject" && destinationProjectId !== null &&
+        (typeof destinationProjectId !== "string" || !validId.test(destinationProjectId))) throw Error("Choose a saved project.");
+    if (action === "moveSection" && (typeof section !== "string" || section.trim().length > 100 || /[\p{Cc}]/u.test(section)))
+      throw Error("Enter a section name of up to 100 characters on one line.");
+    return withSessionMetadata(home,workspace,sessionId,stem=>updateFile(stem+".sidebar",{},filing=>{
+      if (action === "moveProject") {
+        filing.sidebarProjectId = destinationProjectId;
+        delete filing.section;
+      }
+      if (action === "moveSection") {
+        if (section.trim()) filing.section = section.trim();
+        else delete filing.section;
+      }
+    },"Sidebar preferences",3000));
+  }
   if (!["rename","pin","unpin","archive","restore"].includes(action)) throw Error("Unknown conversation action.");
   if (action === "rename" && (typeof title !== "string" || !title.trim() ||
       title.trim().length > 100 || /[\p{Cc}]/u.test(title))) throw Error("Enter a title of 1 to 100 characters on one line.");
