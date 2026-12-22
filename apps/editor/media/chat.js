@@ -2051,6 +2051,9 @@ function workflowUI(by,post) {
         return item;
       }));
       by("rulesDialog").querySelector("[role=status]").textContent=m.truncated?"Instruction budget reached.":m.sources.length?"":"No instructions apply to this path.";
+    } else if (m.type==="worktreeProgress") {
+      if (by("treesDialog").open && by("treeList").value===m.id)
+        by("treesDialog").querySelector("[role=status]").textContent=m.text;
     } else if (m.type==="worktrees") {
       if (!by("treesDialog").open) return;
       by("treeList").replaceChildren(...m.items.map(item=>new Option(item.branch,item.id)));

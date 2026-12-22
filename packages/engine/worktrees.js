@@ -191,7 +191,7 @@ async function removalPreview(tree) {
   return {dirty:status.length>0,removalFiles:files,removalRevision:fingerprint.digest("hex")};
 }
 
-async function apply(tree) {
+async function apply(tree,onProgress) {
   if ((await git(tree.root, ["rev-parse","--abbrev-ref","HEAD"])).trim() !== tree.sourceBranch)
     throw new Error("Switch the original checkout back to its starting branch before applying.");
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "cf-worktree-"));
@@ -200,27 +200,38 @@ async function apply(tree) {
     await git(tree.path, ["read-tree","HEAD"], index);
     await git(tree.path, ["add","-A","--","."], index);
     const taskTree = (await git(tree.path, ["write-tree"], index)).trim();
+    await onProgress?.("Checking for overlapping changes in the primary workspace…");
     const paths = nulPaths(await git(tree.root, ["diff","--name-only","--no-renames","-z",tree.base,taskTree]));
     if (!paths.length) return {...tree,applied:false};
-    const dirty = [
-      ...nulPaths(await git(tree.root, ["diff","--no-renames","--name-only","-z","HEAD"])),
-      ...nulPaths(await git(tree.root, ["diff","--no-renames","--cached","--name-only","-z"])),
-      ...nulPaths(await git(tree.root, ["ls-files","--others","--exclude-standard","-z"])),
-    ];
+    // These read-only queries retain Git's configured submodule handling. Finish all
+    // three before releasing the worktree lock, including when a query fails.
+    const dirty = await Promise.allSettled([
+      git(tree.root, ["diff","--no-renames","--name-only","-z","HEAD"]),
+      git(tree.root, ["diff","--no-renames","--cached","--name-only","-z"]),
+      git(tree.root, ["ls-files","--others","--exclude-standard","-z"]),
+    ]);
     const comparable = p => process.platform === "win32" ? p.toLowerCase() : p;
-    const occupied = new Set(dirty.map(comparable));
+    const occupied = new Set();
+    for (const result of dirty) {
+      if (result.status === "rejected") throw result.reason;
+      for (const name of nulPaths(result.value)) occupied.add(comparable(name));
+    }
     if (paths.some(p => occupied.has(comparable(p)))) throw new Error("The task overlaps uncommitted changes in the original checkout.");
     const patch = path.join(tmp, "task.patch");
     await fs.writeFile(patch, await git(tree.root, ["diff",...diffOptions,tree.base,taskTree], {binary:true}));
-    // Three-way merge into a disposable index first. Never leave conflict stages
-    // or conflict markers in the user's index and working directory.
-    const target = {env:{GIT_INDEX_FILE:path.join(tmp,"target-index")}};
-    await git(tree.root, ["read-tree","HEAD"], target);
-    await git(tree.root, ["apply","--cached","--3way","--whitespace=nowarn",patch], target);
-    const combined = (await git(tree.root, ["write-tree"], target)).trim();
-    const merged = await git(tree.root, ["diff",...diffOptions,"HEAD",combined], {binary:true});
-    if (!merged.length) return {...tree,applied:false};
-    await fs.writeFile(patch, merged);
+    const head = (await git(tree.root, ["rev-parse","HEAD"])).trim();
+    if (head !== tree.base) {
+      await onProgress?.("Merging changes with the current primary commit…");
+      // Merge a diverged checkout in a disposable index so conflicts never reach the user's files.
+      const target = {env:{GIT_INDEX_FILE:path.join(tmp,"target-index")}};
+      await git(tree.root, ["read-tree",head], target);
+      await git(tree.root, ["apply","--cached","--3way","--whitespace=nowarn",patch], target);
+      const combined = (await git(tree.root, ["write-tree"], target)).trim();
+      const merged = await git(tree.root, ["diff",...diffOptions,head,combined], {binary:true});
+      if (!merged.length) return {...tree,applied:false};
+      await fs.writeFile(patch, merged);
+    }
+    await onProgress?.("Checking and staging changes in the primary workspace…");
     await git(tree.root, ["apply","--check","--index","--whitespace=nowarn",patch]);
     await git(tree.root, ["apply","--index","--whitespace=nowarn",patch]);
     return {...tree,applied:true};
@@ -415,9 +426,9 @@ export function worktreeActions({home, config={}, now=Date.now}) {
       const pending=nulPaths(await git(tree.path,["diff","--cached","--name-only","--no-renames","-z","HEAD"]));
       const untracked=nulPaths(await git(tree.path,["ls-files","--others","--exclude-standard","-z"]));
       const files=[...new Set([...tracked,...pending,...untracked])].sort();
-      return {...tree,files,...await removalPreview(tree),changed:Boolean(files.length)};
+      return {...tree,files,changed:Boolean(files.length),...(input.purpose === "apply" ? {} : await removalPreview(tree))};
     }),
-    applyWorktree: input => selected(input,apply),
+    applyWorktree: input => selected(input,tree => apply(tree,input.onProgress)),
     previewWorktree: input => selected(input,tree => publication(tree)),
     publishWorktree: input => selected(input,tree => publish(tree,input)),
     removeWorktree: input => selected(input,tree => remove(tree,input)),

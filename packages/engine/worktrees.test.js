@@ -47,6 +47,17 @@ test("isolated task follows the selected subfolder and applies committed, pendin
   await git(tree.path,"commit","-am","Task change");
   await fs.writeFile(path.join(tree.workspace,"more.txt"),"untracked\n");
   await fs.writeFile(path.join(tree.workspace,"ignored.tmp"),"private\n");
+  const lstat=fs.lstat;
+  const watch=t.mock.method(fs,"lstat",(file,...args)=>{
+    assert.notEqual(file,path.join(tree.workspace,"ignored.tmp"),"Apply preview inspected an ignored file");
+    return lstat(file,...args);
+  });
+  let applyPreview;
+  try { applyPreview=await api.inspectWorktree({...sel,purpose:"apply"}); }
+  finally { watch.mock.restore(); }
+  assert.deepEqual(applyPreview.files,["src/more.txt","src/value.txt"]);
+  assert.equal(applyPreview.changed,true);
+  assert.equal(applyPreview.removalRevision,undefined);
   await assert.rejects(api.applyWorktree({workspace:root,id:tree.id}),/another workspace/);
   assert.equal((await api.applyWorktree(sel)).applied,true);
   assert.equal(await git(root,"diff","--cached","--name-only"),"src/more.txt\nsrc/value.txt\nunrelated.txt");
@@ -74,7 +85,9 @@ test("applying a task preserves nested filenames when Git displays colored patch
   const tree=await api.createWorktree({workspace:sub});
   await fs.writeFile(path.join(tree.workspace,"value.txt"),"updated\n");
   await fs.writeFile(path.join(tree.workspace,"new file.txt"),"added\n");
-  const result=await api.applyWorktree({workspace:sub,id:tree.id});
+  const progress=[];
+  const result=await api.applyWorktree({workspace:sub,id:tree.id,onProgress:message=>progress.push(message)});
+  assert.deepEqual(progress,["Checking for overlapping changes in the primary workspace…","Checking and staging changes in the primary workspace…"]);
   assert.equal(result.applied,true);
   assert.equal(await fs.readFile(path.join(sub,"value.txt"),"utf8"),"updated\n");
   assert.equal(await fs.readFile(path.join(sub,"new file.txt"),"utf8"),"added\n");
@@ -89,11 +102,71 @@ test("overlapping edits and diverging commits refuse before staging anything",as
   await fs.writeFile(path.join(sub,"value.txt"),"my content\n");
   const sel={workspace:sub,id:tree.id};
   await assert.rejects(api.applyWorktree(sel),/overlaps/);
+  await git(root,"mv","src/value.txt","src/renamed.txt");
+  await assert.rejects(api.applyWorktree(sel),/overlaps/);
+  await git(root,"mv","src/renamed.txt","src/value.txt");
+  await git(root,"add","src/value.txt");
+  await fs.writeFile(path.join(sub,"value.txt"),"original\n");
+  assert.equal(await git(root,"diff","--name-only","HEAD"),"");
+  await assert.rejects(api.applyWorktree(sel),/overlaps/);
+  assert.equal(await git(root,"show",":src/value.txt"),"my content");
+  assert.equal(await fs.readFile(path.join(sub,"value.txt"),"utf8"),"original\n");
+  await fs.writeFile(path.join(sub,"value.txt"),"my content\n");
   await git(root,"commit","-am","Other change");
   await assert.rejects(api.applyWorktree(sel));
   assert.equal(await git(root,"status","--porcelain"),"");
   assert.equal(await fs.readFile(path.join(sub,"value.txt"),"utf8"),"my content\n");
   await assert.rejects(fs.access(path.join(sub,"fresh.txt")),{code:"ENOENT"});
+});
+
+test("applying to a diverged primary merges independent edits and recognizes an already applied task",async t=>{
+  const {root,sub,api}=await project(t);
+  const file=path.join(sub,"value.txt"), base="one\ntwo\nthree\nfour\nfive\nsix\n";
+  await fs.writeFile(file,base);
+  await git(root,"commit","-am","Shared contents");
+  const tree=await api.createWorktree({workspace:sub});
+  const sel={workspace:sub,id:tree.id};
+  await fs.writeFile(path.join(tree.workspace,"value.txt"),base.replace("two","task"));
+  await fs.writeFile(file,base.replace("four","primary"));
+  await git(root,"commit","-am","Primary edit in patch context");
+
+  const progress=[];
+  assert.equal((await api.applyWorktree({...sel,onProgress:message=>progress.push(message)})).applied,true);
+  assert.deepEqual(progress,["Checking for overlapping changes in the primary workspace…","Merging changes with the current primary commit…",
+    "Checking and staging changes in the primary workspace…"]);
+  const expected=base.replace("two","task").replace("four","primary");
+  assert.equal(await fs.readFile(file,"utf8"),expected);
+  assert.equal(await git(root,"show",":src/value.txt"),expected.trimEnd());
+  await git(root,"commit","-m","Applied work");
+  assert.equal((await api.applyWorktree(sel)).applied,false);
+  assert.equal(await git(root,"status","--porcelain"),"");
+});
+
+test("applying a submodule update respects the primary checkout's configured untracked-file handling",async t=>{
+  const {root,api}=await project(t);
+  const module=path.join(root,"module");
+  await git(root,"init","module");
+  await fs.writeFile(path.join(module,"code"),"initial");
+  await git(module,"add","code");
+  await git(module,"-c","user.name=Tester","-c","user.email=test@example.invalid","commit","-qm","Initial module");
+  await fs.writeFile(path.join(root,".gitmodules"),'[submodule "module"]\npath = module\nurl = ./module\n');
+  await git(root,"add",".gitmodules","module");
+  await git(root,"commit","-qm","Register module");
+  await git(root,"config","submodule.module.update","none");
+  const tree=await api.createWorktree({workspace:root});
+  const sel={workspace:root,id:tree.id}, taskModule=path.join(tree.path,"module");
+  await git(tree.path,"clone","--local",module,taskModule);
+  await fs.writeFile(path.join(taskModule,"code"),"updated");
+  await git(taskModule,"-c","user.name=Tester","-c","user.email=test@example.invalid","commit","-qam","Update module");
+  const tip=await git(taskModule,"rev-parse","HEAD");
+  const scratch=path.join(module,"local.txt");
+  await fs.writeFile(scratch,"keep");
+  await git(root,"config","submodule.module.ignore","none");
+  await assert.rejects(api.applyWorktree(sel),/overlaps/);
+  await git(root,"config","submodule.module.ignore","untracked");
+  assert.equal((await api.applyWorktree(sel)).applied,true);
+  assert.equal(await git(root,"rev-parse",":module"),tip);
+  assert.equal(await fs.readFile(scratch,"utf8"),"keep");
 });
 
 test("running conversation excludes management and released lock permits clean removal",async t=>{

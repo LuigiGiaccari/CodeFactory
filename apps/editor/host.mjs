@@ -884,9 +884,15 @@ export function createChatHost(api) {
           await selectTree(selected);
         }
         if (message.type==="treeApply") {
-          const info=await instance.inspectWorktree(fields);
-          if (!await api.confirmAction("Apply worktree changes to the primary workspace?",[info.branch,info.sourceWorkspace,...(info.files||[])].join("\n"))) return;
-          const result=await instance.applyWorktree(fields);
+          const progress=text=>post("worktreeProgress",{id:message.id,text});
+          progress("Preparing the worktree review…");
+          const info=await instance.inspectWorktree({...fields,purpose:"apply"});
+          if (!await api.confirmAction("Apply worktree changes to the primary workspace?",[info.branch,info.sourceWorkspace,...(info.files||[])].join("\n"))) {
+            progress("Apply cancelled.");
+            return;
+          }
+          progress("Reading task worktree changes…");
+          const result=await instance.applyWorktree({...fields,onProgress:progress});
           notice=result.applied?"Worktree changes applied.":"No changes to apply.";
         }
         if (message.type==="treeRemove") {
