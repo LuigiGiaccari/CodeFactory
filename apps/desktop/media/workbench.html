@@ -184,7 +184,6 @@
       </div>
       <div class="prompt-tools">
         <span class="side-question-indicator">Side question</span>
-        <button id="expectedModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog" hidden></button>
       </div>
       <div id="draftModelNotice" role="status" hidden></div>
       <div id="routingPresetNotice" role="status" hidden></div>
@@ -247,10 +246,17 @@
   <form method="dialog"><button id="copyBuildInfo" type="button">Copy build info</button><button type="submit" autofocus>Done</button></form>
   <p id="buildCopyStatus" role="status"></p>
 </dialog>
+<template id="desktopModelLayout">
+  <div class="model-routing">
+    <span id="expectedModel" hidden></span>
+    <button id="modelRouteAction" type="button" hidden></button>
+  </div>
+  <div class="model-footer"></div>
+</template>
 <dialog id="settingsDialog" aria-labelledby="settingsHeading">
   <div class="settings-header">
     <h2 id="settingsHeading">Settings</h2>
-    <form method="dialog"><button id="closeSettings" type="submit" aria-label="Close settings" title="Close settings"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
+    <form method="dialog"><button id="closeSettings" class="dialog-close" type="submit" aria-label="Close settings" title="Close settings"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
   <div class="settings-layout">
   <nav id="settingsCategories" aria-label="Settings categories"></nav>

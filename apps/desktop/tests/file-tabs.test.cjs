@@ -15,7 +15,8 @@ function openWindow(storage) {
   })};
   const strip=document.createElement(), pin=document.createElement(), opened=[];
   const readerFilename=document.createElement(), readerFolder=document.createElement();
-  const controls={sideFileTabs:strip,sidePinFile:pin,sideTabPin:{content:{cloneNode:()=>({})}},
+  const glyph={content:{cloneNode:()=>({})}};
+  const controls={sideFileTabs:strip,sidePinFile:pin,sideTabPin:glyph,sideFileGlyph:glyph,
     sideFileWorkspace:{textContent:"ledger"},readerFilename,readerFolder};
   const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout,ResizeObserver:class { observe() {} }});
   const tabs=createFileTabs(id=>controls[id],{

@@ -67,6 +67,9 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   const ids = await rows.evaluateAll(items => items.map(item => item.dataset.model));
   assert.ok(ids.length >= 2, "Fixture requires at least two models");
   const top = (await search.boundingBox()).y;
+  const header = await page.locator("#modelDialog .model-top").boundingBox();
+  assert.ok(top >= header.y + header.height && top - header.y - header.height < 16,
+    "Model search follows the title bar without intervening controls.");
   await search.fill("no-model-matches-this-fixture");
   await page.locator("#modelEmpty").waitFor();
   assert.ok(Math.abs((await search.boundingBox()).y - top) <= 1, "The search stays in place when all results disappear");

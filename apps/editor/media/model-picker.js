@@ -5,7 +5,7 @@ function modelPicker(by, post, onSelect, desktop) {
   const fitFilter = by("modelFitFilter"), draftEstimate = by("modelDraftEstimate");
   const labels = {free: "Free", paid: "Paid", unknown: "Price unknown"};
   let catalog = [], favoriteModels = [], filter = "all";
-  let imageRoutes, imageChoices = false, draft;
+  let imageRoutes, imageChoices = false, draft, route, routePending = false;
 
   function setFilter(value) {
     filter = value;
@@ -29,19 +29,34 @@ function modelPicker(by, post, onSelect, desktop) {
       notice.hidden = !missing;
       notice.textContent = missing ? "Draft model “"+trigger.value+"” is unavailable. Choose a model before sending." : "";
     }
+    showTrigger(selected, missing);
+    automatic.setAttribute("aria-pressed", String(!trigger.value));
+  }
+
+  function showTrigger(selected, missing) {
     const label = selected?.displayName || trigger.value || "Automatic model";
-    trigger.textContent = label;
-    trigger.dataset.automatic = String(!trigger.value);
     const help = missing ? "The saved model "+trigger.value+" is unavailable. Choose a model before sending." :
       selected ? "You selected "+selected.id+". Open to change models or return to automatic routing." :
       "Your routing profile chooses a model for each request. Open to choose one yourself.";
-    trigger.setAttribute("aria-description",help);
+    let caption = label;
+    if (routePending) caption = "Checking model…";
+    else if (route?.warning) caption = route.detail;
+    else if (route?.directive && route.model) caption = "Draft · " + route.model;
+    else if (!trigger.value && route?.model) caption = "Auto · " + route.model;
+    trigger.textContent = caption;
+    trigger.dataset.automatic = String(!trigger.value);
+    trigger.dataset.compact = routePending ? "Checking…" : route?.warning ? "Check model" :
+      route?.directive ? "Draft model" : !trigger.value ? "Auto" : "";
+    trigger.dataset.warning = String(Boolean(!routePending && route?.warning));
+    const detail = routePending ? "Estimating model…" : route?.detail;
+    trigger.setAttribute("aria-description", detail ? detail + ". " + help : help);
     trigger.setAttribute("aria-label", "Choose model, current selection: " + label);
-    automatic.setAttribute("aria-pressed", String(!trigger.value));
+    trigger.title = detail || help;
   }
 
   function choose(id) {
     trigger.value = id;
+    route = undefined;
     showSelection();
     closePicker();
     render();
@@ -187,6 +202,11 @@ function modelPicker(by, post, onSelect, desktop) {
       return;
     }
     const fromSearch = event.target === search;
+    if (desktop && fromSearch && event.key === "Tab" && search.value.trim()) {
+      const match = list.querySelector(".model-choice");
+      if (match) { event.preventDefault(); match.focus(); }
+      return;
+    }
     if (!fromSearch && !event.target.matches(".model-choice")) return;
     if (event.key === "Enter" && fromSearch) {
       event.preventDefault();
@@ -232,8 +252,23 @@ function modelPicker(by, post, onSelect, desktop) {
     if (!draft && filter === "fit") setFilter("all");
     if (dialog.open) render();
   }
-  return {receive, setDraft, openFits() {
-    if (draft) setFilter("fit");
-    open(false);
-  }};
+  function setRoute(estimate, visible) {
+    const detail = by("expectedModel"), action = by("modelRouteAction");
+    if (!estimate || !visible) route = undefined;
+    else {
+      const warning = estimate.unavailable ? "Model estimate unavailable" : estimate.overBudget ? "Model context exceeded" :
+        !estimate.model ? "No eligible model" : "";
+      route = {model:estimate.model, directive:Boolean(estimate.modelDirectiveRange), warning,
+        detail:warning || "Expected model · " + estimate.model};
+    }
+    routePending = visible && !estimate;
+    trigger.setAttribute("aria-busy", String(routePending));
+    detail.hidden = !visible;
+    detail.textContent = routePending ? "Estimating model…" : route?.detail || "";
+    action.hidden = !estimate?.modelDirectiveRange && !(estimate?.overBudget && draft);
+    if (!action.hidden) action.textContent = estimate.modelDirectiveRange ? "Edit model in prompt" : "Show models that fit";
+    const selected = catalog.find(model => model.id === trigger.value);
+    showTrigger(selected, Boolean(trigger.value && !selected));
+  }
+  return {receive, setDraft, setRoute};
 }
