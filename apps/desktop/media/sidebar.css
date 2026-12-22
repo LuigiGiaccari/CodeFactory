@@ -339,10 +339,13 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideTree button[aria-current="true"] { box-shadow:inset 2px 0 var(--accent); background:var(--side-selected) }
 .side-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #workspaceSidebar .side-title:has(> .side-title-prefix) { display:flex; min-width:0 }
+#workspaceSidebar .side-session-list button[aria-current="true"] .side-title:has(> .side-title-prefix),
+#sideProjectsPane #projectChats button[aria-current="true"] .side-title:has(> .side-title-prefix) { display:flex; flex-wrap:wrap }
 .side-title-prefix { overflow:hidden; text-overflow:ellipsis; white-space:pre }
 .side-title-prefix + span { flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .side-session-list time { font:400 var(--type-meta) var(--ui); color:var(--secondary); white-space:nowrap }
 @container conversation-pane (max-width: 17rem) {
+  .side-session-list button:not([aria-current]) .side-title-prefix { display:none }
   /* The row's hover and keyboard-focus help includes its full update time. */
   .side-session-list time { display:none }
   #workspaceSidebar .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > button[data-session-id]:not([aria-current]) { padding-inline-end:32px }
