@@ -3,6 +3,8 @@
 function compactPasteControls(prompt,list,status,by) {
   const limit=prompt.maxLength;
   const removal=by("removedPaste"), removalStatus=by("removedPasteStatus"), undo=by("undoPasteRemoval");
+  const editor=by("editPasteDialog"), editText=by("editPasteText"), saveEdit=by("savePasteEdit");
+  let editing;
   let display=prompt.value, blocks=[], sequence=0, editRange, removed, undoOnKey=false;
   const end=block=>block.start+block.label.length;
   function slice(from,to) {
@@ -22,6 +24,18 @@ function compactPasteControls(prompt,list,status,by) {
       const preview=document.createElement("pre"), remove=document.createElement("button");
       summary.textContent=block.label.slice(1,-1);
       preview.textContent=block.text;
+      const edit=document.createElement("button");
+      edit.type="button";
+      edit.textContent="Edit paste "+block.id;
+      edit.setAttribute("aria-haspopup","dialog");
+      edit.onclick=()=>{
+        if (prompt.readOnly) return;
+        editing=block;
+        by("editPasteHeading").textContent="Edit paste "+block.id;
+        editText.value=block.text;
+        validateEdit();
+        editor.showModal();
+      };
       remove.type="button";
       remove.textContent="Remove paste "+block.id;
       remove.onclick=()=>{
@@ -30,7 +44,8 @@ function compactPasteControls(prompt,list,status,by) {
         undoOnKey=true;
         prompt.focus();
       };
-      details.append(summary,preview,remove);
+      details.dataset.pasteId=String(block.id);
+      details.append(summary,preview,edit,remove);
       list.append(details);
     }
   }
@@ -107,6 +122,41 @@ function compactPasteControls(prompt,list,status,by) {
     const words=raw.match(/\S+/gu)?.length || 0;
     return {start,id,text:raw,label:"[Paste "+id+" · "+words+" "+(words===1 ? "word" : "words")+"]"};
   }
+  // Textareas normalize newlines. Keep the saved separators on untouched lines
+  // and use the paste's own newline style for additional lines.
+  function editedText() {
+    const separators=editing.text.match(/\r\n|\r|\n/g) || [];
+    if (!separators.length) return editText.value;
+    const before=editing.text.split(/\r\n|\r|\n/), after=editText.value.split("\n");
+    let tail=0;
+    while (tail<Math.min(before.length,after.length) && before.at(-1-tail)===after.at(-1-tail)) tail++;
+    return after.map((line,i)=>{
+      if (i===after.length-1) return line;
+      const original=i>=after.length-tail-1 ? i+before.length-after.length : i;
+      return line+(separators[original] ?? separators[0]);
+    }).join("");
+  }
+  function validateEdit() {
+    if (!editing) return;
+    const replacement=editedText();
+    const excess=text().length-editing.text.length+replacement.length-limit;
+    const message=!replacement ? "Enter text or cancel and remove the paste." :
+      excess>0 ? "Shorten this paste by "+excess.toLocaleString()+" characters to save." : "";
+    by("editPasteStatus").textContent=message;
+    saveEdit.disabled=Boolean(message) || prompt.readOnly;
+    return replacement;
+  }
+  editText.oninput=validateEdit;
+  editor.onclose=()=>{ if (!editor.open) editing=undefined; };
+  saveEdit.onclick=()=>{
+    if (!editing || !blocks.includes(editing)) return;
+    const replacement=validateEdit();
+    if (saveEdit.disabled) return;
+    const block=blockFor(replacement,editing.start,editing.id);
+    editor.close();
+    replace(editing.start,end(editing),block.label,block);
+    list.querySelector('[data-paste-id="'+block.id+'"] summary')?.focus();
+  };
   function replace(from,to,value,block) {
     moveRemoval(from,to,value.length);
     blocks=blocks.filter(item=>end(item)<=from || item.start>=to);
@@ -180,6 +230,7 @@ function compactPasteControls(prompt,list,status,by) {
     return JSON.stringify({ranges:kept,removed:{...removed,at:sourceOffset(removed.at)}});
   }
   function restore(full,metadata) {
+    if (editor.open) editor.close();
     let saved;
     try { saved=JSON.parse(metadata); } catch { saved=[]; }
     // Earlier drafts stored just the folded ranges, without IDs or recovery.

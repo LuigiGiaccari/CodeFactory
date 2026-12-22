@@ -94,7 +94,7 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
   return items.filter(Boolean).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor}={}) {
+export async function searchSessions(home,workspace,query,signal,{evidenceFor,limit=60,paged=false,cursor,archivedOnly=false}={}) {
   if (typeof query !== "string" || query.length > 256) throw Error("Enter up to 256 characters to search.");
   const groups = [];
   query = query.trim();
@@ -110,7 +110,8 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
   }
   let count = 0;
   // Snapshot the remaining conversation order. Message continuations use stable journal indices.
-  const sessions = cursor?.sessions || await listSessions(home,workspace,signal);
+  const sessions = cursor?.sessions || (await listSessions(home,workspace,signal,false,undefined,{includeArchived:archivedOnly}))
+    .filter(session=>!archivedOnly || session.archived);
   const current = cursor ? await sessionDirectorySnapshot(home,workspace) : undefined;
   for (const [position,session] of sessions.entries()) {
     const {sessionId} = session;
@@ -118,7 +119,7 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
     const full = next => ({groups,truncated:true,
       ...(paged && {nextCursor:{sessions:sessions.slice(position),before:next}})});
     signal?.throwIfAborted();
-    if (sessionId === evidenceFor || current?.entries.has(sessionId+".archived")) continue;
+    if (sessionId === evidenceFor || (current && current.entries.has(sessionId+".archived") !== archivedOnly)) continue;
     const manifest = await readManifest(home,workspace,sessionId).catch(error=>{
       if (error.cause?.code !== "ENOENT") throw error;
     });

@@ -224,6 +224,8 @@ dialog pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflo
 #modelAutomatic, .model-choice { display:grid; gap:.22rem; padding:.65rem .75rem; min-width:0; text-align:left }
 #modelAutomatic { border:1px solid var(--model-line); flex:none }
 #modelFilters { display:flex; flex-wrap:wrap; gap:.35rem }
+.model-price-filters { display:inline-flex; gap:.25rem; padding-inline-end:.4rem; border-inline-end:1px solid var(--model-line) }
+.model-results { display:flex; align-items:center; gap:.6rem; font-size:.86em }
 #modelFilters button { background:transparent; border-color:var(--model-line); font-size:.86em; padding:.3rem .7rem; border-radius:1rem }
 #modelFilters button[aria-pressed=true] { border-color:var(--model-accent); color:var(--model-accent); background:color-mix(in srgb, var(--model-accent) 10%, transparent) }
 #modelSearch {

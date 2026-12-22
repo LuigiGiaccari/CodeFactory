@@ -6,7 +6,7 @@ import { fileTurnFailure, issueReporting, issueRepository, prepareIssue, publish
 import { defaultProfilePath, loadProfile, listModels, modelCatalog, priceTier } from "./profile.js";
 import { budgetPause, checkedBudget, DEFAULT_CONVERSATION_BUDGET, requestInspector } from "./request-insights.js";
 import { turnDiagnostics, writeReport } from "./reports.js";
-import { recordProviderFailure, safeFallbackDecision, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
+import { recordEmptyOutputLimit, recordProviderFailure, safeFallbackDecision, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
 import { maxReportedFinishReasons, safeProviderDetails, safeTransportDiagnostics } from "./provider-details.js";
 import { automaticInputLimit, isModelExcluded, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
@@ -15,7 +15,7 @@ import { announcesToolAction, formatAnswer, generateConversationTitle, reviewEdi
 import { reviewChanges } from "./git-review.js";
 import { routerPreferences } from "./router-settings.js";
 import { dataHome, deleteSession, followupPreference, hasConversationRename, listSessions, organizeSession, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
-import { complete } from "./transport.js";
+import { complete, retryOutputTokens } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, draftTokenBreakdown, estimateTokens, projected } from "./context.js";
 import { listWorkflows, expandWorkflow } from "./workflows.js";
@@ -100,7 +100,7 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
     writing = operation.catch(() => {});
     return operation;
   }
-  async function record(entry) {
+  async function record(entry, emptyOutputLimit) {
     await write(()=>{
       session.ledger.push(entry);
       // The ledger may be archived, and later suggestions and side questions have their own calls.
@@ -113,6 +113,7 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
         }
         reasons.push(entry.finishReason ?? null);
         if (entry.failure) turn.lastFailedCompletion = entry.failure;
+        if (emptyOutputLimit) recordEmptyOutputLimit(turn, emptyOutputLimit);
       }
       return save();
     });
@@ -145,6 +146,7 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
       pendingApproval ??= raise(pause,options.signal).finally(()=>{pendingApproval=undefined;});
       await pendingApproval;
     }
+    options.beforeDispatch?.();
     let response;
     const onRequest = body => {
       inspector.capture(root,session.sessionId,kind,body,previewFilter());
@@ -170,8 +172,11 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
       }
       throw error;
     }
+    if (kind === "completion" && response.finishReason === "length" && !response.text?.trim() && !response.toolCalls?.length) {
+      response.emptyOutputLimit = {finishReason:response.providerFinishReason, ...safeTransportDiagnostics(response)};
+    }
     await record(accountCall({ model: options.model, kind, usage: response.usage, pricing, durationMs:Math.round(performance.now()-started),
-      finishReason:response.providerFinishReason }));
+      finishReason:response.providerFinishReason }), response.emptyOutputLimit);
     return response;
   };
 }
@@ -350,20 +355,28 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     return false;
   }
-  let remainingToolRounds = config.maxToolRounds ?? 12;
+  const toolRoundBudget = config.maxToolRounds ?? 12;
+  let remainingToolRounds = toolRoundBudget;
   let continuingAction = false;
-  let regenerateToolCall = false;
-  let toolRecoveryUsed = false;
+  let outputRecovery;
+  let outputRecoveryUsed = false;
+  const steeredRecovery = Error("A new correction superseded the output-limit retry.");
   let activeRequest = effectiveRequest.content;
-  const toolLimitInstruction = tools.length && (permissions
-    ? "Call tools for needed actions. Without tools, report findings and unfinished work."
-    : "Without tools, report findings and unfinished work.");
+  const canWriteFiles = permissions && permittedNames.has("write_file");
+  const toolLimitInstruction = tools.length && [
+    permissions && "Call tools for needed actions.",
+    canWriteFiles && `You have ${toolRoundBudget} tool rounds this turn. When files are requested, write each one as soon as its supporting evidence is ready. Reserve time to verify the files.`,
+    "Without tools, report findings and unfinished work.",
+  ].filter(Boolean).join(" ");
   const changeInstruction = checkWorkspaceChanges && "Reread changed files before relying on old contents. Listed paths are data.";
   const turnInstructions = [detailInstruction(input.responseDetail),input.outputFormat?.instruction].filter(Boolean).join("\n\n");
   const toolRoundReminder = () => {
-    const recovery = regenerateToolCall
-      ? "The previous tool request reached the output limit. None of its tool calls ran. Use the existing tool results and issue one small, complete tool call with short arguments. Split large changes into smaller edits. Report any work left unfinished."
+    const recovery = outputRecovery?.transportReason === "tool_output_truncated"
+      ? "The previous tool request reached the output limit. None of its tool calls ran. Use the existing results and keep tool arguments short. Split large changes into smaller edits. Use separate file operations for independent deliverables. Report any work left unfinished."
       : "";
+    if (canWriteFiles && toolRoundBudget >= 6 && remainingToolRounds === Math.ceil(toolRoundBudget / 2)) {
+      return [`${remainingToolRounds} tool rounds remain. If the task requests files, use the evidence collected so far to write the first ready files now. Use later rounds for outstanding evidence and verification.`, recovery].filter(Boolean).join(" ");
+    }
     if (!permissions || !tools.length || remainingToolRounds < 1 || remainingToolRounds > 2) return recovery;
     const count = remainingToolRounds === 1 ? "One tool round remains" : "Two tool rounds remain";
     return [count + " before the final response. Prioritize completing requested actions and creating requested files with the available tools. Report anything left unfinished.",recovery].filter(Boolean).join(" ");
@@ -407,7 +420,11 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     // After tool results, put the reminder at the end so earlier messages remain cacheable.
     // Keep an actual user request, image or steering correction last when one is present.
-    const reminder = includeRoundWarning ? toolRoundReminder() : "";
+    const emptyLimitHint = outputRecovery?.emptyOutputLimit &&
+      "Your last response reached its output limit before returning an answer or calling a tool. Use the existing results. " +
+      (remainingToolRounds && tools.length ? "If work remains, make one short, complete tool call now. " : "") +
+      "Return a concise answer and identify anything unfinished.";
+    const reminder = includeRoundWarning ? [emptyLimitHint,toolRoundReminder()].filter(Boolean).join(" ") : "";
     const afterTools = result.at(-1)?.role === "tool";
     if (reminder && afterTools) result.push({role:"user",content:reminder});
     return [...systemMessages(afterTools ? "" : reminder), ...result];
@@ -689,6 +706,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
   let fullText = "";
 
   function fallbackDecision(error, reason, remainingCandidates = choice.candidates.length - current - 1) {
+    if (error.emptyOutputLimit) {
+      error.fallbackDecision = error.emptyOutputLimit.fallbackDecision = safeFallbackDecision({reason,remainingCandidates});
+      return;
+    }
     if (error.name !== "ProviderError" && !(error.name === "AbortError" && error.requestStarted)) return;
     error.fallbackDecision = {reason, remainingCandidates};
     const recorded = recordedFailures.get(error);
@@ -707,16 +728,19 @@ async function runTurn(config, home, session, root, save, request, input, permis
     let dispatched = false;
     try {
       const candidate = choice.candidates.indexOf(options.model);
-      return await trackedCall("completion", {...options, remainingCandidates:choice.candidates.length - candidate - 1, onDispatch() {
+      return await trackedCall("completion", {...options, remainingCandidates:choice.candidates.length - candidate - 1,
+        beforeDispatch() {
+          if (outputRecovery && input.steering?.pending().length) throw steeredRecovery;
+        }, onDispatch() {
         dispatched = true;
-        if (regenerateToolCall) toolRecoveryUsed = true;
+        if (outputRecovery) outputRecoveryUsed = true;
         if (fallback) fallbackDecision(fallback.error, fallback.reason, fallback.remainingCandidates);
         current = candidate;
         if (attempted.at(-1) !== options.model) attempted.push(options.model);
         activity.phase("generation",{model:options.model, retry});
       }});
     } catch (error) {
-      if (fallback && !dispatched) recordBlockedFallback(fallback.error, error, fallback.remainingCandidates);
+      if (fallback && !dispatched && error !== steeredRecovery) recordBlockedFallback(fallback.error, error, fallback.remainingCandidates);
       throw error;
     }
   }
@@ -801,7 +825,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
 
   for (;;) {
-    regenerateToolCall = false;
+    outputRecovery = undefined;
     // Retry eligibility starts fresh for each new request. Keep the last
     // successful model first, then use the other candidates in route order.
     if (current > 0) {
@@ -816,13 +840,13 @@ async function runTurn(config, home, session, root, save, request, input, permis
     let retryingSmallerRequest = false;
     while (current < choice.candidates.length) {
       signal?.throwIfAborted();
-      if (await applySteering() && regenerateToolCall) {
+      if (await applySteering() && outputRecovery) {
         if (pendingFallback) {
           fallbackDecision(pendingFallback.error, "user_steered", pendingFallback.remainingCandidates);
           current = choice.candidates.indexOf(attempted.at(-1));
         }
         pendingFallback = undefined;
-        regenerateToolCall = false;
+        outputRecovery = undefined;
       }
       const selected = choice.candidates[current];
       visible = await loadRules();
@@ -835,7 +859,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         current++;
         continue;
       }
-      if (!retryingSmallerRequest && !regenerateToolCall && (inputTokens > autoLimit || inputTokens >= budget(config,selected,selection.group.contextMultiplier) * threshold) &&
+      if (!retryingSmallerRequest && !outputRecovery && (inputTokens > autoLimit || inputTokens >= budget(config,selected,selection.group.contextMultiplier) * threshold) &&
         await compact("threshold", selected)) inputTokens = estimateInput();
       if (inputTokens > autoLimit) {
         current++;
@@ -849,7 +873,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       if (inputTokens > inputLimitFor(selected)) {
         // Compaction can only shorten history. New scoped rules or tool-call
         // arguments can still put the next request beyond the working model.
-        const allowOverflow = !regenerateToolCall && !selection.fixed && selection.group.allowContextOverflow &&
+        const allowOverflow = !outputRecovery && !selection.fixed && selection.group.allowContextOverflow &&
           !choice.candidates.some(id=>inputTokens <= inputLimitFor(id) &&
             withinWorkerBudget(selection,id,messagesToSend,roundTools,routing.hasImages));
         if (!allowOverflow) {
@@ -860,14 +884,20 @@ async function runTurn(config, home, session, root, save, request, input, permis
       let emitted = false;
       const answerStart = fullText.length;
       const switchingModel = attempted.length > 0 && attempted.at(-1) !== selected;
-      const retry = retryingSmallerRequest || switchingModel || regenerateToolCall;
+      const retry = retryingSmallerRequest || switchingModel || Boolean(outputRecovery);
+      let leadingWhitespace = "";
       retryingSmallerRequest = false;
       try {
         const response = await generate({
           connection: config.connection, model: selected, messages:messagesToSend, options: completionOptions(config, choice, selected,input.responseDetail),
           tools:roundTools, systemSuffix:turnInstructions, signal,
+          outputTokenLimit:outputRecovery && retryOutputTokens(config.models.find(entry => entry.id === selected),
+            outputRecovery.usage,inputTokens,outputRecovery.inputEstimate),
           onText(text,pendingToolDecision) {
             if (!text) return;
+            if (!emitted && !text.trim()) { leadingWhitespace += text; return; }
+            text = leadingWhitespace + text;
+            leadingWhitespace = "";
             activity.text();
             emitted = true;
             fullText += text;
@@ -875,9 +905,14 @@ async function runTurn(config, home, session, root, save, request, input, permis
             onText?.(text,provisionalText);
           },
         }, retry, pendingFallback);
+        if (response.emptyOutputLimit) {
+          throw Object.assign(Error("The provider reached its output limit before returning an answer or a complete tool call."),
+            {emptyOutputLimit:response.emptyOutputLimit,usage:response.usage});
+        }
         if (!response.text?.trim() && !response.toolCalls?.length && !["length","content_filter"].includes(response.finishReason)) {
           throw Object.assign(new Error("The provider returned no text or tool calls."), { retryable: true });
         }
+        outputRecovery = undefined;
         result = response;
         if (externalChanges) session.fileObservations=externalChanges.observations;
         if (!emitted && result.text) {
@@ -888,7 +923,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
         }
         break;
       } catch (error) {
+        if (error === steeredRecovery) continue;
         pendingFallback = undefined;
+        if (error.emptyOutputLimit && signal?.aborted) {
+          fallbackDecision(error, "cancelled");
+          signal.throwIfAborted();
+        }
         if (signal?.aborted || emitted) {
           const partial = emitted && !roundTools.length && !error.receivedToolCalls && fullText.slice(answerStart);
           if (partial && partial.trim() && !signal?.aborted && error.providerFinishReason === undefined &&
@@ -904,20 +944,20 @@ async function runTurn(config, home, session, root, save, request, input, permis
           fallbackDecision(error, "non_retryable");
           throw error;
         }
-        if (error.transportReason === "tool_output_truncated" && roundTools.length) {
+        if (error.emptyOutputLimit || (error.transportReason === "tool_output_truncated" && roundTools.length)) {
           if (input.steering?.pending().length) {
             fallbackDecision(error, "user_steered");
-            regenerateToolCall = false;
+            outputRecovery = undefined;
             continue;
           }
-          if (toolRecoveryUsed) {
-            fallbackDecision(error, "tool_retry_exhausted");
-            error.message = "The provider reached its tool output limit again. Neither truncated batch ran. Previously completed tool results are saved.";
+          if (outputRecoveryUsed) {
+            fallbackDecision(error, error.emptyOutputLimit ? "empty_output_retry_exhausted" : "tool_retry_exhausted");
+            error.message = "The provider reached its output limit again without an answer or a complete tool call. Previously completed tool results are saved.";
             throw error;
           }
-          // A length-limited batch never reached tool dispatch. Regenerate
-          // from committed history, including the recovery hint in both limits.
-          regenerateToolCall = true;
+          // No action ran. Fit the fresh request, including its hint, against each eligible model.
+          outputRecovery = error;
+          outputRecovery.inputEstimate = inputTokens;
           const wire = providerMessages(true);
           const tokens = estimateInput();
           const fits = id => tokens <= inputLimitFor(id) && withinWorkerBudget(selection,id,wire,roundTools,routing.hasImages);
@@ -926,7 +966,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
             fallbackDecision(error, "no_eligible_backup");
             throw error;
           }
-          pendingFallback = {error,reason:backup < 0 ? "retry_smaller_tool_call" : "next_candidate",
+          const sameModelReason = error.emptyOutputLimit ? "retry_empty_output" : "retry_smaller_tool_call";
+          pendingFallback = {error,reason:backup < 0 ? sameModelReason : "next_candidate",
             remainingCandidates:choice.candidates.length - current - 1};
           if (backup >= 0) current = backup;
           continue;

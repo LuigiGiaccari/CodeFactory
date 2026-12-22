@@ -789,7 +789,8 @@ function conversationCitation(label,target) {
       prompt.focus();
       selectDraftRange(start + offset,end + offset);
     } else if (imageEstimate.overBudget) {
-      by("modelFitFilter").click();
+      const fitFilter = by("modelFitFilter");
+      if (fitFilter.getAttribute("aria-pressed") !== "true") fitFilter.click();
       by("modelSearch").focus();
     }
   };

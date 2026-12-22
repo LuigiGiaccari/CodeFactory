@@ -111,7 +111,23 @@ export async function readProjectDiff(root,kind,path,signal) {
   if (!diff) return {diff:"",notice:kind==="untracked" ? "Empty file." : "This change no longer has a diff. Refresh the file list."};
   if (!validText(diff)) return {diff:"",notice:"A text diff is unavailable for this file."};
   const rows=diff.split("\n",2001);
-  return rows.length>2000 ? {diff:rows.slice(0,2000).join("\n"),truncated:true} : {diff};
+  const result=rows.length>2000 ? {diff:rows.slice(0,2000).join("\n"),truncated:true} : {diff};
+  if (kind==="staged") {
+    // The New column refers to the index. Only link rows still present in the working file.
+    result.workingChanges=null;
+    try {
+      const {stat}=await targetFile(root,path,{literalGitPath:true});
+      if (stat?.isFile() && stat.nlink===1) {
+        const working=await run(["diff",...flags,"--unified=0","--inter-hunk-context=0","--",path],256*1024);
+        const hunks=[...working.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)];
+        if (!/^Binary files /m.test(working))
+          result.workingChanges=hunks.map(([,first,count,,replacement])=>({
+            first:Number(first),count:Number(count ?? 1),replacement:Number(replacement ?? 1)
+          }));
+      }
+    } catch { signal?.throwIfAborted(); } // The staged patch remains reviewable without a working preview.
+  }
+  return result;
 }
 
 function sourceAt(hunk,line) {

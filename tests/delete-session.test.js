@@ -38,17 +38,20 @@ test("archive and restore preserve the transcript and its pin within the origina
   assert.equal((await listSessions(home,workspace))[0].pinned,true);
 });
 
-test("loading more search results skips newly archived chats and uses current titles and pins",async t=>{
+for (const archivedOnly of [false,true]) test(`subsequent search pages refresh archive membership, titles and pins (archivedOnly=${archivedOnly})`,async t=>{
   const {home,workspace,sessionId,add}=await fixture(t);
   const second=await add(workspace,"other chat");
-  const first=await searchSessions(home,workspace,"Message",undefined,{paged:true});
-  const archived=first.groups[0].sessionId;
-  const retained=archived===sessionId ? second.sessionId : sessionId;
+  if (archivedOnly) {
+    for (const id of [sessionId,second.sessionId]) await organizeSession(home,workspace,{sessionId:id,action:"archive"});
+  }
+  const first=await searchSessions(home,workspace,"Message",undefined,{paged:true,archivedOnly});
+  const removed=first.groups[0].sessionId;
+  const retained=removed===sessionId ? second.sessionId : sessionId;
   assert.equal(first.groups[0].matches.length,60);
-  await organizeSession(home,workspace,{sessionId:archived,action:"archive"});
+  await organizeSession(home,workspace,{sessionId:removed,action:archivedOnly?"restore":"archive"});
   await organizeSession(home,workspace,{sessionId:retained,action:"rename",title:"Message collection"});
   await organizeSession(home,workspace,{sessionId:retained,action:"pin"});
-  const more=await searchSessions(home,workspace,"Message",undefined,{paged:true,cursor:first.nextCursor});
+  const more=await searchSessions(home,workspace,"Message",undefined,{paged:true,archivedOnly,cursor:first.nextCursor});
   assert.deepEqual(more.groups.map(group=>group.sessionId),[retained]);
   const [group]=more.groups;
   assert.equal(group.title,"Message collection");
