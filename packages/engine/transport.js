@@ -98,7 +98,7 @@ export function retryOutputTokens(model, usage, estimatedInputTokens, previousIn
   const input = Math.max(estimatedInputTokens, (usage.inputTokens ?? 0) + addedInput);
   const headroom = (model?.contextWindow ?? Infinity) - input;
   const limit = Math.floor(Math.min(previous + Math.min(previous, 8192), model?.maxOutputTokens ?? Infinity, headroom));
-  return Number.isSafeInteger(limit) && limit > previous ? limit : undefined;
+  return Number.isSafeInteger(limit) && limit > 0 ? limit : undefined;
 }
 
 function addModelOptions(body, options) {

@@ -97,6 +97,25 @@ test("Frontier regenerates an empty 4096-token response after eleven tool rounds
   assert.doesNotMatch(JSON.stringify([report,session]),/fixture-hidden-reasoning/);
 });
 
+test("an automatic retry sends the smaller backup's own output ceiling", async t => {
+  const models = [
+    {id:"primary",contextWindow:200000,maxOutputTokens:64000},
+    {id:"backup",contextWindow:200000,maxOutputTokens:2048}
+  ];
+  const f = await setup(t,(n,body) => {
+    if (n === 1) {
+      assert.equal(body.model,"primary");
+      assert.equal(body.max_completion_tokens,undefined);
+      return limited("length",4096);
+    }
+    assert.equal(n,2);
+    assert.equal(body.model,"backup");
+    assert.equal(body.max_completion_tokens,2048);
+    return reply({content:"Recovered."});
+  },{models,profiles:[{id:"main",pool:models.map(m => m.id),rules:[]}]});
+  assert.equal((await f.run()).text,"Recovered.");
+});
+
 test("a pinned tool-free handoff retries max_tokens once and meters both empty completions", async t => {
   const f = await setup(t,(n,body) => {
     if (n === 1) return reply({tool_calls:[tool("sample","read_file",{path:"input.txt"})]},"tool_calls");

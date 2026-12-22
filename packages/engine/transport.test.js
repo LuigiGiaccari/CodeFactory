@@ -30,7 +30,7 @@ const prompt = { model: "fixture-model", messages: [{ role: "user", content: "He
 const packet = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
 const event = data => "data: " + JSON.stringify(data) + "\r\n\r\n";
 
-test("a larger recovery allowance uses billed output and respects the selected model's remaining capacity", () => {
+test("the recovery allowance uses measured output and respects the selected model's remaining capacity", () => {
   const usage = {inputTokens:120000, outputTokens:4096};
   assert.equal(retryOutputTokens({contextWindow:1000000}, usage, 121000), 8192);
   assert.equal(retryOutputTokens({maxOutputTokens:6000}, usage, 121000), 6000);
@@ -38,7 +38,8 @@ test("a larger recovery allowance uses billed output and respects the selected m
   assert.equal(retryOutputTokens({contextWindow:125000}, usage, 110000), 5000);
   assert.equal(retryOutputTokens({contextWindow:125000}, usage, 110070, 110000), 4930);
   assert.equal(retryOutputTokens({}, {outputTokens:32000}, 50000), 40192);
-  for (const limit of [1000, 4096]) assert.equal(retryOutputTokens({maxOutputTokens:limit}, usage, 121000), undefined);
+  for (const limit of [1000, 4096]) assert.equal(retryOutputTokens({maxOutputTokens:limit}, usage, 121000), limit);
+  assert.equal(retryOutputTokens({contextWindow:122000}, usage, 121000), 1000);
   assert.equal(retryOutputTokens({contextWindow:121000}, usage, 121000), undefined);
   for (const outputTokens of [0, undefined, -1, 0.5, Infinity]) {
     assert.equal(retryOutputTokens({}, {outputTokens}, 10000), undefined);
