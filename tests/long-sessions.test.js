@@ -9,7 +9,7 @@ import { summarizeCosts } from "../packages/engine/accounting.js";
 import { restartActions } from "../packages/engine/restart.js";
 import { compactContext, estimateTokens, projected } from "../packages/engine/context.js";
 import { secondaryText, suggest } from "../packages/engine/suggestions.js";
-import { expandJournal, historyPage, inferencePage, openingPrompt, packJournal, saveTurnWork } from "../packages/engine/history.js";
+import { expandJournal, historyPage, inferencePage, openingPrompt, packJournal, promptHistory, saveTurnWork } from "../packages/engine/history.js";
 
 test("copy recovers the first main prompt from archived and legacy conversations",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-opening-prompt-"));
@@ -27,6 +27,11 @@ test("copy recovers the first main prompt from archived and legacy conversations
   const manifest=await packJournal(home,workspace,{messages,
     restartTurns:[{start:130,attachments:{promptLength:prompt.length}}]});
   assert.equal(await openingPrompt(home,manifest),prompt);
+  const recent=await promptHistory(home,manifest);
+  assert.deepEqual(recent.prompts,Array(20).fill("Later turn"));
+  const older=await promptHistory(home,manifest,131);
+  assert.deepEqual(older,{prompts:[prompt,"Steering","Aside"],before:null});
+  assert.equal((await promptHistory(home,manifest,recent.before)).before,recent.before-20);
   assert.equal(await openingPrompt(home,{messages:[{role:"user",content:"Legacy prompt"}]}),"Legacy prompt");
   assert.equal(await openingPrompt(home,{messages:[{role:"user",content:"Prompt + private mail"}],
     restartTurns:[{start:0,draft:"Prompt"}]}),"Prompt");

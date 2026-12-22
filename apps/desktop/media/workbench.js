@@ -513,6 +513,30 @@ function createAttachmentChips(by, post, review) {
   const reader = document.getElementById("fileReader");
   const strip = document.getElementById("centralTabs"), files = document.getElementById("sideFileTabs");
   const add = document.getElementById("newConversationTab"), title = document.querySelector(".conversation-title-row");
+  const transcript = document.getElementById("chat"), main = document.querySelector("main");
+  let unreadTab, readFrame;
+  function checkVisibleReply() {
+    if (!unreadTab || readFrame) return;
+    readFrame = requestAnimationFrame(() => {
+      readFrame = undefined;
+      if (!unreadTab || document.hidden || !document.hasFocus() || main.inert || document.querySelector("dialog[open]") ||
+          document.getElementById("sessions").value !== unreadTab.sessionId) return;
+      const {sessionId,unreadIndex:index} = unreadTab;
+      const article = transcript.querySelector('article[data-role="assistant"][data-message-index="'+index+'"]');
+      if (!article) return;
+      const row = article.getBoundingClientRect(), viewport = transcript.getBoundingClientRect();
+      const top = Math.max(row.top,viewport.top), bottom = Math.min(row.bottom,viewport.bottom);
+      if (bottom > top && article.contains(document.elementFromPoint((row.left+row.right)/2,(top+bottom)/2)))
+        api.postMessage({type:"readReply",sessionId,index});
+    });
+  }
+  window.addEventListener("focus",checkVisibleReply);
+  window.addEventListener("resize",checkVisibleReply);
+  document.addEventListener("visibilitychange",checkVisibleReply);
+  document.addEventListener("close",checkVisibleReply,true);
+  transcript.addEventListener("scroll",checkVisibleReply,{passive:true});
+  new ResizeObserver(checkVisibleReply).observe(transcript);
+  new MutationObserver(checkVisibleReply).observe(main,{attributes:true,attributeFilter:["inert"]});
   function updateTabStrip() {
     const show = bar.childElementCount > 1 || files.childElementCount > 0;
     const parent = show ? bar.parentElement : title;
@@ -545,8 +569,13 @@ function createAttachmentChips(by, post, review) {
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
       return;
     }
-    if (message.type !== "conversationTabs") return;
+    if (message.type !== "conversationTabs") {
+      if (["finished","ready","resumed","historyPage"].includes(message.type)) checkVisibleReply();
+      return;
+    }
     const {tabs,current} = message;
+    unreadTab = current === message.active && tabs.find(tab => tab.id === current && Number.isSafeInteger(tab.unreadIndex));
+    checkVisibleReply();
     const prefixes = conversationTitlePrefixes(tabs.map(tab => tab.title));
     const switched = bar.dataset.active !== String(message.active);
     bar.dataset.current = String(current);
@@ -597,7 +626,10 @@ function createAttachmentChips(by, post, review) {
         tail.textContent = "Approval needed · "+tab.title;
       }
 
-      select.title = [tab.title,tab.status].filter(Boolean).join(" · ");
+      const unread = !tab.running && Number.isSafeInteger(tab.unreadIndex);
+      select.querySelector("use").setAttribute("href",unread ? "#cf-status-unread" : "#cf-icon-conversations");
+      group.classList.toggle("unread",unread);
+      select.title = [tab.title,tab.status || (unread && "Unread reply")].filter(Boolean).join(" · ");
       select.setAttribute("aria-label",select.title);
       group.classList.toggle("running",tab.running);
       dismiss.hidden = !selected || tabs.length === 1;

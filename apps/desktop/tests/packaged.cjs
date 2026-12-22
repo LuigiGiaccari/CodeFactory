@@ -123,6 +123,8 @@ async function main() {
   const workspace = path.join(home, "workspace"),
     profile = path.join(home, "profile.json");
   const requests = [];
+  let finishSecondConversation;
+  const secondConversation = new Promise(resolve => { finishSecondConversation = resolve; });
   const priorityRequests = [];
   const budget = require("../../../tests/provider-budget-fixture.cjs")();
   const server = http.createServer(async (req, res) => {
@@ -167,6 +169,7 @@ async function main() {
       return;
     }
     send("sample ");
+    if (message.messages.at(-1).content === "A second workspace conversation") await secondConversation;
     send("answer");
     res.end("data: [DONE]\n\n");
   });
@@ -263,7 +266,7 @@ async function main() {
     await page.locator("#prompt").fill("");
     const id = await page.locator("#sessions").inputValue();
     assert.ok(id);
-    await require("./sidebar-flow.cjs")(app,page,workspace);
+    await require("./sidebar-flow.cjs")(app,page,workspace,finishSecondConversation);
     await require("./selection-flow.cjs")(app,page,workspace,requests);
     await transcript.verify({page,workspace,sourceSession:id});
     await checkComposerLayout(app,page);

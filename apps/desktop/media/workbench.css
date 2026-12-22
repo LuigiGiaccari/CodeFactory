@@ -590,6 +590,7 @@ body > main {
   font: 400 var(--type-body) var(--ui);
 }
 #prompt::placeholder { opacity:1; color:var(--secondary) }
+:where(#composer:has(#suggestionText:not(:empty))) #prompt:placeholder-shown { max-height:min(64vh,28rem) }
 #prompt:focus-visible { outline: none }
 main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:none }
 .composer-dock:has(#expandPrompt[aria-expanded="true"]) {
@@ -609,10 +610,6 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #suggestionRow:has(#suggestionText:empty) #suggestionCaption, #suggestionText:empty, #promptHint:empty { display:none }
 #suggestionCaption { flex:none; font-weight:600 }
 #suggestionCaption::after { content:" ·" / "" }
-#suggestionText {
-  flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-  font:400 var(--type-control) var(--ui);
-}
 #suggestionRow:has(#suggestionText:not(:empty)) #promptHint {
   max-width:22%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
@@ -899,6 +896,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #openConversationTabs:has(> span:nth-child(3)) .tab-shared-prefix { display:none }
 }
 #openConversationTabs .ui-icon { width:14px; height:14px; flex:none }
+#openConversationTabs .unread .ui-icon { color:var(--accent) }
+#openConversationTabs .unread .tab-title { font-weight:650 }
 #openConversationTabs .running [role="tab"]::before { content:""; flex:none; width:.5em; height:.5em; background:var(--accent); border-radius:50% }
 #conversationTabBar button:hover { color:var(--fg); background:var(--hover) }
 #openConversationTabs .close-conversation-tab { padding-inline:6px; font-size:1rem }

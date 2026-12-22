@@ -114,8 +114,13 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   await page.locator("#attachmentsDialog").getByText("Selected context for the first thread.",{exact:true}).waitFor();
   await page.locator("#closeAttachments").click();
   await prompt.fill("");
-  assert.equal(await savedDraft.getAttribute("aria-description"),
-    "Open here · Unsent attachments. Open to review them. · Updated "+await savedDraft.locator("time").getAttribute("title"));
+  const row = await savedDraft.evaluate(button => ({
+    description:button.getAttribute("aria-description"),
+    unread:!!button.querySelector('[data-status="unread"]'),
+    updated:button.querySelector("time").title
+  }));
+  assert.equal(row.description,["Open here",...(row.unread ? ["Unread reply"] : []),
+    "Unsent attachments. Open to review them.","Updated "+row.updated].join(" · "));
   await page.getByRole("button",{name:"Remove context.txt",exact:true}).click();
   await savedDraft.locator(".side-draft-marker").waitFor({state:"detached"});
   await prompt.fill(newer);

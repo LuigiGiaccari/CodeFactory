@@ -191,12 +191,12 @@
     </div>
     <form id="composer" aria-label="Compose a message">
       <div class="prompt-editor">
-        <textarea id="prompt" aria-label="Message" aria-describedby="suggestionText suggestionKeys promptHint" aria-autocomplete="list" aria-controls="mentionOptions" rows="3" maxlength="200000" placeholder="Message or @mention a file or symbol"></textarea>
+        <textarea id="prompt" aria-label="Message" aria-describedby="suggestionKeys promptHint" aria-autocomplete="list" aria-controls="mentionOptions" rows="3" maxlength="200000" placeholder="Message or @mention a file or symbol"></textarea>
         <button id="expandPrompt" type="button" aria-label="Expand editor" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
       </div>
       <div id="suggestionRow" role="group" aria-label="Prompt suggestions">
         <span id="suggestionCaption">Suggested first message</span>
-        <span id="suggestionText"></span>
+        <span id="suggestionText" hidden></span>
         <span id="promptHint" role="status"></span>
         <span id="suggestionKeys" hidden></span>
         <button id="useFollowup" type="button" aria-label="Use suggested follow-up in draft" aria-describedby="suggestionText" title="Use in draft (Tab)" hidden>Use <kbd>Tab</kbd></button>
