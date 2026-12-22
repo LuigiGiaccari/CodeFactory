@@ -4,10 +4,22 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { jobDirectory } from "../packages/engine/job-store.js";
+import { jobDirectory, terminal } from "../packages/engine/job-store.js";
 import { createEngine } from "../packages/engine/index.js";
 import { jobActions, listWorkspaceJobs } from "../packages/engine/jobs.js";
 import { listSessions, withSession } from "../packages/engine/sessions.js";
+
+async function waitForSuccessfulJob(jobs, request) {
+  const deadline = Date.now() + 30_000;
+  let result = await jobs.jobOutput(request);
+  while (!terminal(result.state) && Date.now() < deadline) {
+    await delay(50);
+    result = await jobs.jobOutput(request);
+  }
+  const {state, exitCode, signal, error, output} = result;
+  assert.equal(state, "succeeded", `Job ${request.id}: ${JSON.stringify({state, exitCode, signal, error, output})}`);
+  return result;
+}
 
 test("background jobs review, execute and retain a workspace-relative working folder",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-job-folder-"));
@@ -31,13 +43,7 @@ test("background jobs review, execute and retain a workspace-relative working fo
     assert.equal(proposal.workspace,cwd);
     return true;
   }});
-  let output;
-  for (let i=0;i<100;i++) {
-    output=await jobs.jobOutput({...scope,id});
-    if (output.state==="succeeded" || output.state==="failed") break;
-    await delay(50);
-  }
-  assert.equal(output.state,"succeeded",output.error);
+  const output=await waitForSuccessfulJob(jobs,{...scope,id});
   assert.equal(output.output.trim(),cwd);
   assert.equal((await jobActions(home).jobs(scope))[0].folder,folder);
   await assert.rejects(jobs.startJob({...command,folder,approveCommand:async()=>{
@@ -64,13 +70,7 @@ test("workspace job history includes a project action started before the first c
   let running;
   try { running=await listWorkspaceJobs(home,workspace); }
   finally { await fs.writeFile(path.join(workspace,"finish"),""); }
-  let output;
-  for(let i=0;i<100;i++){
-    output=await engine.jobOutput({workspace,sessionId,id:job.id});
-    if(output.state==="succeeded" || output.state==="failed") break;
-    await delay(50);
-  }
-  assert.equal(output.state,"succeeded",output.error);
+  const output=await waitForSuccessfulJob(engine,{workspace,sessionId,id:job.id});
   assert.equal(output.output.trim(),"action finished");
   assert.deepEqual(running.map(row=>[row.id,row.sessionId]),[[job.id,sessionId]]);
   assert.ok(["starting","running"].includes(running[0].state));
