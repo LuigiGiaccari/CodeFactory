@@ -110,6 +110,7 @@ function planControls(by,post,readDraft,saveDraft) {
 // Drafts live for one open Memory dialog. Each existing note keeps the text it
 // was based on so the engine can reject a concurrent edit by another window.
 function memoryControls(by,post) {
+  const browser=window.createDesktopMemoryBrowser?.(by,noteDescription);
   const dialog=by("memoryDialog"), leave=by("memoryLeave");
   const list=by("memoryList"), text=by("memoryText"), scope=by("memoryScope");
   const status=by("memoryStatus");
@@ -117,16 +118,21 @@ function memoryControls(by,post) {
   let entries=new Map(), sequence=0, pending, saveAndClose=false, preferredNote="";
   const query=by("memoryQuery"), filter=by("memoryFilter"), matches=by("memoryMatches");
   const noteFor=id=>entries.get(id);
-  function optionLabel(id) {
+  function noteDescription(id) {
     const note=noteFor(id);
     const body=drafts.get(id)?.text ?? note?.text ?? "";
     const term=query.value.trim();
     const match=term ? body.toLowerCase().indexOf(term.toLowerCase()) : -1;
     const start=Math.max(0,match-24);
     const snippet=(start?"…":"")+body.slice(start,Math.max(start+80,match+term.length));
-    const scopeName=note && ({user:"Personal",workspace:"Workspace",project:"Project"}[note.scope] ?? note.scope);
-    const label=note ? scopeName+" · "+snippet : id ? "Removed note" : "New note";
-    return label+(drafts.has(id)?" · Unsaved":"");
+    const noteScope=note?.scope ?? drafts.get(id)?.scope;
+    return {scope:({user:"Personal",workspace:"Workspace",project:"Project"}[noteScope] ?? noteScope),
+      snippet,preview:term ? snippet : body.trimStart().split(/\r?\n/,1)[0].slice(0,160),dirty:drafts.has(id)};
+  }
+  function optionLabel(id) {
+    const {scope,snippet,dirty}=noteDescription(id);
+    const label=noteFor(id) ? scope+" · "+snippet : id ? "Removed note" : "New note";
+    return label+(dirty?" · Unsaved":"");
   }
   function filterNotes(preferred=preferredNote) {
     const term=query.value.trim().toLowerCase();
@@ -137,9 +143,12 @@ function memoryControls(by,post) {
     });
     const active=!!(term || filter.value);
     list.replaceChildren(new Option(optionLabel(""),""),...ids.map(id=>new Option(optionLabel(id),id)));
-    list.value=ids.includes(preferred) ? preferred : active && ids.length ? ids[0] : "";
-    matches.hidden=!active;
+    const firstResult=active || preferred===null ? ids[0] : "";
+    list.value=ids.includes(preferred) ? preferred : firstResult || "";
+    matches.hidden=!active && (!browser || !!ids.length);
     matches.textContent=ids.length ? ids.length+" matching "+(ids.length===1?"note":"notes") : "No matching notes.";
+    if (!active && !ids.length && browser) matches.textContent="No saved notes.";
+    browser?.render();
     showSelected();
   }
   function showSelected() {
@@ -151,6 +160,8 @@ function memoryControls(by,post) {
     by("memorySave").disabled=!drafts.has(id) || !text.value.trim();
     by("memoryRemove").disabled=!id || drafts.has(id);
     status.textContent=drafts.has(id)?"Unsaved changes.":"";
+    browser?.select();
+    browser?.draft();
   }
   function updateDraft() {
     const id=list.value;
@@ -162,6 +173,7 @@ function memoryControls(by,post) {
     by("memorySave").disabled=!drafts.has(id) || !text.value.trim();
     by("memoryRemove").disabled=!id || drafts.has(id);
     status.textContent=drafts.has(id)?"Unsaved changes.":"";
+    browser?.draft();
   }
   function request(action,id,fields={}) {
     pending={action,id,ticket:"memory-"+(++sequence)};
@@ -198,6 +210,8 @@ function memoryControls(by,post) {
     query.value=filter.value="";
     matches.hidden=true;
     list.replaceChildren(new Option("New note",""));
+    browser?.render();
+    browser?.browse(false);
     showSelected();
     status.textContent="Loading notes…";
     dialog.showModal();
@@ -243,7 +257,10 @@ function memoryControls(by,post) {
       } else projectOption?.remove();
     }
     by("memoryEnabled").checked=message.settings.enabled;
-    filterNotes(id);
+    const pickFirst=browser && (action==="memory" || action==="memoryRemove");
+    filterNotes(pickFirst ? null : (browser && message.savedId) || id);
+    if (browser) preferredNote=list.value;
+    if (browser && action==="memoryRemove") browser.browse(true);
     if (saveAndClose) {
       if (drafts.size) save(drafts.keys().next().value);
       else {saveAndClose=false;close();}
@@ -538,6 +555,21 @@ function conversationActions(by,post,mailStore) {
   let jobWorkspace, jobDialogVisit=0, jobWorkspaceKey, hasJobSession=false;
   const jobScope=by("jobScope");
   const workspaceJobs=window.codefactory?.workspaceJobs;
+  const desktopJobs=!!workspaceJobs;
+  let editingJob=false, launchTicket;
+  if (desktopJobs) {
+    const close=by("closeJobs");
+    close.textContent="×";
+    close.setAttribute("aria-label","Close jobs");
+    close.title="Close jobs";
+    by("jobHeading").after(close);
+    by("jobReuse").textContent="Edit and rerun";
+    click("jobConfigure",()=>{
+      editingJob=by("jobLaunch").hidden;
+      jobControls(jobPending);
+      (editingJob ? by("jobCommand") : by("jobConfigure")).focus();
+    });
+  }
   by("jobScopeLabel").hidden=!workspaceJobs;
   let workspaceJobTicket=0, inspectedWorkspaceJob;
   async function loadWorkspaceJobs() {
@@ -650,11 +682,22 @@ function conversationActions(by,post,mailStore) {
     by("jobFields").disabled=pending;
     by("jobRefresh").disabled=by("jobList").disabled=pending;
     by("jobStart").disabled=running||pending||!jobWorkspace||!by("jobFolder").validity.valid||!by("jobCommand").value.trim();
-    by("jobCancel").disabled=pending||!["running","starting"].includes(by("jobState").textContent);
+    by("jobCancel").disabled=pending||!["running","starting"].includes(selectedJob?.state);
     by("jobReuse").hidden=!selectedJob || !["succeeded","failed","cancelled","interrupted"].includes(selectedJob.state);
     by("jobReuse").disabled=pending;
     by("jobFindInOutput").hidden=!by("jobMonitorPanel") || !selectedJob;
     by("jobFindInOutput").disabled=pending;
+    if (desktopJobs) {
+      const launch=by("jobLaunch"), configure=by("jobConfigure");
+      launch.hidden=!!selectedJob && !editingJob;
+      configure.hidden=!selectedJob;
+      configure.disabled=pending;
+      configure.textContent=launch.hidden ? "New job" : "Show output";
+      configure.setAttribute("aria-expanded",String(!launch.hidden));
+      by("jobListLabel").hidden=by("jobList").options.length<2;
+      by("jobResultCommand").hidden=!selectedJob;
+      by("jobCancel").hidden=!["running","starting"].includes(selectedJob?.state);
+    }
   }
   const argRows=by("jobArgs");
   const jobArguments=()=>Array.from(argRows.querySelectorAll("input"),input=>input.value);
@@ -706,6 +749,7 @@ function conversationActions(by,post,mailStore) {
   });
   function reuseCommand() {
     if (jobPending || !selectedJob || selectedJob.id!==by("jobList").value) return;
+    editingJob=true;
     by("jobCommand").value=selectedJob.command;
     by("jobFolder").value=selectedJob.folder || "";
     argRows.replaceChildren();
@@ -741,6 +785,8 @@ function conversationActions(by,post,mailStore) {
     by("jobOutput").textContent="";
   }
   function openJobs(id,reuse=false) {
+    editingJob=false;
+    launchTicket=undefined;
     delete by("jobs").dataset.inspectedJob;
     const requested=id || by("jobList").value;
     clearJobOutput();
@@ -763,6 +809,7 @@ function conversationActions(by,post,mailStore) {
   by("jobsDialog").onclose=()=>clearTimeout(jobTimer);
   click("jobRefresh",requestJobs);
   by("jobList").onchange=()=>{
+    editingJob=false;
     clearJobOutput();
     jobControls(jobPending);
     requestJobs();
@@ -770,7 +817,8 @@ function conversationActions(by,post,mailStore) {
   click("jobStart",()=>{
     clearTimeout(jobTimer);
     jobControls(true); say("jobsDialog","Waiting for command review…");
-    post("jobStart",{ticket:++jobTicket,command:by("jobCommand").value,args:jobArguments(),folder:by("jobFolder").value});
+    launchTicket=++jobTicket;
+    post("jobStart",{ticket:launchTicket,command:by("jobCommand").value,args:jobArguments(),folder:by("jobFolder").value});
   });
   click("jobCancel",()=>{clearTimeout(jobTimer);jobControls(true);post("jobCancel",{ticket:++jobTicket,id:by("jobList").value});});
   function mailControls() {
@@ -945,8 +993,15 @@ function conversationActions(by,post,mailStore) {
       }));
       if (m.id) by("jobList").value=m.id;
       selectedJob=m.output || m.items.find(j=>j.id===m.id);
+      if (m.ticket===launchTicket) editingJob=false;
       by("jobState").textContent=selectedJob?.state || "";
-      by("jobOutput").textContent=(m.output?.truncated?"[Earlier output omitted]\n":"")+(m.output?.output || "");
+      if (desktopJobs && selectedJob) {
+        by("jobResultCommand").textContent=formatJobCommand(selectedJob);
+        by("jobState").dataset.state=selectedJob.state;
+        if (selectedJob.exitCode!=null) by("jobState").textContent+=" · exit "+selectedJob.exitCode;
+        else if (selectedJob.signal) by("jobState").textContent+=" · "+selectedJob.signal;
+      }
+      by("jobOutput").textContent=[m.output?.truncated && "[Earlier output omitted]",m.output?.output,m.output?.error].filter(Boolean).join("\n");
       jobControls(false);say("jobsDialog",m.items.length?"":"No background jobs.");
       if (reuseId) {
         if (reuseId===selectedJob?.id) reuseCommand();
