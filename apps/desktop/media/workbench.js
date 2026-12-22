@@ -68,6 +68,65 @@ function createImagePaste(by, updateSend) {
   return () => pending;
 }
 
+function createDesktopMemoryBrowser(by, describeNote) {
+  const dialog = by("memoryDialog");
+  dialog.replaceChildren(by("desktopMemoryLayout").content);
+  const picker = by("memoryList"), rows = by("memoryRows"), newNote = by("memoryNew");
+  const buttons = new Map(), compact = matchMedia("(max-width: 700px)");
+  function choose(id) {
+    picker.value = id;
+    picker.dispatchEvent(new Event("change"));
+    dialog.dataset.memoryView = "edit";
+    by("memoryText").focus();
+  }
+  function browse(focus) {
+    dialog.dataset.memoryView = "list";
+    if (focus) (buttons.get(picker.value) || newNote).focus();
+  }
+  newNote.onclick = () => choose("");
+  by("memoryBack").onclick = () => browse(true);
+  compact.addEventListener("change", () => {
+    if (dialog.open && compact.matches && by("memoryEditor").contains(document.activeElement))
+      dialog.dataset.memoryView = "edit";
+  });
+  function updateRow(button, id) {
+    const note = describeNote(id);
+    button.firstElementChild.textContent = note.preview;
+    button.lastElementChild.textContent = note.scope + (note.dirty ? " · Unsaved" : "");
+  }
+  function render() {
+    rows.replaceChildren();
+    buttons.clear();
+    for (const option of picker.options) {
+      if (!option.value) continue;
+      const id = option.value, item = document.createElement("li"), button = document.createElement("button");
+      button.type = "button";
+      button.dataset.noteId = id;
+      button.append(document.createElement("span"), document.createElement("small"));
+      updateRow(button, id);
+      button.onclick = () => choose(id);
+      item.append(button);
+      rows.append(item);
+      buttons.set(id, button);
+    }
+  }
+  function select() {
+    const id = picker.value;
+    for (const button of buttons.values()) button.removeAttribute("aria-current");
+    const active = buttons.get(id);
+    if (active) active.setAttribute("aria-current", "true");
+    by("memoryEditorHeading").textContent = id ? describeNote(id).scope + " note" : "New note";
+    by("memoryScopeField").hidden = !!id;
+    by("memoryRemove").hidden = !id;
+  }
+  function draft() {
+    const active = buttons.get(picker.value);
+    if (active) updateRow(active, picker.value);
+    newNote.textContent = describeNote("").dirty ? "New note · Unsaved" : "New note";
+  }
+  return {render,select,draft,browse};
+}
+
 function createAttachmentChips(by, post, review) {
   const list = by("attachment");
   const dialog = by("attachmentsDialog");

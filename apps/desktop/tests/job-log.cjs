@@ -32,7 +32,7 @@ exports.afterRestart = async function afterRestart(page) {
   });
   await page.locator("#backToChat").click();
   assert.equal(await query.inputValue(),"diagnostic.cjs");
-  assert.equal(await panel.locator("#jobLogCount").textContent(),"Match 1 of 1");
+  assert.equal(await panel.locator("#jobLogCount").textContent(),"1 of 1");
   assert.equal(await link.locator("mark").textContent(),"diagnostic.cjs");
   await page.locator("#sideConversations").click();
   await query.fill("stack-entry.cjs");
@@ -44,7 +44,7 @@ exports.afterRestart = async function afterRestart(page) {
   });
   await page.locator("#sideConversations").click();
   await panel.getByLabel("Find in saved output").fill("error CF123");
-  await panel.getByText("Match 1 of 2",{exact:true}).waitFor();
+  await panel.getByText("1 of 2",{exact:true}).waitFor();
   assert.equal(await panel.locator("mark").textContent(),"ERROR CF123");
   assert.ok((await panel.locator("#jobLogExcerpt").textContent()).includes("first occurrence"));
   const text="compiler ERROR CF123 first occurrence";
@@ -60,8 +60,10 @@ exports.afterRestart = async function afterRestart(page) {
     await page.locator("#prompt").fill("");
   } else assert.equal(await page.locator("#prompt").inputValue(),originalDraft);
   await panel.getByRole("button",{name:"Next match"}).click();
-  await panel.getByText("Match 2 of 2",{exact:true}).waitFor();
+  await panel.getByText("2 of 2",{exact:true}).waitFor();
   assert.ok((await panel.locator("#jobLogExcerpt").textContent()).includes("second occurrence"));
+  await panel.getByRole("button",{name:"Previous match"}).press("Enter");
+  await panel.getByText("1 of 2",{exact:true}).waitFor();
   await panel.getByRole("button",{name:"Back to live output"}).click();
   await panel.locator("#jobMonitorOutput").filter({hasText:"second occurrence"}).waitFor();
   assert.ok(!(await panel.locator("#jobMonitorOutput").textContent()).includes("first occurrence"));

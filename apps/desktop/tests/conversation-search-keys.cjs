@@ -8,6 +8,8 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   const sessionId = await withSession(home,workspace,undefined,async(session,_root,save) => {
     session.title = "Materials comparison";
     session.messages = [
+      {role:"user",content:"Which density unit should we use?"},
+      {role:"assistant",content:"## Density units\n\nUse kilograms per cubic metre."},
       {role:"user",content:"Review the change in density."},
       {role:"assistant",content:"## Results\n\n" + "Additional measurement.\n\n".repeat(75) +
         "The **change in density** was small.\n\n" + "Another measurement.\n\n".repeat(75) +
@@ -21,8 +23,27 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
   await page.locator("#sideToggle").click();
   await page.locator("#prompt").press("Control+Shift+f");
   await page.locator("#sideSessionFilter:focus").waitFor();
+  await filter.fill("density");
+  await page.locator("#sideSessionEmpty").getByText("4 matches in 1 chat",{exact:true}).waitFor();
+  const rows=page.locator("#sideSessionList .side-match:visible");
+  assert.equal(await rows.count(),2);
+  const disclosure=page.getByText("Show 2 more matches",{exact:true});
+  await filter.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  assert.ok(await disclosure.evaluate(el=>el===document.activeElement));
+  await disclosure.press("Enter");
+  await page.getByText("Show fewer matches",{exact:true}).waitFor();
+  assert.equal(await rows.count(),4);
+  assert.equal(await rows.nth(2).locator(".side-snippet").innerText(),"Density units Use kilograms per cubic metre.");
+  await page.keyboard.press("ArrowDown");
+  assert.ok(await rows.nth(2).evaluate(el=>el===document.activeElement));
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Space");
+  await disclosure.waitFor();
+  assert.equal(await rows.count(),2);
   await filter.fill("CHANGE IN DENSITY");
-  await page.getByText("2 matches · ↑↓ to choose · Enter to open",{exact:true}).waitFor();
+  await page.getByText("2 matches in 1 chat",{exact:true}).waitFor();
   await filter.press("ArrowDown");
   assert.equal(await page.locator(".side-match:focus .side-match-role").textContent(),"CodeFactory");
   await page.keyboard.press("ArrowDown");
