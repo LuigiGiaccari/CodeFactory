@@ -68,7 +68,7 @@ module.exports = async function verifySearchNavigation(executablePath) {
     assert.ok(await move(order.indexOf("Tide fourth")===0 ? -1 : 1).isDisabled());
     await page.locator("#sideToggle").click();
     assert.ok(await page.locator("#sideHierarchy").isVisible(),"Opening a hit in another workspace must keep its ordinary Chats hierarchy available");
-    await page.locator("#sideToggle").click();
+    await page.locator("#sideClose").click();
     await controls.getByRole("button",{name:"Back to search"}).click();
     await list.locator(".side-match:focus").filter({hasText:"Tide fourth"}).waitFor();
     await query.fill("Project notes");
