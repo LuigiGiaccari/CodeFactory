@@ -38,6 +38,7 @@ test("project diffs distinguish index, working tree and untracked changes within
   assert.deepEqual(await listProjectDiffs(project),{files:[{path:name,kind:"staged"},
     {path:name,kind:"unstaged"},{path:"new file.txt",kind:"untracked"}],truncated:false});
   assert.match((await readProjectDiff(project,"staged",name)).diff,/\+index contents/);
+  assert.deepEqual((await readProjectDiff(project,"staged",name)).workingChanges,[{first:1,count:1,replacement:1}]);
   assert.match((await readProjectDiff(project,"unstaged",name)).diff,/-index contents\n\+working contents/);
   assert.match((await readProjectDiff(project,"untracked","new file.txt")).diff,/\+new contents/);
   await assert.rejects(readProjectDiff(project,"untracked","../outside.txt"),/relative file/);
@@ -52,5 +53,6 @@ test("project diffs distinguish index, working tree and untracked changes within
     assert.match((await readProjectDiff(project,"untracked",other)).diff,/literal file name/);
   }
   await fs.unlink(file);
+  assert.equal((await readProjectDiff(project,"staged",name)).workingChanges,null);
   assert.match((await readProjectDiff(project,"unstaged",name)).diff,/-index contents/);
 });

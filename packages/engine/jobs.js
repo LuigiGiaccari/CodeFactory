@@ -11,7 +11,7 @@ import { jobDirectory, publish, read, snapshot, terminal } from "./job-store.js"
 import { readJobLog } from "./job-log.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { findExecutable, toolEnvironment } from "./program.js";
-import { readManifest, withSession } from "./sessions.js";
+import { listSessions, readManifest, withSession } from "./sessions.js";
 import { reserveWorktreeRun, withWorktreeRun } from "./worktrees.js";
 
 const defaultWorker = fileURLToPath(new URL("./job-worker.js",import.meta.url));
@@ -33,6 +33,35 @@ function metadata(request,state) {
 }
 function checkMode(session) {
   if ((session.mode ?? "act") !== "act") throw Error("Switch to Act mode before starting a background command.");
+}
+async function jobsIn(parent) {
+  let names;
+  try { names=await fs.readdir(parent); }
+  catch (error) { if (error.code === "ENOENT") return []; throw error; }
+  const items=[];
+  for (const id of names.filter(id=>validId.test(id))) {
+    const dir=path.join(parent,id);
+    try {
+      const request=await read(path.join(dir,"request.json"));
+      items.push(metadata(request,await snapshot(dir,request)));
+    } catch (error) { if (error.code !== "ENOENT") throw error; }
+  }
+  return items.sort((a,b)=>b.startedAt.localeCompare(a.startedAt));
+}
+export async function listWorkspaceJobs(home,workspace) {
+  const root=await fs.realpath(workspace);
+  const parent=await location(home,root,".");
+  let owners;
+  try { owners=new Set(await fs.readdir(parent)); }
+  catch (error) { if (error.code==="ENOENT") return []; throw error; }
+  const sessions=await listSessions(home,root,undefined,false,undefined,{includeArchived:true});
+  const rows=[];
+  for (const {sessionId,title} of sessions) {
+    if (!owners.has(sessionId)) continue;
+    for (const job of await jobsIn(path.join(parent,sessionId))) rows.push({...job,sessionId,title});
+  }
+  const active=item=>item.state==="starting" || item.state==="running";
+  return rows.sort((a,b)=>Number(active(b))-Number(active(a)) || b.updatedAt.localeCompare(a.updatedAt));
 }
 export function jobActions(home, activeTurn, worker=defaultWorker) {
   async function scope({workspace,sessionId}) {
@@ -122,18 +151,7 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
     },
     async jobs(input) {
       const {parent}=await scope(input);
-      let names;
-      try { names=await fs.readdir(parent); }
-      catch (error) { if (error.code === "ENOENT") return []; throw error; }
-      const items=[];
-      for (const id of names.filter(id=>validId.test(id))) {
-        const dir=path.join(parent,id);
-        try {
-          const request=await read(path.join(dir,"request.json"));
-          items.push(metadata(request,await snapshot(dir,request)));
-        } catch (error) { if (error.code !== "ENOENT") throw error; }
-      }
-      return items.sort((a,b)=>b.startedAt.localeCompare(a.startedAt));
+      return jobsIn(parent);
     },
     async jobStatus(input) {
       const {request,state}=await selected(input);

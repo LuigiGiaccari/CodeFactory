@@ -262,7 +262,7 @@ codefactory restart fork --session <id> --turn 2 --restore --revision <review-to
 
 ### Background builds and tests
 
-In Act, ask the agent to start a long build in the background and follow it to completion. It can start a job under the conversation's command permissions, inspect its output and exit status, or request cancellation. Each wait can last up to ten minutes. The same job appears in **Background jobs**. An observed command exit is included in the turn's work summary.
+In Act, ask the agent to start a long build in the background and follow it to completion. It can start a job under the conversation's command permissions, inspect its output and exit status, or request cancellation. Each wait can last up to ten minutes. The same job appears in **Background jobs**. In Desktop, choose **Workspace** there to inspect jobs from other chats and open their output while keeping your current draft. An observed command exit is included in the turn's work summary.
 
 Open **Background jobs** in a saved Act conversation. Enter the executable and add one row per argument. A path containing spaces goes in a single row. Check the command preview and working directory, then choose **Review and start**. You can continue chatting, reopen the conversation, inspect the job's state and output, or cancel its process tree. Each job keeps a bounded 32 KiB view of stdout and stderr. The CLI supports the same one-use command approvals as foreground commands.
 
@@ -321,7 +321,7 @@ To generate conversation titles, set `"conversationTitle": {"model": "<model-id>
 
 While a turn runs, Desktop and VS Code show its current activity above the composer. Afterward, the transcript shows whether the turn finished, failed, or was cancelled, alongside its local date and time. Reopening the conversation shows the original recorded time. Turns saved before this feature have no recorded end time.
 
-In Desktop, choose **Expand** or press **Ctrl+Shift+Enter** to give a long draft more writing space. **Esc** returns to the compact editor and keeps your selection and attachments. Use **Options** for prompt improvement, side questions, response detail and usage. The model control shows the draft’s estimated route. On narrow windows, open the control to see the full model name. Choose **Fits this draft** to see models with enough known input capacity for the estimate and support for any attached images. If the prompt names a model, choose **Edit model in prompt** in the picker to select that name for editing. The estimate updates as the message changes, and final routing occurs when you send.
+In Desktop, choose **Expand** or press **Ctrl+Shift+Enter** to give a long draft more writing space. **Esc** returns to the compact editor and keeps your selection and attachments. Use **Options** for prompt improvement, side questions, response detail and usage. The model control shows the draft’s estimated route. On narrow windows, open the control to see the full model name. Combine **Free** or **Paid** with **Favorites** and **Fits this draft** to narrow the results. **Clear filters** restores the full list. Choose **Fits this draft** to see models with enough known input capacity for the estimate and support for any attached images. If the prompt names a model, choose **Edit model in prompt** in the picker to select that name for editing. The estimate updates as the message changes, and final routing occurs when you send.
 
 Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Paging and transcript search can skip whole segments that contain only tool traffic. Older journals remain readable. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
 
@@ -398,7 +398,7 @@ Open **Needs attention** in Chats to see conversations waiting for input, finish
 
 Use the pencil beside a project to rename it. Open the menu beside a saved chat to rename it, copy its transcript, export it as Markdown, report a bug, pin or unpin it, or archive or delete it. After a turn finishes, you can also mark it reviewed. Search covers titles and saved messages, including older pages. After the first 60 hits, choose **Load more matches** to continue with the same query and scope. Select a highlighted snippet to jump to that message or select a matching title to resume at the latest reply.
 
-In Desktop, the **Actions** menu beside **Tools** also lets you copy the original prompt. Choosing to remove a chat opens a dialog with **Cancel**, **Archive**, and **Delete permanently**. Open **Chats → Archived chats** and choose **Restore** to return the conversation to the list. Drafts created in a private secondary tab remain available in that tab. In VS Code, the chat header provides conversation actions and asks for confirmation before deletion.
+In Desktop, the **Actions** menu beside **Tools** also lets you copy the original prompt. Choosing to remove a chat opens a dialog with **Cancel**, **Archive**, and **Delete permanently**. Open **Chats → Archived chats** and choose **Restore** to return the conversation to the list. To find an archived conversation by title or message, press **Ctrl+Shift+F** and choose **Archived chats**. You can read a match before deciding whether to restore it. Drafts created in a private secondary tab remain available in that tab. In VS Code, the chat header provides conversation actions and asks for confirmation before deletion.
 
 Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choose a result and **Enter** to open it. For a message match, Desktop scrolls to the matching words in the transcript.
 
@@ -418,7 +418,7 @@ To read a file alongside the chat, select **Preview below tree** in the file pre
 
 Choose **Find in files** to search workspace contents. **Match case** is on by default. Turn it off to include other capitalizations, or enable **Whole word** to exclude partial words. Set **Folder** to a workspace-relative directory such as `src` and **Filename pattern** to a name or wildcard such as `*.ts`. Leave either field empty to broaden the search. Results are grouped by path, with each occurrence highlighted. Use the arrow keys to move the focus outline between result rows. Press **Enter** to preview a match, **F3** to advance within those results, or **Back to results** to return to the list. Choose **Ask about these lines** or **Add selected lines to message** to use the selection in a conversation.
 
-Open **File diffs** to review Git changes. Filter by path or choose **Staged**, **Unstaged**, or **Untracked** to narrow the list. The counts show how many changes match each type. Select a file to see the old and new line numbers beside its patch. Replaced lines highlight changed words and punctuation. Choose **Raw patch** for the original Git output.
+Open **File diffs** to review Git changes. Filter by path or choose **Staged**, **Unstaged**, or **Untracked** to narrow the list. The counts show how many changes match each type. Select a file to see the old and new line numbers beside its patch. Replaced lines highlight changed words and punctuation. Select a linked number in the **New** column to open that line in the working file. Choose **Back to diff** to resume at the same hunk. Choose **Raw patch** for the original Git output.
 
 In a multi-folder chat, choose **All chat folders** in **Quick Open** or **Find in files** to search across the repositories selected for that conversation. Results identify the repository, so you can distinguish files with the same relative path. You can preview and quote lines from a secondary repository with read-only access.
 
@@ -454,7 +454,7 @@ Press **Ctrl+Shift+P** to find Desktop actions by name or keyboard shortcut. Try
 
 Type “attach” in the action palette to choose files or images for the current draft. **Choose file and lines…** opens a source file to select an excerpt. **Attach highlighted lines** stages the selection already shown in the file preview. Both actions are also available from the composer's **Attach** menu.
 
-Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details.
+Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details. **Ctrl+F** also finds commands, arguments, changed paths and exit statuses in the Work summary and expands the matching entry.
 
 When the agent starts a background job, its command and status appear in the conversation. Select the **Background job** status in the header to inspect its output. If a reply fails, select **Last reply failed** above the composer to return to that turn. Choose **Open output** on that entry to inspect the exact run in the job monitor. You can follow its output while the agent is still working and reopen it later from the chat.
 
@@ -469,6 +469,8 @@ Choose **Copy reply** beneath an answer to copy its original Markdown, including
 Hover over a result table or focus it with **Tab** to reveal **Copy table**. Choose **Copy for spreadsheet** to paste the header and cells into separate columns, or **Copy as Markdown** to keep the table's formatting and links.
 
 Each conversation keeps its own draft, including the unsent draft under **New conversation**. Sending clears the composer so you can start a follow-up immediately. If a recorded turn fails or is cancelled, choose **Edit and retry** on that turn to recover its text. You can resend the edited message while keeping a follow-up you already started typing. Switching conversations in the same window also restores their pending attachments.
+
+To correct a folded paste, expand its preview and choose **Edit paste**. **Save** updates its text and word count in place. **Cancel** keeps the original paste.
 
 When closing a secondary tab with a saved conversation, choose **Save draft and close** to keep your message, folded pastes and attachments for the next time you open that conversation.
 

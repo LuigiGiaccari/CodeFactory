@@ -5,6 +5,7 @@ const {longModel}=require("../../../tests/model-picker-fixture.cjs");
 
 module.exports=async function verifyComposer(app,page,workspace,requests) {
   const prompt=page.locator("#prompt"),expand=page.locator("#expandPrompt"),model=page.locator("#models");
+  await require("./folded-paste-and-model-filters.cjs")(page);
   const original=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getContentSize());
   const resize=async size=>{
     await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),size);
@@ -105,7 +106,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await choices.locator(".model-id").innerText(),"quick-edit");
     assert.ok(await choices.locator(".model-id").isVisible());
     assert.match(await page.locator("#modelDraftEstimate").innerText(),/Estimated input for this draft: .+ tokens/);
-    await page.locator("#modelFilters").getByRole("button",{name:"All",exact:true}).click();
+    await page.getByRole("button",{name:"Clear filters",exact:true}).click();
     await page.locator('[data-model="sample"] .model-limit').filter({hasText:"Limit unknown"}).waitFor();
     await page.locator('[data-model="unpriced"] .model-fit').filter({hasText:"Draft too large"}).waitFor();
     for (const size of [[460,480],[1180,720]]) {

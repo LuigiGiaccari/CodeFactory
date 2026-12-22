@@ -1,0 +1,100 @@
+const assert = require("node:assert/strict");
+const {randomUUID} = require("node:crypto");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const launchCandidate = require("./launch-candidate.cjs");
+
+module.exports = async function verifyArchivedWorkSearch(executablePath) {
+  const {withSession,organizeSession,listSessions}=await import("../../../packages/engine/sessions.js");
+  const {saveTurnWork}=await import("../../../packages/engine/history.js");
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-archived-work-search-"));
+  const workspace=path.join(root,"Harbor"),home=path.join(root,"profile"),desktop=path.join(home,"desktop");
+  // Use the same physical folder in a project to check the scope of reads and restore.
+  const project={id:randomUUID(),name:"Delivery",folders:[workspace]};
+  const projectHome=path.join(desktop,"projects",project.id);
+  const archiveTitle="Old harbor checklist",messageMatch="barometer";
+  let app;
+  try {
+    await Promise.all([fs.mkdir(workspace),fs.mkdir(desktop,{recursive:true})]);
+    const active=await withSession(home,workspace,undefined,async(session,dir,save)=>{
+      session.title="Harbor smoke tests";
+      session.messages=[{role:"user",content:"Check the build."},{role:"assistant",content:"The check failed."}];
+      session.restartTurns=[{start:0,endIndex:1}];
+      await saveTurnWork(home,dir,session,{files:[{path:"docs/shiplist.md"}],
+        commands:[{command:"check-release",args:["--target","harbor-nightly"],exitCode:1,stderr:"Build incomplete"}]});
+      await save();
+      return session.sessionId;
+    });
+    const archived=await withSession(projectHome,workspace,undefined,async(session,_dir,save)=>{
+      session.title=archiveTitle;
+      session.messages=Array.from({length:112},(_,i)=>({role:i%2 ? "assistant" : "user",
+        content:i===55 ? "Measure the barometer before boarding." : "Archived entry "+i}));
+      await save();
+      return session.sessionId;
+    });
+    await organizeSession(projectHome,workspace,{sessionId:archived,action:"archive"});
+    await fs.writeFile(path.join(desktop,"settings.json"),JSON.stringify({workspace,projects:[project],selectedSessions:{[workspace]:active}}));
+    const profile=path.join(home,"provider.json");
+    await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:48999/v1"},
+      models:[{id:"fixture",priceTier:"free"}],profiles:[{id:"fixture",pool:["fixture"],rules:[]}],defaultProfile:"fixture"}));
+    const env={...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:profile};
+    delete env.ELECTRON_RUN_AS_NODE;
+    app=await launchCandidate({executablePath,env,timeout:30000});
+    const page=await app.firstWindow();
+    const chat=page.locator("#chat"), work=chat.locator(".turn-work");
+    await work.locator("summary").waitFor();
+    await chat.press("Control+f");
+    for (const term of ["harbor-nightly","docs/shiplist.md","Exit 1","check-release"]) {
+      assert.equal(await work.evaluate(details=>details.open),false);
+      await page.locator("#transcriptQuery").fill(term);
+      await page.waitForFunction(term=>{
+        const range=Array.from(CSS.highlights.get("transcript-current") || [])[0];
+        return range?.toString()===term && range.getBoundingClientRect().height>0;
+      },term);
+      assert.equal(await page.locator("#transcriptMatchCount").textContent(),"1 of 1");
+      assert.equal(await work.evaluate(details=>details.open),true);
+      await work.locator("summary").click();
+    }
+    await page.locator("#transcriptQuery").press("Escape");
+    await page.locator("#prompt").fill("Keep my unsent draft");
+    await page.keyboard.press("Control+Shift+f");
+    const query=page.locator("#sideSessionFilter"),scope=page.locator("#sideChatScope"),results=page.locator("#sideSessionList");
+    await scope.selectOption("all");
+    await query.fill(archiveTitle);
+    await page.locator("#sideSessionEmpty").getByText("No matching conversations.",{exact:true}).waitFor();
+    await scope.selectOption("archived");
+    await results.getByRole("button",{name:archiveTitle,exact:true}).click();
+    const reader=page.locator("#archiveReader");
+    await reader.getByText("Archived entry 111",{exact:true}).waitFor();
+    assert.match(await reader.locator("#archiveReaderLocation").textContent(),/Delivery/);
+    await reader.press("Escape");
+    await query.fill(messageMatch);
+    await results.locator(".side-match").click();
+    await reader.locator("mark").getByText(messageMatch,{exact:true}).waitFor();
+    await reader.getByRole("button",{name:"Earlier messages"}).click();
+    await reader.getByText("Archived entry 0",{exact:true}).waitFor();
+    await reader.getByRole("button",{name:"Newer messages"}).click();
+    await reader.locator("mark").waitFor();
+    await reader.getByRole("button",{name:"Latest messages"}).click();
+    await reader.getByText("Archived entry 111",{exact:true}).waitFor();
+    await reader.press("Escape");
+    assert.deepEqual(await listSessions(projectHome,workspace),[]);
+    await results.getByRole("button",{name:"Restore "+archiveTitle}).click();
+    await page.locator("#sideSessionEmpty").getByText("No matching conversations.",{exact:true}).waitFor();
+    assert.deepEqual((await listSessions(projectHome,workspace)).map(s=>s.sessionId),[archived]);
+    await scope.selectOption("all");
+    await results.locator(".side-match").waitFor();
+    assert.equal(await page.locator("#sessions").inputValue(),active);
+    assert.equal(await page.locator("#prompt").inputValue(),"Keep my unsent draft");
+    console.log("Desktop Find expanded and highlighted recorded paths, commands, arguments and exit codes. Archived title and message hits opened read-only across project homes, paged around the match, and restored without disturbing the current draft.");
+  } finally {
+    if (app) await app.close();
+    await fs.rm(root,{recursive:true,force:true,maxRetries:4});
+  }
+};
+
+if (require.main===module) module.exports(path.resolve(process.argv[2])).catch(error=>{
+  console.error(error);
+  process.exitCode=1;
+});

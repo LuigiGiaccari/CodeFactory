@@ -5,12 +5,15 @@ function modelPicker(by, post, onSelect, desktop) {
   const automatic = by("modelAutomatic"), search = by("modelSearch");
   const fitFilter = by("modelFitFilter"), draftEstimate = by("modelDraftEstimate");
   const labels = {free: "Free", paid: "Paid", unknown: "Price unknown"};
-  let catalog = [], favoriteModels = [], filter = "all";
+  let catalog = [], favoriteModels = [], price = "all", favoritesOnly = false, fitsOnly = false;
   let imageRoutes, imageChoices = false, draft, route, routePending = false;
 
-  function setFilter(value) {
-    filter = value;
-    for (const button of filters.children) button.setAttribute("aria-pressed", String(button.dataset.filter === value));
+  function updateFilters() {
+    for (const button of filters.querySelectorAll("button[data-filter]")) {
+      const value = button.dataset.filter;
+      const pressed = value === "fit" ? fitsOnly : value === "favorites" ? favoritesOnly : price === value;
+      button.setAttribute("aria-pressed", String(pressed));
+    }
   }
 
   const inputLimit = model => Number.isFinite(model.inputCapacity)
@@ -148,22 +151,26 @@ function modelPicker(by, post, onSelect, desktop) {
     const ranks = new Map(favoriteModels.map((id, rank) => [id, rank]));
     const query = search.value.trim().toLowerCase();
     const visible = catalog.filter(model => {
-      const inFilter = imageChoices ? imageRoutes.models.includes(model.id) : filter === "fit" ? fits(model) :
-        filter === "all" || model.priceTier === filter || (filter === "favorites" && ranks.has(model.id));
+      const inFilter = imageChoices ? imageRoutes.models.includes(model.id) :
+        (price === "all" || model.priceTier === price) && (!favoritesOnly || ranks.has(model.id)) && (!fitsOnly || fits(model));
       return inFilter && [model.id, model.displayName].some(name => name?.toLowerCase().includes(query));
     });
     visible.sort((a, b) => (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
     const rows = visible.map(model => rowFor(model, ranks.has(model.id)));
     list.replaceChildren(...rows);
+    const filterCount = imageChoices ? 0 : Number(price !== "all") + Number(favoritesOnly) + Number(fitsOnly);
+    by("modelMatchCount").textContent = rows.length + (rows.length === 1 ? " model" : " models");
+    by("modelClearFilters").hidden = !query && !filterCount;
     if (desktop) by("modelColumns").hidden = !rows.length;
     const empty = by("modelEmpty");
     empty.hidden = rows.length > 0;
-    empty.textContent = query ? "No matching models in this view." : filter === "favorites" ? "Star a model to see it here."
-      : filter === "fit" ? "No model has a known limit that fits this draft. Choose All to inspect limits." :
-      filter === "all" ? "No models are configured." : "No " + filter + " models in this profile.";
+    empty.textContent = query ? "No matching models in this view." : filterCount > 1 ? "No models match these filters." :
+      imageChoices ? "No image-capable models are configured." : favoritesOnly ? "Star a model to see it here." :
+      fitsOnly ? "No model has a known limit that fits this draft." :
+      price === "all" ? "No models are configured." : "No " + price + " models in this profile.";
     if (focusedRow) {
       const replacement = rows.find(row => row.dataset.model === focusedRow.dataset.model);
-      (replacement?.querySelector("." + focus.className) || filters.querySelector("[aria-pressed=true]")).focus();
+      (replacement?.querySelector("." + focus.className) || search).focus();
     }
   }
 
@@ -224,11 +231,25 @@ function modelPicker(by, post, onSelect, desktop) {
     choices[index].focus();
   };
   search.oninput = render;
+  by("modelClearFilters").onclick = () => {
+    if (!imageChoices) {
+      price = "all";
+      favoritesOnly = fitsOnly = false;
+      updateFilters();
+    }
+    search.value = "";
+    render();
+    search.focus();
+  };
   automatic.onclick = () => choose("");
   filters.onclick = event => {
     const button = event.target.closest("button[data-filter]");
     if (!button) return;
-    setFilter(button.dataset.filter);
+    const value = button.dataset.filter;
+    if (value === "favorites") favoritesOnly = !favoritesOnly;
+    else if (value === "fit") fitsOnly = !fitsOnly;
+    else price = value;
+    updateFilters();
     render();
   };
   function receive(message,draftModel) {
@@ -254,7 +275,10 @@ function modelPicker(by, post, onSelect, desktop) {
     } : undefined;
     fitFilter.hidden = draftEstimate.hidden = !draft;
     draftEstimate.textContent = draft ? "Estimated input for this draft: " + draft.tokens.toLocaleString() + " tokens" : "";
-    if (!draft && filter === "fit") setFilter("all");
+    if (!draft && fitsOnly) {
+      fitsOnly = false;
+      updateFilters();
+    }
     if (dialog.open) render();
   }
   function setRoute(estimate, visible) {

@@ -248,45 +248,54 @@ function createDesktopTranscript(chat, openRestart) {
     const summary=element("summary");
     summary.append(element("strong","",parts.length ? "Work summary" : "Delivery evidence"), element("span","work-count",parts.join(" · ")));
     panel.append(summary);
-    panel.addEventListener("toggle",()=>{
-      if (!panel.open || panel.childElementCount > 1) return;
-      const body=element("div","work-body");
-      body.append(deliverySection(commands));
-      for (const file of files) {
-        const path = element("button","work-path",file.path);
-        path.type = "button";
-        path.setAttribute("aria-controls","sideTurnReview");
-        path.title = "View recorded change in Files";
-        path.onclick = () => path.dispatchEvent(new CustomEvent("open-turn-file",{bubbles:true,detail:file}));
-        body.append(path);
+    const body=element("div","work-body");
+    const outputs=[];
+    for (const file of files) {
+      const path = element("button","work-path",file.path);
+      path.type = "button";
+      path.setAttribute("aria-controls","sideTurnReview");
+      path.title = "View recorded change in Files";
+      path.onclick = () => path.dispatchEvent(new CustomEvent("open-turn-file",{bubbles:true,detail:file}));
+      body.append(path);
+    }
+    for (const command of commands) {
+      // Commands are launched without a shell. Quote empty or ambiguous
+      // arguments individually so their original boundaries remain visible.
+      const argv=[command.command,...command.args].map(arg=>/^[\w./:@=+-]+$/.test(arg) ? arg : JSON.stringify(arg));
+      const heading=element("h4","work-command");
+      const status=command.terminationSignal ? "Signal " + command.terminationSignal :
+        Number.isInteger(command.exitCode) ? "Exit " + command.exitCode : "Exit code unavailable";
+      const outcome=[command.cancelled && "Cancelled",command.timedOut && "Timed out",status].filter(Boolean).join(" · ");
+      heading.append(element("code","",argv.join(" ")),element("span","work-exit",outcome));
+      if (command.jobId) {
+        const open=element("button","work-path","Open output");
+        open.type="button";
+        open.dataset.openJob=command.jobId;
+        open.setAttribute("aria-controls","jobMonitorPanel");
+        heading.append(open);
       }
-      for (const command of commands) {
-        // Commands are launched without a shell. Quote empty or ambiguous
-        // arguments individually so their original boundaries remain visible.
-        const argv=[command.command,...command.args].map(arg=>/^[\w./:@=+-]+$/.test(arg) ? arg : JSON.stringify(arg));
-        const heading=element("h4","work-command");
-        const status=command.terminationSignal ? "Signal " + command.terminationSignal :
-          Number.isInteger(command.exitCode) ? "Exit " + command.exitCode : "Exit code unavailable";
-        const outcome=[command.cancelled && "Cancelled",command.timedOut && "Timed out",status].filter(Boolean).join(" · ");
-        heading.append(element("code","",argv.join(" ")),element("span","work-exit",outcome));
-        if (command.jobId) {
-          const open=element("button","work-path","Open output");
-          open.type="button";
-          open.dataset.openJob=command.jobId;
-          open.setAttribute("aria-controls","jobMonitorPanel");
-          heading.append(open);
-        }
-        body.append(heading);
-        for (const stream of ["stdout","stderr"]) {
-          if (!command[stream]) continue;
-          const output = element("pre","work-output");
-          body.append(element("div","work-stream",command.combinedOutput ? "Combined output" : stream),output);
-          void renderOutputLinks(output,command[stream]);
-        }
-        if (command.truncated) body.append(element("div","work-stream","Output truncated"));
+      body.append(heading);
+      for (const stream of ["stdout","stderr"]) {
+        if (!command[stream]) continue;
+        const output = element("pre","work-output");
+        body.append(element("div","work-stream",command.combinedOutput ? "Combined output" : stream),output);
+        outputs.push([output,command[stream]]);
       }
-      panel.append(body);
-    });
+      if (command.truncated) body.append(element("div","work-stream","Output truncated"));
+    }
+    panel.append(body);
+    // Keep filenames, command arguments and outcomes searchable while folded.
+    // Resolve output links and build delivery controls only once the work is seen.
+    function populateOutputs() {
+      if (!panel.open) return;
+      panel.removeEventListener("toggle",populateOutputs);
+      panel.removeEventListener("reveal-work",populateOutputs);
+      body.prepend(deliverySection(commands));
+      for (const [output,text] of outputs) void renderOutputLinks(output,text);
+    }
+    panel.addEventListener("toggle",populateOutputs);
+    // Find measures the match immediately, before the queued toggle event.
+    panel.addEventListener("reveal-work",populateOutputs);
     article.append(panel);
   }
 

@@ -70,6 +70,12 @@
   </div>
   <div id="sideFileTabs" role="tablist" aria-label="File previews" hidden></div>
 </div>
+<dialog id="editPasteDialog" aria-labelledby="editPasteHeading">
+  <h2 id="editPasteHeading">Edit paste</h2>
+  <textarea id="editPasteText" aria-labelledby="editPasteHeading" aria-describedby="editPasteStatus" rows="10" autofocus></textarea>
+  <p id="editPasteStatus" role="status"></p>
+  <form method="dialog" class="tools"><button id="cancelPasteEdit">Cancel</button><button type="button" id="savePasteEdit">Save</button></form>
+</dialog>
 <dialog id="closeConversationTabDialog" aria-labelledby="closeConversationTabHeading">
   <h2 id="closeConversationTabHeading">Close this tab with an unsent draft?</h2>
   <p id="closeConversationTabStatus" role="status"></p>
