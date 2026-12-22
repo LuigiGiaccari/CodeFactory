@@ -1,6 +1,44 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const {createProject,projectHome} = require("../projects.cjs");
+const launchCandidate = require("./launch-candidate.cjs");
 
-module.exports = async function verifyConversationFiling(page,{title,sessionId,owner,destination,relaunch}) {
+module.exports = async function verifyConversationFiling(executablePath) {
+  const {insertImportedSession} = await import("../../../packages/engine/sessions.js");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(),"cf-project-filing-"));
+  const home = path.join(root,"home"), desktop = path.join(home,"desktop");
+  const folder = path.join(root,"calibration"), other = path.join(root,"delivery");
+  const owner = createProject("Research",[folder]), destination = createProject("Delivery",[other]);
+  const profile = path.join(root,"profile.json"), title = "Review the calibration";
+  const env = {...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:profile};
+  delete env.ELECTRON_RUN_AS_NODE;
+  let app;
+  async function launch() {
+    if (app) await app.close();
+    app = await launchCandidate({executablePath,env,timeout:30000});
+    const page = await app.firstWindow();
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1180,720));
+    await page.locator("#modelList [data-model=fixture]").waitFor({state:"attached"});
+    return page;
+  }
+  try {
+    await Promise.all([fs.mkdir(desktop,{recursive:true}),fs.mkdir(folder),fs.mkdir(other)]);
+    await fs.writeFile(path.join(desktop,"settings.json"),JSON.stringify({projects:[owner,destination],
+      projectId:destination.id,workspace:other}));
+    await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:8080/v1"},
+      models:[{id:"fixture"}],profiles:[{id:"default",pool:["fixture"],rules:[]}],defaultProfile:"default"}));
+    const {sessionId} = await insertImportedSession(projectHome(home,owner),folder,"calibration",
+      {title,messages:[{role:"user",content:title}],ledger:[]});
+    await exerciseFiling(await launch(),{title,sessionId,owner,destination,relaunch:launch});
+  } finally {
+    await app?.close();
+    await fs.rm(root,{recursive:true,force:true,maxRetries:4});
+  }
+};
+
+async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch}) {
   const sectionName = "Follow up this week";
   const projectRow = project => page.locator('#sideGroups [data-project="'+project.id+'"]').getByRole("button",{name:title,exact:true});
   const sectionRow = () => page.locator("#sideSections").getByRole("button",{name:title,exact:true});
@@ -25,11 +63,9 @@ module.exports = async function verifyConversationFiling(page,{title,sessionId,o
   await sectionRow().waitFor();
   await action(sectionRow(),"Mark as unread");
   await sectionRow().and(page.locator("[data-unread]")).waitFor();
-  if (relaunch) {
-    page = await relaunch();
-    await page.locator("#sideConversations").click();
-    await sectionRow().and(page.locator("[data-unread]")).waitFor();
-  }
+  page = await relaunch();
+  await page.locator("#sideConversations").click();
+  await sectionRow().and(page.locator("[data-unread]")).waitFor();
   await action(sectionRow(),"Mark as read");
   await sectionRow().and(page.locator(":not([data-unread])")).waitFor();
   await action(sectionRow(),"Mark as unread");
@@ -53,4 +89,4 @@ module.exports = async function verifyConversationFiling(page,{title,sessionId,o
   await inProject(page).waitFor({state:"detached"});
   await page.locator("#sideConversations").click();
   console.log("Right-click filing, read state, destination project search and original workspace navigation passed.");
-};
+}

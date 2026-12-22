@@ -251,12 +251,11 @@ module.exports = async function verifyProjects(app,page,home) {
   await emptyGroup.getByText("No saved conversations.",{exact:true}).waitFor();
   await emptyToggle.press("Space");
   assert.equal(await emptyToggle.getAttribute("aria-expanded"),"false");
-  await require("./conversation-filing.cjs")(page,{title:"Review the calibration",sessionId:calibrationId,
-    owner:{id,name:design},destination:{id:otherId,name:other}});
   const archived = standalone.getByRole("button",{name:"Archived design discussion",exact:true});
-  const archivedKey = await archived.locator("..").getAttribute("data-key");
-  const duplicateCheck = await standalone.evaluateHandle((group,key)=>{
-    const sessionId = JSON.parse(key)[2];
+  const archivedTarget = await archived.locator("..").evaluate(row=>({
+    key:row.dataset.key,sessionId:row.querySelector("[data-action-key]").chatAction.target.sessionId
+  }));
+  const duplicateCheck = await standalone.evaluateHandle((group,{key,sessionId})=>{
     let duplicate = false;
     const observer = new MutationObserver(()=>{
       if (group.closest("[hidden]")) return;
@@ -265,7 +264,7 @@ module.exports = async function verifyProjects(app,page,home) {
     });
     observer.observe(group,{childList:true,subtree:true});
     return () => { observer.disconnect(); return duplicate; };
-  },archivedKey);
+  },archivedTarget);
   await page.keyboard.press("Control+Shift+f");
   const globalInput = page.locator("#sideSessionFilter"), globalScope = page.getByRole("combobox",{name:"Search in chats",exact:true});
   assert.equal(await globalScope.inputValue(),"all");
