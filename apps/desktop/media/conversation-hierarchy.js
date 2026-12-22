@@ -1,16 +1,26 @@
-// Sorted neighbors contain the longest shared beginning of each distinct title.
 function conversationTitlePrefixes(titles) {
-  const sorted = [...new Set(titles)].sort(), prefixes = new Map();
-  for (const [index,title] of sorted.entries()) {
-    let prefix = "";
-    for (const separator of title.matchAll(/[\s/\\:._–—-]+/gu)) {
-      const end = separator.index + separator[0].length;
-      if (end === title.length) break;
-      const candidate = title.slice(0,end);
-      if (!sorted[index-1]?.startsWith(candidate) && !sorted[index+1]?.startsWith(candidate)) break;
-      prefix = candidate;
+  const boundaries = new Map(), starts = new Map(), endings = new Map();
+  function count(map,text) { map.set(text,(map.get(text) || 0)+1); }
+  for (const title of titles) {
+    if (!boundaries.has(title)) {
+      const ends = [...title.matchAll(/[\s/\\:._–—-]+/gu)].map(match=>match.index+match[0].length);
+      boundaries.set(title,ends.filter(end=>end<title.length));
     }
-    prefixes.set(title,prefix);
+    count(endings,title);
+    for (const end of boundaries.get(title)) {
+      count(starts,title.slice(0,end));
+      count(endings,title.slice(end));
+    }
+  }
+  const prefixes = new Map();
+  for (const [title,ends] of boundaries) {
+    let shared = 0;
+    for (const end of ends) {
+      // Shorten “May refunds” and “June refunds” only as far as the month.
+      if (starts.get(title.slice(0,end)) < 2 || endings.get(title.slice(end)) > 1) break;
+      shared = end;
+    }
+    prefixes.set(title,title.slice(0,shared));
   }
   return prefixes;
 }
