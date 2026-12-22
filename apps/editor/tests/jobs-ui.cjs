@@ -6,7 +6,7 @@ const { clickTool } = require("./conversation-tools.cjs");
 
 // Drive the same installed chat in both clients. Only OS-native approval
 // differs between the hosts; controls and process results are shared.
-exports.verify = async function verify(frame,{workspace,approveJob,inspectMonitor}) {
+exports.verify = async function verify(frame,{workspace,approveJob,inspectMonitor,checkpoint}) {
   const folder=await fs.mkdtemp(path.join(workspace,"job-fixture-"));
   const build=path.join(folder,"build task.cjs");
   const advance=path.join(folder,"advance");
@@ -69,6 +69,7 @@ exports.verify = async function verify(frame,{workspace,approveJob,inspectMonito
     await refresh("succeeded",'Build succeeded ["build","two words",""]');
     const first=await selected.inputValue();
     assert.ok(first);
+    await checkpoint?.("Verified background build output");
     await start("watch");
     await refresh("running","Tests are watching");
     const watch=await selected.inputValue();

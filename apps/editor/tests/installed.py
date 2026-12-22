@@ -10,6 +10,90 @@ import socket
 import json
 import time
 
+WORKFLOW_IDLE_SECONDS = 180
+WORKFLOW_WALL_SECONDS = 1200
+OTHER_GROUP_SECONDS = 540
+RECEIPT_GRACE_SECONDS = 15
+
+
+def read_if_present(path):
+    for attempt in range(5):
+        try:
+            return path.read_bytes()
+        except FileNotFoundError:
+            return None
+        except PermissionError:
+            # Windows CRT opens report a sharing violation as EACCES as well. A
+            # persistently unreadable error receipt must never be treated as absent.
+            if os.name != 'nt' or attempt == 4:
+                raise
+            time.sleep(.05 * 2**attempt)
+
+
+def wait_for_editor(process, run, group, expected):
+    receipt = run / 'verified.txt'
+    workflows = group == 'workflows'
+    phases = json.loads(Path(__file__).with_name('installed-checkpoints.json').read_text(encoding='utf-8')) if workflows else []
+    allowed = {name.encode('utf-8'): index for index, name in enumerate(phases)}
+    last_index = -1
+    started = last_progress = time.monotonic()
+    wall = WORKFLOW_WALL_SECONDS if workflows else OTHER_GROUP_SECONDS
+    transition = None
+    last_phase = 'editor startup'
+    while True:
+        status = process.poll()
+        for suffix in ('.error', '.driver-error'):
+            error = read_if_present(run / (receipt.name + suffix))
+            if error is not None:
+                break
+        result = read_if_present(receipt) if error is None else None
+        now = time.monotonic()
+        if workflows:
+            # The driver publishes its last checkpoint before any terminal receipt.
+            # Read progress after the receipts so even a same-poll finish is logged.
+            progress = read_if_present(run / (receipt.name + '.progress')) or b''
+            for line in progress.split(b'\n')[:-1]:  # A writer can be between bytes of a checkpoint.
+                index = allowed.get(line.removesuffix(b'\r'), -1)
+                if index > last_index:
+                    last_index = index
+                    last_phase, last_progress = phases[index], now
+                    print(f'Completed installed VS Code {group}: {last_phase} ({now-started:.0f}s)', flush=True)
+        if error is not None:
+            raise AssertionError(f'{run}: {error.decode("utf-8", errors="replace")}')
+        if status not in (None, 0):
+            raise subprocess.CalledProcessError(status, process.args)
+        if result is not None and result != expected.encode('ascii'):
+            raise AssertionError(f'{run}: unexpected test receipt {result!r}')
+        if now - started >= wall and (workflows or status is None):
+            raise TimeoutError(f'{run}: installed VS Code {group} reached its {wall}s total limit; last completed: {last_phase}')
+        if result is not None and status == 0:
+            return
+        if (workflows and result is not None) or status == 0:
+            # A launcher may exit just before its extension host publishes the receipt.
+            # A successful workflow receipt starts a final idle interval for editor shutdown.
+            if transition is None:
+                transition = now
+                if result is not None:
+                    last_phase = 'test receipt'
+            if result is None and now - transition >= RECEIPT_GRACE_SECONDS:
+                raise AssertionError(f'{run}: missing test receipt after VS Code exited; last completed: {last_phase}')
+            if result is not None and now - transition >= WORKFLOW_IDLE_SECONDS:
+                raise TimeoutError(f'{run}: VS Code did not quit within {WORKFLOW_IDLE_SECONDS}s after publishing its test receipt')
+        elif workflows and now - last_progress >= WORKFLOW_IDLE_SECONDS:
+            raise TimeoutError(f'{run}: no completed workflow phase for {WORKFLOW_IDLE_SECONDS}s; last completed: {last_phase}')
+        time.sleep(.25)
+
+
+def run_editor(args, env, run, group, expected):
+    with subprocess.Popen(args, env=env, stdout=sys.stdout, stderr=sys.stderr) as process:
+        try:
+            wait_for_editor(process, run, group, expected)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+
 def run_group(exe, package, scratch, group, environment):
     print(f'Starting installed VS Code {group} checks.', flush=True)
     scratch.mkdir(parents=True,exist_ok=True)
@@ -66,22 +150,18 @@ def run_group(exe, package, scratch, group, environment):
     (driver/'main.cjs').write_text('''const vscode=require("vscode");
     exports.activate=()=>{setTimeout(async()=>{
       try {await require(process.env.CODEFACTORY_QA_TEST_MODULE).run(vscode);}
-      catch(error) {require("fs").writeFileSync(process.env.CODEFACTORY_QA_RECEIPT+".driver-error",String(error.message));}
+      catch(error) {
+        const fs=require("fs"), file=process.env.CODEFACTORY_QA_RECEIPT+".driver-error";
+        fs.writeFileSync(file+".tmp",String(error.stack || error.message));
+        fs.renameSync(file+".tmp",file);
+      }
       finally {await vscode.commands.executeCommand("workbench.action.quit");}
     },0);};''')
     env['CODEFACTORY_QA_TEST_MODULE']=str(tests)
     # The checker captures both output streams in its persistent vscode.log. A log
     # inside this profile stays locked on Windows if an editor helper outlives the window.
-    subprocess.run([*args,'--new-window','--extensionDevelopmentPath='+str(driver),str(workspace)],
-                   env=env,check=True,timeout=540,stdout=sys.stdout,stderr=sys.stderr)
-    for attempt in range(60):
-        if any((run/name).is_file() for name in ('verified.txt','verified.txt.error','verified.txt.driver-error')): break
-        time.sleep(.25)
     expected='streamed' if env.get('CODEFACTORY_QA_PORT') or env.get('CODEFACTORY_QA_NATIVE_UI') else 'activated'
-    if not (run/'verified.txt').is_file():
-        detail=next((p.read_text(encoding='utf8') for p in (run/'verified.txt.error',run/'verified.txt.driver-error') if p.is_file()),'Missing test receipt')
-        raise AssertionError(str(run)+': '+detail)
-    assert (run/'verified.txt').read_text()==expected
+    run_editor([*args,'--new-window','--extensionDevelopmentPath='+str(driver),str(workspace)],env,run,group,expected)
     print(f'Installed VS Code {group} checks passed in {exe.name}.', flush=True)
     if group == 'language':
         print('TypeScript diagnostics, declaration and reference navigation, selected unsaved text, and image delivery passed.')

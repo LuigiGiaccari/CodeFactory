@@ -59,16 +59,26 @@ async function verify(frame, profile, {desktop = false, checkCatalog} = {}) {
   const probe = button("Test connection to " + name);
   const status = dialog.locator("#mcpTestStatus");
   const tools = dialog.locator("#mcpTestTools");
+  // Allow the server its configured deadline, plus time to dispatch and display the result.
+  const resultTimeout = afterEdit.mcpServers[name].timeoutMs + 15000;
+  const waitForResult = async expected => {
+    try {
+      await status.filter({hasText:expected}).waitFor({timeout:resultTimeout});
+    } catch (error) {
+      const observed = await status.textContent({timeout:1000}).catch(() => "(unavailable)");
+      throw new Error(error.message + "\nLast MCP connection status: " + observed, {cause:error});
+    }
+  };
   // An unavailable entry point fails without changing its saved configuration.
   await fs.rename(script, script + ".offline");
   try {
     await probe.click();
-    await status.filter({hasText:/failed|could not|disconnected|unable to/i}).waitFor();
+    await waitForResult(/failed|could not|disconnected|unable to/i);
     assert.ok((await status.textContent()).includes(name));
     assert.equal(await tools.locator("li").count(), 0);
   } finally { await fs.rename(script + ".offline", script); }
   await probe.click();
-  await status.filter({hasText:/2 tools/i}).waitFor();
+  await waitForResult(/2 tools/i);
   assert.deepEqual(await tools.locator("li strong").allTextContents(), ["echo", "second"]);
   assert.deepEqual(await tools.locator("li p").allTextContents(), ["Synthetic tool", "Second <em>result</em>"]);
   assert.equal(await tools.locator("em").count(), 0);
