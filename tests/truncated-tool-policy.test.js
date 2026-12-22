@@ -8,10 +8,10 @@ import { createEngine } from "../packages/engine/index.js";
 import { readSession } from "../packages/engine/sessions.js";
 
 const privateFragment = "abandoned-argument-fragment";
-function clipped(content = "") {
+function clipped(content = "", extraUsage = {}) {
   const delta = {content, tool_calls:[{index:0,id:"discarded-id",type:"function",
     function:{name:"write_file",arguments:'{"path":"discarded.txt","content":"' + privateFragment}}]};
-  const packet = {choices:[{delta,finish_reason:"length"}],usage:{prompt_tokens:12,completion_tokens:4096}};
+  const packet = {choices:[{delta,finish_reason:"length"}],usage:{prompt_tokens:12,completion_tokens:4096,...extraUsage}};
   return new Response("data: "+JSON.stringify(packet)+"\n\ndata: [DONE]\n\n",{headers:{"content-type":"text/event-stream"}});
 }
 
@@ -77,8 +77,8 @@ test("a same-model recovery is not sent when the augmented request exceeds its c
 for (const cancel of [false,true]) {
   test(`a budget gate before a smaller tool request records the undispatched retry (caller cancelled=${cancel})`, async t => {
     const controller = new AbortController();
-    const pricing = {currency:"USD",inputPerMillion:100000,outputPerMillion:0};
-    const {calls,run,saved,workspace} = await setup(t,() => clipped(),{
+    const pricing = {currency:"USD",inputPerMillion:1,outputPerMillion:5};
+    const {calls,run,saved,workspace} = await setup(t,() => clipped("",{cost_usd:1.2}),{
       models:[{id:"primary",pricing},{id:"backup",pricing}]});
     let budgetPrompts = 0, editPrompts = 0;
     await assert.rejects(run({prompt:"Create the note.",signal:controller.signal,
