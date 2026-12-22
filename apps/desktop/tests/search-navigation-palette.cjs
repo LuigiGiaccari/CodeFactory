@@ -11,7 +11,7 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await findAction("");
   const list = page.getByRole("listbox",{name:"Matching actions"});
   const groups = list.getByRole("group");
-  assert.deepEqual(await groups.getByRole("heading").allTextContents(),["Workspace","Conversation","Settings"]);
+  assert.deepEqual(await groups.getByRole("heading").allTextContents(),["Workspace","Conversation","Settings","Unavailable"]);
   const searchFieldStyle = field => {
     const style = getComputedStyle(field);
     return [style.minHeight,style.paddingInlineStart,style.borderRadius,style.outlineWidth,style.outlineOffset];
@@ -72,15 +72,23 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await commands.fill("saved plan");
   const plan = page.locator("#command-showPlan");
   assert.equal(await plan.getAttribute("aria-disabled"),"true");
-  const reason = plan.locator("small");
-  assert.match(await reason.textContent(),/Save a plan/);
-  assert.equal(await plan.getAttribute("aria-describedby"),await reason.getAttribute("id"));
-  const nameBox = await plan.locator("span").boundingBox(), reasonBox = await reason.boundingBox();
-  assert.ok(reasonBox.y >= nameBox.y + nameBox.height - 1,"Unavailable reason is below the command name");
+  const reason = list.getByText("Save a plan in this conversation.",{exact:true});
+  assert.equal(await reason.count(),1);
+  for (const id of ["showPlan","executePlan"]) {
+    assert.equal(await page.locator("#command-"+id).getAttribute("aria-describedby"),await reason.getAttribute("id"));
+  }
+  assert.equal(await commands.getAttribute("aria-describedby"),await reason.getAttribute("id"));
   await commands.press("ArrowDown");
-  assert.equal(await commands.getAttribute("aria-activedescendant"),"command-executePlan");
+  assert.equal(await commands.getAttribute("aria-activedescendant"),null);
+  assert.equal(await list.locator('[aria-selected="true"]').count(),0);
   await commands.press("Enter");
   assert.ok(await commands.isVisible());
+  await commands.fill("attach");
+  const runnable = list.locator('[role="option"]:not([aria-disabled="true"])');
+  for (const id of await runnable.evaluateAll(options => options.map(option=>option.id))) {
+    assert.equal(await commands.getAttribute("aria-activedescendant"),id);
+    await commands.press("ArrowDown");
+  }
   await commands.fill("model priority");
   await commands.press("Enter");
   await page.locator("#routerDialog[open]").waitFor();

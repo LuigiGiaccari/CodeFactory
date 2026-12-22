@@ -131,8 +131,13 @@ async function selectPath(app,page,button,candidate) {
 }
 async function selectSetting(page,selector,value) {
   await page.locator("#settingsToggle").click();
-  if (selector === "#theme") await page.locator('#settingsCategories [value="settingsAppearance"]').click();
-  await page.locator(selector).selectOption(value);
+  if (selector === "#theme") {
+    await page.locator('#settingsCategories [value="settingsAppearance"]').click();
+    const option = page.locator('#theme input[value="'+value+'"]');
+    await option.focus();
+    await option.press("Space");
+    await page.waitForFunction(theme=>document.documentElement.dataset.theme === theme,value);
+  } else await page.locator(selector).selectOption(value);
   await page.locator("#closeSettings").click();
 }
 async function main() {
@@ -159,7 +164,7 @@ async function main() {
     page.on("pageerror",error=>console.error("Renderer failure:",error.message));
     await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Choose a provider profile"));
     await page.locator("#theme").waitFor({state:"attached"});
-    assert.equal(await page.locator("#theme").inputValue(),"dark");
+    assert.equal(await page.locator("#theme input:checked").inputValue(),"dark");
     assert.equal(await app.evaluate(({nativeTheme})=>nativeTheme.themeSource),"dark");
     assert.equal(await page.locator("body").evaluate(node=>getComputedStyle(node).backgroundColor),"rgb(24, 29, 33)");
     assert.equal(await page.locator("#prompt").evaluate(node=>getComputedStyle(node).color),"rgb(234, 240, 243)");
@@ -169,7 +174,7 @@ async function main() {
       await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"desktop-dark-preview.png")});
     }
     await require("./theme-windows.cjs")(app,page,selectSetting);
-    await page.waitForFunction(()=>document.documentElement.dataset.theme==="light" && !document.querySelector("#theme").disabled);
+    await page.waitForFunction(()=>document.documentElement.dataset.theme==="light");
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"light");
     await page.locator("#sideConversations").click();
     const conversationDivider=page.getByRole("separator",{name:"Conversations pane width"});
@@ -185,7 +190,7 @@ async function main() {
     await app.close();
     app=await launchCandidate({executablePath:exe,env,timeout:30000});
     page=await app.firstWindow();
-    await page.waitForFunction(()=>document.querySelector("#theme")?.value==="light");
+    await page.waitForFunction(()=>document.querySelector("#theme input:checked")?.value==="light");
     await page.locator("#modelList [data-model="+model+"]").waitFor({state:"attached"});
     assert.equal(await page.locator("#activeProfile").textContent(),path.basename(profile));
     assert.equal(await page.locator("#recentWorkspaces button").count(),3);
@@ -198,7 +203,7 @@ async function main() {
     pass("Conversation, Files and Browser widths survive a desktop restart independently");
     if(process.env.CODEFACTORY_QA_SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"desktop-light.png")});
     await selectSetting(page,"#theme","dark");
-    await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark" && !document.querySelector("#theme").disabled);
+    await page.waitForFunction(()=>document.documentElement.dataset.theme==="dark");
     assert.equal(JSON.parse(await fs.readFile(settings,"utf8")).theme,"dark");
     pass("Fresh native and rendered windows are dark, light choice survives restart, and dark can be restored");
     await require("./draft-attachments.cjs").verify({app,page,home,model,selectPath,pass});
