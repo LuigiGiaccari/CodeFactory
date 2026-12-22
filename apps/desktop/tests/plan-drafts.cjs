@@ -16,7 +16,12 @@ module.exports = async function planDrafts(page,home,original,reviewed) {
   const savedPath=path.join(plans,relative);
 
   await open();
+  const documentView=dialog.getByRole("article",{name:"Saved plan"});
+  await documentView.getByRole("heading",{name:"Workflow plan",level:3}).waitFor();
+  assert.equal(await documentView.getByRole("listitem").count(),2);
   await dialog.getByRole("button",{name:"Edit plan"}).click();
+  assert.ok(await documentView.isHidden());
+  assert.equal(await field.inputValue(),original);
   await field.fill("A temporary draft");
   await page.keyboard.press("Escape");
   await leave.getByRole("button",{name:"Keep editing"}).waitFor();

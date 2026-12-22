@@ -34,5 +34,20 @@ module.exports = async function verifyWorkbench(app, page) {
       assert.equal(await page.locator(menu).isVisible(), false);
     }
   }
+  // Related conversations must stay distinguishable at the narrow size.
+  const suffixes = ["refunds","credits","taxes","fixtures"];
+  await app.evaluate(({BrowserWindow},suffixes)=>{
+    const target = BrowserWindow.getAllWindows().find(win=>win.webContents.getURL().endsWith("/index.html"));
+    const tabs = suffixes.map((suffix,id)=>({id:id+1,title:"December invoice reconciliation — "+suffix}));
+    target.webContents.send("codefactory:response",{type:"conversationTabs",tabs,current:4,active:4});
+  },suffixes);
+  const tabs=page.locator("#openConversationTabs [role=tab]");
+  await tabs.nth(3).getByText("fixtures",{exact:true}).waitFor();
+  for (const [index,suffix] of suffixes.entries()) {
+    const tab=tabs.nth(index);
+    assert.equal(await tab.getAttribute("aria-label"),"December invoice reconciliation — "+suffix);
+    assert.ok(await tab.getByText(suffix,{exact:true}).evaluate(label=>label.clientWidth >= label.scrollWidth));
+  }
+  await page.reload();
   console.log("The transcript scrolls independently, the composer stays visible, and both menus fit at desktop and narrow window sizes.");
 };

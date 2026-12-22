@@ -81,7 +81,8 @@ test("builds picker metadata for priced, unpriced and legacy models from the ext
   const catalog = modelCatalog(normalizeProfile(raw));
   assert.deepEqual(catalog[0], {id:"sample-text", displayName:"Writer", description:"Drafts and edits text.", priceTier:"free",inputCapacity:900});
   assert.deepEqual(catalog[1], {id:"sample-image", displayName:"sample-image", priceTier:"unknown",
-    description:"Text and image input · tool use · reasoning · 1,600-token context",inputCapacity:1400});
+    description:"Text and image input · tool use · reasoning · 1,600-token context",
+    capabilitiesText:"Text and image input · tool use · reasoning",inputCapacity:1400});
   assert.deepEqual(catalog.slice(2).map(model => model.priceTier), ["paid", "free", "paid"]);
   assert.equal(catalog[2].description, "Text input");
 });

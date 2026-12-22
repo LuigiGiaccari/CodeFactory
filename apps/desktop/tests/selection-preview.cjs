@@ -17,7 +17,7 @@ module.exports=async function verifySelectionPreview(page,selected,origin) {
     return node===document.activeElement && node.value.slice(node.selectionStart,node.selectionEnd)==="copper";
   });
   const count=page.locator("#sideSelectionCount");
-  await count.filter({hasText:"Lines 2–2 · 1 of 256 lines"}).waitFor();
+  await count.filter({hasText:"Line 2 selected"}).waitFor();
   assert.deepEqual(await page.locator("#sidePreviewInk").evaluate(node=>[
     node.style.getPropertyValue("--selection-row"),node.style.getPropertyValue("--selection-lines")]),["1","1"]);
   await field.press("Shift+ArrowRight");
@@ -63,7 +63,7 @@ module.exports=async function verifySelectionPreview(page,selected,origin) {
   await page.locator("#sideRangeHelp").filter({hasText:"Choose at most 256 lines."}).waitFor();
   await end.fill("2");
   await show.click();
-  await count.filter({hasText:"Lines 2–2 · 1 of 256 lines"}).waitFor();
+  await count.filter({hasText:"Line 2 selected"}).waitFor();
   await add.click();
   await page.waitForFunction(({view,expanded})=>document.body.dataset.sideView===view &&
     document.querySelector("#sideToggle").getAttribute("aria-expanded")===expanded &&

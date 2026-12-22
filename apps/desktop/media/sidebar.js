@@ -21,6 +21,7 @@
   viewPicker.onchange = () => views[viewPicker.value][0].click();
   let view = "conversations";
   const drawer = by("projectToolDrawer");
+  const expandDiff = by("projectDiffExpand");
   const railButtons = {diffs:by("railDiffs"), files:by("railFiles"), browser:by("railBrowser")};
   const panes = {diffs:by("projectDiffPane"), files:views.files[1], browser:views.browser[1]};
   const backToDiff=by("backToDiff");
@@ -329,14 +330,26 @@
     return projectTool === name || (sidebarContentVisible() && view === name);
   }
   function sidebarContentVisible() {
-    return expanded && !compactFiles();
+    return expanded && !compactFiles() && !compactDiff();
   }
   function compactFiles() {
     return projectTool === "files" && compactDrawer.matches;
   }
-  function toolOverlays() {
-    return projectTool && (narrow.matches || (compactDrawer.matches && !compactFiles()));
+  function compactDiff() {
+    return projectTool === "diffs" && (compactDrawer.matches || narrow.matches);
   }
+  function diffReaderOpen() {
+    return projectTool === "diffs" && (compactDiff() || expandDiff.getAttribute("aria-pressed") === "true");
+  }
+  function toolOverlays() {
+    return projectTool && (diffReaderOpen() || narrow.matches || (compactDrawer.matches && !compactFiles()));
+  }
+  expandDiff.onclick = () => {
+    const expand = expandDiff.getAttribute("aria-pressed") !== "true";
+    expandDiff.setAttribute("aria-pressed", String(expand));
+    label(expandDiff, expand ? "Return diff to side pane" : "Expand diff");
+    updateLayout();
+  };
   function setProjectTool(name) {
     // Files and Browser share their live controls with the workspace sidebar.
     if (projectTool && projectTool !== "diffs") {
@@ -404,6 +417,9 @@
     const sidebarOpen = sidebarContentVisible();
     document.body.classList.toggle("side-collapsed", !expanded);
     document.body.classList.toggle("side-rail-only",compactFiles() && expanded);
+    document.body.classList.toggle("compact-diff",compactDiff());
+    drawer.toggleAttribute("data-reading",diffReaderOpen());
+    expandDiff.hidden = compactDiff();
     toggle.setAttribute("aria-expanded", String(sidebarOpen));
     label(toggle, sidebarOpen ? "Hide sidebar" : "Show sidebar");
     by("sideScrim").hidden = !expanded || !narrow.matches;
@@ -414,7 +430,7 @@
       fileReader.hidden = true;
       setDocked(false);
     }
-    document.querySelector("main").inert = (!fileReader.hidden && !fileReader.hasAttribute("data-docked")) || header.inert || (!!projectTool && narrow.matches);
+    document.querySelector("main").inert = (!fileReader.hidden && !fileReader.hasAttribute("data-docked")) || header.inert || diffReaderOpen() || (!!projectTool && narrow.matches);
     fileReader.inert = header.inert || !!toolOverlays();
     by("centralTabs").inert = header.inert;
     by("projectToolRail").inert = header.inert;
@@ -441,7 +457,7 @@
     toggle.focus();
   }
   toggle.onclick = () => {
-    if (compactFiles()) { setProjectTool(undefined); expanded = false; }
+    if (compactFiles() || compactDiff()) { setProjectTool(undefined); expanded = false; }
     if (expanded) return collapse();
     expanded = true;
     updateLayout();
@@ -449,12 +465,12 @@
   };
   by("sideScrim").onclick = by("sideClose").onclick = collapse;
   compactDrawer.addEventListener("change",() => {
-    if (!fileReader.hidden && toolOverlays()) setProjectTool(undefined);
+    if (!fileReader.hidden && projectTool !== "diffs" && toolOverlays()) setProjectTool(undefined);
     updateLayout();
   });
   narrow.addEventListener("change", () => {
     expanded = !narrow.matches;
-    if (!fileReader.hidden && projectTool && narrow.matches) setProjectTool(undefined);
+    if (!fileReader.hidden && projectTool && projectTool !== "diffs" && narrow.matches) setProjectTool(undefined);
     updateLayout();
   });
   document.addEventListener("keydown", event => {
@@ -1128,7 +1144,7 @@
         previewInk.style.setProperty("--wrapped-top",top+"px");
         previewInk.style.setProperty("--wrapped-height",(linePosition(lastIndex+1)-top)+"px");
       }
-      message="Lines "+(first+firstIndex)+"–"+(first+lastIndex)+" · "+count+" of 256 lines";
+      message=count===1 ? "Line "+(first+firstIndex)+" selected" : "Lines "+(first+firstIndex)+"–"+(first+lastIndex)+" · "+count+" of 256 lines";
       label=(selectedRepositoryLabel && selectedRepository ? selectedRepositoryLabel+" / " : "")+
         selectedFile+" · lines "+(first+firstIndex)+"–"+(first+lastIndex);
       valid=count<=256;
@@ -1466,6 +1482,7 @@
   }
   backToChat.onclick = () => setReader(false,true);
   window.addEventListener("codefactory:show-conversation", () => {
+    if (diffReaderOpen()) closeProjectTool();
     if (!fileReader.hidden) setReader(false,true);
   });
   function closePreview() {
@@ -1963,11 +1980,12 @@
     navigating = true;
     api.browser({ action:"navigate", url });
   };
-  by("chat").addEventListener("open-chat-link", async event => {
+  async function openConversationLink(event) {
     let url;
     try { url = await api.chooseConversationBrowser(event.detail); }
     catch (error) { by("status").textContent = errorText(error); return; }
     if (!url) return;
+    if (by("planDialog").contains(event.target)) by("planDialog").close();
     if (!isPaneVisible("browser")) {
       expanded = true;
       views.browser[0].click();
@@ -1975,7 +1993,9 @@
     navigating = true;
     api.browser({action:"navigate", url});
     address.focus();
-  });
+  }
+  by("chat").addEventListener("open-chat-link", openConversationLink);
+  by("planDialog").addEventListener("open-chat-link", openConversationLink);
   for (const action of ["back", "forward", "reload"]) {
     by("side" + action[0].toUpperCase() + action.slice(1)).onclick = () => api.browser({ action });
   }

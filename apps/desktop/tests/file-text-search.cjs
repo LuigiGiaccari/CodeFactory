@@ -14,7 +14,13 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await input.fill(query);
   const hit = results.locator('[data-path="src/reconcile.js"]');
   await hit.waitFor();
-  assert.deepEqual((await results.locator("h3").allTextContents()).sort(),["examples/diagnostics.txt",file]);
+  assert.deepEqual((await results.locator("summary").evaluateAll(items=>items.map(item=>item.title))).sort(),["examples/diagnostics.txt",file]);
+  const disclosure = results.locator('summary[title="src/reconcile.js"]');
+  assert.equal(await disclosure.locator("small").textContent(),"2 matches");
+  await disclosure.press("Enter");
+  assert.equal(await hit.isVisible(),false);
+  await disclosure.press("Space");
+  await hit.waitFor();
   assert.equal(await hit.getAttribute("data-line"),"6301");
   assert.deepEqual(await hit.locator("mark").allTextContents(),[query,query]);
   await input.press("ArrowDown");

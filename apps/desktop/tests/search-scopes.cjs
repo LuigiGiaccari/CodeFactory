@@ -46,14 +46,14 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   await page.locator("#fileTextHeading").filter({hasText:"Find in "+secondaryName+" · "+file}).waitFor();
   await page.locator("#fileTextInput").fill(word);
   await page.locator("#fileTextStatus").filter({hasText:"1 matching line in 1 file"}).waitFor();
-  assert.deepEqual(await page.locator("#fileTextResults h3").allTextContents(),[secondaryName+" · "+file]);
+  assert.equal(await page.locator("#fileTextResults summary").getAttribute("title"),secondaryName+" · "+file);
   await page.locator("#fileTextInput").press("Escape");
   await page.locator("#sideFindText").click();
   await page.locator("#fileTextRepository").selectOption({label:"All chat folders"});
   await page.locator("#fileTextInput").fill(word);
-  const groups=page.locator("#fileTextResults section");
+  const groups=page.locator("#fileTextResults details");
   await groups.nth(1).waitFor();
-  assert.deepEqual(await groups.locator("h3").allTextContents(),[primaryName+" · "+file,secondaryName+" · "+file]);
+  assert.deepEqual(await groups.locator("summary").evaluateAll(rows=>rows.map(row=>row.title)),[primaryName+" · "+file,secondaryName+" · "+file]);
   await page.locator("#fileTextInput").press("Enter");
   const attach=async name=>{
     await page.waitForFunction(({name,word})=>{

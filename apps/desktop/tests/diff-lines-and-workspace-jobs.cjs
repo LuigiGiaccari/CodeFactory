@@ -49,11 +49,26 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     const page=await app.firstWindow();
     await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,current);
     await page.locator("#prompt").fill("Keep this release draft.");
+    const resize=async (width,height)=>{
+      await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),[width,height]);
+      await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,[width,height]);
+    };
+    await resize(1280,800);
     await page.locator("#railDiffs").click();
     await page.locator("#projectDiffFilter").fill("checklist");
     await page.locator("#projectDiffKind").selectOption("staged");
     const jump=page.locator("#projectDiffReview button").filter({hasText:/^111$/});
     await jump.waitFor();
+    const drawer=page.locator("#projectToolDrawer");
+    const sideWidth=(await drawer.boundingBox()).width;
+    await page.getByRole("button",{name:"Expand diff",exact:true}).click();
+    assert.ok((await drawer.boundingBox()).width > sideWidth+100);
+    await resize(960,720);
+    await page.waitForFunction(()=>document.body.classList.contains("compact-diff"));
+    assert.ok((await drawer.boundingBox()).width >= 900);
+    assert.equal(await page.locator("#projectDiffKind").inputValue(),"staged");
+    await resize(1280,800);
+    await page.getByRole("button",{name:"Return diff to side pane"}).waitFor();
     assert.match(await jump.getAttribute("aria-label"),/working line 112$/);
     assert.equal(await page.locator("#projectDiffReview button").filter({hasText:/^22$/}).count(),0);
     await jump.focus();
@@ -63,6 +78,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.equal(await page.locator("#sideFilePreview").evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),"Item 111");
     await page.locator("#backToDiff").click();
     assert.ok(await jump.evaluate(el=>document.activeElement===el));
+    assert.equal(await drawer.getAttribute("data-reading"),"");
     assert.equal(await page.locator("#projectDiffPatch").evaluate(el=>el.scrollTop),scroll);
     assert.equal(await page.locator("#projectDiffFilter").inputValue(),"checklist");
     await page.locator("#closeProjectTool").click();

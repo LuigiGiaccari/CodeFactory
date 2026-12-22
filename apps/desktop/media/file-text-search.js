@@ -70,14 +70,24 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     for (const match of found.matches) {
       const key = JSON.stringify([match.repository,match.path]);
       if (!groups.has(key)) {
-        const group = document.createElement("section"), heading = document.createElement("h3");
+        const group = document.createElement("details"), heading = document.createElement("summary");
+        const name = document.createElement("strong"), directory = document.createElement("span");
+        const badge = document.createElement("small");
+        const parts = match.path.split("/");
+        name.textContent = parts.pop();
+        directory.textContent = [match.repositoryLabel,parts.join("/")].filter(Boolean).join(" · ");
+        const fullPath = [match.repositoryLabel,match.path].filter(Boolean).join(" · ");
+        heading.title = fullPath;
+        group.open = true;
         group.className = "file-text-group";
-        heading.textContent = match.repositoryLabel ? match.repositoryLabel + " · " + match.path : match.path;
+        heading.append(name,directory,badge);
         group.append(heading);
         results.append(group);
-        groups.set(key,{group,heading,lines:new Map()});
+        groups.set(key,{group,fullPath,badge,occurrences:0,lines:new Map()});
       }
-      const {group,heading,lines} = groups.get(key);
+      const file = groups.get(key);
+      const {group,fullPath,lines} = file;
+      file.occurrences++;
       if (!lines.has(match.line)) {
         const row = document.createElement("button"), number = document.createElement("small");
         const snippet = document.createElement("code");
@@ -113,8 +123,10 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       snippet.append(match.text.slice(cursor-left,match.snippetOffset),mark,trailing);
       matches.push({row,mark,match,query:sourceText});
       Object.assign(line,{left,text:match.text,end:start+query.length,trailing});
-      row.setAttribute("aria-label",heading.textContent + ", line " + match.line + ", " + snippet.textContent);
+      row.setAttribute("aria-label",fullPath + ", line " + match.line + ", " + snippet.textContent);
     }
+    for (const {badge,occurrences} of groups.values())
+      badge.textContent = occurrences + (occurrences === 1 ? " match" : " matches");
     const count = matches.length, fileCount = groups.size;
     continuation = found.continuation;
     more.hidden = !continuation;
@@ -211,7 +223,10 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       render(found,query);
       if (selected >= 0) updatePosition();
       if (advance && !navigation.hidden && !dialog.open && previous === selected && matches[before]) choose(before);
-      else if (dialog.open && matches[before]) matches[before].row.focus();
+      else if (dialog.open && matches[before]) {
+        const row = matches[before].row;
+        (row.parentElement.open ? row : row.parentElement.querySelector("summary")).focus();
+      }
     } catch (error) {
       if (ticket !== generation) return;
       continuation = undefined;
@@ -235,6 +250,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     dialog.showModal();
     results.scrollTop = scrollTop;
     const row = matches[selected].row;
+    row.parentElement.open = true;
     row.focus({preventScroll:true});
     row.scrollIntoView({block:"nearest"});
   };
@@ -257,12 +273,13 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       dialog.close();
       return;
     }
-    const rows = Array.from(results.querySelectorAll("button"));
+    const rows = Array.from(results.querySelectorAll("details[open] > button"));
     const index = rows.indexOf(event.target);
     const inField = [input,folder,pattern].includes(event.target);
     if (!inField && index < 0) return;
     if (event.key === "Enter" && inField) {
       if (rows.length) rows[0].click();
+      else if (matches.length) choose(0);
       else acceptFirst = true;
     } else if (event.key === "ArrowDown" && rows.length) rows[Math.min(index+1,rows.length-1)].focus();
     else if (event.key === "ArrowUp" && index >= 0) (rows[index-1] || input).focus();

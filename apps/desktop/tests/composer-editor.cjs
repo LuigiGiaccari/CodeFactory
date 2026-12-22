@@ -73,10 +73,15 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await model.filter({hasText:"Auto · sample"}).waitFor();
     await resize([1180,720]);
     await model.click();
+    const expectedRow = page.locator('#modelList [data-expected="true"]');
+    assert.equal(await expectedRow.getAttribute("data-model"),"sample");
+    assert.equal(await expectedRow.locator(".model-choice").getAttribute("aria-pressed"),"false");
+    assert.equal(await page.locator("#modelAutomatic").getAttribute("aria-pressed"),"true");
     await choose("quick-edit");
-    await page.waitForFunction(()=>document.querySelector("#models").title==="Expected model · quick-edit");
+    await page.waitForFunction(()=>document.querySelector("#models").title==="Expected model · Quick edit");
     assert.equal(await prompt.inputValue(),sample);
     await model.click();
+    assert.equal(await expectedRow.count(),0);
     await choose("unpriced");
     const overBudgetDraft = "Review the draft. ".repeat(4000);
     await prompt.fill(overBudgetDraft);
@@ -124,7 +129,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     }
     await fit.click();
     await choose("quick-edit");
-    await page.waitForFunction(()=>document.querySelector("#models").title==="Expected model · quick-edit");
+    await page.waitForFunction(()=>document.querySelector("#models").title==="Expected model · Quick edit");
     assert.equal(await prompt.inputValue(),overBudgetDraft);
     assert.ok(await attachment.isVisible());
     await model.click();
@@ -136,7 +141,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await prompt.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),"unavailable-id");
     await page.keyboard.insertText("quick-edit");
     assert.equal(await prompt.inputValue(),"  /model quick-edit check the search");
-    await page.waitForFunction(()=>document.querySelector("#models").title==="Expected model · quick-edit");
+    await page.waitForFunction(()=>document.querySelector("#models").title==="Expected model · Quick edit");
     await model.click();
     await page.getByRole("button",{name:"Edit model in prompt"}).click();
     assert.equal(await prompt.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),"quick-edit");

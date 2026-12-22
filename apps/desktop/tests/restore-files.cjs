@@ -51,6 +51,7 @@ exports.verify=async function verify(page,workspace,engineHome) {
   await page.getByRole("button",{name:"Clear selection"}).click();
   await restore.check();
   assert.equal(await page.locator("#forkRestore").textContent(),"Restart and restore 1 file");
+  await require("./compact-decision-dialog.cjs")(page,"#restartDialog");
   assert.match(await page.locator("#restoreDiff .restore-addition").first().innerText(),/^\+/);
   const updated='{"rounding":"manual"}\n';
   await fs.writeFile(path.join(workspace,"rounding.json"),updated);

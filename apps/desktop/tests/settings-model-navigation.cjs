@@ -31,6 +31,7 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   await openSettings("routerSettings");
   const suggestion = page.locator("#suggestionModel"), close = page.locator("#routerClose");
   await page.locator("#suggestionModel:enabled").waitFor();
+  await require("./compact-decision-dialog.cjs")(page,"#routerDialog");
   const original = await suggestion.inputValue();
   const other = await suggestion.locator("option").evaluateAll((choices, current) =>
     choices.find(choice => choice.value !== current).value, original);

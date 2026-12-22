@@ -210,14 +210,20 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileTextResults { max-height:48vh; overflow:auto }
 .file-text-group { padding:8px 0 }
 .file-text-group + .file-text-group { border-top:1px solid var(--side-edge) }
-.file-text-group h3 { margin:4px 6px; overflow-wrap:anywhere; font:600 .85rem system-ui; color:var(--text) }
+.file-text-group summary { display:flex; align-items:baseline; gap:7px; cursor:pointer; padding:4px 6px; border-radius:4px; font:500 var(--type-control) var(--ui) }
+.file-text-group summary::before { content:""; align-self:center; width:6px; height:6px; flex:none; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg) }
+.file-text-group[open] summary::before { transform:rotate(45deg) translateY(-2px) }
+.file-text-group summary:hover { background:var(--hover) }
+.file-text-group summary:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+.file-text-group summary :is(strong,span) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0 }
+.file-text-group summary span { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#fileTextResults .file-text-group summary small { margin-inline-start:auto; font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
 .file-text-group button { display:flex; gap:9px; align-items:baseline; width:100%; background:transparent; padding:5px 6px; text-align:left }
 .file-text-group button:is(:hover,:focus-visible) { background:var(--hover) }
 .file-text-group button:focus-visible { outline-offset:-2px }
 .file-text-group small { flex:none; min-width:3ch; text-align:right; color:var(--secondary); font-variant-numeric:tabular-nums }
 .file-text-group code { white-space:pre-wrap; overflow-wrap:anywhere; font:.8rem/1.45 Consolas, monospace }
 #fileTextResults .file-text-group { padding:6px 0 }
-#fileTextResults h3 { margin:5px 6px; font:600 var(--type-control) var(--ui) }
 #fileTextResults button { min-height:28px; gap:8px; padding:4px 6px; border:0; border-radius:4px }
 #fileTextResults button[aria-current="true"] { background:var(--side-selected) }
 #fileTextResults button:focus-visible { background:var(--hover); outline:2px solid var(--focus); outline-offset:-2px }
@@ -430,7 +436,15 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 #fileReader #sidePreviewPane:not([hidden]) { display:flex; flex-direction:column; align-items:flex-start; flex:1; overflow:auto }
 #fileReader .side-code-preview { align-self:stretch; flex:1 0 8rem }
 #fileReader #sideFilePreview { height:100%; min-height:0; max-height:none; field-sizing:fixed }
-#fileReader .side-selection-actions { display:flex; flex-wrap:wrap; gap:5px }
+#fileReader .reader-location, #fileReader .side-selection-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px 9px; align-self:stretch }
+#fileReader .reader-location:has(#sidePreviewStatus:empty):has(#matchNavigation[hidden]) { display:none }
+#fileReader .reader-location:has(#matchNavigation:not([hidden])), #fileReader .side-selection-actions { padding:3px 6px; border-radius:5px; background:var(--field) }
+#fileReader #matchNavigation { margin:0 0 0 auto; gap:2px }
+#fileReader #matchPosition { color:var(--secondary); font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
+#fileReader #previousMatch svg { transform:rotate(180deg) }
+#fileReader :is(#matchNavigation,.side-selection-actions) button { display:inline-flex; align-items:center; justify-content:center; min-height:26px; padding:2px 6px; border:1px solid transparent; background:transparent; color:var(--text); font:500 var(--type-meta) var(--ui) }
+#fileReader :is(#matchNavigation,.side-selection-actions) button:enabled:hover { background:var(--hover) }
+#fileReader #sideSelectionCount { margin-inline-end:auto }
 #fileReader .side-small { font:500 var(--type-control) var(--ui) }
 #sideFilesPane:has(> #fileReader[data-docked]) { overflow:hidden }
 #sideFilesPane:has(> #fileReader[data-docked]) #sideTree { flex:0 0 var(--tree-height,36%) }
@@ -469,6 +483,9 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 #projectToolDrawer #projectDiffList button[aria-current="true"] { color:var(--accent); background:var(--side-selected) }
 #projectDiffList small { flex:none; margin-left:auto; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #projectToolDrawer #projectDiffRawToggle { margin-inline-start:auto }
+#projectToolDrawer #projectDiffExpand { display:grid; place-items:center; padding:3px; width:28px; height:28px }
+#projectToolDrawer #projectDiffExpand[hidden] { display:none }
+#projectToolDrawer #projectDiffExpand[aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
 #projectToolDrawer #projectDiffRawToggle[aria-expanded="true"] { color:var(--accent); background:var(--side-selected) }
 #projectDiffPatch {
   flex:1; min-height:4rem; min-width:0; overflow:auto; border:1px solid var(--side-edge);
@@ -554,6 +571,9 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 @media (forced-colors:active) {
   #projectToolRail button[aria-expanded="true"] { border-color:Highlight; color:Highlight }
 }
+#projectToolDrawer[data-tool="diffs"][data-reading]:not([hidden]) { grid-area:chat; width:100%; justify-self:stretch; box-shadow:none; z-index:2 }
+body.compact-diff { --left-track:0px }
+body.compact-diff #workspaceSidebar { display:none }
 #sideScrim { display:none }
 #annotationDialog { max-width:min(90vw,850px); max-height:90vh; overflow:auto }
 #annotationCanvas { display:block; max-width:100%; max-height:46vh; width:auto; height:auto; cursor:crosshair; touch-action:none }
