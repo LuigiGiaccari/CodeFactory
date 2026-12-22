@@ -494,7 +494,10 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   flex:none; min-height:26px; padding:2px 6px; border:1px solid var(--side-edge); border-radius:5px;
   font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums;
 }
-#models { max-width:min(12rem,32%) }
+#models { display:inline-flex; align-items:center; justify-content:center; gap:5px; max-width:min(20rem,60%) }
+#models::after { content:none }
+#modelLabel { min-width:0; overflow:hidden; text-overflow:ellipsis }
+#models .disclosure-arrow { flex:none; margin-inline:2px }
 #models[data-warning=true] { color:var(--review-error) }
 #openInsights:hover { color:var(--text); background:var(--hover) }
 #openInsights[data-over-budget="true"] { color:var(--review-error); border-color:currentColor }
@@ -631,7 +634,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   .composer-actions .toolbar-label, #writingTools .disclosure-arrow, #send kbd { display:none }
   #models[data-compact]:not([data-compact=""]) { width:5.7rem; font-size:0 }
   #models[data-compact]:not([data-compact=""])::before { content:attr(data-compact) / ""; font:500 .8rem/1 var(--ui) }
-  #models[data-compact]:not([data-compact=""])::after { font-size:.8rem }
+  #models[data-compact]:not([data-compact=""]) #modelLabel { display:none }
   #writingTools::before { content:"⋯" / ""; font:600 1.1rem/1 var(--ui) }
   #send, #cancel { min-width:48px; padding-inline:7px }
 }

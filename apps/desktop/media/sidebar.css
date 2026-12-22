@@ -371,6 +371,9 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 #readerFilename, #readerFolder { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #readerFilename { margin:0; font:650 1.25rem/1.35 var(--ui); letter-spacing:-.02em }
 #readerFolder { color:var(--secondary); font:400 var(--type-control) var(--ui) }
+#fileReader[data-docked] #readerIdentity { display:contents }
+#fileReader[data-docked] #readerFilename { grid-area:1 / 1 }
+#fileReader[data-docked] #readerFolder { grid-row:2; grid-column:1 / -1 }
 #fileReader #sidePreviewActions { grid-row:1; grid-column:2; align-items:center }
 #fileReader #sidePreviewActions #backToChat { display:inline-flex; width:auto; padding-inline:7px; align-items:center; gap:5px; font:500 var(--type-control) var(--ui) }
 @container (max-width:26rem) {

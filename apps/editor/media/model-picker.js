@@ -1,5 +1,6 @@
 function modelPicker(by, post, onSelect, desktop) {
   const trigger = by("models"), dialog = by("modelDialog");
+  const labelNode = desktop ? by("modelLabel") : trigger;
   const filters = by("modelFilters"), list = by("modelList");
   const automatic = by("modelAutomatic"), search = by("modelSearch");
   const fitFilter = by("modelFitFilter"), draftEstimate = by("modelDraftEstimate");
@@ -43,7 +44,7 @@ function modelPicker(by, post, onSelect, desktop) {
     else if (route?.warning) caption = route.detail;
     else if (route?.directive && route.model) caption = "Draft · " + route.model;
     else if (!trigger.value && route?.model) caption = "Auto · " + route.model;
-    trigger.textContent = caption;
+    labelNode.textContent = caption;
     trigger.dataset.automatic = String(!trigger.value);
     trigger.dataset.compact = routePending ? "Checking…" : route?.warning ? "Check model" :
       route?.directive ? "Draft model" : !trigger.value ? "Auto" : "";

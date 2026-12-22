@@ -893,7 +893,7 @@ for (const client of ["editor","desktop"]) {
     if (client==="desktop") {
       assert.equal(expected.hidden,false);
       assert.equal(expected.textContent,"Estimating model…");
-      assert.equal(ui.get("models").textContent,"Checking model…");
+      assert.equal(ui.get("modelLabel").textContent,"Checking model…");
       assert.equal(ui.get("modelRouteAction").hidden,true);
     }
     report(third,"new-model",140);
