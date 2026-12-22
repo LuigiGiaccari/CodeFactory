@@ -65,7 +65,7 @@ async function sidebarFields({dir,entries},stem,title) {
   return {title,...(entries.has(stem+".pin") && {pinned:true})};
 }
 
-export async function listSessions(home, workspace, signal, needOutcome=false, includeDraftId, {includeArchived=false}={}) {
+export async function listSessions(home, workspace, signal, needOutcome=false, includeDraftId, {includeArchived=false,includeDrafts=false}={}) {
   const snapshot = await sessionDirectorySnapshot(home,workspace);
   const {dir,entries} = snapshot;
   const items = [];
@@ -76,7 +76,7 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
     const header = await readSessionHeader(path.join(dir,name),needOutcome);
     const { sessionId, title, outcome, promptDraft } = header;
     const updatedAt = needOutcome ? header.attentionAt ?? header.updatedAt : header.updatedAt;
-    if (promptDraft && sessionId!==includeDraftId) return null;
+    if (promptDraft && sessionId!==includeDraftId && !includeDrafts) return null;
     const display = await sidebarFields(snapshot,stem,title);
     const reviewed = needOutcome && entries.has(stem+".reviewed") &&
       await fs.readFile(path.join(dir,stem+".reviewed"),"utf8") === updatedAt;
