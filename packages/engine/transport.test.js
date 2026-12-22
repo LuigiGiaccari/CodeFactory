@@ -7,7 +7,8 @@ import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 import { setImmediate as tick } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
-import { complete } from "./transport.js";
+import { complete, retryOutputTokens } from "./transport.js";
+import { safeTransportDiagnostics } from "./provider-details.js";
 
 async function fixture(t, respond) {
   const received = [];
@@ -28,6 +29,65 @@ async function fixture(t, respond) {
 const prompt = { model: "fixture-model", messages: [{ role: "user", content: "Hello" }] };
 const packet = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
 const event = data => "data: " + JSON.stringify(data) + "\r\n\r\n";
+
+test("a larger recovery allowance uses billed output and respects the selected model's remaining capacity", () => {
+  const usage = {inputTokens:120000, outputTokens:4096};
+  assert.equal(retryOutputTokens({contextWindow:1000000}, usage, 121000), 8192);
+  assert.equal(retryOutputTokens({maxOutputTokens:6000}, usage, 121000), 6000);
+  assert.equal(retryOutputTokens({contextWindow:126000}, usage, 121000), 5000);
+  assert.equal(retryOutputTokens({contextWindow:125000}, usage, 110000), 5000);
+  assert.equal(retryOutputTokens({contextWindow:125000}, usage, 110070, 110000), 4930);
+  assert.equal(retryOutputTokens({}, {outputTokens:32000}, 50000), 40192);
+  for (const limit of [1000, 4096]) assert.equal(retryOutputTokens({maxOutputTokens:limit}, usage, 121000), undefined);
+  assert.equal(retryOutputTokens({contextWindow:121000}, usage, 121000), undefined);
+  for (const outputTokens of [0, undefined, -1, 0.5, Infinity]) {
+    assert.equal(retryOutputTokens({}, {outputTokens}, 10000), undefined);
+  }
+  assert.equal(retryOutputTokens({}, usage, NaN), undefined);
+});
+
+test("only an explicit retry allowance reaches the Chat Completions body", async t => {
+  const {baseURL,received} = await fixture(t, res => res.end(JSON.stringify({choices:[{message:{content:"ok"}}]})));
+  const request = {...prompt,connection:{baseURL,stream:false}};
+  await complete(request);
+  await complete({...request,outputTokenLimit:8192});
+  assert.equal(Object.hasOwn(received[0].payload, "max_completion_tokens"), false);
+  assert.equal(received[1].payload.max_completion_tokens, 8192);
+  assert.equal(Object.hasOwn(received[1].payload, "max_tokens"), false);
+  for (const outputTokenLimit of [0, -1, 3.5, "8192", Infinity]) {
+    await assert.rejects(complete({...request,outputTokenLimit}), /Invalid completion token limit/);
+  }
+  assert.equal(received.length, 2);
+});
+
+test("empty output-limit completions expose their actual HTTP status in both formats", async t => {
+  let stream;
+  const usage = {completion_tokens:4096};
+  const {baseURL} = await fixture(t, res => {
+    res.statusCode = 201;
+    if (stream) {
+      res.setHeader("content-type","text/event-stream");
+      res.end(event(packet({reasoning_content:"hidden"}, "max_tokens")) + event({choices:[],usage}) + "data: [DONE]\n\n");
+    } else res.end(JSON.stringify({choices:[{message:{content:""},finish_reason:"length"}],usage}));
+  });
+  for (stream of [false,true]) {
+    const result = await complete({...prompt,connection:{baseURL,stream},outputTokenLimit:8192});
+    assert.equal(result.text, "");
+    assert.equal(result.finishReason, "length");
+    assert.equal(result.responseHttpStatus, 201);
+    assert.equal(result.requestedOutputTokens, 8192);
+    assert.equal(result.observedOutputTokens, 4096);
+  }
+});
+
+test("imported output-limit diagnostics accept only whole token counts", () => {
+  assert.deepEqual(safeTransportDiagnostics({requestedOutputTokens:8192,observedOutputTokens:0}),
+    {requestedOutputTokens:8192,observedOutputTokens:0});
+  for (const count of ["private text", -1, 0.1, Infinity, Number.MAX_SAFE_INTEGER+1]) {
+    assert.deepEqual(safeTransportDiagnostics({requestedOutputTokens:count,observedOutputTokens:count}), {});
+  }
+  assert.deepEqual(safeTransportDiagnostics({requestedOutputTokens:0}), {});
+});
 
 test("JSON and streamed replies expose only the answer after a leading reasoning block", async t => {
   let content, stream;

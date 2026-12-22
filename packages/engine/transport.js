@@ -7,7 +7,7 @@ import zlib from "node:zlib";
 import { readProviderUsage } from "./accounting.js";
 import { replyTextReader } from "./visible-reply.js";
 import { toolHistoryForModel, toolHistoryWithoutTools } from "./tool-history.js";
-import { contextOverflow, providerErrorDetails, safeFinishReason } from "./provider-details.js";
+import { contextOverflow, providerErrorDetails, safeFinishReason, safeTransportDiagnostics } from "./provider-details.js";
 
 class ProviderError extends Error {
   constructor(message, retryable = false, status, providerError) {
@@ -85,6 +85,20 @@ function responseError(packet) {
     ["rate_limit_exceeded", "rate_limit_error", "server_error", "overloaded_error", "service_unavailable", "timeout"].includes(value)
   );
   return new ProviderError("The model provider returned an error in the response.", retryable, undefined, packet);
+}
+
+// Size one length recovery from the provider's actual generation. A catalog
+// maximum describes capacity, not the allowance used by ordinary requests.
+export function retryOutputTokens(model, usage, estimatedInputTokens, previousInputEstimate = estimatedInputTokens) {
+  const previous = usage?.outputTokens;
+  if (!Number.isSafeInteger(previous) || previous < 1 ||
+      !Number.isSafeInteger(estimatedInputTokens) || estimatedInputTokens < 0) return undefined;
+  // The provider counted the previous request, before the recovery instruction.
+  const addedInput = Math.max(0, estimatedInputTokens - previousInputEstimate);
+  const input = Math.max(estimatedInputTokens, (usage.inputTokens ?? 0) + addedInput);
+  const headroom = (model?.contextWindow ?? Infinity) - input;
+  const limit = Math.floor(Math.min(previous + Math.min(previous, 8192), model?.maxOutputTokens ?? Infinity, headroom));
+  return Number.isSafeInteger(limit) && limit > previous ? limit : undefined;
 }
 
 function addModelOptions(body, options) {
@@ -334,7 +348,7 @@ function cachePrefix(messages, cacheHistory, systemSuffix) {
   return result;
 }
 
-export async function complete({ connection, model, messages, tools, options, promptCache, cacheHistory = true, systemSuffix, signal, onText, onRequest }) {
+export async function complete({ connection, model, messages, tools, options, outputTokenLimit, promptCache, cacheHistory = true, systemSuffix, signal, onText, onRequest }) {
   if (!connection || typeof model !== "string" || !model || !Array.isArray(messages)) {
     throw new ProviderError("A provider connection, model name and message list are required.");
   }
@@ -347,6 +361,10 @@ export async function complete({ connection, model, messages, tools, options, pr
   }
   const history = tools?.length ? toolHistoryForModel(messages, model) : toolHistoryWithoutTools(messages);
   const body = { model, messages:promptCache === "content-blocks" ? cachePrefix(history, cacheHistory, systemSuffix) : history, stream: streaming };
+  if (outputTokenLimit !== undefined) {
+    if (!Number.isSafeInteger(outputTokenLimit) || outputTokenLimit < 1) throw new ProviderError("Invalid completion token limit.");
+    body.max_completion_tokens = outputTokenLimit;
+  }
   if (streaming && connection.includeUsage !== false) body.stream_options = { include_usage: true };
   if (tools?.length) body.tools = tools;
   addModelOptions(body, options);
@@ -363,6 +381,7 @@ export async function complete({ connection, model, messages, tools, options, pr
   const pieces = [], calls = new Map();
   const visible = replyTextReader();
   let finishReason, sawChoice = false, delivered = false, receivedToolCalls = false, requestStarted = false, responseHttpStatus, usage;
+  const outputLimitCounts = () => safeTransportDiagnostics({requestedOutputTokens:outputTokenLimit, observedOutputTokens:usage?.outputTokens});
   async function emit(text, pendingToolDecision = false) {
     if (!text) return;
     pieces.push(text);
@@ -466,10 +485,13 @@ export async function complete({ connection, model, messages, tools, options, pr
       throw transportError("invalid_response", "The provider did not finish its tool call.");
     }
     requestSignal.throwIfAborted();
-    return { text: pieces.join(""), toolCalls, finishReason: completionReason ?? (toolCalls.length ? "tool_calls" : "stop"),
+    const text = pieces.join("");
+    return { text, toolCalls, finishReason: completionReason ?? (toolCalls.length ? "tool_calls" : "stop"),
+      ...(completionReason === "length" && !toolCalls.length && !text.trim() && {responseHttpStatus,...outputLimitCounts()}),
       ...(finishReason !== undefined && {providerFinishReason:safeFinishReason(finishReason)}),
       ...(usage && { usage }) };
   } catch (error) {
+    const counts = finishReason === "length" || finishReason === "max_tokens" ? outputLimitCounts() : {};
     if (signal?.aborted) {
       const cancelled = new ProviderError("The model request was cancelled.");
       cancelled.name = "AbortError";
@@ -479,7 +501,7 @@ export async function complete({ connection, model, messages, tools, options, pr
       if (receivedToolCalls) cancelled.receivedToolCalls = true;
       if (finishReason !== undefined) cancelled.providerFinishReason = safeFinishReason(finishReason);
       if (usage) cancelled.usage = usage;
-      throw cancelled;
+      throw Object.assign(cancelled, counts);
     }
     const callbackFailed = error instanceof ProviderError && error.transportReason === "response_callback";
     const safe = timeout.signal.aborted && !callbackFailed ? transportError("timeout", "The model provider timed out.", true)
@@ -492,7 +514,7 @@ export async function complete({ connection, model, messages, tools, options, pr
     safe.requestStarted = requestStarted;
     if (finishReason !== undefined) safe.providerFinishReason = safeFinishReason(finishReason);
     if (usage) safe.usage = usage;
-    throw safe;
+    throw Object.assign(safe, counts);
   } finally {
     clearTimeout(deadline);
   }

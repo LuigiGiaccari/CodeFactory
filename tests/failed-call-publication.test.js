@@ -92,6 +92,39 @@ test("a subsequent writer finalizes a staged caller cancellation before starting
   assert.equal((await readManifest(home,workspace,sessionId)).title,"Continued");
 });
 
+test("a report recovers the requested and observed output of a clipped retry before its accounting rename", async t => {
+  const {engine,home,workspace,sessionId} = await setup(t);
+  const requested = [];
+  t.mock.method(globalThis,"fetch",async (_url,request) => {
+    requested.push(JSON.parse(request.body).max_completion_tokens);
+    return Response.json({choices:[{finish_reason:"length",message:{tool_calls:[
+      {id:"incomplete",type:"function",function:{name:"write_file",arguments:'{"path":"private-tool-fragment'}},
+    ]}}],usage:{prompt_tokens:16000,completion_tokens:4096}});
+  });
+  let stage;
+  const rename = fs.rename.bind(fs);
+  t.mock.method(fs,"rename",async (pending,file) => {
+    if (pending.endsWith(".failed.tmp") && requested.length === 2) {
+      stage = {pending,file,base:await fs.readFile(file),next:await fs.readFile(pending)};
+    }
+    return rename(pending,file);
+  });
+  await assert.rejects(engine.run({workspace,sessionId,model:"sample",prompt:"Save a test document."}), {transportReason:"tool_output_truncated"});
+  assert.deepEqual(requested,[undefined,8192]);
+  assert.ok(stage);
+  await fs.writeFile(stage.file,stage.base);
+  await fs.writeFile(stage.pending,stage.next);
+  const receipt = await engine.reportConversation({workspace,sessionId,description:"Interrupted during a clipped retry."});
+  const raw = await fs.readFile(receipt.path,"utf8"), report = JSON.parse(raw);
+  assert.equal(report.lastFailedCompletion.requestedOutputTokens,8192);
+  assert.equal(report.lastFailedCompletion.observedOutputTokens,4096);
+  assert.equal(report.lastFailedCompletion.finishReason,"length");
+  assert.doesNotMatch(raw,/private-tool-fragment/);
+  const session = await readSession(home,workspace,sessionId);
+  assert.deepEqual(session.ledger.map(row => [row.failure.requestedOutputTokens,row.failure.observedOutputTokens]),
+    [[undefined,4096],[8192,4096]]);
+});
+
 for (const invalid of ["partial","wrong parent","wrong ledger","missing segment"]) {
   test(`an uncommitted failed save with ${invalid} leaves the published generation usable`, async t => {
     const {home,workspace,sessionId,pending,next,base} = await stagedFailure(t,invalid === "missing segment" ? 127 : 0);

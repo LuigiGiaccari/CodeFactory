@@ -2,7 +2,8 @@ import { safeFinishReason, safeProviderDetails, safeTransportDiagnostics } from 
 
 const reasons = new Set(["non_retryable", "partial_response", "fixed_model", "no_remaining_candidates",
   "continuation_failed", "cancelled", "no_eligible_backup", "next_candidate", "resume_with_backup",
-  "resume_same_model", "compact_and_retry", "user_steered", "budget_declined", "retry_smaller_tool_call", "tool_retry_exhausted"]);
+  "resume_same_model", "compact_and_retry", "user_steered", "budget_declined", "retry_smaller_tool_call", "tool_retry_exhausted",
+  "retry_empty_output", "empty_output_retry_exhausted"]);
 const historyLimit = 16;
 
 export function safeFallbackDecision(value) {
@@ -45,6 +46,26 @@ export function reportedProviderFailures(turn) {
   if (!providerFailures.length) return {};
   return {providerFailures,
     ...((entries.length > historyLimit || turn.earlierProviderFailuresOmitted === true) && {earlierProviderFailuresOmitted:true})};
+}
+
+// These completions consume billed tokens without delivering a usable answer or tool call.
+export function reportedEmptyOutputLimits(turn) {
+  if (!Array.isArray(turn?.emptyOutputLimits)) return {};
+  const entries = [];
+  for (const entry of turn.emptyOutputLimits.slice(-historyLimit)) {
+    if (entry?.finishReason !== "length" && entry?.finishReason !== "max_tokens") continue;
+    const {responseHttpStatus,observedOutputTokens,requestedOutputTokens} = safeTransportDiagnostics(entry);
+    const fallbackDecision = safeFallbackDecision(entry.fallbackDecision);
+    entries.push({finishReason:entry.finishReason, ...(responseHttpStatus && {responseHttpStatus}),
+      ...(observedOutputTokens !== undefined && {observedOutputTokens}), ...(requestedOutputTokens !== undefined && {requestedOutputTokens}),
+      ...(fallbackDecision && {fallbackDecision})});
+  }
+  return entries.length ? {emptyOutputLimits:entries} : {};
+}
+
+export function recordEmptyOutputLimit(turn, entry) {
+  const history = reportedEmptyOutputLimits(turn).emptyOutputLimits ?? [];
+  turn.emptyOutputLimits = [...history.slice(1 - historyLimit), entry];
 }
 
 export function recordProviderFailure(turn, error, decision) {
