@@ -73,6 +73,8 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
     assert.match(last("error").message,/attach an image/);
     selected=invalid;await send("setup");assert.match(last("error").message,/malformed JSON/);
     selected=config;await send("setup");assert.deepEqual(last("ready").models,["sample"]);
+    assert.deepEqual(last("cost").cost.budget,{currency:"USD",amount:5});
+    assert.equal(last("cost").cost.calls,0);
     assert.equal(last("ready").modelCatalog[0].priceTier,"paid");
     const initial=last("ready").actPermissions;
     const conversationKey=last("ready").conversationKey;
@@ -93,6 +95,7 @@ exports.verifyHostFlow = async function verifyHostFlow({ createEngine, createCha
     try {
       await Promise.race([firstEdit.promise,firstRun.then(()=>{throw Error("Expected edit approval");})]);
       const runningKey=last("running").conversationKey;
+      assert.equal(last("cost").cost.calls,1,"Show the first call's cost while waiting for edit approval");
       assert.equal(last("usageChanged").conversationKey,runningKey);
       await host.handle({type:"getRequestInsights",conversationKey:runningKey,ticket:1});
       const during=last("requestInsights");

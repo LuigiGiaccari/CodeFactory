@@ -1,4 +1,12 @@
+import { subagentFamilies, subagentPolicy } from "./subagent-routing.js";
+
 const routerPriorities = Symbol("user router priorities");
+
+// Older settings stored only the caller's array for each preset.
+export function presetPriorities(orders,id) {
+  const saved = Object.hasOwn(orders,id) ? orders[id] : [];
+  return Array.isArray(saved) ? {priority:saved,subagentPriority:[]} : saved;
+}
 
 // Keep user preferences separate from provider-supplied profile fields.
 export function withRouterPriorities(config, orders) {
@@ -72,7 +80,9 @@ export function automaticInputLimit({group,fixed}, modelId) {
 
 export function hasRoutingPreference(config,group,request,eligible = selectRoute(config,{...request,diagnostic:true}).candidates) {
   const orders = config[routerPriorities] ?? {};
-  const preferred = Object.hasOwn(orders,group.id) ? orders[group.id] : [];
+  const saved = presetPriorities(orders,group.id);
+  if (request.isSubAgent && subagentFamilies(group)) return true;
+  const preferred = request.isSubAgent ? saved.subagentPriority : saved.priority;
   return preferred.some(id => eligible.includes(id)) ||
     Boolean(group.sticky && eligible.includes(canonicalId(config,request.stickyModelId)));
 }
@@ -98,11 +108,13 @@ export function selectRoute(profile, request = {}) {
   if (request.estimatedTokens !== undefined && (!Number.isFinite(request.estimatedTokens) || request.estimatedTokens < 0))
     throw new Error("Invalid input token estimate");
   const rule = pickRule(group,request);
-  const pool = new Set(group.pool);
-  const sticky = group.sticky ? canonicalId(profile,request.stickyModelId) : undefined;
+  const workers = !fixed && request.isSubAgent ? subagentPolicy(profile,group,request.callerModel) : undefined;
+  const pool = new Set(workers ?? group.pool);
+  const sticky = group.sticky && !request.isSubAgent ? canonicalId(profile,request.stickyModelId) : undefined;
   const orders = profile[routerPriorities] ?? {};
-  const preferred = Object.hasOwn(orders,group.id) ? orders[group.id] : [];
-  const priority = fixed ? [fixed] : [...new Set([...preferred,sticky,...(rule?.prefer ?? []),...pool])].filter(id => pool.has(id));
+  const saved = presetPriorities(orders,group.id);
+  const preferred = request.isSubAgent ? saved.subagentPriority : saved.priority;
+  const priority = fixed ? [fixed] : [...new Set([...preferred,sticky,...(workers ?? rule?.prefer ?? []),...pool])].filter(id => pool.has(id));
   const disabled = new Set((request.disabledModels ?? []).map(id => canonicalId(profile,id)));
   const failed = new Set((request.failedModels ?? []).map(id => canonicalId(profile,id)));
   const excluded = {disabled:[],failed:[],context:[],images:[]};
@@ -110,7 +122,8 @@ export function selectRoute(profile, request = {}) {
   const demand = (request.estimatedTokens ?? 0) * (group.contextMultiplier ?? 1);
   for (const id of priority) {
     const model = models.get(id);
-    if (disabled.has(id)) excluded.disabled.push(id);
+    if (!fixed && request.isSubAgent && preferred.length && id === request.callerModel) (excluded.workerTier ??= []).push(id);
+    else if (disabled.has(id)) excluded.disabled.push(id);
     else if (failed.has(id)) excluded.failed.push(id);
     else if (request.hasImages && !model.images) excluded.images.push(id);
     else if ((request.estimatedTokens ?? 0) > automaticInputLimit(selection,id)) (excluded.automaticInputLimit ??= []).push(id);

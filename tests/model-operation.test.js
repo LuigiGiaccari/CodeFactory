@@ -161,23 +161,25 @@ test("parallel investigators preserve reads when their routed model rejects a ro
   }
 });
 
-test("automatic consultation retries context rejection on another eligible model",async t=>{
-  const {engine,workspace,calls} = await setup(t,request=>{
-    const last=request.messages.at(-1);
-    if (!request.tools)
-      return request.model==="two/worker" ? Response.json({error:{code:"context_length_exceeded"}},{status:400}) : {content:"Reviewed."};
-    if (last.role==="tool") return {content:last.content};
-    return {tool_calls:[{id:"check",type:"function",function:{name:"consult_model",arguments:JSON.stringify({
-      task:"Review this evidence.",...(last.content.includes("reviewer") && {model:"reviewer"}),
-    })}}]};
+for (const [status, code] of [[400,"context_length_exceeded"],[404,"model_not_found"]]) {
+  test("automatic consultation uses a backup after " + code + " and respects a user pin",async t=>{
+    const {engine,workspace,calls} = await setup(t,request=>{
+      const last=request.messages.at(-1);
+      if (!request.tools)
+        return request.model==="two/worker" ? Response.json({error:{code}},{status}) : {content:"Reviewed."};
+      if (last.role==="tool") return {content:last.content};
+      return {tool_calls:[{id:"check",type:"function",function:{name:"consult_model",arguments:JSON.stringify({
+        task:"Review this evidence.",...(last.content.includes("reviewer") && {model:"reviewer"}),
+      })}}]};
+    });
+    const auto=await engine.run({workspace,prompt:"Get a review."});
+    assert.deepEqual(JSON.parse(auto.text),{model:"one/lead",text:"Reviewed."});
+    assert.deepEqual(calls.map(body=>body.model),["one/lead","two/worker","one/lead","one/lead"]);
+    const pinned=await engine.run({workspace,prompt:"Get a review using reviewer."});
+    assert.ok(pinned.text.includes("HTTP "+status));
+    assert.deepEqual(calls.slice(4).map(body=>body.model),["one/lead","two/worker","one/lead"]);
   });
-  const auto=await engine.run({workspace,prompt:"Get a review."});
-  assert.deepEqual(JSON.parse(auto.text),{model:"one/lead",text:"Reviewed."});
-  assert.deepEqual(calls.map(body=>body.model),["one/lead","two/worker","one/lead","one/lead"]);
-  const pinned=await engine.run({workspace,prompt:"Get a review using reviewer."});
-  assert.match(pinned.text,/400/);
-  assert.deepEqual(calls.slice(4).map(body=>body.model),["one/lead","two/worker","one/lead"]);
-});
+}
 
 test("repeated compaction carries bounded findings from investigators and consultations",async()=>{
   const tool=(name,id)=>({id,type:"function",function:{name,arguments:"{}"}});

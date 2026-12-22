@@ -12,8 +12,8 @@ function reply(body) {
 
 async function verify(frame,verifyFiles) {
   const dialog=frame.locator("#insightsDialog");
-  async function openUsage() {
-    await frame.locator("#openInsights").click();
+  async function openUsage(trigger=frame.locator("#openInsights")) {
+    await trigger.click();
     await dialog.locator("#saveBudget:enabled").waitFor({state:"attached"});
   }
   async function expand(id) {
@@ -111,13 +111,15 @@ async function verify(frame,verifyFiles) {
   await dialog.getByRole("button",{name:"Save threshold"}).click();
   await dialog.locator("#budgetStatus").filter({hasText:"USD 5.25"}).waitFor();
   await dialog.locator("#closeInsights").click();
-  await openUsage();
-  await expand("usageBudgetDetails");
+  const costLimit=frame.locator("#composer #editConversationBudget");
+  await openUsage(costLimit.filter({hasText:/USD .+ \/ USD 5\.25/}));
+  assert.ok(await dialog.locator("#budgetAmount").isVisible());
   if (await dialog.locator("#budgetAmount").inputValue()!=="5.25") throw Error("Saved spending threshold was not restored.");
   await dialog.locator("#budgetAmount").fill("");
   await dialog.getByRole("button",{name:"Save threshold"}).click();
   await dialog.locator("#budgetStatus").filter({hasText:"Unlimited"}).waitFor();
   await dialog.locator("#closeInsights").click();
+  await costLimit.filter({hasText:"/ Unlimited"}).waitFor();
   await frame.locator("#models").click();
   await frame.locator("#modelAutomatic").click();
   await frame.locator("#prompt").fill("");
