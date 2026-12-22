@@ -10,7 +10,7 @@ export const commandTool = {
   type: "function",
   function: {
     name: "run_command",
-    description: "Run one foreground program in the workspace root, subject to command permissions. Give its executable and literal arguments separately. Returns the exit code and bounded stdout and stderr.",
+    description: "Run a program on the workspace host with command approval. It starts in the workspace and can access absolute paths on other local drives under the host account's permissions. Supply the executable and literal arguments separately. Returns exit status and bounded output.",
     parameters: {
       type: "object",
       properties: { command: { type: "string" }, args: { type: "array", items: { type: "string" } } },

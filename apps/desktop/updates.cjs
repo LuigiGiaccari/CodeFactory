@@ -86,7 +86,7 @@ function createDesktopActivity() {
     // Closing the windows aborts their hosts. Let the cancelled turn publish its
     // terminal journal and release its lock before Electron exits or installs.
     const writes = [...pending].filter(([, type]) => turns.has(type) ||
-      ["suggest","jobStart","createSchedule","editSchedule","cancelSchedule","manageSchedule"].includes(type));
+      ["suggest","jobStart","createSchedule","editSchedule","cancelSchedule","manageSchedule","unreadReply","readReply"].includes(type));
     if (!writes.length) return exiting();
     event.preventDefault();
     draining = true;

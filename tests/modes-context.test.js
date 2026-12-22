@@ -217,12 +217,16 @@ test("Act read, edit and command permissions are enforced independently at dispa
     }
     const calls = [
       ["read_file",{path:"source.txt"}],["search_workspace",{query:"needle"}],["editor_context",{}],
-      ["write_file",{path:"result.txt",content:"saved"}],["run_command",{command:process.execPath,args:["--version"]}],
+      ["write_file",{path:"result.txt",content:"saved"}],["run_command",{command:process.execPath,args:["-e",
+        "require('node:fs').copyFileSync(process.argv[1],process.argv[2])",externalSource,externalCopy]}],
     ];
     return {tool_calls:calls.map(([name,args],i) =>
       ({id:"call-"+body.messages.length+"-"+i,type:"function",function:{name,arguments:JSON.stringify(args)}}))};
   });
   const {engine,workspace} = fixture;
+  const externalSource = path.join(path.dirname(workspace),"external source.txt");
+  const externalCopy = path.join(path.dirname(workspace),"external copy.txt");
+  await fs.writeFile(externalSource,"host file outside the workspace");
   await fs.writeFile(path.join(workspace,"source.txt"),"needle");
   let editorReads = 0;
   const editorTools = { definitions:[{type:"function",function:{name:"editor_context",parameters:{type:"object"}}}],
@@ -251,10 +255,15 @@ test("Act read, edit and command permissions are enforced independently at dispa
   assert.match(blocked.text,/did not approve this command/);
   assert.equal(editorReads,1);
   await assert.rejects(fs.access(path.join(workspace,"result.txt")),{code:"ENOENT"});
+  await assert.rejects(fs.access(externalCopy),{code:"ENOENT"});
   const allowed = await engine.run({workspace,sessionId,prompt:"Run them",editorTools});
   assert.equal(await fs.readFile(path.join(workspace,"result.txt"),"utf8"),"saved");
   assert.match(allowed.text,/Wrote result.txt/);
   assert.match(allowed.text,/"exitCode":0/);
+  assert.equal(await fs.readFile(externalCopy,"utf8"),"host file outside the workspace");
+  const request = fixture.calls.findLast(body => body.messages.at(-1).role === "user");
+  assert.match(request.messages.find(message => message.role === "system").content,/use a command with absolute paths/i);
+  assert.match(request.tools.find(tool => tool.function.name === "run_command").function.description,/other local drives/);
   assert.match(allowed.text,/Editor result/);
   assert.equal(editorReads,2);
 });

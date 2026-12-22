@@ -151,6 +151,30 @@ function visibleText(row) {
   return (row?.role === "assistant" || row?.role === "user") && typeof row.content === "string" && row.content.length > 0;
 }
 
+function savedPrompt(entry,turn) {
+  const text=turn?.draft ?? entry.text;
+  const length=(turn?.attachments ?? entry.attachments)?.promptLength;
+  return Number.isSafeInteger(length) && length>=0 ? text.slice(0,length) : text;
+}
+
+// Page through sent prompts independently of the visible transcript. Bound both
+// the number of entries and the text transferred from long conversations.
+export async function promptHistory(home,manifest,before) {
+  const turns=new Map((manifest.restartTurns ?? []).map(turn=>[turn.start,turn]));
+  const prompts=[];
+  let length=0, cursor;
+  for await (const entry of visibleMessages(home,manifest,before)) {
+    if (entry.role!=="user") continue;
+    const text=savedPrompt(entry,turns.get(entry.index));
+    if (!text.trim() || text.length>200000) continue;
+    if (prompts.length===20 || prompts.length && length+text.length>200000) return {prompts,before:cursor};
+    prompts.push(text);
+    length+=text.length;
+    cursor=entry.index;
+  }
+  return {prompts,before:null};
+}
+
 // Read the opening prompt even when it has scrolled out of the loaded history.
 export async function openingPrompt(home,manifest) {
   let start=0;
@@ -160,9 +184,7 @@ export async function openingPrompt(home,manifest) {
     const index=rows.findIndex(row=>row.role==="user" && !row.sideQuestion && !row.steering && visibleText(row));
     if (index!==-1) {
       const turn=manifest.restartTurns?.find(mark=>mark.start===start+index);
-      const text=turn?.draft ?? rows[index].content;
-      const length=turn?.attachments?.promptLength;
-      const prompt=Number.isSafeInteger(length) && length>=0 ? text.slice(0,length) : text;
+      const prompt=savedPrompt({text:rows[index].content},turn);
       if (!prompt) throw Error("The opening message has no prompt text to copy.");
       return prompt;
     }

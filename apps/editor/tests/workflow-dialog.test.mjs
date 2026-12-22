@@ -318,6 +318,59 @@ for (const client of ["desktop","editor"]) test(client+" clears sent prompts and
   assert.equal(prompt.value,"Another draft in progress");
 });
 
+for (const client of ["desktop","editor"]) test(client+" recalls sent prompts in order and restores its unsent draft",()=>{
+  const saved=new Map(), ui=view(client,{saved}), prompt=ui.get("prompt");
+  prompt.setSelectionRange=(start,end)=>{prompt.selectionStart=start;prompt.selectionEnd=end;};
+  const location=id=>({type:"location",workspaceKey:"project",draftKey:"project."+id,conversationKey:id});
+  const ready={type:"ready",sessions:[],conversationKey:"selected",sessionId:"saved",modelCatalog:[],presets:[],favoriteModels:[]};
+  ui.receive(location("selected"));
+  ui.receive(ready);
+  const type=text=>{prompt.value=text;prompt.setSelectionRange(text.length,text.length);prompt.oninput();};
+  const press=(key,extra={})=>{
+    let handled=false;
+    prompt.form.onkeydown({target:prompt,key,...extra,preventDefault(){handled=true;}});
+    return handled;
+  };
+  type("work in progress");
+  ui.get("mentionPicker").hidden=false;
+  assert.equal(press("ArrowUp"),false);
+  ui.get("mentionPicker").hidden=true;
+  ui.get("workflowPicker").hidden=false;
+  assert.equal(press("ArrowUp"),false);
+  ui.get("workflowPicker").hidden=true;
+  assert.equal(press("ArrowUp",{shiftKey:true}),false);
+  assert.equal(press("ArrowUp"),true);
+  const request=ui.sent.at(-1);
+  assert.equal(request.type,"promptHistory");
+  ui.receive({...request,prompts:["newest","older\nmultiline"],before:10});
+  assert.equal(prompt.value,"newest");
+  press("ArrowUp");
+  assert.equal(prompt.value,"older\nmultiline");
+  press("ArrowDown");
+  assert.equal(prompt.value,"newest");
+  press("ArrowDown");
+  assert.equal(prompt.value,"work in progress");
+  press("ArrowUp");
+  const pending=ui.sent.at(-1);
+  type("kept typing");
+  ui.receive({...pending,prompts:["late result"],before:null});
+  assert.equal(prompt.value,"kept typing");
+  press("ArrowUp");
+  const old=ui.sent.at(-1);
+  ui.receive({...old,prompts:["earlier"],before:null});
+  assert.equal(prompt.value,"earlier");
+  const reopened=view(client,{saved});
+  reopened.receive(location("selected"));reopened.receive(ready);
+  assert.equal(reopened.get("prompt").value,"kept typing");
+  ui.receive(location("another"));
+  ui.receive({...ready,conversationKey:"another",sessionId:"other"});
+  ui.receive({...old,prompts:["another chat's prompt"],before:null});
+  assert.equal(prompt.value,"");
+  ui.receive(location("selected"));
+  ui.receive(ready);
+  assert.equal(prompt.value,"kept typing");
+});
+
 for (const client of ["desktop","editor"]) test(client+" reviews a workflow in its composer and retains newer typing",()=>{
   const ui=view(client), conversationKey="selected", prompt=ui.get("prompt");
   ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});
@@ -1480,7 +1533,7 @@ for (const client of ["editor","desktop"]) {
     assert.equal(input.value,"");
     assert.match(ui.suggestion(),/workspace/);
     if (client==="desktop") {
-      assert.equal(input.placeholder,"Ask a question or describe a change");
+      assert.equal(input.placeholder,ui.suggestion());
       assert.equal(ui.get("useFollowup").hidden,false);
     }
     assert.ok(!ui.sent.some(message=>message.type==="suggest"));

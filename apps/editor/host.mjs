@@ -493,6 +493,16 @@ export function createChatHost(api) {
         } catch {
           post("subagentConversation",{conversationKey:key,id:message.id,error:"Could not load this conversation. Reopen it to try again."});
         }
+      } else if (message.type === "promptHistory") {
+        const key=conversationKey, scope={workspace,sessionId,before:message.before};
+        if (!sessionId || message.conversationKey!==key) return;
+        const result={conversationKey:key,ticket:message.ticket};
+        try {
+          Object.assign(result,await (await getEngine()).promptHistory(scope));
+        } catch (error) {
+          result.error="Could not load previous prompts. "+error.message;
+        }
+        if (key===conversationKey) post("promptHistory",result);
       } else if (message.type === "historyPage") {
         const key=conversationKey, scope={workspace,sessionId,before:message.before};
         if (message.conversationKey!==undefined && message.conversationKey!==key) return;
@@ -1187,7 +1197,7 @@ export function createChatHost(api) {
             eligibleTurn = outcome==="complete" && !message.sideQuestion ? replyIndex : undefined;
             post("finished",{outcome,conversationKey,suggestionReplyIndex:eligibleTurn,metrics:lastTurn,
               endedAt:lastTurn?.endedAt ?? new Date().toISOString(),
-              userMessageIndex,...(work && {replyIndex,work})});
+              userMessageIndex,replyIndex,...(work && {work})});
           }
           if (scheduledId && !lifetime.signal.aborted) {
             await showSchedule(await getEngine(),5000);
@@ -1333,7 +1343,7 @@ export function createChatHost(api) {
     if (message.type === "estimateContext") return runRequested ? Promise.resolve() : estimateDraft(message);
     if (message.type === "findMentions") return runRequested ? Promise.resolve() : context.findMentions(message,workspace);
     if (message.type === "attachmentThumbnail") return dispatch(message);
-    if (message.type === "subagentConversation") return dispatch(message);
+    if (message.type === "subagentConversation" || message.type === "promptHistory") return dispatch(message);
     if (message.type === "testMcpConnection") return testMcpConnection(message);
     if (message.type === "cancelMcpConnectionTest") {
       if (message.conversationKey === connectionTest?.key && message.ticket === connectionTest?.ticket)

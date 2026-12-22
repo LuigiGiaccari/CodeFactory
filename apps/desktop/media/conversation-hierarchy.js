@@ -83,10 +83,11 @@ function showSidebarPin(button,pinned) {
 
 function showSidebarStatus(button,row,draftHelp="",updated="") {
   const live = {"Running":"running","Approval needed":"waiting","Answer needed":"waiting"};
-  const outcomes = {complete:["complete",row.reviewed ? "Reviewed" : "Ready for review"],
+  const outcomes = {complete:row.unread ? ["unread","Unread reply"] : ["complete",row.reviewed ? "Reviewed" : "Reply read"],
     failed:["failed","Failed"],cancelled:["stopped","Stopped"]};
   const [symbol,label] = live[row.status] ? [live[row.status],row.status] :
-    row.firstDraft ? ["draft","Draft"] : draftHelp ? ["draft","Unsent"] : outcomes[row.outcome] ||
+    row.firstDraft ? ["draft","Draft"] : row.outcome === "complete" && row.unread ? outcomes.complete :
+    draftHelp ? ["draft","Unsent"] : outcomes[row.outcome] ||
     (row.status === "Open" ? ["open","Open"] : ["saved","Saved"]);
   let status = button.querySelector(".side-row-status");
   if (!status) {
@@ -106,7 +107,7 @@ function showSidebarStatus(button,row,draftHelp="",updated="") {
   // Chats already has a visible marker. Project rows use the status label.
   if (symbol === "draft" && draftHelp) delete status.dataset.label;
   else status.dataset.label = label;
-  const description = draftHelp && live[row.status] ? label+" · "+draftHelp : draftHelp || label;
+  const description = draftHelp && (live[row.status] || symbol === "unread") ? label+" · "+draftHelp : draftHelp || label;
   button.setAttribute("aria-description",updated ? description+" · Updated "+updated : description);
   if (draftHelp) button.removeAttribute("title");
   else button.title = [button.getAttribute("aria-label"),label,row.folder,row.treeLabel].filter(Boolean).join(" · ");
@@ -327,7 +328,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       open.setAttribute("aria-label",activeList ? "Show active conversation: "+title : title);
       if (activeList && row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
-      showSidebarStatus(open,activeList ? {...row,outcome:undefined} : row);
+      showSidebarStatus(open,row);
       showSidebarPin(open,row.pinned);
       if (row.sessionId) {
         const actionState = JSON.stringify([row.projectId,row.folder,row.treeId,row.sessionId,title,row.pinned,
