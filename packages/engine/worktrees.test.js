@@ -243,16 +243,24 @@ test("daily cleanup honors retention, open workspaces, branch ownership and igno
   const day=86400000;
   let time=Date.now();
   const gc=worktreeActions({home,config:{worktrees:{keepDays:7}},now:()=>time});
-  assert.deepEqual((await gc.cleanupWorktrees()).removed,[]);
+  // Inspection, Apply and active conversations all need this exclusive management lock to be free.
+  const lock=path.join(home,"task-worktrees",tree.id+".lock");
+  const opens=t.mock.method(fs,"open");
+  const tookLock=()=>opens.mock.calls.some(call=>call.arguments[0]===lock);
+  assert.equal((await gc.cleanupWorktrees()).skipped,1);
+  assert.equal(tookLock(),false,"Maintenance locked a newly created worktree");
   time+=8*day;
   const disabled=worktreeActions({home,config:{worktrees:{keepDays:0}},now:()=>time});
   assert.deepEqual((await disabled.cleanupWorktrees()).removed,[]);
   assert.equal((await gc.cleanupWorktrees({openWorkspaces:[tree.workspace]})).skipped,1);
+  assert.equal(tookLock(),false,"Maintenance locked an open worktree");
   assert.deepEqual((await gc.cleanupWorktrees()).removed,[]);
   time+=day;
   await fs.writeFile(path.join(tree.path,"output.tmp"),"keep");
   assert.equal((await gc.cleanupWorktrees()).skipped,1);
   time+=day;
+  assert.equal(tookLock(),true,"Cleanup must lock before inspecting an eligible checkout");
+  opens.mock.restore();
   await fs.rm(path.join(tree.path,"output.tmp"));
   await git(root,"config","--unset","branch."+tree.branch+".codefactoryWorktree");
   assert.equal((await gc.cleanupWorktrees()).skipped,1);

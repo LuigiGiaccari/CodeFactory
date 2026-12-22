@@ -54,7 +54,8 @@ export async function listWorkspaceJobs(home,workspace) {
   let owners;
   try { owners=new Set(await fs.readdir(parent)); }
   catch (error) { if (error.code==="ENOENT") return []; throw error; }
-  const sessions=await listSessions(home,root,undefined,false,undefined,{includeArchived:true});
+  // An approved project action can own a job before its conversation has a first message.
+  const sessions=await listSessions(home,root,undefined,false,undefined,{includeArchived:true,includeDrafts:true});
   const rows=[];
   for (const {sessionId,title} of sessions) {
     if (!owners.has(sessionId)) continue;

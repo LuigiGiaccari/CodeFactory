@@ -106,16 +106,16 @@ function metricEntry(metrics) {
 
 function importedLedger(rows) {
   return rows.map(row=>{
-    const usage = row?.usage || {};
-    const clean = {};
-    for (const key of ["inputTokens","outputTokens","totalTokens","cachedInputTokens","cacheReadTokens","cacheWriteTokens"])
-      if (counted(usage[key])) clean[key]=usage[key];
+    let usage = row?.usage;
+    if (counted(usage?.cacheReadTokens) && !counted(usage.cachedInputTokens))
+      usage = {...usage,cachedInputTokens:usage.cacheReadTokens};
     const kind=["classification","compaction","completion","import-total"].includes(row?.kind)?row.kind:"import";
-    const entry = accountCall({kind,usage:clean,status:row?.status==="failed"?"failed":"success",
-      model:typeof row?.model==="string"?row.model.slice(0,200):undefined});
+    const entry = accountCall({kind,usage,status:row?.status==="failed"?"failed":"success",
+      model:typeof row?.model==="string"?row.model.slice(0,200):undefined,durationMs:row?.durationMs});
     const cost=row?.cost;
-    if (["measured","estimated"].includes(cost?.source) && money(cost.amount) && /^[A-Z]{3}$/.test(cost.currency))
-      entry.cost = {source:cost.source,amount:cost.amount,currency:cost.currency};
+    if (["measured","estimated"].includes(cost?.source) && money(cost.amount) &&
+        typeof cost.currency==="string" && /^[a-z]{3}$/i.test(cost.currency))
+      entry.cost = {source:cost.source,amount:cost.amount,currency:cost.currency.toUpperCase()};
     return entry;
   });
 }

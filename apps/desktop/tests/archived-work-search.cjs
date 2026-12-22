@@ -71,6 +71,22 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
     await reader.getByText("Archived entry 111",{exact:true}).waitFor();
     assert.match(await reader.locator("#archiveReaderLocation").textContent(),/Delivery/);
     await reader.press("Escape");
+    // The main window refreshes live session metadata whenever it regains focus.
+    // Keep an archived hit from page two available through that refresh.
+    await query.fill("Archived entry");
+    await page.locator("#sideSearchMore").click();
+    const oldest=results.locator(".side-match").filter({hasText:/Archived entry 0$/});
+    await oldest.click();
+    await reader.getByText("Archived entry 0",{exact:true}).waitFor();
+    await withSession(home,workspace,active,async(session,_dir,save)=>{
+      session.title="Updated harbor smoke tests";
+      await save();
+    });
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].emit("focus"));
+    await page.waitForFunction(()=>document.querySelector("#conversationTitle").textContent==="Updated harbor smoke tests");
+    await reader.press("Escape");
+    assert.equal(await results.locator(".side-match").count(),111,"A live history refresh discarded archived pages");
+    assert.equal(await oldest.evaluate(button=>document.activeElement===button),true,"Return keyboard focus to the opened archive hit");
     await query.fill(messageMatch);
     await results.locator(".side-match").click();
     await reader.locator("mark").getByText(messageMatch,{exact:true}).waitFor();

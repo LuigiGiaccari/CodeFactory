@@ -893,7 +893,13 @@ async function initialize() {
     }
     return {workspaceKey,unassigned:standalone.sessions,projects,active:[...active.values()],archived};
   });
+  function layoutActiveTab() {
+    if (!activeTab?.view || activeTab.win.isMinimized()) return;
+    const [width,height] = activeTab.win.getContentSize();
+    activeTab.view.setBounds({x:0,y:0,width,height});
+  }
   function focusChat(chat) {
+    if (chat.win.isMinimized()) chat.win.restore();
     if (activeTab !== chat) {
       if (activeTab) {
         for (const review of activeTab.reviews) review.hide();
@@ -903,14 +909,12 @@ async function initialize() {
       activeTab = chat;
       chat.win.setTitle(chat.conversationTitle());
       if (chat.view) {
-        const [width,height] = chat.win.getContentSize();
-        chat.view.setBounds({x:0,y:0,width,height});
         chat.win.contentView.addChildView(chat.view);
+        layoutActiveTab();
       }
       chat.browser.setActive(true);
       publishTabs();
     }
-    if (chat.win.isMinimized()) chat.win.restore();
     chat.win.show();
     for (const review of chat.reviews) review.show();
     const child = chat.win.getChildWindows().find(child => child.isVisible());
@@ -1068,12 +1072,9 @@ async function initialize() {
     if (!secondary) {
       mainWindow = win;
       win.on("page-title-updated", event => event.preventDefault());
-      win.on("resize",() => {
-        if (activeTab?.view) {
-          const [width,height] = win.getContentSize();
-          activeTab.view.setBounds({x:0,y:0,width,height});
-        }
-      });
+      win.on("resize",layoutActiveTab);
+      // Windows can restore its content size without issuing another resize event.
+      win.on("restore",layoutActiveTab);
       win.on("focus",() => { if (activeTab) void activeTab.refreshHistory(); });
       win.on("close", event => activity.willCloseWindow(event, () => {
         if (!win.isDestroyed()) win.close();

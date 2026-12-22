@@ -943,7 +943,7 @@
       }
     }
     const pane = by("sideConversationPane"), top = pane.scrollTop;
-    renderSessions();
+    renderSessions(true);
     if (continuation) pane.scrollTop = top;
     if (readingSearch && searchResult?.continuation && readingSearch.pages>searchResult.pages && searchResult.continuation!==continuation)
       return loadSearchPage(ticket,query,searchResult.continuation);
@@ -970,7 +970,7 @@
       renderSessions();
       return;
     }
-    renderSessions();
+    renderSessions(true);
     searchTimer = setTimeout(() => loadSearchPage(ticket,query),140);
   }
   function refreshSessions(items) {
@@ -980,7 +980,7 @@
       item.title !== sessionItems[index]?.title || item.pinned !== sessionItems[index]?.pinned);
     sessionItems = items;
     showRestartLinks();
-    if (changed && filter.value.trim()) updateSearch();
+    if (changed && filter.value.trim() && chatScope.value !== "archived") updateSearch();
     else renderSessions();
   }
   by("sideConversationPane").addEventListener("pointerdown",event => {
@@ -1073,7 +1073,7 @@
       }
     }
   }
-  function renderSessions() {
+  function renderSessions(searchResultChanged=false) {
     updateSearchNavigation();
     const title = sessionItems.find(item => item.sessionId === activeId)?.title;
     heading.textContent = title || (activeId ? "Conversation" : "New conversation");
@@ -1082,12 +1082,15 @@
     const oldAction = document.activeElement?.dataset.actionKey;
     const query = search.hidden ? "" : filter.value.trim();
     let refocus;
-    if (query) {
+    if (!query) renderSavedSessions(list,pinnedList);
+    else if (searchResultChanged || chatScope.value !== "archived") {
+      // Live chat status does not change archive rows. Keep their controls in
+      // place so a closing reader can return focus to the hit that opened it.
       const fragment = document.createDocumentFragment();
       refocus = renderSearch(fragment,document.activeElement?.dataset.searchKey);
       list.replaceChildren(fragment);
       pinnedList.replaceChildren();
-    } else renderSavedSessions(list,pinnedList);
+    }
     const hasPins = !!pinnedList.childElementCount;
     pinnedList.hidden = !hasPins;
     by("sidePinnedHeading").hidden = !hasPins;
