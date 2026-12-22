@@ -369,7 +369,7 @@ module.exports = async function verifyProjects(app,page,home) {
   const [detached] = await Promise.all([app.waitForEvent("window"),
     page.getByRole("menuitem",{name:"Open in new window",exact:true}).click()]);
   try {
-    await detached.waitForFunction(id => document.getElementById("sessions").value === id,targetId);
+    await detached.waitForFunction(id => document.getElementById("sessions")?.value === id,targetId);
     await detached.locator('#chat article[data-role="user"]').getByText("Review the measurements",{exact:true}).waitFor();
     assert.equal((await ownerWindows()).length,originalWindows.length+1);
     const newTab = await openTab(app,() => detached.locator("#newConversationTab").click());
