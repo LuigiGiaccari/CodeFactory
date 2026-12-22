@@ -72,7 +72,7 @@ function showConversationPrompt(body, text) {
 
 // Append model output through DOM APIs. The current line is provisional until
 // its newline arrives; completed blocks and their keyboard focus stay intact.
-function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, tableControls, headingOffset = 0 } = {}) {
+function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, tableControls, headingOffset = 0, interactiveLinks = true } = {}) {
   const element = name => document.createElement(name);
   const tokens = new RegExp([
     ...conversationLinkPatterns,
@@ -80,7 +80,7 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
     /(?<![^\s("'“‘])(?<path>(?:\.[/\\])?[\p{L}\p{N}_.-]+(?:[/\\][\p{L}\p{N}_.-]+)*:[1-9]\d*)(?=$|[\s.,!?;)"'’”])/u.source,
   ].join("|"), "giu");
 
-  function inline(parent, text, depth = 0, links = true) {
+  function inline(parent, text, depth = 0, links = interactiveLinks) {
     if (depth >= 8) { parent.append(text); return; }
     let start = 0;
     for (const match of text.matchAll(tokens)) {
@@ -99,7 +99,8 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
         if (anchor) { inline(anchor, label, depth + 1, false); parent.append(anchor); }
         else if (links && !image) {
           parent.append(conversationCitation(label, target) || fileReference?.(label, target, false) || raw);
-        } else parent.append(raw);
+        } else if (!interactiveLinks && !image) inline(parent, label, depth + 1, false);
+        else parent.append(raw);
       } else if (angle || bare) {
         const target = conversationLinkTarget(match.groups);
         const anchor = links && conversationWebLink(target);

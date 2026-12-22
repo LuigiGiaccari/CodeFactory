@@ -380,12 +380,13 @@
   <ul id="workspaceScheduleList" aria-label="Scheduled follow-ups by next run"></ul>
   <form id="workspaceScheduleForm" hidden>
     <h3 id="workspaceScheduleSelection"></h3>
-    <fieldset id="workspaceScheduleFields">
-      <legend>Follow-up details</legend>
+    <fieldset id="workspaceScheduleFields" aria-label="Follow-up details">
       <label>Message <textarea id="workspaceSchedulePrompt" rows="3" maxlength="8000" required></textarea></label>
       <label>Next run (local time) <input type="datetime-local" step="1" id="workspaceScheduleAt" required></label>
-      <label>Runs remaining <input type="number" id="workspaceScheduleRuns" min="1" max="10" required></label>
-      <label>Minutes between runs <input type="number" id="workspaceScheduleInterval" min="1" max="43200" required></label>
+      <div class="schedule-recurrence">
+        <label>Runs remaining <input type="number" id="workspaceScheduleRuns" min="1" max="10" required></label>
+        <label>Interval (minutes) <input type="number" id="workspaceScheduleInterval" min="1" max="43200" required></label>
+      </div>
     </fieldset>
     <button type="submit" id="workspaceScheduleSave">Save changes</button>
     <button type="button" id="workspaceScheduleBack">Back</button>

@@ -283,6 +283,7 @@ function attachmentControls(by,post,draft) {
     by("attachmentImage").hidden=true;
     by("attachmentImage").removeAttribute("src");
     by("attachmentText").textContent=by("attachmentInfo").textContent="";
+    chips?.textPreview();
   }
   function preview() {
     clearPreview();
@@ -364,7 +365,10 @@ function attachmentControls(by,post,draft) {
         by("attachmentImage").src=m.image;by("attachmentImage").alt=m.name;
         by("attachmentImage").hidden=false;by("attachmentInfo").textContent=m.width+" × "+m.height;
         by("attachmentText").textContent=m.caption || "";
-      } else by("attachmentText").textContent=m.text;
+      } else {
+        by("attachmentText").textContent=m.text;
+        chips?.textPreview(m.format);
+      }
     } else if (m.type==="contextResults" && pendingQuery && m.request===pendingQuery && by("editorContextDialog").open) {
       pendingQuery=undefined;
       resultToken=m.token;matches=m.items;

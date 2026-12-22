@@ -368,6 +368,14 @@ export function worktreeActions({home, config={}, now=Date.now}) {
       }
       return result;
     },
+    async checkoutBranch({workspace}) {
+      try {
+        return (await git(workspace,["symbolic-ref","--short","HEAD"])).trim();
+      } catch {
+        const commit=await git(workspace,["rev-parse","--short","HEAD"]).catch(()=>undefined);
+        return commit ? "Detached at "+commit.trim() : undefined;
+      }
+    },
     async worktrees({workspace}) {
       const current = await fs.realpath(workspace || process.cwd());
       const sourceKey = workspaceStorageKey(home,current);

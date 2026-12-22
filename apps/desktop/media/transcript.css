@@ -283,7 +283,7 @@
 #chat .work-exit, #chat .work-stream { font: var(--type-meta) var(--ui); color: var(--secondary) }
 #chat .work-exit { font-weight: normal }
 #chat .work-stream { margin-top: .35rem }
-#chat .work-output .source-location, #jobMonitorOutput .source-location {
+#chat .work-output .source-location, :is(#jobMonitorOutput,#jobLogExcerpt) .source-location {
   display: inline;
   padding: 0;
   margin: 0;

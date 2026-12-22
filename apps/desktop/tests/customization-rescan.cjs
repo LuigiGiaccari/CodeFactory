@@ -25,7 +25,17 @@ module.exports=async function verifyCustomizationRescan(page,workspace) {
     await open();
     await showSkills();
     await check("fixture-keep").check();
+    const filter=dialog.getByRole("searchbox",{name:"Filter by name"});
+    const selectedOnly=dialog.getByRole("checkbox",{name:"In chat only"});
+    await selectedOnly.check();
+    assert.ok(await check("fixture-keep").isChecked());
+    assert.equal(await check("fixture-gone").count(),0);
+    await selectedOnly.uncheck();
+    await filter.fill("FIXTURE-GONE");
+    assert.equal(await check("fixture-keep").count(),0);
     await check("fixture-gone").check();
+    await filter.fill("");
+    assert.ok(await check("fixture-keep").isChecked());
     await showAgents();
     await agent.check();
     await fs.writeFile(fresh,"Inspect a new fixture.",{flag:"wx"});

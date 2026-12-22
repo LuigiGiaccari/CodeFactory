@@ -20,7 +20,7 @@ exports.seedActions = async function(root) {
 exports.verifyActions = async function({page,app,openReview,clickTool,project}) {
   const panel=page.locator("#projectActions");
   await panel.waitFor();
-  const active=await panel.locator("#projectActionWorkspace").innerText();
+  const active=await page.locator("#projectActionWorkspace").innerText();
   assert.notEqual(path.resolve(active),path.resolve(project));
   const folder=await fs.realpath(path.join(active,"build tools"));
   for (const [name,state] of [["Setup","failed"],["Setup","succeeded"],["Test","succeeded"]]) {

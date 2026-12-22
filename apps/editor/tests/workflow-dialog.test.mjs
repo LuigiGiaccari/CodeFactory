@@ -1797,6 +1797,11 @@ for (const client of ["editor","desktop"]) {
     const tree={branch:"task-change",id:"tree-1"};
     ui.receive({type:"worktrees",items:[tree],active:tree.id});
     assert.equal(ui.get("treeList").value,tree.id);
+    assert.equal(ui.get("treeCurrentBranch").textContent,tree.branch);
+    assert.equal(ui.get("treeUse").disabled,true);
+    ui.get("treePublishTitle").value="Publish the test change";
+    ui.click("treePublish");
+    assert.equal(ui.sent.at(-1).title,"Publish the test change");
     assert.equal(ui.get("treeApply").disabled,false);
     ui.click("treeApply");
     assert.equal(ui.sent.at(-1).id,tree.id);

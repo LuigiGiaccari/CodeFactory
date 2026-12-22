@@ -720,7 +720,7 @@ export function createChatHost(api) {
           if (text.replace(/(?:\r\n|\n|\r)$/,"")!==finding.sourceLine) throw Error();
           if (api.openGitReviewLine) await api.openGitReviewLine(workspace,finding.path,finding.line,finding.sourceLine);
           post("gitReviewLocation",{ticket:message.ticket,workspaceKey:locationKey(),path:finding.path,line:finding.line,native:!!api.openGitReviewLine});
-        } catch { post("gitReviewLocation",{ticket:message.ticket,error:"This line is unavailable or has changed in the working file. The reviewed excerpt is shown."}); }
+        } catch { post("gitReviewLocation",{ticket:message.ticket,index:message.index,error:"This line is unavailable or has changed in the working file. The reviewed excerpt is shown."}); }
       } else if (["getCustomizations","setCustomizations","setCustomizationEnabled"].includes(message.type)) {
         if (message.conversationKey!==conversationKey || !workspace) return;
         try {
@@ -912,7 +912,8 @@ export function createChatHost(api) {
         let actions=[];
         try { actions=await instance.projectActions?.({workspace}) || []; }
         catch (error) { notice=[notice,error.message].filter(Boolean).join(" "); }
-        post("worktrees",{items:await instance.worktrees({workspace:baseWorkspace}),active:tree?.id,workspace,actions,notice});
+        const [items,checkoutBranch]=await Promise.all([instance.worktrees({workspace:baseWorkspace}),instance.checkoutBranch?.({workspace})]);
+        post("worktrees",{items,active:tree?.id,checkoutBranch,workspace,actions,notice});
       } else if (message.type === "troubleshooting") {
         if (message.conversationKey !== conversationKey) return;
         draftIssueRepository = undefined;
