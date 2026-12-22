@@ -48,6 +48,36 @@ module.exports = async function verifyWorkbench(app, page) {
     assert.equal(await tab.getAttribute("aria-label"),"December invoice reconciliation — "+suffix);
     assert.ok(await tab.getByText(suffix,{exact:true}).evaluate(label=>label.clientWidth >= label.scrollWidth));
   }
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(960,720));
+  await page.waitForFunction(()=>innerWidth===960);
+  await page.keyboard.press("Control+Shift+f");
+  await page.locator("#sideSessionFilter").press("Escape");
+  const {workspaceKey}=await page.evaluate(()=>window.codefactory.sidebarConversations());
+  const selected=await page.locator("#sessions").inputValue() || "new";
+  const sidebarSuffixes=["May totals","May refunds","June totals","June refunds"];
+  await app.evaluate(({BrowserWindow},{workspaceKey,sidebarSuffixes,selected})=>{
+    const target=BrowserWindow.getAllWindows().find(win=>win.webContents.getURL().endsWith("/index.html"));
+    const sessions=sidebarSuffixes.map((suffix,index)=>({sessionId:index ? "related-"+index : selected,title:"Invoice reconciliation — "+suffix}));
+    sessions.push({sessionId:"duplicate-a",title:"Invoice reconciliation — summary"},{sessionId:"duplicate-b",title:"Invoice reconciliation — summary"});
+    target.webContents.send("codefactory:response",{type:"sidebarSessions",workspaceKey,sessions});
+  },{workspaceKey,sidebarSuffixes,selected});
+  for (const [index,suffix] of sidebarSuffixes.entries()) {
+    const id=index ? "related-"+index : selected;
+    const button=page.locator('#sideSessionList button[data-session-id="'+id+'"]');
+    const tail=button.getByText(suffix,{exact:true});
+    await tail.waitFor();
+    assert.ok((await button.getAttribute("aria-label")).startsWith("Invoice reconciliation — "+suffix));
+    assert.equal(await button.getAttribute("aria-current"),index ? null : "true");
+    assert.ok(await tail.evaluate(label=>{
+      const box=label.getBoundingClientRect(), title=label.parentElement.getBoundingClientRect();
+      return label.clientWidth >= label.scrollWidth && box.right <= title.right+1 && box.bottom <= title.bottom+1;
+    }),"The distinguishing words fit in the title for "+suffix);
+  }
+  for (const id of ["duplicate-a","duplicate-b"]) {
+    const label=page.locator('#sideSessionList button[data-session-id="'+id+'"] .side-title');
+    assert.equal(await label.textContent(),"Invoice reconciliation — summary");
+    assert.equal(await label.locator(".side-title-prefix").count(),0);
+  }
   await page.reload();
   console.log("The transcript scrolls independently, the composer stays visible, and both menus fit at desktop and narrow window sizes.");
 };

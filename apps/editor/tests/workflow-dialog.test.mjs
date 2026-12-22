@@ -415,7 +415,7 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   assert.equal(ui.get("copySummary").disabled,true);
 });
 
-test("Desktop summarizes a single call, handles older calls and restores the chart for additional calls",()=>{
+test("Desktop summarizes a single call and compares short histories with incomplete telemetry",()=>{
   const ui=view("desktop"), conversationKey="single-call";
   ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});
   ui.click("openInsights");
@@ -426,6 +426,7 @@ test("Desktop summarizes a single call, handles older calls and restores the cha
   assert.equal(ui.get("singleInference").hidden,false);
   assert.equal(ui.get("inferenceHistoryFull").hidden,true);
   assert.equal(ui.get("singleInferenceModel").textContent,"small");
+  assert.equal(ui.get("singleInferenceStatus").textContent,"success");
   assert.equal(ui.get("singleInferenceDuration").textContent,"340 ms");
   assert.equal(ui.get("singleInferenceTokens").textContent,"212");
   assert.equal(ui.get("singleInferenceCost").textContent,"USD 0.001036 estimated");
@@ -433,7 +434,7 @@ test("Desktop summarizes a single call, handles older calls and restores the cha
   assert.equal(ui.get("inferenceHistoryFull").hidden,false);
   ui.receive({...state,inferences:[{...call,durationMs:undefined,status:"failed",usage:null}]});
   assert.equal(ui.get("singleInferenceDuration").textContent,"Not recorded");
-  assert.equal(ui.get("singleInferenceFailed").hidden,false);
+  assert.equal(ui.get("singleInferenceStatus").textContent,"failed");
   assert.equal(ui.get("singleInferenceTokens").textContent,"unreported");
   assert.equal(ui.get("inferenceHistoryFull").hidden,false);
   ui.click("toggleInferenceBreakdown");
@@ -441,6 +442,17 @@ test("Desktop summarizes a single call, handles older calls and restores the cha
   assert.equal(ui.get("singleInference").hidden,true);
   assert.equal(ui.get("inferenceHistoryFull").hidden,false);
   assert.equal(ui.get("inferenceChart").childElementCount,2);
+  const chart=ui.get("inferenceChart"), firstRow=chart.children[0];
+  assert.equal(chart.dataset.layout,"rows");
+  assert.deepEqual(Array.from(firstRow.children,cell=>cell.textContent),["#1  small","success","340 ms","212","USD 0.001036 estimated"]);
+  firstRow.onclick();
+  assert.deepEqual(JSON.parse(ui.get("inferenceJson").textContent),call);
+  assert.equal(ui.get("inferenceMissing").hidden,false);
+  assert.doesNotMatch(ui.get("inferenceDetails").textContent,/unreported/i);
+  assert.match(ui.get("inferenceMissingDetail").textContent,/Cache read/);
+  ui.receive({...state,cost:{calls:7},inferences:Array.from({length:7},(_,i)=>({...call,index:i+1}))});
+  assert.equal(chart.dataset.layout,"chart");
+  assert.equal(ui.get("inferenceRowHead").hidden,true);
 });
 
 for (const client of ["desktop","editor"]) test(client+" shows the conversation cost and opens the limit editor from the composer",()=>{
@@ -1424,7 +1436,7 @@ for (const client of ["editor","desktop"]) {
     const row=ui.get("mcpList").children[0];
     row.children[1].onclick();
     assert.equal(ui.get("mcpTimeout").value,1.001);
-    assert.equal(ui.get("mcpEnv").children[0].children[2].value,"");
+    assert.equal(ui.get("mcpEnv").children[0].children[2].firstElementChild.value,"");
     ui.get("mcpCommand").value="other program";
     ui.receive(data);
     ui.get("mcpForm").onsubmit({preventDefault(){}});

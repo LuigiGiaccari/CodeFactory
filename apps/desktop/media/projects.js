@@ -143,6 +143,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       const nextIndex = append ? chats.childElementCount : 0;
       const focusNext = append && document.activeElement === more;
       if (!append) chats.replaceChildren();
+      const prefixes = !query && conversationTitlePrefixes(sessions.map(chat=>chat.title || "Untitled conversation"));
       for (const chat of sessions) {
         const title = chat.title || "Untitled conversation";
         const button = row(chats,title,() => {
@@ -151,6 +152,10 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
           openChat();
         },chat.sessionId === sessionId && chat.folder === workspace);
         button.disabled = false;
+        if (prefixes) {
+          setSidebarTitle(button.firstChild,title,prefixes.get(title));
+          button.firstChild.className = "side-title";
+        }
         button.dataset.chat = chat.sessionId;
         button.dataset.key = JSON.stringify([chat.folder,chat.treeId,chat.sessionId,chat.index]);
         const folder = document.createElement("small");

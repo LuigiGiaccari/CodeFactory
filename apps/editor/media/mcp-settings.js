@@ -6,11 +6,15 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard) {
   let conversationKey, revision, servers = [], editingName, pending, sequence = 0, ready = false, running = false;
   let connectionTest, originalForm;
 
+  function variableFields(row) {
+    const [name, source, value] = row.children;
+    return [name.firstElementChild, source.firstElementChild, value.firstElementChild];
+  }
   function formState() {
     return JSON.stringify([by("mcpName").value, by("mcpCommand").value, by("mcpTimeout").value, by("mcpEnabled").checked,
       Array.from(args.children, row => row.firstElementChild.value),
       Array.from(env.children, row => {
-        const [key, kind, value] = row.children;
+        const [key, kind, value] = variableFields(row);
         return [key.value, kind.value, value.value, row.dataset.storedKey];
       })]);
   }
@@ -121,6 +125,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard) {
   }
   function setBusy(value) {
     fields.disabled = list.inert = value;
+    by("mcpSave").disabled = by("mcpCancel").disabled = value;
     by("mcpAdd").disabled = value || !revision;
     by("mcpClose").disabled = value && pending?.write === true;
     reload.disabled = value;
@@ -192,7 +197,13 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard) {
     }
     updateValue();
     kind.onchange = updateValue;
-    row.append(key, kind, value, button("Remove", () => { row.remove(); showDirty(); by("mcpAddEnv").focus(); }, "Remove variable"));
+    for (const [caption, control] of [["Variable name",key],["Value source",kind],["Value",value]]) {
+      const label = document.createElement("label");
+      label.textContent = caption;
+      label.append(control);
+      row.append(label);
+    }
+    row.append(button("Remove", () => { row.remove(); showDirty(); by("mcpAddEnv").focus(); }, "Remove variable"));
     row.dataset.storedKey = storedLiteral ? name : "";
     env.append(row);
     return key;
@@ -231,7 +242,10 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard) {
     clearTest();
     dialog.close();
   }
-  by("mcpClose").onclick = closePanel;
+  by("mcpClose").onclick = () => {
+    if (form.hidden && !pending?.write) closePanel();
+    else leaveForm(closePanel);
+  };
   reload.onclick = () => leaveForm(() => request("getMcpSettings"));
   trigger.onclick = () => {
     if (trigger.disabled || dialog.open) return;
@@ -251,7 +265,7 @@ function mcpServerControls(by, post, estimateDraft, confirmDiscard) {
     if (pending) return;
     const literals = Object.create(null), references = Object.create(null);
     for (const row of env.children) {
-      const [key, kind, value] = row.children;
+      const [key, kind, value] = variableFields(row);
       if (Object.hasOwn(literals,key.value) || Object.hasOwn(references,key.value)) {
         status.textContent = "Each environment variable needs a unique name.";
         key.focus();

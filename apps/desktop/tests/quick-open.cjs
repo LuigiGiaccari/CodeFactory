@@ -26,6 +26,13 @@ module.exports = async function verifyQuickOpen(page,workspace) {
   await options.nth(1).waitFor();
   assert.deepEqual((await options.evaluateAll(nodes => nodes.map(n => n.dataset.path))).sort(),files);
   assert.deepEqual((await options.locator("span").allTextContents()).sort(),["examples/","src/"]);
+  assert.deepEqual(await options.locator("strong mark").allTextContents(),[name,name]);
+  await input.fill("EXAMPLES/"+name+":8000");
+  await options.locator("span mark").waitFor();
+  assert.equal(await options.locator("span mark").textContent(),"examples/");
+  assert.equal(await options.locator("strong mark").textContent(),name);
+  await input.fill(name+":8000");
+  await options.nth(1).waitFor();
   await input.press("ArrowDown");
   const chosen = await options.nth(1).getAttribute("data-path");
   await input.press("Enter");

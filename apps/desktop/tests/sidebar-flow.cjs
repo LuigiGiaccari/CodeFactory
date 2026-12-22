@@ -45,7 +45,10 @@ module.exports = async function verifySidebar(app,page,workspace) {
   await history.locator(".side-open-here").waitFor();
   assert.equal(await activeShortcut.count(),0);
   assert.notEqual(await history.evaluate(el=>getComputedStyle(el).boxShadow),"none");
+  const sidebarWidth = () => page.locator("#workspaceSidebar").evaluate(side=>side.clientWidth);
+  const beforeSearch = await sidebarWidth();
   await page.getByRole("button", { name:"Search conversations" }).click();
+  assert.ok(await sidebarWidth() > beforeSearch,"All-chat search widens the default conversation pane");
   assert.equal(await page.locator("#sideSessionFilter").evaluate(input=>input===document.activeElement),true);
   await page.locator("#sideSessionFilter").fill("no matching conversation");
   await page.getByText("No matching conversations.",{exact:true}).waitFor();
@@ -58,7 +61,10 @@ module.exports = async function verifySidebar(app,page,workspace) {
   assert.equal(await page.locator("#chat article.search-hit").count(),0);
   assert.equal(await page.locator("#sideFilterToggle").getAttribute("aria-expanded"),"false");
   assert.equal(await page.locator("#sideFilterToggle").evaluate(button=>button===document.activeElement),true);
-  const peer=await openTab(app,()=>page.locator("#newConversationTab").click());
+  assert.equal(await sidebarWidth(),beforeSearch);
+  assert.ok(await page.locator("#centralTabs").isHidden());
+  const peer=await openTab(app,()=>page.locator("header #newConversationTab").press("Enter"));
+  await peer.locator("#centralTabs #newConversationTab").waitFor();
   try {
     await peer.locator("#modelList [data-model=sample]").waitFor({state:"attached"});
     await peer.locator("#prompt").fill("A second workspace conversation");

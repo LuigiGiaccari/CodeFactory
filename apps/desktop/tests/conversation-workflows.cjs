@@ -60,10 +60,16 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await fs.writeFile(path.join(project,"rail draft.txt"),longLine + "\n");
   await page.locator("#railDiffs").click();
   const diffList = page.locator("#projectDiffList");
+  const browseChanges = async () => {
+    await diffList.locator("button").first().waitFor({state:"attached"});
+    const collapsed = page.locator('#projectDiffFileToggle[aria-expanded="false"]');
+    if (await collapsed.isVisible()) await collapsed.click();
+  };
   for (const [file,kind,addition] of [
     ["rail notes.txt","staged","index version"], ["rail notes.txt","unstaged","working version"],
     ["rail draft.txt","untracked","untracked version"],
   ]) {
+    await browseChanges();
     await diffList.locator(`[data-path="${file}"][data-kind="${kind}"]`).click();
     await page.locator("#projectDiffPatch .diff-add").filter({hasText:addition}).waitFor();
     assert.equal(await page.locator("#projectDiffReview .diff-hunk").textContent(),"Line 1");
@@ -86,6 +92,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
       assert.equal(await page.locator("#projectDiffRaw").textContent(),expected.stdout);
       const filter = page.getByRole("searchbox",{name:"Filter changes by path"});
       const type = page.getByRole("combobox",{name:"Filter by change type"});
+      await browseChanges();
       await filter.fill("RAIL ");
       assert.deepEqual(await type.locator("option").allTextContents(),["All changes (4)","Staged (2)","Unstaged (1)","Untracked (1)"]);
       await type.selectOption("staged");
@@ -105,6 +112,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.match(await page.locator("#projectDiffReview .diff-add code").evaluate(code => getComputedStyle(code).fontFamily), /monospace/i);
   assert.ok(await page.locator("#projectDiffReview .diff-add code").evaluate(code =>
     code.clientHeight > parseFloat(getComputedStyle(code).lineHeight) * 2));
+  await browseChanges();
   await diffList.locator('[data-path="rail image.bin"]').click();
   await page.locator("#projectDiffReview .diff-note").filter({hasText:"Binary files"}).waitFor();
   await page.locator("#railFiles").click();

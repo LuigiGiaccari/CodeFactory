@@ -60,9 +60,16 @@ async function verify(frame,verifyFiles) {
   await filter.selectOption({label:"sample"});
   await dialog.locator('#inferenceChart [aria-pressed="true"][aria-label*=" · sample · "]').waitFor();
   assert.ok(await bars.count()<calls);
-  const rewrite=bars.filter({has:frame.locator("i.mix-write")});
+  const rewrite=dialog.getByRole("button",{name:/ · sample · suggestion · success · .*Cache write 20 · /});
   await rewrite.click();
-  assert.equal(await rewrite.locator("i").count(),4);
+  if (await frame.locator("#workspaceSidebar").count()) {
+    assert.equal(await dialog.locator("#inferenceChart").getAttribute("data-layout"),"rows");
+    assert.equal(await rewrite.locator('[data-label="Tokens"]').innerText(),"110");
+    assert.equal(await rewrite.locator('[data-label="Cost"]').innerText(),"USD 0.02 measured");
+  } else {
+    assert.equal(await rewrite.locator("i").count(),4);
+    assert.equal(await rewrite.locator("i.mix-write").count(),1);
+  }
   await dialog.locator("#inferenceDebug summary").click();
   const debug=JSON.parse(await dialog.locator("#inferenceJson").innerText());
   assert.equal(debug.model,"sample");

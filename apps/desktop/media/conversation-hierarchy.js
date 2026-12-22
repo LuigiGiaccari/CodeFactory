@@ -1,3 +1,43 @@
+function conversationTitlePrefixes(titles) {
+  const boundaries = new Map(), starts = new Map(), endings = new Map();
+  function count(map,text) { map.set(text,(map.get(text) || 0)+1); }
+  for (const title of titles) {
+    if (!boundaries.has(title)) {
+      const ends = [...title.matchAll(/[\s/\\:._–—-]+/gu)].map(match=>match.index+match[0].length);
+      boundaries.set(title,ends.filter(end=>end<title.length));
+    }
+    count(endings,title);
+    for (const end of boundaries.get(title)) {
+      count(starts,title.slice(0,end));
+      count(endings,title.slice(end));
+    }
+  }
+  const prefixes = new Map();
+  for (const [title,ends] of boundaries) {
+    let shared = 0;
+    for (const end of ends) {
+      // Shorten “May refunds” and “June refunds” only as far as the month.
+      if (starts.get(title.slice(0,end)) < 2 || endings.get(title.slice(end)) > 1) break;
+      shared = end;
+    }
+    prefixes.set(title,title.slice(0,shared));
+  }
+  return prefixes;
+}
+
+function setSidebarTitle(label,title,prefix) {
+  if (!prefix) {
+    if (label.childElementCount || label.textContent !== title) label.textContent = title;
+    return;
+  }
+  if (label.firstElementChild?.textContent === prefix && label.textContent === title) return;
+  const start = document.createElement("span"), tail = document.createElement("span");
+  start.className = "side-title-prefix";
+  start.textContent = prefix;
+  tail.textContent = title.slice(prefix.length);
+  label.replaceChildren(start,tail);
+}
+
 function sidebarGlyph(symbol) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
   svg.classList.add("ui-icon");
@@ -257,6 +297,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     // Keep controls connected during background refreshes so keyboard focus
     // and a pointer-down on a conversation survive metadata updates.
     const existing = new Map([...list.children].map(item=>[item.dataset.key,item]));
+    const prefixes = conversationTitlePrefixes(rows.map(row=>row.title || "New conversation"));
     for (const [index,row] of rows.entries()) {
       const key = activeList ? String(row.windowId) : JSON.stringify([row.folder,row.treeId,row.sessionId]);
       let item = existing.get(key);
@@ -282,7 +323,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       }
       const open = item.firstElementChild, title = row.title || "New conversation";
       const name = open.querySelector(".side-title");
-      if (name.textContent !== title) name.textContent = title;
+      setSidebarTitle(name,title,prefixes.get(title));
       open.setAttribute("aria-label",activeList ? "Show active conversation: "+title : title);
       if (activeList && row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");

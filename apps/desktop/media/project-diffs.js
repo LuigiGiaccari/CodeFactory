@@ -5,10 +5,58 @@ function createProjectDiffs(by, request, errorText, openFile) {
   const labels = {staged:"Staged", unstaged:"Unstaged", untracked:"Untracked"};
   const filter = by("projectDiffFilter"), kindFilter = by("projectDiffKind");
   const pages = by("projectDiffPages"), previous = by("projectDiffPrevious"), next = by("projectDiffNext");
+  const pane = by("projectDiffPane"), fileBar = by("projectDiffFileBar"), fileToggle = by("projectDiffFileToggle");
+  const previousFile = by("projectDiffFilePrevious"), nextFile = by("projectDiffFileNext");
+  const shortWindow = matchMedia("(max-height:680px)");
   const pageSize = 100;
   let workspaceKey, repository, sessionId, selected, visible = false, generation = 0;
   let groups, matches = [], offset = 0;
   let returnPoint;
+  let browsing = false;
+
+  function selectedIndex() {
+    return matches.findIndex(item => item.path === selected?.path && item.kind === selected.kind);
+  }
+  function updateFileBar() {
+    const index = selectedIndex();
+    const focused = document.activeElement;
+    fileBar.hidden = !shortWindow.matches || index < 0;
+    pane.toggleAttribute("data-file-collapsed",!fileBar.hidden && !browsing);
+    if (fileBar.hidden) {
+      if (fileBar.contains(focused) && visible) (list.querySelector('[aria-current]') || filter).focus();
+      return;
+    }
+    const repo = by("projectDiffRepository");
+    const name = (repo.options.length > 1 ? repo.selectedOptions[0].text+" · " : "")+selected.path;
+    by("projectDiffCurrentFile").textContent = name;
+    const position = labels[selected.kind]+" · "+(index+1)+" of "+matches.length;
+    by("projectDiffFilePosition").textContent = position;
+    fileToggle.title = name+" · "+position;
+    fileToggle.setAttribute("aria-label","Choose changed file: "+fileToggle.title);
+    fileToggle.setAttribute("aria-expanded",String(browsing));
+    previousFile.disabled = index === 0;
+    nextFile.disabled = index === matches.length-1;
+    if (pane.contains(focused) && (!focused.getClientRects().length || focused.disabled))
+      fileToggle.focus({preventScroll:true});
+  }
+  shortWindow.addEventListener("change",updateFileBar);
+  fileToggle.onclick = () => {
+    browsing = !browsing;
+    updateFileBar();
+  };
+  function stepFile(step) {
+    const index = selectedIndex()+step;
+    if (!matches[index]) return;
+    const pageStart = Math.floor(index/pageSize)*pageSize;
+    if (pageStart === offset) void open(list.children[index-offset].firstElementChild);
+    else {
+      offset = pageStart;
+      selected = matches[index];
+      showPage(true);
+    }
+  }
+  previousFile.onclick = () => stepFile(-1);
+  nextFile.onclick = () => stepFile(1);
 
   function report(message = "") {
     status.textContent = message;
@@ -166,6 +214,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
     button.setAttribute("aria-current","true");
     const {path,kind} = button.dataset;
     selected = {path,kind};
+    updateFileBar();
     showDiff("");
     report("Loading diff…");
     try {
@@ -184,6 +233,8 @@ function createProjectDiffs(by, request, errorText, openFile) {
     list.replaceChildren();
     showDiff("");
     groups = undefined;
+    matches = [];
+    updateFileBar();
     pages.hidden = true;
     filter.disabled = kindFilter.disabled = true;
     refresh.disabled = !workspaceKey;
@@ -216,7 +267,11 @@ function createProjectDiffs(by, request, errorText, openFile) {
       button.dataset.kind = kind;
       button.setAttribute("aria-controls",patch.id);
       button.append(filename,category);
-      button.onclick = () => open(button);
+      button.onclick = () => {
+        browsing = false;
+        if (button.hasAttribute("aria-current") && !patch.hidden) updateFileBar();
+        else void open(button);
+      };
       row.append(button);
       rows.append(row);
       if (selected?.path === path && selected.kind === kind) active = button;
@@ -229,10 +284,12 @@ function createProjectDiffs(by, request, errorText, openFile) {
     if (!matches.length) {
       generation++;
       selected = undefined;
+      updateFileBar();
       showDiff("");
       report(filter.value || kindFilter.value !== "all" ? "No changes match these filters." : "No working tree or staged changes.");
     } else if (active && !reloadPatch) {
       active.setAttribute("aria-current","true");
+      updateFileBar();
     } else {
       void open(active || list.querySelector("button"));
     }
@@ -258,7 +315,10 @@ function createProjectDiffs(by, request, errorText, openFile) {
     offset = Math.floor(Math.max(0,index)/pageSize)*pageSize;
     showPage(reloadPatch);
   }
-  filter.oninput = kindFilter.onchange = () => filterChanges();
+  filter.oninput = kindFilter.onchange = () => {
+    browsing = shortWindow.matches;
+    filterChanges();
+  };
   previous.onclick = () => { offset -= pageSize; showPage(); };
   next.onclick = () => { offset += pageSize; showPage(); };
   refresh.onclick = reload;
@@ -285,6 +345,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
       sessionId = session;
       returnPoint=undefined;
       selected = undefined;
+      browsing = false;
       filter.value = "";
       kindFilter.value = "all";
       void reload();

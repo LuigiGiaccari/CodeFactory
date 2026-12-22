@@ -761,15 +761,18 @@ export function createChatHost(api) {
           const instance=await getEngine();
           post("workflowChoices",{...reply,names:await instance.listWorkflows({workspace})});
         } catch (error) { post("workflowChoices",{...reply,error:error.message}); }
-      } else if (message.type === "expandWorkflow") {
+      } else if (message.type === "expandWorkflow" || message.type === "previewWorkflow") {
         if (!workspace || message.conversationKey!==conversationKey) return;
         const reply={conversationKey,ticket:message.ticket};
+        const preview=message.type==="previewWorkflow";
+        const response=preview ? "workflowPreview" : "workflowDraft";
         try {
           const instance=await getEngine();
-          const result=message.prompt==="/workflows" ? {names:await instance.listWorkflows({workspace})} :
+          const result=!preview && message.prompt==="/workflows" ? {names:await instance.listWorkflows({workspace})} :
             await instance.expandWorkflow({workspace,prompt:message.prompt});
-          post("workflowDraft",{...reply,result});
-        } catch (error) { post("workflowDraft",{...reply,error:error.message}); }
+          if (preview) post(response,{...reply,line:result?.draft.trimStart().split(/\r?\n/,1)[0].slice(0,300)});
+          else post(response,{...reply,result});
+        } catch (error) { post(response,{...reply,error:error.message}); }
       } else if (["memory","memorySave","memoryRemove","memorySetting"].includes(message.type)) {
         const instance=await getEngine();
         const fields={workspace,scope:message.scope,id:message.id,text:message.text,previousText:message.previousText};

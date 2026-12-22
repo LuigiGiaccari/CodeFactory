@@ -304,6 +304,24 @@ function inferenceHistory(by,desktop) {
   const groups=[["read","Cache read"],["write","Cache write"],["input","Uncached input"],["output","Output"],["unclassified","Unclassified"]];
   const modelKey=model => model == null ? "unknown" : "model:"+model;
   const number=value=>Number.isFinite(value)?value.toLocaleString():"unreported";
+  function tokens(call) {
+    const derived=call.usage?.inputTokens+call.usage?.outputTokens;
+    return number(call.usage?.totalTokens ?? (Number.isSafeInteger(derived) ? derived : undefined));
+  }
+  function callCost(call) {
+    return Number.isFinite(call.cost?.amount) ? call.cost.currency+" "+call.cost.amount.toLocaleString(undefined,{maximumSignificantDigits:6})+" "+call.cost.source : "Unknown";
+  }
+  function breakdown(usage,mix,includeUnclassified) {
+    const values=[usage?.cachedInputTokens,usage?.cacheWriteTokens,mix?.inputReported ? mix.input : undefined,usage?.outputTokens];
+    if (includeUnclassified) values.push(mix?.unclassified);
+    const reported=[], missing=[];
+    for (const [i,value] of values.entries()) {
+      const label=groups[i][1];
+      if (Number.isFinite(value) || !desktop) reported.push(label+" "+number(value));
+      else missing.push(label);
+    }
+    return {text:reported.join(" · "),missing:missing.join(", ")};
+  }
   function duration(ms) {
     if (!Number.isFinite(ms) || ms < 0) return "Not recorded";
     return ms < 1000 ? number(ms)+" ms" : (ms/1000).toLocaleString(undefined,{maximumFractionDigits:2})+" s";
@@ -325,19 +343,15 @@ function inferenceHistory(by,desktop) {
     }
     if (!call) return;
     by("singleInferenceModel").textContent=call.model || "Unattributed";
+    by("singleInferenceStatus").textContent=call.status || "Not recorded";
     by("singleInferenceDuration").textContent=duration(call.durationMs);
-    const derivedTotal=call.usage?.inputTokens+call.usage?.outputTokens;
-    by("singleInferenceTokens").textContent=number(call.usage?.totalTokens ?? (Number.isSafeInteger(derivedTotal) ? derivedTotal : undefined));
-    by("singleInferenceCost").textContent=Number.isFinite(call.cost?.amount) ?
-      call.cost.currency+" "+call.cost.amount.toLocaleString(undefined,{maximumSignificantDigits:6})+" "+call.cost.source : "Unknown";
-    by("singleInferenceFailed").hidden=call.status!=="failed";
+    by("singleInferenceTokens").textContent=tokens(call);
+    by("singleInferenceCost").textContent=callCost(call);
   }
   function describe(call) {
-    const mix=call.tokenMix, usage=call.usage;
-    const values=[usage?.cachedInputTokens,usage?.cacheWriteTokens,mix?.inputReported ? mix.input : undefined,usage?.outputTokens,mix?.unclassified];
-    return "Call "+call.index+" · "+(call.model || "Unattributed")+" · "+call.kind+" · "+call.status+" · Duration: "+duration(call.durationMs)+" · "+
-      groups.map(([,label],i)=>label+" "+number(values[i])).join(" · ")+
-      " · "+(Number.isFinite(call.cost?.amount) ? call.cost.currency+" "+call.cost.amount+" "+call.cost.source : "Cost unknown");
+    const mix=breakdown(call.usage,call.tokenMix,true);
+    return ["Call "+call.index,call.model || "Unattributed",call.kind,call.status,"Duration: "+duration(call.durationMs),
+      mix.text,Number.isFinite(call.cost?.amount) ? call.cost.currency+" "+call.cost.amount+" "+call.cost.source : "Cost unknown"].filter(Boolean).join(" · ");
   }
   function select(call) {
     selected=call?.index;
@@ -351,7 +365,17 @@ function inferenceHistory(by,desktop) {
         else if (bar.left<bounds.left) chart.scrollLeft+=bar.left-bounds.left;
       }
     }
-    by("inferenceDetails").textContent=call ? describe(call) : "";
+    const mix=breakdown(call?.usage,call?.tokenMix,true);
+    by("inferenceDetails").textContent=call ? (chart.dataset.layout==="rows" ? ["Call "+call.index,call.kind,mix.text].filter(Boolean).join(" · ") : describe(call)) : "";
+    if (desktop) {
+      const row=currentModels?.find(m=>modelKey(m.model)===selector.value) ?? cost;
+      const aggregate=row?.calls ? breakdown(row.tokens,row.tokenMix,false).missing : "";
+      const missing=call ? mix.missing : "";
+      const note=missing && missing===aggregate ? "Totals and selected call: "+missing :
+        [aggregate && "Totals: "+aggregate,missing && "Call "+call.index+": "+missing].filter(Boolean).join(". ");
+      by("inferenceMissingDetail").textContent=note;
+      by("inferenceMissing").hidden=!note;
+    }
     by("inferenceDebug").hidden=!call;
     by("inferenceJson").textContent=call ? JSON.stringify(call,null,2) : "";
   }
@@ -372,10 +396,12 @@ function inferenceHistory(by,desktop) {
     by("inferenceTotals").textContent=row ? number(row.calls)+" recorded calls · "+
       number(row.tokens?.totalTokens)+" total tokens · "+
       (sample?.input>0 ? (sample.hits/sample.input).toLocaleString(undefined,{style:"percent",maximumFractionDigits:1})+" cache hit rate" : "Cache hit rate unavailable") : "";
-    by("inferenceMix").textContent=row?.calls ? [
-      "Cache read "+number(row.tokens?.cachedInputTokens),"Cache write "+number(row.tokens?.cacheWriteTokens),
-      "Uncached input "+number(row.tokenMix?.inputReported ? row.tokenMix.input : undefined),"Output "+number(row.tokens?.outputTokens)
-    ].join(" · ") : "";
+    by("inferenceMix").textContent=row?.calls ? breakdown(row.tokens,row.tokenMix,false).text : "";
+    const matchingTotal=failedOnly ? failedCount : row?.calls;
+    const short=desktop && single.hidden && page.length>0 && matchingTotal<=6 && earlier==null && cursor==null;
+    chart.dataset.layout=short ? "rows" : "chart";
+    by("inferenceRowHead").hidden=!short;
+    by("inferenceHeading").textContent=short ? "Recorded calls" : "Tokens per inference";
     const total=call=>groups.reduce((sum,[key])=>sum+(call.tokenMix?.[key] || 0),0);
     const peak=Math.max(1,...page.map(total));
     chart.replaceChildren();
@@ -385,24 +411,33 @@ function inferenceHistory(by,desktop) {
       button.dataset.index=String(call.index);
       button.title=describe(call);
       button.setAttribute("aria-label",button.title);
-      for (const [key] of groups) {
-        const value=call.tokenMix?.[key];
-        if (!value) continue;
-        const segment=document.createElement("i");
-        segment.className="mix-"+(key==="unclassified"?"unknown":key);
-        segment.style.height=(100*value/peak)+"%";
-        button.append(segment);
-      }
-      if (!button.childElementCount) {
-        const marker=document.createElement("i");
-        marker.className="missing";
-        button.append(marker);
+      if (short) {
+        for (const [label,text] of [["Model","#"+call.index+"  "+(call.model || "Unattributed")],["Status",call.status],["Duration",duration(call.durationMs)],["Tokens",tokens(call)],["Cost",callCost(call)]]) {
+          const cell=document.createElement("span");
+          cell.dataset.label=label;
+          cell.textContent=text;
+          button.append(cell);
+        }
+        button.setAttribute("aria-label",button.title+" · Tokens "+tokens(call));
+      } else {
+        for (const [key] of groups) {
+          const value=call.tokenMix?.[key];
+          if (!value) continue;
+          const segment=document.createElement("i");
+          segment.className="mix-"+(key==="unclassified"?"unknown":key);
+          segment.style.height=(100*value/peak)+"%";
+          button.append(segment);
+        }
+        if (!button.childElementCount) {
+          const marker=document.createElement("i");
+          marker.className="missing";
+          button.append(marker);
+        }
       }
       button.onclick=()=>select(call);
       chart.append(button);
     }
     select(page.find(call=>call.index===selected) ?? page.at(-1));
-    const matchingTotal=failedOnly ? failedCount : row?.calls;
     by("inferencePage").textContent=loadingFilter ? "Loading calls…" : page.length ? "Calls "+page[0].index+"–"+page.at(-1).index+
       (selector.value || failedOnly ? " · "+number(page.length)+" of "+number(matchingTotal)+" matching "+(matchingTotal===1 ? "call" : "calls") : "") :
       failedOnly ? "No failed calls for this selection." : selector.value ? "No individual calls for this model." : "No individual calls recorded.";
@@ -410,11 +445,12 @@ function inferenceHistory(by,desktop) {
     by("newerInferences").hidden=!back.length;
   }
   chart.onkeydown=e=>{
-    if (!["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
+    const vertical=chart.dataset.layout==="rows";
+    if (!["ArrowLeft","ArrowRight","Home","End"].includes(e.key) && !(vertical && ["ArrowUp","ArrowDown"].includes(e.key))) return;
     const buttons=Array.from(chart.children), i=buttons.indexOf(e.target);
     if (i<0) return;
     e.preventDefault();
-    const next=e.key==="Home"?0:e.key==="End"?buttons.length-1:Math.max(0,Math.min(buttons.length-1,i+(e.key==="ArrowLeft"?-1:1)));
+    const next=e.key==="Home"?0:e.key==="End"?buttons.length-1:Math.max(0,Math.min(buttons.length-1,i+(e.key==="ArrowLeft" || e.key==="ArrowUp"?-1:1)));
     buttons[next].focus();
     buttons[next].click();
   };
