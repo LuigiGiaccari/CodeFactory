@@ -36,21 +36,25 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     page.setDefaultTimeout(10000);
     await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,id);
     await page.locator("#sideFiles").click();
-    const tree=page.locator("#sideTreeRepository"), picker=page.getByRole("combobox",{name:"Repository",exact:true});
+    const tree=page.locator("#sideTreeRepository"), picker=page.locator("#projectDiffPane").getByRole("combobox",{name:"Repository",exact:true});
+    const collapsedFiles=page.locator('#projectDiffFileToggle[aria-expanded="false"]');
     await tree.selectOption(secondary);
     await page.locator("#railDiffs").click();
-    assert.equal(await picker.inputValue(),secondary);
     await page.locator("#projectDiffReview").getByText("Shore count",{exact:true}).waitFor();
+    if (await collapsedFiles.isVisible()) await collapsedFiles.click();
+    assert.equal(await picker.inputValue(),secondary);
     await picker.selectOption("");
     await page.locator("#projectDiffReview").getByText("Harbor count",{exact:true}).waitFor();
+    if (await collapsedFiles.isVisible()) await collapsedFiles.click();
     await picker.selectOption(secondary);
     await page.locator("#projectDiffReview").getByText("Shore count",{exact:true}).waitFor();
     const jump=page.getByRole("button",{name:"Open count.txt at working line 1",exact:true});
     await jump.press("Enter");
     await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value==="Shore count\n");
     await page.locator("#backToDiff").click();
-    assert.equal(await picker.inputValue(),secondary);
     assert.ok(await jump.evaluate(node=>node===document.activeElement));
+    if (await collapsedFiles.isVisible()) await collapsedFiles.click();
+    assert.equal(await picker.inputValue(),secondary);
     await page.locator("#closeProjectTool").click();
     console.log("File diffs follows the Files repository, switches identical paths, opens the correct source line and returns to the same patch.");
 
