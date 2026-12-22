@@ -1080,7 +1080,7 @@
     heading.title = activeId ? "Rename conversation: " + heading.textContent : heading.textContent;
     const list = by("sideSessionList"), pinnedList = by("sidePinnedList");
     const oldAction = document.activeElement?.dataset.actionKey;
-    const query = filter.value.trim();
+    const query = search.hidden ? "" : filter.value.trim();
     let refocus;
     if (query) {
       const fragment = document.createDocumentFragment();
@@ -1118,6 +1118,7 @@
     updateLayout();
     search.hidden = false;
     filterToggle.setAttribute("aria-expanded", "true");
+    renderSessions();
     filter.focus();
     filter.select();
   }
@@ -2170,14 +2171,13 @@
         readingSearch={...context,index:m.focusIndex};
         filter.value=context.query;
         chatScope.value=context.scope;
-        search.hidden=false;
-        filterToggle.setAttribute("aria-expanded","true");
+        // A newly opened workspace keeps its normal sidebar until Back to search.
         expandedSearchGroups.clear();
         for (const key of context.expanded) expandedSearchGroups.add(key);
         searchNavigation.hidden=false;
         if (narrow.matches) collapse();
         if (refresh) updateSearch();
-      }
+      } else if (m.type==="resumed" && search.hidden && filter.value) closeFilter();
       if (recordedFile) closePreview();
       else if (!fileReader.hidden) setReader(false);
       setPreviewRepositories([]);

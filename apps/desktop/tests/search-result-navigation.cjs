@@ -35,7 +35,7 @@ module.exports = async function verifySearchNavigation(executablePath) {
     page.setDefaultTimeout(12000);
     await page.waitForFunction(id=>document.querySelector("#sessions").value===id,active);
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(720,650));
-    await page.waitForFunction(()=>innerWidth===720);
+    await page.waitForFunction(()=>innerWidth===720 && document.querySelector("#sideToggle").getAttribute("aria-expanded")==="false");
     await page.keyboard.press("Control+Shift+f");
     const query=page.locator("#sideSessionFilter");
     await query.fill("Tide");
@@ -66,6 +66,9 @@ module.exports = async function verifySearchNavigation(executablePath) {
     await list.locator(".side-match").filter({hasText:"Tide fourth"}).click();
     await expectHit("Tide fourth");
     assert.ok(await move(order.indexOf("Tide fourth")===0 ? -1 : 1).isDisabled());
+    await page.locator("#sideToggle").click();
+    assert.ok(await page.locator("#sideHierarchy").isVisible(),"Opening a hit in another workspace must keep its ordinary Chats hierarchy available");
+    await page.locator("#sideToggle").click();
     await controls.getByRole("button",{name:"Back to search"}).click();
     await list.locator(".side-match:focus").filter({hasText:"Tide fourth"}).waitFor();
     await query.fill("Project notes");
