@@ -6,6 +6,7 @@ import { searchTool, searchWorkspace } from "./search.js";
 import { readText, replacementFileLimit, textLimit, unchanged, validText } from "./text-file.js";
 import { prepareReplacement } from "./replacement.js";
 import { replacementDiff } from "./review-diff.js";
+import { guardWindowsStagingLink, openWriterLock } from "./private-json.js";
 
 export const workspaceTools = [
   searchTool,
@@ -53,13 +54,11 @@ export async function targetFile(root, ref, {literalGitPath=false}={}) {
 export async function lockEdit(file) {
   const key = process.platform === "win32" ? file.toLowerCase() : file;
   const lock = path.join(path.dirname(file),".codefactory-edit-" + createHash("sha256").update(key).digest("hex") + ".lock");
-  let handle;
-  try { handle = await fs.open(lock,"wx",0o600); }
+  try { return await openWriterLock(lock,{unlinkOnWindows:true}); }
   catch (error) {
     if (error.code === "EEXIST") throw new Error("Another edit holds this file's lock. Read the file again before retrying.");
     throw error;
   }
-  return async () => { await handle.close(); await fs.unlink(lock); };
 }
 
 export async function workspaceCall(call, root, approveEdit, signal, approveCommand, checkpoint,showMatchText=true) {
@@ -112,8 +111,18 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
   // user is reviewing; the second writer checks its reviewed version again.
   const unlock = await lockEdit(file);
   const tmp = path.join(path.dirname(file), ".codefactory-" + randomUUID());
+  // Creating a file publishes a second hard link. On Windows, closing this
+  // handle removes only the staging name even when an indexer scans the edit.
+  // A replacement renames the staged file itself and must keep it after close.
+  const deleteOnClose = !stat && process.platform === "win32";
+  let removeStaging, created = false;
   try {
-    await fs.writeFile(tmp, content, { flag: "wx", mode: stat?.mode ?? 0o600 });
+    const writer = await fs.open(tmp,"wx",stat?.mode ?? 0o600);
+    created = true;
+    try {
+      if (deleteOnClose) removeStaging = await guardWindowsStagingLink(tmp);
+      await writer.writeFile(content);
+    } finally { await writer.close(); }
     await checkTarget();
     if (original !== undefined) {
       if (await readText(file,stat,{},signal,replacementFileLimit) !== original) throw new Error("The file changed during approval. Request a new edit.");
@@ -126,7 +135,10 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
     else await fs.link(tmp, file);
     await finish?.();
   } finally {
-    try { await fs.rm(tmp,{force:true}); }
+    try {
+      if (removeStaging) await removeStaging();
+      else if (created) await fs.rm(tmp,{force:true});
+    }
     finally { await unlock(); }
   }
   return replacement ? "Replaced text in " + args.path + " at line " + replacement.line + "." : "Wrote " + args.path;

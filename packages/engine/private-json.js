@@ -22,15 +22,44 @@ export async function readJson(file, fallback) {
   catch (error) { if (error.code === "ENOENT") return fallback; throw error; }
 }
 
+// Some Electron versions omit the JS export. Their Windows libuv still
+// accepts its UV_FS_O_TEMPORARY flag (0x0040) on numeric opens.
+const deleteOnClose = constants.UV_FS_O_TEMPORARY ?? 0x0040;
+
+async function removeWindowsEditName(file,handle) {
+  try {
+    // Drop the directory entry immediately even if a delete-sharing reader
+    // outlives us. Delete-on-close alone waits for that reader to close.
+    const [held,named] = await Promise.all([handle.stat({bigint:true}),fs.lstat(file,{bigint:true})]);
+    if (held.dev === named.dev && held.ino === named.ino) await fs.unlink(file);
+  } catch (error) {
+    // The kernel still owns cleanup of the original name on close.
+    if (!["ENOENT","EPERM","EACCES","EBUSY"].includes(error.code)) throw error;
+  } finally { await handle.close(); }
+}
+
+export async function guardWindowsStagingLink(file) {
+  // Open the existing file. Creating it with this flag would
+  // also set FILE_ATTRIBUTE_TEMPORARY on the user's published hard link.
+  for (let pause = 10; ; pause *= 2) {
+    try {
+      const handle = await fs.open(file,constants.O_RDONLY | deleteOnClose);
+      return () => removeWindowsEditName(file,handle);
+    }
+    catch (error) {
+      if (!["EBUSY","EPERM","EACCES"].includes(error.code) || pause > 320) throw error;
+      await delay(pause);
+    }
+  }
+}
+
 // Windows closes this handle even if the application exits before its finally
 // block. The kernel removes exactly the file created by this writer.
-export async function openWriterLock(lock) {
+export async function openWriterLock(lock,{unlinkOnWindows=false}={}) {
   const windows = process.platform === "win32";
-  // Some Electron versions omit the JS export. Their Windows libuv still
-  // accepts its UV_FS_O_TEMPORARY flag (0x0040) on numeric opens.
-  const temporary = constants.UV_FS_O_TEMPORARY ?? 0x0040;
-  const flags = windows ? constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | temporary : "wx";
+  const flags = windows ? constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | deleteOnClose : "wx";
   const handle = await fs.open(lock,flags,0o600);
+  if (windows && unlinkOnWindows) return () => removeWindowsEditName(lock,handle);
   return async () => {
     await handle.close();
     if (!windows) await fs.unlink(lock);
