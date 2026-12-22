@@ -251,6 +251,8 @@ module.exports = async function verifyProjects(app,page,home) {
   await emptyGroup.getByText("No saved conversations.",{exact:true}).waitFor();
   await emptyToggle.press("Space");
   assert.equal(await emptyToggle.getAttribute("aria-expanded"),"false");
+  await require("./conversation-filing.cjs")(page,{title:"Review the calibration",sessionId:calibrationId,
+    owner:{id,name:design},destination:{id:otherId,name:other}});
   const archived = standalone.getByRole("button",{name:"Archived design discussion",exact:true});
   const archivedKey = await archived.locator("..").getAttribute("data-key");
   const duplicateCheck = await standalone.evaluateHandle((group,key)=>{

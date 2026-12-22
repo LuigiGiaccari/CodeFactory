@@ -83,7 +83,7 @@ function showSidebarPin(button,pinned) {
 
 function showSidebarStatus(button,row,draftHelp="",updated="") {
   const live = {"Running":"running","Approval needed":"waiting","Answer needed":"waiting"};
-  const outcomes = {complete:row.unread ? ["unread","Unread reply"] : ["complete",row.reviewed ? "Reviewed" : "Reply read"],
+  const outcomes = {complete:row.unread ? ["unread",row.unread === "manual" ? "Marked unread" : "Unread reply"] : ["complete",row.reviewed ? "Reviewed" : "Reply read"],
     failed:["failed","Failed"],cancelled:["stopped","Stopped"]};
   const [symbol,label] = live[row.status] ? [live[row.status],row.status] :
     row.firstDraft ? ["draft","Draft"] : row.outcome === "complete" && row.unread ? outcomes.complete :
@@ -116,7 +116,8 @@ function showSidebarStatus(button,row,draftHelp="",updated="") {
 
 function showSidebarUnread(button,unread) {
   button.toggleAttribute("data-unread",!!unread);
-  if (unread) button.setAttribute("aria-description",["Unread",button.getAttribute("aria-description")].filter(Boolean).join(" · "));
+  if (unread && !button.querySelector('[data-status="unread"]'))
+    button.setAttribute("aria-description",[unread === "manual" ? "Marked unread" : "Unread reply",button.getAttribute("aria-description")].filter(Boolean).join(" · "));
 }
 
 function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer) {

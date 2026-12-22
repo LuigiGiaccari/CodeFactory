@@ -62,8 +62,8 @@ async function sessionDirectorySnapshot(home,workspace) {
 
 async function sidebarFields({dir,entries},stem,title) {
   if (entries.has(stem+".title")) title = await fs.readFile(path.join(dir,stem+".title"),"utf8");
-  const {unread,section,sidebarProjectId} = entries.has(stem+".sidebar") ? await readJson(path.join(dir,stem+".sidebar"),{}) : {};
-  return {title,...(entries.has(stem+".pin") && {pinned:true}),...(unread && {unread}),...(section && {section}),
+  const {section,sidebarProjectId} = entries.has(stem+".sidebar") ? await readJson(path.join(dir,stem+".sidebar"),{}) : {};
+  return {title,...(entries.has(stem+".pin") && {pinned:true}),...(section && {section}),
     ...(sidebarProjectId !== undefined && {sidebarProjectId})};
 }
 
@@ -132,9 +132,9 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
       if (error.code !== "ENOENT") throw error; // Deleted since the directory snapshot.
     }) : session;
     if (!display || (current && includeSession && !includeSession(display))) continue;
-    const {title,pinned,unread,section,sidebarProjectId} = display;
+    const {title,pinned,section,sidebarProjectId} = display;
     const titleMatch = before === undefined && !evidenceFor && match(title || "");
-    const group = {sessionId,title,...(pinned && {pinned}),...(unread && {unread}),...(section && {section}),
+    const group = {sessionId,title,...(pinned && {pinned}),...(section && {section}),
       ...(sidebarProjectId !== undefined && {sidebarProjectId}),titleMatch,matches:[]};
     if (titleMatch) {
       if (count === limit) return full();
@@ -293,14 +293,12 @@ export async function replyFollowup(home,{workspace,sessionId,replyIndex},change
 // Keep each sidebar preference independent of the conversation writer. An
 // active turn can save its journal without overwriting a rename or a pin.
 export async function organizeSession(home, workspace, {sessionId,action,title,destinationProjectId,section}) {
-  if (["markUnread","markRead","moveSection","moveProject"].includes(action)) {
+  if (action === "moveSection" || action === "moveProject") {
     if (action === "moveProject" && destinationProjectId !== null &&
         (typeof destinationProjectId !== "string" || !validId.test(destinationProjectId))) throw Error("Choose a saved project.");
     if (action === "moveSection" && (typeof section !== "string" || section.trim().length > 100 || /[\p{Cc}]/u.test(section)))
       throw Error("Enter a section name of up to 100 characters on one line.");
     return withSessionMetadata(home,workspace,sessionId,stem=>updateFile(stem+".sidebar",{},filing=>{
-      if (action === "markUnread") filing.unread = true;
-      if (action === "markRead") delete filing.unread;
       if (action === "moveProject") {
         filing.sidebarProjectId = destinationProjectId;
         delete filing.section;
@@ -334,14 +332,6 @@ export async function renamedConversationTitle(home, workspace, sessionId) {
 
 export async function hasConversationRename(home, workspace, sessionId) {
   return (await renamedConversationTitle(home,workspace,sessionId)) !== undefined;
-}
-
-export async function markSessionOpened(home,workspace,sessionId) {
-  if (!validId.test(sessionId)) return false;
-  const {dir} = await location(home,workspace);
-  if (!(await readJson(path.join(dir,sessionId+".sidebar"),{})).unread) return false;
-  await organizeSession(home,workspace,{sessionId,action:"markRead"});
-  return true;
 }
 
 export { publishJournal };

@@ -142,23 +142,33 @@ async function initialize() {
     const project = settings.projects?.find(item => item.id === projectId);
     return JSON.stringify([workspaceIdentity(project,folder),treeId || null,sessionId]);
   }
-  function storeUnreadReply(chat,sessionId,index,expected) {
-    const key = replyKey(chat.projectId(),chatLocation(chat),sessionId);
+  function withReadState(row,projectId=row.projectId,location=row) {
+    const state = settings.unreadReplies?.[replyKey(projectId,location,row.sessionId)];
+    return {...row,unread:state === "manual" ? "manual" : Number.isSafeInteger(state)};
+  }
+  function storeReadState(projectId,location,sessionId,state,expected) {
+    const key = replyKey(projectId,location,sessionId);
     return save(current => {
       const unreadReplies = {...current.unreadReplies};
-      if (index !== undefined) unreadReplies[key] = index;
+      if (state !== undefined) unreadReplies[key] = state;
       else if (expected === undefined || unreadReplies[key] === expected) delete unreadReplies[key];
       return {unreadReplies};
-    }).then(attentionChanged);
+    }).then(async () => {
+      attentionChanged();
+      announceProjectHistory(undefined,true);
+      await Promise.all([...conversations.values()].filter(chat=>replyKey(chat.projectId(),chatLocation(chat),sessionId) === key)
+        .map(chat=>chat.refreshHistory()));
+    });
   }
   function publishTabs() {
     for (const [win,active] of activeByWindow) {
       const members = tabsIn(win);
       const tabs = members.map(chat => {
         const sessionId = chat.host.activeSession({includeRunning:true});
-        const unreadIndex = settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),sessionId)];
+        const state = settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),sessionId)];
         return {id:chat.contents.id, title:chat.title || chat.attention?.title || "New conversation",
-          status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,unreadIndex};
+          status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,
+          unreadIndex:Number.isSafeInteger(state) ? state : undefined,markedUnread:state === "manual"};
       });
       for (const chat of members) {
         const peerRunning = [...conversations.values()].some(other => other.host.isRunning() && sameSavedChat(chat,other));
@@ -435,6 +445,7 @@ async function initialize() {
       }
       const result = await conversationSearchPage(locationsToSearch,request.query,controller.signal,searchSessions,cursor,scope === "archived");
       controller.signal.throwIfAborted();
+      result.groups = result.groups.map(row=>withReadState(row));
       return finishSearchPage(chat,"chatSearchPage",key,result);
     } catch (error) {
       if (controller.signal.aborted) return {groups:[],truncated:false};
@@ -503,6 +514,14 @@ async function initialize() {
       return;
     }
     if (request.action === "moveProject" && request.destinationProjectId !== null) projectById(settings,request.destinationProjectId);
+    if (request.action === "markUnread" || request.action === "markRead") {
+      const location = scoped ? request : chatLocation(chat);
+      const key = replyKey(projectId,location,request.sessionId);
+      const expected = settings.unreadReplies?.[key];
+      await withSessionMetadata(home,workspace,request.sessionId,()=>storeReadState(projectId,location,request.sessionId,
+        request.action === "markUnread" ? "manual" : undefined,expected));
+      return;
+    }
     await withWorktreeRun(home,workspace,() => request.action === "reviewed"
       ? acknowledgeAttention(home,workspace,request) : organizeSession(home,workspace,request));
     announceProjectHistory(projectId,true);
@@ -740,7 +759,7 @@ async function initialize() {
     if (msg?.type === "readReply") {
       if (chat === activeByWindow.get(chat.win) && chat.win.isFocused() && chat.host.activeSession() === msg.sessionId &&
           Number.isSafeInteger(msg.index) && settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),msg.sessionId)] === msg.index)
-        void trackAction("readReply",storeUnreadReply(chat,msg.sessionId,undefined,msg.index)).catch(error =>
+        void trackAction("readReply",storeReadState(chat.projectId(),chatLocation(chat),msg.sessionId,undefined,msg.index)).catch(error =>
           chat.send({type:"error",background:true,message:error.message}));
     } else if (msg?.type === "newConversationTab") {
       void trackAction("openConversationTab",openConversation(chat.workspace(),true,chat.projectId(),chatLocation(chat),chat.win)).catch(error =>
@@ -801,7 +820,7 @@ async function initialize() {
   const {selectionFromPreview,reviewImage,readImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readTextPage} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
-  const {dataHome,listSessions,searchSessions,organizeSession,markSessionOpened,readManifest,readHistoryPage,renamedConversationTitle,acknowledgeAttention,withSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const {dataHome,listSessions,searchSessions,organizeSession,withSessionMetadata,readManifest,readHistoryPage,renamedConversationTitle,acknowledgeAttention,withSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const {exportConversation} = await import(pathToFileURL(path.join(__dirname,"engine/transcript.js")).href);
   const {createProjectConversation,selectedProjectRoots} = await import(pathToFileURL(path.join(__dirname,"engine/project-context.js")).href);
   const {setWorkspaceStorageAliases,projectRootPaths} = await import(pathToFileURL(path.join(__dirname,"engine/workspace-storage.js")).href);
@@ -935,8 +954,7 @@ async function initialize() {
     const current = roots[peers.indexOf(origin)];
     const archived = [];
     const [standalone,...projects] = groups.map(group => ({id:group.id,name:group.name,missing:group.missing,sessions:group.sessions.flatMap(({physical,...session}) => {
-      const unread = Number.isSafeInteger(settings.unreadReplies?.[replyKey(group.id,session,session.sessionId)]);
-      const row = {...session,projectId:group.id,unread:unread || session.unread,currentWorkspace:group.id === projectId &&
+      const row = {...withReadState(session,group.id),projectId:group.id,currentWorkspace:group.id === projectId &&
         current === physical};
       if (row.archived) {
         archived.push({...row,projectName:group.name});
@@ -1058,13 +1076,10 @@ async function initialize() {
   }
   async function readOpenedChat(chat,sessionId) {
     if (!chat || !sessionId) return;
-    const workspace = publishedWorkspace(chat), home = chat.sessionHome(), projectId = chat.projectId();
-    if (!workspace || chat.host.activeSession({includeRunning:true}) !== sessionId) return;
-    if (await markSessionOpened(home,workspace,sessionId)) {
-      announceProjectHistory(projectId,true);
-      await Promise.all([...conversations.values()].filter(other=>other.sessionHome() === home && publishedWorkspace(other) === workspace)
-        .map(other=>other.refreshHistory()));
-    }
+    if (!publishedWorkspace(chat) || chat.host.activeSession({includeRunning:true}) !== sessionId) return;
+    const projectId = chat.projectId(), location = chatLocation(chat);
+    if (settings.unreadReplies?.[replyKey(projectId,location,sessionId)] === "manual")
+      await storeReadState(projectId,location,sessionId,undefined,"manual");
   }
   ipcMain.handle("codefactory:focus-sidebar-conversation",async (event,windowId) => {
     if (!fromChat(event)) throw Error("Open a Desktop window to select a conversation.");
@@ -1077,7 +1092,7 @@ async function initialize() {
     if (!fromChat(event)) throw Error("Open a Desktop window to view project conversations.");
     const project = projectById(settings,id);
     const {sessions,locations,missing} = filedProjectHistory(await sidebarGroups(),project.id);
-    return {sessions,locations:publicLocations(locations),missing};
+    return {sessions:sessions.map(row=>withReadState(row)),locations:publicLocations(locations),missing};
   });
   ipcMain.handle("codefactory:search-project", async (event, id, query, scope, continuation) => {
     const chat = fromChat(event);
@@ -1093,6 +1108,7 @@ async function initialize() {
       const catalog = filedProjectHistory(await sidebarGroups(),id);
       const results = await searchProjectSessions(project,home,query,controller.signal,searchSessions,worktreeActions({home}).worktrees,scope,cursor,catalog);
       controller.signal.throwIfAborted();
+      results.rows = results.rows.map(row=>withReadState(row));
       return finishSearchPage(chat,"projectSearchPage",key,results);
     } finally { if (chat.projectSearch === controller) chat.projectSearch = undefined; }
   });
@@ -1186,6 +1202,7 @@ async function initialize() {
     };
     const send = msg => {
       if (msg.type === "ready" || msg.type === "sidebarSessions") {
+        if (msg.sessions) msg = {...msg,sessions:msg.sessions.map(row=>withReadState(row,chat.projectId(),chatLocation(chat)))};
         const id = msg.type === "ready" ? msg.sessionId : host.activeSession({includeRunning:true});
         const title = msg.sessions?.find(row => row.sessionId === id)?.title;
         if (title !== chat.title || id !== chat.tabSessionId) {
@@ -1467,8 +1484,8 @@ async function initialize() {
           chat.attention = undefined;
           const id = host.activeSession();
           const index = msg.outcome === "complete" ? msg.replyIndex : undefined;
-          if (id && (Number.isSafeInteger(index) || settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),id)] !== undefined))
-            void trackAction("unreadReply",storeUnreadReply(chat,id,index)).catch(error =>
+          if (id && (Number.isSafeInteger(index) || Number.isSafeInteger(settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),id)])))
+            void trackAction("unreadReply",storeReadState(chat.projectId(),chatLocation(chat),id,index)).catch(error =>
               send({type:"error",background:true,message:error.message}));
           attentionChanged();
         }
@@ -1551,7 +1568,7 @@ async function initialize() {
       conversationListChanged: () => announceProjectHistory(currentProjectId,true),
       deleteConversationDraft: async (draftKey,workspace,sessionId) => {
         if (settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),sessionId)] !== undefined)
-          await storeUnreadReply(chat,sessionId,undefined);
+          await storeReadState(chat.projectId(),chatLocation(chat),sessionId,undefined);
         for (const other of conversations.values()) {
           if (other === chat) continue;
           other.host.discardAttachmentDraft(draftKey);
