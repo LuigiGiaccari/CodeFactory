@@ -368,7 +368,14 @@ function createAttachmentChips(by, post, review) {
     if (message.type === "chooseChatRemoval") {
       removalRequest = message;
       by("chatRemovalTitle").textContent = message.title;
-      if (api.secondary) by("chatRemovalHelp").textContent = "Restore an archived conversation from Archived chats. Reopen it in this tab to continue its private draft. Deleting permanently removes the conversation and its draft.";
+      const archive = message.choice !== "delete", remove = message.choice !== "archive";
+      removalDialog.querySelector('[value="archive"]').hidden = !archive;
+      removalDialog.querySelector('[value="delete"]').hidden = !remove;
+      by("chatRemovalHeading").textContent = archive && remove ? "Archive or delete this conversation?"
+        : archive ? "Archive this conversation?" : "Delete this conversation?";
+      const archiveHelp = "Restore an archived conversation from Archived chats." +
+        (api.secondary ? " Reopen it in this tab to continue its private draft." : "");
+      by("chatRemovalHelp").textContent = [archive && archiveHelp,remove && "Deleting permanently removes the conversation and its draft."].filter(Boolean).join(" ");
       if (!removalDialog.open) removalDialog.showModal();
     } else if (removalDialog.open && (message.type === "clear" ||
         (message.type === "dismissChatRemoval" && message.conversationKey === removalRequest?.conversationKey))) {

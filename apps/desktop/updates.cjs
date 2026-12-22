@@ -49,36 +49,39 @@ const turns = new Set(["run", "executePlan", "takeScheduled"]);
 
 function createDesktopActivity() {
   const pending = new Map();
-  let jobRevision = 0, draining = false, closeAfterDrafts;
+  const draftWindows = new Map(), closeAfterDrafts = new Map();
+  let jobRevision = 0, draining = false;
 
-  async function track(type, action) {
+  async function track(type, action, win) {
     // A turn may launch a detached job and finish while the native worker probe is pending.
     if (turns.has(type) || type === "jobStart") jobRevision++;
     pending.set(action, type);
+    if (type === "closeSavedConversationTab") draftWindows.set(action,win);
     try { return await action; }
     catch (error) {
       // Keep the editor that owns a failed save available for retry, even
       // if this tab began saving after the user requested the window close.
-      if (type === "closeSavedConversationTab") closeAfterDrafts = undefined;
+      if (type === "closeSavedConversationTab") closeAfterDrafts.delete(win);
       throw error;
     } finally {
       pending.delete(action);
-      if (closeAfterDrafts && !hasPendingDraftSave()) {
-        const close = closeAfterDrafts;
-        closeAfterDrafts = undefined;
+      draftWindows.delete(action);
+      if (closeAfterDrafts.has(win) && !hasPendingDraftSave(win)) {
+        const close = closeAfterDrafts.get(win);
+        closeAfterDrafts.delete(win);
         close();
       }
     }
   }
 
-  function hasPendingDraftSave() {
-    return [...pending.values()].includes("closeSavedConversationTab");
+  function hasPendingDraftSave(win) {
+    return [...draftWindows.values()].includes(win);
   }
 
-  function willCloseWindow(event, close, closing) {
-    if (!hasPendingDraftSave()) return closing();
+  function willCloseWindow(event, close, closing, win) {
+    if (!hasPendingDraftSave(win)) return closing();
     event.preventDefault();
-    closeAfterDrafts = close;
+    closeAfterDrafts.set(win,close);
   }
 
   function willQuit(event, quit, exiting) {

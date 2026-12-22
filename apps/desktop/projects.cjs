@@ -129,10 +129,11 @@ async function conversationSearchPage(locations,query,signal,searchSessions,curs
   if (start < 0) throw Error("The search location changed. Search again.");
   for (let index = start; index < locations.length; index++) {
     signal.throwIfAborted();
-    const {home,workspace,...location} = locations[index];
+    const {home,workspace,includeSession,...location} = locations[index];
     let found;
     try {
-      found = await searchSessions(home,workspace,query,signal,{limit:remaining,paged:true,archivedOnly,cursor:index === start ? cursor?.within : undefined});
+      found = await searchSessions(home,workspace,query,signal,{limit:remaining,paged:true,archivedOnly,includeSession,
+        cursor:index === start ? cursor?.within : undefined});
     } catch (error) { if (disconnected(error)) continue; throw error; }
     for (const group of found.groups) {
       groups.push({...group,...location});
@@ -143,21 +144,49 @@ async function conversationSearchPage(locations,query,signal,searchSessions,curs
   return {groups};
 }
 
-async function searchProjectSessions(project,home,query,signal,searchSessions,worktrees,scope,cursor) {
+async function searchProjectSessions(project,home,query,signal,searchSessions,worktrees,scope,cursor,catalog) {
   const rows = [];
-  const {locations,missing} = await projectLocations(project,worktrees);
-  if (scope != null && (!project.folders.includes(scope.folder) ||
+  const {locations,missing} = catalog || await projectLocations(project,worktrees);
+  if (scope != null && (!locations.some(location=>location.folder === scope.folder) ||
       (scope.treeId != null && !locations.some(location => location.folder === scope.folder && location.treeId === scope.treeId))))
     throw Error("That search location is unavailable. Choose another folder or worktree.");
   const selected = locations.filter(location => !scope || (location.folder === scope.folder && (!scope.treeId || location.treeId === scope.treeId)));
-  const page = await conversationSearchPage(selected.map(location=>({...location,home})),query,signal,searchSessions,cursor);
+  const page = await conversationSearchPage(selected.map(location=>({home,...location})),query,signal,searchSessions,cursor);
   for (const {titleMatch,matches,...chat} of page.groups) {
     if (titleMatch) rows.push({...chat,snippet:titleMatch});
     for (const hit of matches) rows.push({...chat,...hit});
   }
-  return {rows,locations,missing,truncated:!!page.nextCursor,nextCursor:page.nextCursor};
+  return {rows,locations:publicLocations(locations),missing,truncated:!!page.nextCursor,nextCursor:page.nextCursor};
 }
 
-module.exports = {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
+function publicLocations(locations) {
+  const seen = new Set();
+  return locations.filter(location=>{
+    const key = JSON.stringify([location.folder,location.treeId]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).map(({folder,treeId,treeLabel})=>({folder,treeId,treeLabel}));
+}
+
+// Filing changes where a conversation is listed. Its navigation target always
+// identifies the project and workspace that own its journal and permissions.
+function filedProjectHistory(groups,id) {
+  const sessions = [], locations = [];
+  const projectIds = new Set(groups.map(group=>group.id));
+  for (const group of groups) {
+    const includeSession = row => (projectIds.has(row.sidebarProjectId) ? row.sidebarProjectId : group.id) === id;
+    const filed = group.sessions.filter(row=>!row.archived && includeSession(row));
+    sessions.push(...filed.map(row=>({...row,projectId:group.id})));
+    const foreign = new Set(filed.map(row=>row.physical));
+    for (const {physical,...location} of group.locations) {
+      if (group.id === id || foreign.has(physical)) locations.push({...location,projectId:group.id,home:group.home,includeSession});
+    }
+  }
+  sessions.sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
+  return {sessions,locations,missing:groups.find(group=>group.id === id)?.missing || []};
+}
+
+module.exports = {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome, filedProjectHistory, publicLocations,
   workspaceIdentity, projectLocations, projectSessions, conversationSearchPage, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder,
   removeProjectFolder, undoProjectFolderRemoval};

@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { deleteSession, insertImportedSession, listSessions, organizeSession, preferenceStem, readSession,
+import { deleteSession, insertImportedSession, listSessions, markSessionOpened, organizeSession, preferenceStem, readSession,
   searchSessions, withSession } from "../packages/engine/sessions.js";
 
 async function fixture(t) {
@@ -61,6 +61,34 @@ for (const archivedOnly of [false,true]) test(`subsequent search pages refresh a
   assert.equal(group.matches.length,59);
 });
 
+test("filing and unread state survive a journal save and remain scoped to the original conversation",async t=>{
+  const {home,workspace,other,add,sessionId}=await fixture(t);
+  await add(other);
+  const organize = options=>organizeSession(home,workspace,{sessionId,...options});
+  const row = async ()=>(await listSessions(home,workspace))[0];
+  const project = randomUUID();
+  await Promise.all([organize({action:"markUnread"}),organize({action:"moveProject",destinationProjectId:project})]);
+  await organize({action:"moveSection",section:"  Later  "});
+  await withSession(home,workspace,sessionId,async (_session,_root,save)=>save());
+  assert.equal((await row()).unread,true);
+  assert.equal((await row()).section,"Later");
+  assert.equal((await row()).sidebarProjectId,project);
+  const search = includeSession=>searchSessions(home,workspace,"Message",undefined,{includeSession});
+  const [hit] = (await search(row=>row.sidebarProjectId === project)).groups;
+  assert.equal(hit.unread,true);
+  assert.equal(hit.section,"Later");
+  assert.deepEqual((await search(row=>row.sidebarProjectId !== project)).groups,[]);
+  assert.equal((await listSessions(home,other))[0].sidebarProjectId,undefined);
+  assert.equal(await markSessionOpened(home,other,sessionId),false);
+  assert.equal(await markSessionOpened(home,workspace,sessionId),true);
+  assert.equal((await row()).unread,undefined);
+  await organize({action:"moveProject",destinationProjectId:null});
+  assert.equal((await row()).sidebarProjectId,null);
+  assert.equal((await row()).section,undefined);
+  await assert.rejects(organize({action:"moveProject",destinationProjectId:"bad"}),/project/);
+  await assert.rejects(organize({action:"moveSection",section:"two\nlines"}),/section name/);
+});
+
 test("deletion removes only this workspace's conversation records, including deterministic import preferences",async t=>{
   const {home,workspace,other,record,add,sessionId,stem,folder}=await fixture(t);
   await assert.rejects(deleteSession(home,other,sessionId),/not found/i);
@@ -68,7 +96,7 @@ test("deletion removes only this workspace's conversation records, including det
   assert.equal((await add(other)).sessionId,sessionId);
   const {sessionId:retained}=await add(workspace,"retained");
   await fs.writeFile(path.join(workspace,"work.txt"),"preserve");
-  for (const suffix of ["title","pin","archived","reviewed","followup","followup-1","issue-reporting","schedule"])
+  for (const suffix of ["title","pin","archived","reviewed","sidebar","followup","followup-1","issue-reporting","schedule"])
     await fs.writeFile(stem+"."+suffix,"old");
   for (const kind of ["plans","mail"]) {
     await fs.mkdir(folder(kind),{recursive:true});

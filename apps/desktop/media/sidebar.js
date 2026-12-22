@@ -447,7 +447,7 @@
     syncSidebarSize();
     projectDiffs.setVisible(projectTool === "diffs");
     setProjectsVisible(sidebarOpen && view === "projects");
-    hierarchy.setVisible(sidebarOpen && view === "conversations");
+    hierarchy.setVisible(sidebarOpen && (view === "conversations" || view === "projects"));
     refreshVisibleWatches();
     updateBrowserBounds();
   }
@@ -505,72 +505,14 @@
   const expandedSearchGroups = new Set();
   const searchNavigation = by("chatSearchNavigation");
   let readingSearch;
-  const rowMenu = by("sideRowMenu");
   const renameDialog = by("sideNameDialog");
   const nameInput = by("sideNameInput");
-  let menuFor, reviewRevision, renaming;
-
-  function actionsButton(session,source="local") {
-    const {sessionId,folder,treeId} = session;
-    const target = source === "local" ? {sessionId,workspaceKey} : {sessionId,projectId:session.projectId ?? null,folder,treeId};
-    const key = JSON.stringify([source,target,session.index]);
-    const trigger = button("⋯",() => {
-      if (rowMenu.matches(":popover-open") && menuFor?.key === key) {
-        rowMenu.hidePopover();
-        return;
-      }
-      if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();
-      menuFor = {key,target,status:source === "project" ? by("projectChatActionStatus") : by("sideOrganizeStatus")};
-      showActionState(trigger);
-      trigger.setAttribute("aria-expanded","true");
-      menuFor.status.textContent = "";
-      rowMenu.showPopover({source:trigger});
-      by("sideNameAction").focus();
-    });
-    label(trigger,(source === "active" ? "Actions for active conversation " : "Actions for ")+(session.title || "Untitled conversation"));
-    trigger.className = ["local","search"].includes(source) ? "side-row-actions" : "side-scoped-actions";
-    trigger.dataset.actionKey = key;
-    if (source === "local") trigger.dataset.actionsFor = sessionId;
-    trigger.setAttribute("aria-haspopup","menu");
-    trigger.setAttribute("aria-controls","sideRowMenu");
-    trigger.rowSession = session;
-    const open = menuFor?.key === key && rowMenu.matches(":popover-open");
-    trigger.setAttribute("aria-expanded",String(open));
-    if (open) showActionState(trigger);
-    return trigger;
+  let renaming;
+  const conversationMenu = createConversationMenu({by,api,workspace:() => workspaceKey,
+    hierarchy:() => hierarchy,openName:openRename,errorText});
+  function actionsButton(session,source) {
+    return conversationMenu.controls(session,source);
   }
-  function showActionState(trigger) {
-    const session = trigger.rowSession;
-    const result = menuFor.target.workspaceKey ? hierarchy.status(session.sessionId) : session;
-    reviewRevision = result && !result.reviewed && (!result.status || result.status === "Open") &&
-      ["complete","cancelled","failed"].includes(result.outcome) ? result.updatedAt : undefined;
-    by("sideReviewAction").hidden = !reviewRevision;
-    by("sidePinAction").textContent = session.pinned ? "Unpin" : "Pin";
-  }
-  function triggerFor(key) {
-    return by("workspaceSidebar").querySelector('[data-action-key="'+CSS.escape(key)+'"]');
-  }
-  rowMenu.addEventListener("beforetoggle", event => {
-    if (event.newState === "closed") triggerFor(menuFor.key)?.setAttribute("aria-expanded","false");
-  });
-  rowMenu.addEventListener("keydown",event => {
-    const items = [...rowMenu.querySelectorAll('[role="menuitem"]:not([hidden])')];
-    const first = items[0], last = items.at(-1);
-    if (event.key === "Escape" || event.key === "Tab") {
-      rowMenu.hidePopover();
-      triggerFor(menuFor.key)?.focus();
-      if (event.key === "Tab") return;
-    } else if (event.key === "Home") first.focus();
-    else if (event.key === "End") last.focus();
-    else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      const index = items.indexOf(document.activeElement);
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      items[(index + step + items.length) % items.length].focus();
-    }
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
-  });
   function sidebarRenameButton(target,title) {
     const trigger = button("",() => {
       const container = trigger.closest("ul,.side-group-heading");
@@ -584,11 +526,11 @@
     trigger.append(by("sideRenameGlyph").content.cloneNode(true));
     return trigger;
   }
-  function openRename(target,title,returnFocus) {
+  function openRename(target,title,returnFocus,newSection=false) {
     const isProject = !target.sessionId;
-    renaming = {target,returnFocus};
-    by("sideNameHeading").textContent = isProject ? "Rename project" : "Rename conversation";
-    by("sideNameLabel").textContent = isProject ? "Project name" : "Conversation title";
+    renaming = {target,returnFocus,newSection};
+    by("sideNameHeading").textContent = newSection ? "Move to new section" : isProject ? "Rename project" : "Rename conversation";
+    by("sideNameLabel").textContent = newSection ? "Section name" : isProject ? "Project name" : "Conversation title";
     nameInput.value = title || "";
     by("sideNameError").textContent = "";
     by("sideNameSave").disabled = !nameInput.value.trim();
@@ -603,24 +545,6 @@
     // The native close event arrives later, after another menu can already have focus.
     (restore?.() || (viewPicker.offsetWidth ? viewPicker : views[view][0])).focus({preventScroll:true});
   }
-  by("sideNameAction").onclick = () => {
-    const {key,target} = menuFor, session = triggerFor(key)?.rowSession;
-    rowMenu.hidePopover();
-    if (session) openRename(target,session.title,() => triggerFor(key));
-  };
-  by("sidePinAction").onclick = () => organizeFromMenu({action:by("sidePinAction").textContent === "Pin" ? "pin" : "unpin"});
-  by("sideReviewAction").onclick = () => organizeFromMenu({action:"reviewed",updatedAt:reviewRevision});
-  for (const [id,action] of [["sideCopyAction","copy"],["sideExportAction","export"],
-    ["sideReportAction","report"],["sideRemoveAction","remove"]]) by(id).onclick = () => organizeFromMenu({action});
-  async function organizeFromMenu(options) {
-    const {key,target,status} = menuFor;
-    rowMenu.hidePopover();
-    triggerFor(key)?.focus();
-    try {
-      const notice = await api.organizeConversation({...target,...options});
-      if (notice) status.textContent = notice;
-    } catch (error) { status.textContent = errorText(error); }
-  }
   nameInput.oninput = () => { by("sideNameSave").disabled = renaming?.saving || !nameInput.value.trim(); };
   by("sideNameForm").onsubmit = async event => {
     event.preventDefault();
@@ -630,7 +554,8 @@
     by("sideNameSave").disabled = true;
     try {
       const title = nameInput.value.trim();
-      if (request.target.sessionId) await api.organizeConversation({...request.target,action:"rename",title});
+      if (request.newSection) await api.organizeConversation({...request.target,action:"moveSection",section:title});
+      else if (request.target.sessionId) await api.organizeConversation({...request.target,action:"rename",title});
       else await api.renameProject(request.target.projectId,title);
       if (renaming === request && renameDialog.open) closeRename();
     } catch (error) {
@@ -849,6 +774,7 @@
       const heading = group.titleMatch ? button("",() => openSearchHit(group)) : document.createElement("span");
       heading.className = "side-match-heading";
       heading.title = name;
+      showSidebarUnread(heading,group.unread);
       const titleText = document.createElement("span");
       titleText.className = "side-match-title";
       if (group.titleMatch) {
@@ -997,7 +923,8 @@
     items=items.filter(item=>!item.firstDraftEmpty);
     const changed = items.length !== sessionItems.length || items.some((item,index) =>
       item.sessionId !== sessionItems[index]?.sessionId || item.updatedAt !== sessionItems[index]?.updatedAt ||
-      item.title !== sessionItems[index]?.title || item.pinned !== sessionItems[index]?.pinned);
+      item.title !== sessionItems[index]?.title || item.pinned !== sessionItems[index]?.pinned || item.unread !== sessionItems[index]?.unread ||
+      item.section !== sessionItems[index]?.section || item.sidebarProjectId !== sessionItems[index]?.sidebarProjectId);
     sessionItems = items;
     showRestartLinks();
     if (changed && filter.value.trim() && chatScope.value !== "archived") updateSearch();
@@ -1027,6 +954,7 @@
       else item.remove(); // A search result from the previous view.
     }
     for (const session of sessionItems) {
+      if (!hierarchy.isLocalRow(session)) continue;
       const id = session.sessionId;
       const hasText = textDrafts.has(id), hasAttachments = attachmentDrafts.has(id);
       const draft = session.firstDraft || hasText || hasAttachments;
@@ -1078,9 +1006,7 @@
         if (!oldTime) row.append(time);
       } else oldTime?.remove();
       showSidebarStatus(row,hierarchy.status(id) || session,draftHelp,updated);
-      label(item.lastElementChild,"Actions for "+name);
-      item.lastElementChild.rowSession = session;
-      if (item.lastElementChild.dataset.actionKey === menuFor?.key && rowMenu.matches(":popover-open")) showActionState(item.lastElementChild);
+      conversationMenu.update(item.lastElementChild,session);
       (session.pinned ? pinned : recent).push(item);
     }
     for (const item of existing.values()) item.remove();
@@ -1124,12 +1050,12 @@
     by("sideHistoryHeading").textContent = query ? "Search results" : "Chats";
     list.setAttribute("aria-label",query ? "Matching conversations" : "Saved conversations");
     hierarchy.render(!!query,list.childElementCount + pinnedList.childElementCount);
-    if (rowMenu.matches(":popover-open") && !triggerFor(menuFor.key)) rowMenu.hidePopover();
+    conversationMenu.reconcile();
     const notice = query ? searchNotice : "";
     searchMore.hidden = !(query && searchResult?.continuation);
     by("sideSessionEmpty").hidden = !notice;
     by("sideSessionEmpty").textContent = notice;
-    (oldAction ? triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
+    (oldAction ? conversationMenu.triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
   }
   function searchScrollArea() {
     return by("sideConversationPane").hasAttribute("data-search-results") ? by("sideFilteredHistory") : by("sideConversationPane");
@@ -2098,7 +2024,11 @@
   }
   api.onMessage(m => {
     if (m.type === "showRowAction" && m.sessionId === activeId && m.workspaceKey === workspaceKey) {
-      by(m.action === "report" ? "troubleshoot" : "deleteChat").click();
+      const control = {report:"troubleshoot",remove:"deleteChat",fork:"restart"}[m.action];
+      if (control) by(control).click();
+      else if (m.action === "forkLatest") api.postMessage({type:"forkLatest",conversationKey});
+      else if (m.action === "archivePrompt" || m.action === "deletePrompt")
+        api.postMessage({type:"deleteChat",conversationKey,removalChoice:m.action === "archivePrompt" ? "archive" : "delete"});
     } else if (m.type === "showProjects") {
       showProjects();
     } else if (m.type === "openQuickFile") {
@@ -2167,7 +2097,7 @@
       attachmentDrafts.clear();
       textSearch.changeWorkspace(!!workspaceKey);
       by("sideFindFile").disabled = !workspaceKey;
-      if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();
+      conversationMenu.reset();
       if (renameDialog.open) closeRename();
       by("sideOrganizeStatus").textContent = "";
       updateTreeWorkspace();

@@ -47,7 +47,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     if (selected && !options.some(option => option.value === selected))
       searchScope.add(new Option("Unavailable location",selected));
     searchScope.value = selected;
-    by("projectSearchLocation").hidden = project.folders.length <= 1 && !locations.some(location => location.treeId) && !selected;
+    by("projectSearchLocation").hidden = locations.length <= 1 && !locations.some(location => location.treeId) && !selected;
   }
   function updateNewChatControls() {
     const unavailable = !workspace || missing.has(workspace);
@@ -146,26 +146,29 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       const prefixes = !query && conversationTitlePrefixes(sessions.map(chat=>chat.title || "Untitled conversation"));
       for (const chat of sessions) {
         const title = chat.title || "Untitled conversation";
+        const owner = chat.projectId === undefined ? project.id : chat.projectId;
         const button = row(chats,title,() => {
-          openProject({folder:chat.folder,sessionId:chat.sessionId,treeId:chat.treeId,
+          api.postMessage({type:owner ? "openProject" : "openSidebarConversation",id:owner,folder:chat.folder,sessionId:chat.sessionId,treeId:chat.treeId,
             focusIndex:chat.index,focusText:chat.snippet?.match});
           openChat();
-        },chat.sessionId === sessionId && chat.folder === workspace);
+        },owner === project.id && chat.sessionId === sessionId && chat.folder === workspace);
         button.disabled = false;
         if (prefixes) {
           setSidebarTitle(button.firstChild,title,prefixes.get(title));
           button.firstChild.className = "side-title";
         }
         button.dataset.chat = chat.sessionId;
-        button.dataset.key = JSON.stringify([chat.folder,chat.treeId,chat.sessionId,chat.index]);
+        button.dataset.key = JSON.stringify([owner,chat.folder,chat.treeId,chat.sessionId,chat.index]);
         const folder = document.createElement("small");
         folder.textContent = locationLabel(chat);
         button.title = title + "\n" + chat.folder;
         button.append(folder);
         showSidebarPin(button,chat.pinned);
-        const actions = actionsButton({...chat,projectId:project.id},"project");
+        showSidebarUnread(button,chat.unread);
+        const actions = actionsButton({...chat,projectId:owner},"project");
         button.parentElement.append(actions);
-        if (actions.dataset.actionKey === focused?.actionKey) actions.focus({preventScroll:true});
+        const moreActions = actions.querySelector("[data-action-key]");
+        if (moreActions.dataset.actionKey === focused?.actionKey) moreActions.focus({preventScroll:true});
         if (chat.snippet) {
           if (chat.index === undefined) snippetText(button.firstChild,chat.snippet);
           else {
@@ -247,7 +250,6 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     by("projectContents").hidden = !project;
     by("projectMultiChat").hidden = !(project?.folders.length > 1);
     if (previousId !== project?.id) missing.clear();
-    if (searchScope.value && !project?.folders.includes(JSON.parse(searchScope.value).folder)) searchScope.value = "";
     if (previousId!==project?.id && multiDialog.open) multiDialog.close("cancel");
     renderFolders();
     if (previousId !== project?.id) {
@@ -324,7 +326,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       by("projectChatScope").textContent = roots?.length ? "This chat can also read " + roots.join(", ") : "";
     }
     if (message.type === "desktopSetup") setSetup(message);
-    if (message.type === "projectHistoryChanged" && message.id === project?.id) void refreshHistory();
+    if (message.type === "sidebarHistoryChanged" && project) void refreshHistory();
     if (message.type === "ready" || message.type === "clear" || message.type === "resumed") {
       sessionId = message.sessionId;
       void refreshHistory();

@@ -99,7 +99,7 @@ async function initialize() {
   const {createBrowserPane,chooseConversationBrowser} = require("./browser.cjs");
   const {revisionReviews} = require("./review-revisions.cjs");
   const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
-    workspaceIdentity, projectLocations, projectSessions, conversationSearchPage, searchProjectSessions, sameFolder, unavailableFolders, reconnectProjectFolder,
+    workspaceIdentity, projectLocations, projectSessions, conversationSearchPage, searchProjectSessions, filedProjectHistory, publicLocations, sameFolder, unavailableFolders, reconnectProjectFolder,
     removeProjectFolder, undoProjectFolderRemoval} = require("./projects.cjs");
   const {listDirectory, previewFile, findFiles, findText, resolveLocations,searchRepositories,findInRepositories} = require("./workspace-files.cjs");
   await fs.mkdir(data, { recursive: true });
@@ -131,16 +131,28 @@ async function initialize() {
   };
   const page = path.join(__dirname, "media", "index.html");
   const conversations = new Map();
-  let activeTab;
-  function publishTabs() {
-    const tabs = Array.from(conversations.values(), chat => ({
-      id:chat.contents.id, title:chat.title || chat.attention?.title || "New conversation",
-      status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),
-    }));
-    for (const chat of conversations.values()) chat.send({type:"conversationTabs",tabs,current:chat.contents.id,active:activeTab?.contents.id});
+  const activeByWindow = new Map();
+  const tabsIn = win => [...conversations.values()].filter(chat => chat.win === win);
+  function sameSavedChat(chat,other) {
+    const id = chat.host.activeSession({includeRunning:true});
+    return chat !== other && id && id === other.host.activeSession({includeRunning:true}) &&
+      chat.workspaceKey && chat.workspaceKey === other.workspaceKey;
   }
-  require("./menu.cjs").installApplicationMenu(win => win === mainWindow ? activeTab?.contents : undefined, win => {
-    const report = activeTab.crashMonitor.blank();
+  function publishTabs() {
+    for (const [win,active] of activeByWindow) {
+      const members = tabsIn(win);
+      const tabs = members.map(chat => ({
+        id:chat.contents.id, title:chat.title || chat.attention?.title || "New conversation",
+        status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),
+      }));
+      for (const chat of members) {
+        const peerRunning = [...conversations.values()].some(other => other.host.isRunning() && sameSavedChat(chat,other));
+        chat.send({type:"conversationTabs",tabs,current:chat.contents.id,active:active.contents.id,peerRunning});
+      }
+    }
+  }
+  require("./menu.cjs").installApplicationMenu(win => activeByWindow.get(win)?.contents, win => {
+    const report = activeByWindow.get(win).crashMonitor.blank();
     void dialog.showMessageBox(win,{type:report ? "info" : "error", message:report
       ? "The blank-window report is saved. You can review it when you next open CodeFactory."
       : "CodeFactory could not save the blank-window report."});
@@ -384,7 +396,15 @@ async function initialize() {
       const cursor = searchContinuation(chat,"chatSearchPage",key,request.continuation);
       const projects = scope === "all" || scope === "archived" ? [null,...(settings.projects || [])] : [currentProject];
       const current = await physicalWorkspace(workspace);
-      for (const project of projects) {
+      if (scope === "project") {
+        const catalog = filedProjectHistory(await sidebarGroups(),currentProject.id);
+        for (const location of catalog.locations) {
+          locationsToSearch.push({...location,projectName:currentProject.name,
+            folderLabel:path.basename(location.folder),currentWorkspace:location.projectId === currentProject.id &&
+            current === await physicalWorkspace(location.workspace)});
+        }
+      }
+      for (const project of scope === "project" ? [] : projects) {
         controller.signal.throwIfAborted();
         const home = projectHome(dataHome(),project);
         const folders = project?.folders || standaloneFolders();
@@ -422,9 +442,30 @@ async function initialize() {
         throw Error("Choose a workspace to organize its conversations.");
       home = chat.sessionHome();
     }
+    if (request.action === "openWindow") {
+      const {sessionId} = request;
+      if (!(await listSessions(home,workspace)).some(row => row.sessionId === sessionId))
+        throw Error("This conversation is no longer available in the selected folder.");
+      const {folder,treeId} = scoped ? request : chatLocation(chat);
+      if (!scoped && (chat.workspaceKey !== request.workspaceKey || publishedWorkspace(chat) !== workspace))
+        throw Error("The selected conversation changed.");
+      await openConversation(folder,true,projectId ?? undefined,{treeId,sessionId});
+      return;
+    }
     if (request.action === "readArchive") {
       const page = await readHistoryPage(home,{workspace,sessionId:request.sessionId,before:request.before});
       return {before:page.before,entries:page.entries.map(({index,role,text})=>({index,role,text}))};
+    }
+    if (request.action === "copyTitle" || request.action === "copyId") {
+      const {sessionId} = request;
+      const manifest = await readManifest(home,workspace,sessionId);
+      if (request.action === "copyId") {
+        clipboard.writeText(sessionId);
+        return "Copied conversation ID.";
+      }
+      const title = await renamedConversationTitle(home,workspace,sessionId);
+      clipboard.writeText(title || manifest.firstDraftTitle || manifest.title || "Untitled conversation");
+      return "Copied conversation title.";
     }
     if (request.action === "copy" || request.action === "export") {
       const markdown = await exportConversation(home,{workspace,sessionId:request.sessionId});
@@ -435,7 +476,7 @@ async function initialize() {
       const name = await chat.saveTranscript(markdown);
       return name && "Saved conversation as "+name+".";
     }
-    if (request.action === "report" || request.action === "remove") {
+    if (["report","remove","archivePrompt","deletePrompt","fork","forkLatest"].includes(request.action)) {
       const navigation = scoped ? {type:projectId ? "openProject" : "openSidebarConversation",
         id:projectId,folder:request.folder,treeId:request.treeId} : {type:"resume",workspaceKey:request.workspaceKey};
       const sessionId = request.sessionId;
@@ -446,6 +487,7 @@ async function initialize() {
       else showRowAction(selected,action);
       return;
     }
+    if (request.action === "moveProject" && request.destinationProjectId !== null) projectById(settings,request.destinationProjectId);
     await withWorktreeRun(home,workspace,() => request.action === "reviewed"
       ? acknowledgeAttention(home,workspace,request) : organizeSession(home,workspace,request));
     announceProjectHistory(projectId,true);
@@ -681,15 +723,18 @@ async function initialize() {
     }
     if (msg?.type === "ready") publishTabs();
     if (msg?.type === "newConversationTab") {
-      void trackAction("openConversationTab",openConversation(chat.workspace(),true,chat.projectId(),chatLocation(chat))).catch(error =>
+      void trackAction("openConversationTab",openConversation(chat.workspace(),true,chat.projectId(),chatLocation(chat),chat.win)).catch(error =>
         chat.send({type:"error",background:true,message:error.message}));
     } else if (msg?.type === "selectConversationTab") {
       const target = Array.from(conversations.values()).find(item => item.contents.id === msg.id);
-      if (target) focusChat(target);
+      if (target?.win === chat.win) {
+        focusChat(target);
+        void readOpenedChat(target,target.host.activeSession()).catch(error=>target.send({type:"error",background:true,message:error.message}));
+      }
     } else if (msg?.type === "closeSavedConversationTab") {
       if (chat.closingSavedTab) return;
       const finish = async () => {
-        if (!chat.secondary || chat!==activeTab || conversations.size<2 || chat.host.isRunning())
+        if (!chat.secondary || chat!==activeByWindow.get(chat.win) || tabsIn(chat.win).length<2 || chat.host.isRunning())
           throw Error("Return to the saved conversation before closing it.");
         let composer;
         if (msg.composer) {
@@ -711,12 +756,12 @@ async function initialize() {
         if (conversations.has(chat.contents)) closeTab(chat);
       };
       chat.closingSavedTab=true;
-      void trackAction("closeSavedConversationTab",finish()).catch(error=>
+      void trackAction("closeSavedConversationTab",finish(),chat.win).catch(error=>
         chat.send({type:"closeTabFailed",message:error.message})).finally(()=>{chat.closingSavedTab=false;});
     } else if (msg?.type === "closeConversationTab") {
-      if (chat === activeTab && !chat.host.isRunning() && conversations.size > 1) closeTab(chat);
+      if (chat === activeByWindow.get(chat.win) && !chat.host.isRunning() && tabsIn(chat.win).length > 1) closeTab(chat);
     } else if (msg?.sessionId && ["resume","openProject","openSidebarConversation"].includes(msg.type)) {
-      void trackAction("openConversation",navigateSavedConversation(chat,msg)).catch(error =>
+      void trackAction("openConversation",navigateSavedConversation(chat,msg).then(opened=>readOpenedChat(opened,msg.sessionId))).catch(error =>
         chat.send({type:"error",background:true,message:error.message}));
     } else if (msg?.type === "new" || (msg?.type === "openProject" && msg.newChat)) {
       // Restore editing even when the host declines a stale request or setup is incomplete.
@@ -736,7 +781,7 @@ async function initialize() {
   const {selectionFromPreview,reviewImage,readImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readTextPage} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
-  const {dataHome,listSessions,searchSessions,organizeSession,readManifest,readHistoryPage,acknowledgeAttention,withSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const {dataHome,listSessions,searchSessions,organizeSession,markSessionOpened,readManifest,readHistoryPage,renamedConversationTitle,acknowledgeAttention,withSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
   const {exportConversation} = await import(pathToFileURL(path.join(__dirname,"engine/transcript.js")).href);
   const {createProjectConversation,selectedProjectRoots} = await import(pathToFileURL(path.join(__dirname,"engine/project-context.js")).href);
   const {setWorkspaceStorageAliases,projectRootPaths} = await import(pathToFileURL(path.join(__dirname,"engine/workspace-storage.js")).href);
@@ -809,7 +854,7 @@ async function initialize() {
     const home = projectHome(dataHome(),project);
     const {locations,missing} = await sidebarLocations(project);
     const sessions = await projectSessions(project,home,(h,w) => listSessions(h,w,undefined,true,undefined,{includeArchived:true}),undefined,locations);
-    return {id:project?.id ?? null,name:project?.name,missing,sessions};
+    return {id:project?.id ?? null,name:project?.name,missing,sessions,locations,home};
   }
   function chatLocation(chat) {
     const tree = chat.host.activeTree();
@@ -828,13 +873,13 @@ async function initialize() {
     if (request.type === "new") {
       const folder = origin.workspace();
       if (origin.projectId() && folder) await save(s => standaloneHistory(s,folder));
-      return openConversation(folder,true,undefined,origin.projectId() ? {} : chatLocation(origin));
+      return openConversation(folder,true,undefined,origin.projectId() ? {} : chatLocation(origin),origin.win);
     }
     const project = projectById(settings,request.id);
     const folder = await availableFolder(project,request.folder);
     if (!folder) throw Error("Reconnect this project folder before opening a conversation.");
     const sessionId = await multiFolderDraft(project,folder,request);
-    return openConversation(folder,true,project.id,{sessionId});
+    return openConversation(folder,true,project.id,{sessionId},origin.win);
   }
   function recentFolders(saved, current) {
     const recent = [];
@@ -849,24 +894,27 @@ async function initialize() {
   }
   const rowKey = (projectId,physical,id) => JSON.stringify([projectId,physical,id]);
   let sidebarRead;
-  ipcMain.handle("codefactory:sidebar-conversations",async event => {
-    const origin = fromChat(event);
-    if (!origin) throw Error("Open a Desktop window to view conversations.");
-    const workspaceKey = origin.workspaceKey, projectId = origin.publishedProject ?? null;
-    // Multiple visible windows receive the same history notifications.
+  function sidebarGroups() {
+    // Share the scan across simultaneous Chats and Projects pane refreshes.
     if (!sidebarRead) {
       const read = Promise.all([null,...(settings.projects || [])].map(sidebarGroup)).finally(() => {
         if (sidebarRead === read) sidebarRead = undefined;
       });
       sidebarRead = read;
     }
+    return sidebarRead;
+  }
+  ipcMain.handle("codefactory:sidebar-conversations",async event => {
+    const origin = fromChat(event);
+    if (!origin) throw Error("Open a Desktop window to view conversations.");
+    const workspaceKey = origin.workspaceKey, projectId = origin.publishedProject ?? null;
     const peers = [...conversations.values()];
-    const [groups,roots] = await Promise.all([sidebarRead,Promise.all(peers.map(chat =>
+    const [groups,roots] = await Promise.all([sidebarGroups(),Promise.all(peers.map(chat =>
       physicalWorkspace(chat === origin ? origin.publishedRoot : publishedWorkspace(chat))))]);
     const saved = new Map();
     const current = roots[peers.indexOf(origin)];
     const archived = [];
-    const [standalone,...projects] = groups.map(group => ({...group,sessions:group.sessions.flatMap(({physical,...session}) => {
+    const [standalone,...projects] = groups.map(group => ({id:group.id,name:group.name,missing:group.missing,sessions:group.sessions.flatMap(({physical,...session}) => {
       const row = {...session,projectId:group.id,currentWorkspace:group.id === projectId &&
         current === physical};
       if (row.archived) {
@@ -893,12 +941,14 @@ async function initialize() {
     }
     return {workspaceKey,unassigned:standalone.sessions,projects,active:[...active.values()],archived};
   });
-  function layoutActiveTab() {
+  function layoutActiveTab(win) {
+    const activeTab = activeByWindow.get(win);
     if (!activeTab?.view || activeTab.win.isMinimized()) return;
     const [width,height] = activeTab.win.getContentSize();
     activeTab.view.setBounds({x:0,y:0,width,height});
   }
   function focusChat(chat) {
+    const activeTab = activeByWindow.get(chat.win);
     if (chat.win.isMinimized()) chat.win.restore();
     if (activeTab !== chat) {
       if (activeTab) {
@@ -906,11 +956,11 @@ async function initialize() {
         activeTab.browser.setActive(false);
         if (activeTab.view) chat.win.contentView.removeChildView(activeTab.view);
       }
-      activeTab = chat;
+      activeByWindow.set(chat.win,chat);
       chat.win.setTitle(chat.conversationTitle());
       if (chat.view) {
         chat.win.contentView.addChildView(chat.view);
-        layoutActiveTab();
+        layoutActiveTab(chat.win);
       }
       chat.browser.setActive(true);
       publishTabs();
@@ -924,7 +974,7 @@ async function initialize() {
     void chat.refreshHistory();
   }
   function closeTab(chat) {
-    const tabs = [...conversations.values()], index = tabs.indexOf(chat);
+    const tabs = tabsIn(chat.win), index = tabs.indexOf(chat);
     focusChat(tabs[index+1] || tabs[index-1]);
     chat.dispose();
     if (chat.view) chat.contents.close();
@@ -935,8 +985,10 @@ async function initialize() {
     const currentWorkspace = publishedWorkspace(chat);
     if (!currentWorkspace || chat.host.activeSession() !== sessionId || !sameFolder(currentWorkspace,workspace))
       throw Error("The selected conversation changed.");
-    if (action === "remove" && chat.host.isRunning())
+    if (["remove","archivePrompt","deletePrompt"].includes(action) && chat.host.isRunning())
       throw Error("Finish or stop the turn before archiving or deleting this conversation.");
+    if (["fork","forkLatest"].includes(action) && chat.host.isRunning())
+      throw Error("Finish or stop the turn before forking this conversation.");
     chat.send({type:"showRowAction",action,sessionId,workspaceKey:chat.workspaceKey});
   }
   async function navigateSavedConversation(origin,request) {
@@ -953,7 +1005,8 @@ async function initialize() {
       !chat.win.isDestroyed() && chat.workspace() && sameFolder(chat.workspace(),folder) &&
       chat.projectId() === projectId && (chat.host.activeTree()?.id ?? chat.initialSession?.treeId) === treeId &&
       (chat.host.activeSession({includeRunning:true}) ?? chat.initialSession?.sessionId) === sessionId);
-    const peer = matches.find(chat => chat.host.isRunning()) || matches.find(chat => chat !== origin) || (busy && matches[0]);
+    const peer = matches.find(chat => chat.host.isRunning()) || (!matches.includes(origin) &&
+      (matches.find(chat => chat.win === origin.win) || matches[0]));
     if (peer) {
       peer.send({type:"showAttentionConversation"});
       focusChat(peer);
@@ -976,26 +1029,34 @@ async function initialize() {
       const {home,workspace} = await sidebarConversationLocation(target);
       if (!(await listSessions(home,workspace)).some(row => row.sessionId === sessionId))
         throw Error("This conversation is no longer available in the selected folder.");
-      return openConversation(folder,true,projectId,target);
+      return openConversation(folder,true,projectId,target,origin.win);
     };
     const pending = open().finally(() => openingConversations.delete(key));
     openingConversations.set(key,pending);
     return pending;
   }
-  ipcMain.handle("codefactory:focus-sidebar-conversation",(event,windowId) => {
+  async function readOpenedChat(chat,sessionId) {
+    if (!chat || !sessionId) return;
+    const workspace = publishedWorkspace(chat), home = chat.sessionHome(), projectId = chat.projectId();
+    if (!workspace || chat.host.activeSession({includeRunning:true}) !== sessionId) return;
+    if (await markSessionOpened(home,workspace,sessionId)) {
+      announceProjectHistory(projectId,true);
+      await Promise.all([...conversations.values()].filter(other=>other.sessionHome() === home && publishedWorkspace(other) === workspace)
+        .map(other=>other.refreshHistory()));
+    }
+  }
+  ipcMain.handle("codefactory:focus-sidebar-conversation",async (event,windowId) => {
     if (!fromChat(event)) throw Error("Open a Desktop window to select a conversation.");
     const chat = [...conversations.values()].find(item => item.contents.id === windowId);
     if (!chat || chat.win.isDestroyed()) throw Error("This conversation tab has closed.");
     focusChat(chat);
+    await readOpenedChat(chat,chat.host.activeSession({includeRunning:true}));
   });
   ipcMain.handle("codefactory:project-sessions", async (event, id) => {
     if (!fromChat(event)) throw Error("Open a Desktop window to view project conversations.");
     const project = projectById(settings,id);
-    const home = projectHome(dataHome(),project);
-    const {worktrees} = worktreeActions({home});
-    const {locations,missing} = await projectLocations(project,worktrees);
-    const sessions = await projectSessions(project,home,listSessions,worktrees,locations);
-    return {sessions,locations,missing};
+    const {sessions,locations,missing} = filedProjectHistory(await sidebarGroups(),project.id);
+    return {sessions,locations:publicLocations(locations),missing};
   });
   ipcMain.handle("codefactory:search-project", async (event, id, query, scope, continuation) => {
     const chat = fromChat(event);
@@ -1008,7 +1069,8 @@ async function initialize() {
     try {
       const key = JSON.stringify([id,query,scope]);
       const cursor = searchContinuation(chat,"projectSearchPage",key,continuation);
-      const results = await searchProjectSessions(project,home,query,controller.signal,searchSessions,worktreeActions({home}).worktrees,scope,cursor);
+      const catalog = filedProjectHistory(await sidebarGroups(),id);
+      const results = await searchProjectSessions(project,home,query,controller.signal,searchSessions,worktreeActions({home}).worktrees,scope,cursor,catalog);
       controller.signal.throwIfAborted();
       return finishSearchPage(chat,"projectSearchPage",key,results);
     } finally { if (chat.projectSearch === controller) chat.projectSearch = undefined; }
@@ -1035,7 +1097,7 @@ async function initialize() {
     app.once("will-quit", () => clearInterval(checks));
   }
 
-  async function openConversation(initialWorkspace,secondary,currentProjectId,initialSession) {
+  async function openConversation(initialWorkspace,secondary,currentProjectId,initialSession,ownerWindow) {
     let currentWorkspace=initialWorkspace;
     const currentProject = () => currentProjectId ? projectById(settings,currentProjectId) : undefined;
     const sessionHome = () => projectHome(dataHome(),currentProject());
@@ -1063,27 +1125,29 @@ async function initialize() {
       preload:path.join(__dirname,"preload.cjs"), contextIsolation:true, nodeIntegration:false, sandbox:true,
       additionalArguments:["--codefactory-version="+currentVersion,...(secondary ? ["--codefactory-secondary"] : [])],
     };
-    const view = secondary ? new WebContentsView({webPreferences}) : undefined;
-    const win = secondary ? mainWindow : new BrowserWindow({
+    if (ownerWindow?.isDestroyed()) throw Error("The conversation window has closed.");
+    const view = ownerWindow ? new WebContentsView({webPreferences}) : undefined;
+    const win = ownerWindow || new BrowserWindow({
       title:conversationTitle(), icon:windowIcon, minWidth:430, minHeight:420, width:1180, height:720,
       backgroundColor:colors[nativeTheme.themeSource], autoHideMenuBar:false, webPreferences,
     });
     const contents = view?.webContents || win.webContents;
-    if (!secondary) {
-      mainWindow = win;
+    if (!ownerWindow) {
+      mainWindow ??= win;
       win.on("page-title-updated", event => event.preventDefault());
-      win.on("resize",layoutActiveTab);
+      win.on("resize",() => layoutActiveTab(win));
       // Windows can restore its content size without issuing another resize event.
-      win.on("restore",layoutActiveTab);
-      win.on("focus",() => { if (activeTab) void activeTab.refreshHistory(); });
+      win.on("restore",() => layoutActiveTab(win));
+      win.on("focus",() => { void activeByWindow.get(win)?.refreshHistory(); });
       win.on("close", event => activity.willCloseWindow(event, () => {
         if (!win.isDestroyed()) win.close();
       }, () => {
-        for (const tab of conversations.values()) tab.crashMonitor.stop();
-      }));
+        for (const tab of tabsIn(win)) tab.crashMonitor.stop();
+      },win));
       win.once("closed",() => {
-        mainWindow = activeTab = undefined;
-        for (const tab of [...conversations.values()]) {
+        activeByWindow.delete(win);
+        if (mainWindow === win) mainWindow = activeByWindow.keys().next().value;
+        for (const tab of tabsIn(win)) {
           tab.dispose();
           if (tab.view && !tab.contents.isDestroyed()) tab.contents.close();
         }
@@ -1222,7 +1286,7 @@ async function initialize() {
       return true;
     }
     function reportSetup() {
-      if (activeTab === chat && !win.isDestroyed()) win.setTitle(conversationTitle());
+      if (activeByWindow.get(win) === chat && !win.isDestroyed()) win.setTitle(conversationTitle());
       send({type:"desktopSetup", profileName:activeProfile ? path.basename(activeProfile.file) : "",
         projectMemoryAvailable:!!currentProjectId && activeProfile?.scope === sessionHome(),
         workspace:currentWorkspace, activePath:host.activeWorkspace(),
@@ -1303,7 +1367,7 @@ async function initialize() {
       return reviewProposal(win,title,proposal,signal,window => {
         reviews.add(window);
         window.once("closed",() => { reviews.delete(window); publishTabs(); });
-        if (activeTab === chat) window.show();
+        if (activeByWindow.get(win) === chat) window.show();
         publishTabs();
       });
     }
@@ -1375,7 +1439,12 @@ async function initialize() {
           }
         }
         if (msg.type === "finished") { chat.attention = undefined; attentionChanged(); }
-        if (msg.type === "runSettled") publishTabs();
+        if (msg.type === "runSettled") {
+          for (const other of conversations.values()) {
+            if (!other.host.isRunning() && sameSavedChat(chat,other)) void trackAction("ready",other.host.handle({type:"ready"}));
+          }
+          publishTabs();
+        }
         if (msg.type === "clear") chat.changeRequest?.abort();
         if (msg.type === "location") {
           msg.projectId = currentProjectId || null;
@@ -1395,6 +1464,9 @@ async function initialize() {
           chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
         if (msg.type === "ready") {
+          publishTabs();
+          if (chat.initialSession?.sessionId === msg.sessionId && msg.sessionId)
+            void readOpenedChat(chat,msg.sessionId).catch(error=>send({type:"error",background:true,message:error.message}));
           chat.initialSession = undefined;
           announceProjectHistory(currentProjectId);
           // A peer may have renamed or pinned a conversation while this host
@@ -1577,9 +1649,7 @@ async function initialize() {
       crashMonitor.stop();
       browser.dispose();
       host.cancel();
-      if (activeTab) {
-        attentionChanged();
-      }
+      if (activeByWindow.size) attentionChanged();
     };
     focusChat(chat);
     await contents.loadFile(page).catch(() => {});

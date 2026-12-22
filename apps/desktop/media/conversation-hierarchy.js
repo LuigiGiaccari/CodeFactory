@@ -110,6 +110,12 @@ function showSidebarStatus(button,row,draftHelp="",updated="") {
   button.setAttribute("aria-description",updated ? description+" · Updated "+updated : description);
   if (draftHelp) button.removeAttribute("title");
   else button.title = [button.getAttribute("aria-label"),label,row.folder,row.treeLabel].filter(Boolean).join(" · ");
+  showSidebarUnread(button,row.unread);
+}
+
+function showSidebarUnread(button,unread) {
+  button.toggleAttribute("data-unread",!!unread);
+  if (unread) button.setAttribute("aria-description",["Unread",button.getAttribute("aria-description")].filter(Boolean).join(" · "));
 }
 
 function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer) {
@@ -117,7 +123,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   let workspaceKey, projectId = null, projects = [], snapshot = {active:[],projects:[]};
   let visible = false, loading = false, dirty = true;
   let localStatuses = new Map();
-  const states = new Map();
+  const states = new Map(), sections = new Map();
+  const sectionGroups = by("sideSectionGroups");
   const attentionList = by("sideAttentionRows"), attentionToggle = by("sideAttentionReview");
   let attentionSignature;
   attentionToggle.ontoggle = () => renderAttention(snapshot);
@@ -167,7 +174,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     if (signature === attentionSignature) return;
     attentionSignature = signature;
     const focused = document.activeElement;
-    const focusKey = attentionList.contains(focused) && focused.parentElement.dataset.key;
+    const focusKey = attentionList.contains(focused) && focused.closest("li")?.dataset.key;
     const entries = rows.map(row => {
       const {folder,treeId,sessionId,projectId} = row;
       const item = document.createElement("li"), open = document.createElement("button");
@@ -189,6 +196,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
       };
       item.append(open,detail);
+      if (sessionId) item.append(actionsButton(row,"attention"));
       if (!row.windowId) {
         const review = document.createElement("button");
         review.type = "button";
@@ -256,28 +264,32 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     if (local.parentNode !== parent) parent.moveBefore(local,parent.firstChild);
   }
   function setRowControl(parent,edit) {
-    const previous = parent.querySelector(".side-rename-button,.side-scoped-actions");
+    const previous = parent.querySelector(".side-rename-button,.side-row-tools");
     if (!previous) { parent.append(edit); return; }
-    const focused = document.activeElement === previous;
+    const focused = previous.contains(document.activeElement) && document.activeElement;
     previous.replaceWith(edit);
-    if (focused) edit.focus({preventScroll:true});
+    if (focused) {
+      const replacement = focused === previous ? edit : edit.querySelector("."+focused.className);
+      replacement?.focus({preventScroll:true});
+    }
   }
-  function createGroup(id) {
+  function createGroup(id,section=false) {
     const group = document.createElement("div"), header = document.createElement("div");
     group.className = "side-group";
-    group.dataset.project = id || "";
+    if (section) group.dataset.section = id;
+    else group.dataset.project = id || "";
     header.className = "side-group-heading";
     const button = document.createElement("button"), name = document.createElement("span");
     button.type = "button";
     button.className = "side-group-toggle";
     name.className = "side-title";
-    button.append(sidebarGlyph("icon-chevron-down"),sidebarGlyph(id ? "icon-projects" : "icon-conversations"),name);
+    button.append(sidebarGlyph("icon-chevron-down"),sidebarGlyph(id && !section ? "icon-projects" : "icon-conversations"),name);
     header.append(button);
-    const add = id && newProjectConversationButton(id,() => { closeDrawer(); by("prompt").focus(); });
+    const add = id && !section && newProjectConversationButton(id,() => { closeDrawer(); by("prompt").focus(); });
     if (add) header.append(add);
     const children = document.createElement("div"), list = document.createElement("ul");
     children.className = "side-group-children";
-    children.id = "sideGroup-"+(id || "unassigned");
+    children.id = section ? "sideSection-"+crypto.randomUUID() : "sideGroup-"+(id || "unassigned");
     list.className = "side-session-list";
     const notice = document.createElement("p");
     notice.className = "side-muted";
@@ -299,7 +311,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const existing = new Map([...list.children].map(item=>[item.dataset.key,item]));
     const prefixes = conversationTitlePrefixes(rows.map(row=>row.title || "New conversation"));
     for (const [index,row] of rows.entries()) {
-      const key = activeList ? String(row.windowId) : JSON.stringify([row.folder,row.treeId,row.sessionId]);
+      const key = activeList ? String(row.windowId) : JSON.stringify([row.folder,row.treeId,row.sessionId,row.projectId]);
       let item = existing.get(key);
       if (!item) {
         item = document.createElement("li");
@@ -331,7 +343,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       showSidebarPin(open,row.pinned);
       if (row.sessionId) {
         const actionState = JSON.stringify([row.projectId,row.folder,row.treeId,row.sessionId,title,row.pinned,
-          row.updatedAt,row.reviewed,row.outcome,row.status]);
+          row.updatedAt,row.reviewed,row.outcome,row.status,row.unread,row.section,row.sidebarProjectId]);
         if (item.dataset.actionState !== actionState) {
           setRowControl(item,actionsButton(row,activeList ? "active" : "group"));
           item.dataset.actionState = actionState;
@@ -374,6 +386,18 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     updateRows(active,rows,true);
     by("sideActiveSection").hidden = !rows.length;
   }
+  function filingProject(row,owner) {
+    return row.sidebarProjectId === null || projects.some(project=>project.id === row.sidebarProjectId) ? row.sidebarProjectId : owner;
+  }
+  function isLocalRow(row) {
+    return !row.section && filingProject(row,projectId) === projectId;
+  }
+  function savedRows() {
+    return [...(snapshot.unassigned || []),...snapshot.projects.flatMap(project=>project.sessions)];
+  }
+  function destinations() {
+    return {projectId,projects,sections:[...new Set(savedRows().map(row=>row.section).filter(Boolean))].sort((a,b)=>a.localeCompare(b))};
+  }
   function render(filtered,localCount) {
     by("sideHierarchy").hidden = filtered;
     if (filtered) { attachLocal(by("sideFilteredHistory")); return; }
@@ -381,6 +405,28 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const all = [{id:null,name:"Without a project",sessions:snapshot.unassigned},...projects.map(project=>({
       ...projectRows.get(project.id),id:project.id,name:project.name
     }))];
+    const byProject = new Map(), bySection = new Map();
+    for (const row of savedRows()) {
+      const groups = row.section ? bySection : byProject;
+      const key = row.section || filingProject(row,row.projectId);
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(row);
+    }
+    const sortRows = rows => rows.sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
+    for (const [index,section] of [...bySection.keys()].sort((a,b)=>a.localeCompare(b)).entries()) {
+      const state = sections.get(section) || createGroup(section,true);
+      sections.set(section,state);
+      state.name.textContent = section;
+      state.list.setAttribute("aria-label",section+" conversations");
+      const next = sectionGroups.children[index] || null;
+      if (state.group !== next) {
+        if (state.group.isConnected) sectionGroups.moveBefore(state.group,next);
+        else sectionGroups.insertBefore(state.group,next);
+      }
+      updateRows(state.list,sortRows(bySection.get(section)),false);
+    }
+    for (const [name,state] of sections) if (!bySection.has(name)) { state.group.remove(); sections.delete(name); }
+    by("sideSections").hidden = !sections.size;
     for (const [index,project] of all.entries()) {
       const state = states.get(project.id) || createGroup(project.id);
       states.set(project.id,state);
@@ -399,9 +445,10 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         else groups.insertBefore(state.group,next);
       }
       const isCurrent = projectId === project.id;
-      state.group.hidden = project.id === null && !isCurrent && !project.sessions?.length;
+      const filed = byProject.get(project.id) || [];
+      state.group.hidden = project.id === null && !isCurrent && !filed.length;
       if (isCurrent) attachLocal(state.children);
-      const rows = (project.sessions || []).filter(row=>!isCurrent || !row.currentWorkspace);
+      const rows = sortRows(filed.filter(row=>!isCurrent || !row.currentWorkspace));
       updateRows(state.list,rows,false);
       if (project.sessions) {
         const empty = !rows.length && !(isCurrent && localCount) && !project.missing?.length;
@@ -417,5 +464,5 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     for (const [id,state] of states) if (!ids.has(id)) { state.group.remove(); states.delete(id); }
     updateActiveRows();
   }
-  return {setSetup,setWorkspace,refresh,setVisible,render,status:id=>localStatuses.get(id)};
+  return {setSetup,setWorkspace,refresh,setVisible,render,status:id=>localStatuses.get(id),destinations,isLocalRow};
 }

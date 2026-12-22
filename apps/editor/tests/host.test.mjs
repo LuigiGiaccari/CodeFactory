@@ -40,7 +40,7 @@ test("conversation actions use the selected session and require confirmation bef
   await send("sendMessage",{ticket:"current",to:first.sessionId,text:"Reviewed."});
   assert.deepEqual(last("inbox"),{type:"inbox",ticket:"current",sent:true,refreshFailed:true});
   assert.deepEqual((await inbox(destination)).messages.map(note=>[note.from,note.text]),[[second.sessionId,"Reviewed."]]);
-  for (const type of ["copyPrompt","renameChat","exportChat","deleteChat"]) await send(type,{conversationKey:stale,title:"Stale title"});
+  for (const type of ["copyPrompt","renameChat","exportChat","deleteChat","forkLatest"]) await send(type,{conversationKey:stale,title:"Stale title"});
   assert.deepEqual([copied,exported,confirmations],[[],[],[]]);
   await send("resume",{sessionId:first.sessionId});
   await send("renameChat",{title:"Catalog review"});
@@ -63,6 +63,11 @@ test("conversation actions use the selected session and require confirmation bef
   assert.equal(host.activeSession(),undefined);
   assert.deepEqual(last("ready").sessions.map(s=>s.sessionId),[second.sessionId]);
   assert.ok(last("deletedChatDraft").draftKey.endsWith("."+first.sessionId));
+  await send("resume",{sessionId:second.sessionId});
+  await send("forkLatest");
+  assert.notEqual(host.activeSession(),second.sessionId);
+  assert.equal(last("workflowState").state.forkedFrom.sessionId,second.sessionId);
+  assert.deepEqual(last("resumed").history.map(entry=>entry.text),["Unrelated conversation.","Reviewed the catalog."]);
 });
 
 test("importing an archived transcript keeps the current chat selected until the import is restored",async t=>{
@@ -124,8 +129,11 @@ test("the archive dialog accepts one choice for the displayed chat and preserves
   await send("deleteChat");
   await send("resolveChatRemoval",{choice:"cancel",ticket:ticket()});
   await send("resolveChatRemoval",{choice:"archive",ticket:ticket()});
+  await send("deleteChat",{removalChoice:"delete"});
+  assert.equal(events.findLast(m=>m.type==="chooseChatRemoval").choice,"delete");
+  await send("resolveChatRemoval",{choice:"archive",ticket:ticket()});
   assert.deepEqual(archived,[]);
-  await send("deleteChat");
+  await send("deleteChat",{removalChoice:"archive"});
   await send("resolveChatRemoval",{choice:"archive",ticket:ticket()});
   assert.deepEqual(archived,["second"]);
   assert.deepEqual(deletedDrafts,[]);

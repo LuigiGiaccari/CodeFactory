@@ -74,6 +74,39 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await focusTab(app,page);
     const actions = page.getByRole("button",{name:"Actions for A second workspace conversation",exact:true});
     const peerSession = await actions.getAttribute("data-actions-for");
+    const peerRow = page.locator('[data-session-id="'+peerSession+'"]');
+    const rowControls = page.locator(".side-session-row").filter({has:peerRow});
+    const pin = rowControls.getByRole("button",{name:"Pin A second workspace conversation",exact:true});
+    await page.locator("#prompt").focus();
+    await page.locator("#prompt").hover();
+    if (await page.evaluate(()=>matchMedia("(hover:hover)").matches))
+      assert.equal(await pin.evaluate(node=>getComputedStyle(node.parentElement).opacity),"0");
+    await peerRow.hover();
+    assert.equal(await pin.evaluate(node=>getComputedStyle(node.parentElement).opacity),"1");
+    await pin.click();
+    await page.locator('#sidePinnedList [data-session-id="'+peerSession+'"]').waitFor();
+    await peerRow.hover();
+    await rowControls.getByRole("button",{name:"Unpin A second workspace conversation",exact:true}).click();
+    await page.locator('#sideSessionList [data-session-id="'+peerSession+'"]').waitFor();
+    assert.equal(await page.locator("#sessions").inputValue(),saved);
+
+    await peerRow.click({button:"right"});
+    await page.getByRole("menu",{name:"Conversation actions"}).waitFor();
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"sidePinAction");
+    assert.equal(await page.locator("#sessions").inputValue(),saved);
+    await page.getByRole("menuitem",{name:"Copy",exact:true}).press("ArrowRight");
+    await page.getByRole("menuitem",{name:"Conversation ID",exact:true}).click();
+    await page.getByText("Copied conversation ID.",{exact:true}).waitFor();
+    assert.equal(await app.evaluate(({clipboard})=>clipboard.readText()),peerSession);
+    assert.equal(await actions.evaluate(node=>node===document.activeElement),true);
+
+    await peerRow.press("Shift+F10");
+    await page.getByRole("menuitem",{name:"Share…",exact:true}).click();
+    const share = page.getByRole("dialog",{name:"Share conversation",exact:true});
+    await share.getByText("A second workspace conversation",{exact:true}).waitFor();
+    await share.getByRole("button",{name:"Copy Markdown transcript"}).click();
+    await page.getByText("Copied conversation as Markdown.",{exact:true}).waitFor();
+    assert.match(await app.evaluate(({clipboard})=>clipboard.readText()),/## User\n\nA second workspace conversation/);
     const exportPath = path.join(workspace,"sidebar-export.md");
     await app.evaluate(({dialog},filePath)=>{
       const original=dialog.showSaveDialog;
@@ -92,11 +125,17 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await peer.locator("#reportDialog").waitFor();
     await peer.locator("#dismissReport").click();
     await focusTab(app,page);
-    await actions.press("Enter");
-    await page.getByRole("menuitem",{name:"Archive or delete…"}).press("Enter");
-    await peer.getByRole("dialog",{name:"Archive or delete this conversation?"}).waitFor();
-    await peer.keyboard.press("Escape");
-    await focusTab(app,page);
+    for (const [command,heading,otherChoice] of [
+      ["Archive…","Archive this conversation?","Delete permanently"],["Delete…","Delete this conversation?","Archive"],
+    ]) {
+      await peerRow.click({button:"right"});
+      await page.getByRole("menuitem",{name:command,exact:true}).click();
+      const dialog=peer.getByRole("dialog",{name:heading,exact:true});
+      await dialog.waitFor();
+      assert.equal(await dialog.getByRole("button",{name:otherChoice,exact:true}).count(),0);
+      await peer.keyboard.press("Escape");
+      await focusTab(app,page);
+    }
     assert.equal(await page.locator("#sessions").inputValue(),saved);
     await actions.press("Enter");
     await page.getByRole("menuitem",{name:"Rename"}).press("Enter");
@@ -109,7 +148,8 @@ module.exports = async function verifySidebar(app,page,workspace) {
         if (dialog.open) return;
         observer.disconnect();
         document.querySelector('[data-actions-for="'+CSS.escape(id)+'"]').click();
-        document.getElementById("sideNameAction").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true,cancelable:true}));
+        document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"End",bubbles:true,cancelable:true}));
+        document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true,cancelable:true}));
       });
       observer.observe(dialog,{attributes:true,attributeFilter:["open"]});
       return {closed:new Promise(resolve=>dialog.addEventListener("close",()=>queueMicrotask(resolve),{once:true}))};
@@ -136,11 +176,29 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await page.locator("#sideFilterToggle").click();
     await page.locator("#sideSessionFilter").fill("invoice");
     await page.locator(".side-match-heading mark").filter({hasText:"Invoice"}).waitFor();
-    await page.getByRole("button",{name:"Actions for Invoice audit"}).click();
+    await page.locator(".side-match-heading").click({button:"right"});
     await page.getByRole("menuitem",{name:"Unpin"}).click();
     await peer.locator("#sidePinnedList").waitFor({state:"hidden"});
     await page.locator("#sideSessionFilter").press("Escape");
     assert.equal(await page.locator("#chat article").first().locator(".turn-body").textContent(),"hello");
+    await peerRow.click({button:"right"});
+    await page.getByRole("menuitem",{name:"Fork",exact:true}).click();
+    await page.getByRole("menuitem",{name:"From an earlier message…"}).click();
+    await peer.locator("#restartDialog[open]").waitFor();
+    await peer.keyboard.press("Escape");
+    await focusTab(app,page);
+    await peerRow.click({button:"right"});
+    await page.getByRole("menuitem",{name:"Fork",exact:true}).click();
+    await page.getByRole("menuitem",{name:"From latest message",exact:true}).click();
+    await peer.waitForFunction(source=>document.querySelector("#sessions").value && document.querySelector("#sessions").value!==source,peerSession);
+    assert.equal(await peer.locator("#chat .turn-body").first().textContent(),"A second workspace conversation");
+    const child = peer.locator('[data-session-id="'+await peer.locator("#sessions").inputValue()+'"]');
+    await child.click({button:"right"});
+    await peer.getByRole("menuitem",{name:"Delete…",exact:true}).click();
+    await peer.getByRole("dialog",{name:"Delete this conversation?"}).getByRole("button",{name:"Delete permanently",exact:true}).click();
+    await child.waitFor({state:"detached"});
+    await peerRow.waitFor();
+    assert.equal(await page.locator("#sessions").inputValue(),saved);
   } finally {await focusTab(app,peer); await closeTab(peer);}
 
   // A match in a sealed segment can sit many pages away from recent history.
