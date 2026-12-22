@@ -540,7 +540,8 @@ function conversationActions(by,post,mailStore) {
   const workspaceJobs=window.codefactory?.workspaceJobs;
   by("jobScopeLabel").hidden=!workspaceJobs;
   let workspaceJobTicket=0, inspectedWorkspaceJob;
-  async function loadWorkspaceJobs() {
+  const workspaceSearch=workspaceJobs && workspaceJobSearchControls(by,()=>void loadWorkspaceJobs(true));
+  async function loadWorkspaceJobs(refreshLog=false) {
     const ticket=++workspaceJobTicket;
     const list=by("workspaceJobList"), status=by("workspaceJobStatus"), output=by("workspaceJobOutput");
     const current=()=>ticket===workspaceJobTicket && by("jobsDialog").open && jobScope.value==="workspace";
@@ -559,6 +560,7 @@ function conversationActions(by,post,mailStore) {
         button.dataset.workspaceJob=job.id;
         button.setAttribute("aria-label","Open output for "+command.textContent+" in "+(job.title || "Untitled conversation"));
         button.onclick=()=>{
+          workspaceSearch.reset();
           inspectedWorkspaceJob=job.id;
           output.hidden=true;
           status.textContent="Loading output…";
@@ -570,22 +572,28 @@ function conversationActions(by,post,mailStore) {
       if (focused) [...list.querySelectorAll("button")].find(button=>button.dataset.workspaceJob===focused)?.focus({preventScroll:true});
       const selected=rows.find(job=>job.id===inspectedWorkspaceJob);
       status.textContent=rows.length ? "" : "No background jobs in this workspace.";
-      output.hidden=!selected;
       if (selected) {
-        const details=await workspaceJobs({action:"output",workspaceKey:jobWorkspaceKey,sessionId:selected.sessionId,id:selected.id});
+        const details=await workspaceJobs({action:"output",workspaceKey:jobWorkspaceKey,sessionId:selected.sessionId,id:selected.id,
+          includeRetainedLog:workspaceSearch.needsLog(refreshLog,["running","starting"].includes(selected.state))});
         if (!current()) return;
         status.textContent="Output for "+formatJobCommand(selected)+" · "+(selected.title || "Untitled conversation");
         const text=[details.truncated && "[Earlier output omitted]",details.output,details.error].filter(Boolean).join("\n") || "No output.";
         if (output.textContent!==text) output.textContent=text;
-      } else inspectedWorkspaceJob=undefined;
+        workspaceSearch.show(details);
+      } else {
+        inspectedWorkspaceJob=undefined;
+        output.hidden=true;
+        workspaceSearch.reset();
+      }
       if (rows.some(job=>["running","starting"].includes(job.state))) jobTimer=setTimeout(loadWorkspaceJobs,2500);
     } catch (error) {
-      if (current()) { output.hidden=true; status.textContent=error.message; }
+      if (current()) { output.hidden=true; workspaceSearch.reset(); status.textContent=error.message; }
     }
   }
   function showJobScope() {
     clearTimeout(jobTimer);
     ++workspaceJobTicket;
+    workspaceSearch?.reset();
     const workspace=jobScope.value==="workspace";
     by("chatJobContent").hidden=workspace;
     by("workspaceJobContent").hidden=!workspace;
@@ -602,7 +610,7 @@ function conversationActions(by,post,mailStore) {
     }
   }
   jobScope.onchange=showJobScope;
-  by("workspaceJobRefresh").onclick=loadWorkspaceJobs;
+  by("workspaceJobRefresh").onclick=()=>void loadWorkspaceJobs(true);
   let actionConversationKey, restartTicket=0, requestedIndex;
   let mailTicket=0, pendingMail, mailOwner;
   const mailDrafts=new Map(), mailLabels=new Map();

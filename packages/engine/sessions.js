@@ -29,9 +29,9 @@ async function location(home, workspace) {
 
 // Keep the sidebar fields together on the first line of the same atomic JSON
 // manifest, so even a cold sidebar can list chats without loading transcripts.
-function serializeManifest({sessionId,title,updatedAt,outcome,promptDraft,attentionAt,attentionHeader,...body}) {
+function serializeManifest({sessionId,title,updatedAt,outcome,promptDraft,firstDraftTitle,attentionAt,attentionHeader,...body}) {
   const header = JSON.stringify({sessionId,title,updatedAt,...(outcome && {outcome}),attentionHeader:true,...(attentionAt && {attentionAt}),
-    ...(promptDraft && {promptDraft:true})});
+    ...(promptDraft && {promptDraft:true}),...(firstDraftTitle && {firstDraftTitle})});
   return header.slice(0,-1) + ",\n" + JSON.stringify(body).slice(1);
 }
 
@@ -77,10 +77,10 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
     const { sessionId, title, outcome, promptDraft } = header;
     const updatedAt = needOutcome ? header.attentionAt ?? header.updatedAt : header.updatedAt;
     if (promptDraft && sessionId!==includeDraftId) return null;
-    const display = await sidebarFields(snapshot,stem,title);
+    const display = await sidebarFields(snapshot,stem,header.firstDraftTitle || title);
     const reviewed = needOutcome && entries.has(stem+".reviewed") &&
       await fs.readFile(path.join(dir,stem+".reviewed"),"utf8") === updatedAt;
-    return { sessionId, ...display, updatedAt, ...(promptDraft && {promptDraft:true}), ...(archived && {archived:true}),
+    return { sessionId, ...display, updatedAt, ...(header.firstDraftTitle && {firstDraft:true}), ...(promptDraft && {promptDraft:true}), ...(archived && {archived:true}),
       ...(needOutcome && {outcome,reviewed}) };
   }
   const journals = [...entries].filter(entry => entry.endsWith(".json"));

@@ -186,6 +186,7 @@
       <button id="projectDiffRawToggle" type="button" class="side-small" aria-expanded="false" aria-controls="projectDiffRaw" hidden>Raw patch</button>
       <button id="projectDiffRefresh" type="button" class="side-small" aria-label="Refresh file diffs" title="Refresh file diffs"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
     </div>
+    <label class="file-repository">Repository<select id="projectDiffRepository" aria-controls="projectDiffList"></select></label>
     <div class="project-diff-filters">
       <input id="projectDiffFilter" type="search" aria-label="Filter changes by path" placeholder="Filter by path" aria-controls="projectDiffList">
       <select id="projectDiffKind" aria-label="Filter by change type" aria-controls="projectDiffList">
@@ -366,8 +367,14 @@
   <ul id="workspaceScheduleList" aria-label="Scheduled follow-ups by next run"></ul>
   <form id="workspaceScheduleForm" hidden>
     <h3 id="workspaceScheduleSelection"></h3>
-    <label id="workspaceScheduleDate">Next run (local time) <input type="datetime-local" step="1" id="workspaceScheduleAt" required></label>
-    <button type="submit" id="workspaceScheduleSave">Save time</button>
+    <fieldset id="workspaceScheduleFields">
+      <legend>Follow-up details</legend>
+      <label>Message <textarea id="workspaceSchedulePrompt" rows="3" maxlength="8000" required></textarea></label>
+      <label>Next run (local time) <input type="datetime-local" step="1" id="workspaceScheduleAt" required></label>
+      <label>Runs remaining <input type="number" id="workspaceScheduleRuns" min="1" max="10" required></label>
+      <label>Minutes between runs <input type="number" id="workspaceScheduleInterval" min="1" max="43200" required></label>
+    </fieldset>
+    <button type="submit" id="workspaceScheduleSave">Save changes</button>
     <button type="button" id="workspaceScheduleBack">Back</button>
   </form>
   <p role="status" id="workspaceScheduleStatus"></p>

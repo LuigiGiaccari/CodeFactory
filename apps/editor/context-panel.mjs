@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 
 const textLimit=64000;
+class OversizedAttachment extends Error {}
 
 function withSource(item,file,workspace) {
   if (workspace) {
@@ -40,7 +41,8 @@ async function textFile(filename) {
   const file=await fs.open(filename,"r");
   try {
     const info=await file.stat();
-    if (!info.isFile() || info.size>textLimit) throw Error("Choose a text file of 64 KB or less.");
+    if (!info.isFile()) throw Error("Choose a regular text file.");
+    if (info.size>textLimit) throw new OversizedAttachment("Choose a text file of 64 KB or less.");
     const buffer=Buffer.alloc(textLimit+1);
     let length=0;
     while (length<buffer.length) {
@@ -49,7 +51,7 @@ async function textFile(filename) {
       length+=bytesRead;
     }
     const bytes=buffer.subarray(0,length);
-    if (length>textLimit) throw Error("Choose a text file of 64 KB or less.");
+    if (length>textLimit) throw new OversizedAttachment("Choose a text file of 64 KB or less.");
     if (bytes.includes(0)) throw Error("This is not a UTF-8 text file.");
     let text;
     try { text=new TextDecoder("utf-8",{fatal:true}).decode(bytes); }
@@ -128,7 +130,7 @@ export function contextPanel(api,getEngine,post) {
   }
   async function addFiles(files,imagesOnly=false) {
     if (!files.length) return;
-    const next=new Map(attachments), skipped=[];
+    const next=new Map(attachments), skipped=[], previews=[];
     for (const file of files) {
       try {
         if (next.size>=8) throw Error("The draft already has eight attachments.");
@@ -137,12 +139,16 @@ export function contextPanel(api,getEngine,post) {
         append(next,withSource(item,file,draftWorkspace));
       } catch (error) {
         skipped.push(path.basename(file)+" — "+error.message);
+        if (error instanceof OversizedAttachment && draftWorkspace && api.skippedFilePreview) {
+          const preview=await api.skippedFilePreview(draftWorkspace,file).catch(()=>undefined);
+          if (preview) previews.push(preview);
+        }
       }
     }
     const count=next.size-attachments.size;
     if (count) await replace(next);
     const status=count+" "+(count===1?"file":"files")+" attached.";
-    post("batchAttached",{summary:status+(skipped.length ? " Skipped: "+skipped.join("; ") : "")});
+    post("batchAttached",{summary:status+(skipped.length ? " Skipped: "+skipped.join("; ") : ""),previews});
   }
   function add(item) { if (item) return addAll([item]); }
   async function reset() {
@@ -154,10 +160,19 @@ export function contextPanel(api,getEngine,post) {
   return {
     add,addAll,addFiles,findMentions,clearMentions,
     discardParked(key) {parkedAttachments.delete(key);restoredTabs.delete(key);},
-    async saveTab(key,composer) {
-      if (!savedTabs || key!==draftKey) throw Error("The conversation changed. Keep editing and try again.");
-      await savedTabs.updateTab(key,draftWorkspace,restoredTabs.get(key),attachments,{...composer,id:randomUUID()});
-      return {draftKey:key,hasText:!!composer.text.trim(),hasAttachments:!!attachments.size};
+    async saveTab(source,composer,target=source,publish) {
+      if (!savedTabs || source!==draftKey) throw Error("The conversation changed. Keep editing and try again.");
+      const id=randomUUID();
+      await savedTabs.updateTab(target,draftWorkspace,restoredTabs.get(target),attachments,{...composer,id});
+      if (publish) {
+        // Make the conversation visible only after its complete draft is durable.
+        try { await publish(); }
+        catch (error) {
+          await savedTabs.updateTab(target,draftWorkspace,id,new Map());
+          throw error;
+        }
+      }
+      return {draftKey:target,hasText:!!composer.text.trim(),hasAttachments:!!attachments.size};
     },
     async finishRestore(key,id) {
       if (store && key===draftKey && id && id===restoredTabs.get(key)) {

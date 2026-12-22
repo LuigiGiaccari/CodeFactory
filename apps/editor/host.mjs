@@ -1394,9 +1394,18 @@ export function createChatHost(api) {
   }
   function closeSavedTab(key,id,composer) {
     return enqueue(async()=>{
-      if (!id || id!==sessionId || key!==conversationKey || !selectionTarget()) throw Error("This conversation changed. Keep editing and try again.");
-      if (composer) return context.saveTab(locationKey()+"."+sessionId,composer);
-      else await context.discardSavedTab();
+      if (key!==conversationKey || !selectionTarget() || (id && id!==sessionId))
+        throw Error("This conversation changed. Keep editing and try again.");
+      const source=locationKey()+"."+(sessionId || "new");
+      if (!id && composer) {
+        const title=(composer.text.trim() || context.values()[0]?.name || "Untitled draft").split(/\r?\n/,1)[0].slice(0,100);
+        const actPermissions=engine ? await permissionsForNewTurn(engine) : draftPermissions;
+        return api.publishFirstDraft({workspace,sessionId,title,mode,actPermissions,customizations:draftCustomizations},
+          (newId,publish)=>context.saveTab(source,composer,locationKey()+"."+newId,publish));
+      }
+      if (!id) throw Error("Choose a conversation to close.");
+      if (composer) return context.saveTab(source,composer);
+      await context.discardSavedTab();
     });
   }
   return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, closeSavedTab, discardAttachmentDraft:context.discardParked,

@@ -143,6 +143,8 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceScheduleList .schedule-prompt { white-space:pre-wrap; max-height:4.5em; overflow:auto; margin:0 }
 #workspaceSchedulesDialog button { margin:2px }
 #workspaceScheduleForm label:not([hidden]) { display:block; margin-bottom:8px }
+#workspaceScheduleFields { border:0; margin:0; padding:0; min-width:0 }
+#workspaceScheduleFields textarea { display:block; box-sizing:border-box; width:100%; resize:vertical }
 #workspaceScheduleStatus:empty { display:none }
 #quickOpenResults { padding:0; margin:8px 0 0; list-style:none; max-height:45vh; overflow:auto }
 #quickOpenResults:empty { display:none }

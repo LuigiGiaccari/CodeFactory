@@ -682,14 +682,14 @@ function conversationCitation(label,target) {
   if (closeTabDialog) {
     const requestClose=save=>{
       const sessionId=by("sessions").value;
-      if (!sessionId) {closeTabDialog.close();post("closeConversationTab");return;}
+      if (!save && !sessionId) {closeTabDialog.close();post("closeConversationTab");return;}
       const composer=save ? {text:composerText(),pastes:pastes?.metadata() || "",mentions:readDraft(draftKey+".mentions"),
         model:readDraft(draftKey+".model")} : undefined;
       if (save && imagePastePending?.()) {
         by("closeConversationTabStatus").textContent="Wait for the pasted image to finish attaching.";
         return;
       }
-      if (save && readDraft(draftKey,true).trim()) {
+      if (save && sessionId && readDraft(draftKey,true).trim()) {
         by("closeConversationTabStatus").textContent="This conversation already has a draft in the main tab. Keep editing to preserve both drafts.";
         return;
       }

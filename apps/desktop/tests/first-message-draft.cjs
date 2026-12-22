@@ -1,0 +1,127 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const {openTab} = require("./conversation-tab.cjs");
+const launchCandidate = require("./launch-candidate.cjs");
+
+module.exports = async function verifyFirstMessageDraft(executablePath) {
+  const {listSessions,withSession}=await import("../../../packages/engine/sessions.js");
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-first-draft-"));
+  const workspace=path.join(root,"Harbor"), home=path.join(root,"home");
+  const desktop=path.join(home,"desktop"), profile=path.join(home,"provider.json");
+  const title="Review these release checks.", other="My separate main draft";
+  const raw=Array.from({length:18},(_,i)=>"release check "+(i+1)).join("\r\n");
+  const file=path.join(workspace,"release.txt"), attachmentText="Candidate build verified.";
+  const reply="I reviewed the release checks.", requests=[];
+  const provider=http.createServer(async(req,res)=>{
+    let body="";
+    for await (const chunk of req) body+=chunk;
+    const request=JSON.parse(body);
+    requests.push(request);
+    if (request.stream) {
+      res.writeHead(200,{"content-type":"text/event-stream"});
+      res.end("data: "+JSON.stringify({choices:[{delta:{content:reply}}]})+"\n\ndata: [DONE]\n\n");
+    } else {
+      res.writeHead(200,{"content-type":"application/json"});
+      res.end(JSON.stringify({choices:[{message:{role:"assistant",content:reply},finish_reason:"stop"}]}));
+    }
+  });
+  let app;
+  try {
+    await Promise.all([fs.mkdir(workspace),fs.mkdir(desktop,{recursive:true})]);
+    await new Promise(resolve=>provider.listen(0,"127.0.0.1",resolve));
+    await fs.writeFile(path.join(desktop,"settings.json"),JSON.stringify({workspace}));
+    await fs.writeFile(file,attachmentText);
+    await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:"+provider.address().port+"/v1"},
+      models:[{id:"fixture",priceTier:"free"}],profiles:[{id:"standard",pool:["fixture"],rules:[]}],defaultProfile:"standard"}));
+    const env={...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:profile};
+    delete env.ELECTRON_RUN_AS_NODE;
+    const launch=()=>launchCandidate({executablePath,env,timeout:30000});
+    app=await launch();
+    let page=await app.firstWindow();
+    await page.locator("#prompt").fill(other);
+    const peer=await openTab(app,()=>page.locator("#newConversationTab").click());
+    const prompt=peer.locator("#prompt"),dialog=peer.locator("#closeConversationTabDialog");
+    await prompt.fill(title+"\n");
+    await prompt.evaluate((element,text)=>{
+      element.setSelectionRange(element.value.length,element.value.length);
+      const data=new DataTransfer();
+      data.setData("text/plain",text);
+      element.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
+    },raw);
+    await peer.locator("#pastedText summary").waitFor();
+    if (!await peer.locator("#attach").isVisible()) await peer.locator("#attachToggle").click();
+    await app.evaluate(({dialog},file)=>{
+      const original=dialog.showOpenDialog;
+      dialog.showOpenDialog=async()=>{
+        dialog.showOpenDialog=original;
+        return {canceled:false,filePaths:[file]};
+      };
+    },file);
+    await peer.locator("#attach").click();
+    await peer.getByRole("button",{name:"Preview release.txt"}).waitFor();
+    const display=await prompt.inputValue();
+    const dismiss=peer.getByRole("button",{name:"Close conversation tab",exact:true});
+    await dismiss.click();
+    await dialog.getByRole("button",{name:"Keep editing"}).click();
+    assert.equal(await prompt.inputValue(),display);
+    await dismiss.click();
+    await app.evaluate(()=>{
+      const fs=process.getBuiltinModule("node:fs/promises"),rename=fs.rename;
+      fs.rename=async function(source,target) {
+        if (String(target).endsWith("items.json") && String(target).includes("draft-attachments")) {
+          fs.rename=rename;
+          throw Error("First draft storage unavailable");
+        }
+        return rename.call(this,source,target);
+      };
+    });
+    const save=dialog.getByRole("button",{name:"Save draft and close"});
+    await save.click();
+    await dialog.getByText("First draft storage unavailable").waitFor();
+    assert.equal(await prompt.inputValue(),display);
+    assert.deepEqual(await listSessions(home,workspace),[]);
+    await Promise.all([peer.waitForEvent("close"),save.click()]);
+    const [session]=await listSessions(home,workspace);
+    assert.equal(session.title,title);
+    assert.equal(session.firstDraft,true);
+    const row='#sideSessionList button[data-session-id="'+session.sessionId+'"]';
+    await page.locator(row).getByText("Draft",{exact:true}).waitFor();
+    assert.equal(await page.locator("#prompt").inputValue(),other);
+    await app.close();
+    app=await launch();
+    page=await app.firstWindow();
+    await page.locator(row).getByText("Draft",{exact:true}).waitFor();
+    await page.locator(row).click();
+    await page.locator("#pastedText summary").waitFor();
+    assert.equal(await page.locator("#prompt").inputValue(),display);
+    await page.locator("#pastedText summary").click();
+    assert.equal((await page.locator("#pastedText pre").innerText()).replaceAll("\r\n","\n"),raw.replaceAll("\r\n","\n"));
+    await page.getByRole("button",{name:"Preview release.txt"}).click();
+    await page.getByText(attachmentText,{exact:true}).waitFor();
+    await page.locator("#closeAttachments").click();
+    assert.equal(requests.length,0,"Saving and reopening the first draft must not submit a provider request");
+    await page.locator("#send").click();
+    await page.locator("#chat").getByText(reply,{exact:true}).waitFor();
+    await page.waitForFunction(()=>document.querySelector("#cancel").disabled);
+    const sessions=await listSessions(home,workspace);
+    assert.equal(sessions.length,1);
+    assert.equal(sessions[0].sessionId,session.sessionId);
+    assert.equal(sessions[0].firstDraft,undefined);
+    await withSession(home,workspace,session.sessionId,async record=>{
+      assert.equal(record.messages.filter(message=>message.role==="user").length,1);
+    });
+    console.log("The first secondary-tab draft survived a failed save and an app restart, restored the folded paste and attachment, and sent once from its Chats row.");
+  } finally {
+    if (app) await app.close();
+    if (provider.listening) await new Promise(resolve=>provider.close(resolve));
+    await fs.rm(root,{recursive:true,force:true,maxRetries:4});
+  }
+};
+
+if (require.main===module) module.exports(path.resolve(process.argv[2])).catch(error=>{
+  console.error(error);
+  process.exitCode=1;
+});

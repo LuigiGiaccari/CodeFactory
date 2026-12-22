@@ -6,7 +6,7 @@
 #workspaceJobList li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3em .7em; align-items:center; padding:.45em 0; border-bottom:1px solid var(--border) }
 #workspaceJobList code { overflow-wrap:anywhere; grid-column:1 }
 #workspaceJobList button { grid-column:2; grid-row:span 2 }
-#workspaceJobOutput { max-height:30vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
+#workspaceJobOutput,#workspaceJobExcerpt { max-height:30vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
 
 body > header {
   grid-area: top;
