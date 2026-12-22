@@ -438,6 +438,40 @@ test("distinguishes user cancellation from a provider timeout", async t => {
   await assert.rejects(complete({ ...prompt, connection: { baseURL, timeoutMs: 25 } }), e => e.retryable && /timed out/.test(e.message));
 });
 
+test("a dropped SSE trailer preserves completed choices, metering and explicit failures", async t => {
+  const tool = {id:"read",type:"function",function:{name:"read_file",arguments:'{"path":"note.txt"}'}};
+  let response, body;
+  const {baseURL} = await fixture(t,res => {
+    response = res;
+    res.writeHead(200,{"content-type":"text/event-stream"});
+    res.write(body);
+  });
+  for (const [reason,withTool,errorReason] of [
+    ["stop",false], ["tool_calls",true], [null,true,"connection_lost"], ["length",true,"tool_output_truncated"],
+    ["tool_calls",true,"provider_error"], ["tool_calls",true,"cancelled"],
+  ]) {
+    const controller = new AbortController();
+    const delta = {content:"Observed.",...(withTool && {tool_calls:[tool]})};
+    body = event(packet(delta,reason)) + event({choices:[],usage:{total_tokens:12}});
+    if (errorReason === "provider_error") body += event({error:{code:"rate_limit_exceeded"}});
+    const chunks = [];
+    const reply = complete({...prompt,connection:{baseURL},signal:controller.signal,onText(text) {
+      chunks.push(text);
+      // The client has received the terminal packet: drop the connection at
+      // this boundary without relying on a delay or sending the [DONE] marker.
+      if (errorReason === "cancelled") controller.abort();
+      response.destroy();
+    }});
+    if (errorReason) {
+      await assert.rejects(reply,errorReason === "cancelled" ? {name:"AbortError"} : {transportReason:errorReason});
+    } else {
+      assert.deepEqual(await reply,{text:"Observed.",finishReason:reason,providerFinishReason:reason,
+        toolCalls:withTool ? [{id:tool.id,...tool.function}] : [],usage:{totalTokens:12}});
+    }
+    assert.deepEqual(chunks,["Observed."]);
+  }
+});
+
 test("recognizes in-stream errors and refuses incomplete or unsupported tool requests", async t => {
   let data;
   const { baseURL } = await fixture(t, res => {

@@ -187,7 +187,7 @@ function networkError(error, transportReason = "connection_failed") {
 
 // EventSource framing works on decoded lines, independent of fetch chunk boundaries.
 // A field can span arbitrary TCP chunks, including the two bytes of a CRLF.
-async function* eventData(stream) {
+async function* eventData(stream, hasFinishedChoice) {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let line = "", fields = [], lastWasCR = false;
@@ -214,7 +214,16 @@ async function* eventData(stream) {
   }
   try {
     for (;;) {
-      const { value, done } = await reader.read();
+      let chunk;
+      try { chunk = await reader.read(); }
+      catch (error) {
+        // A peer can reset after its terminal choice but before optional usage
+        // and [DONE]. At that point a socket close has the same meaning as EOF.
+        const code = error?.cause?.code ?? error?.code;
+        if (hasFinishedChoice() && ["UND_ERR_SOCKET","ECONNRESET","ERR_STREAM_PREMATURE_CLOSE"].includes(code)) break;
+        throw error;
+      }
+      const { value, done } = chunk;
       if (done) break;
       yield* consume(decoder.decode(value, { stream: true }));
     }
@@ -460,7 +469,7 @@ export async function complete({ connection, model, messages, tools, options, ou
     if (!response.body) throw transportError("invalid_response", "The model provider returned an empty response.", true);
     if ((response.headers.get("content-type") ?? "").toLowerCase().includes("text/event-stream")) {
       let done = false;
-      for await (const {data, atEOF} of eventData(response.body)) {
+      for await (const {data, atEOF} of eventData(response.body, () => Boolean(finishReason))) {
         if (!data.trim()) continue;
         if (data.trim() === "[DONE]") { done = true; break; }
         const packet = parseJSON(data, atEOF);

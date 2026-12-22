@@ -265,7 +265,6 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     dialog.close();
     api.postMessage({type:"createProject",name:name.value.trim()});
   };
-  dialog.addEventListener("close",() => by("newProject").focus());
   by("projectAddFolder").onclick = () => api.postMessage({type:"addProjectFolder",id:project.id});
   undoFolder.onclick = () => {
     if (!running && project?.removedFolder) api.postMessage({type:"undoProjectFolderRemoval",id:project.id,token:project.removedFolder.token});

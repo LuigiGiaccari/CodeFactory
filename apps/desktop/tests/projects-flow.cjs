@@ -50,6 +50,18 @@ module.exports = async function verifyProjects(app,page,home) {
   await rename.getByLabel("Project name").press("Enter");
   await page.waitForFunction(title => document.querySelector("#activeProjectName").textContent === title,design);
   await page.waitForFunction(title => document.activeElement?.getAttribute("aria-label") === "Rename project "+title,design);
+  // A queued close from New project must not take focus back from a project action.
+  await page.locator("#newProject").click();
+  const focusAfterClose=await page.locator("#newProjectDialog").evaluate(async (dialog,title)=>{
+    const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
+    document.getElementById("newProjectCancel").click();
+    const restored=document.activeElement.id;
+    const rename=document.querySelector('#projectList button[aria-label="Rename project '+title+'"]');
+    rename.focus();
+    await closed;
+    return [restored,document.activeElement?.getAttribute("aria-label")];
+  },design);
+  assert.deepEqual(focusAfterClose,["newProject","Rename project "+design]);
   assert.equal(JSON.parse(await fs.readFile(path.join(home,"desktop","settings.json"),"utf8")).projects[0].name,design);
   assert.equal(await folders.locator("button[data-key]").count(),2);
   const {projectHome} = require("../projects.cjs");
