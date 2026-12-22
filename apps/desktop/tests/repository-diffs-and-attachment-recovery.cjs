@@ -70,9 +70,14 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await fs.writeFile(log,readings.join("\n")+"\n");
     await git(secondary,["add","-u"]);
     await page.locator("#prompt").fill("Review the retired count.");
+    const selectStaged=async filename=>{
+      const entry=page.locator('#projectDiffList [data-kind="staged"]').filter({hasText:filename});
+      await entry.waitFor({state:"attached"});
+      if (!await entry.isVisible()) await collapsedFiles.click();
+      await entry.click();
+    };
     await page.locator("#railDiffs").click();
-    if (await collapsedFiles.isVisible()) await collapsedFiles.click();
-    await page.locator('#projectDiffList [data-path="old-count.txt"][data-kind="staged"]').click();
+    await selectStaged("old-count.txt");
     await page.locator("#projectDiffReview code").filter({hasText:"retired reading"}).waitFor();
     await page.getByRole("button",{name:"Add change to message"}).press("Enter");
     const diffAttachment=page.getByRole("button",{name:/^Preview Diff .*Shore\/old-count\.txt.*staged/});
@@ -85,8 +90,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const prompt=page.locator("#prompt"), add=page.getByRole("button",{name:"Add change to message"});
     const openTides=async()=>{
       await page.locator("#railDiffs").click();
-      if (await collapsedFiles.isVisible()) await collapsedFiles.click();
-      await page.locator('#projectDiffList [data-path="tide-log.txt"][data-kind="staged"]').click();
+      await selectStaged("tide-log.txt");
       await page.locator("#projectDiffReview code").filter({hasText:"Low tide at the pier"}).waitFor();
     };
     await prompt.focus();
