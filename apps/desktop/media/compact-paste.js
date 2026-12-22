@@ -7,7 +7,7 @@ function protectedPasteRewrite(full,ranges) {
   for (const [start,length,id] of ranges) {
     parts.push({text:full.slice(at,start)});
     const text=full.slice(start,start+length);
-    parts.push({text,id,marker:prefix+id+"]]",label:pasteLabel(id,text)});
+    parts.push({text,id,marker:prefix+id+"]]",label:pasteLabel(id)});
     at=start+length;
   }
   parts.push({text:full.slice(at)});
@@ -40,9 +40,8 @@ function protectedPasteRewrite(full,ranges) {
     return {text,display,metadata:JSON.stringify(kept)};
   }};
 }
-function pasteLabel(id,text) {
-  const words=text.match(/\S+/gu)?.length || 0;
-  return "[Paste "+id+" · "+words+" "+(words===1 ? "word" : "words")+"]";
+function pasteLabel(id) {
+  return "["+id+"]";
 }
 
 // The textarea edits the short display. Positions, never a search for label
@@ -69,7 +68,18 @@ function compactPasteControls(prompt,list,status,by) {
     for (const block of blocks) {
       const details=document.createElement("details"), summary=document.createElement("summary");
       const preview=document.createElement("pre"), remove=document.createElement("button");
-      summary.textContent=block.label.slice(1,-1);
+      const row=document.createElement("span"), number=document.createElement("span");
+      const name=document.createElement("span"), count=document.createElement("span");
+      row.className="paste-description";
+      number.className="paste-number";
+      number.textContent=block.label;
+      name.className="paste-name";
+      name.textContent=name.title=block.title;
+      count.className="paste-count";
+      count.textContent=block.count;
+      summary.setAttribute("aria-label","Paste "+block.id+", "+block.title+", "+block.count);
+      row.append(number,name,count);
+      summary.append(row);
       preview.textContent=block.text;
       const edit=document.createElement("button");
       edit.type="button";
@@ -166,7 +176,10 @@ function compactPasteControls(prompt,list,status,by) {
     return [from,to];
   }
   function blockFor(raw,start,id=++sequence) {
-    return {start,id,text:raw,label:pasteLabel(id,raw)};
+    const words=raw.match(/\S+/gu)?.length || 0;
+    const opening=raw.match(/[^\s][^\r\n]*/u)?.[0].trimEnd() || "Blank text";
+    const title=opening.length>120 ? opening.slice(0,119)+"…" : opening;
+    return {start,id,text:raw,label:pasteLabel(id),title,count:words+" "+(words===1 ? "word" : "words")};
   }
   // Textareas normalize newlines. Keep the saved separators on untouched lines
   // and use the paste's own newline style for additional lines.

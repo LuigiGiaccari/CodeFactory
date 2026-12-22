@@ -264,7 +264,12 @@ function gitReviewControls(by,post) {
     }
     if (m.type==="runSettled") by("gitReview").disabled=!conversationKey;
     if (m.type==="gitReviewLocation" && dialog.open && m.ticket===ticket) {
-      if (m.error) {status.textContent=m.error;return;}
+      if (m.error) {
+        status.textContent=m.error;
+        const toggle=results.querySelector('[aria-controls="git-review-source-'+m.index+'"]');
+        if (toggle?.getAttribute("aria-expanded")==="false") toggle.click();
+        return;
+      }
       dialog.close();
       if (!m.native) document.dispatchEvent(new CustomEvent("open-source-location",{detail:m}));
       return;
@@ -276,20 +281,52 @@ function gitReviewControls(by,post) {
     status.textContent=c.reviewed+" of "+c.changes+" file changes reviewed · "+c.hunks+" hunks · "+c.partial+" partial · "+m.model;
     if (c.hunks && !m.findings.length) status.textContent+=" · No verified findings.";
     for (const [i,f] of m.findings.entries()) {
-      const item=document.createElement("section"),summary=document.createElement("p"),link=document.createElement("a"),source=document.createElement("pre");
+      const item=document.createElement("section"),summary=document.createElement("h3"),meta=document.createElement("div");
+      const link=document.createElement("a"),scopeLabel=document.createElement("span"),toggle=document.createElement("button");
+      const source=document.createElement("div");
       source.id="git-review-source-"+i;
-      source.hidden=true;source.tabIndex=-1;
-      const rows=f.diff.split("\n"),mark=document.createElement("mark");
-      mark.textContent=rows[f.offset];
-      source.append(rows.slice(0,f.offset).join("\n")+"\n",mark,"\n"+rows.slice(f.offset+1).join("\n"));
+      source.hidden=true;
+      source.className="git-review-patch";
+      toggle.type="button";
+      toggle.setAttribute("aria-controls",source.id);
+      function showDiff(visible) {
+        source.hidden=!visible;
+        toggle.setAttribute("aria-expanded",String(visible));
+        toggle.textContent=visible ? "Hide diff" : "Show diff";
+      }
+      showDiff(false);
+      toggle.onclick=()=>showDiff(source.hidden);
+      for (const [index,text] of f.diff.split("\n").entries()) {
+        const row=document.createElement("div"),code=document.createElement("code");
+        row.className="git-review-line";
+        const sign=text[0];
+        if (sign==="+" || sign==="-" || sign===" ") {
+          const gutter=document.createElement("span");
+          gutter.textContent=sign;
+          if (sign!== " ") row.classList.add(sign==="+" ? "diff-add" : "diff-remove");
+          code.textContent=text.slice(1);
+          row.append(gutter,code);
+        } else {
+          row.classList.add("diff-note");
+          code.textContent=text;
+          row.append(code);
+        }
+        if (index===f.offset) {
+          row.classList.add("cited-line");
+          row.title="Cited line "+f.line;
+        }
+        source.append(row);
+      }
+      summary.textContent=f.message;
       link.href="#"+source.id;
+      link.title="Open current file at line "+f.line;
       link.textContent=f.path+":"+f.line;
-      link.onclick=event=>{event.preventDefault();source.hidden=false;source.focus();mark.scrollIntoView({block:"nearest"});};
-      summary.append(link," ("+f.scope+", "+f.side+") · "+f.message);
-      const open=document.createElement("button");
-      open.textContent="Open current file at line "+f.line;
-      open.onclick=()=>{source.hidden=false;post("openGitReviewLine",{ticket,index:i});};
-      item.append(summary,source,open);results.append(item);
+      link.onclick=event=>{event.preventDefault();post("openGitReviewLine",{ticket,index:i});};
+      scopeLabel.textContent=f.scope+" · "+f.side;
+      meta.className="git-review-meta";
+      meta.append(link,scopeLabel,toggle);
+      item.append(summary,meta,source);
+      results.append(item);
     }
     for (const item of c.details) {
       const row=document.createElement("p");

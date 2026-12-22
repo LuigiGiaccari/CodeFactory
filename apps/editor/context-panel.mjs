@@ -417,8 +417,13 @@ export function contextPanel(api,getEngine,post) {
           if (item.kind==="image") {
             if (!["image/png","image/jpeg","image/webp"].includes(item.mimeType)) throw Error("Unsupported image format.");
             post(message.type,{id:message.id,name,image:"data:"+item.mimeType+";base64,"+Buffer.from(item.bytes).toString("base64"),width:item.width,height:item.height,caption:item.caption});
-          } else post("attachmentPreview",{id:message.id,name,
-            text:item.kind==="missing" ? "This saved attachment is unavailable. Reattach it from the composer or remove it." : item.text});
+          } else {
+            const extension=path.extname(item.name).toLowerCase();
+            const markdown=item.kind!=="missing" && [".md",".markdown",".mdown",".mkd"].includes(extension);
+            const prose=item.kind==="missing" || [".txt",".text"].includes(extension) || /^readme$/i.test(item.name);
+            post("attachmentPreview",{id:message.id,name,format:markdown ? "markdown" : prose ? "prose" : "source",
+              text:item.kind==="missing" ? "This saved attachment is unavailable. Reattach it from the composer or remove it." : item.text});
+          }
           break;
         }
         case "queryContext": {

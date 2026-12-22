@@ -27,7 +27,10 @@ module.exports=async function verifyPasteRewrite(page,calls) {
   assert.equal(await review.locator("#originalPrompt").innerText(),before);
   assert.ok(!(await review.locator("#rewrittenPrompt").innerText()).includes("fixture evidence"));
   await review.locator("#useRewrite").click();
-  assert.ok((await prompt.inputValue()).startsWith("Reply delivered\n[Paste "));
+  const label=await list.locator(".paste-number").innerText();
+  assert.match(label,/^\[\d+\]$/);
+  assert.equal(await prompt.inputValue(),"Reply delivered\n"+label);
+  assert.equal(await list.locator(".paste-name").innerText(),"isolated fixture evidence");
   assert.equal(await list.locator("pre").textContent(),raw);
   await prompt.press("Control+z");
   assert.equal(await prompt.inputValue(),before);
@@ -41,6 +44,6 @@ module.exports=async function verifyPasteRewrite(page,calls) {
   assert.equal(await list.locator("summary").count(),0);
   await undo.click();
   assert.equal(await list.locator("pre").textContent(),short);
-  assert.ok((await prompt.inputValue()).startsWith(instruction+"\n[Paste "));
+  assert.equal(await prompt.inputValue(),instruction+"\n"+await list.locator(".paste-number").innerText());
   await prompt.fill("");
 };

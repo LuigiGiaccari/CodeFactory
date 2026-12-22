@@ -81,20 +81,20 @@
     <button id="showSkills" type="button" aria-controls="resourceFields" aria-pressed="true">Skills</button>
     <button id="showAgents" type="button" aria-controls="resourceFields" aria-pressed="false">Agents</button>
   </div>
-  <p class="resource-note">Availability is saved for this workspace. Enabled files marked “In chat” load with each turn of this conversation.</p>
+  <p class="resource-note">Enabled files are available to this workspace. Choose “In chat” to load them each turn.</p>
   <fieldset id="resourceFields" disabled aria-label="Resource availability and conversation selection">
+    <label class="resource-bulk"><strong id="resourceBulkName">All skills</strong><span id="resourceCount"></span><input id="toggleResourceGroup" type="checkbox" class="resource-switch"></label>
     <div class="resource-filters">
-      <input id="resourceQuery" type="search" aria-label="Filter by name" placeholder="Filter by name" aria-controls="resourceRows">
-      <select id="resourceFilter" aria-label="Filter by status" aria-controls="resourceRows">
+      <input id="resourceFilter" type="search" aria-label="Filter by name" placeholder="Filter by name" aria-controls="resourceRows">
+      <select id="resourceStatusFilter" aria-label="Filter by status" aria-controls="resourceRows">
         <option value="all">All statuses</option><option value="selected">In this chat</option><option value="disabled">Disabled</option>
       </select>
     </div>
-    <label class="resource-bulk"><strong id="resourceBulkName">All skills</strong><span id="resourceCount"></span><input id="toggleResourceGroup" type="checkbox" class="resource-switch"></label>
     <div class="resource-row resource-columns" aria-hidden="true"><span>Instructions</span><span>In chat</span><span>Enabled</span></div>
     <div id="resourceRows"></div>
   </fieldset>
   <p id="customizationsStatus" role="status"></p>
-  <div class="tools"><button id="refreshCustomizations" type="button">Rescan files</button><button id="cancelCustomizations" type="button">Close</button><span id="resourceSelected" role="status"></span><button id="saveCustomizations" type="button" disabled>Apply to chat</button></div>
+  <div class="tools resource-actions"><button id="refreshCustomizations" type="button">Rescan files</button><button id="cancelCustomizations" type="button">Close</button><span id="resourceSelected" role="status"></span><button id="saveCustomizations" type="button" disabled>Apply to chat</button></div>
 </dialog>
 <dialog id="rewriteDialog" aria-labelledby="rewriteHeading">
   <h2 id="rewriteHeading">Review prompt rewrite</h2>
@@ -404,11 +404,15 @@
     <p>Open the GitHub form and drag in the files you want to share. You can also attach your own logs and screenshots there.</p>
     <ul id="issueAttachmentFiles"></ul></section>
   <p id="issuePublishStatus" role="status"></p><div id="issueActions" class="tools"><button id="publishIssue" type="button">Create GitHub issue</button><button id="browserIssue" type="button">Copy body and open GitHub form</button><button id="cancelIssue" type="button">Cancel</button></div></dialog>
-<dialog id="gitReviewDialog" aria-labelledby="gitReviewTitle"><h2 id="gitReviewTitle">Review Git changes</h2>
-<label>Changes to review <select id="gitReviewScope"><option value="uncommitted">Uncommitted changes</option><option value="base">Branch against base</option><option value="commit">Selected commit</option></select></label>
-<label id="gitReviewRefLabel" hidden>Git revision <input id="gitReviewRef" maxlength="240"></label>
-<button id="runGitReview" type="button">Run review</button><p id="gitReviewStatus" role="status"></p>
-<div id="gitReviewResults"></div><button id="closeGitReview" type="button">Close</button></dialog>
+<dialog id="gitReviewDialog" aria-labelledby="gitReviewTitle">
+  <div class="checkout-heading"><h2 id="gitReviewTitle">Review Git changes</h2><button type="button" class="dialog-close" id="closeGitReview" aria-label="Close Git review" title="Close Git review"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button></div>
+  <div class="git-review-controls">
+    <label>Changes to review <select id="gitReviewScope"><option value="uncommitted">Uncommitted changes</option><option value="base">Branch against base</option><option value="commit">Selected commit</option></select></label>
+    <label id="gitReviewRefLabel" hidden>Git revision <input id="gitReviewRef" maxlength="240"></label>
+    <button id="runGitReview" type="button">Run review</button>
+  </div>
+  <p id="gitReviewStatus" role="status"></p><div id="gitReviewResults"></div>
+</dialog>
 <dialog id="rulesDialog"><h2>Instructions</h2><label>Workspace path <input id="rulesPath" placeholder="Current conversation" maxlength="1024"></label> <button id="lookupRules">Show sources</button><ol id="ruleSources"></ol><p role="status"></p><button id="closeRules" aria-label="Close instructions">Close</button></dialog>
 <dialog id="planDialog" aria-labelledby="planHeading"><h2 id="planHeading">Saved plan</h2>
 <h3 id="planSavedLabel" hidden>Latest saved plan</h3><pre id="planText"></pre><textarea id="planEdit" aria-label="Plan Markdown" rows="12" hidden></textarea>
@@ -426,9 +430,31 @@
 </fieldset><button id="closeMemory" aria-label="Close memory">Close</button><p id="memoryStatus" role="status"></p></dialog>
 <dialog id="memoryLeave" aria-labelledby="memoryLeaveTitle"><h2 id="memoryLeaveTitle">Save unsaved notes?</h2>
 <p id="memoryLeaveSummary"></p><div class="tools"><button id="memoryKeep" autofocus>Keep editing</button><button id="memoryDiscard">Discard</button><button id="memorySaveAll">Save</button></div></dialog>
-<dialog id="treesDialog"><h2>Task worktrees</h2><label>Worktree <select id="treeList"></select></label><div class="tools"><button id="treeUse">Use worktree</button><button id="treePrimary">Use primary workspace</button><button id="treeApply">Apply changes</button><button id="treeRemove">Remove worktree</button></div><label>Title <input id="treeTitle" aria-label="Worktree title" maxlength="160"></label><div class="tools"><label>Base branch <input id="treeBase" placeholder="Current commit"></label><button id="treeCreate">Create worktree</button><button id="treePublish">Publish pull request</button><button id="closeTrees" aria-label="Close worktrees">Close</button></div>
-<fieldset id="projectActions" hidden><legend>Actions for the active checkout</legend><p id="projectActionWorkspace"></p>
-<label>Project action <select id="projectActionName"></select></label>
-<button id="runProjectAction" type="button">Review and run action</button></fieldset><p role="status"></p></dialog>
+<dialog id="treesDialog" aria-labelledby="worktreesHeading">
+  <div class="checkout-heading"><h2 id="worktreesHeading">Task worktrees</h2><button type="button" class="dialog-close" id="closeTrees" aria-label="Close worktrees" title="Close worktrees"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button></div>
+  <div class="worktrees-body">
+    <section class="tree-target"><h3>Current checkout</h3>
+      <strong id="treeCurrentBranch"></strong><p id="projectActionWorkspace" class="tree-path"></p>
+      <button id="treePrimary">Use primary workspace</button>
+      <div id="projectActions" hidden><label>Project action <select id="projectActionName"></select></label>
+        <button id="runProjectAction" type="button">Review and run action</button>
+      </div>
+    </section>
+    <section class="tree-target"><h3><label for="treeList">Selected worktree</label></h3>
+      <select id="treeList"></select><p id="treeSelectedPath" class="tree-path"></p>
+      <div class="tree-actions"><button id="treeUse">Use worktree</button><button id="treeApply">Apply changes</button></div>
+      <details id="treePublishForm"><summary>Publish pull request</summary>
+        <label>Pull request title <input id="treePublishTitle" maxlength="160"></label><button id="treePublish">Publish pull request</button>
+      </details>
+      <div class="tree-remove"><button id="treeRemove">Remove worktree</button></div>
+    </section>
+    <details id="treeCreateForm"><summary>New worktree</summary>
+      <div class="tree-create-fields"><label>Title <input id="treeTitle" aria-label="Worktree title" maxlength="160"></label>
+        <label>Base branch <input id="treeBase" placeholder="Current commit"></label></div>
+      <button id="treeCreate">Create worktree</button>
+    </details>
+    <p role="status"></p>
+  </div>
+</dialog>
 <dialog id="importDialog"><h2>Choose a conversation</h2><select id="importList" aria-label="Conversation to import"></select><label id="speakerLabel" hidden>Assistant heading <select id="importSpeaker"></select></label><button id="importChoice">Import selected</button> <button id="cancelImport">Cancel</button></dialog>
 <script src="{{contextHelp}}"></script><script src="{{context}}"></script><script src="{{actions}}"></script><script src="{{transcript}}"></script><script src="{{modelPicker}}"></script><script src="{{actPermissions}}"></script><script src="{{mcpSettings}}"></script><script src="{{routerSettings}}"></script><script src="{{insights}}"></script><script src="{{subagents}}"></script><script src="{{js}}"></script></body></html>

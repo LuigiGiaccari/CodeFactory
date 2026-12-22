@@ -143,12 +143,30 @@ function createDesktopMemoryBrowser(by, describeNote) {
   return {render,select,draft,browse};
 }
 
+function attachmentTextPreview(source,toggle,rendered) {
+  function showSource(show) {
+    toggle.setAttribute("aria-pressed",String(show));
+    source.hidden = !toggle.hidden && !show;
+    rendered.hidden = !source.hidden;
+    source.parentElement.scrollTo(0,0);
+  }
+  toggle.onclick = ()=>showSource(source.hidden);
+  return function textPreview(format) {
+    toggle.hidden = format!=="markdown";
+    source.classList.toggle("attachment-prose",format==="prose");
+    rendered.replaceChildren();
+    if (!toggle.hidden) markdownReply(rendered,{headingOffset:3,interactiveLinks:false}).append(source.textContent,true);
+    showSource(false);
+  };
+}
+
 function createAttachmentChips(by, post, review) {
   const list = by("attachment");
   const dialog = by("attachmentsDialog");
   dialog.replaceChildren(by("desktopAttachmentLayout").content);
   dialog.setAttribute("aria-labelledby","attachmentReviewHeading");
   const picker = by("pendingAttachments");
+  const textPreview=attachmentTextPreview(by("attachmentText"),by("attachmentSource"),by("attachmentMarkdown"));
   const compact = matchMedia("(max-width: 700px)");
   function syncReview() {
     const count = picker.options.length, current = picker.selectedOptions[0];
@@ -248,7 +266,7 @@ function createAttachmentChips(by, post, review) {
     canvas.setAttribute("aria-hidden", "true");
     chip.querySelector(".attachment-symbol")?.replaceWith(canvas);
   }
-  return {update,thumbnail,syncReview};
+  return {update,thumbnail,syncReview,textPreview};
 }
 
 (() => {

@@ -130,6 +130,7 @@
     <aside id="jobMonitorPanel" aria-labelledby="jobMonitorHeading" hidden>
       <div class="monitor-heading">
         <h2 id="jobMonitorHeading">Background jobs</h2>
+        <button id="jobMonitorExpand" type="button" aria-pressed="false" aria-label="Expand log" title="Expand log" aria-controls="jobMonitorPanel"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
         <button id="jobMonitorClose" type="button" aria-label="Close job output" title="Close job output">×</button>
       </div>
       <select id="jobMonitorSelect" aria-label="Job to inspect" hidden></select>
@@ -137,6 +138,7 @@
       <small id="jobMonitorFolder"></small>
       <div class="monitor-controls">
         <span id="jobMonitorState" role="status"></span>
+        <button id="jobMonitorFailure" type="button" aria-controls="jobLogExcerpt" hidden>Jump to error</button>
         <button id="jobMonitorFind" type="button" aria-label="Find in output" title="Find in output (Ctrl+F)" aria-controls="jobLogSearch"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
         <button id="jobMonitorReuse" type="button" hidden>Edit and rerun</button>
         <button id="jobMonitorCancel" type="button" hidden>Cancel job</button>
@@ -331,10 +333,12 @@
     <section class="attachment-review-preview" aria-labelledby="selectedAttachmentName">
       <div class="attachment-preview-header">
         <h3 id="selectedAttachmentName"></h3>
+        <button id="attachmentSource" class="side-small" type="button" aria-pressed="false" aria-label="Show Markdown source" hidden>Source</button>
         <button id="removeAttachment" type="button" class="side-small">Remove</button>
       </div>
       <div class="attachment-preview-content" tabindex="0" role="region" aria-label="Attachment content">
         <p id="attachmentInfo"></p><img id="attachmentImage" alt="Selected image" hidden><pre id="attachmentText"></pre>
+        <article id="attachmentMarkdown" class="reply-markdown" hidden></article>
       </div>
       <p role="status"></p>
     </section>
@@ -407,8 +411,14 @@
   </form>
 </dialog>
 <dialog id="queuePreviewDialog" aria-labelledby="queuePreviewHeading">
-  <h2 id="queuePreviewHeading"></h2>
-  <pre id="queuePreviewText" tabindex="0"></pre><img id="queuePreviewImage" alt="" hidden>
+  <div class="attachment-preview-header">
+    <h2 id="queuePreviewHeading"></h2>
+    <button id="queuePreviewSource" class="side-small" type="button" aria-pressed="false" aria-label="Show Markdown source" hidden>Source</button>
+  </div>
+  <div class="attachment-preview-content" tabindex="0" role="region" aria-label="Queued attachment content">
+    <pre id="queuePreviewText"></pre><article id="queuePreviewMarkdown" class="reply-markdown" hidden></article>
+    <img id="queuePreviewImage" alt="" hidden>
+  </div>
   <form method="dialog"><button>Close</button></form>
 </dialog>
 <dialog id="settingsFileDialog" aria-labelledby="settingsFileHeading">

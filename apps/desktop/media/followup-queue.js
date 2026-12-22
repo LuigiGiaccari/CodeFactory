@@ -61,8 +61,10 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
   }
   async function inspect(preview) {
     const dialog=by("queuePreviewDialog"), image=by("queuePreviewImage");
+    const textPreview=attachmentTextPreview(by("queuePreviewText"),by("queuePreviewSource"),by("queuePreviewMarkdown"));
     by("queuePreviewHeading").textContent=preview.name;
     by("queuePreviewText").textContent=preview.text || preview.caption || "";
+    textPreview(preview.format);
     image.hidden=!preview.image;
     if (preview.image) {image.src=preview.image;image.alt=preview.name;}
     const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
@@ -70,6 +72,7 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
     await closed;
     image.removeAttribute("src");
     by("queuePreviewText").textContent="";
+    textPreview();
   }
   async function manageFiles(action,item,attachmentId) {
     if (working) return;

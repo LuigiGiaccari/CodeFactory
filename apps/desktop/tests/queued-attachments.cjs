@@ -79,6 +79,17 @@ async function verify(executablePath) {
     await row().getByRole("button",{name:/^Preview .*lines 2/}).click();
     await page.locator("#queuePreviewText").getByText("retained snapshot",{exact:true}).waitFor();
     await page.locator("#queuePreviewDialog").getByRole("button",{name:"Close"}).click();
+    const markdown=path.join(workspace,"handoff.md"), rawMarkdown="# Handoff\n\n[A sample link](https://example.com)";
+    await fs.writeFile(markdown,rawMarkdown);
+    await choose(row().getByRole("button",{name:"Add files…"}),markdown);
+    await row().getByRole("button",{name:"Preview handoff.md"}).click();
+    const preview=page.locator("#queuePreviewDialog");
+    await preview.getByRole("heading",{name:"Handoff",exact:true}).waitFor();
+    assert.equal(await preview.getByRole("link").count(),0);
+    await preview.getByRole("button",{name:"Show Markdown source"}).click();
+    assert.equal(await preview.locator("#queuePreviewText").innerText(),rawMarkdown);
+    await preview.getByRole("button",{name:"Close"}).click();
+    await row().getByRole("button",{name:"Remove handoff.md"}).click();
     await row().getByRole("button",{name:"Preview swatch.png"}).click();
     await page.waitForFunction(()=>document.querySelector("#queuePreviewImage").naturalWidth===2);
     await page.locator("#queuePreviewDialog").getByRole("button",{name:"Close"}).click();

@@ -62,6 +62,23 @@ function jobLogCoverage(log,running) {
   return running ? "Searching a snapshot of the running job." : "Complete saved output.";
 }
 
+// Search retained chunks independently: an omitted middle must never form a synthetic line.
+function jobFailureTarget(parts) {
+  const diagnostic = /^\s*(?:FAIL(?:ED)?(?:[\s:]|$)|not ok\b|[✗✖×]\s|fatal\b|error\b)|\b(?:[a-z]*Error|[a-z]*Exception):|\b(?:fatal )?error\s+[a-z]+\d+\b/i;
+  let possible, last;
+  for (const part of parts) {
+    for (const match of part.matchAll(/[^\r\n]+/g)) {
+      const line=match[0].trim();
+      if (!line) continue;
+      if (diagnostic.test(line)) return {text:line.slice(0,1024),diagnostic:true};
+      if (!possible && /\b(?:failed|fatal|error|exception)\b/i.test(line) && !/\b\d+\s+(?:failed|errors?)\b/i.test(line))
+        possible=line.slice(0,1024);
+      last=line.slice(-1024);
+    }
+  }
+  return {text:possible || last || "",diagnostic:!!possible};
+}
+
 function workspaceJobSearchControls(by,refresh) {
   const search=by("workspaceJobSearch"), query=by("workspaceJobQuery"), find=by("workspaceJobFind");
   const output=by("workspaceJobOutput"), excerpt=by("workspaceJobExcerpt"), status=by("workspaceJobMatch");
@@ -133,7 +150,7 @@ function workspaceJobSearchControls(by,refresh) {
   };
 }
 
-if (typeof module !== "undefined") module.exports = {jobLogMatches};
+if (typeof module !== "undefined") module.exports = {jobLogMatches,jobFailureTarget};
 if (typeof document !== "undefined") (() => {
   const api = window.codefactory;
   const by = id => document.getElementById(id);
@@ -142,11 +159,13 @@ if (typeof document !== "undefined") (() => {
   const reuse = by("jobMonitorReuse");
   const search = by("jobLogSearch"), query = by("jobLogQuery"), excerpt = by("jobLogExcerpt");
   const refreshLog = by("jobLogRefresh");
+  const jump = by("jobMonitorFailure"), expand = by("jobMonitorExpand");
   const ask = by("jobAskOutput"), selectionStatus = by("jobSelectionStatus");
   const chat = by("chat");
   let jobLink;
   let selection, conversationKey, busy = false, attaching = false;
   let savedLog, matchIndex = 0, matchCount = 0;
+  let jumpPending = false;
   let matchAnchor, refreshRequested = false, snapshotWasRunning = false;
   const active = item => item && (item.state === "running" || item.state === "starting");
   const labels = {starting:"Starting",running:"Running",succeeded:"Passed",failed:"Failed",
@@ -293,6 +312,8 @@ if (typeof document !== "undefined") (() => {
     jobLink=undefined;
     clearSearch();
     panel.hidden = true;
+    setExpanded(false);
+    jump.hidden = true;
     toggle.setAttribute("aria-expanded","false");
     selectedId = undefined;
     reuse.hidden = true;
@@ -319,6 +340,8 @@ if (typeof document !== "undefined") (() => {
   }
   function clearSearch() {
     clearSelection();
+    jumpPending = false;
+    delete excerpt.dataset.failure;
     savedLog = undefined;
     matchAnchor = undefined;
     refreshRequested = snapshotWasRunning = false;
@@ -364,6 +387,7 @@ if (typeof document !== "undefined") (() => {
     if (search.hidden) {
       search.hidden = excerpt.hidden = false;
       output.hidden = by("jobMonitorFind").hidden = true;
+      jump.hidden = true;
       findMatches();
       request();
     }
@@ -380,6 +404,13 @@ if (typeof document !== "undefined") (() => {
     matchIndex = (matchIndex+step+matchCount)%matchCount;
     findMatches();
   }
+  function setExpanded(expanded) {
+    panel.toggleAttribute("data-expanded",expanded);
+    expand.setAttribute("aria-pressed",String(expanded));
+    expand.title = expanded ? "Restore log size" : "Expand log";
+  }
+  expand.onclick = () => setExpanded(!panel.hasAttribute("data-expanded"));
+  jump.onclick = () => { jumpPending=true; find(); };
   by("jobMonitorFind").onclick = find;
   refreshLog.onclick = () => {
     if (cancelling) return;
@@ -389,7 +420,13 @@ if (typeof document !== "undefined") (() => {
   by("jobLogLive").onclick = live;
   by("jobLogNext").onclick = () => moveMatch(1);
   by("jobLogPrevious").onclick = () => moveMatch(-1);
-  query.oninput = () => { matchIndex=0; findMatches(); };
+  query.oninput = () => {
+    jumpPending=false;
+    delete excerpt.dataset.failure;
+    if (savedLog) by("jobLogCoverage").textContent=jobLogCoverage(savedLog,snapshotWasRunning);
+    matchIndex=0;
+    findMatches();
+  };
   query.onkeydown = event => {
     if (event.key === "Enter") { event.preventDefault(); moveMatch(event.shiftKey ? -1 : 1); }
   };
@@ -415,6 +452,7 @@ if (typeof document !== "undefined") (() => {
     if (by("jobMonitorState").textContent !== state) by("jobMonitorState").textContent = state;
     cancel.hidden = !active(job);
     reuse.hidden = active(job);
+    jump.hidden = !search.hidden || job.state !== "failed" || !(job.output || job.truncated);
     cancel.disabled = cancelling === job.id;
     if (!search.hidden && job.log) {
       savedLog = job.log;
@@ -424,6 +462,13 @@ if (typeof document !== "undefined") (() => {
       refreshLog.hidden = !snapshotWasRunning;
       refreshLog.disabled = false;
       by("jobLogCoverage").textContent = jobLogCoverage(savedLog,active(job));
+      if (jumpPending) {
+        jumpPending=false;
+        const target=jobFailureTarget(savedLog.parts);
+        query.value=target.text;
+        excerpt.toggleAttribute("data-failure",target.diagnostic);
+        if (!target.diagnostic) by("jobLogCoverage").textContent += target.text ? " Showing the final output line." : " No output.";
+      }
       findMatches(matchAnchor);
     } else if (!search.hidden && snapshotWasRunning && !active(job)) {
       refreshRequested = true;
@@ -459,6 +504,7 @@ if (typeof document !== "undefined") (() => {
     panel.hidden = false;
     toggle.setAttribute("aria-expanded","true");
     by("jobMonitorState").textContent = "Loading…";
+    jump.hidden = true;
     cancel.hidden = true;
     if (searchLog) find();
     else { by("jobMonitorClose").focus(); request(); }
@@ -480,6 +526,7 @@ if (typeof document !== "undefined") (() => {
   });
   select.onchange = () => {
     clearSearch();
+    jump.hidden=true;
     selectedId = select.value;
     by("jobs").dataset.inspectedJob = selectedId;
     reuse.hidden = true;

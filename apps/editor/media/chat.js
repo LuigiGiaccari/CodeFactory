@@ -2,7 +2,7 @@ function customizationControls(by,post,estimateDraft) {
   const button=by("customizations"), dialog=by("customizationsDialog"), rows=by("resourceRows");
   const status=by("customizationsStatus"), apply=by("saveCustomizations"), refresh=by("refreshCustomizations");
   const bulk=by("toggleResourceGroup"), fields=by("resourceFields");
-  const query=by("resourceQuery"), filter=by("resourceFilter");
+  const query=by("resourceFilter"), filter=by("resourceStatusFilter");
   const kinds={skill:by("showSkills"),agent:by("showAgents")};
   let key, enabled=false, locked=false, loaded=false, saving=false, kind="skill", catalog=[];
   let chosenAgent="", chosenSkills=new Set(), restoreFocus;
@@ -146,9 +146,9 @@ function customizationControls(by,post,estimateDraft) {
     const total=active.reduce((sum,item)=>sum+item.tokens,0);
     by("resourceCount").textContent=active.length+" of "+items.filter(item=>!item.missing).length+" enabled"+
       (Number.isFinite(total) ? " · ~"+total.toLocaleString()+" tokens available" : "");
-    const nameQuery=query.value.trim().toLowerCase();
+    const nameQuery=query.value.trim().toLocaleLowerCase();
     const filtered=!!nameQuery || filter.value!=="all";
-    const shown=items.filter(item=>item.name.toLowerCase().includes(nameQuery) &&
+    const shown=items.filter(item=>item.name.toLocaleLowerCase().includes(nameQuery) &&
       (filter.value==="selected" ? isSelected(item) : filter.value==="disabled" ? !available(item) : true));
     bulk.disabled=usable.length===0 || filtered;
     bulk.title=filtered ? "Clear the filters to change availability for all "+kind+"s." : "";
@@ -178,7 +178,7 @@ function customizationControls(by,post,estimateDraft) {
       rows.append(heading);
       group.forEach(rowFor);
     }
-    if (!items.length || (!shown.length && !showGeneric)) {
+    if (!shown.length && (!showGeneric || (!items.length && !filtered))) {
       const empty=document.createElement("p");
       empty.textContent=filtered ? "No "+kind+"s match these filters." : kind==="skill" ? "No skills found. Add .codefactory/skills/<name>/SKILL.md in this workspace." :
         "No custom agents found. Add .codefactory/agents/<name>.md in this workspace.";
@@ -2072,10 +2072,25 @@ function workflowUI(by,post) {
   click("compact",()=>post("compact",{model:by("models").value,profile:by("presets").value}));
   click("importChat",()=>post("importChat"));
   const treeActions=["treeUse","treeApply","treeRemove","treePublish"];
-  let actionWorkspace;
+  let actionWorkspace,trees=[],activeTree;
+  function showSelectedWorktree() {
+    const selected=trees.find(item=>item.id===by("treeList").value);
+    by("treeSelectedPath").textContent=selected?.workspace || selected?.path || (trees.length ? "" : "No task worktrees");
+    for (const id of treeActions) by(id).disabled=!selected;
+    by("treeUse").disabled=!selected || selected.id===activeTree;
+    by("treePublishForm").hidden=!selected;
+  }
+  by("treeList").onchange=()=>{
+    by("treePublishTitle").value="";
+    showSelectedWorktree();
+  };
   click("trees",()=>{
     by("projectActions").hidden=true;
     by("treeList").replaceChildren();
+    by("treeCurrentBranch").textContent=by("projectActionWorkspace").textContent=by("treeSelectedPath").textContent="";
+    by("treePrimary").disabled=true;
+    by("treeCreateForm").open=by("treePublishForm").open=false;
+    by("treePublishForm").hidden=true;
     for (const id of treeActions) by(id).disabled=true;
     by("treesDialog").querySelector("[role=status]").textContent="Loading worktrees…";
     open("treesDialog");
@@ -2100,7 +2115,7 @@ function workflowUI(by,post) {
     post("startProjectAction",{name:by("projectActionName").value,workspace:actionWorkspace,conversationKey});
   });
   for (const id of ["treeCreate","treeUse","treePrimary","treeApply","treeRemove","treePublish"])
-    click(id,()=>post(id,{id:by("treeList").value,title:by("treeTitle").value,baseRef:by("treeBase").value.trim()}));
+    click(id,()=>post(id,{id:by("treeList").value,title:by(id==="treePublish" ? "treePublishTitle" : "treeTitle").value,baseRef:by("treeBase").value.trim()}));
   click("importChoice",()=>{const task=by("importList").value;by("importDialog").close();post("importChoice",{task,speaker:by("importSpeaker").value});});
   click("cancelImport",()=>by("importDialog").close());
   return m=>{
@@ -2123,9 +2138,16 @@ function workflowUI(by,post) {
         by("treesDialog").querySelector("[role=status]").textContent=m.text;
     } else if (m.type==="worktrees") {
       if (!by("treesDialog").open) return;
-      by("treeList").replaceChildren(...m.items.map(item=>new Option(item.branch,item.id)));
+      const previousSelection=by("treeList").value;
+      trees=m.items;
+      activeTree=m.active;
+      by("treeList").replaceChildren(...trees.map(item=>new Option(item.branch,item.id)));
       if (m.active) by("treeList").value=m.active;
-      for (const id of treeActions) by(id).disabled=!m.items.length;
+      else if (trees.some(item=>item.id===previousSelection)) by("treeList").value=previousSelection;
+      if (previousSelection!==by("treeList").value) by("treePublishTitle").value="";
+      showSelectedWorktree();
+      by("treePrimary").disabled=!activeTree;
+      by("treeCurrentBranch").textContent=m.checkoutBranch || trees.find(item=>item.id===activeTree)?.branch || "Primary workspace";
       actionWorkspace=m.workspace;
       by("projectActionWorkspace").textContent=actionWorkspace || "";
       by("projectActionName").replaceChildren(...(m.actions || []).map(action=>new Option(action.name,action.name)));
