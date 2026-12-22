@@ -3,6 +3,22 @@ function createFileTabs(by,storage,open) {
   const pinGlyph=by("sideTabPin");
   const keyOf=location=>JSON.stringify([location.repository || "",location.path]);
   const basename=path=>path.split(/[\\/]/).at(-1);
+  function tabLabel(location,list) {
+    const name=basename(location.path);
+    const peers=list.filter(other=>other!==location && basename(other.path)===name);
+    if (!peers.length) return name;
+    const folders=item=>{
+      const root=item.repositoryLabel || item.repository || by("sideFileWorkspace").dataset.primaryLabel || ".";
+      return [...String(root).split(/[\\/]/).filter(Boolean),...item.path.split(/[\\/]/).slice(0,-1)];
+    };
+    const parts=folders(location), others=peers.map(folders);
+    let suffix="/";
+    for (let depth=1;depth<=parts.length;depth++) {
+      suffix=parts.slice(-depth).join(" / ");
+      if (!others.some(other=>other.slice(-depth).join(" / ")===suffix)) break;
+    }
+    return suffix+" / "+name;
+  }
   let visible = true;
   let workspace, pins=new Map(), transient, current, roots=new Set(), timer;
   const allowed=location=>!location.repository || roots.has(location.repository);
@@ -53,11 +69,8 @@ function createFileTabs(by,storage,open) {
       active && list.some(item=>keyOf(item)===active) ? active : list.length ? keyOf(list[0]) : undefined;
     const nodes=list.map(location=>{
       const key=keyOf(location), isPin=pins.has(key), node=document.createElement("button");
-      const sameName=list.filter(other=>basename(other.path)===basename(location.path));
-      const sameRepository=sameName.some(other=>other!==location && other.repository===location.repository);
-      const name=sameRepository ? location.path : basename(location.path);
       const label=document.createElement("span");
-      label.textContent=sameName.length>1 && location.repositoryLabel ? location.repositoryLabel+" / "+name : name;
+      label.textContent=tabLabel(location,list);
       node.append(by("sideFileGlyph").content.cloneNode(true));
       if (isPin) node.append(pinGlyph.content.cloneNode(true));
       node.append(label);

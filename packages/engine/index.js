@@ -13,6 +13,7 @@ import { detailInstruction, responseDetail } from "./response-detail.js";
 import { agentTools, customizationCatalog, selectedInstructions, setCustomizationEnabled } from "./customizations.js";
 import { announcesToolAction, formatAnswer, generateConversationTitle, reviewEdits } from "./finish-turn.js";
 import { reviewChanges } from "./git-review.js";
+import { promptDiff } from "./review-diff.js";
 import { routerPreferences } from "./router-settings.js";
 import { dataHome, deleteSession, followupPreference, hasConversationRename, listSessions, organizeSession, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
 import { boundedOutputTokens, complete, estimatedProviderInput, retryOutputTokens } from "./transport.js";
@@ -1565,6 +1566,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
             result.model=state.model;
             result.dismissed=state.dismissed;
           }
+          if (input.compareDraft && !input.followup && result.suggestion)
+            result.comparison=promptDiff(input.draft,result.suggestion,input.comparisonFrame);
           return {...result,sessionId:session.sessionId,cost:conversationCost(session,input.includeModels)};
         } catch (error) {
           if (session.ledger?.length) error.sessionId = session.sessionId;

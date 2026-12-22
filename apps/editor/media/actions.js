@@ -335,6 +335,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     modelFollowup=false;
     request={ticket:++ticket,followup,original:composerText(),plan};
     post("suggest",{ticket,conversationKey:key,followup,draft,promptAction:followup ? undefined : plan?.interleaved ? "improveWithPastePositions" : "improve",
+      ...(plan && {comparisonFrame:plan.comparisonFrame}),
       ...(followup && {replyIndex:eligible,regenerate}),model:by("models").value,profile:by("presets").value});
     draw();
   }
@@ -538,7 +539,26 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
           attribution.title=m.model || "";
           hint.textContent="";
           draw();
+          const before=by("originalPrompt").textContent, after=by("rewrittenPrompt").textContent;
+          const parts=m.comparison || (before===after ? [{kind:"same",text:before}] :
+            [{kind:"removed",text:before},{kind:"added",text:after}]);
+          const diff=by("rewriteDiff");
+          diff.replaceChildren();
+          let firstChange;
+          for (const part of parts) {
+            if (part.kind==="same") { diff.append(part.text); continue; }
+            const mark=document.createElement(part.kind==="added" ? "ins" : "del");
+            mark.textContent=part.text;
+            diff.append(mark);
+            firstChange ||= mark;
+          }
+          by("rewriteVersions").open=false;
+          by("rewriteLegend").hidden=!firstChange;
+          by("rewriteUnchanged").hidden=!!firstChange;
           review.showModal();
+          const body=by("rewriteBody");
+          body.scrollTop=0;
+          if (firstChange) body.scrollTop=Math.max(0,firstChange.getBoundingClientRect().top-body.getBoundingClientRect().top-32);
           return;
         }
         if (followup && !m.error) {

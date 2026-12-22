@@ -86,3 +86,17 @@ test("pins with the same relative path respect each chat's repository selection"
   assert.equal(tabs.close(),undefined);
   assert.equal(strip.hidden,true);
 });
+
+test("duplicate file tabs start with their shortest distinguishing parent suffix",()=>{
+  const {tabs,strip,pin}=openWindow(new Map());
+  tabs.scope("workspace");
+  const base="packages/ledger/src/integrations/";
+  for (const folder of ["stripe/common","adyen/common","checkout"]) {
+    tabs.show({path:base+folder+"/reconciliation.ts",revision:"1"});
+    pin.onclick();
+  }
+  assert.deepEqual(strip.children.map(tab=>tab.textContent),[
+    "stripe / common / reconciliation.ts","adyen / common / reconciliation.ts","checkout / reconciliation.ts",
+  ]);
+  for (const tab of strip.children) assert.equal(tab["aria-label"],"Pinned · "+tab.dataset.path);
+});

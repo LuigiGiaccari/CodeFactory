@@ -16,6 +16,7 @@ function createTranscriptFind(chat) {
     current.priority=2;
     CSS.highlights.set("transcript-current",current);
     if (!reveal) return;
+    range.endContainer.parentElement.closest(".prompt-tail[hidden]")?.dispatchEvent(new Event("reveal-prompt"));
     for (let el=group.block; el && el!==chat; el=el.parentElement) {
       if (el.tagName!=="DETAILS" || el.open) continue;
       el.open=true;
@@ -27,6 +28,15 @@ function createTranscriptFind(chat) {
       const box=range.getBoundingClientRect(), viewport=pre.getBoundingClientRect();
       pre.scrollTop += box.top-viewport.top-(pre.clientHeight-box.height)/2;
       pre.scrollLeft += box.left-viewport.left-(pre.clientWidth-box.width)/2;
+    }
+    const cell=group.block.closest("td,th");
+    const table=cell?.closest(".reply-table");
+    if (table && cell.cellIndex>0) {
+      const box=range.getBoundingClientRect();
+      const left=cell.parentElement.cells[0].getBoundingClientRect().right;
+      const right=table.getBoundingClientRect().right;
+      if (box.left<left) table.scrollLeft+=box.left-left;
+      else if (box.right>right) table.scrollLeft+=Math.min(box.left-left,box.right-right);
     }
     const box=range.getBoundingClientRect();
     chat.scrollTop += box.top-chat.getBoundingClientRect().top-(chat.clientHeight-box.height)/2;

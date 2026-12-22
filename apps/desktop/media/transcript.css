@@ -61,6 +61,24 @@
 }
 #chat .turn-body { white-space: pre-wrap; overflow-wrap: anywhere }
 #chat .turn-body.reply-markdown { white-space: normal }
+#chat .prompt-tail[hidden] { display:none }
+#chat .prompt-disclosure { display:block; margin-top:.4rem; border:0; padding:.15rem 0; background:transparent; color:var(--accent); font:600 var(--type-meta) var(--ui); cursor:pointer }
+#chat .prompt-disclosure::after { content:""; display:inline-block; width:.4em; height:.4em; margin:0 .4em .15em; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg) }
+#chat .prompt-disclosure[aria-expanded=true]::after { transform:rotate(225deg); vertical-align:-.15em }
+#chat .reply-table { container-type:inline-size scroll-state }
+#chat .reply-table table { border-collapse:separate; border-spacing:0 }
+#chat .reply-table :is(td,th) { overflow-wrap:normal; border-width:0 1px 1px 0 }
+#chat .reply-table th { border-top-width:1px }
+#chat .reply-table :is(td,th):first-child {
+  position:sticky; inset-inline-start:0; z-index:1; border-inline-start-width:1px;
+  background:var(--canvas); max-width:min(24ch,36cqi); min-width:min(9ch,25cqi); overflow-wrap:anywhere;
+}
+#chat .reply-table th:first-child { background:var(--surface) }
+#chat .reply-table td[data-numeric] { white-space:nowrap; font-variant-numeric:tabular-nums }
+#chat .reply-table td[data-numeric="auto"] { text-align:end }
+@container scroll-state(scrollable: inline-end) {
+  #chat .table-toolbar::before { content:"More columns →"; color:var(--secondary) }
+}
 #chat [data-role="user"] a { color:var(--accent); text-underline-offset:.15em }
 #chat [data-role="user"] a:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
 #chat .prompt-more {

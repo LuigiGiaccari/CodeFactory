@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { replacementDiff } from "./review-diff.js";
+import { replacementDiff, promptDiff } from "./review-diff.js";
+
+test("prompt comparisons preserve spacing and separate disjoint word edits",()=>{
+  const original="Use old labels.\r\nCheck\tUSD costs.\n";
+  const revised="Use new labels.\r\nCheck\tEUR costs.\n";
+  const parts=promptDiff(original,revised);
+  assert.deepEqual(parts.filter(p=>p.kind==="added").map(p=>p.text),["new","EUR"]);
+  assert.equal(parts.filter(p=>p.kind!=="added").map(p=>p.text).join(""),original);
+  assert.equal(parts.filter(p=>p.kind!=="removed").map(p=>p.text).join(""),revised);
+});
+
+test("instruction-only comparisons keep leading, interleaved and trailing paste labels",() => {
+  const marker="[[[paste:5]]", frame={prefix:"[1]\n",suffix:"\n[8]",markers:[[marker,"[5]"]]};
+  const parts=promptDiff("Compare "+marker+" to last month","Compare "+marker+" to December",frame);
+  assert.equal(parts.filter(p=>p.kind!=="added").map(p=>p.text).join(""),"[1]\nCompare [5] to last month\n[8]");
+  assert.equal(parts.filter(p=>p.kind!=="removed").map(p=>p.text).join(""),"[1]\nCompare [5] to December\n[8]");
+});
 
 test("full replacement comparisons retain line endings, insertions, deletions and separate changes",() => {
   const {before,after,changes} = replacementDiff("a\r\nb\r\nc\nd\n","a\r\nc\nD\nx");

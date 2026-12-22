@@ -24,6 +24,10 @@ module.exports=async function verifyPasteRewrite(page,calls) {
   await prepare(raw);
   const before=await prompt.inputValue();
   assert.equal(await improve("Improve instruction only"),instruction);
+  const diff=review.locator("#rewriteDiff");
+  assert.equal(await diff.evaluate(el=>[...el.childNodes].filter(n=>n.nodeName!=="DEL").map(n=>n.textContent).join("")),
+    await review.locator("#rewrittenPrompt").textContent());
+  await review.locator("#rewriteVersions summary").click();
   assert.equal(await review.locator("#originalPrompt").innerText(),before);
   assert.ok(!(await review.locator("#rewrittenPrompt").innerText()).includes("fixture evidence"));
   await review.locator("#useRewrite").click();

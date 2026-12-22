@@ -98,10 +98,14 @@ module.exports=async function usageEditsAndProjectScope(executablePath) {
     const start=dialog.getByRole("button",{name:"Create conversation"});
     assert.equal(await primary.inputValue(),folders[0]);
     assert.deepEqual(await primary.locator("option").evaluateAll(options=>options.map(o=>o.value)),folders);
+    assert.deepEqual(await primary.locator("option").allTextContents(),folders.map(folder=>path.basename(folder)));
+    assert.equal(await dialog.locator("#projectPrimaryParent").textContent(),path.dirname(folders[0]));
     assert.ok(await start.isDisabled());
     await dialog.getByLabel(folders[1],{exact:true}).check();
     await dialog.getByLabel(folders[2],{exact:true}).check();
+    assert.equal(await dialog.locator("#projectScopeCount").textContent(),"2 read folders selected");
     await primary.selectOption(folders[1]);
+    assert.equal(await dialog.locator("#projectScopeCount").textContent(),"1 read folder selected");
     assert.equal(await dialog.getByRole("checkbox",{name:folders[1],exact:true}).count(),0);
     assert.ok(await dialog.getByLabel(folders[2],{exact:true}).isChecked());
     assert.ok(!await dialog.getByLabel(folders[0],{exact:true}).isChecked());

@@ -97,10 +97,17 @@
   <div class="tools resource-actions"><button id="refreshCustomizations" type="button">Rescan files</button><button id="cancelCustomizations" type="button">Close</button><span id="resourceSelected" role="status"></span><button id="saveCustomizations" type="button" disabled>Apply to chat</button></div>
 </dialog>
 <dialog id="rewriteDialog" aria-labelledby="rewriteHeading">
-  <h2 id="rewriteHeading">Review prompt rewrite</h2>
-  <h3>Original draft</h3><pre id="originalPrompt"></pre>
-  <h3>Suggested rewrite</h3><p id="rewriteModel" hidden></p><pre id="rewrittenPrompt"></pre>
-  <div class="tools"><button id="keepOriginal" type="button" autofocus>Keep original</button><button id="useRewrite" type="button">Use rewrite</button></div>
+  <header class="rewrite-header"><h2 id="rewriteHeading">Review prompt rewrite</h2><p id="rewriteModel" hidden></p></header>
+  <div id="rewriteLegend" aria-label="Change key"><span class="rewrite-deletion">Removed</span> <span class="rewrite-insertion">Added</span></div>
+  <div id="rewriteBody" tabindex="0" role="region" aria-label="Prompt comparison">
+    <p id="rewriteUnchanged" hidden>Both prompts are identical.</p>
+    <div id="rewriteDiff"></div>
+    <details id="rewriteVersions"><summary>Full prompts</summary>
+      <h3>Original draft</h3><pre id="originalPrompt"></pre>
+      <h3>Suggested rewrite</h3><pre id="rewrittenPrompt"></pre>
+    </details>
+  </div>
+  <div class="tools rewrite-footer"><button id="keepOriginal" type="button" autofocus>Keep original</button><button id="useRewrite" type="button">Use rewrite</button></div>
 </dialog>
 <dialog id="insightsDialog" aria-labelledby="insightsHeading">
   <div class="insights-titlebar"><h2 id="insightsHeading">Conversation usage</h2>
@@ -242,9 +249,14 @@
     <select id="routerTarget"><option value="conversation">Conversation</option><option value="subagents">Subagents</option></select>
     <p class="settings-unsaved" id="routerUnsaved" aria-live="polite" hidden>Unsaved changes</p>
     <p id="routerHelp"></p>
+    <div class="router-order-controls">
+      <label>Order <select id="routerOrderMode"><option value="automatic">Automatic</option><option value="custom">Custom order</option></select></label>
+      <div id="routerMoves" class="router-moves" role="group" aria-label="Selected model actions">
+        <button id="routerFirst" type="button">Move to first</button><button id="routerUp" type="button">Move up</button><button id="routerDown" type="button">Move down</button><button id="routerRemove" type="button">Remove</button>
+      </div>
+    </div>
     <ol id="routerOrder" aria-label="Model order"></ol>
     <div id="routerAddRow" class="tools"><select id="routerCandidate" aria-label="Model to add"></select><button id="routerAdd" type="button">Add model</button></div>
-    <button id="routerReset" type="button">Restore automatic order</button>
   </section>
   <p id="routerStatus" role="status"></p>
   <p id="routerTurnLock" aria-live="polite" hidden>Your model order is still here. Editing resumes when the current turn finishes.</p>
@@ -259,19 +271,21 @@
   <div class="tools"><button id="settingsKeepEditing" type="button" autofocus>Keep editing</button><button id="settingsDiscard" type="button">Discard changes</button></div>
 </dialog>
 <dialog id="actPermissionsDialog" aria-labelledby="permissionHeading">
-  <h2 id="permissionHeading">Act permissions</h2>
+  <div class="decision-heading"><h2 id="permissionHeading">Act permissions</h2></div>
+  <div class="decision-body">
   <label for="permissionScope">Apply to</label>
   <select id="permissionScope" aria-describedby="permissionScopeHint"><option value="conversation">Only this conversation</option><option id="permissionDefaults" value="defaults">Defaults for new conversations</option></select>
   <p id="permissionScopeHint"></p>
   <fieldset id="permissionFields">
     <legend>Allow without asking</legend>
-    <label class="permission-master"><input id="permissionFull" type="checkbox"> Full Automatic</label>
+    <label class="permission-master"><input id="permissionFull" type="checkbox" aria-labelledby="permissionFullLabel" aria-describedby="permissionSummary"><span id="permissionFullLabel">Full Automatic</span><span id="permissionSummary"></span></label>
     <label><input id="permissionRead" type="checkbox"> Read files and search</label>
     <label><input id="permissionEdit" type="checkbox"> Edit files</label>
     <label><input id="permissionCommands" type="checkbox"> Run commands</label>
     <label><input id="permissionMcp" type="checkbox"> Use MCP tools</label>
     <label><input id="permissionWeb" type="checkbox"> Search the web</label>
   </fieldset>
+  </div>
   <p id="permissionStatus" role="status"></p>
   <div class="tools"><button id="cancelPermissions" type="button">Cancel</button><button id="savePermissions" type="button" disabled>Apply</button></div>
 </dialog>

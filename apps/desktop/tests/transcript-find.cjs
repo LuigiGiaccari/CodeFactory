@@ -11,6 +11,7 @@ module.exports = async function verifyTranscriptFind(app,page,workspace) {
     }));
     const lines=Array.from({length:24},(_,line)=>"const sample"+line+" = "+line+";");
     session.messages[149].content=["~~~js",...lines,"~~~"].join("\n");
+    session.messages[142].content=["Check the journal.",...Array(20).fill("Settlement recorded."),"Locate the disputed transfer."].join("\n");
     await save();
     return session.sessionId;
   });
@@ -51,6 +52,12 @@ module.exports = async function verifyTranscriptFind(app,page,workspace) {
   assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
   assert.deepEqual(await hit(),["149","sample23 ="]);
   assert.ok(await page.evaluate(()=>[...CSS.highlights.get("transcript-current")][0].getBoundingClientRect().height>0));
+  const promptDisclosure=chat.locator('[data-message-index="142"] .prompt-disclosure');
+  assert.equal(await promptDisclosure.getAttribute("aria-expanded"),"false");
+  await field.fill("disputed transfer");
+  await count.getByText("1 of 1",{exact:true}).waitFor();
+  assert.equal(await promptDisclosure.getAttribute("aria-expanded"),"true");
+  assert.deepEqual(await hit(),["142","disputed transfer"]);
   await field.fill("sample answer");
   await count.getByText("No matches",{exact:true}).waitFor();
   await field.press("Escape");

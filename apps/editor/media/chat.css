@@ -315,28 +315,39 @@ body #mode, body #actPermissions[data-automatic="true"] {
 }
 #actPermissions[data-automatic="true"]::before { content:"⚡︎ " / ""; color:var(--mode-color) }
 #actPermissionsDialog { color:inherit; background:var(--surface, var(--vscode-editor-background, Canvas)) }
+#actPermissionsDialog[open] { display:flex; flex-direction:column; padding:0; max-height:calc(100dvh - 24px); overflow:hidden }
+#actPermissionsDialog .decision-heading { flex:none; padding:.7rem 1rem; border-bottom:1px solid var(--side-edge,GrayText) }
+#permissionHeading { margin:0 }
+#actPermissionsDialog .decision-body { min-height:0; overflow:auto; overscroll-behavior:contain; padding:.75rem 1rem }
+#permissionSummary { margin-inline-start:auto; font-size:.85em; font-weight:normal; color:var(--secondary,var(--vscode-descriptionForeground,inherit)) }
 #permissionScope { display:block; width:100%; margin:.35rem 0 1rem }
 #permissionFields { border:0; margin:0; padding:0; min-width:0 }
 #permissionFields legend { font-weight:600; padding:0; margin-bottom:.3rem }
 #permissionFields label { display:flex; align-items:center; gap:.55rem; padding:.35rem 0; cursor:pointer }
 #permissionFields input { margin:0; accent-color:var(--accent, var(--vscode-focusBorder, Highlight)) }
 #permissionFields .permission-master { border-bottom:1px solid var(--side-edge, GrayText); padding-bottom:.6rem; margin-bottom:.25rem }
-#actPermissionsDialog .tools { justify-content:flex-end; margin-bottom:0 }
-#permissionStatus { font-size:.9em }
+#actPermissionsDialog .tools { flex:none; justify-content:flex-end; margin:0; padding:.55rem 1rem; border-top:1px solid var(--side-edge,GrayText) }
+#savePermissions:enabled,#useRewrite { color:var(--on-accent,var(--vscode-button-foreground,HighlightText)); background:var(--accent,var(--vscode-button-background,Highlight)); border-color:transparent }
+#permissionStatus { margin:0; padding:0 1rem .5rem; max-height:18vh; overflow:auto; font-size:.9em }
 #permissionStatus:empty { display:none }
 .profile-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.3rem }
 #routerDialog { width:36rem; max-width:94vw; color:inherit; background:var(--surface,var(--vscode-editor-background,Canvas)) }
 #routerPreset, #routerTarget { display:block; width:100%; margin-top:.3rem }
 #routerOrderHeading { margin:1rem 0 .25rem; font-size:1em }
 #routerHelp, #routerStatus { font-size:.9em; margin:.4rem 0 }
-#routerOrder { padding:.1rem .2rem .1rem 2rem; margin:.6rem 0; max-height:min(42vh,21rem); overflow:auto; scrollbar-gutter:stable }
-#routerOrder li { padding:.45rem 0; border-top:1px solid var(--side-edge,GrayText) }
-#routerOrder li::marker { font-variant-numeric:tabular-nums }
-.router-row { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem .7rem }
-.router-model { flex:1 1 11rem; min-width:0; overflow-wrap:anywhere }
+#routerOrder { list-style:none; padding:0; margin:.4rem 0; max-height:min(42vh,21rem); overflow:auto }
+#routerOrder li + li { border-top:1px solid var(--side-edge,GrayText) }
+.router-row { display:grid; grid-template-columns:auto 2ch minmax(0,1fr) auto; align-items:center; gap:.55rem; padding:.45rem .55rem; border-radius:4px; cursor:pointer }
+.router-row:has(:checked) { background:var(--side-selected,var(--vscode-list-inactiveSelectionBackground,ButtonFace)) }
+.router-row input { margin:0; accent-color:var(--accent,var(--vscode-focusBorder,Highlight)) }
+.router-rank { font-variant-numeric:tabular-nums; text-align:end }
+.router-model { min-width:0; overflow-wrap:anywhere }
 .router-model small { display:block; margin-top:.1rem }
-.router-moves { display:flex; gap:.2rem }
-.router-moves button { padding:.25rem .4rem; min-width:1.75rem }
+.router-model small,.router-tier,.router-rank { color:var(--secondary,var(--vscode-descriptionForeground,inherit)) }
+.router-order-controls { position:sticky; top:0; z-index:1; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.4rem; background:var(--surface,var(--vscode-editor-background,Canvas)); padding:.4rem 0; border-bottom:1px solid var(--side-edge,GrayText) }
+.router-order-controls label { display:flex; align-items:center; gap:.4rem }
+.router-moves { display:flex; flex-wrap:wrap; gap:.25rem }
+.router-moves button { padding:.25rem .45rem }
 #routerCandidate { flex:1 1 10rem; min-width:0 }
 #routerDialog .router-footer { margin-bottom:0; justify-content:flex-end }
 #routerStatus:empty { display:none }
@@ -385,7 +396,20 @@ body #mode, body #actPermissions[data-automatic="true"] {
   text-decoration: underline;
   cursor: pointer;
 }
-#rewriteDialog { max-width:min(42rem,90vw) }
+#rewriteDialog { box-sizing:border-box; width:42rem; max-width:94vw; padding:0 }
+#rewriteDialog[open] { display:flex; flex-direction:column; max-height:92dvh; overflow:hidden }
+.rewrite-header,.rewrite-footer,#rewriteLegend { flex:none; padding:.7rem 1rem }
+.rewrite-header h2,.rewrite-header p { margin:0 }
+.rewrite-header p { font-size:.85em; color:var(--secondary,var(--vscode-descriptionForeground,inherit)) }
+#rewriteLegend { display:flex; gap:.75rem; padding-block:0 .55rem; font-size:.8em }
+#rewriteBody { min-height:0; overflow:auto; overscroll-behavior:contain; padding:.65rem 1rem; border-block:1px solid var(--side-edge,var(--vscode-panel-border,GrayText)) }
+#rewriteDiff,#rewriteDialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.55 }
+#rewriteDialog del,.rewrite-deletion { color:var(--review-error,var(--vscode-editor-foreground,CanvasText)); background:var(--vscode-diffEditor-removedTextBackground,color-mix(in srgb,currentColor 10%,transparent)); text-decoration:line-through }
+#rewriteDialog ins,.rewrite-insertion { color:var(--accent,var(--vscode-editor-foreground,CanvasText)); background:var(--vscode-diffEditor-insertedTextBackground,color-mix(in srgb,currentColor 12%,transparent)); text-decoration:underline; text-underline-offset:.14em }
+#rewriteVersions { margin-top:.75rem; font-size:.9em }
+#rewriteDiff del + ins { margin-inline-start:.25em }
+#rewriteVersions summary { cursor:pointer }
+.rewrite-footer { justify-content:flex-end }
 #customizationsDialog { box-sizing:border-box; width:42rem; max-width:95vw; max-height:94dvh; overflow:hidden; color:inherit; background:var(--surface,var(--vscode-editor-background,Canvas)) }
 #customizationsDialog[open] { display:flex; flex-direction:column }
 #customizationsHeading { margin-block:0 .4rem }
@@ -439,4 +463,4 @@ input.resource-switch:checked { background:var(--accent,var(--vscode-button-back
 .subagent-tree .subagent-caption { display:block; font-size:.85em; margin-inline-start:1.2em; opacity:.83 }
 .subagent-tree pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:22rem; overflow:auto; margin:.2em 0 .7em }
 #subagentCount { cursor:pointer; font:inherit; justify-self:start }
-#rewriteDialog pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:24vh; overflow:auto }
+#rewriteDialog pre { max-height:none; overflow:visible }

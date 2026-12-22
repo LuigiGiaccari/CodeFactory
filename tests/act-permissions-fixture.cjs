@@ -13,7 +13,9 @@ async function verify(frame, resume) {
     assert.equal(await scope.inputValue(), expectedScope);
   };
   const apply = async () => {
-    await dialog.getByRole("button", {name:"Apply", exact:true}).click();
+    const label=await scope.inputValue()==="conversation" ? "Apply to this chat" :
+      await scope.locator("option:checked").textContent()==="This and future conversations" ? "Apply and save as default" : "Save defaults";
+    await dialog.getByRole("button", {name:label, exact:true}).click();
     await dialog.waitFor({state:"hidden"});
   };
 
@@ -32,6 +34,7 @@ async function verify(frame, resume) {
   await open("Auto-allow reads");
   assert.equal(await web.isChecked(), false);
   await web.check();
+  assert.equal(await dialog.locator("#permissionSummary").textContent(),"Custom · 2 of 5 allowed");
   await apply();
   assert.match(await trigger("Auto-allow reads, web searches").getAttribute("aria-description"),/read and search files and search the web without asking/);
   await open("Auto-allow reads, web searches");

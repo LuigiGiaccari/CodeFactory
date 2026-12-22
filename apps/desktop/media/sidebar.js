@@ -163,6 +163,10 @@
     const rows = await api.prWatches({action:"list"});
     if (ticket !== watchRequest) return;
     const list = by("prWatchList");
+    const offlineMessage="GitHub lookup unavailable. Check GitHub CLI sign-in and connectivity.";
+    const notice=by("prWatchOffline");
+    notice.hidden=!rows.some(pin=>pin.error===offlineMessage);
+    notice.textContent=notice.hidden ? "" : offlineMessage;
     const opened = new Set([...list.querySelectorAll("details[open]")].map(el=>el.dataset.url));
     const text = (tag,value) => {
       const node = document.createElement(tag);
@@ -173,23 +177,44 @@
       const item = document.createElement("li"), snap = pin.snapshot;
       const name = pin.url.slice("https://github.com/".length).replace("/pull/","#");
       const open = checkId => watchAction("open",{url:pin.url,checkId});
-      item.append(button(name,()=>open()),text("span",snap?.title || ""));
+      const title=button(snap?.title || name,()=>open());
+      title.className="watch-title";
+      item.append(title);
       if (snap) {
-        item.append(text("small",snap.state+" · "+snap.mergeable.toLowerCase()+" · "+snap.head));
-        item.append(text("small","Last checked "+new Date(pin.checkedAt).toLocaleString()));
+        item.append(text("small",name+" · "+snap.state.toLowerCase()));
+        const counts={failed:0,pending:0,passed:0,skipped:0,neutral:0,other:0};
+        for (const check of snap.checks) {
+          if (["FAILURE","ERROR","TIMED_OUT","ACTION_REQUIRED","STARTUP_FAILURE","CANCELLED","STALE"].includes(check.state)) counts.failed++;
+          else if (check.state==="SUCCESS") counts.passed++;
+          else if (check.state==="SKIPPED") counts.skipped++;
+          else if (check.state==="NEUTRAL") counts.neutral++;
+          else if (["QUEUED","IN_PROGRESS","PENDING","EXPECTED","WAITING","REQUESTED"].includes(check.state)) counts.pending++;
+          else counts.other++;
+        }
         const details = document.createElement("details");
         details.dataset.url = pin.url;
         details.open = opened.has(pin.url);
-        details.append(text("summary",snap.checks.length+" reported checks"));
+        const totals=Object.entries(counts).filter(([,count])=>count).map(([label,count])=>count+" "+label);
+        const summary=text("summary",totals.join(" · ") || "No reported checks");
+        summary.className=counts.failed ? "watch-failed" : "watch-summary";
+        details.append(summary);
         for (const check of snap.checks) {
           const label = check.name+" · "+check.state;
           details.append(check.url ? button(label,()=>open(check.id)) : text("span",label));
         }
         item.append(details);
+        const checked=new Date(pin.checkedAt);
+        const when=checked.toDateString()===new Date().toDateString() ? checked.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}) : checked.toLocaleDateString();
+        const metadata=text("small",[snap.mergeable.toLowerCase(),snap.head.slice(0,7),
+          (pin.error ? "Last known " : "Checked ")+when].join(" · "));
+        metadata.title=snap.head+" · Last checked "+checked.toLocaleString();
+        item.append(metadata);
       }
-      if (pin.error) item.append(text("small",(snap ? "Showing last known results. " : "")+pin.error));
-      else if (!snap) item.append(text("small","Checking…"));
-      item.append(button("Unpin",()=>watchAction("remove",{url:pin.url})));
+      if (pin.error && pin.error!==offlineMessage) item.append(text("small",pin.error));
+      else if (!snap) item.append(text("small",pin.error ? "No saved results" : "Checking…"));
+      const remove=button("Unpin",()=>watchAction("remove",{url:pin.url}));
+      remove.className="watch-remove";
+      item.append(remove);
       return item;
     }));
   }
@@ -735,6 +760,7 @@
         if (offset <= start && start < next) range.setStart(node,start-offset);
         if (offset < end && end <= next) {
           range.setEnd(node,end-offset);
+          node.parentElement.closest(".prompt-tail[hidden]")?.dispatchEvent(new Event("reveal-prompt"));
           const receipt = block.closest(".sent-attachment");
           if (receipt && block.tagName === "PRE") {
             receipt.open = true;

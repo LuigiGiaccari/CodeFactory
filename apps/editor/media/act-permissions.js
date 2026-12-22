@@ -34,11 +34,15 @@ function actPermissionControls(by, post) {
     full.checked = count === categories.length;
     full.indeterminate = count > 0 && !full.checked;
     apply.disabled = !previous || !categories.some(([key, input]) => input.checked !== previous[key]);
-    status.textContent = count ? "" : "Ask every time";
+    by("permissionSummary").textContent = count === 0 ? "Ask every time" : full.checked ? "All allowed" :
+      "Custom · " + count + " of " + categories.length + " allowed";
+    status.textContent = "";
   }
   function showScope() {
     pending = undefined;
     previous = scope.value === "conversation" ? settings.current : settings.defaults;
+    apply.textContent = scope.value === "conversation" ? "Apply to this chat" :
+      settings.inheritsDefaults ? "Apply and save as default" : "Save defaults";
     by("permissionScopeHint").textContent = scope.value === "conversation"
       ? "These permissions stay with this conversation when you reopen it."
       : "Save the starting permissions for new conversations across workspaces and app restarts.";
@@ -56,6 +60,8 @@ function actPermissionControls(by, post) {
 
   trigger.onclick = () => {
     previous = undefined;
+    by("permissionSummary").textContent = "";
+    apply.textContent = "Apply";
     const ticket = waitFor("loading");
     dialog.showModal();
     post("getActPermissions", {conversationKey, ticket});
