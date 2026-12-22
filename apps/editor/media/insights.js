@@ -429,7 +429,9 @@ function inferenceHistory(by,desktop) {
 function requestUsage(by,post,history,displayedEstimate) {
   const dialog=by("insightsDialog"), output=by("requestPreviews"), search=by("requestSearch");
   const count=by("requestMatchCount"), previous=by("previousRequestMatch"), next=by("nextRequestMatch");
+  const currency=by("budgetCurrency"), amount=by("budgetAmount"), discard=by("discardBudgetEdit");
   let conversationKey, budget=null, requests=[], running=false, loaded=false, cost, ticket=0, direction, pending=false, changed=false;
+  let editBaseline;
   let matches=[], current;
   function select(step=0,scroll=false) {
     const visible=matches.filter(match=>match.title || match.group.open);
@@ -466,7 +468,34 @@ function requestUsage(by,post,history,displayedEstimate) {
     by("thresholdSpending").textContent=budget ? budget.currency+" "+(group?.total ?? 0)+" recorded toward "+budget.currency+" "+budget.amount+
       ". Unpriced calls do not contribute. A call in progress can exceed the threshold." : cost?.display ?? "";
   }
+  function displayBudgetEdit() {
+    const editing=editBaseline!==undefined;
+    const saving=direction==="saveBudget";
+    currency.disabled=amount.disabled=saving || (!loaded && !editing);
+    discard.hidden=!editing;
+    discard.disabled=saving;
+    by("saveBudget").disabled=running || !loaded || pending;
+    if (!editing) {
+      currency.value=budget?.currency ?? "USD";
+      amount.value=budget ? String(budget.amount) : "";
+    }
+    const saved=budget ? budget.currency+" "+budget.amount : "Unlimited";
+    const different=editing && (editBaseline?.amount!==budget?.amount || editBaseline?.currency!==budget?.currency);
+    by("budgetStatus").textContent=editing ? [
+      "Unsaved threshold changes.",
+      different && "The saved threshold changed to "+saved+". Saving will replace it.",
+      running && "You can save after this turn finishes."
+    ].filter(Boolean).join(" ") : budget ? "Pause before the next potentially paid call at "+saved+"." : "Unlimited";
+  }
+  currency.oninput=amount.oninput=()=>{
+    const matches=currency.value===(budget?.currency ?? "USD") && amount.value===(budget ? String(budget.amount) : "");
+    if (matches) editBaseline=undefined;
+    else if (editBaseline===undefined) editBaseline=budget;
+    displayBudgetEdit();
+  };
+  discard.onclick=()=>{editBaseline=undefined;displayBudgetEdit();amount.focus();};
   function page(before,nav) {
+    if (direction==="saveBudget" && pending) return;
     if (!conversationKey || (nav && nav!=="filter" && (!loaded || pending))) return;
     direction=nav; pending=true;
     post("getRequestInsights",{conversationKey,before,ticket:++ticket,...history.filter()});
@@ -520,6 +549,7 @@ function requestUsage(by,post,history,displayedEstimate) {
     by("copySummary").disabled=by("saveSummary").disabled=true;
     by("summaryStatus").textContent="";
     by("saveBudget").disabled=true;
+    if (editBaseline===undefined) currency.disabled=amount.disabled=true;
     page(undefined,undefined);
   }
   search.oninput=draw;
@@ -539,10 +569,10 @@ function requestUsage(by,post,history,displayedEstimate) {
       by("budgetStatus").textContent="Enter a positive amount and three-letter currency, or clear the amount for unlimited.";
       return;
     }
-    if (!next && !budget) return;
-    direction=undefined; pending=true;
+    if (!next && !budget) {editBaseline=undefined;displayBudgetEdit();return;}
+    direction="saveBudget"; pending=true;
     post("setConversationBudget",{conversationKey,budget:next,previousBudget:budget,ticket:++ticket,...history.filter()});
-    by("saveBudget").disabled=true;
+    displayBudgetEdit();
   };
   return {open,receive(m) {
     if (m.type==="clear") {
@@ -550,12 +580,13 @@ function requestUsage(by,post,history,displayedEstimate) {
       by("insightStart").textContent=by("insightBudget").textContent="Unavailable";
       by("summaryStatus").textContent="";
       by("copySummary").disabled=by("saveSummary").disabled=true;
-      conversationKey=undefined; budget=null; requests=[]; loaded=false; running=false;
+      conversationKey=undefined; budget=null; editBaseline=undefined; discard.hidden=true; direction=undefined; requests=[]; loaded=false; running=false;
       search.value=""; by("budgetAmount").value=""; by("budgetCurrency").value="USD";
       by("thresholdSpending").textContent=by("budgetStatus").textContent="";
       by("saveBudget").disabled=true;
       draw();
     }
+    // The host rotates this key for each turn. Only clear resets the conversation's edit.
     if (["ready","running","location"].includes(m.type)) conversationKey=m.conversationKey;
     if (m.type==="running" || m.type==="finished") {
       running=m.type==="running";
@@ -571,8 +602,8 @@ function requestUsage(by,post,history,displayedEstimate) {
     if (m.type==="requestInsightsError") {
       if (direction==="filter") history.filterError(m.message);
       pending=false; direction=undefined;
-      by("budgetStatus").textContent=m.message;
-      by("saveBudget").disabled=running || !loaded;
+      displayBudgetEdit();
+      by("budgetStatus").textContent=(editBaseline!==undefined ? "Unsaved threshold changes. " : "")+m.message;
     }
     if (m.type!=="requestInsights") return;
     pending=false;
@@ -585,18 +616,17 @@ function requestUsage(by,post,history,displayedEstimate) {
     // the first complete snapshot to populate the remaining sections.
     if (navigation==="older" || navigation==="newer" || (navigation==="filter" && loaded)) {
       refreshBudget();
+      by("saveBudget").disabled=running || !loaded;
       updateLive();
       return m.cost;
     }
-    requests=m.requests; budget=m.budget; loaded=true;
+    requests=m.requests; budget=m.budget ?? null; loaded=true;
+    if (navigation==="saveBudget") editBaseline=undefined;
     by("copySummary").disabled=by("saveSummary").disabled=false;
     const start=Date.parse(m.startedAt);
     by("insightStart").textContent=Number.isFinite(start) ? new Date(start).toLocaleString() : "Unavailable";
     refreshBudget();
-    by("saveBudget").disabled=running;
-    by("budgetCurrency").value=budget?.currency ?? "USD";
-    by("budgetAmount").value=budget ? String(budget.amount) : "";
-    by("budgetStatus").textContent=budget ? "Pause before the next potentially paid call at "+budget.currency+" "+budget.amount+"." : "Unlimited";
+    displayBudgetEdit();
     draw();
     updateLive();
     return m.cost;

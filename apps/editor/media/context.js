@@ -139,6 +139,7 @@ function mentionAttachmentLinks(by,post,draft) {
     field.focus();
   };
   return {sync,load,remember,add,attached,sendAction,blocked:()=>!!pendingId || !!unresolved(),
+    attachmentIds:()=>records.map(record=>record.id),
     failed() {if (pendingId) {pendingId=undefined;draft.refresh();}},
     take() {const saved=records;records=[];save();return saved;},
     restore(saved) {records=saved || [];previous=draft.text();save();}};

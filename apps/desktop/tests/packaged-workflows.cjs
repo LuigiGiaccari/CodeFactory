@@ -284,8 +284,9 @@ async function main() {
     assert.ok(failedId);
     assert.equal(await page.locator("#prompt").inputValue(),"");
     await page.getByRole("button",{name:"Edit and retry",exact:true}).click();
-    assert.equal(await page.locator("#prompt").inputValue(),"temporary error");
-    await send(page,"continue after error");
+    assert.equal(await page.locator("#retryText").inputValue(),"temporary error");
+    await page.locator("#retryText").fill("continue after error");
+    await page.getByRole("button",{name:"Send edited message",exact:true}).click();
     await waitIdle(page);
     assert.equal(await page.locator("#sessions").inputValue(),failedId);
     assert.equal(calls.at(-1).messages.at(-1).content,"continue after error");

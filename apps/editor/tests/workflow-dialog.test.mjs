@@ -293,14 +293,17 @@ for (const client of ["desktop","editor"]) test(client+" clears sent prompts and
   assert.equal(prompt.value,"");
   ui.receive({type:"running",conversationKey:"first"});
   ui.receive(location("first","project.new")); ui.receive(ready("first"));
-  ui.receive({type:"sendFailed",prompt:"Check the build",index:0});
+  ui.receive({type:"sendFailed",prompt:"Check the build",index:0,attachments:[]});
   ui.receive({type:"finished",outcome:"failed",conversationKey:"first"});
   assert.equal(prompt.value,"");
   const reloaded=view(client,{saved});
   reloaded.receive(location("first")); reloaded.receive(ready("first"));
   assert.equal(reloaded.get("prompt").value,"");
   reloaded.click("editRetry");
-  assert.equal(reloaded.get("prompt").value,"Check the build");
+  assert.equal(reloaded.get("retryText").value,"Check the build");
+  assert.equal(reloaded.get("prompt").value,"");
+  assert.equal(reloaded.get("retryAttachmentSummary").textContent,"The failed message had no attachments.");
+  assert.ok(reloaded.get("retryOmitField").hidden);
 
   // Keep the original editing text if setup rejects the send before recording it.
   type("  Try another build  ");

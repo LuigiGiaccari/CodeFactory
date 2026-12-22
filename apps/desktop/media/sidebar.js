@@ -483,6 +483,8 @@
   let openFirst, selectedMatch;
   const searchResults = by("sideSessionList");
   const expandedSearchGroups = new Set();
+  const searchNavigation = by("chatSearchNavigation");
+  let readingSearch;
   const rowMenu = by("sideRowMenu");
   const renameDialog = by("sideNameDialog");
   const nameInput = by("sideNameInput");
@@ -625,16 +627,73 @@
     closeRename();
   });
   function clearSearchHit() {
+    readingSearch = undefined;
+    searchNavigation.hidden = true;
     selectedMatch = undefined;
     CSS.highlights.delete("conversation-match");
     by("chat").querySelector(".search-hit")?.classList.remove("search-hit");
   }
-  function resumeSession(sessionId,hit) {
+  function resumeSession(sessionId) {
     clearSearchHit();
-    if (hit) selectedMatch = {sessionId,index:hit.index,text:hit.snippet.match};
-    api.postMessage({type:"resume",sessionId,focusIndex:hit?.index,focusText:hit?.snippet.match,workspaceKey});
+    api.postMessage({type:"resume",sessionId,workspaceKey});
     if (narrow.matches) collapse();
   }
+  function openSearchHit(group,hit) {
+    if (chatScope.value === "archived") return openArchive(group,hit);
+    const searchContext = hit && {query:filter.value,scope:chatScope.value,group:searchGroupKey(group),
+      pages:searchResult.pages,expanded:[...expandedSearchGroups],top:by("sideConversationPane").scrollTop};
+    const target = group.currentWorkspace ? {type:"resume",workspaceKey} :
+      {type:group.projectId ? "openProject" : "openSidebarConversation",id:group.projectId,folder:group.folder,treeId:group.treeId};
+    api.postMessage({...target,sessionId:group.sessionId,focusIndex:hit?.index,focusText:hit?.snippet.match,searchContext});
+    if (narrow.matches) collapse();
+  }
+  function searchMessages() {
+    return (searchResult?.groups || []).flatMap(group=>group.matches.map(hit=>({group,hit})));
+  }
+  function messagePosition(messages) {
+    return messages.findIndex(({group,hit})=>hit.index===readingSearch.index && searchGroupKey(group)===readingSearch.group);
+  }
+  function updateSearchNavigation() {
+    if (!readingSearch) return;
+    const messages=searchMessages(), index=messagePosition(messages);
+    by("chatSearchPosition").textContent=index<0 ? "Search: "+readingSearch.query :
+      "Message "+(index+1)+" of "+messages.length+(searchResult.continuation ? " loaded" : "");
+    by("previousChatHit").disabled=index<=0;
+    by("nextChatHit").disabled=index<0 || (index===messages.length-1 && (!searchResult.continuation || pendingSearch));
+  }
+  function returnToSearch() {
+    openFilter();
+    const group=searchResult?.groups.find(group=>searchGroupKey(group)===readingSearch.group);
+    if (group?.matches.findIndex(hit=>hit.index===readingSearch.index)>=2) expandedSearchGroups.add(readingSearch.group);
+    renderSessions();
+    const key=readingSearch.group+"."+readingSearch.index;
+    const row=searchResults.querySelector('[data-search-key="'+CSS.escape(key)+'"]');
+    by("sideConversationPane").scrollTop=readingSearch.top;
+    if (row) {
+      row.focus({preventScroll:true});
+      row.scrollIntoView({block:"nearest"});
+    }
+    if (row || !pendingSearch && searchResult && !searchResult.continuation) clearSearchHit();
+    else readingSearch.returning=true;
+  }
+  by("backToChatSearch").onclick=returnToSearch;
+  async function stepSearchMessage(step) {
+    const reading=readingSearch;
+    if (!reading) return;
+    let messages=searchMessages();
+    const index=messagePosition(messages);
+    if (index<0 || pendingSearch) return;
+    while (step>0 && index===messages.length-1 && searchResult?.continuation) {
+      const cursor=searchResult.continuation;
+      await loadSearchPage(searchTicket,filter.value.trim(),cursor);
+      if (readingSearch!==reading || searchResult?.continuation===cursor) return;
+      messages=searchMessages();
+    }
+    const item=messages[index+step];
+    if (item) openSearchHit(item.group,item.hit);
+  }
+  by("previousChatHit").onclick=()=>stepSearchMessage(-1);
+  by("nextChatHit").onclick=()=>stepSearchMessage(1);
   // Search indexes the original Markdown. Look for its first visible match in
   // the message body, keeping formatting, Copy controls and text selection intact.
   function renderedMatch(article, text) {
@@ -767,14 +826,7 @@
       const name = group.title || "Untitled conversation";
       item.setAttribute("aria-label",name);
       const key = searchGroupKey(group);
-      function open(hit) {
-        if (chatScope.value === "archived") return openArchive(group,hit);
-        if (group.currentWorkspace) return resumeSession(group.sessionId,hit);
-        api.postMessage({type:group.projectId ? "openProject" : "openSidebarConversation",id:group.projectId,
-          folder:group.folder,treeId:group.treeId,sessionId:group.sessionId,focusIndex:hit?.index,focusText:hit?.snippet.match});
-        if (narrow.matches) collapse();
-      }
-      const heading = group.titleMatch ? button("",() => open()) : document.createElement("span");
+      const heading = group.titleMatch ? button("",() => openSearchHit(group)) : document.createElement("span");
       heading.className = "side-match-heading";
       heading.title = name;
       const titleText = document.createElement("span");
@@ -814,7 +866,7 @@
       location.title = group.folder;
       item.append(groupHeader,location);
       function matchButton(hit) {
-        const row = button("",() => open(hit));
+        const row = button("",() => openSearchHit(group,hit));
         row.className = "side-match";
         row.dataset.searchKey = key+"."+hit.index;
         if (row.dataset.searchKey === oldFocus) refocus = row;
@@ -876,7 +928,7 @@
         last.matches.push(...first.matches);
         results.groups.shift();
       }
-      searchResult = {...results,groups:[...previous,...results.groups]};
+      searchResult = {...results,groups:[...previous,...results.groups],pages:(continuation ? searchResult.pages : 0)+1};
       const count = searchResult.groups.reduce((sum,group) => sum + Number(!!group.titleMatch) + group.matches.length,0);
       const chats = searchResult.groups.length;
       searchNotice = count ? count + (count===1 ? " match in " : " matches in ") + chats +
@@ -893,6 +945,9 @@
     const pane = by("sideConversationPane"), top = pane.scrollTop;
     renderSessions();
     if (continuation) pane.scrollTop = top;
+    if (readingSearch && searchResult?.continuation && readingSearch.pages>searchResult.pages && searchResult.continuation!==continuation)
+      return loadSearchPage(ticket,query,searchResult.continuation);
+    if (readingSearch?.returning) returnToSearch();
     if (focusNext) [...searchResults.querySelectorAll("button[data-search-key]")].find(row=>row.dataset.searchKey === focusNext)?.focus({preventScroll:true});
     if (openFirst && openFirst.workspaceKey === workspaceKey && openFirst.query === query && document.activeElement === filter) {
       openFirst = undefined;
@@ -1019,6 +1074,7 @@
     }
   }
   function renderSessions() {
+    updateSearchNavigation();
     const title = sessionItems.find(item => item.sessionId === activeId)?.title;
     heading.textContent = title || (activeId ? "Conversation" : "New conversation");
     heading.title = activeId ? "Rename conversation: " + heading.textContent : heading.textContent;
@@ -2104,8 +2160,24 @@
       setSearchRepositories();
       projectDiffs.setScope(workspaceKey,treeRepository,fileSessionId);
       CSS.highlights.delete("conversation-match");
+      readingSearch=undefined;
+      searchNavigation.hidden=true;
       if (m.type === "resumed" && Number.isSafeInteger(m.focusIndex) && m.focusText)
         selectedMatch = {sessionId:m.sessionId,index:m.focusIndex,text:m.focusText};
+      if (m.searchContext) {
+        const context=m.searchContext;
+        const refresh=filter.value!==context.query || chatScope.value!==context.scope || !searchResult;
+        readingSearch={...context,index:m.focusIndex};
+        filter.value=context.query;
+        chatScope.value=context.scope;
+        search.hidden=false;
+        filterToggle.setAttribute("aria-expanded","true");
+        expandedSearchGroups.clear();
+        for (const key of context.expanded) expandedSearchGroups.add(key);
+        searchNavigation.hidden=false;
+        if (narrow.matches) collapse();
+        if (refresh) updateSearch();
+      }
       if (recordedFile) closePreview();
       else if (!fileReader.hidden) setReader(false);
       setPreviewRepositories([]);

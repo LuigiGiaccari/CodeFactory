@@ -314,11 +314,15 @@ async function main() {
 }
 main().then(async () => {
   await require("./first-message-draft.cjs")(path.resolve(process.argv[2]));
+  await require("./retry-attachments.cjs")(path.resolve(process.argv[2]));
+  await require("./workflow-picker.cjs")(path.resolve(process.argv[2]));
   await require("./archived-work-search.cjs")(path.resolve(process.argv[2]));
   await require("./workspace-schedules.cjs")(path.resolve(process.argv[2]));
   await require("./close-during-turn.cjs")(path.resolve(process.argv[2]));
   await require("./diff-lines-and-workspace-jobs.cjs")(path.resolve(process.argv[2]));
   await require("./repository-diffs-and-attachment-recovery.cjs")(path.resolve(process.argv[2]));
+  await require("./usage-edits-and-project-scope.cjs")(path.resolve(process.argv[2]));
+  await require("./search-result-navigation.cjs")(path.resolve(process.argv[2]));
   if (process.platform === "win32") await require("./packaged-workflows.cjs")();
 }).catch((e) => {
   console.error(e.stack || e.message);

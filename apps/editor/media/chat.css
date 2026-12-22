@@ -1,4 +1,8 @@
 * { box-sizing: border-box }
+#workflowPicker { padding:.35rem .5rem; border-inline-start:2px solid var(--accent,GrayText); text-align:start }
+#workflowPickerStatus { font-size:.9em }
+#workflowChoices { display:flex; flex-wrap:wrap; gap:.3rem; max-height:6rem; overflow:auto }
+#workflowChoices button,#workflowSendText { margin-top:.25rem; overflow-wrap:anywhere }
 #mentionPicker { max-height:9rem; overflow:auto; padding:.35rem .5rem; border:1px solid GrayText; border-radius:5px }
 #mentionOptions { margin:.25rem 0 0; padding:0; list-style:none }
 #mentionOptions li { padding:.2rem .4rem; overflow-wrap:anywhere; cursor:pointer }
