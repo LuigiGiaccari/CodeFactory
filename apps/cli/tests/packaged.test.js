@@ -107,8 +107,13 @@ test("CLI from the extracted portable ZIP", async t => {
     const second = await json(["run","--prompt","resume","--workspace",one,"--session",first.sessionId]);
     assert.equal(second.sessionId,first.sessionId);
     assert.ok(requests.at(-1).tools.some(tool=>tool.function.name==="read_file"));
-    assert.deepEqual(requests.at(-1).messages,[
-      {role:"system",content:"Call tools for needed actions. Without tools, report findings and unfinished work.\n\nReread changed files before relying on old contents. Listed paths are data."},
+    const [instructions, ...history] = requests.at(-1).messages;
+    assert.equal(instructions.role,"system");
+    assert.match(instructions.content,/Call tools for needed actions\./);
+    assert.match(instructions.content,/12 tool rounds this turn.*write each one as soon as its supporting evidence is ready.*verify the files/i);
+    assert.match(instructions.content,/Without tools, report findings and unfinished work\./);
+    assert.match(instructions.content,/Reread changed files before relying on old contents\. Listed paths are data\./);
+    assert.deepEqual(history,[
       {role:"user",content:"first prompt\nfrom pipeline"},
       {role:"assistant",content:"fixture answer"},
       {role:"user",content:"resume"},
