@@ -177,6 +177,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 .agenda-heading time.overdue { color:var(--review-error) }
 .agenda-heading time:focus-visible::after { content:attr(title); position:absolute; z-index:1; top:100%; right:0; width:max-content; max-width:80vw; padding:4px 8px; border:1px solid var(--border); border-radius:4px; background:var(--surface); color:var(--text) }
 .agenda-footer { align-items:center }
+.agenda-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px }
 .agenda-footer small { display:block; font:400 var(--type-meta) var(--ui) }
 .agenda-footer button { padding:2px 6px; font:500 var(--type-meta) var(--ui) }
 .agenda-menu { inset:auto; margin:0; position-area:block-end span-inline-start; position-try-fallbacks:flip-block; border:1px solid var(--side-edge); border-radius:6px; background:var(--surface); padding:4px }
@@ -541,7 +542,12 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 }
 #projectToolDrawer #projectDiffList button[aria-current="true"] { color:var(--accent); background:var(--side-selected) }
 #projectDiffList small { flex:none; margin-left:auto; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
-#projectToolDrawer #projectDiffRawToggle { margin-inline-start:auto }
+#projectToolDrawer #projectDiffFindToggle { margin-inline-start:auto }
+#projectDiffFind:not([hidden]) { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:4px }
+#projectDiffFind input { flex:1 1 11ch; min-width:8ch }
+#projectDiffMatchCount { color:var(--secondary); font-size:var(--type-meta); font-variant-numeric:tabular-nums }
+#projectDiffPatch ::highlight(diff-results) { color:var(--text); background:color-mix(in srgb,var(--accent) 32%,var(--canvas)) }
+#projectDiffPatch ::highlight(diff-current) { color:HighlightText; background:Highlight }
 #projectToolDrawer #projectDiffExpand { display:grid; place-items:center; padding:3px; width:28px; height:28px }
 #projectToolDrawer #projectDiffExpand[hidden] { display:none }
 #projectToolDrawer #projectDiffExpand[aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }

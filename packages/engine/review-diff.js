@@ -67,7 +67,16 @@ function sequenceDiff(before,after) {
   return {before,after,changes,grouped:matched === undefined};
 }
 
-export function promptDiff(original,revised) {
+export function promptDiff(original,revised,frame) {
+  // Compare the same compact paste labels that the user sees in the composer.
+  if (frame) {
+    for (const [marker,label] of frame.markers) {
+      original=original.replace(marker,()=>label);
+      revised=revised.replace(marker,()=>label);
+    }
+    original=frame.prefix+original+frame.suffix;
+    revised=frame.prefix+revised+frame.suffix;
+  }
   // Keep punctuation and whitespace so either prompt can be reconstructed exactly.
   const words=text=>text.match(/[\p{L}\p{M}\p{N}_]+|\s+|[^\s]/gu) || [];
   const before=words(original), after=words(revised), parts=[];

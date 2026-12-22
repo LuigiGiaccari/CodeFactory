@@ -186,6 +186,7 @@
   <section id="projectDiffPane" class="side-pane" aria-labelledby="projectDiffHeading" hidden>
     <div class="side-heading">
       <h2 id="projectDiffHeading">File diffs</h2>
+      <button id="projectDiffFindToggle" type="button" class="side-small" aria-label="Find in diff" title="Find in diff (Ctrl+F)" aria-keyshortcuts="Control+F" aria-controls="projectDiffFind" aria-expanded="false" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
       <button id="projectDiffRawToggle" type="button" class="side-small" aria-expanded="false" aria-controls="projectDiffRaw" hidden>Raw patch</button>
       <button id="projectDiffExpand" type="button" class="side-small" aria-label="Expand diff" title="Expand diff" aria-controls="projectDiffPane" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
       <button id="projectDiffRefresh" type="button" class="side-small" aria-label="Refresh file diffs" title="Refresh file diffs"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
@@ -212,6 +213,13 @@
       <button id="projectDiffNext" type="button" class="side-small" aria-label="Next page of changes">Next</button>
     </div>
     <p id="projectDiffStatus" class="side-muted" role="status"></p>
+    <div id="projectDiffFind" role="search" aria-label="Find in diff" hidden>
+      <input id="projectDiffQuery" type="search" aria-label="Find in diff" placeholder="Find in diff" aria-controls="projectDiffPatch">
+      <span id="projectDiffMatchCount" role="status"></span>
+      <button id="projectDiffFindPrevious" type="button" class="side-small" aria-label="Previous diff match" title="Previous match (Shift+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
+      <button id="projectDiffFindNext" type="button" class="side-small" aria-label="Next diff match" title="Next match (Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
+      <button id="projectDiffFindClose" type="button" class="side-small" aria-label="Close diff search" title="Close (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+    </div>
     <div id="projectDiffPatch" role="region" aria-label="Selected file diff" tabindex="0" hidden>
       <div id="projectDiffReview"></div>
       <pre id="projectDiffRaw" hidden></pre>

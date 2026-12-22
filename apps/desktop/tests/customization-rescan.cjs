@@ -24,6 +24,7 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     const rescan=()=>dialog.getByRole("button",{name:"Rescan files"}).click();
     await open();
     await showSkills();
+    await require("./find-diff-and-customizations.cjs").filterSkills(dialog);
     await check("fixture-keep").check();
     const windowSize=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getContentSize());
     try {
@@ -44,11 +45,11 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
       await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),windowSize);
     }
     const filter=dialog.getByRole("searchbox",{name:"Filter by name"});
-    const selectedOnly=dialog.getByRole("checkbox",{name:"In chat only"});
-    await selectedOnly.check();
+    const statusFilter=dialog.getByRole("combobox",{name:"Filter by status"});
+    await statusFilter.selectOption("selected");
     assert.ok(await check("fixture-keep").isChecked());
     assert.equal(await check("fixture-gone").count(),0);
-    await selectedOnly.uncheck();
+    await statusFilter.selectOption("all");
     await filter.fill("FIXTURE-GONE");
     assert.equal(await check("fixture-keep").count(),0);
     await check("fixture-gone").check();
@@ -56,6 +57,7 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     assert.ok(await check("fixture-keep").isChecked());
     await showAgents();
     await agent.check();
+    assert.equal(await dialog.locator("#resourceSelected").textContent(),"3 selected");
     await fs.writeFile(fresh,"Inspect a new fixture.",{flag:"wx"});
     await rescan();
     await dialog.getByRole("status").filter({hasText:"1 added, 0 removed"}).waitFor();

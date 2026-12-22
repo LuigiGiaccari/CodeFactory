@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld("codefactory", {
   organizeConversation: request => ipcRenderer.invoke("codefactory:organize-conversation", request),
   renameProject: (id,name) => ipcRenderer.invoke("codefactory:rename-project",id,name),
   addFileSelection: request => ipcRenderer.invoke("codefactory:add-file-selection", request),
+  queueFiles: request => ipcRenderer.invoke("codefactory:queue-files", request),
   addJobSelection: request => ipcRenderer.invoke("codefactory:add-job-selection", request),
   pasteImages: request => ipcRenderer.invoke("codefactory:paste-images", request),
   dropFiles: (files, key) => ipcRenderer.invoke("codefactory:drop-files", key, files.map(file=>webUtils.getPathForFile(file))),

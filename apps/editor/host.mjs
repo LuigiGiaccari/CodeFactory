@@ -1,5 +1,5 @@
 import { usageMarkdown } from "./usage-summary.mjs";
-import { contextPanel } from "./context-panel.mjs";
+import { contextPanel, queuedAttachmentPanels } from "./context-panel.mjs";
 import { basename, relative } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 
@@ -33,12 +33,20 @@ export function createChatHost(api) {
   const usageReads=new Set(["copyUsageSummary","saveUsageSummary","getRequestInsights"]);
   const concurrentActions=new Set(["jobList","jobCancel","inbox","sendMessage","getSchedule","cancelSchedule","createSchedule","editSchedule"]);
   const post = (type, data = {}) => api.post({ type, ...data });
+  const openQueueFiles=queuedAttachmentPanels(api,getEngine);
+  const pendingQueueFiles=new Map();
+  function queuePanel(id,scope) {
+    const prefix=locationKey()+".";
+    if (!scope || scope!==prefix+(sessionId || activeUsageSession))
+      throw Error("The conversation changed. Reopen its follow-up queue.");
+    return openQueueFiles(scope,workspace,id);
+  }
   const contextQueryError = (message,error) => post("contextResults",{request:message.request,items:[],error});
   function onUsageChanged({sessionId:owner,cost}) {
     if (lifetime.signal.aborted) return;
     activeUsageSession=owner;
     if (cost) post("cost",{cost});
-    post("usageChanged",{conversationKey});
+    post("usageChanged",{conversationKey,queueFileScope:locationKey()+"."+owner});
   }
   const approveBudget = pause => api.confirmAction("Raise the conversation budget and continue?",
     pause.display+"\n\nCurrent threshold: "+pause.currency+" "+pause.amount+
@@ -1095,6 +1103,8 @@ export function createChatHost(api) {
           controller.signal.throwIfAborted();
           if (!workspace) throw Error("Choose a workspace before starting a conversation.");
           let streamed = false;
+          const queuedFiles=message.queued && message.queueFiles ? await queuePanel(message.queueFiles.id,message.queueFiles.scope) : undefined;
+          const refs=message.queueFiles?.items;
           const result = await instance.run({
             includeModels:true,
             workspace,
@@ -1117,8 +1127,8 @@ export function createChatHost(api) {
             actPermissions:await permissionsForNewTurn(instance),
             responseDetail,
             executePlan: message.type==="executePlan",
-            attachments: usesAttachments ? context.values(retryAttachments) : [],
-            attachmentHeadings: usesAttachments ? context.receiptHeadings(retryAttachments) : undefined,
+            attachments: queuedFiles ? queuedFiles.values(refs) : usesAttachments ? context.values(retryAttachments) : [],
+            attachmentHeadings: queuedFiles ? queuedFiles.receiptHeadings(refs) : usesAttachments ? context.receiptHeadings(retryAttachments) : undefined,
             editorTools: api.editorContext?.tools,
             rememberModel:typeof message.model === "string",
             model: message.model || undefined,
@@ -1167,6 +1177,7 @@ export function createChatHost(api) {
           if (!streamed && result.text) post("delta", { text: result.text });
           if (usesAttachments && retryAttachments===undefined) await context.sent();
           else if (usesAttachments) await context.sentRetry(retryAttachments,message.keepDraftAttachmentIds);
+          if (queuedFiles) await queuedFiles.reset();
           await refreshSession(result.sessionId);
         } catch (error) {
           if (error.providerReportUnavailable) post("notice",{text:"Could not save the local provider failure report."});
@@ -1255,7 +1266,8 @@ export function createChatHost(api) {
         signal.throwIfAborted();
         const result = await instance.suggestPrompt({workspace,sessionId,actPermissions:await permissionsForNewTurn(instance),mode,hideUntilFirstTurn:true,includeModels:true,
           approveBudget:automatic ? undefined : approveBudget,
-          followup:automatic,compareDraft:!automatic,regenerate:automatic && message.regenerate===true,promptAction:message.promptAction,expectedReplyIndex,
+          followup:automatic,compareDraft:!automatic,comparisonFrame:message.comparisonFrame,
+          regenerate:automatic && message.regenerate===true,promptAction:message.promptAction,expectedReplyIndex,
           draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal});
         if (automatic && result.followups === false) {
           followups = false;
@@ -1442,7 +1454,7 @@ export function createChatHost(api) {
       return context.addFiles(files);
     });
   }
-  function closeSavedTab(key,id,composer) {
+  function closeSavedTab(key,id,composer,discardQueue=[]) {
     return enqueue(async()=>{
       if (key!==conversationKey || !selectionTarget() || (id && id!==sessionId))
         throw Error("This conversation changed. Keep editing and try again.");
@@ -1455,18 +1467,57 @@ export function createChatHost(api) {
       }
       if (!id) throw Error("Choose a conversation to close.");
       if (composer) return context.saveTab(source,composer);
+      if (!Array.isArray(discardQueue) || discardQueue.length>20) throw Error("Review the follow-up queue before closing.");
+      for (const queueId of discardQueue) {
+        const queued=await openQueueFiles(source,workspace,queueId);
+        await queued.reset();
+      }
       const discarded=await context.discardSavedTab();
       if (discarded && firstDraft) await api.setFirstDraftVisibility(workspace,sessionId,false);
       return discarded;
     });
   }
   return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, closeSavedTab, discardAttachmentDraft:context.discardParked,
+    async queueFiles(request) {
+      if (lifetime.signal.aborted) throw Error("The conversation is closed.");
+      if (request.action==="commit" || request.action==="abandon") {
+        const provisional=pendingQueueFiles.get(request.queueId);
+        pendingQueueFiles.delete(request.queueId);
+        if (provisional && request.action==="abandon") await provisional.reset();
+        return;
+      }
+      const panel=await queuePanel(request.queueId,request.scope);
+      if (request.action==="check") {
+        const items=panel.values(request.items);
+        if (items.some(item=>item.kind==="image")) {
+          const instance=await getEngine();
+          let model=request.model || undefined;
+          if (/^\s*(?:\/model|(?:please\s+)?use)(?:\s|$)/i.test(request.prompt)) {
+            const estimate=await instance.estimateContext({workspace,sessionId,mode,responseDetail,prompt:request.prompt,
+              model,profile:request.profile || undefined,attachments:items,customizations:draftCustomizations});
+            model=estimate.requestedModel || model;
+          }
+          if (!instance.canRouteImages({model,profile:request.profile || undefined}))
+            throw Error("Choose a model that accepts images or remove the image from this follow-up.");
+        }
+        return;
+      }
+      const result=await panel.action(request);
+      if (lifetime.signal.aborted || request.scope!==locationKey()+"."+(sessionId || activeUsageSession)) {
+        await panel.discardAdded(result.items);
+        throw Error("The conversation changed while choosing files.");
+      }
+      if (request.creating && result.items.length) pendingQueueFiles.set(request.queueId,panel);
+      return result;
+    },
     refreshSchedule:async () => {
       if (engine && engineScope===api.getEngineScope?.() && sessionId && !lifetime.signal.aborted) await showSchedule(engine);
     },
     isRunning:()=>runRequested, activeWorkspace:()=>workspace, activeTree:()=>tree,
     activeSession:({includeRunning=false}={})=>sessionId ?? (includeRunning && runRequested ? activeUsageSession : undefined), cancel: () => {
     context.clearMentions();
+    for (const panel of pendingQueueFiles.values()) void panel.reset().catch(()=>{});
+    pendingQueueFiles.clear();
     estimation?.abort();
     suggestionRequest?.controller.abort();
     connectionTest?.controller.abort();

@@ -1,39 +1,3 @@
-// Index rendered prose rather than Markdown source, including text split by inline
-// formatting. Ranges leave links, code highlighting and the clipboard untouched.
-function transcriptMatches(body, pattern) {
-  const groups = [];
-  const walker = document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
-  let block, nodes, ends, text;
-  function finish() {
-    if (!text) return;
-    const offsets = Array.from(text.matchAll(pattern),match=>match.index);
-    if (offsets.length) groups.push({block,nodes,ends,offsets});
-  }
-  for (let node=walker.nextNode(); node; node=walker.nextNode()) {
-    const parent = node.parentElement;
-    if (!node.length || parent.closest(".code-toolbar,.code-excerpt,.code-disclosure,.table-toolbar")) continue;
-    const ancestor = parent.closest("p,li,h1,h2,h3,h4,h5,h6,pre,td,th,summary");
-    const next = ancestor && body.contains(ancestor) ? ancestor : body;
-    if (next !== block) {
-      finish();
-      block=next; nodes=[]; ends=[]; text="";
-    }
-    text += node.data;
-    nodes.push(node); ends.push(text.length);
-  }
-  finish();
-  return groups;
-}
-
-function transcriptRange(group, offset, length) {
-  const range = document.createRange();
-  const start = group.ends.findIndex(end=>end>offset);
-  const end = group.ends.findIndex(end=>end>=offset+length);
-  range.setStart(group.nodes[start],offset-(group.ends[start-1] || 0));
-  range.setEnd(group.nodes[end],offset+length-(group.ends[end-1] || 0));
-  return range;
-}
-
 function createTranscriptFind(chat) {
   const by = id=>document.getElementById(id);
   const panel=by("transcriptFind"), input=by("transcriptQuery"), status=by("transcriptMatchCount");
@@ -47,7 +11,7 @@ function createTranscriptFind(chat) {
     CSS.highlights.delete("transcript-current");
     const group=groupAt(index);
     if (!group) return;
-    const range=transcriptRange(group,group.offsets[index-group.first],input.value.length);
+    const range=renderedTextRange(group,group.offsets[index-group.first],input.value.length);
     const current=new Highlight(range);
     current.priority=2;
     CSS.highlights.set("transcript-current",current);
@@ -122,7 +86,8 @@ function createTranscriptFind(chat) {
     if (input.value) {
       const pattern=new RegExp(input.value.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"giu");
       for (const body of chat.querySelectorAll(bodies)) {
-        if (!cache.has(body)) cache.set(body,transcriptMatches(body,pattern));
+        if (!cache.has(body)) cache.set(body,renderedTextMatches(body,pattern,
+          "p,li,h1,h2,h3,h4,h5,h6,pre,td,th,summary",".code-toolbar,.code-excerpt,.code-disclosure,.table-toolbar"));
         for (const group of cache.get(body)) {
           group.first=total; total+=group.offsets.length;
           groups.push(group);
@@ -136,7 +101,7 @@ function createTranscriptFind(chat) {
       // Keep navigation and the total exact while bounding the passive paint work.
       if (highlights.size>=2000) break;
       for (const start of group.offsets.slice(0,2000-highlights.size))
-        highlights.add(transcriptRange(group,start,input.value.length));
+        highlights.add(renderedTextRange(group,start,input.value.length));
     }
     CSS.highlights.set("transcript-results",highlights);
     show(same ? same.first+same.offsets.indexOf(offset) : total ? 0 : -1,!same);

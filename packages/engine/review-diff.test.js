@@ -11,6 +11,13 @@ test("prompt comparisons preserve spacing and separate disjoint word edits",()=>
   assert.equal(parts.filter(p=>p.kind!=="removed").map(p=>p.text).join(""),revised);
 });
 
+test("instruction-only comparisons keep leading, interleaved and trailing paste labels",() => {
+  const marker="[[[paste:5]]", frame={prefix:"[1]\n",suffix:"\n[8]",markers:[[marker,"[5]"]]};
+  const parts=promptDiff("Compare "+marker+" to last month","Compare "+marker+" to December",frame);
+  assert.equal(parts.filter(p=>p.kind!=="added").map(p=>p.text).join(""),"[1]\nCompare [5] to last month\n[8]");
+  assert.equal(parts.filter(p=>p.kind!=="removed").map(p=>p.text).join(""),"[1]\nCompare [5] to December\n[8]");
+});
+
 test("full replacement comparisons retain line endings, insertions, deletions and separate changes",() => {
   const {before,after,changes} = replacementDiff("a\r\nb\r\nc\nd\n","a\r\nc\nD\nx");
   assert.deepEqual(before,["a\r\n","b\r\n","c\n","d\n"]);

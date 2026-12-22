@@ -423,7 +423,7 @@ body #mode, body #actPermissions[data-automatic="true"] {
 #customizationsDialog > :not(#resourceFields), #resourceFields > :not(#resourceRows) { flex:none }
 .resource-filters { display:flex; align-items:center; gap:.75rem; margin:.45rem 0 0 }
 .resource-filters input[type=search] { flex:1; min-width:0; color:inherit; background:var(--field,var(--vscode-input-background,Canvas)); border:1px solid var(--border,var(--vscode-input-border,GrayText)); border-radius:4px; padding:.35rem .55rem; font:inherit }
-.resource-filters label { display:flex; align-items:center; gap:.25rem; white-space:nowrap; font-size:.85em }
+#resourceSelected { font-size:.85em }
 .resource-actions { flex:none; margin-top:.4rem; padding-top:.45rem; border-top:1px solid var(--border,var(--vscode-panel-border,GrayText)) }
 .resource-actions #cancelCustomizations { margin-inline-start:auto }
 .resource-actions #saveCustomizations:enabled { color:var(--on-accent,var(--vscode-button-foreground,HighlightText)); background:var(--accent,var(--vscode-button-background,Highlight)); border-color:transparent }

@@ -1567,7 +1567,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
             result.dismissed=state.dismissed;
           }
           if (input.compareDraft && !input.followup && result.suggestion)
-            result.comparison=promptDiff(input.draft,result.suggestion);
+            result.comparison=promptDiff(input.draft,result.suggestion,input.comparisonFrame);
           return {...result,sessionId:session.sessionId,cost:conversationCost(session,input.includeModels)};
         } catch (error) {
           if (session.ledger?.length) error.sessionId = session.sessionId;
