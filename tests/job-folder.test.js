@@ -5,8 +5,9 @@ import path from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { jobDirectory } from "../packages/engine/job-store.js";
-import { jobActions } from "../packages/engine/jobs.js";
-import { withSession } from "../packages/engine/sessions.js";
+import { createEngine } from "../packages/engine/index.js";
+import { jobActions, listWorkspaceJobs } from "../packages/engine/jobs.js";
+import { listSessions, withSession } from "../packages/engine/sessions.js";
 
 test("background jobs review, execute and retain a workspace-relative working folder",async t=>{
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-job-folder-"));
@@ -45,4 +46,51 @@ test("background jobs review, execute and retain a workspace-relative working fo
     return true;
   }}),/redirected/);
   assert.equal((await jobs.jobs(scope)).length,1);
+});
+
+test("workspace job history includes a project action started before the first chat message",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-action-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:5}));
+  const home=path.join(tmp,"state"), workspace=path.join(tmp,"repo"), other=path.join(tmp,"other");
+  await Promise.all([fs.mkdir(path.join(workspace,".codefactory"),{recursive:true}),fs.mkdir(other)]);
+  const profilePath=path.join(tmp,"profile.json");
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost"},
+    defaultProfile:"default",profiles:[{id:"default",pool:["sample"],rules:[]}],models:[{id:"sample"}]}));
+  const command="const fs=require('node:fs'); const deadline=Date.now()+15000; const timer=setInterval(()=>{" +
+    "if(fs.existsSync('finish') || Date.now()>deadline){ clearInterval(timer);console.log('action finished'); }},50)";
+  await fs.writeFile(path.join(workspace,".codefactory","actions.json"),JSON.stringify({setup:{command:process.execPath,args:["-e",command]}}));
+  const engine=await createEngine({home,profilePath});
+  const {job,sessionId}=await engine.startProjectAction({workspace,name:"Setup",approveCommand:()=>true});
+  let running;
+  try { running=await listWorkspaceJobs(home,workspace); }
+  finally { await fs.writeFile(path.join(workspace,"finish"),""); }
+  let output;
+  for(let i=0;i<100;i++){
+    output=await engine.jobOutput({workspace,sessionId,id:job.id});
+    if(output.state==="succeeded" || output.state==="failed") break;
+    await delay(50);
+  }
+  assert.equal(output.state,"succeeded",output.error);
+  assert.equal(output.output.trim(),"action finished");
+  assert.deepEqual(running.map(row=>[row.id,row.sessionId]),[[job.id,sessionId]]);
+  assert.ok(["starting","running"].includes(running[0].state));
+  assert.deepEqual((await listWorkspaceJobs(home,workspace)).map(row=>[row.id,row.sessionId,row.state]),[[job.id,sessionId,"succeeded"]]);
+  assert.deepEqual(await listWorkspaceJobs(home,other),[]);
+  assert.deepEqual(await listSessions(home,workspace),[]);
+  const draftTitle="Check the setup output";
+  await withSession(home,workspace,sessionId,async(session,_root,save)=>{
+    delete session.promptDraft;
+    session.firstDraftTitle=draftTitle;
+    await save();
+  });
+  assert.equal((await listSessions(home,workspace))[0].title,draftTitle);
+  await withSession(home,workspace,sessionId,async(session,_root,save)=>{
+    session.firstDraftEmpty=true;
+    await save();
+  });
+  assert.deepEqual(await listSessions(home,workspace),[]);
+  const [selected]=await listSessions(home,workspace,undefined,false,sessionId);
+  assert.equal(selected.title,draftTitle);
+  assert.equal(selected.firstDraftEmpty,true);
+  assert.deepEqual((await listWorkspaceJobs(home,workspace)).map(row=>[row.id,row.title]),[[job.id,draftTitle]]);
 });

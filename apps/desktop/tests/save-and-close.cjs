@@ -4,7 +4,14 @@ const path = require("node:path");
 const {openTab} = require("./conversation-tab.cjs");
 
 module.exports = async function verify({app,page,home,selectPath,pass,images,before=false}) {
+  // Minimize after the New tab click, before the host attaches and sizes its view.
+  await app.evaluate(({app,BrowserWindow})=>{
+    const win=BrowserWindow.getAllWindows()[0];
+    app.once("web-contents-created",()=>win.minimize());
+  });
   const peer=await openTab(app,()=>page.locator("#newConversationTab").click());
+  const ownerSize=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getContentSize());
+  assert.deepEqual(await peer.evaluate(()=>[innerWidth,innerHeight]),ownerSize,"The restored tab must fill its window");
   const prompt=peer.locator("#prompt"), dialog=peer.locator("#closeConversationTabDialog");
   const dismiss=peer.getByRole("button",{name:"Close conversation tab",exact:true});
   await prompt.fill("Review the release checklist");
