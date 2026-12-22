@@ -327,7 +327,7 @@ body #mode, body #actPermissions[data-automatic="true"] {
 #permissionFields input { margin:0; accent-color:var(--accent, var(--vscode-focusBorder, Highlight)) }
 #permissionFields .permission-master { border-bottom:1px solid var(--side-edge, GrayText); padding-bottom:.6rem; margin-bottom:.25rem }
 #actPermissionsDialog .tools { flex:none; justify-content:flex-end; margin:0; padding:.55rem 1rem; border-top:1px solid var(--side-edge,GrayText) }
-#savePermissions:enabled { color:var(--on-accent,var(--vscode-button-foreground,HighlightText)); background:var(--accent,var(--vscode-button-background,Highlight)); border-color:transparent }
+#savePermissions:enabled,#useRewrite { color:var(--on-accent,var(--vscode-button-foreground,HighlightText)); background:var(--accent,var(--vscode-button-background,Highlight)); border-color:transparent }
 #permissionStatus { margin:0; padding:0 1rem .5rem; max-height:18vh; overflow:auto; font-size:.9em }
 #permissionStatus:empty { display:none }
 .profile-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.3rem }
@@ -407,6 +407,7 @@ body #mode, body #actPermissions[data-automatic="true"] {
 #rewriteDialog del,.rewrite-deletion { color:var(--review-error,var(--vscode-editor-foreground,CanvasText)); background:var(--vscode-diffEditor-removedTextBackground,color-mix(in srgb,currentColor 10%,transparent)); text-decoration:line-through }
 #rewriteDialog ins,.rewrite-insertion { color:var(--accent,var(--vscode-editor-foreground,CanvasText)); background:var(--vscode-diffEditor-insertedTextBackground,color-mix(in srgb,currentColor 12%,transparent)); text-decoration:underline; text-underline-offset:.14em }
 #rewriteVersions { margin-top:.75rem; font-size:.9em }
+#rewriteDiff del + ins { margin-inline-start:.25em }
 #rewriteVersions summary { cursor:pointer }
 .rewrite-footer { justify-content:flex-end }
 #customizationsDialog { box-sizing:border-box; width:42rem; max-width:95vw; max-height:94dvh; overflow:hidden; color:inherit; background:var(--surface,var(--vscode-editor-background,Canvas)) }
