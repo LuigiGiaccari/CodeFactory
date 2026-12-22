@@ -339,9 +339,29 @@ async function initialize() {
         throw Error("Choose a workspace to organize its conversations.");
       home = chat.sessionHome();
     }
+    if (request.action === "copy" || request.action === "export") {
+      const markdown = await exportConversation(home,{workspace,sessionId:request.sessionId});
+      if (request.action === "copy") {
+        clipboard.writeText(markdown);
+        return "Copied conversation as Markdown.";
+      }
+      const name = await chat.saveTranscript(markdown);
+      return name && "Saved conversation as "+name+".";
+    }
+    if (request.action === "report" || request.action === "remove") {
+      const navigation = scoped ? {type:projectId ? "openProject" : "openSidebarConversation",
+        id:projectId,folder:request.folder,treeId:request.treeId} : {type:"resume",workspaceKey:request.workspaceKey};
+      const sessionId = request.sessionId;
+      const selected = await navigateSavedConversation(chat,{...navigation,sessionId});
+      if (!selected || selected.sessionHome() !== home) throw Error("The selected conversation changed.");
+      const action = {action:request.action,sessionId,workspace};
+      if (selected.initialSession?.sessionId === sessionId) selected.initialSession.rowAction = action;
+      else showRowAction(selected,action);
+      return;
+    }
     await withWorktreeRun(home,workspace,() => request.action === "reviewed"
       ? acknowledgeAttention(home,workspace,request) : organizeSession(home,workspace,request));
-    announceProjectHistory(projectId);
+    announceProjectHistory(projectId,true);
     attentionChanged();
     await Promise.all([...conversations.values()].filter(other => other.sessionHome() === home && publishedWorkspace(other) === workspace)
       .map(other => other.refreshHistory()));
@@ -600,6 +620,7 @@ async function initialize() {
   const {readTextPage} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
   const {dataHome,listSessions,searchSessions,organizeSession,readManifest,acknowledgeAttention} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);
+  const {exportConversation} = await import(pathToFileURL(path.join(__dirname,"engine/transcript.js")).href);
   const {createProjectConversation,selectedProjectRoots} = await import(pathToFileURL(path.join(__dirname,"engine/project-context.js")).href);
   const {setWorkspaceStorageAliases,projectRootPaths} = await import(pathToFileURL(path.join(__dirname,"engine/workspace-storage.js")).href);
   const {outsideWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/private-directory.js")).href);
@@ -665,7 +686,7 @@ async function initialize() {
   async function sidebarGroup(project) {
     const home = projectHome(dataHome(),project);
     const {locations,missing} = await sidebarLocations(project);
-    const sessions = await projectSessions(project,home,(h,w) => listSessions(h,w,undefined,true),undefined,locations);
+    const sessions = await projectSessions(project,home,(h,w) => listSessions(h,w,undefined,true,undefined,{includeArchived:true}),undefined,locations);
     return {id:project?.id ?? null,name:project?.name,missing,sessions};
   }
   function chatLocation(chat) {
@@ -711,17 +732,27 @@ async function initialize() {
     if (!origin) throw Error("Open a Desktop window to view conversations.");
     const workspaceKey = origin.workspaceKey, projectId = origin.publishedProject ?? null;
     // Multiple visible windows receive the same history notifications.
-    sidebarRead ??= Promise.all([null,...(settings.projects || [])].map(sidebarGroup)).finally(() => { sidebarRead = undefined; });
+    if (!sidebarRead) {
+      const read = Promise.all([null,...(settings.projects || [])].map(sidebarGroup)).finally(() => {
+        if (sidebarRead === read) sidebarRead = undefined;
+      });
+      sidebarRead = read;
+    }
     const peers = [...conversations.values()];
     const [groups,roots] = await Promise.all([sidebarRead,Promise.all(peers.map(chat =>
       physicalWorkspace(chat === origin ? origin.publishedRoot : publishedWorkspace(chat))))]);
     const saved = new Map();
     const current = roots[peers.indexOf(origin)];
-    const [standalone,...projects] = groups.map(group => ({...group,sessions:group.sessions.map(({physical,...session}) => {
+    const archived = [];
+    const [standalone,...projects] = groups.map(group => ({...group,sessions:group.sessions.flatMap(({physical,...session}) => {
       const row = {...session,projectId:group.id,currentWorkspace:group.id === projectId &&
         current === physical};
+      if (row.archived) {
+        archived.push({...row,projectName:group.name});
+        return [];
+      }
       saved.set(rowKey(group.id,physical,row.sessionId),row);
-      return row;
+      return [row];
     })}));
     const active = new Map();
     for (const [index,chat] of peers.entries()) {
@@ -738,7 +769,7 @@ async function initialize() {
       active.set(activeKey,{...location,...row,sessionId:row?.sessionId,windowId:chat.contents.id,currentWindow:chat === origin,
         title:row?.title || chat.attention?.title || "New conversation",status:chat.attention?.status || "Open"});
     }
-    return {workspaceKey,unassigned:standalone.sessions,projects,active:[...active.values()]};
+    return {workspaceKey,unassigned:standalone.sessions,projects,active:[...active.values()],archived};
   });
   function focusChat(chat) {
     if (activeTab !== chat) {
@@ -774,6 +805,13 @@ async function initialize() {
     else void chat.contents.loadURL("about:blank").catch(() => {});
   }
   const openingConversations = new Map();
+  function showRowAction(chat,{action,workspace,sessionId}) {
+    if (chat.host.activeSession() !== sessionId || !sameFolder(publishedWorkspace(chat),workspace))
+      throw Error("The selected conversation changed.");
+    if (action === "remove" && chat.host.isRunning())
+      throw Error("Finish or stop the turn before archiving or deleting this conversation.");
+    chat.send({type:"showRowAction",action,sessionId,workspaceKey:chat.workspaceKey});
+  }
   async function navigateSavedConversation(origin,request) {
     if (request.workspaceKey && request.workspaceKey !== origin.workspaceKey) return;
     const local = request.type === "resume";
@@ -794,11 +832,12 @@ async function initialize() {
       focusChat(peer);
       if (Number.isSafeInteger(focusIndex) && !peer.host.isRunning())
         await peer.host.handle({type:"resume",sessionId,focusIndex,focusText});
-      return;
+      return peer;
     }
     if (!busy) {
       origin.send({type:"showConversationTab"});
-      return origin.host.handle(request);
+      await origin.host.handle(request);
+      return origin;
     }
     const target = {projectId,folder,treeId,sessionId,focusIndex,focusText};
     const key = JSON.stringify([projectId,folder,treeId,sessionId]);
@@ -807,7 +846,7 @@ async function initialize() {
       const {home,workspace} = await sidebarConversationLocation(target);
       if (!(await listSessions(home,workspace)).some(row => row.sessionId === sessionId))
         throw Error("This conversation is no longer available in the selected folder.");
-      await openConversation(folder,true,projectId,target);
+      return openConversation(folder,true,projectId,target);
     };
     const pending = open().finally(() => openingConversations.delete(key));
     openingConversations.set(key,pending);
@@ -842,9 +881,10 @@ async function initialize() {
       return results;
     } finally { if (chat.projectSearch === controller) chat.projectSearch = undefined; }
   });
-  function announceProjectHistory(id) {
+  function announceProjectHistory(id,metadataChanged=false) {
+    if (metadataChanged) sidebarRead = undefined;
     for (const other of conversations.values()) {
-      other.send({type:"sidebarHistoryChanged"});
+      other.send({type:"sidebarHistoryChanged",metadataChanged});
       if (id) other.send({type:"projectHistoryChanged",id});
     }
   }
@@ -1108,6 +1148,7 @@ async function initialize() {
       });
     }
     const host = createChatHost({
+      themedChatRemoval:true,
       workspaceMentions,
       promptDrafts:secondary ? undefined : settings.promptDrafts,
       savePromptDrafts:secondary ? undefined : promptDrafts => save({promptDrafts}),
@@ -1125,6 +1166,7 @@ async function initialize() {
         return instance;
       },
       post: (msg) => {
+        const rowAction = msg.type === "ready" && chat.initialSession?.rowAction;
         if (msg.type === "workflowState") {
           chat.fileScope = {workspace:host.activeWorkspace(),sessionId:msg.sessionId,home:sessionHome(),roots:msg.state?.projectRoots || []};
           if (chat.fileScope.roots.length) msg.fileRepositories = searchRepositories(chat.fileScope.workspace,chat.fileScope.roots);
@@ -1177,6 +1219,10 @@ async function initialize() {
           }
         }
         send(msg);
+        if (rowAction) {
+          try { showRowAction(chat,rowAction); }
+          catch (error) { send({type:"notice",text:error.message}); }
+        }
         if (msg.type === "location") reportSetup();
       },
       getProfile: () => settings.profile,
@@ -1208,8 +1254,9 @@ async function initialize() {
       },
       openWorkspaces: () => Array.from(conversations.values(),chat=>chat.host.activeWorkspace()).filter(Boolean),
       chooseTranscript: () => pick("Import conversation",["openFile"],[{name:"Conversation",extensions:["json","jsonl","md","markdown"]}]),
-      saveTranscript: markdown => saveMarkdown(markdown,"Save conversation as Markdown","Conversation.md"),
+      saveTranscript: markdown => chat.saveTranscript(markdown),
       copyPrompt: text => clipboard.writeText(text),
+      conversationListChanged: () => announceProjectHistory(currentProjectId,true),
       deleteConversationDraft: async (draftKey,workspace) => {
         for (const other of conversations.values()) {
           if (other === chat) continue;
@@ -1218,11 +1265,11 @@ async function initialize() {
         }
         await primaryAttachments.save(draftKey,workspace,new Map());
       },
-      checkDeleteConversation: ({workspace,sessionId}) => {
+      checkDeleteConversation: ({workspace,sessionId},action) => {
         for (const other of conversations.values()) {
           if (other !== chat && other.host.activeSession() === sessionId && other.sessionHome() === sessionHome() &&
               sameFolder(other.host.activeWorkspace(),workspace))
-            throw Error("Close this conversation in the other tab before deleting it.");
+            throw Error("Close this conversation in the other tab before "+(action === "archive" ? "archiving" : "deleting")+" it.");
         }
       },
       saveUsageSummary: markdown => saveMarkdown(markdown,"Save conversation usage summary","Conversation usage.md"),
@@ -1326,6 +1373,7 @@ async function initialize() {
     const crashMonitor = monitorChatWindow(contents, crashStore);
     const chat = {win,view,contents,conversationTitle,host,browser,reviews,crashMonitor,initialSession,secondary,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
       hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined,
+      saveTranscript:markdown => saveMarkdown(markdown,"Save conversation as Markdown","Conversation.md"),
       settingsFile(kind) {
         if (kind === "profile") return path.resolve(activeProfile?.file || settings.profile || process.env.CODEFACTORY_PROFILE || defaultProfilePath());
         const workspace = publishedWorkspace(chat);
@@ -1353,6 +1401,7 @@ async function initialize() {
     };
     focusChat(chat);
     await contents.loadFile(page).catch(() => {});
+    return chat;
   }
 }
 if (!app.requestSingleInstanceLock()) {

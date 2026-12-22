@@ -68,6 +68,7 @@
       <input id="projectChatSearch" type="search" aria-label="Search project conversations" placeholder="Search titles and messages" maxlength="256" autocomplete="off" aria-controls="projectChats">
       <ul id="projectChats" aria-label="Project conversations"></ul>
       <p id="projectChatStatus" class="side-muted" role="status"></p>
+      <p id="projectChatActionStatus" class="side-muted" role="status"></p>
     </div>
     <details id="projectWatches">
       <summary>Watched pull requests</summary>
@@ -107,6 +108,10 @@
         <h3 id="sideGroupsHeading">Projects</h3>
         <div id="sideGroups"></div>
       </section>
+      <details id="sideArchive" hidden>
+        <summary>Archived chats</summary>
+        <ul id="sideArchiveRows" aria-label="Archived conversations"></ul>
+      </details>
       <p id="sideHierarchyStatus" class="side-muted" role="status"></p>
     </div>
     <div id="sideFilteredHistory"></div>
@@ -321,6 +326,10 @@
   <button id="sideNameAction" type="button" role="menuitem">Rename</button>
   <button id="sidePinAction" type="button" role="menuitem">Pin</button>
   <button id="sideReviewAction" type="button" role="menuitem" hidden>Mark reviewed</button>
+  <button id="sideCopyAction" type="button" role="menuitem">Copy conversation</button>
+  <button id="sideExportAction" type="button" role="menuitem">Export as Markdown…</button>
+  <button id="sideReportAction" type="button" role="menuitem">Report a bug…</button>
+  <button id="sideRemoveAction" type="button" role="menuitem">Archive or delete…</button>
 </div>
 <template id="sideRenameGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m3.5 12.5 8.8-8.8a1.8 1.8 0 0 1 2.5 0l1.5 1.5a1.8 1.8 0 0 1 0 2.5l-8.8 8.8-5.1 1.1z M11 5l4 4"/></svg></template>
 <dialog id="sideNameDialog" aria-labelledby="sideNameHeading">

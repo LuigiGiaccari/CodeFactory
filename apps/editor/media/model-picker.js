@@ -239,6 +239,10 @@ function modelPicker(by, post, onSelect, desktop) {
       if (draftModel !== undefined) trigger.value = draftModel;
       showSelection(draftModel !== undefined);
       render();
+    } else if (message.type === "conversationModel" && draftModel !== undefined) {
+      trigger.value = draftModel;
+      showSelection(true);
+      render();
     } else if (message.type === "modelFavorites") {
       favoriteModels = message.favoriteModels;
       render();

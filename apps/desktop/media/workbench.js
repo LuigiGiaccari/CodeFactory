@@ -198,6 +198,19 @@ function createAttachmentChips(by, post, review) {
   });
   by("setup").addEventListener("click", () => settings.close());
   const api = window.codefactory;
+  const removalDialog = by("chatRemovalDialog");
+  let removalRequest;
+  function finishRemoval(choice) {
+    const request = removalRequest;
+    removalRequest = undefined;
+    removalDialog.close();
+    if (request) api.postMessage({type:"resolveChatRemoval",conversationKey:request.conversationKey,ticket:request.ticket,choice});
+  }
+  removalDialog.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    finishRemoval(event.submitter?.value || "cancel");
+  };
+  removalDialog.oncancel = event => { event.preventDefault(); finishRemoval("cancel"); };
   const fileDialog = by("settingsFileDialog"), externalFile = by("openSettingsFileExternally");
   const filePath = by("settingsFilePath"), fileContents = by("settingsFileContents"), fileStatus = by("settingsFileStatus");
   let selectedFile;
@@ -238,6 +251,15 @@ function createAttachmentChips(by, post, review) {
   by("welcomeWorkspace").onclick = () => api.postMessage({type:"chooseWorkspace"});
   by("welcomeProfile").onclick = () => api.postMessage({type:"setup"});
   api.onMessage(message => {
+    if (message.type === "chooseChatRemoval") {
+      removalRequest = message;
+      by("chatRemovalTitle").textContent = message.title;
+      if (!removalDialog.open) removalDialog.showModal();
+    } else if (removalDialog.open && (message.type === "clear" ||
+        (message.type === "dismissChatRemoval" && message.conversationKey === removalRequest?.conversationKey))) {
+      removalRequest = undefined;
+      removalDialog.close();
+    }
     if (message.type === "ready") {
       const firstMessage = !message.sessionId;
       by("composer").closest("main").classList.toggle("new-conversation",firstMessage);

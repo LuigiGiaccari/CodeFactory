@@ -57,7 +57,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 #prWatchList li button { text-align:left; overflow-wrap:anywhere; white-space:normal }
 #prWatchList details > :not(summary) { display:block; margin-top:.3em }
 #prWatchList small { color:var(--secondary) }
-#sideAttentionReview > summary { cursor:pointer; padding:6px 8px; color:var(--secondary); font:600 var(--type-control) var(--ui) }
+#sideAttentionReview > summary, #sideArchive > summary { cursor:pointer; padding:6px 8px; color:var(--secondary); font:600 var(--type-control) var(--ui) }
+#sideArchiveRows { margin:0; padding:0; list-style:none }
+#sideArchiveRows li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 6px; padding:5px 6px; border-block-end:1px solid var(--side-edge) }
+#sideArchiveRows span, #sideArchiveRows small { grid-column:1; overflow-wrap:anywhere }
+#sideArchiveRows small { color:var(--secondary); font:var(--type-meta) var(--ui) }
+#sideArchiveRows button { grid-column:2; grid-row:1 / 3 }
 #sideAttentionCount { font-variant-numeric:tabular-nums }
 #sideAttentionReview[open] ~ section { display:none }
 #sideAttentionRows { margin:0; padding:0; list-style:none }
@@ -105,15 +110,15 @@ body.side-collapsed #workspaceSidebar { display:none }
 .side-group-children { margin:0 0 3px 10px; padding-left:3px; border-inline-start:1px solid var(--side-edge) }
 #sideHierarchy .side-session-list { overflow:visible }
 #workspaceSidebar .side-session-list button:has(.side-status-icon) { align-items:center; min-width:0; padding-inline-start:5px }
-#workspaceSidebar #sideHierarchy button.side-rename-button { width:26px; padding:3px; display:grid; place-items:center }
+#workspaceSidebar #sideHierarchy button:is(.side-rename-button,.side-scoped-actions) { width:26px; padding:3px; display:grid; place-items:center }
 .side-row-status { display:inline-flex; align-items:center; gap:4px; min-width:0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 .side-status-icon { width:15px; height:15px; color:var(--secondary) }
 .side-status-icon:is([data-status="running"],[data-status="open"],[data-status="complete"]) { color:var(--accent) }
 .side-status-icon[data-status="waiting"] { color:light-dark(#865600,#f0c67b) }
 .side-status-icon[data-status="failed"] { color:light-dark(#ad3d36,#ffa69f) }
 @media (hover:hover) {
-  #sideHierarchy .side-rename-button { opacity:0 }
-  #sideHierarchy :is(.side-group-heading,.side-scoped-row):is(:hover,:focus-within) .side-rename-button { opacity:1 }
+  #sideHierarchy :is(.side-rename-button,.side-scoped-actions) { opacity:0 }
+  #sideHierarchy :is(.side-group-heading,.side-scoped-row):is(:hover,:focus-within,:has([aria-expanded="true"])) :is(.side-rename-button,.side-scoped-actions) { opacity:1 }
 }
 #sideConversationPane { gap:4px; container:conversation-pane / inline-size }
 .side-actions { display:flex; align-items:center; gap:3px }
@@ -238,13 +243,13 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar .side-session-row:has(> [aria-current="true"]) > .side-row-actions { top:auto; bottom:2px; transform:none }
 #workspaceSidebar .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) .side-row-actions { opacity:1 }
 .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) time { visibility:hidden }
-.side-row-actions[aria-expanded="true"] { anchor-name:--row-actions }
+:is(.side-row-actions,.side-scoped-actions)[aria-expanded="true"] { anchor-name:--row-actions }
 #sideRowMenu { position-anchor:--row-actions; right:anchor(right); top:calc(anchor(bottom) + 2px); position-try-fallbacks:flip-block; min-width:128px }
 #sideNameForm { display:grid; gap:8px }
 #projectList li,#projectChats li,#projectFolders li { display:flex; align-items:center }
 #sideProjectsPane li button.project-remove-folder { width:auto; flex:none; padding:4px 6px; color:var(--secondary); font-size:.77rem }
 #projectFolderStatus:empty { display:none }
-#workspaceSidebar button.side-rename-button { display:grid; place-items:center; width:26px; height:26px; flex:none; padding:3px; background:transparent; color:var(--secondary) }
+#workspaceSidebar button:is(.side-rename-button,.side-scoped-actions) { display:grid; place-items:center; width:26px; height:26px; flex:none; padding:3px; background:transparent; color:var(--secondary) }
 #workspaceSidebar button.side-new-chat { display:grid; place-items:center; flex:none; width:26px; height:26px; padding:0; background:transparent; color:var(--secondary); font-size:1.15rem }
 #workspaceSidebar .side-rename-button .ui-icon { width:14px; height:14px }
 #sideNameForm label { font-size:.85rem; color:var(--secondary) }

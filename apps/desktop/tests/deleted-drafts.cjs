@@ -2,7 +2,7 @@ const {openTab,focusTab,closeTab} = require("./conversation-tab.cjs");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-module.exports = async function deletedDrafts({app,page,file,selectPath,queueApproval}) {
+module.exports = async function deletedDrafts({app,page,file,selectPath}) {
   const sessionId = await page.locator("#sessions").inputValue();
   assert.ok(sessionId);
   const peer = await openTab(app,()=>page.locator("#newConversationTab").click());
@@ -25,9 +25,9 @@ module.exports = async function deletedDrafts({app,page,file,selectPath,queueApp
       await focusTab(app,deleter);
       await deleter.locator(row).click();
       await select(deleter,sessionId);
-      await queueApproval(app,["Confirm"]);
       await deleter.locator("#conversationActionsToggle").click();
       await deleter.locator("#deleteChat").click();
+      await deleter.locator("#chatRemovalDialog").getByRole("button",{name:"Delete permanently"}).click();
       await select(deleter,"");
       await owner.locator(row).waitFor({state:"detached"});
       assert.equal(await owner.locator("#prompt").inputValue(),"Keep this unrelated draft");
