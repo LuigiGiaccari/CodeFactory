@@ -58,6 +58,71 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#closeProjectTool").click();
     console.log("File diffs follows the Files repository, switches identical paths, opens the correct source line and returns to the same patch.");
 
+    const retired=path.join(secondary,"old-count.txt"), log=path.join(secondary,"tide-log.txt");
+    const readings=Array.from({length:32},(_,i)=>"Reading "+(i+1));
+    await fs.writeFile(retired,"retired reading\n");
+    await fs.writeFile(log,readings.join("\n")+"\n");
+    await git(secondary,["add","old-count.txt","tide-log.txt"]);
+    await git(secondary,["-c","user.name=Tester","-c","user.email=test@example.invalid","commit","-qm","Record old count"]);
+    await fs.unlink(retired);
+    readings[1]="High tide at the quay";
+    readings[28]="Low tide at the pier";
+    await fs.writeFile(log,readings.join("\n")+"\n");
+    await git(secondary,["add","-u"]);
+    await page.locator("#prompt").fill("Review the retired count.");
+    const selectStaged=async filename=>{
+      const entry=page.locator('#projectDiffList [data-kind="staged"]').filter({hasText:filename});
+      await entry.waitFor({state:"attached"});
+      if (!await entry.isVisible()) await collapsedFiles.click();
+      await entry.click();
+    };
+    await page.locator("#railDiffs").click();
+    await selectStaged("old-count.txt");
+    await page.locator("#projectDiffReview code").filter({hasText:"retired reading"}).waitFor();
+    await page.getByRole("button",{name:"Add change to message"}).press("Enter");
+    const diffAttachment=page.getByRole("button",{name:/^Preview Diff .*Shore\/old-count\.txt.*staged/});
+    await diffAttachment.click();
+    assert.match(await page.locator("#attachmentText").textContent(),/Shore\/old-count\.txt \(staged\)\n@@ -1 \+0,0 @@\n-retired reading$/);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#prompt").inputValue(),"Review the retired count.");
+    console.log("A staged deletion in the second repository attached the exact reviewed hunk and preserved the unsent prompt.");
+
+    const prompt=page.locator("#prompt"), add=page.getByRole("button",{name:"Add change to message"});
+    const openTides=async()=>{
+      await page.locator("#railDiffs").click();
+      await selectStaged("tide-log.txt");
+      await page.locator("#projectDiffReview code").filter({hasText:"Low tide at the pier"}).waitFor();
+    };
+    await prompt.focus();
+    await prompt.evaluate(input=>input.setSelectionRange(0,0));
+    await prompt.press("ArrowUp");
+    await page.locator("#promptRecall").waitFor();
+    await openTides();
+    await page.getByText("Return to your draft to attach a change.").waitFor();
+    assert.equal(await add.count(),2);
+    assert.ok(await add.first().isDisabled());
+    assert.ok(await add.last().isDisabled());
+    await page.locator("#closeProjectTool").click();
+    await page.locator("#restoreRecalledDraft").click();
+    assert.equal(await prompt.inputValue(),"Review the retired count.");
+    await openTides();
+    const raw=await page.locator("#projectDiffRaw").textContent();
+    const ranges=Array.from(raw.matchAll(/^@@ (-\d+(?:,\d+)? \+\d+(?:,\d+)?) @@/gm),match=>match[1]);
+    assert.equal(ranges.length,2);
+    assert.notEqual(ranges[0],ranges[1]);
+    await add.first().click();
+    await openTides();
+    await add.last().click();
+    for (const [index,content] of ["High tide at the quay","Low tide at the pier"].entries()) {
+      await page.getByRole("button",{name:"Preview Diff · Shore/tide-log.txt · staged · "+ranges[index],exact:true}).click();
+      const body=await page.locator("#attachmentText").textContent();
+      assert.ok(body.includes("@@ "+ranges[index]+" @@"));
+      assert.ok(body.includes("+"+content));
+      assert.ok(!body.includes("@@ "+ranges[1-index]+" @@"));
+      await page.keyboard.press("Escape");
+    }
+    console.log("Recall protects the parked draft. Two staged changes from one file have distinct names and carry only their own hunk.");
+
     const long=path.join(secondary,"observations.txt"), outside=path.join(root,"outside.txt"), binary=path.join(primary,"binary.dat");
     const text=Array.from({length:4000},(_,line)=>"Shore observation number "+(line+1)).join("\n");
     await Promise.all([fs.writeFile(long,text),fs.writeFile(outside,text),fs.writeFile(binary,Buffer.alloc(66000))]);

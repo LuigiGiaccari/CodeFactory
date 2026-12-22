@@ -49,15 +49,120 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
     ["queueWithLines","attachSelection","Add lines…"]];
   const files=(item,action,extra={})=>window.codefactory.queueFiles({queueId:item.id,scope:item.fileScope,action,...extra});
   async function pickLines(item,lines,creating) {
-    const dialog=by("queueLineDialog"), first=by("queueLineStart"), last=by("queueLineEnd");
-    by("queueLinePath").textContent=lines.name;
-    first.value=last.value=last.min="1";
-    first.oninput=()=>{last.min=first.value;};
-    dialog.returnValue="";
+    const dialog=by("queueLineDialog"), first=by("queueLineStart"), last=by("queueLineEnd"), source=by("queueLineSource");
+    const gutter=by("queueLineNumbers"), status=by("queueLineStatus"), query=by("queueLineQuery"), match=by("queueLineMatch");
+    const request=(action,extra={})=>files(item,action,{token:lines.token,...extra});
+    let page,start,complete,total,offsets,busy=false,result,search,matchIndex=0;
+    const readable=error=>error.message.replace(/^Error invoking remote method 'codefactory:queue-files': Error: /,"");
+    function validate() {
+      const a=first.valueAsNumber,b=last.valueAsNumber;
+      const error=total===0 ? "This file is empty." :
+        !Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a<1 || b<a ? "Enter a first and last line in ascending order, starting at 1." :
+        total!==undefined && b>total ? "This file ends at line "+total+"." :
+        b-a>=256 ? "Choose at most 256 lines." : "";
+      status.textContent=error || (a===b ? "Selected line "+a : "Selected lines "+a+"–"+b);
+      by("queueLineAdd").disabled=busy || !!error;
+      return !error;
+    }
+    function display(next) {
+      if (page && page.revision!==next.revision) {total=undefined; search=undefined;}
+      page=next;start=page.firstLine ?? 1;
+      source.value=page.text;
+      offsets=[0];
+      for (let i=0;i<source.value.length;i++) if (source.value[i]==="\n" && i+1<source.value.length) offsets.push(i+1);
+      complete=page.lastLine ?? (source.value ? offsets.length-Number(page.truncated) : 0);
+      if (!page.truncated || page.hasNext===false) total=source.value ? complete : 0;
+      by("queueLinePath").textContent=lines.name+" · "+(page.truncated && complete<start ? "Showing the beginning of line "+start :
+        page.truncated ? "Showing lines "+start+"–"+complete+(total===undefined ? "" : " of "+total) :
+        total===1 ? "1 line" : total+" lines");
+      gutter.textContent=source.value ? offsets.map((_,i)=>start+i).join("\n") : "";
+      by("queueLinePage").hidden=!page.firstLine || !page.truncated;
+      by("queueLinePrevious").disabled=start<=1;
+      by("queueLineNext").disabled=!page.hasNext;
+      source.scrollTop=gutter.scrollTop=0;
+      validate();
+    }
+    function fromSource() {
+      if (document.activeElement!==source || !source.value) return;
+      const a=source.selectionStart, b=Math.max(a,source.selectionEnd-1);
+      first.value=start+offsets.filter(offset=>offset<=a).length-1;
+      last.value=start+offsets.filter(offset=>offset<=b).length-1;
+      validate();
+    }
+    async function readPage(firstLine,lastLine,alignEnd=false) {
+      const response=await request("previewLines",{page:{startLine:firstLine,endLine:lastLine,alignEnd,revision:page.revision}});
+      display(response.page);
+    }
+    async function operate(action) {
+      if (busy) return;
+      busy=true;validate();
+      let problem;
+      try {await action();}
+      catch(error) {problem=readable(error);}
+      finally {busy=false;validate();if (problem) status.textContent=problem;}
+    }
+    by("queueLinePrevious").onclick=()=>operate(()=>readPage(Math.max(1,start-128),start-1,true));
+    by("queueLineNext").onclick=()=>operate(()=>readPage(complete+1,complete+128));
+    by("queueLineFind").onsubmit=event=>{
+      event.preventDefault();
+      const term=query.value;
+      if (!term) {query.focus();return;}
+      void operate(async()=>{
+        if (search?.term!==term || (page.truncated && matchIndex>=search.matches.length)) {
+          let found;
+          const more=search?.term===term && search.more;
+          const base=more ? search.base+search.matches.length : 0;
+          if (page.truncated) found=(await request("findLines",{query:term,more})).found;
+          else {
+            const pattern=new RegExp(RegExp.escape(term),"giu");
+            const matches=[];
+            for (const [i,row] of source.value.split("\n").entries())
+              for (const hit of row.matchAll(pattern)) matches.push({line:start+i,column:hit.index+1});
+            found={matches};
+          }
+          search={term,base,...found};matchIndex=0;
+        }
+        const {base,matches,truncated}=search;
+        if (!matches.length) {match.textContent=truncated ? "No match in the searched lines" : "No match";return;}
+        const index=matchIndex++%matches.length, hit=matches[index];
+        if (hit.line<start || hit.line>complete) await readPage(hit.line,hit.line+127);
+        const offset=offsets[hit.line-start]+hit.column-1;
+        if (!search || !Number.isFinite(offset) || source.value.slice(offset,offset+term.length).toLowerCase()!==term.toLowerCase())
+          throw Error("The source changed. Search again.");
+        match.textContent=(base+index+1)+" of "+(base+matches.length)+(truncated ? "+" : "");
+        source.focus();source.setSelectionRange(offset,offset+term.length);fromSource();
+        source.scrollTop=Math.max(0,(hit.line-start-2)*parseFloat(getComputedStyle(source).lineHeight));
+      });
+    };
+    query.oninput=()=>{search=undefined;match.textContent="";};
+    source.onscroll=()=>{gutter.scrollTop=source.scrollTop;};
+    source.onselect=source.onkeyup=source.onpointerup=fromSource;
+    first.oninput=last.oninput=()=>{
+      if (!validate()) return;
+      const a=first.valueAsNumber,b=last.valueAsNumber;
+      if (a>=start && b<=complete) {
+        source.setSelectionRange(offsets[a-start],offsets[b-start+1] ?? source.value.length);
+        source.scrollTop=Math.max(0,(a-start-2)*parseFloat(getComputedStyle(source).lineHeight));
+      }
+    };
+    by("queueLineForm").onsubmit=event=>{
+      event.preventDefault();
+      if (!validate()) return;
+      void operate(async()=>{
+        result=await request("addLines",{creating,startLine:first.valueAsNumber,endLine:last.valueAsNumber});
+        dialog.close();
+      });
+    };
+    dialog.oncancel=event=>{if (busy) event.preventDefault();};
+    by("queueLineCancel").onclick=()=>{if (!busy) dialog.close();};
+    query.value=match.textContent="";first.value=last.value="1";
+    display(lines.page);
     const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
     dialog.showModal();
     await closed;
-    if (dialog.returnValue==="add") return files(item,"addLines",{creating,token:lines.token,startLine:Number(first.value),endLine:Number(last.value)});
+    source.value=gutter.textContent="";
+    if (!result) await request("cancelLines");
+    return result;
   }
   async function inspect(preview) {
     const dialog=by("queuePreviewDialog"), image=by("queuePreviewImage");

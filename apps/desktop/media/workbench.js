@@ -10,13 +10,14 @@ function createImagePaste(by, updateSend) {
   composer.addEventListener("dragover", event => {
     if (event.dataTransfer.types.includes("Files")) {
       event.preventDefault();
-      event.dataTransfer.dropEffect = pending || !by("cancel").disabled ? "none" : "copy";
+      event.dataTransfer.dropEffect = pending || !by("cancel").disabled || !by("promptRecall").hidden ? "none" : "copy";
     }
   });
   composer.addEventListener("drop", async event => {
     const files = Array.from(event.dataTransfer.files);
     if (!files.length) return;
     event.preventDefault();
+    if (!by("promptRecall").hidden) {status.textContent="Return to your draft to attach files.";return;}
     if (pending || !conversationKey || !by("cancel").disabled) {
       status.textContent = "Wait a moment, then drop the files again.";
       return;
@@ -35,6 +36,7 @@ function createImagePaste(by, updateSend) {
     if (!files.length) return;
     // Let the textarea insert any accompanying plain text normally.
     if (!data.getData("text/plain")) event.preventDefault();
+    if (!by("promptRecall").hidden) {status.textContent="Return to your draft to attach images.";return;}
     if (!conversationKey || !by("cancel").disabled || pending) {
       status.textContent = "Wait a moment, then paste the image again.";
       return;
@@ -514,6 +516,31 @@ function createAttachmentChips(by, post, review) {
   const strip = document.getElementById("centralTabs"), files = document.getElementById("sideFileTabs");
   const add = document.getElementById("newConversationTab"), title = document.querySelector(".conversation-title-row");
   const transcript = document.getElementById("chat"), main = document.querySelector("main");
+  const prompt = document.getElementById("prompt"), tip = document.getElementById("conversationTabTip");
+  let tabLocation, previousDraftTitle, hasSavedTitle;
+  function reportDraftTitle() {
+    if (!tabLocation || hasSavedTitle) return;
+    const firstLine = prompt.value.trimStart().split(/\r?\n/,1)[0].trim();
+    const value = firstLine.length > 160 ? firstLine.slice(0,159)+"…" : firstLine;
+    if (value === previousDraftTitle) return;
+    previousDraftTitle = value;
+    api.postMessage({type:"draftTabTitle",conversationKey:tabLocation,title:value});
+  }
+  document.addEventListener("draft-input",reportDraftTitle);
+  function showTabTip(tab) {
+    if (!tab?.matches('[role="tab"]:focus-visible') || !tab.closest(".draft-tab")) {
+      tip.hidePopover();
+      return;
+    }
+    tip.textContent = tab.title;
+    const bounds = tab.getBoundingClientRect();
+    tip.style.top = bounds.bottom+4+"px";
+    tip.showPopover();
+    tip.style.left = Math.max(4,Math.min(bounds.left,innerWidth-tip.offsetWidth-4))+"px";
+  }
+  bar.addEventListener("focusin",event=>showTabTip(event.target));
+  bar.addEventListener("focusout",()=>tip.hidePopover());
+  bar.addEventListener("keydown",event=>{ if (event.key === "Escape") tip.hidePopover(); });
   let unreadTab, readFrame;
   function checkVisibleReply() {
     if (!unreadTab || readFrame) return;
@@ -565,6 +592,15 @@ function createAttachmentChips(by, post, review) {
   const confirmClose = document.getElementById("closeConversationTabDialog");
   const close = () => api.postMessage({type:"closeConversationTab"});
   api.onMessage(message => {
+    if (message.type === "location" || message.type === "ready") {
+      if (tabLocation !== message.conversationKey) {
+        previousDraftTitle = undefined;
+        hasSavedTitle = false;
+        tabLocation = message.conversationKey;
+      }
+      if (message.type === "ready") hasSavedTitle = message.sessions?.some(row=>row.sessionId === message.sessionId && row.title);
+      queueMicrotask(reportDraftTitle);
+    }
     if (message.type === "showConversationTab") {
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
       return;
@@ -600,12 +636,14 @@ function createAttachmentChips(by, post, review) {
         dismiss.className = "close-conversation-tab";
         dismiss.textContent = "×";
         dismiss.onclick = () => {
-          if (api.secondary && (document.getElementById("prompt").value.trim() ||
+          const recalling=!document.getElementById("promptRecall").hidden;
+          if (api.secondary && (recalling || document.getElementById("prompt").value.trim() ||
               document.querySelector("#attachment button, #pastedText summary, #pendingTurns li"))) {
             const saved=!!document.getElementById("sessions").value;
             const workspace=!!document.getElementById("welcomeWorkspace").hidden;
             document.getElementById("saveCloseConversationTab").hidden=!workspace;
-            document.getElementById("closeConversationTabStatus").textContent=saved
+            document.getElementById("closeConversationTabStatus").textContent=recalling
+              ? "Save the parked draft to reopen it in Chats." : saved
               ? "Save to continue this draft when you reopen the conversation." : workspace
                 ? "Save this first message as a draft in Chats." : "Choose a workspace to save this draft in Chats.";
             confirmClose.showModal();
@@ -629,7 +667,8 @@ function createAttachmentChips(by, post, review) {
       const unread = !tab.running && Number.isSafeInteger(tab.unreadIndex);
       select.querySelector("use").setAttribute("href",unread ? "#cf-status-unread" : "#cf-icon-conversations");
       group.classList.toggle("unread",unread);
-      select.title = [tab.title,tab.status || (unread && "Unread reply")].filter(Boolean).join(" · ");
+      group.classList.toggle("draft-tab",tab.draft);
+      select.title = [tab.title,tab.draft && "Unsent draft",tab.status || (unread && "Unread reply")].filter(Boolean).join(" · ");
       select.setAttribute("aria-label",select.title);
       group.classList.toggle("running",tab.running);
       dismiss.hidden = !selected || tabs.length === 1;

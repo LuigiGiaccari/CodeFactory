@@ -11,7 +11,7 @@ const {openTab,focusTab}=require("./conversation-tab.cjs");
 
 module.exports = async function workspaceSchedules(executablePath) {
   const {withSession,preferenceStem}=await import("../../../packages/engine/sessions.js");
-  const {scheduleFollowup,scheduledFollowup}=await import("../../../packages/engine/scheduled-followups.js");
+  const {scheduleFollowup,scheduledFollowup,editScheduledFollowup,cancelScheduledFollowup}=await import("../../../packages/engine/scheduled-followups.js");
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-workspace-schedules-"));
   const home=path.join(root,"profile"), desktop=path.join(home,"desktop");
   const workspace=path.join(root,"Workspace"), projectFolder=path.join(root,"Project files");
@@ -135,6 +135,46 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal(edited.model,"fixture");
     assert.notEqual(edited.id,overdue.id);
     assert.equal(await page.locator("#sessions").inputValue(),local.owner.sessionId);
+    const changeElsewhere=(snapshot,changes)=>editScheduledFollowup(projectHome,{...remote.owner,...snapshot,expected:snapshot,...changes});
+    const save=manager.getByRole("button",{name:"Save changes"});
+    await row.getByRole("button",{name:"Edit follow-up"}).click();
+    await message.fill("Compare the published release notes.");
+    const moved=await changeElsewhere(edited,{nextAt:edited.nextAt+1800001});
+    await save.click();
+    await row.getByText("Compare the published release notes.").waitFor();
+    const combined=await scheduledFollowup(projectHome,remote.owner);
+    assert.equal(combined.nextAt,moved.nextAt);
+    assert.equal(combined.prompt,"Compare the published release notes.");
+    await row.getByRole("button",{name:"Edit follow-up"}).click();
+    await message.fill("Check the deployment guide.");
+    await runs.fill("5");
+    const overlap=await changeElsewhere(combined,{prompt:"Check the migration guide.",remaining:2,intervalMinutes:90});
+    await save.click();
+    const choices=manager.locator("#workspaceScheduleConflicts");
+    const messageChoice=choices.getByRole("group",{name:"Message changed in both places"});
+    await messageChoice.getByRole("radio",{name:/Keep mine.*Check the deployment guide/}).click();
+    assert.ok(await save.isDisabled());
+    await choices.getByRole("group",{name:"Runs remaining changed in both places"}).getByRole("radio",{name:/Use updated.*2/}).click();
+    assert.equal(await interval.inputValue(),"90");
+    const movedAgain=await changeElsewhere(overlap,{nextAt:overlap.nextAt+3600002});
+    await save.click();
+    await row.getByText("Check the deployment guide.").waitFor();
+    const resolved=await scheduledFollowup(projectHome,remote.owner);
+    assert.equal(resolved.prompt,"Check the deployment guide.");
+    assert.equal(resolved.remaining,2);
+    assert.equal(resolved.nextAt,movedAgain.nextAt);
+    assert.equal(resolved.intervalMinutes,90);
+    // Cancel and create a separate follow-up while a draft for the old one is open.
+    await row.getByRole("button",{name:"Edit follow-up"}).click();
+    await message.fill("Keep these unsaved notes.");
+    await cancelScheduledFollowup(projectHome,remote.owner,resolved.id,resolved);
+    const replacement=await scheduleFollowup(projectHome,{...remote.owner,...resolved,prompt:"Start a new review."});
+    await save.click();
+    await manager.getByText(/original follow-up ended or was canceled/).waitFor();
+    assert.equal(await message.inputValue(),"Keep these unsaved notes.");
+    assert.ok(await save.isDisabled());
+    await manager.getByRole("button",{name:"Back",exact:true}).click();
+    await row.getByText("Start a new review.").waitFor();
     // Protect the displayed snapshot and offer recovery if another writer holds the sidecar.
     await fs.writeFile(remote.stem+".schedule.lock","");
     try {
@@ -142,7 +182,7 @@ module.exports = async function workspaceSchedules(executablePath) {
       await row.getByRole("button",{name:"Cancel follow-up"}).press("Enter");
       await manager.locator("#workspaceScheduleSave").click();
       await manager.locator("#workspaceScheduleStatus").filter({hasText:/being edited by another client/}).waitFor();
-      assert.equal((await scheduledFollowup(projectHome,remote.owner)).id,edited.id);
+      assert.equal((await scheduledFollowup(projectHome,remote.owner)).id,replacement.id);
     } finally { await fs.unlink(remote.stem+".schedule.lock"); }
     await manager.locator("#workspaceScheduleSave").click();
     await row.waitFor({state:"detached"});

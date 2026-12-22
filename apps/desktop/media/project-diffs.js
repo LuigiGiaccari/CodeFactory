@@ -1,4 +1,4 @@
-function createProjectDiffs(by, request, errorText, openFile) {
+function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
   const refresh = by("projectDiffRefresh");
   const review = by("projectDiffReview"), raw = by("projectDiffRaw"), rawToggle = by("projectDiffRawToggle");
@@ -9,6 +9,17 @@ function createProjectDiffs(by, request, errorText, openFile) {
   const previousFile = by("projectDiffFilePrevious"), nextFile = by("projectDiffFileNext");
   const find = createDiffFind(by,pane,patch,review,raw);
   const shortWindow = matchMedia("(max-height:680px)");
+  const recall = by("promptRecall"), recallNotice = by("projectDiffRecall");
+  function updateAttachmentActions() {
+    const buttons=review.querySelectorAll(".diff-hunk-actions button");
+    recallNotice.hidden=recall.hidden || !buttons.length;
+    for (const button of buttons) {
+      button.disabled=!recall.hidden || button.hasAttribute("data-truncated") || button.hasAttribute("data-adding");
+      button.title=!recall.hidden ? recallNotice.textContent : button.hasAttribute("data-truncated") ?
+        "The preview ends before this change can be attached in full." : "Attach this change with its path and original diff lines";
+    }
+  }
+  new MutationObserver(updateAttachmentActions).observe(recall,{attributes:true,attributeFilter:["hidden"]});
   const pageSize = 100;
   let workspaceKey, repository, sessionId, selected, visible = false, generation = 0;
   let groups, matches = [], offset = 0;
@@ -118,7 +129,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
     }
   }
 
-  function showDiff(diff,workingChanges=[]) {
+  function showDiff(diff,workingChanges=[],truncated=false) {
     const lines = diff.replace(/\n$/,"").split(/\r?\n/);
     const rows = document.createDocumentFragment();
     let inHunk = false, oldLine, newLine;
@@ -135,6 +146,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
       }
       return line+shift;
     }
+    let hunk, add;
     for (const line of lines) {
       const range = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
       if (range) {
@@ -155,11 +167,30 @@ function createProjectDiffs(by, request, errorText, openFile) {
         const old = document.createElement("span"), current = document.createElement("span");
         old.textContent = "Old";
         current.textContent = "New";
-        header.append(old,current,heading);
+        const actions = document.createElement("div");
+        actions.className = "diff-hunk-actions";
+        const snapshot = {workspaceKey,repository,sessionId,...selected};
+        const source = [line];
+        hunk = source;
+        add = document.createElement("button");
+        add.type = "button";
+        add.textContent = "Add change to message";
+        add.onclick = async event=>{
+          const button = event.currentTarget;
+          if (!recall.hidden) return;
+          button.setAttribute("data-adding","");
+          button.disabled = true;
+          try { await addChange({...snapshot,hunk:source.join("\n")}); }
+          catch (error) { if (button.isConnected) report(errorText(error)); }
+          finally { button.removeAttribute("data-adding"); updateAttachmentActions(); }
+        };
+        actions.append(heading,add);
+        header.append(old,current,actions);
         rows.append(header);
       } else if (line.startsWith("diff --git ")) {
         inHunk = false;
       } else if (inHunk) {
+        hunk.push(line);
         const row = document.createElement("div");
         if (/^[ +\-]/.test(line)) {
           row.className = "diff-code";
@@ -194,6 +225,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
         rows.append(row);
       }
     }
+    if (truncated && add) add.setAttribute("data-truncated","");
     if (diff && !rows.childElementCount) {
       // Binary changes, mode changes and combined diffs may have no unified text hunk.
       const metadata = diff.startsWith("diff --git ")
@@ -205,6 +237,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
     }
     raw.textContent = diff;
     review.replaceChildren(rows);
+    updateAttachmentActions();
     patch.hidden = !diff;
     rawToggle.hidden = !diff;
     by("projectDiffFindToggle").hidden = !diff;
@@ -223,7 +256,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
     try {
       const result = await request({action:"projectDiff",workspaceKey,repository,sessionId,path,kind});
       if (current !== generation) return;
-      showDiff(result.diff,result.workingChanges);
+      showDiff(result.diff,result.workingChanges,result.truncated);
       const detail = result.notice || (!result.diff && "No diff available for this change.");
       report([detail,result.truncated && "Diff truncated."].filter(Boolean).join(" "));
     } catch (error) {
