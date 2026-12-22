@@ -18,7 +18,8 @@ module.exports = async function verifyPrWatches(app,page) {
       await watchForm.getByLabel("GitHub pull request URL").fill("https://github.com/"+repo+"/pull/12");
       await watchForm.getByRole("button",{name:"Pin PR"}).click();
       const entry = watchList.locator("li").filter({hasText:repo+"#12"});
-      await entry.getByText(/GitHub lookup unavailable/).waitFor();
+      await page.locator("#prWatchOffline").filter({hasText:"GitHub lookup unavailable"}).waitFor();
+      await entry.getByText("No saved results").waitFor();
       await watchForm.waitFor({state:"hidden"});
     }
     await page.locator("#prWatchRefresh").click();

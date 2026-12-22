@@ -27,7 +27,8 @@ async function verify(frame,verifyFiles) {
   await frame.locator('[data-model="sample"] .model-choice').click();
   await openWritingTools(frame);
   await frame.locator("#improve").click();
-  await frame.locator("#rewrittenPrompt").filter({hasText:improved}).waitFor();
+  await frame.locator("#rewriteDialog[open] #rewriteDiff").waitFor();
+  assert.equal(await frame.locator("#rewrittenPrompt").textContent(),improved);
   await frame.locator("#keepOriginal").click();
   await frame.locator("#models").click();
   await frame.locator('[data-model="quick-edit"] .model-choice').click();

@@ -76,6 +76,8 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   await openWritingTools(frame);
   await frame.locator("#composer #improve").click();
   const review=frame.locator("#rewriteDialog[open]");
+  await review.locator("#rewriteDiff ins").first().waitFor();
+  await review.locator("#rewriteVersions summary").click();
   assert.equal(await review.locator("#originalPrompt").innerText(),quality.draft);
   assert.equal(await review.locator("#rewrittenPrompt").innerText(),quality.suggestion);
   assert.equal(await draft.inputValue(),quality.draft);

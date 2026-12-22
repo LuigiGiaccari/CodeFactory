@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { replacementDiff } from "./review-diff.js";
+import { replacementDiff, promptDiff } from "./review-diff.js";
+
+test("prompt comparisons preserve spacing and separate disjoint word edits",()=>{
+  const original="Use old labels.\r\nCheck\tUSD costs.\n";
+  const revised="Use new labels.\r\nCheck\tEUR costs.\n";
+  const parts=promptDiff(original,revised);
+  assert.deepEqual(parts.filter(p=>p.kind==="added").map(p=>p.text),["new","EUR"]);
+  assert.equal(parts.filter(p=>p.kind!=="added").map(p=>p.text).join(""),original);
+  assert.equal(parts.filter(p=>p.kind!=="removed").map(p=>p.text).join(""),revised);
+});
 
 test("full replacement comparisons retain line endings, insertions, deletions and separate changes",() => {
   const {before,after,changes} = replacementDiff("a\r\nb\r\nc\nd\n","a\r\nc\nD\nx");

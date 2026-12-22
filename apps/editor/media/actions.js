@@ -490,7 +490,25 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
           attribution.title=m.model || "";
           hint.textContent="";
           draw();
+          const parts=m.comparison || (original===m.text ? [{kind:"same",text:original}] :
+            [{kind:"removed",text:original},{kind:"added",text:m.text}]);
+          const diff=by("rewriteDiff");
+          diff.replaceChildren();
+          let firstChange;
+          for (const part of parts) {
+            if (part.kind==="same") { diff.append(part.text); continue; }
+            const mark=document.createElement(part.kind==="added" ? "ins" : "del");
+            mark.textContent=part.text;
+            diff.append(mark);
+            firstChange ||= mark;
+          }
+          by("rewriteVersions").open=false;
+          by("rewriteLegend").hidden=!firstChange;
+          by("rewriteUnchanged").hidden=!!firstChange;
           review.showModal();
+          const body=by("rewriteBody");
+          body.scrollTop=0;
+          if (firstChange) body.scrollTop=Math.max(0,firstChange.getBoundingClientRect().top-body.getBoundingClientRect().top-32);
           return;
         }
         if (followup && !m.error) {

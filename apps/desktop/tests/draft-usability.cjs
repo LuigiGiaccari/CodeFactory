@@ -97,6 +97,8 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   await page.locator("#writingTools").click();
   await page.locator("#improve").click();
   const rewrite=page.locator("#rewriteDialog[open]");
+  await rewrite.locator("#rewriteDiff del").first().waitFor();
+  await rewrite.locator("#rewriteVersions summary").click();
   assert.equal(await rewrite.locator("#originalPrompt").innerText(),original);
   assert.equal(await rewrite.locator("#rewrittenPrompt").innerText(),unsent);
   assert.equal(await prompt.inputValue(),original);

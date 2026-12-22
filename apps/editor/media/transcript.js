@@ -147,8 +147,10 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
     for (const [index, alignment] of alignments.entries()) {
       const cell = element(tag);
       if (tag === "th") cell.scope = "col";
-      if (alignment) cell.className = "align-" + alignment;
+      if (alignment && alignment!=="left") cell.className = "align-" + alignment;
       inline(cell, values[index] || "");
+      if (tag==="td" && /^[(+−-]?[\p{Sc}]?\s*\d[\d,.'\u202f]*(?:%|\))?$/u.test(cell.textContent))
+        cell.dataset.numeric=alignment || "auto";
       row.append(cell);
     }
   }
@@ -206,7 +208,7 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
           wrapper.tabIndex = 0;
           wrapper.setAttribute("role", "region");
           wrapper.setAttribute("aria-label", "Table");
-          table = {body:element("tbody"), alignments:dividers.map(value => value.endsWith(":") ? (value.startsWith(":") ? "center" : "right") : "")};
+          table = {body:element("tbody"), alignments:dividers.map(value => value.endsWith(":") ? (value.startsWith(":") ? "center" : "right") : value.startsWith(":") ? "left" : "")};
           tableRow(head, "th", headers, table.alignments);
           grid.append(head, table.body);
           wrapper.append(grid);

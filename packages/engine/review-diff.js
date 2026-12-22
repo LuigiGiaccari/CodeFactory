@@ -49,6 +49,10 @@ export function replacementDiff(original,proposed) {
   if (original === proposed) return {changes:[]};
   const before = splitLines(original), after = splitLines(proposed);
   if (!before || !after) return {notice:"Line comparison is unavailable for files over 40,000 lines."};
+  return sequenceDiff(before,after);
+}
+
+function sequenceDiff(before,after) {
   let start = 0, oldEnd = before.length, newEnd = after.length;
   while (start < oldEnd && start < newEnd && before[start] === after[start]) start++;
   while (oldEnd > start && newEnd > start && before[oldEnd-1] === after[newEnd-1]) { oldEnd--; newEnd--; }
@@ -61,4 +65,23 @@ export function replacementDiff(original,proposed) {
     newStart = newLine+1;
   }
   return {before,after,changes,grouped:matched === undefined};
+}
+
+export function promptDiff(original,revised) {
+  // Keep punctuation and whitespace so either prompt can be reconstructed exactly.
+  const words=text=>text.match(/[\p{L}\p{M}\p{N}_]+|\s+|[^\s]/gu) || [];
+  const before=words(original), after=words(revised), parts=[];
+  const {changes}=sequenceDiff(before,after);
+  let start=0;
+  function append(kind,tokens,from,to) {
+    if (to>from) parts.push({kind,text:tokens.slice(from,to).join("")});
+  }
+  for (const change of changes) {
+    append("same",before,start,change.oldStart);
+    append("removed",before,change.oldStart,change.oldEnd);
+    append("added",after,change.newStart,change.newEnd);
+    start=change.oldEnd;
+  }
+  append("same",before,start,before.length);
+  return parts;
 }

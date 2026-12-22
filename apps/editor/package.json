@@ -5,7 +5,7 @@
   "description": "Chat with configured models in your workspace.",
   "publisher": "codefactory-tools",
   "license": "Apache-2.0",
-  "version": "0.1.63",
+  "version": "0.1.64",
   "engines": { "vscode": "^1.95.0" },
   "extensionKind": ["workspace"],
   "categories": ["Machine Learning"],

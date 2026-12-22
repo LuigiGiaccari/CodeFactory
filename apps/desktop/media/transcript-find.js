@@ -52,6 +52,7 @@ function createTranscriptFind(chat) {
     current.priority=2;
     CSS.highlights.set("transcript-current",current);
     if (!reveal) return;
+    range.endContainer.parentElement.closest(".prompt-tail[hidden]")?.dispatchEvent(new Event("reveal-prompt"));
     for (let el=group.block; el && el!==chat; el=el.parentElement) {
       if (el.tagName!=="DETAILS" || el.open) continue;
       el.open=true;

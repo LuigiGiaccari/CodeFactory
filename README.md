@@ -64,13 +64,13 @@ In Desktop or VS Code, open **Automatic model** in the chat controls. Choose **F
 
 To change which model a router tries first, open **Settings → Router settings** in Desktop or **Router settings** in the VS Code chat. Choose a routing preset, move your first choice to the top, arrange any preferred fallbacks, and choose **Save order**. The next automatic request on that preset tries the first eligible model in your list. Other models in the preset remain available if needed. A model you select explicitly in chat takes precedence.
 
-To set the models for delegated work, select **Subagents** under **Choose models for**. Move the preferred worker to the top and arrange its backups below it. **Save order** applies the changes to that routing preset. **Restore automatic order** restores the preset’s default after you save.
+To set the models for delegated work, select **Subagents** under **Choose models for**. Select the preferred worker and choose **Move to first**, then arrange its backups. **Save order** applies the changes to that routing preset.
 
 Frontier prefers Haiku 5.5, Balanced prefers Kimi K2.6, and Auto Free prefers a compact Qwen. These presets check worker eligibility against the model that delegated the task. They compare parameter counts when both are available and otherwise use model families and configured worker roles. Auto Free uses only models identified as free in the catalog. If the preferred worker is unavailable, the router tries the next eligible backup.
 
 The **Routing profile** selector in Desktop and VS Code remembers your choice for each provider configuration file across chats and app restarts. If the provider removes that preset, select an available preset or **Default routing profile** to send again.
 
-Each preset has its own order. Choose **Restore automatic order** and save to return to its configured routing rules.
+Each preset has its own order. Choose **Automatic** from the **Order** selector and save to return to its configured routing rules.
 
 For a manual model-generated conversation summary, choose a concrete model in the picker before clicking **Compact context**, or run `codefactory compact --session <id> --model <id>`. This selection applies to that summary. A profile configured for basic compaction summarizes locally.
 

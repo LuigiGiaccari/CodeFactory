@@ -22,11 +22,16 @@ async function verify(frame, {desktop=false, profile, observedModels, reply}) {
   const originalSuggestion = await suggestion.inputValue();
   await suggestion.selectOption("sample");
   await dialog.locator("#routerStatus").filter({hasText:"next prompt suggestion"}).waitFor();
+  await rows.first().getByRole("radio").focus();
+  await rows.first().getByRole("radio").press("ArrowDown");
+  assert.ok(await rows.nth(1).getByRole("radio").isChecked());
+  assert.equal(await dialog.locator("#routerMoves button").count(),4);
   await dialog.getByRole("button",{name:"Move Quick edit up",exact:true}).click();
   assert.deepEqual(await order(), ["quick-edit","sample"]);
   const target = dialog.getByRole("combobox",{name:"Choose models for",exact:true});
   await target.selectOption("subagents");
   assert.deepEqual(await order(), ["sample","quick-edit"]);
+  await rows.nth(1).getByRole("radio").check();
   await dialog.getByRole("button",{name:"Remove Quick edit",exact:true}).click();
   assert.deepEqual(await order(), ["sample"]);
   await dialog.locator("#routerSave").click();
@@ -52,7 +57,7 @@ async function verify(frame, {desktop=false, profile, observedModels, reply}) {
   assert.deepEqual(await order(), ["quick-edit","sample"]);
   await target.selectOption("subagents");
   assert.deepEqual(await order(), ["sample"]);
-  await dialog.locator("#routerReset").click();
+  await dialog.locator("#routerOrderMode").selectOption("automatic");
   await dialog.locator("#routerSave").click();
   await dialog.locator("#routerStatus").filter({hasText:/saved/i}).waitFor();
   assert.deepEqual(await order(), ["sample","quick-edit"]);
