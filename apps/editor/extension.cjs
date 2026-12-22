@@ -62,6 +62,14 @@ exports.activate = (context) => {
     starting.set(currentPanel,initialized);
     try {return await initialized;} finally {starting.delete(currentPanel);}
   }
+  async function selectionKey(host) {
+    if (!host) throw Error("The conversation was closed before the selection was attached.");
+    if (host.isRunning()) throw Error("Wait for the current response to finish before attaching a selection.");
+    if (!host.activeWorkspace()) await host.handle({type:"ready"});
+    const key=host.selectionTarget();
+    if (!key) throw Error("The conversation changed. Select the text again.");
+    return key;
+  }
   async function initialize(currentPanel,assets,initialWorkspace,newTab,untitled) {
     let panelHost;
     currentPanel.onDidDispose(() => {
@@ -294,13 +302,14 @@ exports.activate = (context) => {
     vscode.commands.registerCommand("codefactory.attachSelection",async()=>{
       const editor=vscode.window.activeTextEditor;
       if (!editor) throw Error("Select source code in the editor first.");
-      const selected=panels.get(current);
+      const target=current, selected=panels.get(target);
       const root=selected?.activeWorkspace() || vscode.workspace.getWorkspaceFolder(editor.document.uri)?.uri.fsPath;
-      const attachment=await (await language).selection(root,editor);
+      const binding=selected ? selectionKey(selected) : starting.get(target)?.then(selectionKey);
+      const [key,attachment]=await Promise.all([binding,language.then(adapter=>adapter.selection(root,editor))]);
+      if (current!==target) throw Error("The conversation changed. Select the text again.");
       const host=await open(false,root);
       if (!host) throw Error("The conversation was closed before the selection was attached.");
-      await host.handle({type:"ready"});
-      await host.attachSelection(attachment,root);
+      await host.attachSelection(attachment,root,key ?? await selectionKey(host));
     }),
     vscode.commands.registerCommand("codefactory.chooseProfile", async () => {
       if (current) await panels.get(current)?.handle({ type: "setup" });
