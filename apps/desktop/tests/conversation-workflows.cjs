@@ -254,6 +254,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   pass("Deleting and reimporting a conversation cleared its parked text and attachments in both Desktop tabs");
 
   await clickTool(page,"#trees");
+  await page.locator("#treeCreateForm summary").click();
   await page.locator("#treeTitle").fill("Workflow isolation");
   await page.locator("#treeCreate").click();
   await page.waitForFunction(()=>Boolean(document.querySelector("#treeList").value));

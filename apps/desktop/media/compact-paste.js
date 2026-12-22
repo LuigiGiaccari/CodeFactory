@@ -22,7 +22,18 @@ function compactPasteControls(prompt,list,status,by) {
     for (const block of blocks) {
       const details=document.createElement("details"), summary=document.createElement("summary");
       const preview=document.createElement("pre"), remove=document.createElement("button");
-      summary.textContent=block.label.slice(1,-1);
+      const row=document.createElement("span"), number=document.createElement("span");
+      const name=document.createElement("span"), count=document.createElement("span");
+      row.className="paste-description";
+      number.className="paste-number";
+      number.textContent=block.label;
+      name.className="paste-name";
+      name.textContent=name.title=block.title;
+      count.className="paste-count";
+      count.textContent=block.count;
+      summary.setAttribute("aria-label","Paste "+block.id+", "+block.title+", "+block.count);
+      row.append(number,name,count);
+      summary.append(row);
       preview.textContent=block.text;
       const edit=document.createElement("button");
       edit.type="button";
@@ -120,7 +131,9 @@ function compactPasteControls(prompt,list,status,by) {
   }
   function blockFor(raw,start,id=++sequence) {
     const words=raw.match(/\S+/gu)?.length || 0;
-    return {start,id,text:raw,label:"[Paste "+id+" · "+words+" "+(words===1 ? "word" : "words")+"]"};
+    const opening=raw.match(/[^\s][^\r\n]*/u)?.[0].trimEnd() || "Blank text";
+    const title=opening.length>120 ? opening.slice(0,119)+"…" : opening;
+    return {start,id,text:raw,label:"["+id+"]",title,count:words+" "+(words===1 ? "word" : "words")};
   }
   // Textareas normalize newlines. Keep the saved separators on untouched lines
   // and use the paste's own newline style for additional lines.

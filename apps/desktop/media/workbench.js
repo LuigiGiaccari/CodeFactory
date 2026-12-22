@@ -149,6 +149,21 @@ function createAttachmentChips(by, post, review) {
   dialog.replaceChildren(by("desktopAttachmentLayout").content);
   dialog.setAttribute("aria-labelledby","attachmentReviewHeading");
   const picker = by("pendingAttachments");
+  const source = by("attachmentText"), toggle = by("attachmentSource"), rendered = by("attachmentMarkdown");
+  function showSource(show) {
+    toggle.setAttribute("aria-pressed",String(show));
+    source.hidden = !toggle.hidden && !show;
+    rendered.hidden = !source.hidden;
+    source.parentElement.scrollTo(0,0);
+  }
+  function textPreview(format) {
+    toggle.hidden = format!=="markdown";
+    source.classList.toggle("attachment-prose",format==="prose");
+    rendered.replaceChildren();
+    if (!toggle.hidden) markdownReply(rendered,{headingOffset:3,interactiveLinks:false}).append(source.textContent,true);
+    showSource(false);
+  }
+  toggle.onclick = ()=>showSource(source.hidden);
   const compact = matchMedia("(max-width: 700px)");
   function syncReview() {
     const count = picker.options.length, current = picker.selectedOptions[0];
@@ -248,7 +263,7 @@ function createAttachmentChips(by, post, review) {
     canvas.setAttribute("aria-hidden", "true");
     chip.querySelector(".attachment-symbol")?.replaceWith(canvas);
   }
-  return {update,thumbnail,syncReview};
+  return {update,thumbnail,syncReview,textPreview};
 }
 
 (() => {
@@ -516,6 +531,7 @@ function createAttachmentChips(by, post, review) {
   document.addEventListener("visibilitychange",checkVisibleReply);
   document.addEventListener("close",checkVisibleReply,true);
   transcript.addEventListener("scroll",checkVisibleReply,{passive:true});
+  new ResizeObserver(checkVisibleReply).observe(transcript);
   new MutationObserver(checkVisibleReply).observe(main,{attributes:true,attributeFilter:["inert"]});
   function updateTabStrip() {
     const show = bar.childElementCount > 1 || files.childElementCount > 0;

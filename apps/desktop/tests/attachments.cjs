@@ -61,6 +61,33 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     await page.waitForFunction(()=>document.querySelector("#sideToggle").getAttribute("aria-expanded")==="false" &&
       document.activeElement===document.querySelector("#prompt"));
     await page.getByRole("button",{name:"Remove excerpt-navigation.txt · lines 1–1",exact:true}).click();
+    const markdown=path.join(project,"release-notes.md"), notes=path.join(project,"release-notes.txt");
+    const paragraph="Check the original invoice and its posting date. ".repeat(10);
+    const body="# Release notes\n\n"+paragraph+"\n\n- Review totals\n\n```js\n  const cents = 12;\n```";
+    await fs.writeFile(markdown,body);
+    await fs.writeFile(notes,paragraph);
+    await selectPath(app,page,"#attach",markdown);
+    await selectPath(app,page,"#attach",notes);
+    await page.getByRole("button",{name:"Preview release-notes.md",exact:true}).click();
+    const rendered=review.locator("#attachmentMarkdown");
+    await rendered.getByRole("heading",{name:"Release notes"}).waitFor();
+    assert.equal(await rendered.getByRole("listitem").textContent(),"Review totals");
+    assert.match(await rendered.locator("pre code").textContent(),/^  const cents = 12;/);
+    const content=review.getByRole("region",{name:"Attachment content"});
+    assert.ok(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    const sourceToggle=review.getByRole("button",{name:"Show Markdown source"});
+    await sourceToggle.press("Enter");
+    assert.equal(await review.locator("#attachmentText").textContent(),body);
+    assert.equal(await rendered.isVisible(),false);
+    await sourceToggle.press("Enter");
+    await rendered.waitFor();
+    await compactPicker.selectOption({label:"release-notes.txt"});
+    await page.waitForFunction(()=>document.querySelector("#attachmentText").classList.contains("attachment-prose"));
+    assert.ok(await sourceToggle.isHidden());
+    assert.ok(await content.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await review.locator("#closeAttachments").click();
+    for (const name of ["release-notes.md","release-notes.txt"])
+      await page.getByRole("button",{name:"Remove "+name,exact:true}).click();
   } finally {
     await app.evaluate(({BrowserWindow},previous)=>BrowserWindow.getAllWindows()[0].setContentSize(...previous),size);
   }

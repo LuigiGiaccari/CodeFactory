@@ -3,7 +3,7 @@ const fs=require("node:fs/promises");
 const path=require("node:path");
 const {openWritingTools}=require("../../editor/tests/conversation-tools.cjs");
 
-module.exports=async function verifyCustomizationRescan(page,workspace) {
+module.exports=async function verifyCustomizationRescan(app,page,workspace) {
   const skills=path.join(workspace,".codefactory","skills"), agents=path.join(workspace,".codefactory","agents");
   await Promise.all([fs.mkdir(skills,{recursive:true}),fs.mkdir(agents,{recursive:true})]);
   const keep=path.join(skills,"fixture-keep.md"), gone=path.join(skills,"fixture-gone.md");
@@ -25,7 +25,35 @@ module.exports=async function verifyCustomizationRescan(page,workspace) {
     await open();
     await showSkills();
     await check("fixture-keep").check();
+    const windowSize=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getContentSize());
+    try {
+      for (const size of [[760,560],[460,440]]) {
+        await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),size);
+        await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,size);
+        const bounds=()=>dialog.evaluate(dialog=>{
+          const rows=dialog.querySelector("#resourceRows").getBoundingClientRect();
+          const footer=dialog.querySelector(".resource-actions").getBoundingClientRect();
+          return {rowsHeight:rows.height,rowsBottom:rows.bottom,footerTop:footer.top,footerBottom:footer.bottom,dialogBottom:dialog.getBoundingClientRect().bottom};
+        });
+        const before=await bounds();
+        assert.ok(before.rowsHeight>0 && before.rowsBottom<=before.footerTop && before.footerBottom<=before.dialogBottom,JSON.stringify(before));
+        assert.ok(await dialog.locator("#resourceRows").evaluate(rows=>{rows.scrollTop=rows.scrollHeight;return rows.scrollTop>0;}));
+        assert.deepEqual(await bounds(),before);
+      }
+    } finally {
+      await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),windowSize);
+    }
+    const filter=dialog.getByRole("searchbox",{name:"Filter by name"});
+    const selectedOnly=dialog.getByRole("checkbox",{name:"In chat only"});
+    await selectedOnly.check();
+    assert.ok(await check("fixture-keep").isChecked());
+    assert.equal(await check("fixture-gone").count(),0);
+    await selectedOnly.uncheck();
+    await filter.fill("FIXTURE-GONE");
+    assert.equal(await check("fixture-keep").count(),0);
     await check("fixture-gone").check();
+    await filter.fill("");
+    assert.ok(await check("fixture-keep").isChecked());
     await showAgents();
     await agent.check();
     await fs.writeFile(fresh,"Inspect a new fixture.",{flag:"wx"});

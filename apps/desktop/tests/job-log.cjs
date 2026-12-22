@@ -19,9 +19,13 @@ exports.afterRestart = async function afterRestart(page) {
   await dialog.getByRole("button",{name:"Find in output"}).click();
   const panel = page.locator("#jobMonitorPanel");
   const query=panel.getByLabel("Find in saved output");
+  await panel.getByRole("button",{name:"Back to live output"}).click();
+  await panel.getByRole("button",{name:"Jump to error"}).press("Enter");
+  await panel.locator("#jobLogExcerpt mark").filter({hasText:"compiler ERROR CF123 first occurrence"}).waitFor();
   await query.fill("diagnostic.cjs");
   const link=panel.locator("#jobLogExcerpt").getByRole("button",{name:"build-diagnostic.cjs:2:3",exact:true});
   await link.waitFor();
+  assert.equal(await link.evaluate(node=>getComputedStyle(node).paddingBlockStart),"0px");
   assert.equal(await link.locator("mark").textContent(),"diagnostic.cjs");
   assert.equal(await panel.locator("#jobLogExcerpt .source-location").count(),1);
   await link.press("Enter");

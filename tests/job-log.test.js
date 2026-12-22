@@ -11,6 +11,16 @@ import {tailBytes} from "../packages/engine/job-store.js";
 import monitor from "../apps/desktop/media/job-monitor.js";
 import { retainedJobLog,readJobLog } from "../packages/engine/job-log.js";
 
+test("jump to error prefers an explicit diagnostic to progress and failure summaries across retained chunks",()=>{
+  assert.deepEqual(monitor.jobFailureTarget(["5 passed, 1 failed\nCheck failed\n","FAIL partial refund\nat invoice.ts:5\n"]),
+    {text:"FAIL partial refund",diagnostic:true});
+  assert.equal(monitor.jobFailureTarget(["compile started\nsrc/f.ts:7: error TS2304: Unknown name\n2 errors"]).text,
+    "src/f.ts:7: error TS2304: Unknown name");
+  assert.deepEqual(monitor.jobFailureTarget(["Background check failed\ncleanup done\n"]),{text:"Background check failed",diagnostic:true});
+  assert.deepEqual(monitor.jobFailureTarget(["no diagnostic\n","5 passed, 1 failed\n"]),{text:"5 passed, 1 failed",diagnostic:false});
+  assert.deepEqual(monitor.jobFailureTarget([" \r\n"]),{text:"",diagnostic:false});
+});
+
 test("the background worker keeps complete Unicode characters at the start of its output tail",async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),"cf-worker-tail-"));
   t.after(()=>fs.rm(dir,{recursive:true,force:true,maxRetries:3}));

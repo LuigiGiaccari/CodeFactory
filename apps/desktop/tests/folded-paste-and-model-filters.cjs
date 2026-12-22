@@ -38,7 +38,9 @@ module.exports = async function verifyPasteAndFilters(page) {
   await dialog.getByRole("button",{name:"Save"}).click();
   assert.ok(await summary.evaluate(el=>document.activeElement===el));
   assert.equal(await draft(),"Review: "+raw.replace("releese","desktop release")+" / "+other+" done.");
-  assert.equal(await summary.textContent(),"Paste 1 · 11 words");
+  assert.equal(await summary.getAttribute("aria-label"),"Paste 1, Confirm the desktop release., 11 words");
+  assert.equal(await summary.locator(".paste-name").textContent(),"Confirm the desktop release.");
+  assert.equal(await prompt.inputValue(),"Review: [1] / [2] done.");
   assert.equal(await first.evaluate(el=>el.open),false);
   assert.equal(await list.locator("details").nth(1).locator("pre").textContent(),other);
   console.log("PASS Edit, cancel and refold a paste with its corrected word count, exact line endings, position and adjacent paste.");

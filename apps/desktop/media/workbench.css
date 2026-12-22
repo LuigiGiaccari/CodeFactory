@@ -280,10 +280,16 @@ body > main {
   min-width:0; min-height:0; overflow:auto; padding:14px; background:var(--side-bg); border-left:1px solid var(--side-edge);
 }
 .monitor-heading,.monitor-controls { display:flex; justify-content:space-between; align-items:center; gap:6px }
-.monitor-heading h2 { font-size:.94rem; margin:0 }
+.monitor-heading h2 { font-size:.94rem; margin:0; margin-inline-end:auto }
+#jobMonitorExpand { display:grid; place-items:center; width:26px; height:26px; padding:3px; border:0; color:var(--secondary); background:transparent }
+#jobMonitorExpand:hover, #jobMonitorExpand[aria-pressed="true"] { color:var(--accent); background:var(--hover) }
+.conversation-content:has(> #jobMonitorPanel[data-expanded]:not([hidden])) > .transcript-pane { display:none }
+.conversation-content > #jobMonitorPanel[data-expanded] { flex:1 1 0; border:0 }
 .monitor-controls { justify-content:flex-start; flex-wrap:wrap }
 .monitor-controls button,#jobLogRefresh { font:500 var(--type-meta) var(--ui); padding:3px 6px }
-.monitor-controls #jobMonitorState { margin-inline-end:auto }
+.monitor-controls #jobMonitorFind { margin-inline-start:auto }
+#jobMonitorFailure { border:0; background:transparent; color:var(--review-error); text-decoration:underline; text-underline-offset:.15em }
+#jobLogExcerpt[data-failure] mark { background:color-mix(in srgb,var(--review-error) 18%,var(--field)); color:var(--review-error) }
 #jobMonitorFind { display:grid; place-items:center; min-height:25px }
 #jobMonitorFind .ui-icon { width:15px; height:15px }
 .monitor-search-controls { display:flex; align-items:center; gap:2px; padding:2px 3px; border:1px solid var(--border); border-radius:5px; background:var(--field) }
@@ -396,13 +402,13 @@ body > main {
 }
 .settings-header form { margin:0 }
 :is(.insights-titlebar, .model-top, .settings-header, .attachment-review-header) h2 { margin:0; font:600 var(--type-heading) var(--ui) }
-:is(#insightsDialog, #modelDialog, #settingsDialog, #attachmentsDialog, #routerDialog, #restartDialog, #mcpDialog) .dialog-close {
+:is(#insightsDialog, #modelDialog, #settingsDialog, #attachmentsDialog, #routerDialog, #restartDialog, #mcpDialog, #gitReviewDialog, #treesDialog) .dialog-close {
   display:grid; flex:none; place-items:center; width:32px; height:32px; padding:0;
   border:1px solid transparent; border-radius:5px; background:transparent; color:var(--secondary);
 }
 .dialog-close svg { display:block }
 .dialog-close span { display:none }
-:is(#insightsDialog, #modelDialog, #settingsDialog, #attachmentsDialog, #routerDialog, #restartDialog, #mcpDialog) .dialog-close:hover { background:var(--hover); color:var(--text) }
+:is(#insightsDialog, #modelDialog, #settingsDialog, #attachmentsDialog, #routerDialog, #restartDialog, #mcpDialog, #gitReviewDialog, #treesDialog) .dialog-close:hover { background:var(--hover); color:var(--text) }
 .dialog-close:focus-visible { outline:2px solid var(--focus); outline-offset:1px }
 .memory-heading { display:flex; align-items:center; justify-content:space-between; padding:10px 14px; border-bottom:1px solid var(--side-edge) }
 .memory-heading h2 { margin:0; font:600 var(--type-heading) var(--ui) }
@@ -468,8 +474,14 @@ body > main {
 .attachment-preview-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px }
 .attachment-preview-header h3 { margin:0; font:600 var(--type-control) var(--ui); overflow-wrap:anywhere }
 .attachment-preview-header button { flex:none }
+.attachment-preview-header h3 { margin-inline-end:auto }
+#attachmentSource[aria-pressed=true] { background:var(--side-selected); color:var(--text); border-color:var(--accent) }
 .attachment-preview-content { max-height:50vh; overflow:auto; padding:12px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field) }
 #attachmentsDialog #attachmentText { margin:0; padding:0; max-height:none; overflow:visible; font:400 var(--type-code) var(--mono); white-space:pre }
+#attachmentsDialog #attachmentText.attachment-prose { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit }
+#attachmentMarkdown { overflow-wrap:anywhere }
+#attachmentMarkdown[hidden] { display:none }
+#attachmentMarkdown h4 { font-size:1.2em }
 #attachmentInfo { margin:0 0 8px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #attachmentInfo:empty, .attachment-review-preview p:empty { display:none }
 @media (max-width:700px) {
@@ -846,6 +858,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #pastedText { max-height: 9rem; overflow: auto; }
 #removedPaste, #attachmentMessageHint { margin:.25rem 0; font-size:.9em; }
 #pastedText summary { cursor:pointer; font-size:.9em; }
+#pastedText .paste-description { display:inline-flex; align-items:baseline; gap:8px; width:calc(100% - 1.6em); vertical-align:bottom }
+#pastedText .paste-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:550 }
+#pastedText .paste-number, #pastedText .paste-count { flex:none; color:var(--secondary); font:400 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
+#pastedText .paste-count { margin-inline-start:auto }
 #pastedText pre { white-space: pre-wrap; overflow-wrap:anywhere; }
 #editPasteDialog { width:min(38rem,90vw); box-sizing:border-box }
 #editPasteText { width:100%; box-sizing:border-box; resize:vertical; max-height:50vh; font:inherit }
