@@ -44,7 +44,7 @@ import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, re
 import { createMcpTools } from "./mcp.js";
 import { mcpProfileSettings } from "./mcp-settings.js";
 import { webSearchTool, webSearchProposal, searchWeb } from "./web-search.js";
-import { expandJournal, inferencePage, lastMessageIndex, openingPrompt, saveSubagent, saveTurnWork, subagentConversation } from "./history.js";
+import { expandJournal, inferencePage, lastMessageIndex, openingPrompt, promptHistory, saveSubagent, saveTurnWork, subagentConversation } from "./history.js";
 import { trackSubagents } from "./subagents.js";
 export { readSelection, readImage };
 
@@ -428,6 +428,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const canWriteFiles = permissions && permittedNames.has("write_file");
   const toolLimitInstruction = tools.length && [
     permissions && "Call tools for needed actions.",
+    permissions?.commands && (permittedNames.has("run_command") || permittedNames.has("start_job")) &&
+      `Automatic command approval is enabled on the ${process.platform} workspace host. For requested work outside the workspace, use a command with absolute paths and report any access errors it returns.`,
     canWriteFiles && `You have ${toolRoundBudget} tool rounds this turn. When files are requested, write each one as soon as its supporting evidence is ready. Reserve time to verify the files.`,
     "Without tools, report findings and unfinished work.",
   ].filter(Boolean).join(" ");
@@ -1620,6 +1622,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     },
     sessions: (workspace,includeDraftId) => listSessions(home,workspace,undefined,false,includeDraftId),
     originalPrompt: async ({workspace,sessionId}) => openingPrompt(home,await readManifest(home,workspace,sessionId)),
+    promptHistory: async ({workspace,sessionId,before}) => promptHistory(home,await readManifest(home,workspace,sessionId),before),
     subagentConversation: async ({workspace,sessionId,start,id}) =>
       subagentConversation(home,await readManifest(home,workspace,sessionId),start,id),
     renameConversation: ({workspace,sessionId,title}) => withWorktreeRun(home,workspace,

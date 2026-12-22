@@ -288,10 +288,9 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     const available=!!ghost && !blocked && !prompt.value;
     if (preview) {
       preview.textContent=available ? ghost : "";
-      preview.title=preview.textContent;
       by("suggestionKeys").textContent=available ? "Press Tab to use this suggestion or Escape to dismiss it." : "";
     }
-    prompt.placeholder=preview ? defaultHint : ghost || defaultHint;
+    prompt.placeholder=available ? ghost : defaultHint;
     useFollowup.hidden=!available || (!preview && !modelFollowup);
     regenerate.hidden=blocked || !enabled || !sessionId || !Number.isSafeInteger(eligible) || !!prompt.value;
     regenerate.disabled=!!request;

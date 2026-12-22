@@ -11,7 +11,7 @@ function tool(name,description,properties,required) {
 }
 
 export const jobTools = [
-  tool("start_job","Start a long-running command in this conversation. Use job_output to wait for its result.",
+  tool("start_job","Start a long-running command on the workspace host with command approval. Arguments may reference absolute paths on other local drives. Use job_output to wait for its result.",
     {command:{type:"string"},args:{type:"array",items:{type:"string"}}},["command","args"]),
   tool("list_jobs","List the latest background jobs in this conversation.",{},[]),
   tool("job_output","Read bounded output and observed exit status. Optionally wait for completion (up to 600 seconds).",

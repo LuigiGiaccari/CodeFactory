@@ -12,6 +12,15 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   await rows.last().getByText("Pending: validate catalog.csv against the sample rows.",{exact:true}).waitFor();
   const current = await rows.count();
   assert.ok(current>0 && current<quality.count);
+  const field=frame.locator("#prompt");
+  await field.fill("Unsent draft");
+  const history=quality.messages().filter(entry=>entry.role==="user").reverse();
+  for (const [arrow,expected] of [["ArrowUp",history[0].content],["ArrowUp",history[1].content],
+      ["ArrowDown",history[0].content],["ArrowDown","Unsent draft"]]) {
+    await field.press(arrow);
+    await frame.waitForFunction(text=>document.getElementById("prompt").value===text,expected);
+  }
+  await field.fill("");
   await frame.locator("#earlier").click();
   await frame.waitForFunction(count=>document.querySelectorAll("#chat article").length>count,current);
   if (inlineRestart) {
@@ -118,11 +127,8 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     const preview=await readSuggestion();
     assert.equal(preview,quality.followup);
     if (isDesktop && action==="type") {
-      const field=await draft.boundingBox(), suggestion=await desktopPreview.boundingBox(), button=await useFollowup.boundingBox();
-      assert.ok(suggestion.y >= field.y+field.height, "The suggestion must appear below the message field.");
-      assert.ok(button.y <= suggestion.y && button.y+button.height >= suggestion.y+suggestion.height,
-        "The suggestion and its action must fit on one line.");
-      assert.equal(await desktopPreview.getAttribute("title"),preview);
+      assert.equal(await draft.getAttribute("placeholder"),preview);
+      assert.ok(await draft.evaluate(node=>node.scrollHeight<=node.clientHeight+1),"The full hint should fit in the empty composer.");
       assert.equal(await useFollowup.getAttribute("aria-describedby"),"suggestionText");
     }
     assert.equal(await draft.inputValue(),"");
@@ -198,7 +204,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   assert.equal(await draft.inputValue(),"");
   const starter=await readSuggestion();
   if (isDesktop) {
-    assert.equal(await draft.getAttribute("placeholder"),"Ask a question or describe a change");
+    assert.equal(await draft.getAttribute("placeholder"),starter);
     await draft.focus();
     assert.equal(await frame.locator(".context-help:popover-open").count(),0);
     assert.ok(await draft.evaluate(node=>node.getAttribute("aria-describedby").split(/\s+/)

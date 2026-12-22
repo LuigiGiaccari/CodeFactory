@@ -191,7 +191,7 @@ In Desktop or VS Code, choose **Act → Permissions**. A fresh chat opens with *
 | --- | --- |
 | Read files and search | Read workspace files, search, query editor context, and recall enabled memory. |
 | Edit files | Create, replace, and edit workspace files. |
-| Run commands | Launch a foreground process with its supplied arguments. |
+| Run commands | Launch programs and background jobs on the workspace host. They start in the workspace and can read or write absolute paths on other drives with your operating-system permissions. |
 | Use MCP tools | Start a configured MCP server and invoke its tools. |
 | Search the web | Send a query to DuckDuckGo and return result titles, URLs, and snippets to the model. |
 
@@ -333,7 +333,7 @@ In Desktop, choose **Expand** or press **Ctrl+Shift+Enter** to give a long draft
 
 Large journals store completed portions in immutable segments under the private data directory. On resume, Desktop and VS Code display the latest page. Paging and transcript search can skip whole segments that contain only tool traffic. Older journals remain readable. Choose **Load earlier messages**, or use `history --session <id> --limit 50` and pass the returned `before` cursor to retrieve older entries.
 
-Desktop shows a **Suggested follow-up** line beneath the empty message field. VS Code shows the suggestion in the empty message box. A new chat starts with a local suggestion for its conversation mode. After a successful reply, CodeFactory can suggest a next step using the latest exchange, earlier goals and remaining checks. A suggestion can include up to three related sentences. The hint identifies the model that wrote it. Reopening a conversation restores its saved suggestion or dismissal without a model call. Choose **Regenerate** for another suggestion. Choose **Use** in Desktop or **Use in draft** in VS Code, press **Tab** in the empty message field to accept a suggestion, start typing to enter your own message, or press **Esc** to dismiss.
+Desktop and VS Code show the suggested follow-up as gray text inside the empty message box. A new chat starts with a local suggestion for its conversation mode. After a successful reply, CodeFactory can suggest a next step using the latest exchange, earlier goals and remaining checks. A suggestion can include up to three related sentences. The hint identifies the model that wrote it. Reopening a conversation restores its saved suggestion or dismissal without a model call. Choose **Regenerate** for another suggestion. Choose **Use** in Desktop or **Use in draft** in VS Code, press **Tab** in the empty message field to accept a suggestion, start typing to enter your own message, or press **Esc** to dismiss.
 
 Open **Router settings → Suggestion model** to choose a model specifically for suggestions and prompt improvements. The choice persists for the provider configuration. **Auto** honors the provider profile’s optional `suggestions.model`, then an explicit chat model. When routing automatically, CodeFactory uses the active preset’s eligible planning or coding models and respects saved routing priorities. The separate picker lets you try a stronger planner while keeping your usual model for replies.
 
@@ -420,7 +420,7 @@ Choose **Reveal in Files** in the preview to expand its parent folders and focus
 
 Use **Back in Files** and **Forward in Files** to revisit file selections, reading positions, or recorded turn diffs. Opening a new location after going back starts a new forward history for that workspace.
 
-Chat and file tabs share the strip above the conversation. A speech bubble marks a chat and a document icon marks a file. Choose **Pin** on a file preview to keep it open while you read other files. Pinned tabs also show a pin. The temporary tab uses italic text. Switch between tabs to return to each file’s selection and scroll position. Other files open in one reusable preview tab. Desktop remembers pinned files for each workspace. Use **Back to chat** or **Esc** to return to the conversation and draft.
+Chat and file tabs share the strip above the conversation. A speech bubble marks a chat and a document icon marks a file. When a reply finishes in the background, its chat tab and its entry in **Chats** show an unread indicator. Viewing the reply clears the indicator. Choose **Pin** on a file preview to keep it open while you read other files. Pinned tabs also show a pin. The temporary tab uses italic text. Switch between tabs to return to each file’s selection and scroll position. Other files open in one reusable preview tab. Desktop remembers pinned files for each workspace. Use **Back to chat** or **Esc** to return to the conversation and draft.
 
 To read a file alongside the chat, select **Preview below tree** in the file preview. Long lines wrap in this view. Use **Wrap lines** in the preview toolbar to toggle wrapping. Line numbers and highlighted excerpts always refer to the original source. Drag the divider or focus it and use the up and down arrow keys to give the tree or code more room. Choose **Return preview to center** to read the file in its central tab again.
 
@@ -476,7 +476,7 @@ Choose **Copy reply** beneath an answer to copy its original Markdown, including
 
 Hover over a result table or focus it with **Tab** to reveal **Copy table**. Choose **Copy for spreadsheet** to paste the header and cells into separate columns, or **Copy as Markdown** to keep the table's formatting and links.
 
-Each conversation keeps its own draft, including the unsent draft under **New conversation**. Sending clears the composer so you can start a follow-up immediately. If a recorded turn fails or is cancelled, choose **Edit and retry** on that turn to recover its text. The retry dialog lists the attachments from the failed message. If an original attachment is unavailable, you can explicitly send without it. Retrying preserves the text and attachments of a newer draft. Switching conversations in the same window also restores their pending attachments.
+Use **Up** and **Down** in the message field to recall earlier prompts from the current conversation. Moving past the newest prompt restores the draft you were typing. Each conversation keeps its own draft, including the unsent draft under **New conversation**. Sending clears the composer so you can start a follow-up immediately. If a recorded turn fails or is cancelled, choose **Edit and retry** on that turn to recover its text. The retry dialog lists the attachments from the failed message. If an original attachment is unavailable, you can explicitly send without it. Retrying preserves the text and attachments of a newer draft. Switching conversations in the same window also restores their pending attachments.
 
 After an interrupted main task, **Continue from saved progress** starts a new turn in the same conversation using its tool results and completed changes. The model or router in the picker handles the new turn. The current draft and its attachments stay in the composer. If the conversation has changed since the failure, reopen it to see its current state.
 
