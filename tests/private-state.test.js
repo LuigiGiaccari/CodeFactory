@@ -256,6 +256,27 @@ test("multi-conversation import is explicit, idempotent and preserves source, vi
   assert.equal(await fs.readFile(file,"utf8"),original);
 });
 
+test("imported call ledgers preserve cache reads, measured charges and recorded durations",async t=>{
+  const {workspace,api,home,tmp}=await setup(t);
+  const file=path.join(tmp,"calls.json");
+  await fs.writeFile(file,JSON.stringify({
+    messages:[{role:"assistant",content:"Finished the build."}],
+    ledger:[
+      {kind:"completion",model:"build",durationMs:714,usage:{inputTokens:12,cacheReadTokens:8,actualCost:0.03,currency:"eur"}},
+      {kind:"completion",model:"check",durationMs:0,usage:{inputTokens:5,cachedInputTokens:0,cacheReadTokens:4},
+        cost:{source:"estimated",amount:0.01,currency:"eur"}},
+      {durationMs:-1,usage:{cacheReadTokens:-1,actualCost:-1,currency:"EUR"}},
+    ],
+  }));
+  const {sessionId}=await api.importConversation({workspace,file});
+  const {ledger}=await readSession(home,workspace,sessionId);
+  assert.deepEqual(ledger.map(entry=>entry.durationMs),[714,0,undefined]);
+  assert.deepEqual(ledger.map(entry=>entry.usage?.cachedInputTokens),[8,0,undefined]);
+  assert.deepEqual(ledger[0].cost,{source:"measured",amount:0.03,currency:"EUR"});
+  assert.deepEqual(ledger[1].cost,{source:"estimated",amount:0.01,currency:"EUR"});
+  assert.equal(ledger[2].cost.source,"unknown");
+});
+
 test("each task listed by import opens its own conversation when IDs collide",async t=>{
   const {workspace,home,tmp,api}=await setup(t);
   const file=path.join(tmp,"tasks.json");
