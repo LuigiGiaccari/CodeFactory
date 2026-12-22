@@ -135,7 +135,7 @@ async function searchProjectSessions(project,home,query,signal,searchSessions,wo
     try { found = await searchSessions(home,workspace,query,signal); }
     catch (error) { if (disconnected(error)) continue; throw error; }
     for (const group of found.groups) {
-      const chat = {...location,sessionId:group.sessionId,title:group.title};
+      const chat = {...location,sessionId:group.sessionId,title:group.title,...(group.pinned && {pinned:true})};
       const hits = group.titleMatch ? [{snippet:group.titleMatch},...group.matches] : group.matches;
       for (const hit of hits) {
         if (rows.length === limit) return {rows,locations,missing,truncated:true};

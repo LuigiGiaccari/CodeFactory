@@ -1238,12 +1238,25 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     draftProjectState:defaultProjectRoots && (async workspace =>
       stateOf(home,workspace,{projectRoots:await defaultProjectRoots(workspace)})),
     ...modelFavorites(preferencesHome, config.models),
+    async conversationModel({workspace,sessionId,model,onlyIfUnset=false}) {
+      if (!sessionId) return undefined;
+      if (model === undefined) return (await readManifest(home,workspace,sessionId)).conversationModel;
+      if (typeof model !== "string" || (model && !listModels(config).includes(model)))
+        throw Error("Choose an available conversation model.");
+      return withWorktreeRun(home,workspace,()=>withActiveSession(home,workspace,sessionId,async (session,_root,save)=>{
+        if ((!onlyIfUnset || session.conversationModel === undefined) && session.conversationModel !== model) {
+          session.conversationModel = model;
+          await save();
+        }
+        return session.conversationModel;
+      },preferencesHome));
+    },
     ...mailActions(home),
     async actPermissions({workspace,sessionId} = {}) {
       const defaults = await readActDefaults(preferencesHome,workspace);
       return {defaults,current:sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : {...defaults}};
     },
-    async setActPermissions({workspace,sessionId,scope,permissions,previousPermissions,draftMode}) {
+    async setActPermissions({workspace,sessionId,scope,permissions,previousPermissions,draftMode,draftModel}) {
       if (scope === "defaults") {
         const current = sessionId ? sessionPermissions(await readManifest(home,workspace,sessionId)) : undefined;
         const defaults = await writeActDefaults(preferencesHome,workspace,permissions,previousPermissions);
@@ -1259,6 +1272,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         session.actPermissions = next;
         if (!sessionId) {
           session.mode = validMode(draftMode);
+          if (draftModel === "" || listModels(config).includes(draftModel)) session.conversationModel = draftModel;
           session.promptDraft = true;
         }
         await save();
@@ -1397,6 +1411,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       subagentConversation(home,await readManifest(home,workspace,sessionId),start,id),
     renameConversation: ({workspace,sessionId,title}) => withWorktreeRun(home,workspace,
       ()=>organizeSession(home,workspace,{sessionId,action:"rename",title})),
+    archiveConversation: ({workspace,sessionId}) => withWorktreeRun(home,workspace,
+      ()=>organizeSession(home,workspace,{sessionId,action:"archive"})),
     deleteConversation: ({workspace,sessionId}) => withWorktreeRun(home,workspace,()=>deleteSession(home,workspace,sessionId)),
     async conversationHistory({ workspace, sessionId }) {
       const session = await readSession(home, workspace, sessionId);
@@ -1450,6 +1466,9 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
             error => activity.finish(input.signal?.aborted || error.code === "BUDGET_REACHED" ? "cancelled" : "failed"));
         }
         applyDraftPermissions(session,input);
+        // Keep the composer's explicit pick, including Automatic. A routed
+        // response, fallback or one-turn model directive is a separate choice.
+        if (input.rememberModel && !input.scheduledId) session.conversationModel = input.model ?? "";
         if (input.executePlan === true) {
           const plan = await planContents(home, root, session);
           if (!plan.trim()) throw new Error("The saved plan is empty.");

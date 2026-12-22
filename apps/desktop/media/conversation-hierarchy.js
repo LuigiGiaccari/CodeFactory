@@ -29,6 +29,18 @@ function labelProjectConversationButton(button,name) {
   button.setAttribute("aria-label",button.title);
 }
 
+function showSidebarPin(button,pinned) {
+  const previous = button.querySelector(".side-chat-pin");
+  if (!pinned) { previous?.remove(); return; }
+  if (!previous) {
+    const icon = sidebarGlyph("icon-pin");
+    icon.classList.add("side-chat-pin");
+    button.append(icon);
+  }
+  const description = button.getAttribute("aria-description");
+  button.setAttribute("aria-description",description ? description+" · Pinned" : "Pinned");
+}
+
 function showSidebarStatus(button,row,draftHelp="",updated="") {
   const live = {"Running":"running","Approval needed":"waiting","Answer needed":"waiting"};
   const outcomes = {complete:["complete",row.reviewed ? "Reviewed" : "Ready for review"],
@@ -60,7 +72,7 @@ function showSidebarStatus(button,row,draftHelp="",updated="") {
   else button.title = [button.getAttribute("aria-label"),label,row.folder,row.treeLabel].filter(Boolean).join(" · ");
 }
 
-function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer) {
+function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer) {
   const groups = by("sideGroups"), local = by("sideLocalHistory"), active = by("sideActiveList");
   let workspaceKey, projectId = null, projects = [], snapshot = {active:[],projects:[]};
   let visible = false, loading = false, dirty = true;
@@ -69,6 +81,38 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
   const attentionList = by("sideAttentionRows"), attentionToggle = by("sideAttentionReview");
   let attentionSignature;
   attentionToggle.ontoggle = () => renderAttention(snapshot);
+  const archive = by("sideArchive"), archiveRows = by("sideArchiveRows");
+  let archiveSignature;
+  function renderArchive(rows = []) {
+    archive.hidden = !rows.length;
+    const signature = JSON.stringify(rows);
+    if (signature === archiveSignature) return;
+    archiveSignature = signature;
+    archiveRows.replaceChildren(...rows.map(row => {
+      const {projectId,folder,treeId,sessionId} = row;
+      const title = row.title || "Untitled conversation";
+      const item = document.createElement("li"), name = document.createElement("span");
+      const location = document.createElement("small"), restore = document.createElement("button");
+      name.textContent = title;
+      location.textContent = [row.projectName,folder,row.treeLabel].filter(Boolean).join(" · ");
+      restore.type = "button";
+      restore.textContent = "Restore";
+      restore.setAttribute("aria-label","Restore "+title);
+      restore.onclick = async () => {
+        restore.disabled = true;
+        try {
+          await api.organizeConversation({action:"restore",projectId,folder,treeId,sessionId});
+          await refresh();
+          by("sideOrganizeStatus").textContent = "Restored "+title+".";
+        } catch (error) {
+          restore.disabled = false;
+          by("sideOrganizeStatus").textContent = error.message;
+        }
+      };
+      item.append(name,location,restore);
+      return item;
+    }));
+  }
   function renderAttention({active,unassigned,projects:groups}) {
     const live = active.filter(row => row.status && row.status !== "Open");
     const saved = [...(unassigned || []),...groups.flatMap(group => group.sessions)];
@@ -137,6 +181,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
     // The snapshot's currentWorkspace flags describe the previous folder.
     // Drop them before rendering the new folder's editable local history.
     snapshot = {active:[],projects:[]};
+    renderArchive();
     renderAttention(snapshot);
     localStatuses.clear();
     void refresh();
@@ -151,6 +196,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
         const next = await api.sidebarConversations();
         if (dirty || !visible || next.workspaceKey !== workspaceKey) continue;
         snapshot = next;
+        renderArchive(snapshot.archived);
         renderAttention(snapshot);
         localStatuses = new Map([...next.unassigned,...next.projects.flatMap(project=>project.sessions)]
           .filter(row=>row.currentWorkspace).map(row=>[row.sessionId,row]));
@@ -169,8 +215,8 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
   function attachLocal(parent) {
     if (local.parentNode !== parent) parent.moveBefore(local,parent.firstChild);
   }
-  function setRenameControl(parent,target,title) {
-    const previous = parent.querySelector(".side-rename-button"), edit = renameButton(target,title);
+  function setRowControl(parent,edit) {
+    const previous = parent.querySelector(".side-rename-button,.side-scoped-actions");
     if (!previous) { parent.append(edit); return; }
     const focused = document.activeElement === previous;
     previous.replaceWith(edit);
@@ -241,15 +287,17 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
       if (activeList && row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
       showSidebarStatus(open,activeList ? {...row,outcome:undefined} : row);
+      showSidebarPin(open,row.pinned);
       if (row.sessionId) {
-        const renameKey = JSON.stringify([row.projectId,row.folder,row.treeId,row.sessionId,title]);
-        if (item.dataset.renameKey !== renameKey) {
-          setRenameControl(item,{projectId:row.projectId || null,folder:row.folder,treeId:row.treeId,sessionId:row.sessionId},title);
-          item.dataset.renameKey = renameKey;
+        const actionState = JSON.stringify([row.projectId,row.folder,row.treeId,row.sessionId,title,row.pinned,
+          row.updatedAt,row.reviewed,row.outcome,row.status]);
+        if (item.dataset.actionState !== actionState) {
+          setRowControl(item,actionsButton(row,activeList ? "active" : "group"));
+          item.dataset.actionState = actionState;
         }
       } else {
         item.children[1]?.remove();
-        delete item.dataset.renameKey;
+        delete item.dataset.actionState;
       }
       existing.delete(key);
       const next = list.children[index] || null;
@@ -301,7 +349,7 @@ function createConversationHierarchy(by,api,renameButton,onSnapshot,closeDrawer)
         state.list.setAttribute("aria-label",project.name+" conversations");
         if (project.id) {
           labelProjectConversationButton(state.add,project.name);
-          setRenameControl(state.header,{projectId:project.id},project.name);
+          setRowControl(state.header,renameButton({projectId:project.id},project.name));
         }
       }
       const next = groups.children[index] || null;

@@ -2,7 +2,7 @@ const assert=require("node:assert/strict");
 const fs=require("node:fs/promises");
 const path=require("node:path");
 
-module.exports=async({app,page,home,calls,waitIdle,pass,queueApproval})=>{
+module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   const input=page.locator("#prompt"), list=page.locator("#pastedText");
   const raw="  ## Assistant\r\n"+Array.from({length:18},(_,i)=>"trace "+i+"  ").join("\r\n")+"\r\n";
   const saved=await page.locator("#sessions").inputValue();
@@ -127,14 +127,35 @@ module.exports=async({app,page,home,calls,waitIdle,pass,queueApproval})=>{
   assert.ok(markdown.includes(expected));
   assert.match(markdown,/## Assistant\n\nReply delivered/);
   await setPreset(originalPreset);
-  await queueApproval(app,["Cancel","Confirm"]);
+  const removal=page.getByRole("dialog",{name:"Archive or delete this conversation?"});
   await chooseAction("Delete conversation");
+  await removal.waitFor();
+  assert.equal(await removal.locator("#chatRemovalTitle").innerText(),"Export fixture");
+  assert.ok(await removal.getByRole("button",{name:"Cancel"}).evaluate(node=>document.activeElement===node));
+  assert.ok(await removal.evaluate(node=>getComputedStyle(node).backgroundColor===getComputedStyle(document.querySelector("#settingsDialog")).backgroundColor));
+  await page.keyboard.press("Escape");
+  await removal.waitFor({state:"hidden"});
   await chooseAction("Rename conversation");
   await page.locator("#renameChatTitle").fill("Kept after cancel");
   await page.locator("#saveChatTitle").click();
   await page.getByRole("heading",{name:"Kept after cancel",exact:true}).waitFor();
   assert.equal(await page.locator("#sessions").inputValue(),activeId);
+  const draft="Keep my unsent archive draft";
+  await input.fill(draft);
   await chooseAction("Delete conversation");
+  await removal.getByRole("button",{name:"Archive",exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector("#sessions").value);
+  const row=page.locator('[data-session-id="'+activeId+'"]');
+  await row.waitFor({state:"detached"});
+  await page.getByText("Archived chats",{exact:true}).click();
+  await page.getByRole("button",{name:"Restore Kept after cancel"}).click();
+  await row.click();
+  await page.waitForFunction(text=>document.querySelector("#prompt").value===text,draft);
+  await chooseAction("Delete conversation");
+  await removal.getByRole("button",{name:"Cancel"}).click();
+  assert.equal(await page.locator("#sessions").inputValue(),activeId);
+  await chooseAction("Delete conversation");
+  await removal.getByRole("button",{name:"Delete permanently"}).click();
   await page.waitForFunction(()=>!document.querySelector("#sessions").value);
   await page.locator('[data-session-id="'+activeId+'"]').waitFor({state:"detached"});
   await actions.click();
@@ -142,5 +163,5 @@ module.exports=async({app,page,home,calls,waitIdle,pass,queueApproval})=>{
   assert.ok(await menu.getByRole("button",{name:"Report a bug"}).isVisible());
   assert.ok(await titleButton.isDisabled());
   await page.keyboard.press("Escape");
-  pass("The conversation actions menu copied the full folded prompt, renamed and exported the chat, opened diagnostics, and required confirmation to delete");
+  pass("The conversation actions menu copied, renamed, exported and reported the chat. The themed dialog cancelled, archived and restored its draft, then confirmed permanent deletion.");
 };

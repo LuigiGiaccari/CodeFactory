@@ -108,7 +108,7 @@ async function preserveHistory(home, tree) {
       await fs.mkdir(sourcePlans,{recursive:true,mode:0o700});
       await linkFile(path.join(planDir,plan),path.join(sourcePlans,plan),added);
     }
-    const preferenceNames=new RegExp("^"+id+"\\.(title|pin|reviewed|issue-reporting|followup(?:-\\d+)?)$");
+    const preferenceNames=new RegExp("^"+id+"\\.(title|pin|archived|reviewed|issue-reporting|followup(?:-\\d+)?)$");
     for (const preference of sessions.filter(name=>preferenceNames.test(name)))
       await linkFile(path.join(sessionDir,preference),path.join(sourceSessions,preference),added);
   }
@@ -341,7 +341,7 @@ export function worktreeActions({home, config={}, now=Date.now}) {
             if (!tree.createdAt || open.some(dir=>contains(tree.path,dir))) return false;
             const marker = (await git(tree.root,["config","--local","--get","branch."+tree.branch+".codefactoryWorktree"])).trim();
             if (marker !== tree.id || contains(tree.path,tree.root)) return false;
-            const sessions = await listSessions(home,tree.workspace);
+            const sessions = await listSessions(home,tree.workspace,undefined,false,undefined,{includeArchived:true});
             const last = Math.max(tree.createdAt,...sessions.map(s=>Date.parse(s.updatedAt)));
             if (!Number.isFinite(last) || now()-last < keepDays * 86400000) return false;
             await remove(tree,{onlyMerged:true});

@@ -68,6 +68,30 @@ module.exports = async function verifySidebar(app,page,workspace) {
     await focusTab(app,page);
     const actions = page.getByRole("button",{name:"Actions for A second workspace conversation",exact:true});
     const peerSession = await actions.getAttribute("data-actions-for");
+    const exportPath = path.join(workspace,"sidebar-export.md");
+    await app.evaluate(({dialog},filePath)=>{
+      const original=dialog.showSaveDialog;
+      dialog.showSaveDialog=async()=>{
+        dialog.showSaveDialog=original;
+        return {filePath,canceled:false};
+      };
+    },exportPath);
+    await actions.press("Enter");
+    await page.getByRole("menuitem",{name:"Export as Markdown…"}).press("Enter");
+    await page.locator("#sideOrganizeStatus").getByText("Saved conversation as sidebar-export.md.").waitFor();
+    assert.match(await fs.readFile(exportPath,"utf8"),/## User\n\nA second workspace conversation/);
+    await fs.rm(exportPath);
+    await actions.press("Enter");
+    await page.getByRole("menuitem",{name:"Report a bug…"}).press("Enter");
+    await peer.locator("#reportDialog").waitFor();
+    await peer.locator("#dismissReport").click();
+    await focusTab(app,page);
+    await actions.press("Enter");
+    await page.getByRole("menuitem",{name:"Archive or delete…"}).press("Enter");
+    await peer.getByRole("dialog",{name:"Archive or delete this conversation?"}).waitFor();
+    await peer.keyboard.press("Escape");
+    await focusTab(app,page);
+    assert.equal(await page.locator("#sessions").inputValue(),saved);
     await actions.press("Enter");
     await page.getByRole("menuitem",{name:"Rename"}).press("Enter");
     const invoiceTitle = "Invoice audit for partial refunds, tax rounding, receipts, and archived adjustments";

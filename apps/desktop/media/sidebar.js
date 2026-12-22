@@ -133,8 +133,8 @@
   const setProjectsVisible = createProjectsPane(by,api,showProjects,() => {
     if (narrow.matches) collapse();
     by("prompt").focus();
-  },sidebarRenameButton);
-  const hierarchy = createConversationHierarchy(by,api,sidebarRenameButton,() => {
+  },sidebarRenameButton,actionsButton);
+  const hierarchy = createConversationHierarchy(by,api,sidebarRenameButton,actionsButton,() => {
     if (!filter.value.trim()) renderSessions();
   },() => {
     if (narrow.matches) collapse();
@@ -218,6 +218,8 @@
     }
     if (["desktopSetup","attentionChanged","projectHistoryChanged","sidebarSessions","sidebarHistoryChanged","ready"].includes(message.type))
       void hierarchy.refresh();
+    if (message.type === "sidebarHistoryChanged" && message.metadataChanged && filter.value.trim() && chatScope.value !== "folder")
+      updateSearch();
     if (message.type === "showAttentionConversation") {
       views.conversations[0].click();
       if (narrow.matches) collapse();
@@ -457,48 +459,55 @@
   const nameInput = by("sideNameInput");
   let menuFor, reviewRevision, renaming;
 
-  function actionsButton(session) {
-    const {sessionId} = session, scope = workspaceKey;
+  function actionsButton(session,source="local") {
+    const {sessionId,folder,treeId} = session;
+    const target = source === "local" ? {sessionId,workspaceKey} : {sessionId,projectId:session.projectId ?? null,folder,treeId};
+    const key = JSON.stringify([source,target,session.index]);
     const trigger = button("⋯",() => {
-      if (scope !== workspaceKey) return;
-      const current = sessionItems.find(item => item.sessionId === sessionId);
-      if (!current) return;
-      if (rowMenu.matches(":popover-open") && menuFor === sessionId) {
+      if (rowMenu.matches(":popover-open") && menuFor?.key === key) {
         rowMenu.hidePopover();
         return;
       }
       if (rowMenu.matches(":popover-open")) rowMenu.hidePopover();
-      menuFor = sessionId;
-      const result = hierarchy.status(sessionId);
-      reviewRevision = result && !result.reviewed && (!result.status || result.status === "Open") &&
-        ["complete","cancelled","failed"].includes(result.outcome) ? result.updatedAt : undefined;
-      by("sideReviewAction").hidden = !reviewRevision;
+      menuFor = {key,target,status:source === "project" ? by("projectChatActionStatus") : by("sideOrganizeStatus")};
+      showActionState(trigger);
       trigger.setAttribute("aria-expanded","true");
-      by("sidePinAction").textContent = current.pinned ? "Unpin" : "Pin";
-      by("sideOrganizeStatus").textContent = "";
+      menuFor.status.textContent = "";
       rowMenu.showPopover({source:trigger});
       by("sideNameAction").focus();
     });
-    label(trigger,"Actions for "+(session.title || "Untitled conversation"));
-    trigger.className = "side-row-actions";
-    trigger.dataset.actionsFor = session.sessionId;
+    label(trigger,(source === "active" ? "Actions for active conversation " : "Actions for ")+(session.title || "Untitled conversation"));
+    trigger.className = ["local","search"].includes(source) ? "side-row-actions" : "side-scoped-actions";
+    trigger.dataset.actionKey = key;
+    if (source === "local") trigger.dataset.actionsFor = sessionId;
     trigger.setAttribute("aria-haspopup","menu");
-    trigger.setAttribute("aria-expanded",String(menuFor === session.sessionId && rowMenu.matches(":popover-open")));
     trigger.setAttribute("aria-controls","sideRowMenu");
+    trigger.rowSession = session;
+    const open = menuFor?.key === key && rowMenu.matches(":popover-open");
+    trigger.setAttribute("aria-expanded",String(open));
+    if (open) showActionState(trigger);
     return trigger;
   }
-  function triggerFor(id) {
-    return by("sideConversationPane").querySelector('[data-actions-for="'+CSS.escape(id)+'"]');
+  function showActionState(trigger) {
+    const session = trigger.rowSession;
+    const result = menuFor.target.workspaceKey ? hierarchy.status(session.sessionId) : session;
+    reviewRevision = result && !result.reviewed && (!result.status || result.status === "Open") &&
+      ["complete","cancelled","failed"].includes(result.outcome) ? result.updatedAt : undefined;
+    by("sideReviewAction").hidden = !reviewRevision;
+    by("sidePinAction").textContent = session.pinned ? "Unpin" : "Pin";
+  }
+  function triggerFor(key) {
+    return by("workspaceSidebar").querySelector('[data-action-key="'+CSS.escape(key)+'"]');
   }
   rowMenu.addEventListener("beforetoggle", event => {
-    if (event.newState === "closed") triggerFor(menuFor)?.setAttribute("aria-expanded","false");
+    if (event.newState === "closed") triggerFor(menuFor.key)?.setAttribute("aria-expanded","false");
   });
   rowMenu.addEventListener("keydown",event => {
     const items = [...rowMenu.querySelectorAll('[role="menuitem"]:not([hidden])')];
     const first = items[0], last = items.at(-1);
     if (event.key === "Escape" || event.key === "Tab") {
       rowMenu.hidePopover();
-      triggerFor(menuFor)?.focus();
+      triggerFor(menuFor.key)?.focus();
       if (event.key === "Tab") return;
     } else if (event.key === "Home") first.focus();
     else if (event.key === "End") last.focus();
@@ -544,18 +553,22 @@
     (restore?.() || (viewPicker.offsetWidth ? viewPicker : views[view][0])).focus({preventScroll:true});
   }
   by("sideNameAction").onclick = () => {
-    const session = sessionItems.find(item => item.sessionId === menuFor);
+    const {key,target} = menuFor, session = triggerFor(key)?.rowSession;
     rowMenu.hidePopover();
-    if (session) openRename({workspaceKey,sessionId:session.sessionId},session.title,() => triggerFor(session.sessionId));
+    if (session) openRename(target,session.title,() => triggerFor(key));
   };
   by("sidePinAction").onclick = () => organizeFromMenu({action:by("sidePinAction").textContent === "Pin" ? "pin" : "unpin"});
   by("sideReviewAction").onclick = () => organizeFromMenu({action:"reviewed",updatedAt:reviewRevision});
+  for (const [id,action] of [["sideCopyAction","copy"],["sideExportAction","export"],
+    ["sideReportAction","report"],["sideRemoveAction","remove"]]) by(id).onclick = () => organizeFromMenu({action});
   async function organizeFromMenu(options) {
-    const request = {sessionId:menuFor,workspaceKey,...options};
+    const {key,target,status} = menuFor;
     rowMenu.hidePopover();
-    triggerFor(request.sessionId)?.focus();
-    try { await api.organizeConversation(request); }
-    catch (error) { if (workspaceKey === request.workspaceKey) by("sideOrganizeStatus").textContent = errorText(error); }
+    triggerFor(key)?.focus();
+    try {
+      const notice = await api.organizeConversation({...target,...options});
+      if (notice) status.textContent = notice;
+    } catch (error) { status.textContent = errorText(error); }
   }
   nameInput.oninput = () => { by("sideNameSave").disabled = renaming?.saving || !nameInput.value.trim(); };
   by("sideNameForm").onsubmit = async event => {
@@ -680,7 +693,7 @@
       groupHeader.className = "side-session-row";
       const session = group.currentWorkspace && sessionItems.find(item => item.sessionId === group.sessionId);
       groupHeader.append(heading);
-      if (session) groupHeader.append(actionsButton(session));
+      groupHeader.append(session ? actionsButton(session) : actionsButton(group,"search"));
       const location = document.createElement("small");
       location.className = "side-match-location";
       location.textContent = [group.projectName || "Without a project",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
@@ -823,7 +836,8 @@
       } else oldTime?.remove();
       showSidebarStatus(row,hierarchy.status(id) || session,draftHelp,updated);
       label(item.lastElementChild,"Actions for "+name);
-      if (id === menuFor && rowMenu.matches(":popover-open")) by("sidePinAction").textContent = session.pinned ? "Unpin" : "Pin";
+      item.lastElementChild.rowSession = session;
+      if (item.lastElementChild.dataset.actionKey === menuFor?.key && rowMenu.matches(":popover-open")) showActionState(item.lastElementChild);
       (session.pinned ? pinned : recent).push(item);
     }
     for (const item of existing.values()) item.remove();
@@ -842,7 +856,7 @@
     heading.textContent = title || (activeId ? "Conversation" : "New conversation");
     heading.title = activeId ? "Rename conversation: " + heading.textContent : heading.textContent;
     const list = by("sideSessionList"), pinnedList = by("sidePinnedList");
-    const oldAction = document.activeElement?.dataset.actionsFor;
+    const oldAction = document.activeElement?.dataset.actionKey;
     const query = filter.value.trim();
     let refocus;
     if (query) {
@@ -857,7 +871,7 @@
     by("sideHistoryHeading").textContent = query ? "Search results" : "Chats";
     list.setAttribute("aria-label",query ? "Matching conversations" : "Saved conversations");
     hierarchy.render(!!query,list.childElementCount + pinnedList.childElementCount);
-    if (rowMenu.matches(":popover-open") && !triggerFor(menuFor)) rowMenu.hidePopover();
+    if (rowMenu.matches(":popover-open") && !triggerFor(menuFor.key)) rowMenu.hidePopover();
     const notice = query ? searchNotice : "";
     by("sideSessionEmpty").hidden = !notice;
     by("sideSessionEmpty").textContent = notice;
@@ -1729,7 +1743,9 @@
     by("sideBrowserSelectionHint").hidden = !url;
   }
   api.onMessage(m => {
-    if (m.type === "showProjects") {
+    if (m.type === "showRowAction" && m.sessionId === activeId && m.workspaceKey === workspaceKey) {
+      by(m.action === "report" ? "troubleshoot" : "deleteChat").click();
+    } else if (m.type === "showProjects") {
       showProjects();
     } else if (m.type === "openQuickFile") {
       quickOpen.open();

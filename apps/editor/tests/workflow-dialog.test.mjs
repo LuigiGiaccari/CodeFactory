@@ -776,6 +776,27 @@ test("Desktop preserves paused edits, queue order and the composer across conver
   assert.equal(ui.get("followupQueueState").textContent,"Held");
 });
 
+for (const client of ["desktop","editor"]) test(client+" restores the saved chat's model in a new panel",()=>{
+  const ui=view(client,{secondary:true}), catalog=[{id:"sample",displayName:"Sample"}];
+  const select=(key,model)=>{
+    ui.receive({type:"location",workspaceKey:"repo",draftKey:"repo."+key,conversationKey:key});
+    ui.receive({type:"ready",sessions:[],modelCatalog:catalog,presets:[],favoriteModels:[],
+      sessionId:key,conversationKey:key,conversationModel:model});
+  };
+  select("one","sample");
+  assert.equal(ui.get("models").value,"sample");
+  ui.click("modelAutomatic");
+  const change=ui.sent.findLast(m=>m.type==="setConversationModel");
+  assert.deepEqual([change.conversationKey,change.model],["one",""]);
+  select("two","retired");
+  ui.receive({type:"conversationModel",conversationKey:"one",ticket:change.ticket,model:""});
+  assert.equal(ui.get("models").value,"retired");
+  assert.equal(ui.get("send").disabled,true);
+  select("one","");
+  assert.equal(ui.get("models").value,"");
+  assert.equal(ui.get("draftModelNotice").hidden,true);
+});
+
 test("Desktop sends a resumed queue once after a scheduled reservation is released",()=>{
   const conversationKey="saved", draftKey="repo.saved";
   const key="codefactory.draft."+draftKey;
@@ -1480,8 +1501,10 @@ for (const client of ["editor","desktop"]) {
     assert.match(ui.get("permissionDefaults").textContent,/This and future/);
     ui.get("permissionFull").checked=true;
     ui.get("permissionFull").onchange();
+    ui.get("models").value="chosen-for-new-chat";
     ui.click("savePermissions");
     assert.equal(ui.sent.at(-1).scope,"defaults");
+    assert.equal(ui.sent.at(-1).draftModel,"chosen-for-new-chat");
   });
   test(client+" shows saved failures and the local JSON file beside the save button",()=>{
     const ui=view(client), conversationKey="sample";
