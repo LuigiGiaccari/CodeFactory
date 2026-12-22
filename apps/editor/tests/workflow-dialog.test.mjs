@@ -39,7 +39,7 @@ function view(client,{saved=new Map(),transcriptSource,withQueue=false,secondary
     getState:()=>saved.get("state"),setState:state=>saved.set("state",state)};
   const window = {codefactory:transport,addEventListener:(_event,fn)=>{receive=data=>fn({data});}};
   const document = {getElementById:get,querySelector:get,dispatchEvent(){},createElement:()=>({
-    dataset:{},children:[],style:{}, closest(){return null;}, focus(){document.activeElement=this;},
+    dataset:{},children:[],style:{}, closest(){return null;}, focus(){document.activeElement=this;}, hidePopover(){},
     getBoundingClientRect:()=>({top:0,bottom:0}), setAttribute(name,value){this[name]=value;},
     setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;},
     replaceChildren(...children){this.children=children;},
@@ -412,6 +412,34 @@ for (const client of ["desktop","editor"]) test(client+" inspects, filters and p
   assert.equal(ui.get("copySummary").disabled,true);
 });
 
+test("Desktop summarizes a single call, handles older calls and restores the chart for additional calls",()=>{
+  const ui=view("desktop"), conversationKey="single-call";
+  ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});
+  ui.click("openInsights");
+  const state={type:"requestInsights",conversationKey,requests:[],inferences:[],cost:{calls:1},before:null};
+  const call={index:1,model:"small",kind:"completion",status:"success",usage:{inputTokens:110,outputTokens:102},
+    durationMs:340,cost:{source:"estimated",amount:0.001036,currency:"USD"}};
+  ui.receive({...state,inferences:[call]});
+  assert.equal(ui.get("singleInference").hidden,false);
+  assert.equal(ui.get("inferenceHistoryFull").hidden,true);
+  assert.equal(ui.get("singleInferenceModel").textContent,"small");
+  assert.equal(ui.get("singleInferenceDuration").textContent,"340 ms");
+  assert.equal(ui.get("singleInferenceTokens").textContent,"212");
+  assert.equal(ui.get("singleInferenceCost").textContent,"USD 0.001036 estimated");
+  ui.click("toggleInferenceBreakdown");
+  assert.equal(ui.get("inferenceHistoryFull").hidden,false);
+  ui.receive({...state,inferences:[{...call,durationMs:undefined,status:"failed",usage:null}]});
+  assert.equal(ui.get("singleInferenceDuration").textContent,"Not recorded");
+  assert.equal(ui.get("singleInferenceFailed").hidden,false);
+  assert.equal(ui.get("singleInferenceTokens").textContent,"unreported");
+  assert.equal(ui.get("inferenceHistoryFull").hidden,false);
+  ui.click("toggleInferenceBreakdown");
+  ui.receive({...state,cost:{calls:2},inferences:[call,{...call,index:2}]});
+  assert.equal(ui.get("singleInference").hidden,true);
+  assert.equal(ui.get("inferenceHistoryFull").hidden,false);
+  assert.equal(ui.get("inferenceChart").childElementCount,2);
+});
+
 for (const client of ["desktop","editor"]) test(client+" searches request snapshots and scopes threshold changes to the selected conversation",()=>{
   const ui=view(client), conversationKey="selected";
   ui.receive({type:"ready",sessions:[],conversationKey,modelCatalog:[],presets:[],favoriteModels:[]});
@@ -648,8 +676,8 @@ test("Desktop enables inline restart after the resumed conversation becomes read
   const transcript=(await Promise.all(["../media/transcript.js","../../desktop/media/transcript.js"].map(file=>
     fs.readFile(new URL(file,import.meta.url),"utf8")))).join("\n");
   const ui=view("desktop",{transcriptSource:transcript}),chat=ui.get("chat");
-  chat.querySelectorAll=selector=>chat.children.flatMap(row=>row.querySelector(".turn-author").children)
-    .filter(node=>"."+node.className===selector);
+  const descendants=node=>[node,...(node.children ?? []).flatMap(descendants)];
+  chat.querySelectorAll=selector=>descendants(chat).filter(node=>selector.split(",").includes("."+node.className));
   const sessionId="source", conversationKey="restored";
   ui.receive({type:"clear"});
   ui.receive({type:"resumed",sessionId,history:[
@@ -661,9 +689,13 @@ test("Desktop enables inline restart after the resumed conversation becomes read
   assert.equal(buttons.length,1);
   assert.deepEqual(chat.children.map(row=>row.dataset.messageIndex),["8","9","11"]);
   const [restart]=buttons;
+  const [more]=chat.querySelectorAll(".prompt-more");
+  assert.equal(more.popoverTargetElement.children[0],restart);
+  assert.equal(more.disabled,true);
   assert.equal(restart.disabled,true);
   ui.receive({type:"ready",sessions:[{sessionId}],sessionId,conversationKey,modelCatalog:[],favoriteModels:[],presets:[]});
   assert.equal(restart.disabled,false);
+  assert.equal(more.disabled,false);
   restart.onclick();
   assert.equal(ui.sent.at(-1).type,"restartPoints");
   assert.equal(ui.sent.at(-1).conversationKey,conversationKey);

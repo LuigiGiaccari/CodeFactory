@@ -368,7 +368,8 @@ async function terminalFailedSave(home, root, previous, next) {
   const row = appended.ledger.at(-1);
   if (row?.status !== "failed" || row.kind !== "completion" || typeof row.model !== "string" || !row.model ||
       !isDeepStrictEqual(row.failure,failure) || appended.ledger.length !== previous.ledger.length + 1) return;
-  const call = accountCall({model:row.model,kind:"completion",status:"failed",usage:row.usage,finishReason:row.finishReason,failure});
+  const call = accountCall({model:row.model,kind:"completion",status:"failed",usage:row.usage,
+    durationMs:row.durationMs,finishReason:row.finishReason,failure});
   // Estimated prices were captured on dispatch. A profile can have changed since then.
   if (call.cost.source === "unknown" && row.cost?.source === "estimated" && Number.isFinite(row.cost.amount) &&
       row.cost.amount >= 0 && typeof row.cost.currency === "string" && /^[A-Z]{3}$/.test(row.cost.currency))

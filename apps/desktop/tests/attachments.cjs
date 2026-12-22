@@ -38,6 +38,13 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   });
   try {
     await page.waitForFunction(()=>window.innerWidth<=520);
+    await page.getByRole("button",{name:"Preview swatch.png",exact:true}).click();
+    const compactPicker=review.getByRole("combobox",{name:"Attachments for the next message"});
+    assert.equal(await review.locator("#attachmentPosition").textContent(),"2 of 2");
+    await compactPicker.selectOption({index:0});
+    assert.equal(await review.locator("#attachmentPosition").textContent(),"1 of 2");
+    await review.locator("#attachmentText").getByText(sample.selected,{exact:true}).waitFor();
+    await review.locator("#closeAttachments").click();
     assert.ok(await page.locator("#attachment").evaluate(list=>list.scrollWidth<=list.clientWidth+1));
     const sendButton=await page.locator("#send").boundingBox();
     assert.ok(sendButton && sendButton.y+sendButton.height<=await page.evaluate(()=>innerHeight));
@@ -58,6 +65,14 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     await app.evaluate(({BrowserWindow},previous)=>BrowserWindow.getAllWindows()[0].setContentSize(...previous),size);
   }
   await page.getByRole("button",{name:"Preview swatch.js · lines 2–2"}).press("Enter");
+  await review.locator("#attachmentText").getByText(sample.selected,{exact:true}).waitFor();
+  const listbox=review.getByRole("listbox",{name:"Attachments for the next message"});
+  assert.deepEqual(await listbox.locator("option").allTextContents(),["swatch.js · lines 2–2","swatch.png"]);
+  assert.equal(await review.locator("#removeAttachment").getAttribute("aria-label"),"Remove swatch.js · lines 2–2");
+  await listbox.press("ArrowDown");
+  await page.waitForFunction(()=>document.querySelector("#attachmentImage").naturalWidth===2);
+  assert.equal(await review.locator("#selectedAttachmentName").textContent(),"swatch.png");
+  await listbox.press("ArrowUp");
   await review.locator("#attachmentText").getByText(sample.selected,{exact:true}).waitFor();
   assert.equal((await review.locator("#attachmentText").textContent()).includes(sample.outside),false);
   await review.locator("#closeAttachments").click();

@@ -303,17 +303,33 @@ function createDesktopTranscript(chat, openRestart) {
   function restartUnavailable() { return restartLauncher.hidden || restartLauncher.disabled; }
   function setUserIndex(article,index) {
     article.dataset.messageIndex = String(index);
-    if (article.dataset.restartable === "false") return;
+    const author = article.querySelector(".turn-author");
+    if (article.dataset.restartable === "false" || author.querySelector(".prompt-more")) return;
+    const more = element("button","prompt-more","…");
+    more.type = "button";
+    more.title = "More prompt actions";
+    more.setAttribute("aria-label",more.title);
+    const menu = element("div","workbench-menu prompt-menu");
+    menu.popover = "auto";
+    menu.setAttribute("role","group");
+    menu.setAttribute("aria-label","Prompt actions");
+    more.popoverTargetElement = menu;
     const restart = element("button","restart-from-here","Restart from here");
     restart.type = "button";
+    restart.autofocus = true;
     restart.setAttribute("aria-haspopup","dialog");
     restart.setAttribute("aria-controls","restartDialog");
-    restart.disabled = restartUnavailable();
-    restart.onclick = () => openRestart(index);
-    article.querySelector(".turn-author").append(restart);
+    more.disabled = restart.disabled = restartUnavailable();
+    restart.onclick = () => {
+      menu.hidePopover();
+      more.focus({preventScroll:true});
+      openRestart(Number(article.dataset.messageIndex));
+    };
+    menu.append(restart);
+    author.append(more,menu);
   }
   function syncRestart() {
-    for (const button of chat.querySelectorAll(".restart-from-here")) button.disabled = restartUnavailable();
+    for (const button of chat.querySelectorAll(".prompt-more,.restart-from-here")) button.disabled = restartUnavailable();
   }
 
   function renderPrompt(article,text,attachments) {
@@ -353,13 +369,16 @@ function createDesktopTranscript(chat, openRestart) {
   function showUserTurn(article,text,attachments,promptLength) {
     const displayed = renderPrompt(article,text,attachments);
     const prompt = Number.isSafeInteger(promptLength) && promptLength >= 0 ? displayed.slice(0,promptLength) : displayed;
-    article.querySelector(".prompt-actions")?.remove();
+    const author = article.querySelector(".turn-author");
+    author.querySelector(".prompt-actions")?.remove();
     if (!prompt) return;
-    const actions = element("footer","prompt-actions");
-    const [copy,feedback] = copyControl("Copy prompt","Copy prompt",() => prompt);
+    const actions = element("span","prompt-actions");
+    const [copy,feedback] = copyControl("Copy","Copy prompt",() => prompt);
     copy.prepend(sidebarGlyph("icon-copy"));
-    actions.append(copy,feedback);
-    article.append(actions);
+    actions.append(feedback,copy);
+    const more = author.querySelector(".prompt-more");
+    if (more) more.before(actions);
+    else author.append(actions);
   }
 
   function row(label, text, prepend, index, work, attachments, restartable=true, promptLength) {

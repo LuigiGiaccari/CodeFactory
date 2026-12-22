@@ -70,6 +70,21 @@ function createImagePaste(by, updateSend) {
 
 function createAttachmentChips(by, post, review) {
   const list = by("attachment");
+  const dialog = by("attachmentsDialog");
+  dialog.replaceChildren(by("desktopAttachmentLayout").content);
+  dialog.setAttribute("aria-labelledby","attachmentReviewHeading");
+  const picker = by("pendingAttachments");
+  const compact = matchMedia("(max-width: 700px)");
+  function syncReview() {
+    const count = picker.options.length, current = picker.selectedOptions[0];
+    picker.size = compact.matches ? 1 : Math.max(2,Math.min(count,8));
+    if (!current) return;
+    by("attachmentPosition").textContent = (picker.selectedIndex+1)+" of "+count;
+    by("selectedAttachmentName").textContent = current.textContent;
+    by("removeAttachment").setAttribute("aria-label","Remove "+current.textContent);
+    picker.title = current.textContent;
+  }
+  compact.addEventListener("change",syncReview);
   function button(className, action) {
     const node = document.createElement("button");
     node.type = "button";
@@ -158,7 +173,7 @@ function createAttachmentChips(by, post, review) {
     canvas.setAttribute("aria-hidden", "true");
     chip.querySelector(".attachment-symbol")?.replaceWith(canvas);
   }
-  return {update,thumbnail};
+  return {update,thumbnail,syncReview};
 }
 
 (() => {
@@ -248,6 +263,9 @@ function createAttachmentChips(by, post, review) {
     catch (error) { if (selectedFile === request) fileStatus.textContent = error.message; }
   };
   const workspaceMenu = by("workspaceMenuToggle");
+  function comparableName(name) {
+    return name.normalize("NFC").toLowerCase().replace(/[\p{P}\s]+/gu,"");
+  }
   by("welcomeWorkspace").onclick = () => api.postMessage({type:"chooseWorkspace"});
   by("welcomeProfile").onclick = () => api.postMessage({type:"setup"});
   api.onMessage(message => {
@@ -272,6 +290,11 @@ function createAttachmentChips(by, post, review) {
     by("activeProjectName").textContent = project?.name || "";
     by("activeProjectName").hidden = !project;
     by("activeProjectName").title = project?.name || "";
+    const folder = message.recentWorkspaces.find(dir => dir.path === message.activePath);
+    const projectName = project && comparableName(project.name);
+    by("location").hidden = !!(projectName && project.folders.length === 1 && folder &&
+      project.folders[0] === folder.path && comparableName(folder.name) === projectName);
+    workspaceMenu.setAttribute("aria-description",[project?.name,message.activePath].filter(Boolean).join(" · "));
     by("activeProfile").textContent = message.profileName || "None selected";
     const workspaceMemory = settings.querySelector('[data-settings-file="workspace"]');
     workspaceMemory.disabled = !message.activePath || !message.profileName;

@@ -670,7 +670,7 @@
       const label = document.createElement("span");
       label.className = "restart-point-label";
       label.textContent = "Restart point · Turn " + sourceTurn;
-      article.querySelector(".restart-from-here").before(label);
+      article.querySelector(".turn-author").firstChild.after(label);
     }
     article.classList.add("search-hit");
     article.tabIndex = -1;

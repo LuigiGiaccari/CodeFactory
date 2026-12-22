@@ -77,6 +77,9 @@ test("a report recovers a failed accounting save across ledger rotation and reta
     await save();
   });
   assert.equal((await readSession(home,workspace,sessionId)).ledger.length,128);
+  const {inferences}=await engine.requestInsights({workspace,sessionId});
+  assert.ok(Number.isSafeInteger(inferences.at(-1).durationMs) && inferences.at(-1).durationMs>=0);
+  assert.ok(inferences.slice(0,-1).every(call=>!Object.hasOwn(call,"durationMs")));
 });
 
 test("a subsequent writer finalizes a staged caller cancellation before starting its changes", async t => {

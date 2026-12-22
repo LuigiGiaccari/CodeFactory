@@ -43,11 +43,16 @@
 #chat .turn-body.reply-markdown { white-space: normal }
 #chat [data-role="user"] a { color:var(--accent); text-underline-offset:.15em }
 #chat [data-role="user"] a:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
-#chat .restart-from-here {
-  margin-left:auto; padding:.1rem .35rem; border:1px solid transparent;
-  font:500 var(--type-meta) var(--ui); color:var(--secondary); background:transparent;
+#chat .prompt-more {
+  margin-left:auto; min-width:1.75rem; min-height:1.5rem; padding:0 .25rem;
+  color:inherit; font:600 1rem/1 var(--ui); border:0; background:transparent;
 }
-#chat .restart-from-here:is(:hover,:focus-visible) { color:var(--text); background:var(--hover) }
+#chat .prompt-actions + .prompt-more { margin-left:0 }
+#chat .prompt-more:is(:hover,:focus-visible) { color:var(--text); background:var(--hover) }
+#chat .prompt-menu {
+  position-area:block-end span-inline-start;
+  position-try-fallbacks:flip-block, flip-inline, flip-block flip-inline;
+}
 #chat .turn-body > :where(p,ol,ul,h3,h4,h5,h6) { max-width: 74ch; margin: 0 }
 #chat .turn-body > * + * { margin-top: .65rem }
 #chat .turn-body > :is(ul,ol) { padding-left: 1.6em }
@@ -111,6 +116,7 @@
   gap: .3rem;
 }
 #chat :is(.reply-actions,.prompt-actions) .ui-icon { width: .95rem; height: .95rem }
+#chat .prompt-actions { margin:0 0 0 auto; gap:.3rem }
 #chat :is(.reply-actions,.prompt-actions) .copy-feedback:empty { position: absolute }
 #chat .reply-actions .turn-end { margin: 0; font-size: inherit; border-radius: 2px }
 #chat .reply-actions .turn-end:focus-visible {
