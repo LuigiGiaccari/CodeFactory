@@ -59,6 +59,7 @@
     next.dateTime=new Date(row.nextAt).toISOString();
     next.title=localFormat.format(row.nextAt);
     next.tabIndex=0;
+    next.dataset.action="time";
     header.append(title,next);
     const meta=document.createElement("div");
     meta.append(location,node("small",row.remaining+" run"+(row.remaining===1 ? "" : "s")+" remaining"+
@@ -93,18 +94,20 @@
       if (ticket!==revision || !dialog.open) return;
       const focused=document.activeElement;
       const id=focusId ?? focused.closest("li")?.dataset.scheduleId;
-      const kind=focusAction ?? focused.dataset.action;
+      const kind=focusAction ?? (focused.closest(".agenda-menu") ? "more" : focused.dataset.action);
       list.replaceChildren(...rows.map(makeRow));
       updateTimes();
       if (id) {
         const row=Array.from(list.children).find(li=>li.dataset.scheduleId===id);
-        (Array.from(row?.querySelectorAll("button") || []).find(button=>button.dataset.action===kind) || refresh).focus();
+        (Array.from(row?.querySelectorAll("[data-action]") || []).find(control=>control.dataset.action===kind) || refresh).focus();
       }
       const partial=by("workspaceScheduleUnavailable");
       partial.hidden=!unavailable.length;
       partial.querySelector("ul").replaceChildren(...unavailable.map(label=>node("li",label)));
       const empty=unavailable.length ? "No follow-ups found in available conversations." : "No scheduled follow-ups.";
       status.textContent=[message,!rows.length && empty].filter(Boolean).join(" ");
+      const future=rows.find(row=>row.nextAt>Date.now());
+      if (future) timer=setTimeout(()=>void load(),Math.min(2147483647,Math.max(1,future.nextAt-Date.now())));
     } catch (error) {
       if (ticket===revision && dialog.open) status.textContent=error.message;
     }

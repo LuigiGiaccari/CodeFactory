@@ -84,6 +84,20 @@ module.exports = async function workspaceSchedules(executablePath) {
     await manager.getByText("Some schedules could not be checked").click();
     await manager.getByText(/Disconnected/).waitFor();
     assert.deepEqual(await scheduledFollowup(projectHome,remote.owner),overdue);
+    // Another process can renew a pending follow-up without sending an IPC event.
+    // Keep the keyboard on its exact time when the due-time rescan updates the row.
+    const nearDue={...overdue,nextAt:Date.now()+2500}, renewed={...overdue,nextAt:Date.now()+60000};
+    await fs.writeFile(remote.stem+".schedule",JSON.stringify({schedule:nearDue}));
+    await manager.locator("#workspaceScheduleRefresh").click();
+    const timeAt=nextAt=>first.locator('time[datetime="'+new Date(nextAt).toISOString()+'"]');
+    await timeAt(nearDue.nextAt).waitFor();
+    await manager.locator("#workspaceScheduleRefresh").press("Tab");
+    await timeAt(nearDue.nextAt).focus();
+    assert.ok(await timeAt(nearDue.nextAt).evaluate(time=>
+      time.matches(":focus-visible") && getComputedStyle(time,"::after").content!=="none" && time.ariaLabel.endsWith(time.title)));
+    await fs.writeFile(remote.stem+".schedule",JSON.stringify({schedule:renewed}));
+    await timeAt(renewed.nextAt).waitFor();
+    assert.ok(await timeAt(renewed.nextAt).evaluate(time=>document.activeElement===time));
     await first.getByRole("button",{name:"Reschedule"}).click();
     const next=await page.evaluate(()=>{
       const date=new Date(Date.now()+7*86400000);
