@@ -825,12 +825,16 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #openConversationTabs { overflow-x:auto; scrollbar-width:thin }
 #conversationTabBar button { min-height:28px; border:0; background:transparent; color:var(--secondary); border-radius:4px }
 #openConversationTabs > span { min-width:6rem; border-bottom:2px solid transparent }
-#openConversationTabs > span:has([aria-selected="true"]) { flex-shrink:.75; border-bottom-color:var(--accent); background:var(--side-selected) }
-#openConversationTabs [role="tab"] { display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:22.5rem }
+#openConversationTabs > span:has([aria-selected="true"]):has(.close-conversation-tab:not([hidden])) { min-width:8rem; flex-shrink:.75 }
+#openConversationTabs > span:has([aria-selected="true"]) { border-bottom-color:var(--accent); background:var(--side-selected) }
+#openConversationTabs [role="tab"] { display:inline-flex; align-items:center; gap:5px; padding-inline:5px; min-width:0; max-width:22.5rem }
 #openConversationTabs [role="tab"] span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #openConversationTabs .tab-title { display:flex; min-width:0 }
 /* Keep the words that distinguish related chats visible when tab space runs short. */
 #openConversationTabs [role="tab"] .tab-shared-prefix { flex-shrink:1000; white-space:pre }
+@media (max-width:760px) {
+  #openConversationTabs:has(> span:nth-child(3)) .tab-shared-prefix { display:none }
+}
 #openConversationTabs .ui-icon { width:14px; height:14px; flex:none }
 #openConversationTabs .running [role="tab"]::before { content:""; flex:none; width:.5em; height:.5em; background:var(--accent); border-radius:50% }
 #conversationTabBar button:hover { color:var(--fg); background:var(--hover) }
