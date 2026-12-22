@@ -1,17 +1,20 @@
 function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
   const trigger = by("routerSettings"), dialog = by("routerDialog"), preset = by("routerPreset");
   const list = by("routerOrder"), candidate = by("routerCandidate"), status = by("routerStatus");
-  const suggestion = by("suggestionModel");
+  const suggestion = by("suggestionModel"), target = by("routerTarget");
   const close = by("routerClose"), save = by("routerSave"), reload = by("routerReload"), reset = by("routerReset");
   let conversationKey, ready = false, running = false, sequence = 0, pending;
-  let catalog = new Map(), presetLabels = new Map(), profiles = [], selected, priority = [];
+  let catalog = new Map(), presetLabels = new Map(), profiles = [], selected, orders;
   let savedSuggestionModel = "";
 
   const displayName = id => catalog.get(id)?.displayName || id;
-  const visibleOrder = () => priority.length ? priority : selected.defaultOrder;
+  const editingSubagents = () => target.value === "subagents";
+  const modelGroup = () => editingSubagents() ? selected.subagents : selected;
+  const visibleOrder = () => orders[target.value].length ? orders[target.value] : modelGroup().defaultOrder;
+  const changed = (a,b) => a.length !== b.length || a.some((id,i) => id !== b[i]);
   function dirty() {
-    return selected && (priority.length !== selected.priority.length ||
-      priority.some((id, i) => selected.priority[i] !== id));
+    return selected && (changed(orders.conversation, selected.priority) ||
+      (selected.subagents && changed(orders.subagents, selected.subagents.priority)));
   }
   function updateButtons() {
     const locked = running || !!pending;
@@ -27,10 +30,18 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
   }
   function render(focusId, focusAction) {
     const order = visibleOrder();
-    by("routerHelp").textContent = priority.length
+    const priority = orders[target.value];
+    let help = priority.length
       ? "The first eligible model is tried first. After this list, the router can use other eligible models."
       : "Automatic routing uses the profile’s rules for each request. The list shows its default order.";
+    if (editingSubagents()) {
+      help = order.length
+        ? "Subagents try the first eligible model, then fall back in order. Models must qualify for the calling agent."
+        : "This profile has no eligible default subagent models.";
+    }
+    by("routerHelp").textContent = help;
     reset.textContent = priority.length ? "Restore automatic order" : "Use this order";
+    reset.disabled = !order.length;
     list.replaceChildren();
     let focus;
     order.forEach((id, index) => {
@@ -60,10 +71,11 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
         button.setAttribute("aria-label", label);
         button.onclick = () => {
           if (pending || disabled) return;
-          priority = [...order];
-          priority.splice(index, 1);
-          if (destination !== undefined) priority.splice(destination, 0, id);
-          const next = destination === undefined ? priority[Math.min(index, priority.length - 1)] : id;
+          const reordered = [...order];
+          reordered.splice(index, 1);
+          if (destination !== undefined) reordered.splice(destination, 0, id);
+          orders[target.value] = reordered;
+          const next = destination === undefined ? reordered[Math.min(index, reordered.length - 1)] : id;
           render(next, symbol);
           status.textContent = destination === undefined ? "Removed " + name + " from the preferred list." :
             name + " is now number " + (destination + 1) + ".";
@@ -79,31 +91,37 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
       item.append(row);
       list.append(item);
     });
-    const available = selected.pool.filter(id => !order.includes(id));
+    const available = modelGroup().pool.filter(id => !order.includes(id));
     candidate.replaceChildren(...available.map(id => new Option(displayName(id) === id ? id : displayName(id) + " · " + id, id)));
     by("routerAddRow").hidden = !available.length;
     updateButtons();
     focus?.focus();
   }
   by("routerAdd").onclick = () => {
-    if (pending || !selected || !selected.pool.includes(candidate.value) || visibleOrder().includes(candidate.value)) return;
+    if (pending || !selected || !modelGroup().pool.includes(candidate.value) || visibleOrder().includes(candidate.value)) return;
     const id = candidate.value;
-    priority = [...visibleOrder(), id];
+    orders[target.value] = [...visibleOrder(), id];
     render(id, "↑");
-    status.textContent = "Added " + displayName(id) + " at number " + priority.length + ".";
+    status.textContent = "Added " + displayName(id) + " at number " + visibleOrder().length + ".";
   };
   reset.onclick = () => {
     if (pending || !selected) return;
-    priority = priority.length ? [] : [...selected.defaultOrder];
+    orders[target.value] = orders[target.value].length ? [] : [...modelGroup().defaultOrder];
     render();
-    status.textContent = priority.length ? "Save to use this model order." : "Save to use automatic routing.";
+    status.textContent = orders[target.value].length ? "Save to use this model order." : "Save to use automatic routing.";
   };
   function select(profile) {
     selected = profile;
     preset.value = profile.id;
-    priority = [...profile.priority];
+    orders = {conversation:[...profile.priority], subagents:[...(profile.subagents?.priority ?? [])]};
+    target.disabled = !profile.subagents;
+    if (!editingSubagents() || target.disabled) target.value = "conversation";
     render();
   }
+  target.onchange = () => {
+    render();
+    status.textContent = "";
+  };
   preset.onchange = () => {
     if (pending || dirty()) return;
     select(profiles.find(profile => profile.id === preset.value));
@@ -122,12 +140,15 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
     }
     status.textContent = write ? "Saving order…" : "Loading routers…";
     post(write ? "saveRouterSettings" : "getRouterSettings", {ticket, conversationKey,
-      ...(write && {profile:selected.id, priority:[...priority], previousPriority:[...selected.priority]})});
+      ...(write && {profile:selected.id, priority:[...orders.conversation], previousPriority:[...selected.priority]}),
+      ...(write && selected.subagents && changed(orders.subagents, selected.subagents.priority) &&
+        {subagentPriority:[...orders.subagents], previousSubagentPriority:[...selected.subagents.priority]})});
   }
   trigger.onclick = () => {
     if (trigger.disabled || dialog.open) return;
     selected = undefined;
     pending = undefined;
+    target.value = "conversation";
     preset.replaceChildren();
     dialog.showModal();
     request(false);

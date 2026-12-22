@@ -117,7 +117,10 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
       }
       return save();
     });
-    onUsageChanged?.({sessionId:session.sessionId});
+    notifyUsage();
+  }
+  function notifyUsage() {
+    onUsageChanged?.({sessionId:session.sessionId,cost:conversationCost(session,true)});
   }
   let pendingApproval, refused;
   async function raise(pause,signal) {
@@ -132,6 +135,7 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
       session.spendingBudget=checkedBudget({currency:pause.currency,amount:pause.next});
       return save();
     });
+    notifyUsage();
   }
   return async (kind, options) => {
     const model = config.models.find(entry => entry.id === options.model) ?? {};
@@ -502,7 +506,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   }
   async function chooseWorker(task,requested,messages,definitions,previous,investigation = false) {
     const tokens = estimateTokens(messages) + (definitions?.length ? estimateTokens(definitions) : 0);
-    const worker = workerRoute(config,routing,{draft:input.prompt ?? "",requested,task,tokens});
+    const worker = workerRoute(config,routing,{draft:input.prompt ?? "",requested,task,tokens,callerModel:choice.candidates[current]});
     const {request} = worker;
     const route = experiment ? applyWorkerBudget(resolveSelection(config,request),worker.route,messages,definitions) : worker.route;
     if (!route.candidates.length) throw Error("The delegated request exceeds the automatic worker input budget.");
@@ -1513,7 +1517,9 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         .filter(m => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.length)
         .map(m => ({role:m.role, text:m.content,...(m.sideQuestion && {sideQuestion:true})}));
     },
-    conversationCost: async ({ workspace, sessionId, includeModels }) => conversationCost(await readAccounting(home, workspace, sessionId),includeModels),
+    conversationCost: async ({ workspace, sessionId, includeModels }) => conversationCost(sessionId
+      ? await readAccounting(home, workspace, sessionId)
+      : {ledger:[],spendingBudget:DEFAULT_CONVERSATION_BUDGET},includeModels),
     async troubleshooting({workspace,sessionId}) {
       const session = sessionId && await readManifest(home,workspace,sessionId);
       return {repository:issueRepository(config),diagnostics:session && !session.promptDraft ? turnDiagnostics(session) : undefined};
