@@ -755,10 +755,10 @@ export function createChatHost(api) {
       } else if (["memory","memorySave","memoryRemove","memorySetting"].includes(message.type)) {
         const instance=await getEngine();
         const fields={workspace,scope:message.scope,id:message.id,text:message.text,previousText:message.previousText};
-        if (message.type==="memorySave") await (message.id?instance.updateMemory:instance.addMemory)(fields);
+        const saved=message.type==="memorySave" ? await (message.id?instance.updateMemory:instance.addMemory)(fields) : undefined;
         if (message.type==="memoryRemove") await instance.removeMemory(fields);
         if (message.type==="memorySetting") await instance.memorySettings({workspace,enabled:message.enabled});
-        post("memories",{ticket:message.ticket,scopes:instance.memoryScopes,entries:await instance.listMemory({workspace}),settings:await instance.memorySettings({workspace})});
+        post("memories",{ticket:message.ticket,savedId:saved?.id,scopes:instance.memoryScopes,entries:await instance.listMemory({workspace}),settings:await instance.memorySettings({workspace})});
       } else if (message.type === "reloadConversationList" && workspace) {
         const sessions = (await (await getEngine()).sessions(workspace)).filter(item=>!item.promptDraft);
         post("conversationList",{sessions,sessionId,conversationKey});

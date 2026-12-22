@@ -228,10 +228,11 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.ok((await page.locator("#chat").innerText()).includes(fixture.prompts.ask));
   pass("Ask guarded an edit, Plan saved private Markdown, explicit execution applied it, and compaction preserved history");
 
-  await require("./memory-drafts.cjs")(page);
+  await require("./memory-drafts.cjs")(page,app);
   pass("Closing and switching notes preserve drafts, save all pending notes, and discard only uncommitted changes");
   await clickTool(page,"#memory");
   for (const [scope,text] of [["user",fixture.userNote],["workspace",fixture.workspaceNote]]) {
+    await page.locator("#memoryNew").click();
     await page.locator("#memoryScope").selectOption(scope);
     await page.locator("#memoryText").fill(text);
     await page.locator("#memorySave").click();

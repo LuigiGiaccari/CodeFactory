@@ -92,6 +92,20 @@ module.exports = async function verifyTranscript(app, page, workspace) {
     assert.equal(await app.evaluate(() => globalThis.transcriptTestClipboard.text), source);
 
     await require("./copy-user-prompt.cjs")(page,emit,()=>app.evaluate(()=>globalThis.transcriptTestClipboard.text));
+    const shortCommand = "npm test", longCommand = "node build.js" + " --include=invoice".repeat(30);
+    const commands = ["~~~sh",shortCommand,"~~~","","~~~sh",longCommand,"~~~"].join("\r\n");
+    await emit({type:"clear"}, {type:"resumed",history:[{role:"assistant",text:commands}]});
+    const commandBlocks = body.locator(".single-line-code");
+    await commandBlocks.nth(1).waitFor();
+    const layouts = await commandBlocks.evaluateAll(nodes => nodes.map(node => {
+      const pre = node.querySelector("pre"), code = pre.getBoundingClientRect();
+      const copy = node.querySelector(".transcript-copy").getBoundingClientRect();
+      return {inline:code.top < copy.bottom && copy.top < code.bottom, scrolls:pre.scrollWidth > pre.clientWidth};
+    }));
+    assert.deepEqual(layouts,[{inline:true,scrolls:false},{inline:false,scrolls:true}]);
+    await commandBlocks.first().getByRole("button",{name:"Copy code"}).press("Enter");
+    await commandBlocks.first().getByText("Copied",{exact:true}).waitFor();
+    assert.equal(await app.evaluate(() => globalThis.transcriptTestClipboard.text),shortCommand+"\r\n");
     const prompt = "Keep **this** prompt literal.";
     await emit({type:"clear"}, {type:"resumed", history:[{role:"user", text:prompt}, {role:"assistant", text:source}]});
     await page.locator('#chat [data-role="user"]').getByText(prompt, {exact:true}).waitFor();

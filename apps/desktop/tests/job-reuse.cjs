@@ -48,7 +48,8 @@ exports.restore = async function restore(page,review,root,id) {
   await clickTool(page,"#jobs");
   await page.locator("#jobReuse").waitFor();
   assert.equal(await page.locator("#jobCommand").inputValue(),"");
-  await page.getByRole("button",{name:"Use this command again"}).press("Enter");
+  assert.ok(await page.locator("#jobLaunch").isHidden());
+  await page.getByRole("button",{name:"Edit and rerun"}).press("Enter");
   assert.equal(await page.locator("#jobCommand").inputValue(),"node");
   assert.deepEqual(await page.locator("#jobArgs input").evaluateAll(inputs=>inputs.map(input=>input.value)),args);
   assert.equal(await page.getByLabel("Working folder in workspace").inputValue(),relative);

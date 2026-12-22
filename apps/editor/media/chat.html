@@ -309,12 +309,16 @@
 <dialog id="jobsDialog" aria-labelledby="jobHeading"><h2 id="jobHeading">Background jobs</h2>
 <label id="jobScopeLabel" hidden>Show jobs in <select id="jobScope"><option value="chat">This chat</option><option value="workspace">Workspace</option></select></label>
 <section id="chatJobContent">
+<button type="button" id="jobConfigure" aria-controls="jobLaunch" hidden>New job</button>
+<div id="jobLaunch">
 <fieldset id="jobFields"><label>Program <input id="jobCommand" placeholder="Executable"></label>
 <label>Working folder in workspace <input id="jobFolder" placeholder=". (workspace root)"></label>
 <button id="jobBrowseFolder" type="button" hidden>Browse folders…</button>
 <div id="jobArgs"></div><button id="addJobArg" type="button">Add argument</button></fieldset>
 <dl id="jobPreview"><dt>Working directory</dt><dd id="jobDirectory"></dd><dt>Command preview</dt><dd><code id="jobCommandPreview"></code></dd></dl>
-<button id="jobStart">Review and start</button><hr><label>Jobs <select id="jobList"></select></label><p id="jobState"></p><button id="jobReuse" type="button" hidden>Use this command again</button><button id="jobFindInOutput" type="button" hidden>Find in output</button><pre id="jobOutput"></pre><p role="status"></p><div class="tools"><button id="jobRefresh">Refresh jobs</button><button id="jobCancel">Cancel job</button></div></section>
+<button id="jobStart">Review and start</button><hr></div>
+<label id="jobListLabel">Jobs <select id="jobList"></select></label>
+<code id="jobResultCommand" hidden></code><p id="jobState"></p><button id="jobReuse" type="button" hidden>Use this command again</button><button id="jobFindInOutput" type="button" hidden>Find in output</button><pre id="jobOutput"></pre><p role="status"></p><div class="tools"><button id="jobRefresh">Refresh jobs</button><button id="jobCancel">Cancel job</button></div></section>
 <section id="workspaceJobContent" hidden>
   <ul id="workspaceJobList" aria-label="Workspace jobs"></ul>
   <p id="workspaceJobStatus" role="status"></p>

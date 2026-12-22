@@ -174,6 +174,8 @@ function createDesktopTranscript(chat, openRestart) {
     return {node:code, appendLine(text) {
       code.append(text);
       lines++;
+      if (lines === 1) block.classList.add("single-line-code");
+      if (lines === 2) block.classList.remove("single-line-code");
       if (lines === 18) {
         // Completed lines are separate text nodes until the final syntax pass.
         // Keep the full code intact for copying, highlighting and search results.

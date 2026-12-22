@@ -2,39 +2,42 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { clickTool } = require("../../editor/tests/conversation-tools.cjs");
 
-module.exports = async function memoryDrafts(page) {
+module.exports = async function memoryDrafts(page,app) {
   const dialog=page.locator("#memoryDialog");
   const leave=page.locator("#memoryLeave");
   const text=dialog.locator("#memoryText");
-  const list=dialog.locator("#memoryList");
+  const rows=dialog.locator("#memoryRows");
+  const active=rows.locator('[aria-current="true"]');
+  const noteButton=id=>rows.locator('[data-note-id="'+id+'"]');
+  const newNote=dialog.locator("#memoryNew");
   const open=()=>clickTool(page,"#memory");
-  const findNote=note=>page.waitForFunction(label=>Array.from(document.querySelector("#memoryList").options)
-    .find(option=>option.value && option.text.endsWith(label))?.value,note).then(handle=>handle.jsonValue());
+  const findNote=note=>rows.getByRole("button").filter({hasText:note}).getAttribute("data-note-id");
   const prefix="A build detail for the private fixture workspace. ".repeat(2);
   const original=prefix+"Use the local build number.";
   const edited=prefix+"Use the reviewed build number.";
   const fresh="Run the workspace checks.";
 
   await open();
+  await newNote.click();
   await text.fill(original);
   await dialog.locator("#memorySave").click();
   const id=await findNote(original.slice(0,80));
-  await list.selectOption(id);
+  await noteButton(id).click();
   await text.fill(edited);
-  await list.selectOption("");
+  await newNote.click();
   await dialog.locator("#memoryScope").selectOption("workspace");
   await text.fill(fresh);
-  await list.selectOption(id);
+  await noteButton(id).click();
   assert.equal(await text.inputValue(),edited);
-  assert.match(await list.locator("option:checked").textContent(),/Unsaved/);
+  assert.match(await active.innerText(),/Unsaved/);
   const query=dialog.locator("#memoryQuery"), filter=dialog.locator("#memoryFilter");
   await query.fill("REVIEWED");
-  assert.equal(await list.inputValue(),id);
-  assert.match(await list.locator("option:checked").textContent(),/….*reviewed/);
+  assert.equal(await active.getAttribute("data-note-id"),id);
+  assert.match(await active.innerText(),/….*reviewed/);
   await filter.selectOption("workspace");
   assert.equal(await dialog.locator("#memoryMatches").innerText(),"No matching notes.");
   await filter.selectOption("user");
-  assert.equal(await list.inputValue(),id);
+  assert.equal(await active.getAttribute("data-note-id"),id);
   assert.equal(await text.inputValue(),edited);
   await query.fill("");
   await filter.selectOption("");
@@ -42,7 +45,7 @@ module.exports = async function memoryDrafts(page) {
   if (process.env.CODEFACTORY_QA_SCREENSHOT_DIR)
     await page.screenshot({path:path.join(process.env.CODEFACTORY_QA_SCREENSHOT_DIR,"memory-unsaved-notes.png")});
   await leave.getByRole("button",{name:"Keep editing"}).click();
-  await list.selectOption("");
+  await newNote.click();
   assert.equal(await text.inputValue(),fresh);
   assert.equal(await dialog.locator("#memoryScope").inputValue(),"workspace");
 
@@ -52,18 +55,33 @@ module.exports = async function memoryDrafts(page) {
   await open();
   const second=await findNote(fresh);
   assert.equal(await findNote(edited.slice(0,80)),id);
-  await list.selectOption(id);
+  await noteButton(id).click();
   await text.fill("Discard this change.");
   await dialog.locator("#closeMemory").click();
   await leave.getByRole("button",{name:"Discard"}).click();
   await dialog.waitFor({state:"hidden"});
   await open();
-  await list.selectOption(id);
+  const size=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getContentSize());
+  const resize=async dimensions=>{
+    await app.evaluate(({BrowserWindow},next)=>BrowserWindow.getAllWindows()[0].setContentSize(...next), dimensions);
+    await page.waitForFunction(([width,height])=>innerWidth===width && innerHeight===height, dimensions);
+  };
+  await resize([640,640]);
+  try {
+    await noteButton(id).focus();
+    await noteButton(id).press("Enter");
+    assert.ok(await rows.isHidden());
+    assert.ok(await text.evaluate(el=>document.activeElement===el));
+    await dialog.locator("#memoryBack").press("Enter");
+    assert.ok(await noteButton(id).evaluate(el=>document.activeElement===el));
+    assert.ok(await text.isHidden());
+  } finally { await resize(size); }
+  await noteButton(id).click();
   assert.equal(await text.inputValue(),edited);
   for (const key of [id,second]) {
-    await list.selectOption(key);
+    await noteButton(key).click();
     await dialog.locator("#memoryRemove").click();
-    await list.locator('option[value="'+key+'"]').waitFor({state:"detached"});
+    await noteButton(key).waitFor({state:"detached"});
   }
   await dialog.locator("#closeMemory").click();
 };

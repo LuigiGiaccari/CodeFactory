@@ -477,6 +477,7 @@
   let searchTicket = 0, searchTimer, pendingSearch, searchResult, searchNotice = "";
   let openFirst, selectedMatch;
   const searchResults = by("sideSessionList");
+  const expandedSearchGroups = new Set();
   const rowMenu = by("sideRowMenu");
   const renameDialog = by("sideNameDialog");
   const nameInput = by("sideNameInput");
@@ -690,6 +691,21 @@
     mark.textContent = snippet.match;
     container.append(snippet.prefix,mark,snippet.suffix);
   }
+  function displaySnippet(hit) {
+    const {prefix,match,suffix} = hit.snippet;
+    if (hit.role !== "assistant") return hit.snippet;
+    // Render the same Markdown as the transcript, keeping the original hit for navigation.
+    const preview = document.createElement("div");
+    markdownReply(preview,{codeBlock(parent) {
+      const node = document.createElement("pre");
+      parent.append(node);
+      return {node,appendLine:text=>node.append(text)};
+    },fileReference:label=>document.createTextNode(label)}).append(prefix+match+suffix,true);
+    for (const block of preview.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,pre,td,th,br")) block.after(" ");
+    const text = preview.textContent.trimEnd(), start = text.indexOf(match);
+    // A literal search can match the markup itself.
+    return start < 0 ? hit.snippet : {prefix:text.slice(0,start),match,suffix:text.slice(start+match.length)};
+  }
   function archiveTarget({projectId,folder,treeId,sessionId}) { return {projectId,folder,treeId,sessionId}; }
   function openArchive(group,hit) {
     const dialog = by("archiveReader"), messages = by("archiveReaderMessages"), status = by("archiveReaderStatus");
@@ -756,11 +772,15 @@
       const heading = group.titleMatch ? button("",() => open()) : document.createElement("span");
       heading.className = "side-match-heading";
       heading.title = name;
+      const titleText = document.createElement("span");
+      titleText.className = "side-match-title";
       if (group.titleMatch) {
-        matchText(heading,group.titleMatch);
+        const match = group.titleMatch.match, start = name.indexOf(match);
+        matchText(titleText,start < 0 ? group.titleMatch : {prefix:name.slice(0,start),match,suffix:name.slice(start+match.length)});
         heading.dataset.searchKey = key;
         if (key === oldFocus) refocus = heading;
-      } else heading.textContent = name;
+      } else titleText.textContent = name;
+      heading.append(titleText);
       const groupHeader = document.createElement("div");
       groupHeader.className = "side-session-row";
       const session = group.currentWorkspace && sessionItems.find(item => item.sessionId === group.sessionId);
@@ -784,10 +804,11 @@
       } else groupHeader.append(session ? actionsButton(session) : actionsButton(group,"search"));
       const location = document.createElement("small");
       location.className = "side-match-location";
-      location.textContent = [group.projectName || "Without a project",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
+      const count = group.matches.length + Number(!!group.titleMatch);
+      location.textContent = [count + (count === 1 ? " match" : " matches"),group.projectName || "Without a project",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
       location.title = group.folder;
       item.append(groupHeader,location);
-      for (const hit of group.matches) {
+      function matchButton(hit) {
         const row = button("",() => open(hit));
         row.className = "side-match";
         row.dataset.searchKey = key+"."+hit.index;
@@ -797,9 +818,31 @@
         role.textContent = hit.role === "user" ? "You" : "CodeFactory";
         const snippet = document.createElement("span");
         snippet.className = "side-snippet";
-        matchText(snippet,hit.snippet);
+        matchText(snippet,displaySnippet(hit));
         row.append(role,snippet);
-        item.append(row);
+        return row;
+      }
+      item.append(...group.matches.slice(0,2).map(matchButton));
+      if (group.matches.length > 2) {
+        const more = document.createElement("details"), summary = document.createElement("summary");
+        more.className = "side-more-matches";
+        more.open = expandedSearchGroups.has(key);
+        summary.dataset.searchKey = key+".more";
+        if (summary.dataset.searchKey === oldFocus) refocus = summary;
+        const remaining = group.matches.length-2;
+        const moreLabel = "Show "+remaining+(remaining===1 ? " more match" : " more matches");
+        summary.textContent = more.open ? "Show fewer matches" : moreLabel;
+        more.append(summary);
+        function updateDisclosure() {
+          if (!more.isConnected) return;
+          if (more.open) expandedSearchGroups.add(key);
+          else expandedSearchGroups.delete(key);
+          summary.textContent = more.open ? "Show fewer matches" : moreLabel;
+          if (more.open && !summary.nextElementSibling) more.append(...group.matches.slice(2).map(matchButton));
+        }
+        more.ontoggle = updateDisclosure;
+        if (more.open) more.append(...group.matches.slice(2).map(matchButton));
+        item.append(more);
       }
       fragment.append(item);
     }
@@ -819,16 +862,20 @@
       if (ticket !== searchTicket) return;
       const previous = continuation ? searchResult.groups : [];
       const last = previous.at(-1), first = results.groups[0];
-      if (continuation && first && document.activeElement === searchMore)
+      if (continuation && first && document.activeElement === searchMore) {
         focusNext = searchGroupKey(first) + (first.titleMatch ? "" : "."+first.matches[0].index);
+        if (last && searchGroupKey(last)===searchGroupKey(first) && last.matches.length>=2)
+          expandedSearchGroups.add(searchGroupKey(first));
+      }
       if (last && first && searchGroupKey(last) === searchGroupKey(first)) {
         last.matches.push(...first.matches);
         results.groups.shift();
       }
       searchResult = {...results,groups:[...previous,...results.groups]};
       const count = searchResult.groups.reduce((sum,group) => sum + Number(!!group.titleMatch) + group.matches.length,0);
-      searchNotice = results.truncated ? count + " matches shown." :
-        count ? count + (count === 1 ? " match" : " matches") + " · ↑↓ to choose · Enter to open" : "No matching conversations.";
+      const chats = searchResult.groups.length;
+      searchNotice = count ? count + (count===1 ? " match in " : " matches in ") + chats +
+        (chats===1 ? " chat" : " chats") + (results.truncated ? " loaded" : "") : "No matching conversations.";
     } catch {
       if (ticket !== searchTicket) return;
       searchNotice = continuation ? "Could not load more matches. Try again." : "Could not search saved conversations.";
@@ -994,7 +1041,7 @@
     by("sideSessionEmpty").textContent = notice;
     (oldAction ? triggerFor(oldAction) : refocus)?.focus({ preventScroll:true });
   }
-  filter.oninput = () => { openFirst = undefined; clearSearchHit(); updateSearch(); };
+  filter.oninput = () => { openFirst = undefined; expandedSearchGroups.clear(); clearSearchHit(); updateSearch(); };
   chatScope.onchange = filter.oninput;
   function closeFilter() {
     openFirst = undefined;
@@ -1002,6 +1049,7 @@
     search.hidden = true;
     filterToggle.setAttribute("aria-expanded", "false");
     filter.value = "";
+    expandedSearchGroups.clear();
     updateSearch();
   }
   function openFilter() {
@@ -1025,8 +1073,9 @@
   by("sideConversationPane").addEventListener("keydown",event => {
     if (search.hidden || event.isComposing) return;
     if (!event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
-        (event.target === filter || event.target === searchMore || event.target.matches("button[data-search-key]"))) {
-      const items = [...searchResults.querySelectorAll("button[data-search-key]:enabled")];
+        (event.target === filter || event.target === searchMore || event.target.matches("[data-search-key]"))) {
+      const items = [...searchResults.querySelectorAll("[data-search-key]:not(:disabled)")].filter(row=>
+        row.tagName==="SUMMARY" || !row.closest("details:not([open])"));
       if (event.key === "Enter" && event.target === filter) {
         event.preventDefault();
         if (items.length) items[0].click();
