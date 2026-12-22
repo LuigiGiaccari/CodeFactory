@@ -83,6 +83,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
       assert.equal(await removed.locator(".diff-new-line").textContent(),"");
       assert.deepEqual(await removed.locator("code mark").allTextContents(),["index"]);
       assert.deepEqual(await added.locator("code mark").allTextContents(),["working"]);
+      await require("./find-diff-and-customizations.cjs").findDiff(page);
     }
     if (kind === "staged") {
       assert.doesNotMatch(await page.locator("#projectDiffReview").textContent(),/diff --git|index [a-f0-9]+\.\./);

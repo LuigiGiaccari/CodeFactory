@@ -271,16 +271,17 @@ function memoryControls(by,post) {
   };
 }
 
-function suggestionControls(by,post,composerText=()=>by("prompt").value,setComposer=text=>{by("prompt").value=text;}) {
+function suggestionControls(by,post,composerText=()=>by("prompt").value,setComposer=text=>{by("prompt").value=text;},pastes,mentionLinks) {
   const prompt=by("prompt"), hint=by("promptHint"), improve=by("improve"), toggle=by("toggleSuggestions");
   const useFollowup=by("useFollowup"), regenerate=by("regenerateFollowup"), review=by("rewriteDialog");
   const preview=by("suggestionText"), defaultHint="Ask a question or describe a change";
+  const withPastes=by("improveWithPastes"), undoButton=by("undoPromptRewrite");
   const starters={
     ask:"Explain how this project is organized and where I should start reading.",
     plan:"Help me plan my next change and identify how to verify it.",
     act:"Review this workspace and suggest a small improvement I can test.",
   };
-  let key, ticket=0, request, ghost="", timer, eligible, sessionId, lastTurn, cached, rewrite;
+  let key, ticket=0, request, ghost="", timer, eligible, sessionId, lastTurn, cached, rewrite, undoRewrite;
   let catalog=new Map(), ghostModel, generated=false;
   let visibleReply="", streamingReply, replyLocation;
   let mode="act", enabled=true, blocked=true, dismissed=false, modelFollowup=false;
@@ -295,6 +296,12 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     regenerate.hidden=blocked || !enabled || !sessionId || !Number.isSafeInteger(eligible) || !!prompt.value;
     regenerate.disabled=!!request;
     improve.disabled=blocked || !key || (request && !request.followup) || !(ghost || prompt.value.trim());
+    if (withPastes) {
+      const folded=pastes?.hasPastes();
+      withPastes.hidden=!folded;
+      withPastes.disabled=improve.disabled;
+      improve.textContent=folded ? "Improve instruction only" : "Improve prompt";
+    }
     toggle.setAttribute("aria-pressed",String(enabled));
     toggle.textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
     if (ghost) {
@@ -313,6 +320,8 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     if (request) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
     request=undefined;
     rewrite=undefined;
+    undoRewrite=undefined;
+    if (undoButton) undoButton.hidden=true;
     if (review.open) review.close();
     ghost="";
     generated=false;
@@ -322,10 +331,10 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     dismissed=true;
     draw();
   }
-  function begin(followup,draft,regenerate=false) {
+  function begin(followup,draft,regenerate=false,plan) {
     modelFollowup=false;
-    request={ticket:++ticket,followup,original:composerText()};
-    post("suggest",{ticket,conversationKey:key,followup,draft,promptAction:followup ? undefined : "improve",
+    request={ticket:++ticket,followup,original:composerText(),plan};
+    post("suggest",{ticket,conversationKey:key,followup,draft,promptAction:followup ? undefined : plan?.interleaved ? "improveWithPastePositions" : "improve",
       ...(followup && {replyIndex:eligible,regenerate}),model:by("models").value,profile:by("presets").value});
     draw();
   }
@@ -357,8 +366,8 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       begin(true,"");
     },650);
   }
-  function accept(text) {
-    setComposer(text);
+  function accept(text,metadata) {
+    setComposer(text,metadata);
     prompt.oninput();
     prompt.focus();
   }
@@ -376,7 +385,15 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     rewrite=undefined;
     review.close();
     if (!preview || preview.key!==key || composerText()!==preview.original) return;
-    if (use) accept(preview.text);
+    if (use) {
+      const recover=pastes?.hasPastes() && {key,original:preview.original,metadata:pastes.metadata(),
+        offsets:mentionLinks?.offsets(),start:preview.start,end:preview.end,direction:preview.direction};
+      accept(preview.text,preview.metadata);
+      if (recover) {
+        undoRewrite=recover;
+        undoButton.hidden=false;
+      }
+    }
     else {
       prompt.focus();
       prompt.setSelectionRange?.(preview.start,preview.end,preview.direction);
@@ -385,7 +402,22 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
   by("useRewrite").onclick=()=>finishReview(true);
   by("keepOriginal").onclick=()=>finishReview(false);
   review.oncancel=event=>{event.preventDefault();finishReview(false);};
+  function undoAcceptedRewrite() {
+    if (!undoRewrite || undoRewrite.key!==key || blocked) return;
+    const {original,metadata,offsets,start,end,direction}=undoRewrite;
+    setComposer(original,metadata);
+    if (offsets) mentionLinks.restoreOffsets(offsets);
+    prompt.oninput();
+    prompt.focus();
+    prompt.setSelectionRange(start,end,direction);
+  }
+  if (undoButton) undoButton.onclick=undoAcceptedRewrite;
   prompt.onkeydown=event=>{
+    if (undoRewrite && !event.isComposing && !event.shiftKey && !event.altKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase()==="z") {
+      event.preventDefault();
+      undoAcceptedRewrite();
+      return;
+    }
     if (!ghost || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key==="Tab" && !prompt.value) {
       event.preventDefault();
@@ -399,17 +431,27 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       invalidate();
     }
   };
-  improve.onclick=()=>{
+  function improveDraft(includePastes) {
     if (improve.disabled) return;
     clearTimeout(timer);
     timer=undefined;
     lastTurn=eligible;
+    let plan;
+    if (pastes?.hasPastes() && !includePastes) {
+      plan=pastes.protectedRewrite();
+      if (!plan) {
+        hint.textContent="Add an instruction, or choose Improve including pasted text.";
+        prompt.focus();
+        return;
+      }
+    }
     if (request?.followup) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
-    const draft=composerText() || ghost;
-    begin(false,draft);
+    begin(false,plan?.draft || composerText() || ghost,false,plan);
     hint.textContent="Improving prompt…";
     prompt.focus();
-  };
+  }
+  improve.onclick=()=>improveDraft(false);
+  if (withPastes) withPastes.onclick=()=>improveDraft(true);
   toggle.onclick=()=>post("setFollowups",{conversationKey:key,enabled:!enabled});
   return {
     invalidate,
@@ -477,13 +519,19 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
         dismissed=false;
         offer();
       } else if (m.type==="suggestion" && request && m.conversationKey===key && m.ticket===request.ticket) {
-        const {original,followup}=request;
+        const {original,followup,plan}=request;
         request=undefined;
         if (composerText()!==original) { invalidate(); return; }
         if (m.text && !followup && original) {
-          rewrite={original,text:m.text,key,start:prompt.selectionStart,end:prompt.selectionEnd,direction:prompt.selectionDirection};
-          by("originalPrompt").textContent=original;
-          by("rewrittenPrompt").textContent=m.text;
+          let result;
+          try { result=plan ? plan.apply(m.text) : {text:m.text}; }
+          catch (error) { draw(); hint.textContent=error.message; return; }
+          if (pastes && result.text.length>pastes.limit) {
+            draw(); hint.textContent="The rewritten instruction and pasted text exceed the message limit. Shorten the draft and try again.";return;
+          }
+          rewrite={original,...result,key,start:prompt.selectionStart,end:prompt.selectionEnd,direction:prompt.selectionDirection};
+          by("originalPrompt").textContent=plan ? prompt.value : original;
+          by("rewrittenPrompt").textContent=result.display ?? result.text;
           const attribution=by("rewriteModel");
           attribution.hidden=!m.model;
           attribution.textContent=m.model ? "Rewritten by " + (catalog.get(m.model) || m.model) : "";
@@ -574,6 +622,14 @@ function conversationActions(by,post,mailStore) {
   by("jobScopeLabel").hidden=!workspaceJobs;
   let workspaceJobTicket=0, inspectedWorkspaceJob;
   const workspaceSearch=workspaceJobs && workspaceJobSearchControls(by,()=>void loadWorkspaceJobs(true));
+  const jobStartFormat=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
+  const jobExactFormat=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"long",day:"numeric",hour:"numeric",
+    minute:"2-digit",second:"2-digit",timeZoneName:"short"});
+  function jobStart(startedAt) {
+    const date=new Date(startedAt);
+    if (!startedAt || !Number.isFinite(date.getTime())) return;
+    return {short:jobStartFormat.format(date),exact:jobExactFormat.format(date),iso:date.toISOString()};
+  }
   async function loadWorkspaceJobs(refreshLog=false) {
     const ticket=++workspaceJobTicket;
     const list=by("workspaceJobList"), status=by("workspaceJobStatus"), output=by("workspaceJobOutput");
@@ -582,16 +638,28 @@ function conversationActions(by,post,mailStore) {
     try {
       const rows=await workspaceJobs({action:"list",workspaceKey:jobWorkspaceKey});
       if (!current()) return;
-      const focused=document.activeElement.closest("[data-workspace-job]")?.dataset.workspaceJob;
+      const focused=document.activeElement, focusedJob=focused.closest("[data-job-id]")?.dataset.jobId;
       list.replaceChildren(...rows.map(job=>{
         const row=document.createElement("li"), owner=document.createElement("strong");
+        row.dataset.jobId=job.id;
         const command=document.createElement("code"), button=document.createElement("button");
         command.textContent=formatJobCommand(job);
         owner.textContent=(job.title || "Untitled conversation")+" · "+job.state+(job.exitCode!=null?" · exit "+job.exitCode:"");
         button.textContent="Open output";
         button.type="button";
         button.dataset.workspaceJob=job.id;
-        button.setAttribute("aria-label","Open output for "+command.textContent+" in "+(job.title || "Untitled conversation"));
+        const start=jobStart(job.startedAt);
+        const label="Open output for "+command.textContent+" in "+(job.title || "Untitled conversation");
+        button.setAttribute("aria-label",start ? label+", started "+start.exact : label);
+        if (start) {
+          const time=document.createElement("time");
+          time.dateTime=start.iso;
+          time.title="Started "+start.exact;
+          time.textContent="Started "+start.short;
+          time.tabIndex=0;
+          time.setAttribute("aria-label",time.title);
+          owner.append(time);
+        }
         button.onclick=()=>{
           workspaceSearch.reset();
           inspectedWorkspaceJob=job.id;
@@ -602,7 +670,8 @@ function conversationActions(by,post,mailStore) {
         row.append(owner,button,command);
         return row;
       }));
-      if (focused) [...list.querySelectorAll("button")].find(button=>button.dataset.workspaceJob===focused)?.focus({preventScroll:true});
+      if (focusedJob) Array.from(list.children).find(row=>row.dataset.jobId===focusedJob)
+        ?.querySelector(focused.tagName==="TIME" ? "time" : "button")?.focus({preventScroll:true});
       const selected=rows.find(job=>job.id===inspectedWorkspaceJob);
       status.textContent=rows.length ? "" : "No background jobs in this workspace.";
       if (selected) {
@@ -996,8 +1065,9 @@ function conversationActions(by,post,mailStore) {
       by("jobList").replaceChildren(...m.items.map(item=>{
         const command=formatJobCommand(item);
         const preview=command.length>120?command.slice(0,119)+"…":command;
-        const option=new Option(preview+" · "+item.state+" · "+item.id.slice(0,8),item.id);
-        option.title=command;
+        const start=jobStart(item.startedAt);
+        const option=new Option([preview,item.state,start?.short,item.id.slice(0,8)].filter(Boolean).join(" · "),item.id);
+        option.title=start ? command+" · Started "+start.exact : command;
         return option;
       }));
       if (m.id) by("jobList").value=m.id;

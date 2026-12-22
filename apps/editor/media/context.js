@@ -140,6 +140,11 @@ function mentionAttachmentLinks(by,post,draft) {
   };
   return {sync,load,remember,add,attached,sendAction,blocked:()=>!!pendingId || !!unresolved(),
     attachmentIds:()=>records.map(record=>record.id),
+    offsets:()=>new Map(records.map(item=>[item.id,item.at])),
+    restoreOffsets(offsets) {
+      for (const item of records) if (offsets.has(item.id)) item.at=offsets.get(item.id);
+      previous=draft.text();save();
+    },
     failed() {if (pendingId) {pendingId=undefined;draft.refresh();}},
     take() {const saved=records;records=[];save();return saved;},
     restore(saved) {records=saved || [];previous=draft.text();save();}};

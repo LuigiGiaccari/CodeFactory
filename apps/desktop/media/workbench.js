@@ -143,27 +143,30 @@ function createDesktopMemoryBrowser(by, describeNote) {
   return {render,select,draft,browse};
 }
 
-function createAttachmentChips(by, post, review) {
-  const list = by("attachment");
-  const dialog = by("attachmentsDialog");
-  dialog.replaceChildren(by("desktopAttachmentLayout").content);
-  dialog.setAttribute("aria-labelledby","attachmentReviewHeading");
-  const picker = by("pendingAttachments");
-  const source = by("attachmentText"), toggle = by("attachmentSource"), rendered = by("attachmentMarkdown");
+function attachmentTextPreview(source,toggle,rendered) {
   function showSource(show) {
     toggle.setAttribute("aria-pressed",String(show));
     source.hidden = !toggle.hidden && !show;
     rendered.hidden = !source.hidden;
     source.parentElement.scrollTo(0,0);
   }
-  function textPreview(format) {
+  toggle.onclick = ()=>showSource(source.hidden);
+  return function textPreview(format) {
     toggle.hidden = format!=="markdown";
     source.classList.toggle("attachment-prose",format==="prose");
     rendered.replaceChildren();
     if (!toggle.hidden) markdownReply(rendered,{headingOffset:3,interactiveLinks:false}).append(source.textContent,true);
     showSource(false);
-  }
-  toggle.onclick = ()=>showSource(source.hidden);
+  };
+}
+
+function createAttachmentChips(by, post, review) {
+  const list = by("attachment");
+  const dialog = by("attachmentsDialog");
+  dialog.replaceChildren(by("desktopAttachmentLayout").content);
+  dialog.setAttribute("aria-labelledby","attachmentReviewHeading");
+  const picker = by("pendingAttachments");
+  const textPreview=attachmentTextPreview(by("attachmentText"),by("attachmentSource"),by("attachmentMarkdown"));
   const compact = matchMedia("(max-width: 700px)");
   function syncReview() {
     const count = picker.options.length, current = picker.selectedOptions[0];
@@ -489,18 +492,19 @@ function createAttachmentChips(by, post, review) {
     const running = !stop.disabled;
     send.hidden = running;
     stop.hidden = !running;
-    attach.disabled = running;
+    attach.disabled = running && by("queueWithFiles").hidden;
     by("undoAttachmentRemoval").disabled = running;
     workspaceMenu.disabled = running;
     if (running && workspaceMenu.popoverTargetElement.matches(":popover-open"))
       workspaceMenu.popoverTargetElement.hidePopover();
-    if (running && attach.popoverTargetElement.matches(":popover-open"))
+    if (attach.disabled && attach.popoverTargetElement.matches(":popover-open"))
       attach.popoverTargetElement.hidePopover();
     const previous = running ? send : stop;
     if (document.activeElement === document.body && lastFocused === previous)
       (running ? stop : send).focus({ preventScroll: true });
   }
   new MutationObserver(updateComposer).observe(stop, { attributes: true, attributeFilter: ["disabled"] });
+  new MutationObserver(updateComposer).observe(by("queueWithFiles"), { attributes:true,attributeFilter:["hidden"] });
   updateComposer();
 })();
 
@@ -597,7 +601,7 @@ function createAttachmentChips(by, post, review) {
         dismiss.textContent = "×";
         dismiss.onclick = () => {
           if (api.secondary && (document.getElementById("prompt").value.trim() ||
-              document.querySelector("#attachment button, #pastedText summary"))) {
+              document.querySelector("#attachment button, #pastedText summary, #pendingTurns li"))) {
             const saved=!!document.getElementById("sessions").value;
             const workspace=!!document.getElementById("welcomeWorkspace").hidden;
             document.getElementById("saveCloseConversationTab").hidden=!workspace;

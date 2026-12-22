@@ -36,8 +36,12 @@ export function draftAttachmentStore(home) {
     return result;
   }
   async function directory(key, workspace, reading=false) {
-    const dir = path.join(home,"draft-attachments",digest(key));
-    for (const folder of [path.dirname(dir),dir]) {
+    const root=path.join(home,"draft-attachments"), separator=".followup.", split=key.lastIndexOf(separator);
+    const id=split<0 ? "" : key.slice(split+separator.length);
+    const folders=[root];
+    if (uuid.test(id)) folders.push(path.join(root,digest(key.slice(0,split))+"-followups"));
+    const dir=path.join(folders.at(-1),uuid.test(id) ? id : digest(key));
+    for (const folder of [...folders,dir]) {
       try { if (!(await fs.lstat(folder)).isDirectory()) throw Error("Invalid draft folder."); }
       catch (error) {
         if (error.code !== "ENOENT") throw error;
@@ -105,6 +109,9 @@ export function draftAttachmentStore(home) {
     if (!items.size && !composer) {
       await fs.rm(path.join(dir,"items.json"),{force:true});
       await prune(dir,items).catch(()=>{});
+      if (uuid.test(path.basename(dir))) await fs.rmdir(path.dirname(dir)).catch(error=>{
+        if (!["ENOENT","ENOTEMPTY","EEXIST"].includes(error.code)) throw error;
+      });
       return;
     }
     await fs.mkdir(dir,{recursive:true,mode:0o700});
@@ -142,6 +149,18 @@ export function draftAttachmentStore(home) {
     const src = await directory(from,fromWorkspace), dest = await directory(to,toWorkspace);
     await fs.rename(src,dest);
   }
+  async function discardFollowups(key,workspace) {
+    const group=path.join(home,"draft-attachments",digest(key)+"-followups");
+    try {
+      for (const dir of [path.dirname(group),group])
+        if (!(await fs.lstat(dir)).isDirectory()) throw Error("Invalid follow-up attachment folder.");
+      if (workspace) await outsideWorkspace(group,workspace);
+      for (const item of await fs.readdir(group)) {
+        if (uuid.test(item)) await save(key+".followup."+item,workspace,new Map());
+      }
+      await fs.rmdir(group);
+    } catch (error) {if (error.code!=="ENOENT") throw error;}
+  }
   async function withAttachments(prefix,ids,workspace,markText,tabSavesOnly) {
     const root = path.join(home,"draft-attachments");
     let names;
@@ -159,7 +178,7 @@ export function draftAttachmentStore(home) {
       if (!names.has(dir)) continue;
       const manifest=await readManifest(path.join(root,dir)).catch(()=>undefined);
       if (!manifest || (tabSavesOnly && !manifest.composer)) continue;
-      if (typeof manifest.composer?.text==="string" && manifest.composer.text.trim()) markText?.(id);
+      if ((typeof manifest.composer?.text==="string" && manifest.composer.text.trim()) || manifest.composer?.pending) markText?.(id);
       if ((manifest.items || manifest).length) found.push(id);
     }
     return found;
@@ -188,6 +207,6 @@ export function draftAttachmentStore(home) {
       return save(key,workspace,items,previous);
     }),
     move:(...args)=>serialize(()=>move(...args)),
-    updateTab,withAttachments,
+    discardFollowups:(...args)=>serialize(()=>discardFollowups(...args)),updateTab,withAttachments,
   };
 }

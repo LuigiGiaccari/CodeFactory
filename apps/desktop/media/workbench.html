@@ -204,6 +204,7 @@
       </div>
       <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
       <div id="removedPaste" hidden><span id="removedPasteStatus" role="status"></span> <button type="button" id="undoPasteRemoval">Undo</button></div>
+      <button id="undoPromptRewrite" type="button" aria-keyshortcuts="Control+Z Meta+Z" hidden>Undo prompt rewrite</button>
       <div id="mentionPicker" hidden><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
       <div id="workflowPicker" role="group" aria-label="Project workflows" hidden>
         <div id="workflowPickerStatus" role="status"></div>
@@ -244,6 +245,9 @@
       <div class="composer-actions">
         <button id="attachToggle" type="button" popovertarget="attachMenu" aria-label="Attach" title="Attach"><span class="attachment-icon" aria-hidden="true"></span><span class="toolbar-label">Attach</span></button>
         <div id="attachMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="attachToggle">
+          <button id="queueWithFiles" type="button" hidden>Queue follow-up with files…</button>
+          <button id="queueWithImage" type="button" hidden>Queue follow-up with an image…</button>
+          <button id="queueWithLines" type="button" hidden>Queue follow-up with selected lines…</button>
           <button id="attach" type="button">Attach files…</button>
           <button id="attachSelection" type="button">Choose file and lines…</button>
           <button id="attachHighlighted" aria-describedby="attachHighlightDetail" type="button" disabled>Attach highlighted lines</button>
@@ -267,6 +271,7 @@
         <div id="writingMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="writingTools">
           <button type="button" id="customizations" aria-haspopup="dialog" aria-controls="customizationsDialog" disabled>Skills &amp; agents</button>
           <button id="improve" type="button" title="Improve this prompt using the suggestion model in Router settings" disabled>Improve prompt</button>
+          <button id="improveWithPastes" type="button" title="Send the instruction and pasted text to the suggestion model for rewriting" hidden>Improve including pasted text</button>
           <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
             <input type="checkbox" id="sideQuestion"> Side question
           </label>
@@ -395,6 +400,26 @@
     <p id="desktop-update-status" role="status"></p>
   </section>
   </div>
+</dialog>
+<dialog id="queueLineDialog" aria-labelledby="queueLineHeading">
+  <h2 id="queueLineHeading">Attach lines to follow-up</h2>
+  <p id="queueLinePath"></p>
+  <form method="dialog">
+    <label>First line <input id="queueLineStart" type="number" min="1" value="1" required></label>
+    <label>Last line <input id="queueLineEnd" type="number" min="1" value="1" required></label>
+    <button value="cancel" formnovalidate>Cancel</button><button value="add">Add lines</button>
+  </form>
+</dialog>
+<dialog id="queuePreviewDialog" aria-labelledby="queuePreviewHeading">
+  <div class="attachment-preview-header">
+    <h2 id="queuePreviewHeading"></h2>
+    <button id="queuePreviewSource" class="side-small" type="button" aria-pressed="false" aria-label="Show Markdown source" hidden>Source</button>
+  </div>
+  <div class="attachment-preview-content" tabindex="0" role="region" aria-label="Queued attachment content">
+    <pre id="queuePreviewText"></pre><article id="queuePreviewMarkdown" class="reply-markdown" hidden></article>
+    <img id="queuePreviewImage" alt="" hidden>
+  </div>
+  <form method="dialog"><button>Close</button></form>
 </dialog>
 <dialog id="settingsFileDialog" aria-labelledby="settingsFileHeading">
   <h2 id="settingsFileHeading"></h2>

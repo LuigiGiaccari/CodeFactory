@@ -332,7 +332,10 @@ main().then(async () => {
   await require("./repository-diffs-and-attachment-recovery.cjs")(path.resolve(process.argv[2]));
   await require("./usage-edits-and-project-scope.cjs")(path.resolve(process.argv[2]));
   await require("./search-result-navigation.cjs")(path.resolve(process.argv[2]));
-  if (process.platform === "win32") await require("./packaged-workflows.cjs")();
+  if (process.platform === "win32") {
+    await require("./packaged-workflows.cjs")();
+    await require("./queued-attachments.cjs")(path.resolve(process.argv[2]));
+  }
 }).catch((e) => {
   console.error(e.stack || e.message);
   process.exitCode = 1;
