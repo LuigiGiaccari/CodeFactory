@@ -38,7 +38,7 @@ module.exports = async function verifyProjects(app,page,home) {
     await chats.getByText(text,{exact:true}).waitFor();
     await page.waitForFunction(() => document.querySelector("#cancel").disabled);
   }
-  const design = "Cold bench", other = "Field review";
+  const design = "Cold bench", other = "Cali-bration";
   await page.locator("#sideProjects").click();
   await createProject("Draft bench",[first,second]);
   await page.getByLabel("Search location",{exact:true}).waitFor();
@@ -71,6 +71,7 @@ module.exports = async function verifyProjects(app,page,home) {
   const projectNote = await memory.addMemory({workspace:first,scope:"project",text:"Shared bench procedures"});
   await folders.getByTitle(second,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"measurements"}).waitFor();
+  await page.locator("#location").filter({hasText:"measurements"}).waitFor();
   await page.locator("#settingsToggle").click();
   await page.locator('#settingsCategories [value="settingsFiles"]').click();
   assert.equal(await page.locator("#memoryWorkspace").innerText(),second);
@@ -228,6 +229,8 @@ module.exports = async function verifyProjects(app,page,home) {
   await page.waitForFunction(text => document.querySelector("#prompt").value === text && document.querySelector("#mode").value === "ask",draft);
   await page.locator("#sideProjects").click();
   await createProject(other,[first]);
+  await page.locator("#location").waitFor({state:"hidden"});
+  assert.equal(await page.locator("#workspaceMenuToggle").getAttribute("title"),first);
   await page.locator("#projectSearchLocation").waitFor({state:"hidden"});
   await page.getByText("No conversations in this project yet.",{exact:true}).waitFor();
   assert.equal(await chats.locator("button[data-chat]").count(),0);

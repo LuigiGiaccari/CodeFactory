@@ -8,7 +8,7 @@ function conversationInsights(by,post,estimateDraft,desktop) {
   }
   let cost, compact, estimate;
   const gitReview=gitReviewControls(by,post);
-  const history=inferenceHistory(by);
+  const history=inferenceHistory(by,desktop);
   const requests=requestUsage(by,post,history,()=>estimate);
   const mixModel = by("usageMixModel");
   let mixModels;
@@ -272,12 +272,36 @@ function gitReviewControls(by,post) {
   };
 }
 
-function inferenceHistory(by) {
+function inferenceHistory(by,desktop) {
   const selector=by("inferenceModel"), chart=by("inferenceChart"), failed=by("failedInferences");
   const groups=[["read","Cache read"],["write","Cache write"],["input","Uncached input"],["output","Output"],["unclassified","Unclassified"]];
   const modelKey=model => model == null ? "unknown" : "model:"+model;
   const number=value=>Number.isFinite(value)?value.toLocaleString():"unreported";
   let cost, page=[], selected, cursor, earlier, back=[], currentModels, failedOnly=false, loadingFilter=false;
+  const single=desktop && by("singleInference");
+  function showBreakdown(expanded) {
+    const toggle=by("toggleInferenceBreakdown");
+    toggle.setAttribute("aria-expanded",String(expanded));
+    toggle.textContent=expanded ? "Hide breakdown" : "Show breakdown";
+    by("inferenceHistoryFull").hidden=!single.hidden && !expanded;
+  }
+  if (single) by("toggleInferenceBreakdown").onclick=()=>showBreakdown(by("inferenceHistoryFull").hidden);
+  function singleCall(call) {
+    if (!single) return;
+    if (single.hidden !== !call) {
+      single.hidden=!call;
+      showBreakdown(false);
+    }
+    if (!call) return;
+    by("singleInferenceModel").textContent=call.model || "Unattributed";
+    by("singleInferenceDuration").textContent=Number.isFinite(call.durationMs) ?
+      (call.durationMs<1000 ? number(call.durationMs)+" ms" : (call.durationMs/1000).toLocaleString(undefined,{maximumFractionDigits:2})+" s") : "Not recorded";
+    const derivedTotal=call.usage?.inputTokens+call.usage?.outputTokens;
+    by("singleInferenceTokens").textContent=number(call.usage?.totalTokens ?? (Number.isSafeInteger(derivedTotal) ? derivedTotal : undefined));
+    by("singleInferenceCost").textContent=Number.isFinite(call.cost?.amount) ?
+      call.cost.currency+" "+call.cost.amount.toLocaleString(undefined,{maximumSignificantDigits:6})+" "+call.cost.source : "Unknown";
+    by("singleInferenceFailed").hidden=call.status!=="failed";
+  }
   function describe(call) {
     const mix=call.tokenMix, usage=call.usage;
     const values=[usage?.cachedInputTokens,usage?.cacheWriteTokens,mix?.inputReported ? mix.input : undefined,usage?.outputTokens,mix?.unclassified];
@@ -309,6 +333,7 @@ function inferenceHistory(by) {
       if (currentModels?.some(m=>modelKey(m.model)===previous)) selector.value=previous;
     }
     const row=currentModels?.find(m=>modelKey(m.model)===selector.value) ?? cost;
+    singleCall(cost?.calls===1 && page.length===1 && earlier==null && cursor==null && !failedOnly && !selector.value ? page[0] : null);
     const failedCount=row?.failedCalls ?? 0;
     failed.textContent="Failed calls ("+number(failedCount)+")";
     failed.disabled=!failedOnly && !failedCount;

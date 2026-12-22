@@ -358,6 +358,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         else groups.insertBefore(state.group,next);
       }
       const isCurrent = projectId === project.id;
+      state.group.hidden = project.id === null && !isCurrent && !project.sessions?.length;
       if (isCurrent) attachLocal(state.children);
       const rows = (project.sessions || []).filter(row=>!isCurrent || !row.currentWorkspace);
       updateRows(state.list,rows,false);

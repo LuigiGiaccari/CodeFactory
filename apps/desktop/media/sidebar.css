@@ -161,7 +161,8 @@ body.side-collapsed #workspaceSidebar { display:none }
   font:500 var(--type-control) var(--ui); overflow-wrap:anywhere;
 }
 #commandList [aria-selected="true"] { border-inline-start-color:var(--accent); background:var(--side-selected) }
-#commandList [aria-disabled="true"] { color:var(--secondary); cursor:default }
+#commandList [aria-disabled="true"] { padding-inline-start:18px; color:var(--secondary); font-weight:400; cursor:default }
+#commandList .command-prerequisite { margin:6px 10px 0; font:500 var(--type-meta) var(--ui); color:var(--text) }
 #commandList kbd {
   display:inline-flex; align-items:center; gap:2px; grid-column:2; justify-self:end;
   color:var(--secondary); font:400 var(--type-meta) var(--mono); white-space:nowrap;
@@ -334,6 +335,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sideTree button[data-change]::after { content:attr(data-change); margin-inline-start:auto; font:600 var(--type-meta) var(--ui) }
 #sideTree .side-muted { padding:3px 6px }
 #sideTree .ui-icon { width:15px; height:15px; color:var(--secondary) }
+#sideTree .tree-disclosure { width:11px; height:11px }
+:is(#workspaceSidebar,#projectToolDrawer) #sideTree button[data-path] { gap:5px }
+#sideTree button[data-path]:not([aria-expanded])::before { content:""; flex:0 0 11px }
 #sideTree [aria-expanded="false"] .tree-disclosure { transform:rotate(-90deg) }
 #sideFindFile,#sideFindText { display:inline-flex; align-items:center; gap:5px }
 #sideFindFile .ui-icon,#sideFindText .ui-icon,.side-browser-tools .ui-icon,.file-history-button .ui-icon { width:15px; height:15px }
