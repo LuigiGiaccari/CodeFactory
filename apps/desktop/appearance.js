@@ -34,13 +34,16 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById(message.id)?.click();
   });
   const control = document.getElementById("theme");
-  const choices = control.elements.namedItem("theme");
-  choices.value = document.documentElement.dataset.theme;
+  const syncChoice = () => {
+    for (const choice of control.querySelectorAll("input")) choice.checked = choice.value === document.documentElement.dataset.theme;
+  };
+  syncChoice();
+  document.addEventListener("desktop-theme-changed",syncChoice);
   control.addEventListener("change", async event => {
     try {
       await window.codefactory.setTheme(event.target.value);
     } catch {
-      choices.value = document.documentElement.dataset.theme;
+      syncChoice();
       document.getElementById("status").textContent = "Could not save your theme preference.";
     }
   });

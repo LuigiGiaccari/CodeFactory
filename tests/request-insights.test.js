@@ -75,6 +75,9 @@ test("a paid selected-turn summary appears in usage snapshots and exports after 
   const current=await engine.requestInsights(scope);
   const exported=await (await createEngine(options)).conversationUsageSummary(scope);
   assert.deepEqual(current.inferences,exported.inferences);
+  const recorded=(await readManifest(options.home,workspace,sessionId)).ledger.map(call=>call.durationMs);
+  assert.ok(recorded.every(ms=>Number.isSafeInteger(ms) && ms>=0));
+  assert.deepEqual(exported.inferences.map(call=>call.durationMs),recorded);
   assert.equal(exported.inferences.at(-1).kind,"compaction");
   assert.equal(exported.inferences.at(-1).cost.source,"estimated");
   assert.equal(exported.cost.calls,3);
