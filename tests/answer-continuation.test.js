@@ -216,11 +216,16 @@ for (const suffix of [false,true]) {
     const refusal = "I cannot provide that.";
     const {calls,run,saved} = await setup(t,n => suffix && n === 1 ?
       completion({content:"Partial. "},"length") : completion({refusal},"length"), {}, {backups:[{id:"backup"}]});
-    const result = await run({prompt:"Give me JSON.",toolsEnabled:false,
-      outputFormat:{instruction:"Return JSON.",validationError:()=>"Expected an object."}});
-    assert.equal(result.text,(suffix ? "Partial. " : "") + refusal);
+    let sessionId;
+    await assert.rejects(run({prompt:"Give me JSON.",toolsEnabled:false,
+      outputFormat:{instruction:"Return JSON.",validationError:()=>"Expected an object."}}), error => {
+      sessionId = error.sessionId;
+      return error.code === "OUTPUT_SCHEMA_INVALID" && error.receivedRefusal;
+    });
     assert.deepEqual(calls.map(c=>c.model),Array(suffix ? 2 : 1).fill("sample"));
-    assert.equal((await saved(result.sessionId)).messages.at(-1).content,result.text);
+    const session = await saved(sessionId);
+    assert.equal(session.outcome,"failed");
+    assert.equal(session.messages.at(-1).content,(suffix ? "Partial. " : "") + refusal);
   });
 }
 
