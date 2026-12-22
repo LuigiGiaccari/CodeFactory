@@ -107,6 +107,12 @@
   <select id="sessions" aria-label="Saved conversations" hidden><option value="">Conversations</option></select>
   <div class="conversation-content">
     <div class="transcript-pane">
+      <nav id="chatSearchNavigation" aria-label="Conversation search results" hidden>
+        <button id="backToChatSearch" type="button">Back to search</button>
+        <span id="chatSearchPosition" role="status"></span>
+        <button id="previousChatHit" type="button" aria-label="Previous matching message" title="Previous matching message">Previous</button>
+        <button id="nextChatHit" type="button" aria-label="Next matching message" title="Next matching message">Next</button>
+      </nav>
       <div id="transcriptFind" role="search" aria-label="Find in this conversation" hidden>
         <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>
         <input id="transcriptQuery" type="text" placeholder="Find in this conversation" aria-label="Find in this conversation" autocomplete="off" maxlength="512">
@@ -197,6 +203,11 @@
       <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
       <div id="removedPaste" hidden><span id="removedPasteStatus" role="status"></span> <button type="button" id="undoPasteRemoval">Undo</button></div>
       <div id="mentionPicker" hidden><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
+      <div id="workflowPicker" role="group" aria-label="Project workflows" hidden>
+        <div id="workflowPickerStatus" role="status"></div>
+        <div id="workflowChoices"></div>
+        <button id="workflowSendText" type="button" hidden>Send as text</button>
+      </div>
       <div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <button type="button" id="mentionKeep">Keep attachment</button> <button type="button" id="mentionRemove">Remove attachment</button></div>
       <div class="pending-input">
         <button type="button" id="steerTurn" hidden title="Deliver a correction before the next agent action">Steer task</button>

@@ -1,0 +1,123 @@
+const assert = require("node:assert/strict");
+const {randomUUID} = require("node:crypto");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const launchCandidate = require("./launch-candidate.cjs");
+
+module.exports = async function verifySearchNavigation(executablePath) {
+  const {withSession} = await import("../../../packages/engine/sessions.js");
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-search-navigation-")));
+  const workspace=path.join(root,"Harbor"), home=path.join(root,"data"), desktop=path.join(home,"desktop");
+  const project={id:randomUUID(),name:"Delivery",folders:[workspace]};
+  let app;
+  try {
+    await Promise.all([fs.mkdir(workspace),fs.mkdir(desktop,{recursive:true})]);
+    async function seed(scope,title,messages) {
+      return withSession(scope,workspace,null,async(session,_dir,save)=>{
+        session.title=title;
+        session.messages=messages.map((content,i)=>({role:i%2 ? "assistant" : "user",content}));
+        await save();
+        return session.sessionId;
+      });
+    }
+    const active=await seed(home,"Local notes",["Tide first","Tide second","Tide third",
+      ...Array.from({length:62},(_,i)=>"Berth reading "+(i+1))]);
+    await seed(path.join(desktop,"projects",project.id),"Project notes",["Tide fourth"]);
+    await fs.writeFile(path.join(desktop,"settings.json"),JSON.stringify({workspace,projects:[project],selectedSessions:{[workspace]:active}}));
+    const profile=path.join(home,"provider.json");
+    await fs.writeFile(profile,JSON.stringify({version:1,connection:{baseURL:"http://127.0.0.1:1/v1"},
+      models:[{id:"fixture",priceTier:"free"}],profiles:[{id:"standard",pool:["fixture"],rules:[]}],defaultProfile:"standard"}));
+    const env={...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:profile};
+    delete env.ELECTRON_RUN_AS_NODE;
+    app=await launchCandidate({executablePath,env,timeout:30000});
+    const page=await app.firstWindow();
+    page.setDefaultTimeout(12000);
+    await page.waitForFunction(id=>document.querySelector("#sessions").value===id,active);
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(720,650));
+    await page.waitForFunction(()=>innerWidth===720 && document.querySelector("#sideToggle").getAttribute("aria-expanded")==="false");
+    await page.keyboard.press("Control+Shift+f");
+    const query=page.locator("#sideSessionFilter");
+    await query.fill("Tide");
+    await page.getByText("4 matches in 2 chats",{exact:true}).waitFor();
+    const list=page.locator("#sideSessionList");
+    await list.locator("summary").click();
+    await list.locator(".side-match").nth(3).waitFor();
+    const order=await list.locator(".side-match .side-snippet").allTextContents();
+    const start=order.indexOf("Tide first");
+    const next=order[start+1] ? 1 : -1;
+    const controls=page.locator("#chatSearchNavigation");
+    const move=step=>controls.getByRole("button",{name:step>0 ? "Next matching message" : "Previous matching message"});
+    async function expectHit(text) {
+      await page.locator("#chat article.search-hit:focus .turn-body").filter({hasText:text}).waitFor();
+      await controls.getByText("Message "+(order.indexOf(text)+1)+" of 4",{exact:true}).waitFor();
+      assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"false");
+    }
+    await list.locator(".side-match").filter({hasText:"Tide first"}).press("Enter");
+    await expectHit(order[start]);
+    await move(next).press("Enter");
+    await expectHit(order[start+next]);
+    await move(-next).press("Enter");
+    await expectHit(order[start]);
+    await controls.getByRole("button",{name:"Back to search"}).click();
+    await list.locator(".side-match:focus .side-snippet").filter({hasText:"Tide first"}).waitFor();
+    assert.equal(await query.inputValue(),"Tide");
+    assert.equal(await list.locator("details").getAttribute("open"),"");
+    await list.locator(".side-match").filter({hasText:"Tide fourth"}).click();
+    await expectHit("Tide fourth");
+    assert.ok(await move(order.indexOf("Tide fourth")===0 ? -1 : 1).isDisabled());
+    await page.locator("#sideToggle").click();
+    assert.ok(await page.locator("#sideHierarchy").isVisible(),"Opening a hit in another workspace must keep its ordinary Chats hierarchy available");
+    await page.locator("#sideClose").click();
+    await controls.getByRole("button",{name:"Back to search"}).click();
+    await list.locator(".side-match:focus").filter({hasText:"Tide fourth"}).waitFor();
+    await query.fill("Project notes");
+    await list.getByRole("button",{name:"Project notes",exact:true}).click();
+    assert.ok(await controls.isHidden());
+    await page.keyboard.press("Control+Shift+f");
+    await query.fill("Berth reading");
+    await list.locator("summary").click();
+    await list.locator(".side-match").nth(59).press("Enter");
+    await controls.getByText("Message 60 of 60 loaded",{exact:true}).waitFor();
+    await move(1).click();
+    await controls.getByText("Message 61 of 62",{exact:true}).waitFor();
+    await controls.getByRole("button",{name:"Back to search"}).click();
+    await page.waitForFunction(()=>document.querySelectorAll("#sideSessionList .side-match")[60]===document.activeElement);
+    await query.press("Escape");
+    console.log("Narrow chat search stepped between matching messages, restored the exact result and expanded group across project contexts, and excluded title-only navigation.");
+
+    await fs.writeFile(path.join(workspace,"a.txt"),"tide ".repeat(55)+"\n");
+    await fs.writeFile(path.join(workspace,"b.txt"),"tide at noon\n");
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1200,760));
+    await page.waitForFunction(()=>innerWidth===1200);
+    await page.locator("#sideFiles").click();
+    await page.locator("#sideFindText").click();
+    await page.locator("#fileTextInput").fill("tide");
+    const results=page.locator("#fileTextResults");
+    const first=results.locator("details").filter({has:page.locator('summary[title="a.txt"]')});
+    const toggle=first.locator("summary");
+    await toggle.getByText("50 matches",{exact:true}).waitFor();
+    await toggle.press("Enter");
+    assert.ok(await first.locator("button").isHidden());
+    await page.getByRole("button",{name:"Load more matches"}).click();
+    await toggle.getByText("55 matches",{exact:true}).waitFor();
+    assert.ok(await first.locator("button").isHidden());
+    assert.ok(await toggle.evaluate(el=>el===document.activeElement));
+    const second=results.locator("details").filter({has:page.locator('summary[title="b.txt"]')});
+    await second.locator("summary").getByText("1 match",{exact:true}).waitFor();
+    await second.locator("button").press("Enter");
+    await page.locator("#matchPosition").getByText("56 of 56",{exact:true}).waitFor();
+    await page.locator("#backToMatches").click();
+    assert.ok(await first.locator("button").isHidden());
+    assert.ok(await second.locator("button").evaluate(el=>el===document.activeElement));
+    await toggle.press("Space");
+    await first.locator("button").waitFor();
+    assert.equal(await first.locator("mark").count(),55);
+    console.log("File result groups retained keyboard disclosure state and occurrence counts through pagination, source navigation and Back to results.");
+  } finally {
+    if (app) await app.close();
+    await fs.rm(root,{recursive:true,force:true,maxRetries:4});
+  }
+};
+
+if (require.main===module) module.exports(path.resolve(process.argv[2])).catch(error=>{console.error(error);process.exitCode=1;});

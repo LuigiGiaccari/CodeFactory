@@ -260,6 +260,13 @@ function conversationCitation(label,target) {
   const pastes = !editor && by("pastedText") ? compactPasteControls(prompt,by("pastedText"),by("status"),by) : undefined;
   const composerText = () => pastes ? pastes.text() : prompt.value;
   let workflowTicket=0, workflowInput, expandedWorkflow;
+  const workflowPicker=projectWorkflowPicker(by,post,outgoingText,()=>reportingKey,
+    command=>expandWorkflow(command),text=>submit(text,true));
+  function expandWorkflow(command) {
+    if (by("send").disabled) return;
+    workflowInput=outgoingText();
+    post("expandWorkflow",{ticket:++workflowTicket,conversationKey:reportingKey,prompt:command});
+  }
   function selectDraftRange(start,end) {
     if (pastes?.hasPastes()) pastes.selectSource(start,end);
     else prompt.setSelectionRange(start,end);
@@ -587,6 +594,23 @@ function conversationCitation(label,target) {
     locked = false;
   let setupIncomplete = !editor && !!by("setupActions");
   let imageRoutes, imageEstimate, checkedImageDraft = false, imageNames = [], hasMissingAttachments = false, hasTextAttachments = false;
+  let attachedItems=[], failedAttachments=null;
+  // IDs identify immutable picked snapshots, including two selections from the same file.
+  const retryAvailable=ref=>attachedItems.some(item=>item.id===ref.id && item.kind!=="missing");
+  function retryFiles() {return failedAttachments?.filter(retryAvailable) || [];}
+  function showRetryAttachments() {
+    const list=by("retryAttachments"), items=failedAttachments || [];
+    list.replaceChildren(...items.map(ref=>{
+      const li=document.createElement("li");
+      li.textContent=(ref.label || ref.name)+(retryAvailable(ref) ? "" : " · unavailable");
+      return li;
+    }));
+    list.hidden=!items.length;
+    by("retryAttachmentSummary").textContent=failedAttachments===null ? "This older failure has no saved attachment list." :
+      items.length ? "Attachments from the failed message" : "The failed message had no attachments.";
+    by("retryOmitField").hidden=failedAttachments!==null && items.every(retryAvailable);
+    by("retryOmit").checked=false;
+  }
   const imagePastePending = editor ? undefined : window.createImagePaste?.(by,updateSend);
   function draftText() {
     return by("retryDialog").open ? by("retryText").value : composerText();
@@ -603,7 +627,9 @@ function conversationCitation(label,target) {
     drawWaiting();
     // Ordinary drafts can use the picker immediately. For possible directives
     // only the engine decides whether the text names a model or is an ordinary instruction.
-    const needsEstimate = imageNames.length && /^\s*(?:\/model|(?:please\s+)?use)(?:\s|$)/i.test(draftText());
+    const retry=by("retryDialog").open;
+    const hasImages=retry ? retryFiles().some(item=>item.kind==="image") : imageNames.length>0;
+    const needsEstimate = hasImages && /^\s*(?:\/model|(?:please\s+)?use)(?:\s|$)/i.test(draftText());
     const requested = needsEstimate && imageEstimate?.requestedModel;
     const blocked = draftBlocked(requested);
     by("executePlan").disabled = locked || missingPreset || savingPreset;
@@ -611,7 +637,7 @@ function conversationCitation(label,target) {
     const checking = needsEstimate && !imageEstimate;
     const unknown = needsEstimate && imageEstimate?.unavailable;
     const model = requested || by("models").value;
-    const incompatible = imageNames.length && imageRoutes && !checking && !unknown &&
+    const incompatible = hasImages && imageRoutes && !checking && !unknown &&
       !(model ? imageRoutes.models.includes(model) : imageRoutes.profiles.includes(by("presets").value));
     const warning = by("imageCompatibility");
     if (!needsEstimate) checkedImageDraft=false;
@@ -636,20 +662,26 @@ function conversationCitation(label,target) {
     }
     by("send").disabled = blocked || needsAttachmentMessage || !!context.links?.blocked() || !!imagePastePending?.() || incompatible ||
       hasMissingAttachments || !!checking || !!unknown || (imageNames.length > 0 && !imageRoutes);
-    if (by("retryDialog").open) by("sendRetry").disabled = by("send").disabled;
+    if (retry) {
+      by("sendRetry").disabled = blocked || (!draftText().trim() && (editor || !hasImages)) ||
+        (!by("retryOmitField").hidden && !by("retryOmit").checked) ||
+        !!incompatible || !!checking || !!unknown || (hasImages && !imageRoutes);
+      by("retrySendStatus").textContent=warning && !warning.hidden ? by("imageCompatibilityHint").textContent : "";
+    }
   }
   const retryButton=by("editRetry"), retryFallback=retryButton.parentElement;
   let resumableFailureIndex;
   let failedMessage="", failedIndex="", failedSide=false, outgoingRow;
   let submittedDraft;
   function placeRetry() {
-    let target=failedMessage && outgoingRow?.isConnected ? outgoingRow : null;
-    if (!target && failedMessage && /^\d+$/.test(failedIndex)) {
+    const canRetry=!!failedMessage || !!failedAttachments?.length;
+    let target=canRetry && outgoingRow?.isConnected ? outgoingRow : null;
+    if (!target && canRetry && /^\d+$/.test(failedIndex)) {
       target=chat.querySelector('article[data-message-index="'+failedIndex+'"]');
     }
     const parent=target || retryFallback;
     if (parent && retryButton.parentElement!==parent) parent.append(retryButton);
-    retryButton.hidden=!failedMessage;
+    retryButton.hidden=!canRetry;
   }
   function readDraft(key,shared=false) {
     if (editor) return editor.getState()?.[key] || "";
@@ -746,6 +778,8 @@ function conversationCitation(label,target) {
       saveDraft(location.draftKey+".model",readDraft(draftKey+".model"));
       saveDraft(draftKey+".model","");
       saveDraft(location.draftKey+".failed",failedMessage);
+      saveDraft(location.draftKey+".failedAttachments",failedAttachments===null ? "" : JSON.stringify(failedAttachments));
+      saveDraft(draftKey+".failedAttachments","");
       saveDraft(location.draftKey+".failedSide",failedSide ? "1" : "");
       saveDraft(draftKey+".failedSide","");
       saveDraft(draftKey+".failed","");
@@ -754,6 +788,9 @@ function conversationCitation(label,target) {
     } else {
       setComposer(readDraft(location.draftKey),readDraft(location.draftKey+".pastes"));
       failedMessage=readDraft(location.draftKey+".failed");
+      try {failedAttachments=JSON.parse(readDraft(location.draftKey+".failedAttachments") || "null");}
+      catch {failedAttachments=null;}
+      if (!Array.isArray(failedAttachments)) failedAttachments=null;
       failedSide=readDraft(location.draftKey+".failedSide")==="1";
       failedIndex=readDraft(location.draftKey+".failedIndex");
     }
@@ -825,14 +862,16 @@ function conversationCitation(label,target) {
     models.setDraft(undefined);
     updateSend();
     if (estimateTimer) clearTimeout(estimateTimer);
-    const contextOnly = !draftText().trim() && !imageNames.length;
-    const blocked = missingPreset || savingPreset || !draftKey || hasMissingAttachments;
+    const retry=by("retryDialog").open;
+    const contextOnly = !draftText().trim() && !(retry ? retryFiles().some(item=>item.kind==="image") : imageNames.length);
+    const blocked = missingPreset || savingPreset || !draftKey || (!retry && hasMissingAttachments);
     const visible = !blocked && !locked && !contextOnly && !by("retryDialog").open;
     showDraftEstimate(visible);
     estimateControl.setAttribute("aria-busy",String(visible));
     if (blocked) { insights.estimate(undefined); return; }
     if (locked) return;
-    estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:draftText(),sideQuestion:by("sideQuestion").checked,
+    estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:draftText(),sideQuestion:retry ? failedSide : by("sideQuestion").checked,
+      ...(retry && {retryAttachments:retryFiles()}),
       model:by("models").value,profile:by("presets").value,contextOnly}),300);
   }
   function showPresets(presets,selected) {
@@ -1013,6 +1052,7 @@ function conversationCitation(label,target) {
   }
   function lock(value) {
     locked = value;
+    if (value) workflowPicker.close();
     if (value) by("turnActivity").dataset.running = "true";
     else delete by("turnActivity").dataset.running;
     customizations.lock(value);
@@ -1040,19 +1080,19 @@ function conversationCitation(label,target) {
   }
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
+    if (m.type==="workflowChoices") { workflowPicker.receive(m); return; }
     if (m.type==="workflowDraft") {
       if (m.ticket!==workflowTicket || m.conversationKey!==reportingKey || workflowInput!==outgoingText() || locked) return;
       const input=workflowInput;
       workflowInput=undefined;
       if (m.error) status.textContent=m.error;
-      else if (!m.result) submit(input,true);
-      else if (m.result.names) status.textContent=m.result.names.length
-        ? "Project workflows: "+m.result.names.map(name=>"/"+name).join(", ")
-        : "No Markdown workflows in .codefactory/workflows.";
+      else if (!m.result) workflowPicker.unmatched(input);
+      else if (m.result.names) workflowPicker.showAll(m.result.names);
       else {
         setComposer(m.result.draft);
         prompt.oninput();
         expandedWorkflow=outgoingText();
+        workflowPicker.close();
         status.textContent="Expanded "+m.result.source+". Review the draft, then send.";
         prompt.focus();
       }
@@ -1068,6 +1108,7 @@ function conversationCitation(label,target) {
       budgetRefresh.disabled = Boolean(m.hasProviderBudget);
     } else if (m.type === "providerBudget") showProviderBudget(m.budget);
     if (m.conversationKey && ["location","ready","running"].includes(m.type)) {
+      if (m.conversationKey!==reportingKey) workflowPicker.close();
       const firstLocation = !reportingKey && m.type === "location";
       reportingKey = m.conversationKey;
       if (firstLocation && by("reportDialog").open) loadDiagnostics();
@@ -1137,6 +1178,8 @@ function conversationCitation(label,target) {
     if (m.type === "attached" || m.type === "clear") {
       if (m.type === "clear") imageRoutes = undefined;
       const items = m.items || [];
+      attachedItems=items;
+      if (by("retryDialog").open) showRetryAttachments();
       imageNames = items.filter(item => item.kind === "image").map(item => item.name);
       hasMissingAttachments = items.some(item => item.kind === "missing");
       hasTextAttachments = items.some(item => item.kind === "text" || item.kind === "selection");
@@ -1331,7 +1374,7 @@ function conversationCitation(label,target) {
       estimateDraft();
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "deletedChatDraft") {
-      for (const suffix of ["",".failed",".failedSide",".failedIndex",".plan",".pastes",".mentions",".model",".pending",".queuePaused",".queueEdit",".scheduleNew",".scheduleEdit"]) {
+      for (const suffix of ["",".failed",".failedSide",".failedIndex",".failedAttachments",".plan",".pastes",".mentions",".model",".pending",".queuePaused",".queueEdit",".scheduleNew",".scheduleEdit"]) {
         saveDraft(m.draftKey+suffix,"");
         if (!editor && transport.secondary) localStorage.removeItem("codefactory.draft."+m.draftKey+suffix);
       }
@@ -1354,6 +1397,7 @@ function conversationCitation(label,target) {
       if (desktopQueue) { awaitingDraftReady = true; drawWaiting(); }
       by("insightLastTurn").textContent = "None recorded";
       lastProblem = lastIssueUrl = reportingKey = "";
+      workflowPicker.close();
       by("reportFailure").hidden = true;
       outgoingRow=undefined;
       if (retryFallback && retryButton.parentElement!==retryFallback) retryFallback.append(retryButton);
@@ -1521,9 +1565,11 @@ function conversationCitation(label,target) {
       }
       failedSide=m.sideQuestion===true;
       failedMessage=m.prompt;
+      failedAttachments=m.attachments ?? null;
       failedIndex=Number.isSafeInteger(m.index) ? String(m.index) : "";
       if (draftKey) {
         saveDraft(draftKey+".failed",failedMessage);
+        saveDraft(draftKey+".failedAttachments",failedAttachments===null ? "" : JSON.stringify(failedAttachments));
         saveDraft(draftKey+".failedSide",failedSide ? "1" : "");
         saveDraft(draftKey+".failedIndex",failedIndex);
       }
@@ -1758,27 +1804,33 @@ function conversationCitation(label,target) {
     context.links?.sync();
     submittedDraft=undefined;
     workflowInput=expandedWorkflow=undefined;
+    if (!locked && !event?.submitting) workflowPicker.refresh();
+    else workflowPicker.close();
     suggestions.invalidate();
     saveComposer(draftKey);
     if (!event?.submitting) syncFirstDraftVisibility();
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
     estimateDraft();
   };
-  function submit(text,clearComposer,{queued=false,resumeFailedTurn}={}) {
-    const useDraft = !queued && resumeFailedTurn === undefined;
-    if ((!text.trim() && (editor || !imageNames.length)) || exceedsMessageLimit(text) || missingPreset || savingPreset ||
-        (useDraft ? by("send").disabled : draftBlocked())) return false;
-    const sideQuestion = useDraft && savedSession && by("sideQuestion").checked;
-    if (sideQuestion) by("sideQuestion").checked=false;
+  function submit(text,clearComposer,{queued=false,resumeFailedTurn,retryAttachments}={}) {
+    const retry=retryAttachments!==undefined;
+    const useDraft = !queued && resumeFailedTurn === undefined && !retry;
+    const images=retry ? retryAttachments.filter(item=>item.kind==="image").map(item=>item.name) : imageNames;
+    if ((!text.trim() && (editor || !images.length)) || exceedsMessageLimit(text) || missingPreset || savingPreset ||
+        (retry ? by("sendRetry").disabled : useDraft ? by("send").disabled : draftBlocked())) return false;
+    const sideQuestion = retry ? failedSide : useDraft && savedSession && by("sideQuestion").checked;
+    if (useDraft && sideQuestion) by("sideQuestion").checked=false;
     submittedAt = clock();
-    row("You", text || imageNames.map(name => "Image: "+name).join("\n"),false,undefined,undefined,{sideQuestion,promptLength:text.length});
+    row("You", text || images.map(name => "Image: "+name).join("\n"),false,undefined,undefined,{sideQuestion,promptLength:text.length});
     outgoingRow=chat.lastElementChild;
     showLatest();
     failedMessage="";
+    failedAttachments=null;
     failedIndex="";
     failedSide=false;
     if (draftKey) {
       saveDraft(draftKey+".failed","");
+      saveDraft(draftKey+".failedAttachments","");
       saveDraft(draftKey+".failedSide","");
       saveDraft(draftKey+".failedIndex","");
     }
@@ -1790,31 +1842,24 @@ function conversationCitation(label,target) {
       submittedDraft=draft;
     }
     lock(true);
-    post("run", { prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}),...(resumeFailedTurn !== undefined && {resumeFailedTurn}) });
+    post("run", { prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}),
+      ...(retry && {retryAttachments,keepDraftAttachmentIds:context.links?.attachmentIds() || []}),...(resumeFailedTurn !== undefined && {resumeFailedTurn}) });
     return true;
   }
   prompt.form.onsubmit = (e) => {
     e.preventDefault();
     const text=outgoingText();
-    if (text!==expandedWorkflow && /^\/[a-z][a-z0-9-]{0,63}(?:\s|$)/.test(text) && !/^\/model(?:\s|$)/.test(text)) {
-      if (by("send").disabled) return;
-      workflowInput=text;
-      post("expandWorkflow",{ticket:++workflowTicket,conversationKey:reportingKey,prompt:text});
+    if (text!==expandedWorkflow && /^\/(?:[\w-]+(?:\s|$)|$)/.test(text) && !/^\/model(?:\s|$)/.test(text)) {
+      expandWorkflow(text==="/" ? "/workflows" : text);
     } else submit(text,true);
   };
   by("editRetry").onclick=()=>{
-    if (!failedMessage || locked) return;
-    if (prompt.value && composerText()!==failedMessage) {
-      by("retryText").value=failedMessage;
-      by("retryDialog").showModal();
-      estimateDraft();
-      by("retryText").focus();
-    } else {
-      prompt.value=failedMessage;
-      by("sideQuestion").checked=failedSide;
-      prompt.oninput();
-      prompt.focus();
-    }
+    if ((!failedMessage && !failedAttachments?.length) || locked) return;
+    by("retryText").value=failedMessage;
+    showRetryAttachments();
+    by("retryDialog").showModal();
+    estimateDraft();
+    by("retryText").focus();
   };
   by("continueFailedTask").onclick=()=>{
     if (locked || !Number.isSafeInteger(resumableFailureIndex)) return;
@@ -1824,18 +1869,96 @@ function conversationCitation(label,target) {
   by("openProviderReport").onclick=()=>post("showProviderReport",{conversationKey:reportingKey});
   by("closeRetry").onclick=()=>by("retryDialog").close();
   by("retryText").oninput=estimateDraft;
+  by("retryOmit").onchange=updateSend;
   by("retryDialog").onclose=estimateDraft;
   by("sendRetry").onclick=()=>{
     const text=by("retryText").value.trim();
-    if (!text) return by("retryText").focus();
-    if (by("sendRetry").disabled) return;
-    by("sideQuestion").checked=failedSide;
-    submit(text,false);
+    if (!submit(text,false,{retryAttachments:retryFiles()})) return;
     by("retryDialog").close();
     prompt.focus();
   };
   post("ready");
 })();
+
+function projectWorkflowPicker(by,post,read,owner,expand,sendText) {
+  const field=by("prompt"), panel=by("workflowPicker"), choices=by("workflowChoices");
+  const label=by("workflowPickerStatus"), literal=by("workflowSendText");
+  let ticket=0, names, open=false, literalText;
+  function close() {
+    ticket++;
+    open=false;
+    names=literalText=undefined;
+    panel.hidden=literal.hidden=true;
+    choices.replaceChildren();
+  }
+  function parts() { return /^\/([\w-]*)([\s\S]*)$/.exec(read()); }
+  function render() {
+    const match=parts();
+    if (!match) return close();
+    const prefix=match[1]==="workflows" ? "" : match[1].toLowerCase();
+    const matching=names.filter(name=>name.startsWith(prefix));
+    choices.replaceChildren();
+    literalText=undefined;
+    literal.hidden=true;
+    if (!matching.length) {
+      if (prefix) return unmatched(read());
+      label.textContent="No project workflows in .codefactory/workflows.";
+      return;
+    }
+    label.textContent="Project workflows · Enter previews the first match";
+    for (const name of matching) {
+      const option=document.createElement("button");
+      option.type="button";
+      option.textContent="/"+name;
+      option.title="Preview .codefactory/workflows/"+name+".md";
+      option.onclick=()=>expand("/"+name+match[2]);
+      choices.append(option);
+    }
+  }
+  function unmatched(text) {
+    choices.replaceChildren();
+    panel.hidden=literal.hidden=false;
+    literalText=text;
+    label.textContent="No project workflow matches "+text.split(/\s/,1)[0]+".";
+  }
+  function refresh() {
+    const match=parts();
+    if (!match || (match[2] && !/^\s/.test(match[2])) || match[1]==="model" || !owner()) return close();
+    panel.hidden=false;
+    if (open) { if (names) render(); return; }
+    open=true;
+    literal.hidden=true;
+    label.textContent="Finding project workflows…";
+    post("listWorkflowChoices",{conversationKey:owner(),ticket:++ticket});
+  }
+  literal.onclick=()=>{ if (read()===literalText) sendText(literalText); };
+  field.addEventListener("keydown",event=>{
+    if (panel.hidden || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    const first=choices.firstElementChild;
+    if (event.key==="Escape") close();
+    else if (event.key==="ArrowDown" && first) first.focus();
+    else if (event.key==="Enter" && first) first.click();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  panel.onkeydown=event=>{
+    if (event.key==="Escape") { close(); field.focus(); }
+    else if (event.key==="ArrowDown" && event.target.nextElementSibling) event.target.nextElementSibling.focus();
+    else if (event.key==="ArrowUp") (event.target.previousElementSibling || field).focus();
+    else return;
+    event.preventDefault();
+  };
+  return {close,refresh,unmatched,
+    showAll(items) { names=items; open=true; panel.hidden=false; render(); },
+    receive(message) {
+      if (!open || message.ticket!==ticket || message.conversationKey!==owner()) return;
+      if (message.error) { close(); by("status").textContent=message.error; return; }
+      names=message.names;
+      render();
+    }
+  };
+}
 
 function workflowUI(by,post) {
   const memory=memoryControls(by,post);

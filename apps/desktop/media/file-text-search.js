@@ -164,7 +164,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     }
     for (const label of found.unavailable || []) unavailable.add(label);
     if (unavailable.size) status.textContent += " Unavailable: "+[...unavailable].join(", ")+".";
-    if (acceptFirst) { acceptFirst = false; results.querySelector("button")?.click(); }
+    if (acceptFirst) { acceptFirst = false; results.querySelector("details[open] button")?.click(); }
   }
   function fetchPage(query,next) {
     const scope = selectedPath ? {} : {folder:folder.value.trim() || undefined,fileGlob:pattern.value.trim() || undefined};
@@ -223,10 +223,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       render(found,query);
       if (selected >= 0) updatePosition();
       if (advance && !navigation.hidden && !dialog.open && previous === selected && matches[before]) choose(before);
-      else if (dialog.open && matches[before]) {
-        const row = matches[before].row;
-        (row.parentElement.open ? row : row.parentElement.querySelector("summary")).focus();
-      }
+      else if (dialog.open && matches[before]) resultFocus(matches[before].row).focus();
     } catch (error) {
       if (ticket !== generation) return;
       continuation = undefined;
@@ -245,12 +242,14 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   }
   by("previousMatch").onclick = () => step(-1);
   by("nextMatch").onclick = () => step(1);
+  function resultFocus(row) {
+    return row.closest("details:not([open])")?.querySelector("summary") || row;
+  }
   by("backToMatches").onclick = () => {
     if (!matches[selected]) return;
     dialog.showModal();
     results.scrollTop = scrollTop;
-    const row = matches[selected].row;
-    row.parentElement.open = true;
+    const row = resultFocus(matches[selected].row);
     row.focus({preventScroll:true});
     row.scrollIntoView({block:"nearest"});
   };
@@ -279,8 +278,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     if (!inField && index < 0) return;
     if (event.key === "Enter" && inField) {
       if (rows.length) rows[0].click();
-      else if (matches.length) choose(0);
-      else acceptFirst = true;
+      else if (!matches.length) acceptFirst = true;
     } else if (event.key === "ArrowDown" && rows.length) rows[Math.min(index+1,rows.length-1)].focus();
     else if (event.key === "ArrowUp" && index >= 0) (rows[index-1] || input).focus();
     else return;

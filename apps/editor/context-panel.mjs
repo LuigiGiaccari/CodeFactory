@@ -89,12 +89,25 @@ export function contextPanel(api,getEngine,post) {
       if (!controller.signal.aborted) post("mentionResults",{items:[],error:error.message,draftKey,request:message.request});
     }
   }
-  function report(change) {
+  function references() {
     const names=attachmentNames(attachments);
-    const items=Array.from(attachments,([id,a],i)=>({
+    return Array.from(attachments,([id,a],i)=>({
       id,kind:a.kind || "text",name:names[i],
       label:a.kind==="selection"?names[i]+" · lines "+a.startLine+"–"+a.endLine:names[i],
     }));
+  }
+  function selected(refs) {
+    if (refs===undefined) return attachments;
+    if (!Array.isArray(refs) || refs.length>8) throw Error("Review the retry attachments again.");
+    const subset=new Map();
+    for (const {id} of refs) {
+      if (!attachments.has(id)) throw Error("An original attachment is unavailable. Review the retry attachments again.");
+      subset.set(id,attachments.get(id));
+    }
+    return subset;
+  }
+  function report(change) {
+    const items=references();
     post("attached",{draftKey,name:items.map(item=>item.label).join(", "),items,...change,
       ...(removedAttachment && {undoRemoval:{id:removedAttachment.id,label:removedAttachment.label}})});
   }
@@ -226,24 +239,33 @@ export function contextPanel(api,getEngine,post) {
       return composer;
     },
     report,
-    receiptHeadings() {
-      const names=attachmentNames(attachments);
-      return Array.from(attachments.values(),(item,i)=>{
+    references,
+    receiptHeadings(refs) {
+      const subset=selected(refs), names=attachmentNames(subset);
+      return Array.from(subset.values(),(item,i)=>{
         if (names[i]===item.name) return null;
         if (item.kind==="image") return "Image: "+names[i]+" ("+item.width+"×"+item.height+")";
         if (item.kind==="selection") return "Selected code: "+names[i]+":"+item.startLine+"-"+item.endLine;
         return "Attachment: "+names[i];
       });
     },
-    hasImage:()=>Array.from(attachments.values()).some(item=>item.kind==="image"),
-    values() {
-      const items=Array.from(attachments.values());
+    hasImage:refs=>Array.from(selected(refs).values()).some(item=>item.kind==="image"),
+    values(refs) {
+      const items=Array.from(selected(refs).values());
       if (items.some(item=>item.kind==="missing")) throw Error("Reattach or remove the missing attachments before sending.");
       return items;
     },
     async sent() {
       if (savedTabs) await this.discardSavedTab();
       await reset();
+    },
+    async sentRetry(refs,keepIds=[]) {
+      const consumed=new Set(refs.map(ref=>ref.id).filter(id=>!keepIds.includes(id)));
+      if (!consumed.size) return;
+      const remaining=items=>new Map([...items].filter(([id])=>!consumed.has(id)));
+      // Undoing a different chip removal must not bring a consumed snapshot back.
+      const undo=removedAttachment && {...removedAttachment,previous:remaining(removedAttachment.previous)};
+      await replace(remaining(attachments),undo);
     },
     async handle(message,workspace) {
       switch (message.type) {

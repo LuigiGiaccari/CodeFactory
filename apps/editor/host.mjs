@@ -102,11 +102,11 @@ export function createChatHost(api) {
     const key = conversationKey;
     try {
       if (!workspace || typeof message.prompt !== "string" || message.prompt.length > 200000 ||
-          (!message.contextOnly && !message.prompt.trim() && !context.hasImage())) return;
+          (!message.contextOnly && !message.prompt.trim() && !context.hasImage(message.retryAttachments))) return;
       const instance = await getEngine();
       const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
         responseDetail,customizations:draftCustomizations,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
-        model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(),
+        model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(message.retryAttachments),
         editorTools:api.editorContext?.tools,signal:controller.signal});
       if (key === conversationKey && !controller.signal.aborted) {
         post("contextEstimate",{ticket:message.ticket,...estimate});
@@ -754,6 +754,13 @@ export function createChatHost(api) {
         } finally { activeUsageSession=undefined; }
         await refresh();
         post("notice",{text:result.compacted ? (message.throughTurn ? "Summarized through turn "+message.throughTurn+"." : "Context compacted.") : "No earlier turns to compact."});
+      } else if (message.type === "listWorkflowChoices") {
+        if (!workspace || message.conversationKey!==conversationKey) return;
+        const reply={conversationKey,ticket:message.ticket};
+        try {
+          const instance=await getEngine();
+          post("workflowChoices",{...reply,names:await instance.listWorkflows({workspace})});
+        } catch (error) { post("workflowChoices",{...reply,error:error.message}); }
       } else if (message.type === "expandWorkflow") {
         if (!workspace || message.conversationKey!==conversationKey) return;
         const reply={conversationKey,ticket:message.ticket};
@@ -1026,7 +1033,9 @@ export function createChatHost(api) {
         await resume(instance,message.sessionId,message.focusIndex,message.focusText);
       } else if (message.type === "run" || message.type==="executePlan") {
         const scheduledId = message[scheduledTrigger];
-        const useDraftAttachments = message.type === "run" && !message.queued && message.resumeFailedTurn === undefined;
+        const usesAttachments = message.type === "run" && !message.queued && message.resumeFailedTurn === undefined;
+        const retryAttachments=message.retryAttachments;
+        const attemptedAttachments=usesAttachments ? retryAttachments ?? context.references() : [];
         if (scheduledId && (message.conversationKey !== conversationKey || lifetime.signal.aborted)) return;
         if (message.type==="run" && typeof message.prompt !== "string") return;
         if (message.type==="run" && message.prompt.length>200000) {
@@ -1060,7 +1069,7 @@ export function createChatHost(api) {
         }
         const toolApproval = (title, proposal) => approval(() => api.approveTool(title,proposal,controller.signal));
         try {
-          if (message.type==="run" && !message.prompt.trim() && !(api.imageDrafts && context.hasImage()))
+          if (message.type==="run" && !message.prompt.trim() && !(usesAttachments && api.imageDrafts && context.hasImage(retryAttachments)))
             throw Error("Enter a message or attach an image before sending.");
           const instance = await getEngine();
           controller.signal.throwIfAborted();
@@ -1088,8 +1097,8 @@ export function createChatHost(api) {
             actPermissions:await permissionsForNewTurn(instance),
             responseDetail,
             executePlan: message.type==="executePlan",
-            attachments: useDraftAttachments ? context.values() : [],
-            attachmentHeadings: useDraftAttachments ? context.receiptHeadings() : undefined,
+            attachments: usesAttachments ? context.values(retryAttachments) : [],
+            attachmentHeadings: usesAttachments ? context.receiptHeadings(retryAttachments) : undefined,
             editorTools: api.editorContext?.tools,
             rememberModel:typeof message.model === "string",
             model: message.model || undefined,
@@ -1136,7 +1145,8 @@ export function createChatHost(api) {
           if (message.type==="run") userMessageIndex = result.userMessageIndex;
           if (result.cost) post("cost", { cost: result.cost });
           if (!streamed && result.text) post("delta", { text: result.text });
-          if (useDraftAttachments) await context.sent();
+          if (usesAttachments && retryAttachments===undefined) await context.sent();
+          else if (usesAttachments) await context.sentRetry(retryAttachments,message.keepDraftAttachmentIds);
           await refreshSession(result.sessionId);
         } catch (error) {
           if (error.providerReportUnavailable) post("notice",{text:"Could not save the local provider failure report."});
@@ -1156,7 +1166,7 @@ export function createChatHost(api) {
             outcome = controller.signal.aborted || error.code==="BUDGET_REACHED" ? "cancelled" : "failed";
             if (outcome === "failed" && engine && error.sessionId)
               void reportFailedTurn(engine,error,error.sessionId,conversationKey);
-            if (message.type==="run") post("sendFailed",{prompt:message.prompt,index:error.userMessageIndex,sideQuestion:message.sideQuestion === true,
+            if (message.type==="run") post("sendFailed",{prompt:message.prompt,index:error.userMessageIndex,sideQuestion:message.sideQuestion === true,attachments:attemptedAttachments,
               ...(outcome === "failed" && {problem:String(error.message || "Conversation turn failed.")})});
           }
           throw error;

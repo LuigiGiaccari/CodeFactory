@@ -73,6 +73,7 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar .attention-review { flex:none; padding:3px 5px; background:transparent; border:1px solid var(--side-edge); font:500 var(--type-meta) var(--ui) }
 #projectReadFolders label { display:block; margin:.4rem 0; overflow-wrap:anywhere }
 #multiFolderDialog { max-width:min(36rem,90vw) }
+#projectPrimary { display:block; width:100%; margin:.35rem 0 1rem }
 #multiFolderDialog fieldset { margin-bottom:1rem }
 #projectChatSearch,#projectSearchScope { width:100%; min-width:0; margin:4px 0; padding:6px 8px; border:1px solid var(--side-edge); border-radius:5px; font:inherit; font-size:.8rem }
 #sideProjectsPane #projectChats .project-snippet { margin-top:4px; white-space:normal; overflow-wrap:anywhere; line-height:1.35; font-weight:400 }
@@ -209,6 +210,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 .file-repository:not([hidden]) { margin:8px 0 }
 #fileTextResults { max-height:48vh; overflow:auto }
 .file-text-group { padding:8px 0 }
+#chatSearchNavigation:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; padding:4px 8px; border-bottom:1px solid var(--side-edge) }
+#chatSearchNavigation button { font:500 var(--type-meta) var(--ui); padding:3px 6px }
+#chatSearchPosition { color:var(--secondary); font-size:var(--type-meta); overflow-wrap:anywhere; margin-inline-end:auto }
 .file-text-group + .file-text-group { border-top:1px solid var(--side-edge) }
 .file-text-group summary { display:flex; align-items:baseline; gap:7px; cursor:pointer; padding:4px 6px; border-radius:4px; font:500 var(--type-control) var(--ui) }
 .file-text-group summary::before { content:""; align-self:center; width:6px; height:6px; flex:none; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg) }

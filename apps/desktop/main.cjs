@@ -818,7 +818,7 @@ async function initialize() {
   async function multiFolderDraft(project,folder,request) {
     if (request.readFolders === undefined) return;
     if (!request.newChat || request.sessionId || request.treeId || !Array.isArray(request.readFolders) ||
-        !request.readFolders.length || request.readFolders.some(dir => !project.folders.includes(dir)))
+        !request.readFolders.length || request.readFolders.some(dir => dir===folder || !project.folders.includes(dir)))
       throw Error("Choose additional folders from this project for a new conversation.");
     return createProjectConversation({home:projectHome(dataHome(),project),
       preferencesHome:dataHome(),workspace:folder,folders:request.readFolders});
@@ -957,16 +957,19 @@ async function initialize() {
     if (peer) {
       peer.send({type:"showAttentionConversation"});
       focusChat(peer);
-      if (Number.isSafeInteger(focusIndex) && !peer.host.isRunning())
+      if (Number.isSafeInteger(focusIndex) && !peer.host.isRunning()) {
+        peer.sidebarSearchRequest=request;
         await peer.host.handle({type:"resume",sessionId,focusIndex,focusText});
+      }
       return peer;
     }
     if (!busy) {
       origin.send({type:"showConversationTab"});
+      origin.sidebarSearchRequest=request;
       await origin.host.handle(request);
       return origin;
     }
-    const target = {projectId,folder,treeId,sessionId,focusIndex,focusText};
+    const target = {projectId,folder,treeId,sessionId,focusIndex,focusText,searchContext:request.searchContext};
     const key = JSON.stringify([projectId,folder,treeId,sessionId]);
     if (openingConversations.has(key)) return openingConversations.get(key);
     const open = async () => {
@@ -1350,6 +1353,12 @@ async function initialize() {
           if (chat.fileScope.roots.length) msg.fileRepositories = searchRepositories(chat.fileScope.workspace,chat.fileScope.roots);
         }
         if (msg.type === "resumed" || msg.type === "clear") {
+          if (msg.type==="resumed") {
+            const request=chat.sidebarSearchRequest || chat.initialSession;
+            if (request?.searchContext && request.sessionId===msg.sessionId && request.focusIndex===msg.focusIndex)
+              msg.searchContext=request.searchContext;
+            chat.sidebarSearchRequest=undefined;
+          }
           chat.fileSearch?.abort();
           chat.fileScope = undefined;
           if (chat.preview?.repository) chat.pendingPreview = chat.previewId = chat.preview = undefined;
