@@ -105,7 +105,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.ok(await timeAt(renewed.nextAt).evaluate(time=>document.activeElement===time));
     await first.getByRole("button",{name:"Edit follow-up"}).click();
     const message=manager.getByLabel("Message",{exact:true}), runs=manager.getByLabel("Runs remaining");
-    const interval=manager.getByLabel("Minutes between runs");
+    const interval=manager.getByLabel("Interval (minutes)");
     assert.equal(await message.inputValue(),renewed.prompt);
     await message.fill("Review the weekly release report.");
     await runs.fill("1");

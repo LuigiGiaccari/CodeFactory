@@ -20,9 +20,14 @@ exports.verify=async (frame,expected)=>{
   await frame.locator("#gitReviewRef").fill("HEAD");
   await frame.locator("#runGitReview").click();
   const result=frame.locator("#gitReviewResults");
-  await result.getByRole("link",{name:"workflow.txt:1"}).click();
-  assert.equal(await result.locator("pre mark").innerText(),"+"+expected);
+  const disclosure=result.getByRole("button",{name:"Show diff"});
+  await disclosure.click();
+  const cited=result.locator(".cited-line");
+  assert.equal(await cited.locator("code").innerText(),expected);
+  assert.equal(await cited.locator("span").innerText(),"+");
   assert.match(await frame.locator("#gitReviewStatus").textContent(),/file changes reviewed/);
-  await result.getByRole("button",{name:"Open current file at line 1"}).click();
+  await result.getByRole("button",{name:"Hide diff"}).click();
+  assert.equal(await cited.isVisible(),false);
+  await result.getByRole("link",{name:"workflow.txt:1"}).click();
   await frame.locator("#gitReviewDialog").waitFor({state:"hidden"});
 };

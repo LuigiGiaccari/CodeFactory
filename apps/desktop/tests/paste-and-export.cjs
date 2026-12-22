@@ -41,7 +41,9 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   await paste(raw,5);
   const firstLabel=await list.locator("summary").textContent();
   assert.match(firstLabel,/\d+ words/);
-  assert.equal(await input.inputValue(),"Why? ["+firstLabel+"] end");
+  const marker=await list.locator(".paste-number").textContent();
+  assert.equal(await list.locator(".paste-name").textContent(),"## Assistant");
+  assert.equal(await input.inputValue(),"Why? "+marker+" end");
   await input.press("Control+Shift+Enter");
   assert.equal(await page.locator("#expandPrompt").getAttribute("aria-expanded"),"true");
   await list.locator("summary").click();

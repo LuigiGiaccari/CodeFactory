@@ -229,7 +229,7 @@ async function main() {
     await require("./attachment-batch-and-revision.cjs").verify({app,page,root:one,calls,openReview,send,waitIdle,pass});
     await require("./scheduled-draft.cjs")(page,()=>selectPath(app,page,"#attach",attached));
     pass("Scheduling keeps the folded draft, checks its length and shows which attachments stay in the composer");
-    await require("./customization-rescan.cjs")(page,one);
+    await require("./customization-rescan.cjs")(app,page,one);
     pass("Rescanning preserves pending skills and agent, identifies removed files and keeps cancelled choices private");
 
     const denied=path.join(one,"existing.txt"); await fs.writeFile(denied,priorText);

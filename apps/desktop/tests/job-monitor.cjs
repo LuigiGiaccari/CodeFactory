@@ -11,6 +11,14 @@ module.exports = async function inspectMonitor(app,page,{watch,first,failed,work
     await toggle.filter({hasText:"Background job failed · exit 3"}).waitFor();
     await toggle.click();
     await output.filter({hasText:"Background check failed"}).waitFor();
+    const expand=panel.getByRole("button",{name:"Expand log"});
+    const width=(await panel.boundingBox()).width;
+    await expand.press("Enter");
+    assert.equal(await expand.getAttribute("aria-pressed"),"true");
+    assert.ok((await panel.boundingBox()).width>width || await page.locator(".transcript-pane").isHidden());
+    await expand.press("Enter");
+    assert.equal(await expand.getAttribute("aria-pressed"),"false");
+    assert.ok(await page.locator(".transcript-pane").isVisible());
     await page.locator("#prompt").fill("What failed on this line?");
     const ref = output.locator(".source-location");
     await ref.waitFor();
