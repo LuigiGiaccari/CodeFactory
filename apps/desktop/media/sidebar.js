@@ -86,6 +86,8 @@
   const previewInk = by("sidePreviewInk");
   const syntaxText = by("sideSyntax");
   const lineNumbers = by("sideLineNumbers");
+  const wrapButton = by("sideWrapLines");
+  let preferWrap = draftStorage.getItem("codefactory.dockedWrap") !== "off";
   const turnReview = by("sideTurnReview");
   const turnDiff = by("sideTurnDiff");
   const fileHistory = createFileHistory(by("sideFileBack"),by("sideFileForward"),restoreFileLocation);
@@ -325,6 +327,10 @@
     }
     for (const [tool, button] of Object.entries(railButtons)) {
       button.setAttribute("aria-expanded", String(tool === name));
+      if (tool === "files" || tool === "browser") {
+        const action = tool === name ? "Close" : "Open";
+        button.setAttribute("aria-label",action + (tool === "files" ? " Files" : " Browser") + " on right");
+      }
     }
   }
   function closeProjectTool(restoreFocus = false) {
@@ -933,6 +939,11 @@
       const count=lastIndex-firstIndex+1;
       selectedRows=count;
       previewInk.style.setProperty("--selection-row",firstIndex);
+      if (filePreview.wrap === "soft") {
+        const top = linePosition(firstIndex);
+        previewInk.style.setProperty("--wrapped-top",top+"px");
+        previewInk.style.setProperty("--wrapped-height",(linePosition(lastIndex+1)-top)+"px");
+      }
       message="Lines "+(first+firstIndex)+"–"+(first+lastIndex)+" · "+count+" of 256 lines";
       label=(selectedRepositoryLabel && selectedRepository ? selectedRepositoryLabel+" / " : "")+
         selectedFile+" · lines "+(first+firstIndex)+"–"+(first+lastIndex);
@@ -948,6 +959,7 @@
       }
     }
     previewInk.style.setProperty("--selection-lines",selectedRows);
+    if (!selectedRows) previewInk.style.removeProperty("--wrapped-height");
     by("sidePreviewPane").toggleAttribute("data-selection",selectedRows>0);
     by("sideSelectionCount").textContent=message;
     const reason = locked ? "Wait for the current turn to finish." : addingSelection ? "Attaching the selection…" :
@@ -976,7 +988,7 @@
     const {first,offsets}=previewLines;
     filePreview.focus();
     filePreview.setSelectionRange(offsets[start-first],offsets[end-first+1] ?? filePreview.value.length);
-    filePreview.scrollTop=Math.max(0,(start-first-1)*parseFloat(getComputedStyle(filePreview).lineHeight));
+    scrollToSourceLine(start-first);
     selectionChanged();
     return true;
   }
@@ -1023,7 +1035,8 @@
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
       else if (!fileReader.hidden && e.target !== addSelection && e.target !== askSelection && !by("sidePinFile").contains(e.target) &&
-          !backToChat.contains(e.target) &&
+          !backToChat.contains(e.target) && !wrapButton.contains(e.target) && !by("toggleFileDock").contains(e.target) &&
+          e.target !== by("fileTreeDivider") &&
           !by("centralTabs").contains(e.target) &&
           !inFilePicker(e.target) && !by("sideFindFile").contains(e.target) &&
           !by("sideFileTabs").contains(e.target) && !by("sideRange").contains(e.target) && !pageControls.contains(e.target) &&
@@ -1164,8 +1177,71 @@
     filePreview.classList.toggle("syntax-visible", painted);
     alignPreviewInk();
   }
+  function renderGutter() {
+    if (!previewLines) { lineNumbers.replaceChildren(); return; }
+    const {first,lineCount} = previewLines;
+    if (filePreview.wrap === "off") {
+      lineNumbers.textContent = Array.from({length:lineCount},(_,i)=>first+i).join("\n");
+      return;
+    }
+    // Let Chromium lay out each source line at exactly the textarea's text width.
+    // This also handles tabs, wide glyphs and continuation rows after resizing.
+    const lines = filePreview.value.split("\n");
+    const rows = lines.slice(0,lineCount).map((text,index) => {
+      const row = document.createElement("span");
+      row.className = "wrapped-line";
+      row.dataset.number = first+index;
+      row.textContent = text;
+      return row;
+    });
+    lineNumbers.replaceChildren(...rows);
+    syncWrapWidth();
+  }
+  function syncWrapWidth() {
+    if (filePreview.wrap !== "soft") return;
+    filePreview.parentElement.style.setProperty("--wrap-width",filePreview.clientWidth+"px");
+    updateSelection();
+    alignPreviewInk();
+  }
+  new ResizeObserver(syncWrapWidth).observe(filePreview);
+  function linePosition(index) {
+    const first = lineNumbers.firstElementChild;
+    if (!first) return index * parseFloat(getComputedStyle(filePreview).lineHeight);
+    const row = lineNumbers.children[index], last = lineNumbers.lastElementChild;
+    return (row ? row.offsetTop : last.offsetTop+last.offsetHeight) - first.offsetTop;
+  }
+  function scrollToSourceLine(index,column) {
+    let top = linePosition(index);
+    // A column near the end of a wrapped line can be several screens below its start.
+    const row = lineNumbers.children[index];
+    if (row?.firstChild && column > 0) {
+      const caret = document.createRange();
+      caret.setStart(row.firstChild,Math.min(column,row.firstChild.length));
+      caret.collapse(true);
+      const rect = caret.getClientRects()[0];
+      if (rect) top += rect.top - row.getBoundingClientRect().top;
+    }
+    filePreview.scrollTop=Math.max(0,top-parseFloat(getComputedStyle(filePreview).lineHeight));
+  }
+  function applyWrap(docked) {
+    const wrap = docked && preferWrap;
+    wrapButton.hidden = !docked;
+    wrapButton.setAttribute("aria-pressed",String(wrap));
+    if ((filePreview.wrap === "soft") === wrap) return;
+    filePreview.wrap = wrap ? "soft" : "off";
+    filePreview.parentElement.toggleAttribute("data-wrapped",wrap);
+    renderGutter();
+    updateSelection();
+    alignPreviewInk();
+  }
+  wrapButton.onclick = () => {
+    preferWrap = !preferWrap;
+    draftStorage.setItem("codefactory.dockedWrap",preferWrap ? "on" : "off");
+    applyWrap(true);
+  };
   function setDocked(docked) {
     treeSplit.set(docked);
+    applyWrap(docked);
     const button = by("toggleFileDock");
     button.setAttribute("aria-pressed",String(docked));
     label(button,docked ? "Return preview to center" : "Preview below tree");
@@ -1332,9 +1408,9 @@
       const offsets=[0];
       for (let i=0;i<lines.length-1;i++) offsets.push(offsets[i]+lines[i].length+1);
       const lastComplete=result.lastLine ?? (filePreview.value ? lines.length-Number(!lines.at(-1) || result.truncated) : 0);
-      previewLines={first:firstLine,last:lastComplete,offsets,eof:!result.truncated || result.hasNext===false};
+      previewLines={first:firstLine,last:lastComplete,lineCount,offsets,eof:!result.truncated || result.hasNext===false};
       lineNumbers.parentElement.style.setProperty("--gutter-width", Math.max(4, String(firstLine + lineCount - 1).length + 2) + "ch");
-      lineNumbers.textContent = Array.from({length:lineCount}, (_, index) => firstLine + index).join("\n");
+      renderGutter();
       filePreview.scrollTop = lineNumbers.scrollTop = top;
       filePreview.scrollLeft = left;
       previewId = result.previewId;
@@ -1372,8 +1448,7 @@
         if (range) {
           filePreview.setSelectionRange(range.start,range.end);
           highlighted = range.end > range.start;
-          const height = parseFloat(getComputedStyle(filePreview).lineHeight);
-          filePreview.scrollTop = Math.max(0,(range.line - 2) * height);
+          scrollToSourceLine(range.line-1,range.prefix?.length);
           if (range.prefix && filePreview.scrollWidth > filePreview.clientWidth) {
             const measure = document.createElement("span");
             measure.className = "file-column-measure";
@@ -1709,6 +1784,7 @@
       if (renameDialog.open) closeRename();
       by("sideOrganizeStatus").textContent = "";
       by("sideFileWorkspace").textContent = m.workspace;
+      by("sideFileWorkspace").title = m.workspace;
       sessionItems = [];
       restartOrigin = returnToRestart = undefined;
       showRestartLinks();

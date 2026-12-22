@@ -21,14 +21,65 @@ function createProjectDiffs(by, request, errorText) {
   }
   rawToggle.onclick = () => setRaw(raw.hidden);
 
+  // Align words and punctuation on paired replacement lines. Bound the work on
+  // minified sources; those lines still have their full +/- row treatment.
+  function emphasizeReplacement(before, after) {
+    if (before.textContent.length > 4096 || after.textContent.length > 4096) return;
+    const tokenize = text => text.match(/[\p{L}\p{M}\p{N}_$]+|\s+|[^\s]/gu) || [];
+    const old = tokenize(before.textContent), next = tokenize(after.textContent);
+    const stride = next.length + 1, cells = (old.length + 1) * stride;
+    if (!old.length || !next.length || cells > 16384) return;
+    const lengths = new Uint16Array(cells);
+    for (let i = old.length - 1; i >= 0; i--) {
+      for (let j = next.length - 1; j >= 0; j--) {
+        const k = i * stride + j;
+        lengths[k] = old[i] === next[j] ? 1 + lengths[k + stride + 1] : Math.max(lengths[k + stride], lengths[k + 1]);
+      }
+    }
+    if (!lengths[0]) return;
+    const oldMatches = new Set(), newMatches = new Set();
+    let i = 0, j = 0;
+    while (i < old.length && j < next.length) {
+      if (old[i] === next[j]) {
+        oldMatches.add(i++);
+        newMatches.add(j++);
+      } else if (lengths[(i + 1) * stride + j] > lengths[i * stride + j + 1]) i++;
+      else j++;
+    }
+    // Whitespace alone is not a useful anchor for unrelated replacements.
+    if (![...oldMatches].some(index => old[index].trim())) return;
+    for (const [code,tokens,matched] of [[before,old,oldMatches],[after,next,newMatches]]) {
+      const content = document.createDocumentFragment();
+      for (let start = 0; start < tokens.length;) {
+        const unchanged = matched.has(start);
+        let end = start + 1;
+        while (end < tokens.length && matched.has(end) === unchanged) end++;
+        const text = tokens.slice(start,end).join("");
+        if (unchanged) content.append(text);
+        else {
+          const mark = document.createElement("mark");
+          mark.textContent = text;
+          content.append(mark);
+        }
+        start = end;
+      }
+      code.replaceChildren(content);
+    }
+  }
+
   function showDiff(diff) {
     const lines = diff.replace(/\n$/,"").split(/\r?\n/);
     const rows = document.createDocumentFragment();
-    let inHunk = false;
+    let inHunk = false, oldLine, newLine;
+    let removed = [], replacement = 0;
     for (const line of lines) {
       const range = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
       if (range) {
         inHunk = true;
+        oldLine = Number(range[1]);
+        newLine = Number(range[3]);
+        removed = [];
+        replacement = 0;
         const deletion = range[4] === "0";
         const first = Number(range[deletion ? 1 : 3]), count = Number(range[deletion ? 2 : 4] ?? 1);
         const heading = document.createElement("h3");
@@ -36,7 +87,13 @@ function createProjectDiffs(by, request, errorText) {
         const label = count === 1 ? "Line" : "Lines";
         const numbers = count === 1 ? String(first) : first + "–" + (first + count - 1);
         heading.textContent = (deletion ? "Removed " + label.toLowerCase() : label) + " " + numbers;
-        rows.append(heading);
+        const header = document.createElement("div");
+        header.className = "diff-columns";
+        const old = document.createElement("span"), current = document.createElement("span");
+        old.textContent = "Old";
+        current.textContent = "New";
+        header.append(old,current,heading);
+        rows.append(header);
       } else if (line.startsWith("diff --git ")) {
         inHunk = false;
       } else if (inHunk) {
@@ -45,10 +102,18 @@ function createProjectDiffs(by, request, errorText) {
           row.className = "diff-code";
           if (line[0] === "+") row.classList.add("diff-add");
           if (line[0] === "-") row.classList.add("diff-remove");
+          const old = document.createElement("span"), current = document.createElement("span");
+          old.className = "diff-old-line";
+          current.className = "diff-new-line";
+          if (line[0] !== "+") old.textContent = oldLine++;
+          if (line[0] !== "-") current.textContent = newLine++;
           const sign = document.createElement("span"), code = document.createElement("code");
           sign.textContent = line[0];
           code.textContent = line.slice(1);
-          row.append(sign,code);
+          if (line[0] === "-") removed.push(code);
+          else if (line[0] === "+" && replacement < removed.length) emphasizeReplacement(removed[replacement++],code);
+          else if (line[0] === " ") { removed = []; replacement = 0; }
+          row.append(old,current,sign,code);
         } else {
           row.className = "diff-note";
           row.textContent = line;

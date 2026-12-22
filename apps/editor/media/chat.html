@@ -91,7 +91,7 @@
 </dialog>
 <dialog id="insightsDialog" aria-labelledby="insightsHeading">
   <div class="insights-titlebar"><h2 id="insightsHeading">Conversation usage</h2>
-    <button id="closeInsights" type="button" aria-label="Close conversation usage" title="Close conversation usage"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button>
+    <button id="closeInsights" class="dialog-close" type="button" aria-label="Close conversation usage" title="Close conversation usage"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button>
   </div>
   <div class="insights-body">
   <h3 id="insightOverviewHeading" class="usage-scope-heading">This conversation</h3>
@@ -240,7 +240,7 @@
   <div class="tools"><button id="cancelPermissions" type="button">Cancel</button><button id="savePermissions" type="button" disabled>Apply</button></div>
 </dialog>
 <dialog id="modelDialog" aria-labelledby="modelHeading" data-dismiss-on-escape>
-  <div class="model-top"><h2 id="modelHeading">Choose a model</h2><button id="closeModels" type="button" aria-label="Close model picker">Close</button></div>
+  <div class="model-top"><h2 id="modelHeading">Choose a model</h2><button id="closeModels" class="dialog-close" type="button" aria-label="Close model picker" title="Close model picker"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button></div>
   <button id="modelAutomatic" type="button" aria-pressed="true"><span class="model-name">Automatic model</span><span class="model-description">Let the routing profile choose a model for each request.</span></button>
   <div id="modelFilters" role="group" aria-label="Filter models">
     <button type="button" data-filter="all" aria-pressed="true">All</button>

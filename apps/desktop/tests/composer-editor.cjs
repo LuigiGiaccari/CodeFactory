@@ -4,7 +4,7 @@ const path=require("node:path");
 const {longModel}=require("../../../tests/model-picker-fixture.cjs");
 
 module.exports=async function verifyComposer(app,page,workspace,requests) {
-  const prompt=page.locator("#prompt"),expand=page.locator("#expandPrompt"),expected=page.locator("#expectedModel");
+  const prompt=page.locator("#prompt"),expand=page.locator("#expandPrompt"),model=page.locator("#models");
   const original=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getContentSize());
   const resize=async size=>{
     await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),size);
@@ -40,12 +40,12 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
   const requestCount=requests.length;
   try {
     await prompt.fill(sample);
-    await expected.filter({hasText:"Expected model · sample"}).waitFor();
+    await model.filter({hasText:"Auto · sample"}).waitFor();
     await resize([460,480]);
     const text="/model sample review "+"word ".repeat(35);
     await prompt.fill(text);
-    await page.waitForFunction(()=>document.querySelector("#expectedModel").getAttribute("aria-controls")==="prompt");
-    const layout=()=>page.evaluate(()=>["#prompt","#expectedModel","#send"].map(id=>{
+    await model.filter({hasText:"Draft · sample"}).waitFor();
+    const layout=()=>page.evaluate(()=>["#prompt","#models","#send"].map(id=>{
       const {x,y,width,height}=document.querySelector(id).getBoundingClientRect();
       return [x,y,width,height];
     }));
@@ -54,29 +54,32 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     await prompt.fill(longDraft);
     await prompt.evaluate(el=>el.setSelectionRange(el.value.length-6,el.value.length,"backward"));
     assert.deepEqual(await layout(),initial,"Starting another estimate displaced the composer");
-    await expected.filter({hasText:longModel}).waitFor();
+    await model.filter({hasText:longModel}).waitFor();
+    assert.equal(await model.getAttribute("aria-busy"),"false");
+    assert.equal(await model.evaluate(el=>getComputedStyle(el,"::before").content.includes("Draft model")),true);
     assert.deepEqual(await layout(),initial,"A long routed model changed the composer geometry");
     assert.deepEqual(await prompt.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd,el.selectionDirection,el===document.activeElement]),
       [longDraft,longDraft.length-6,longDraft.length,"backward",true]);
     assert.equal(await page.locator("#models").evaluate(el=>el.value),"");
     await prompt.fill("  /model quick-edit review the draft");
-    await expected.click();
+    await model.click();
+    await page.getByRole("button",{name:"Edit model in prompt"}).click();
     await page.waitForFunction(()=>{
       const el=document.querySelector("#prompt");
       return document.activeElement===el && el.value.slice(el.selectionStart,el.selectionEnd)==="quick-edit";
     });
     await prompt.fill(sample);
-    await expected.filter({hasText:"Expected model · sample"}).waitFor();
+    await model.filter({hasText:"Auto · sample"}).waitFor();
     await resize([1180,720]);
-    await expected.click();
+    await model.click();
     await choose("quick-edit");
-    await expected.filter({hasText:"Expected model · quick-edit"}).waitFor();
+    await page.waitForFunction(()=>document.querySelector("#models").title==="Expected model · quick-edit");
     assert.equal(await prompt.inputValue(),sample);
-    await expected.click();
+    await model.click();
     await choose("unpriced");
     const overBudgetDraft = "Review the draft. ".repeat(4000);
     await prompt.fill(overBudgetDraft);
-    await expected.filter({hasText:"Model context exceeded"}).waitFor();
+    await model.filter({hasText:"Model context exceeded"}).waitFor();
     const usage = page.getByRole("button",{name:"Next request · Over context limit. View conversation usage"});
     await usage.press("Enter");
     await page.locator("#insightsDialog[open] #insightContext").filter({hasText:/estimated input tokens of .+ usable/}).waitFor();
@@ -84,7 +87,8 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     assert.equal(await page.locator("#usageContextMeter").evaluate(el=>el.value),1);
     await page.locator("#closeInsights").click();
     assert.ok(await usage.evaluate(button=>button===document.activeElement));
-    await expected.click();
+    await model.click();
+    await page.getByRole("button",{name:"Show models that fit"}).click();
     const fit = page.getByRole("button",{name:"Fits this draft",exact:true});
     assert.equal(await fit.getAttribute("aria-pressed"),"true");
     const choices = page.locator("#modelList .model-row");
@@ -119,24 +123,26 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     }
     await fit.click();
     await choose("quick-edit");
-    await expected.filter({hasText:"Expected model · quick-edit"}).waitFor();
+    await page.waitForFunction(()=>document.querySelector("#models").title==="Expected model · quick-edit");
     assert.equal(await prompt.inputValue(),overBudgetDraft);
     assert.ok(await attachment.isVisible());
-    await expected.click();
+    await model.click();
     await page.locator("#modelAutomatic").click();
     await prompt.fill("  /model unavailable-id check the search");
-    await expected.filter({hasText:"Model estimate unavailable"}).waitFor();
-    await expected.click();
+    await model.filter({hasText:"Model estimate unavailable"}).waitFor();
+    await model.click();
+    await page.getByRole("button",{name:"Edit model in prompt"}).click();
     assert.equal(await prompt.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),"unavailable-id");
     await page.keyboard.insertText("quick-edit");
     assert.equal(await prompt.inputValue(),"  /model quick-edit check the search");
-    await expected.filter({hasText:"Expected model · quick-edit"}).waitFor();
-    await expected.click();
+    await page.waitForFunction(()=>document.querySelector("#models").title==="Expected model · quick-edit");
+    await model.click();
+    await page.getByRole("button",{name:"Edit model in prompt"}).click();
     assert.equal(await prompt.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),"quick-edit");
     await prompt.fill(sample);
     for (const [width,height] of [[1180,720],[460,480]]) {
       await resize([width,height]);
-      await expected.filter({hasText:"Expected model · sample"}).waitFor();
+      await model.filter({hasText:"Auto · sample"}).waitFor();
       const docked=await prompt.boundingBox();
       const selection=[7,32,"backward"];
       await prompt.evaluate((el,selection)=>{el.focus();el.setSelectionRange(...selection);},selection);
