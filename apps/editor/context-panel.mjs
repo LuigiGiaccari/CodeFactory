@@ -184,6 +184,7 @@ export function contextPanel(api,getEngine,post) {
       if (!savedTabs || !restoredTabs.has(draftKey)) return;
       await savedTabs.updateTab(draftKey,draftWorkspace,restoredTabs.get(draftKey),new Map());
       restoredTabs.delete(draftKey);
+      return {draftKey,hasText:false,hasAttachments:false};
     },
     reset,
     async attachmentDrafts(sessions,markText) {

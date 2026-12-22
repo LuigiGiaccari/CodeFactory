@@ -872,6 +872,7 @@
     searchTimer = setTimeout(() => loadSearchPage(ticket,query),140);
   }
   function refreshSessions(items) {
+    items=items.filter(item=>!item.firstDraftEmpty);
     const changed = items.length !== sessionItems.length || items.some((item,index) =>
       item.sessionId !== sessionItems[index]?.sessionId || item.updatedAt !== sessionItems[index]?.updatedAt ||
       item.title !== sessionItems[index]?.title || item.pinned !== sessionItems[index]?.pinned);

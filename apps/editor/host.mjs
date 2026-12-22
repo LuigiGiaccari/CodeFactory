@@ -8,6 +8,7 @@ export function createChatHost(api) {
   let workspace;
   let busy;
   let sessionId, activeJobSession, activeUsageSession;
+  let firstDraft=false;
   let gitReviewEvidence;
   // Improving a New draft can create a metered session before its first turn.
   // Keep that draft reachable when another conversation becomes selected.
@@ -125,6 +126,7 @@ export function createChatHost(api) {
     eligibleTurn = undefined;
     followups = true;
     sessionId = id;
+    firstDraft=false;
     draftPermissions = undefined;
     displayedDraftPermissions = undefined;
     conversationKey = randomUUID();
@@ -208,6 +210,7 @@ export function createChatHost(api) {
     if (resumed) post("resumed",resumed);
     const instance = await getEngine();
     const records = workspace ? await instance.sessions(workspace,sessionId) : [];
+    firstDraft=records.some(record=>record.sessionId===sessionId && record.firstDraft);
     const sessions = records.filter(record=>!record.promptDraft);
     const hidden = records.some(record=>record.promptDraft && record.sessionId===sessionId);
     if (hidden) await rememberPromptDraft(sessionId);
@@ -355,6 +358,11 @@ export function createChatHost(api) {
   async function dispatch(message) {
     try {
       if (message.type==="adoptSavedTabComposer") return await context.finishRestore(message.draftKey,message.id);
+      if (message.type==="firstDraftVisibility") {
+        if (firstDraft && message.conversationKey===conversationKey && typeof message.visible==="boolean")
+          await api.setFirstDraftVisibility?.(workspace,sessionId,message.visible);
+        return;
+      }
       if (await context.handle(message,workspace)) return;
       if (message.type === "setup") {
         const selected = await api.chooseProfile();
@@ -1405,7 +1413,9 @@ export function createChatHost(api) {
       }
       if (!id) throw Error("Choose a conversation to close.");
       if (composer) return context.saveTab(source,composer);
-      await context.discardSavedTab();
+      const discarded=await context.discardSavedTab();
+      if (discarded && firstDraft) await api.setFirstDraftVisibility(workspace,sessionId,false);
+      return discarded;
     });
   }
   return { handle, attachSelection, attachPastedImages, attachDroppedFiles, selectionTarget, closeSavedTab, discardAttachmentDraft:context.discardParked,

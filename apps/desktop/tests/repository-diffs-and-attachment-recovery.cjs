@@ -73,16 +73,18 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.match(await recovery.getAttribute("title"),/Shore.*observations\.txt/);
     assert.equal(await status.getByRole("button").count(),1);
     await recovery.click();
-    const preview=page.locator("#sideFilePreview");
     await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value.startsWith("Shore observation number 1\n"));
-    await preview.focus();
-    await preview.press("Control+Home");
-    await preview.press("Shift+End");
-    await page.locator("#attachHighlighted").click();
+    await page.getByText("Select by line number",{exact:true}).click();
+    await page.getByRole("spinbutton",{name:"First line"}).fill("1");
+    await page.getByRole("spinbutton",{name:"Last line"}).fill("1");
+    await page.locator("#sideRangeForm button").click();
+    await page.getByRole("button",{name:"Add selected lines to message"}).click();
     assert.equal(await page.locator("#prompt").inputValue(),"Compare the counts.");
     await page.getByRole("button",{name:"Preview count.txt",exact:true}).waitFor();
     await page.getByRole("button",{name:/^Preview .*observations\.txt/}).click();
-    await page.locator("#attachmentText").getByText("Shore observation number 1",{exact:true}).waitFor();
+    const attached=page.locator("#attachmentText");
+    await attached.waitFor();
+    assert.equal(await attached.textContent(),"Shore observation number 1\n");
     console.log("Mixed attachments kept the original draft and small file, offered a line picker only for the eligible oversized text file and attached its selected line.");
   } finally {
     if (app) await app.close();

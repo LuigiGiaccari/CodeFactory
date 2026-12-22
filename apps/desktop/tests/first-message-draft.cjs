@@ -41,8 +41,11 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     const launch=()=>launchCandidate({executablePath,env,timeout:30000});
     app=await launch();
     let page=await app.firstWindow();
+    await page.locator("#modelList [data-model=fixture]").waitFor({state:"attached",timeout:12000});
     await page.locator("#prompt").fill(other);
-    const peer=await openTab(app,()=>page.locator("#newConversationTab").click());
+    const peer=await openTab(app,()=>page.locator("#newConversationTab").click()).catch(async error=>{
+      throw Error("Could not open the secondary tab: "+(await page.locator("body").innerText()).slice(0,2400),{cause:error});
+    });
     const prompt=peer.locator("#prompt"),dialog=peer.locator("#closeConversationTabDialog");
     await prompt.fill(title+"\n");
     await prompt.evaluate((element,text)=>{
@@ -113,7 +116,48 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await withSession(home,workspace,session.sessionId,async record=>{
       assert.equal(record.messages.filter(message=>message.role==="user").length,1);
     });
-    console.log("The first secondary-tab draft survived a failed save and an app restart, restored the folded paste and attachment, and sent once from its Chats row.");
+    async function saveAnother(text,attach=false) {
+      const tab=await openTab(app,()=>page.locator("#newConversationTab").click());
+      await tab.locator("#prompt").fill(text);
+      if (attach) {
+        if (!await tab.locator("#attach").isVisible()) await tab.locator("#attachToggle").click();
+        await app.evaluate(({dialog},file)=>{
+          const original=dialog.showOpenDialog;
+          dialog.showOpenDialog=async()=>{
+            dialog.showOpenDialog=original;
+            return {canceled:false,filePaths:[file]};
+          };
+        },file);
+        await tab.locator("#attach").click();
+        await tab.getByRole("button",{name:"Preview release.txt"}).waitFor();
+      }
+      await tab.getByRole("button",{name:"Close conversation tab",exact:true}).click();
+      await Promise.all([tab.waitForEvent("close"),tab.getByRole("button",{name:"Save draft and close"}).click()]);
+      const button=page.locator("#sideSessionList button[data-session-id]").filter({hasText:text});
+      await button.getByText("Draft",{exact:true}).waitFor();
+      return '#sideSessionList button[data-session-id="'+(await button.getAttribute("data-session-id"))+'"]';
+    }
+    const discardRow=await saveAnother("Discard this first draft.");
+    const reopened=await openTab(app,()=>page.locator("#newConversationTab").click());
+    await reopened.locator(discardRow).click();
+    await reopened.waitForFunction(()=>document.querySelector("#prompt").value==="Discard this first draft.");
+    await reopened.getByRole("button",{name:"Close conversation tab",exact:true}).click();
+    await Promise.all([reopened.waitForEvent("close"),reopened.getByRole("button",{name:"Discard and close"}).click()]);
+    await page.locator(discardRow).waitFor({state:"detached"});
+    const clearRow=await saveAnother("Clear this first draft.",true);
+    await page.locator(clearRow).click();
+    await page.getByRole("button",{name:"Preview release.txt"}).waitFor();
+    await page.locator("#prompt").fill("");
+    await page.locator(clearRow).getByText("Draft",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"Remove release.txt"}).click();
+    await page.locator(clearRow).waitFor({state:"detached"});
+    await page.locator("#prompt").fill("I am still writing.");
+    await page.locator(clearRow).getByText("Draft",{exact:true}).waitFor();
+    await page.locator("#prompt").fill("");
+    await page.locator(clearRow).waitFor({state:"detached"});
+    await page.locator(row).click();
+    assert.deepEqual((await listSessions(home,workspace)).map(record=>record.sessionId),[session.sessionId]);
+    console.log("The first secondary-tab draft survived a failed save and restart, restored its folded paste and attachment, and sent once. Discarding a reopened draft removed its row. Clearing the main composer retained the row until the last attachment was removed and refilling restored it.");
   } finally {
     if (app) await app.close();
     if (provider.listening) await new Promise(resolve=>provider.close(resolve));

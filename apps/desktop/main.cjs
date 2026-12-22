@@ -1280,6 +1280,20 @@ async function initialize() {
         return stage(session.sessionId,save);
       },false,dataHome()));
     }
+    async function setFirstDraftVisibility(workspace,id,visible) {
+      const home=sessionHome(), projectId=currentProjectId, key=chat.workspaceKey;
+      const changed=await withWorktreeRun(home,workspace,()=>withSession(home,workspace,id,async(session,_root,save)=>{
+        if (!session.firstDraftTitle || !!session.firstDraftEmpty===!visible) return false;
+        if (visible) delete session.firstDraftEmpty;
+        else session.firstDraftEmpty=true;
+        await save();
+        return true;
+      }));
+      if (changed) {
+        await Promise.all([...conversations.values()].filter(other=>other.workspaceKey===key).map(other=>other.refreshHistory()));
+        announceProjectHistory(projectId,true);
+      }
+    }
     const reviews = new Set();
     function review(title,proposal,signal) {
       return reviewProposal(win,title,proposal,signal,window => {
@@ -1315,6 +1329,7 @@ async function initialize() {
       getSetupPermissions:secondary ? undefined : key => settings.setupActPermissions?.[key],
       setSetupPermissions:secondary ? undefined : (key,value) => save(s=>({setupActPermissions:{...s.setupActPermissions,[key]:value}})),
       publishFirstDraft:secondary ? publishFirstDraft : undefined,
+      setFirstDraftVisibility,
       draftAttachments: secondary ? undefined : primaryAttachments,
       savedTabDrafts: secondary ? primaryAttachments : undefined,
       imageDrafts: true,

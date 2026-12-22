@@ -46,7 +46,7 @@ function showSidebarStatus(button,row,draftHelp="",updated="") {
   const outcomes = {complete:["complete",row.reviewed ? "Reviewed" : "Ready for review"],
     failed:["failed","Failed"],cancelled:["stopped","Stopped"]};
   const [symbol,label] = live[row.status] ? [live[row.status],row.status] :
-    draftHelp ? ["draft","Unsent"] : outcomes[row.outcome] ||
+    row.firstDraft ? ["draft","Draft"] : draftHelp ? ["draft","Unsent"] : outcomes[row.outcome] ||
     (row.status === "Open" ? ["open","Open"] : ["saved","Saved"]);
   let status = button.querySelector(".side-row-status");
   if (!status) {
@@ -63,8 +63,8 @@ function showSidebarStatus(button,row,draftHelp="",updated="") {
     if (existing) existing.replaceWith(icon);
     else status.append(icon);
   }
-  // The existing draft marker already spells out Unsent.
-  if (symbol === "draft") delete status.dataset.label;
+  // Chats already has a visible marker. Project rows use the status label.
+  if (symbol === "draft" && draftHelp) delete status.dataset.label;
   else status.dataset.label = label;
   const description = draftHelp && live[row.status] ? label+" · "+draftHelp : draftHelp || label;
   button.setAttribute("aria-description",updated ? description+" · Updated "+updated : description);
