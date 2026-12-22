@@ -65,6 +65,15 @@ function createTranscriptFind(chat) {
       pre.scrollTop += box.top-viewport.top-(pre.clientHeight-box.height)/2;
       pre.scrollLeft += box.left-viewport.left-(pre.clientWidth-box.width)/2;
     }
+    const cell=group.block.closest("td,th");
+    const table=cell?.closest(".reply-table");
+    if (table && cell.cellIndex>0) {
+      const box=range.getBoundingClientRect();
+      const left=cell.parentElement.cells[0].getBoundingClientRect().right;
+      const right=table.getBoundingClientRect().right;
+      if (box.left<left) table.scrollLeft+=box.left-left;
+      else if (box.right>right) table.scrollLeft+=Math.min(box.left-left,box.right-right);
+    }
     const box=range.getBoundingClientRect();
     chat.scrollTop += box.top-chat.getBoundingClientRect().top-(chat.clientHeight-box.height)/2;
   }
