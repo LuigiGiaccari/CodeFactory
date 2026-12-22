@@ -1,0 +1,234 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { createEngine } from "../packages/engine/index.js";
+import { turnDiagnostics } from "../packages/engine/reports.js";
+import { readSession } from "../packages/engine/sessions.js";
+
+const privateMarker = "fixture-hidden-reasoning";
+const prompt = "Use input.txt to write five separate Markdown plans.";
+const files = Array.from({length:5}, (_,i) => ({path:`plan-${i+1}.md`,content:`Plan ${i+1}\n`}));
+
+function reply(message, finish_reason = "stop", prompt_tokens = 20, completion_tokens = 10) {
+  return Response.json({choices:[{message,finish_reason}],usage:{prompt_tokens,completion_tokens}});
+}
+
+function limited(finish = "length", output = 4096) {
+  const packets = [{choices:[{delta:{content:"  ",reasoning_content:privateMarker}}]},
+    {choices:[{delta:{},finish_reason:finish}]}, {choices:[],usage:{prompt_tokens:52568,completion_tokens:output}}];
+  return new Response(packets.map(p => "data: " + JSON.stringify(p) + "\n\n").join("") + "data: [DONE]\n\n",
+    {status:200,headers:{"content-type":"text/event-stream"}});
+}
+
+function tool(id, name, args) {
+  return {id,type:"function",function:{name,arguments:JSON.stringify(args)}};
+}
+
+async function setup(t, respond, config = {}) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),"cf-empty-output-"));
+  t.after(() => fs.rm(dir,{recursive:true,force:true,maxRetries:3}));
+  const home = path.join(dir,"data"), workspace = path.join(dir,"repo"), profilePath = path.join(dir,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(path.join(workspace,"input.txt"),"Evidence from disk.");
+  const models = ["primary","backup","reserve"].map(id => ({id,contextWindow:200000}));
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost"},models,
+    defaultProfile:"main",profiles:[{id:"main",pool:models.map(m => m.id),rules:[]}],...config}));
+  const engine = await createEngine({home,profilePath});
+  const scope = {workspace,...await engine.setConversationBudget({workspace,budget:{currency:"USD",amount:1}})};
+  const calls = [];
+  t.mock.method(globalThis,"fetch",async (url,{body}) => {
+    assert.equal(new URL(url).hostname,"localhost");
+    calls.push(JSON.parse(body));
+    return respond(calls.length,calls.at(-1));
+  });
+  return {calls,workspace,run:options => engine.run({...scope,prompt,...options}),
+    estimate:text => engine.estimateContext({...scope,prompt:text}),
+    saved:() => readSession(home,workspace,scope.sessionId),
+    async report() {
+      const report = await engine.reportConversation({...scope,description:"Synthetic output-limit reproduction."});
+      return JSON.parse(await fs.readFile(report.path,"utf8"));
+    }};
+}
+
+test("Frontier regenerates an empty 4096-token response after eleven tool rounds and can deliver the files", async t => {
+  const ids = [], writes = [];
+  const f = await setup(t,(n,body) => {
+    if (n <= 11) {
+      const reads = Array.from({length:n <= 2 ? 3 : 2},(_,i) => {
+        const id = "read-" + n + "-" + i;
+        ids.push(id);
+        return tool(id,"read_file",{path:"input.txt"});
+      });
+      return reply({tool_calls:reads},"tool_calls");
+    }
+    if (n === 12) return limited();
+    if (n === 13) {
+      assert.equal(body.max_completion_tokens,8192);
+      assert.ok(body.tools.some(def => def.function.name === "write_file"));
+      assert.deepEqual(body.messages.filter(m => m.role === "tool").map(m => m.tool_call_id),ids);
+      assert.match(body.messages.at(-1).content,/output limit/);
+      assert.doesNotMatch(JSON.stringify(body.messages),/exact last character|fixture-hidden-reasoning/);
+      return reply({tool_calls:files.map((file,i) => tool("write-" + i,"write_file",file))},"tool_calls");
+    }
+    assert.equal(n,14);
+    assert.equal(body.max_completion_tokens,undefined);
+    assert.equal(body.tools,undefined);
+    return reply({content:"Saved the five plans."});
+  });
+  let visible = "";
+  const result = await f.run({approveEdit(change) { writes.push(change.path); return true; },onText(text) { visible += text; }});
+  assert.equal(visible,"Saved the five plans.");
+  assert.equal(result.text,visible);
+  assert.deepEqual(f.calls.map(c => c.model),[...Array(12).fill("primary"),"backup","backup"]);
+  assert.deepEqual(writes,files.map(file => file.path));
+  for (const file of files) assert.equal(await fs.readFile(path.join(f.workspace,file.path),"utf8"),file.content);
+  const session = await f.saved();
+  assert.equal(session.restartTurns[0].metrics.toolCalls,29);
+  assert.equal(session.ledger.length,14);
+  assert.ok(session.ledger.every(row => row.status === "success"));
+  assert.equal(session.ledger[11].usage.outputTokens,4096);
+  assert.deepEqual(session.messages.filter(m => m.role === "assistant" && !m.tool_calls).map(m => m.content),[visible]);
+  const report = await f.report();
+  assert.deepEqual(report.emptyOutputLimits,[{finishReason:"length",responseHttpStatus:200,observedOutputTokens:4096,
+    fallbackDecision:{reason:"next_candidate",remainingCandidates:2}}]);
+  assert.equal(report.providerFailures,undefined);
+  assert.doesNotMatch(JSON.stringify([report,session]),/fixture-hidden-reasoning/);
+});
+
+test("an automatic retry sends the smaller backup's own output ceiling", async t => {
+  const models = [
+    {id:"primary",contextWindow:200000,maxOutputTokens:64000},
+    {id:"backup",contextWindow:200000,maxOutputTokens:2048}
+  ];
+  const f = await setup(t,(n,body) => {
+    if (n === 1) {
+      assert.equal(body.model,"primary");
+      assert.equal(body.max_completion_tokens,undefined);
+      return limited("length",4096);
+    }
+    assert.equal(n,2);
+    assert.equal(body.model,"backup");
+    assert.equal(body.max_completion_tokens,2048);
+    return reply({content:"Recovered."});
+  },{models,profiles:[{id:"main",pool:models.map(m => m.id),rules:[]}]});
+  assert.equal((await f.run()).text,"Recovered.");
+});
+
+test("a pinned tool-free handoff retries max_tokens once and meters both empty completions", async t => {
+  const f = await setup(t,(n,body) => {
+    if (n === 1) return reply({tool_calls:[tool("sample","read_file",{path:"input.txt"})]},"tool_calls");
+    assert.ok(n <= 3);
+    assert.equal(body.tools,undefined);
+    return limited("max_tokens",n === 2 ? 4096 : 8192);
+  },{maxToolRounds:1});
+  await assert.rejects(f.run({model:"primary"}),/output limit again/);
+  const session = await f.saved();
+  assert.deepEqual(f.calls.map(c => c.model),["primary","primary","primary"]);
+  assert.equal(f.calls[2].max_completion_tokens,8192);
+  assert.doesNotMatch(JSON.stringify(f.calls[2].messages),/exact last character|complete tool call now/);
+  assert.equal(session.outcome,"failed");
+  assert.equal(session.restartTurns[0].metrics.toolCalls,1);
+  assert.deepEqual(session.ledger.map(c => [c.status,c.usage.outputTokens]),[["success",10],["success",4096],["success",8192]]);
+  assert.ok(!session.messages.some(m => m.role === "assistant" && !m.tool_calls));
+  const report = await f.report();
+  assert.deepEqual(report.emptyOutputLimits,[
+    {finishReason:"max_tokens",responseHttpStatus:200,observedOutputTokens:4096,
+      fallbackDecision:{reason:"retry_empty_output",remainingCandidates:0}},
+    {finishReason:"max_tokens",responseHttpStatus:200,observedOutputTokens:8192,requestedOutputTokens:8192,
+      fallbackDecision:{reason:"empty_output_retry_exhausted",remainingCandidates:0}}]);
+  assert.equal(report.providerFailures,undefined);
+});
+
+test("a steering correction after a blank output supersedes the undispatched retry", async t => {
+  let pending = [];
+  const note = {id:"clarification",text:"Change of plan. Answer only with the number."};
+  const f = await setup(t,n => {
+    if (n === 1) { pending = [note]; return limited(); }
+    assert.equal(n,2);
+    return reply({content:"Five."});
+  });
+  const result = await f.run({steering:{pending:() => pending,received() { pending = []; }}});
+  assert.equal(result.text,"Five.");
+  assert.deepEqual(f.calls.map(c => c.model),["primary","primary"]);
+  assert.deepEqual(f.calls[1].messages,f.calls[0].messages.concat({role:"user",content:note.text}));
+  assert.equal(f.calls[1].max_completion_tokens,undefined);
+  assert.equal((await f.report()).emptyOutputLimits[0].fallbackDecision.reason,"user_steered");
+});
+
+test("the budget gate can decline an empty-output retry before dispatch", async t => {
+  const pricing = {currency:"USD",inputPerMillion:100,outputPerMillion:0};
+  const f = await setup(t,() => limited(),{models:["primary","backup","reserve"].map(id => ({id,pricing}))});
+  let asked = 0;
+  await assert.rejects(f.run({approveBudget() { asked++; return false; }}),{code:"BUDGET_REACHED"});
+  assert.equal(asked,1);
+  assert.deepEqual(f.calls.map(c => c.model),["primary"]);
+  assert.equal((await f.saved()).ledger[0].status,"success");
+  const report = await f.report();
+  assert.equal(report.lastOutcome,"cancelled");
+  assert.deepEqual(report.emptyOutputLimits[0].fallbackDecision,{reason:"budget_declined",remainingCandidates:2});
+});
+
+test("steering during approval of a new budget cancels the prepared retry before the model request", async t => {
+  const pricing = {currency:"USD",inputPerMillion:20,outputPerMillion:0};
+  const f = await setup(t,n => n === 1 ? limited() : reply({content:"Three."}),
+    {models:["primary","backup","reserve"].map(id => ({id,pricing}))});
+  const note = {id:"new-question",text:"Change of plan. Count the inputs."};
+  let pending = [], approvals = 0;
+  const result = await f.run({approveBudget() { approvals++; pending = [note]; return true; },
+    steering:{pending:() => pending,received() { pending = []; }}});
+  assert.equal(approvals,1);
+  assert.equal(result.text,"Three.");
+  assert.deepEqual(f.calls.map(c => c.model),["primary","primary"]);
+  assert.deepEqual(f.calls[1].messages,f.calls[0].messages.concat({role:"user",content:note.text}));
+  assert.equal(f.calls[1].max_completion_tokens,undefined);
+  assert.deepEqual((await f.report()).emptyOutputLimits[0].fallbackDecision,{reason:"user_steered",remainingCandidates:2});
+});
+
+test("cancelling after a blank output is accounted stops the turn before regeneration", async t => {
+  const controller = new AbortController();
+  const f = await setup(t,() => limited());
+  await assert.rejects(f.run({signal:controller.signal,onUsageChanged() { if (f.calls.length) controller.abort(); }}),{name:"AbortError"});
+  assert.deepEqual(f.calls.map(c => c.model),["primary"]);
+  const report = await f.report();
+  assert.equal(report.lastOutcome,"cancelled");
+  assert.deepEqual(report.emptyOutputLimits[0].fallbackDecision,{reason:"cancelled",remainingCandidates:2});
+});
+
+test("an empty retry cannot exceed a pinned model's input limit including the new instruction", async t => {
+  const limit = 4096;
+  const f = await setup(t,() => limited(),{models:[{id:"primary",maxInputTokens:limit},{id:"backup"},{id:"reserve"}]});
+  const base = (await f.estimate(prompt)).estimatedTokens;
+  const filled = prompt + ".".repeat((limit - base) * 4);
+  await assert.rejects(f.run({model:"primary",prompt:filled}),/output limit/);
+  assert.deepEqual(f.calls.map(c => c.model),["primary"]);
+  assert.deepEqual((await f.report()).emptyOutputLimits[0].fallbackDecision,{reason:"no_eligible_backup",remainingCandidates:0});
+});
+
+test("an empty and a truncated native response share a single regeneration allowance", async t => {
+  const f = await setup(t,n => {
+    if (n === 1) return limited();
+    assert.equal(n,2);
+    return reply({tool_calls:[{id:"discarded",type:"function",function:{name:"write_file",arguments:'{"path":"private-fragment'}}]},"length");
+  });
+  await assert.rejects(f.run(),/output limit again/);
+  const report = await f.report();
+  assert.equal(report.emptyOutputLimits[0].fallbackDecision.reason,"next_candidate");
+  assert.equal(report.providerFailures[0].fallbackDecision.reason,"tool_retry_exhausted");
+  assert.deepEqual(f.calls.map(c => c.model),["primary","backup"]);
+  assert.doesNotMatch(JSON.stringify([report,await f.saved()]),/private-fragment/);
+});
+
+test("imported empty-output evidence is bounded and excludes untrusted fields", () => {
+  const good = {finishReason:"length",responseHttpStatus:200,observedOutputTokens:4096,requestedOutputTokens:8192,
+    fallbackDecision:{reason:"retry_empty_output",remainingCandidates:0}};
+  const unsafe = {finishReason:"max_tokens",responseHttpStatus:701,requestedOutputTokens:"secret",observedOutputTokens:-3,
+    fallbackDecision:{reason:"secret",remainingCandidates:1},model:"secret",text:"secret"};
+  const data = [...Array(30).fill({...good,details:"secret"}),{finishReason:"secret"},unsafe];
+  const diagnostics = turnDiagnostics({outcome:"in_progress",restartTurns:[{emptyOutputLimits:data}]});
+  assert.equal(diagnostics.emptyOutputLimits.length,15);
+  assert.deepEqual(diagnostics.emptyOutputLimits[0],good);
+  assert.deepEqual(diagnostics.emptyOutputLimits.at(-1),{finishReason:"max_tokens"});
+  assert.doesNotMatch(JSON.stringify(diagnostics),/secret/);
+});

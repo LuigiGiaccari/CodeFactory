@@ -22,7 +22,7 @@ function completion(message, finish, input, output) {
     usage:{prompt_tokens:input, completion_tokens:output}});
 }
 
-function truncatedBatch(marker = "unfinished-fragment") {
+function truncatedBatch(marker = "unfinished-fragment", inputTokens = 73) {
   const completeSibling = write("discard-whole", "discarded.txt", "Unapproved whole sibling");
   const fragment = '{"path":"partial.txt","content":"' + marker;
   const packets = [
@@ -30,7 +30,7 @@ function truncatedBatch(marker = "unfinished-fragment") {
       {index:1, id:"discard-fragment", type:"function", function:{name:"write_file", arguments:fragment}}]}}]},
     {choices:[{delta:{tool_calls:[{index:1, function:{arguments:" x".repeat(3960)}}]}}]},
     {choices:[{delta:{}, finish_reason:"length"}]},
-    {choices:[], usage:{prompt_tokens:73, completion_tokens:4096}},
+    {choices:[], usage:{prompt_tokens:inputTokens, completion_tokens:4096}},
   ];
   return new Response(packets.map(p => "data: " + JSON.stringify(p) + "\n\n").join("") + "data: [DONE]\n\n",
     {status:200, headers:{"content-type":"text/event-stream"}});
@@ -41,7 +41,7 @@ function firstRound() {
     write("committed", "prior.txt", "Previously accepted")]}, "tool_calls", 21, 17);
 }
 
-async function setup(t, respond) {
+async function setup(t, respond, modelConfig = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "cf-clipped-tools-"));
   t.after(() => fs.rm(root, {recursive:true, force:true, maxRetries:3}));
   const home = path.join(root, "home"), workspace = path.join(root, "workspace");
@@ -50,13 +50,13 @@ async function setup(t, respond) {
   await fs.writeFile(path.join(workspace, "input.txt"), "Recorded fixture observation");
   await fs.writeFile(profilePath, JSON.stringify({
     version:1, defaultProfile:"frontier-fixture", connection:{baseURL:"http://localhost"},
-    models:pool.map(id => ({id})), profiles:[{id:"frontier-fixture", pool, rules:[]}],
+    models:pool.map(id => ({...modelConfig,id})), profiles:[{id:"frontier-fixture", pool, rules:[]}],
   }));
   const requests = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(new URL(url).hostname, "localhost");
     requests.push(JSON.parse(init.body));
-    return respond(requests.length);
+    return respond(requests.length,requests.at(-1));
   });
   const engine = await createEngine({profilePath, home});
   const reviews = [];
@@ -84,6 +84,41 @@ function checkRepairRequest(body) {
   assert.match(history, /smaller|shorter|one (?:small |complete )?tool/i);
   assert.doesNotMatch(history, /discard-whole|discard-fragment|discarded\.txt|partial\.txt|unfinished-fragment/);
 }
+
+test("a pinned retry gets past a 4096-token provider default and writes all five requested files", async t => {
+  const files = Array.from({length:5}, (_,i) => ({
+    path:`plan-${i+1}.md`, content:`# Implementation plan ${i+1}\n\nUse the recorded observation from input.txt.\n`
+  }));
+  const allowance = body => body.max_tokens ?? body.max_completion_tokens;
+  const f = await setup(t,(n,body) => {
+    if (n <= 10) {
+      const count = n <= 4 ? 2 : 1;
+      const reads = Array.from({length:count}, (_,i) => tool(`read-${n}-${i}`,"read_file",{path:"input.txt"}));
+      return completion({tool_calls:reads},"tool_calls",50000+n*500,90);
+    }
+    if (n === 11 || n === 12) {
+      // Rewording alone cannot recover this response. The provider clips
+      // again unless the serialized request actually raises the allowance.
+      if ((allowance(body) ?? 4096) < 8192) return truncatedBatch("unfinished-fragment",121521);
+      const writes = files.map((file,i) => write(`write-${i}`,file.path,file.content));
+      return completion({tool_calls:writes},"tool_calls",121591,5000);
+    }
+    assert.equal(n,13);
+    return completion({content:"Saved the five plans."},"stop",125000,8);
+  },{contextWindow:1000000});
+  const result = await f.run(opus,{prompt:"Use input.txt to write five implementation plans as separate Markdown files."});
+  assert.deepEqual(f.requests.map(body => body.model),Array(13).fill(opus));
+  assert.ok(f.requests.slice(0,11).every(body => allowance(body) === undefined));
+  assert.equal(allowance(f.requests[11]),8192);
+  assert.equal(allowance(f.requests[12]),undefined);
+  assert.deepEqual(f.reviews,files.map(file => file.path));
+  for (const file of files) assert.equal(await f.read(file.path),file.content);
+  const saved = await f.saved(result.sessionId);
+  assert.equal(saved.outcome,"complete");
+  assert.equal(saved.restartTurns[0].metrics.toolCalls,19);
+  assert.equal(saved.ledger.filter(row => row.status === "failed").length,1);
+  assert.match(JSON.stringify(f.requests[6].messages),/6 tool rounds remain/i);
+});
 
 const selections = [
   {label:"Frontier switches to its next eligible candidate", model:"frontier-fixture",
