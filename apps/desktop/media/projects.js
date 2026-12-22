@@ -142,6 +142,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         folder.textContent = locationLabel(chat);
         button.title = title + "\n" + chat.folder;
         button.append(folder);
+        showSidebarPin(button,chat.pinned);
         const actions = actionsButton({...chat,projectId:project.id},"project");
         button.parentElement.append(actions);
         if (actions.dataset.actionKey === focused?.actionKey) actions.focus({preventScroll:true});

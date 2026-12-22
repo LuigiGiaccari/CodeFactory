@@ -394,7 +394,7 @@ Open **Needs attention** in Chats to see conversations waiting for input, finish
 
 Use the pencil beside a project to rename it. Open the menu beside a saved chat to rename it, copy its transcript, export it as Markdown, report a bug, pin or unpin it, or archive or delete it. After a turn finishes, you can also mark it reviewed. Search covers titles and saved messages, including older pages. Select a highlighted snippet to jump to that message or select a matching title to resume at the latest reply.
 
-In Desktop, the **Actions** menu beside **Tools** also lets you copy the original prompt. Choosing to remove a chat opens a dialog with **Cancel**, **Archive**, and **Delete permanently**. Archiving keeps the transcript and its draft. Open **Chats → Archived chats** and choose **Restore** to return it to the list. In VS Code, the chat header provides conversation actions and asks for confirmation before deletion.
+In Desktop, the **Actions** menu beside **Tools** also lets you copy the original prompt. Choosing to remove a chat opens a dialog with **Cancel**, **Archive**, and **Delete permanently**. Open **Chats → Archived chats** and choose **Restore** to return the conversation to the list. Drafts created in a private secondary tab remain available in that tab. In VS Code, the chat header provides conversation actions and asks for confirmation before deletion.
 
 Press **Ctrl+Shift+F** to search saved conversations. Use the arrow keys to choose a result and **Enter** to open it. For a message match, Desktop scrolls to the matching words in the transcript.
 

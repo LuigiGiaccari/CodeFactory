@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createEngine } from "../../../packages/engine/index.js";
 import { createChatHost } from "../host.mjs";
-import { readSession } from "../../../packages/engine/sessions.js";
+import { organizeSession, readSession } from "../../../packages/engine/sessions.js";
 import { git } from "../../../packages/engine/worktrees.js";
 import hostFlow from "./host-flow.cjs";
 
@@ -63,6 +63,35 @@ test("conversation actions use the selected session and require confirmation bef
   assert.equal(host.activeSession(),undefined);
   assert.deepEqual(last("ready").sessions.map(s=>s.sessionId),[second.sessionId]);
   assert.ok(last("deletedChatDraft").draftKey.endsWith("."+first.sessionId));
+});
+
+test("importing an archived transcript keeps the current chat selected until the import is restored",async t=>{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-archived-import-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:4}));
+  const home=path.join(tmp,"home"),workspace=path.join(tmp,"project"),file=path.join(tmp,"transcript.json"),profilePath=path.join(tmp,"profile.json");
+  await fs.mkdir(workspace);
+  await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost",stream:false},
+    defaultProfile:"default",models:[{id:"sample"}],profiles:[{id:"default",pool:["sample"],rules:[]}]}));
+  const engine=await createEngine({profilePath,home});
+  const transcript=title=>fs.writeFile(file,JSON.stringify({title,messages:[{role:"user",content:title}]}));
+  await transcript("Open chat");
+  const open=await engine.importConversation({workspace,file});
+  await transcript("Archived import");
+  const saved=await engine.importConversation({workspace,file});
+  await engine.archiveConversation({workspace,sessionId:saved.sessionId});
+  const events=[];
+  const host=createChatHost({createEngine:async()=>engine,getWorkspace:()=>workspace,getProfile:()=>profilePath,
+    chooseTranscript:()=>file,post:m=>events.push(m)});
+  t.after(()=>host.cancel());
+  await host.handle({type:"ready"});
+  await host.handle({type:"resume",sessionId:open.sessionId});
+  await host.handle({type:"importChat"});
+  assert.equal(host.activeSession(),open.sessionId);
+  assert.match(events.at(-1).text,/Archived chats/);
+  await organizeSession(home,workspace,{sessionId:saved.sessionId,action:"restore"});
+  await host.handle({type:"importChat"});
+  assert.equal(host.activeSession(),saved.sessionId);
+  assert.equal((await engine.sessions(workspace)).length,2);
 });
 
 test("the archive dialog accepts one choice for the displayed chat and preserves its draft",async t=>{

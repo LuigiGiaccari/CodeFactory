@@ -126,7 +126,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
     });
   }
   const input = page.locator("#projectChatSearch"), scope = page.getByLabel("Search location",{exact:true});
-  const hits = page.locator("#projectChats button");
+  const hits = page.locator("#projectChats button[data-chat]");
   await input.fill(term);
   await page.getByText("Showing the first 60 matches. Refine your search to see others.").waitFor();
   assert.equal(await hits.count(),60);

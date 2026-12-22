@@ -254,6 +254,7 @@ function createAttachmentChips(by, post, review) {
     if (message.type === "chooseChatRemoval") {
       removalRequest = message;
       by("chatRemovalTitle").textContent = message.title;
+      if (api.secondary) by("chatRemovalHelp").textContent = "Restore an archived conversation from Archived chats. Reopen it in this tab to continue its private draft. Deleting permanently removes the conversation and its draft.";
       if (!removalDialog.open) removalDialog.showModal();
     } else if (removalDialog.open && (message.type === "clear" ||
         (message.type === "dismissChatRemoval" && message.conversationKey === removalRequest?.conversationKey))) {

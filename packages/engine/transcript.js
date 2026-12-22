@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { accountCall, readProviderUsage } from "./accounting.js";
 import { outsideWorkspace } from "./private-directory.js";
-import { insertImportedSession, readManifest } from "./sessions.js";
+import { insertImportedSession, readManifest, renamedConversationTitle } from "./sessions.js";
 import { terminalTurnsByIndex, visibleMessages } from "./history.js";
 
 const limit = 32 * 1024 * 1024;
@@ -17,7 +17,8 @@ const textBlock = value => typeof value === "string" ? value : Array.isArray(val
 // unfinished code fences inside a message unambiguous during a later import.
 export async function exportConversation(home,{workspace,sessionId,title}) {
   const manifest=await readManifest(home,workspace,sessionId);
-  const heading=(title || manifest.title || "Conversation").replace(/[\r\n]+/g," ").slice(0,160);
+  const displayTitle=title || await renamedConversationTitle(home,workspace,sessionId) || manifest.title || "Conversation";
+  const heading=displayTitle.replace(/[\r\n]+/g," ").slice(0,160);
   const id=randomUUID(), boundary="\n\n<!-- codefactory-turn "+id+" -->\n\n";
   const header="# "+heading+"\n<!-- CodeFactory transcript "+id+" -->";
   const turns=[];

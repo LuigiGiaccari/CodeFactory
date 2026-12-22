@@ -29,6 +29,18 @@ function labelProjectConversationButton(button,name) {
   button.setAttribute("aria-label",button.title);
 }
 
+function showSidebarPin(button,pinned) {
+  const previous = button.querySelector(".side-chat-pin");
+  if (!pinned) { previous?.remove(); return; }
+  if (!previous) {
+    const icon = sidebarGlyph("icon-pin");
+    icon.classList.add("side-chat-pin");
+    button.append(icon);
+  }
+  const description = button.getAttribute("aria-description");
+  button.setAttribute("aria-description",description ? description+" · Pinned" : "Pinned");
+}
+
 function showSidebarStatus(button,row,draftHelp="",updated="") {
   const live = {"Running":"running","Approval needed":"waiting","Answer needed":"waiting"};
   const outcomes = {complete:["complete",row.reviewed ? "Reviewed" : "Ready for review"],
@@ -275,6 +287,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       if (activeList && row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
       showSidebarStatus(open,activeList ? {...row,outcome:undefined} : row);
+      showSidebarPin(open,row.pinned);
       if (row.sessionId) {
         const actionState = JSON.stringify([row.projectId,row.folder,row.treeId,row.sessionId,title,row.pinned,
           row.updatedAt,row.reviewed,row.outcome,row.status]);

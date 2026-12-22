@@ -108,7 +108,7 @@ async function preserveHistory(home, tree) {
       await fs.mkdir(sourcePlans,{recursive:true,mode:0o700});
       await linkFile(path.join(planDir,plan),path.join(sourcePlans,plan),added);
     }
-    const preferenceNames=new RegExp("^"+id+"\\.(title|pin|reviewed|issue-reporting|followup(?:-\\d+)?)$");
+    const preferenceNames=new RegExp("^"+id+"\\.(title|pin|archived|reviewed|issue-reporting|followup(?:-\\d+)?)$");
     for (const preference of sessions.filter(name=>preferenceNames.test(name)))
       await linkFile(path.join(sessionDir,preference),path.join(sourceSessions,preference),added);
   }

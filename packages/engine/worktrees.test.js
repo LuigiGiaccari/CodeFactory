@@ -115,6 +115,7 @@ test("running conversation excludes management and released lock permits clean r
   const config={reporting:{githubRepository:"example/fixture"}};
   const source={workspace:tree.workspace,sessionId:saved};
   await acknowledgeAttention(home,tree.workspace,(await listSessions(home,tree.workspace,undefined,true))[0]);
+  await organizeSession(home,tree.workspace,{sessionId:saved,action:"archive"});
   const suggestion=await replyFollowup(home,{...source,replyIndex:299},{text:"Review the changes."});
   await followupPreference(home,{...source,enabled:false});
   await issueReporting(home,config,{...source,enabled:true,repository:"example/fixture"});
@@ -127,6 +128,8 @@ test("running conversation excludes management and released lock permits clean r
   assert.equal(transferred.messages.length,300);
   assert.equal(transferred.messages[129].content,"Observation 129");
   const destination={workspace:sub,sessionId:saved};
+  assert.deepEqual(await listSessions(home,sub),[]);
+  await organizeSession(home,sub,{sessionId:saved,action:"restore"});
   assert.equal((await listSessions(home,sub,undefined,true))[0].reviewed,true);
   assert.deepEqual(await replyFollowup(home,{...destination,replyIndex:299}),suggestion);
   assert.equal(await followupPreference(home,destination),false);

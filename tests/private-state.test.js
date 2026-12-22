@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import {promisify} from "node:util";
 import {privateActions,memoryPrompt,memoryCall} from "../packages/engine/private-state.js";
-import {readSession,withSession} from "../packages/engine/sessions.js";
+import {organizeSession,readSession,withSession} from "../packages/engine/sessions.js";
 import {summarizeCosts} from "../packages/engine/accounting.js";
 
 async function setup(t) {
@@ -28,11 +28,12 @@ test("Markdown export round trips visible archived turns, code, whitespace and s
     {role:"assistant",content:"A side reply.",sideQuestion:true},
     {role:"assistant",content:"An unclosed fence follows.\n```js\n  example()  "}];
   const sessionId=await withSession(home,workspace,undefined,async(session,_root,save)=>{
-    session.title="Compatibility notes";
+    session.title="Original title";
     session.messages=[...rows,{role:"tool",content:"hidden tool content"},{role:"system",content:"hidden system content"}];
     await save();
     return session.sessionId;
   });
+  await organizeSession(home,workspace,{sessionId,action:"rename",title:"Compatibility notes"});
   const markdown=await api.exportConversation({workspace,sessionId});
   assert.ok(markdown.startsWith("# Compatibility notes\n"));
   assert.ok(markdown.includes(rows.at(-1).content));

@@ -806,7 +806,8 @@ async function initialize() {
   }
   const openingConversations = new Map();
   function showRowAction(chat,{action,workspace,sessionId}) {
-    if (chat.host.activeSession() !== sessionId || !sameFolder(publishedWorkspace(chat),workspace))
+    const currentWorkspace = publishedWorkspace(chat);
+    if (!currentWorkspace || chat.host.activeSession() !== sessionId || !sameFolder(currentWorkspace,workspace))
       throw Error("The selected conversation changed.");
     if (action === "remove" && chat.host.isRunning())
       throw Error("Finish or stop the turn before archiving or deleting this conversation.");

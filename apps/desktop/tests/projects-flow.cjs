@@ -148,6 +148,12 @@ module.exports = async function verifyProjects(app,page,home) {
   console.log("The checked folder preserved its project, chat and draft. Opening the folder without a project was explicit and reversible.");
   const measurements = chats.getByRole("button",{name:"Actions for Review the measurements",exact:true});
   await measurements.press("Enter");
+  await page.getByRole("menuitem",{name:"Pin",exact:true}).press("Enter");
+  await chats.locator("li:first-child [data-chat]").filter({hasText:"Review the measurements"}).locator(".side-chat-pin").waitFor();
+  await measurements.press("Enter");
+  await page.getByRole("menuitem",{name:"Unpin",exact:true}).press("Enter");
+  await chats.locator("li:first-child [data-chat]").filter({hasText:"Review the calibration"}).waitFor();
+  await measurements.press("Enter");
   await page.getByRole("menuitem",{name:"Copy conversation"}).press("Enter");
   await page.locator("#projectChatActionStatus").getByText("Copied conversation as Markdown.").waitFor();
   const copied = await app.evaluate(({clipboard})=>clipboard.readText());

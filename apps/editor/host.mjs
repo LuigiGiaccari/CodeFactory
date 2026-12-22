@@ -826,6 +826,10 @@ export function createChatHost(api) {
         }
         if (!importFile) throw Error("Choose a transcript file first.");
         const result=await instance.importConversation({workspace,file:importFile,task:message.task,speaker:message.speaker});
+        if (!result.imported && !(await instance.sessions(workspace)).some(row=>row.sessionId===result.sessionId)) {
+          post("notice",{text:"To reopen this import, restore it from Archived chats in CodeFactory Desktop."});
+          return;
+        }
         await resume(instance,result.sessionId);
         post("notice",{text:(result.imported?"Imported ":"Opened existing import with ")+result.messageCount+" messages."});
       } else if (message.type==="startProjectAction") {
