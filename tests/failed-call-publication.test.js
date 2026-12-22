@@ -113,19 +113,19 @@ test("a report recovers the requested and observed output of a clipped retry bef
     return rename(pending,file);
   });
   await assert.rejects(engine.run({workspace,sessionId,model:"sample",prompt:"Save a test document."}), {transportReason:"tool_output_truncated"});
-  assert.deepEqual(requested,[32768,32768]);
+  assert.deepEqual(requested,[65536,65536]);
   assert.ok(stage);
   await fs.writeFile(stage.file,stage.base);
   await fs.writeFile(stage.pending,stage.next);
   const receipt = await engine.reportConversation({workspace,sessionId,description:"Interrupted during a clipped retry."});
   const raw = await fs.readFile(receipt.path,"utf8"), report = JSON.parse(raw);
-  assert.equal(report.lastFailedCompletion.requestedOutputTokens,32768);
+  assert.equal(report.lastFailedCompletion.requestedOutputTokens,65536);
   assert.equal(report.lastFailedCompletion.observedOutputTokens,4096);
   assert.equal(report.lastFailedCompletion.finishReason,"length");
   assert.doesNotMatch(raw,/private-tool-fragment/);
   const session = await readSession(home,workspace,sessionId);
   assert.deepEqual(session.ledger.map(row => [row.failure.requestedOutputTokens,row.failure.observedOutputTokens]),
-    [[32768,4096],[32768,4096]]);
+    [[65536,4096],[65536,4096]]);
 });
 
 for (const invalid of ["partial","wrong parent","wrong ledger","missing segment"]) {

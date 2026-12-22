@@ -4,7 +4,7 @@ import { classifyRequest, completionOptions } from "./classify.js";
 import { decideRoute, decisionCompletion } from "./decision-router.js";
 import { fileTurnFailure, issueReporting, issueRepository, prepareIssue, publishIssue } from "./issues.js";
 import { defaultProfilePath, loadProfile, listModels, modelCatalog, priceTier } from "./profile.js";
-import { budgetPause, checkedBudget, DEFAULT_CONVERSATION_BUDGET, requestInspector } from "./request-insights.js";
+import { affordableOutputTokens, budgetPause, checkedBudget, DEFAULT_CONVERSATION_BUDGET, requestInspector } from "./request-insights.js";
 import { turnDiagnostics, writeReport } from "./reports.js";
 import { recordEmptyOutputLimit, recordProviderFailure, safeFallbackDecision, terminalFallbackDiagnostics } from "./fallback-diagnostics.js";
 import { maxReportedFinishReasons, safeProviderDetails, safeTransportDiagnostics } from "./provider-details.js";
@@ -15,7 +15,7 @@ import { announcesToolAction, formatAnswer, generateConversationTitle, reviewEdi
 import { reviewChanges } from "./git-review.js";
 import { routerPreferences } from "./router-settings.js";
 import { dataHome, deleteSession, followupPreference, hasConversationRename, listSessions, organizeSession, readAccounting, readActiveSession, readHistoryPage, readManifest, readSession, replyFollowup, withActiveSession, withSession, withSuggestionSession } from "./sessions.js";
-import { boundedOutputTokens, complete, retryOutputTokens } from "./transport.js";
+import { boundedOutputTokens, complete, estimatedProviderInput, retryOutputTokens } from "./transport.js";
 import { modeCall, modeInstruction, planContents, revisePlan, stateOf, toolsForMode, validMode, workspaceToolTarget } from "./modes.js";
 import { budget, compactContext, draftTokenBreakdown, estimateTokens, projected } from "./context.js";
 import { listWorkflows, expandWorkflow } from "./workflows.js";
@@ -138,13 +138,25 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
     const { pricing, promptCache } = model;
     // Concurrent investigators may finish and record spend while the user
     // reviews a raise. Recheck immediately before dispatching the next call.
+    const desiredOutput = options.outputTokenLimit;
     while (session.spendingBudget && priceTier(model)!=="free") {
       options.signal?.throwIfAborted();
       if (refused) throw refused;
-      const pause=budgetPause(session.spendingBudget,conversationCost(session));
+      const budget = session.spendingBudget;
+      const cost = conversationCost(session);
+      let pause = budgetPause(budget,cost);
+      if (options.writableInputTokens !== undefined) {
+        const {outputTokens,minimumCost} = affordableOutputTokens(pricing,budget,cost,options.writableInputTokens,desiredOutput);
+        if (outputTokens > 0) options.outputTokenLimit = outputTokens;
+        else if (!pause || pause.next - pause.spent < minimumCost) {
+          const spent = cost.currencies.find(item => item.currency === budget.currency)?.total ?? 0;
+          pause = {...budget,spent,next:Number((Math.max(budget.amount,spent + minimumCost) + budget.amount).toPrecision(15)),display:cost.display};
+        }
+      }
       if (!pause && !pendingApproval) break;
       pendingApproval ??= raise(pause,options.signal).finally(()=>{pendingApproval=undefined;});
       await pendingApproval;
+      options.beforeDispatch?.();
     }
     options.beforeDispatch?.();
     let response;
@@ -172,6 +184,7 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
       }
       throw error;
     }
+    if (options.writableInputTokens !== undefined) response.effectiveOutputLimit = options.outputTokenLimit;
     if (kind === "completion" && response.finishReason === "length" && !response.text?.trim() && !response.toolCalls?.length) {
       response.emptyOutputLimit = {finishReason:response.providerFinishReason, ...safeTransportDiagnostics(response)};
     }
@@ -842,7 +855,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
       current = 0;
     }
     const roundTools = remainingToolRounds ? tools : [];
-    const startingOutputLimit = session.mode === "act" && roundTools.some(tool => tool.function.name === "write_file") ? 32768 : 0;
+    const writableAct = session.mode === "act" && roundTools.some(tool => tool.function.name === "write_file");
+    const startingOutput = model => writableAct ? model?.maxOutputTokens ?? 65536 : 0;
     const checkActionAnnouncement = Boolean(permissions && tools.length);
     let provisionalText = false;
     let result, pendingFallback;
@@ -893,7 +907,11 @@ async function runTurn(config, home, session, root, save, request, input, permis
       }
       const destination = config.models.find(entry => entry.id === selected);
       const retained = roundTools.length ? recoveredAllowances.get(selected) : undefined;
-      const desired = Math.max(startingOutputLimit,retained?.limit ?? 0,outputRecovery?.requestedOutputTokens ?? 0);
+      const desired = Math.max(startingOutput(destination),retained?.limit ?? 0,outputRecovery?.requestedOutputTokens ?? 0);
+      const prior = outputRecovery ?? retained;
+      // Allow for tokenizer differences while reserving input spend. Context fitting
+      // uses the measured/estimated input itself and the destination's declared ceiling.
+      const writableInputTokens = writableAct ? Math.ceil(estimatedProviderInput(prior?.usage,inputTokens,prior?.inputEstimate) * 1.1) : undefined;
       const outputTokenLimit = outputRecovery ? retryOutputTokens(destination,outputRecovery.usage,inputTokens,outputRecovery.inputEstimate,desired) :
         boundedOutputTokens(destination,desired,retained?.usage,inputTokens,retained?.inputEstimate);
       if (outputTokenLimit === undefined && (desired || outputRecovery?.usage?.outputTokens > 0)) {
@@ -910,7 +928,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         const response = await generate({
           connection: config.connection, model: selected, messages:messagesToSend, options: completionOptions(config, choice, selected,input.responseDetail),
           tools:roundTools, systemSuffix:turnInstructions, signal,
-          outputTokenLimit,
+          outputTokenLimit, writableInputTokens,
           onText(text,pendingToolDecision) {
             if (!text) return;
             if (!emitted && !text.trim()) { leadingWhitespace += text; return; }
@@ -933,9 +951,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
         if (response.toolCalls?.length && outputTokenLimit) {
           // Refresh the measured input anchor for this model's next tool-enabled round.
           // A complete native batch does not imply its proposed edits were approved.
-          const prior = outputRecovery ?? retained;
           const counted = response.usage?.inputTokens !== undefined;
-          recoveredAllowances.set(selected,{limit:outputTokenLimit,usage:counted ? response.usage : prior?.usage,
+          recoveredAllowances.set(selected,{limit:response.effectiveOutputLimit ?? outputTokenLimit,usage:counted ? response.usage : prior?.usage,
             inputEstimate:counted ? inputTokens : prior?.inputEstimate});
         }
         outputRecovery = undefined;
@@ -988,10 +1005,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
           outputRecovery.inputEstimate = inputTokens;
           const wire = providerMessages(true);
           const tokens = estimateInput();
-          const desired = Math.max(startingOutputLimit,error.requestedOutputTokens ?? 0);
-          const fits = id => tokens <= inputLimitFor(id) && withinWorkerBudget(selection,id,wire,roundTools,routing.hasImages) &&
-            (!(desired || error.usage?.outputTokens > 0) || retryOutputTokens(config.models.find(entry => entry.id === id),
-              error.usage,tokens,inputTokens,desired) !== undefined);
+          const fits = id => {
+            const model = config.models.find(entry => entry.id === id);
+            const desired = Math.max(startingOutput(model),error.requestedOutputTokens ?? 0);
+            return tokens <= inputLimitFor(id) && withinWorkerBudget(selection,id,wire,roundTools,routing.hasImages) &&
+              (!(desired || error.usage?.outputTokens > 0) || retryOutputTokens(model,error.usage,tokens,inputTokens,desired) !== undefined);
+          };
           const backup = choice.candidates.findIndex((id, index) => index > current && fits(id));
           if (backup < 0 && !fits(selected)) {
             fallbackDecision(error, "no_eligible_backup");

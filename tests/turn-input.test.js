@@ -451,8 +451,9 @@ test("the handoff respects a declined spending increase and rejects extra tool c
     const {engine,workspace,calls}=await fixture(t,(_request,n)=>{
       const name=n===1 ? "read_file" : "write_file";
       const args=n===1 ? {path:"existing.txt"} : {path:"extra.txt",content:"unapproved"};
-      return {tool_calls:[{id:"call-"+n,type:"function",function:{name,arguments:JSON.stringify(args)}}]};
-    },{maxToolRounds:1,models:[{id:"sample",pricing:{currency:"USD",inputPerMillion:100000,outputPerMillion:0}}]});
+      return Response.json({choices:[{message:{tool_calls:[toolCall("call-"+n,name,args)]},finish_reason:"tool_calls"}],
+        usage:{prompt_tokens:11,completion_tokens:2,cost_usd:1.1}});
+    },{maxToolRounds:1,models:[{id:"sample",pricing:{currency:"USD",inputPerMillion:1,outputPerMillion:5}}]});
     await fs.writeFile(path.join(workspace,"existing.txt"),"observed");
     const scope=budgeted ? await engine.setConversationBudget({workspace,budget:{currency:"USD",amount:1}}) : {};
     let budgetPrompts=0,editPrompts=0;

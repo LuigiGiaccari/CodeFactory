@@ -89,10 +89,14 @@ function responseError(packet) {
 
 // Bound a recovery allowance by the destination and current input. The provider
 // measured the previous request, so account for any newly appended tool results.
+export function estimatedProviderInput(usage, estimatedInputTokens, previousInputEstimate = estimatedInputTokens) {
+  const addedInput = Math.max(0, estimatedInputTokens - previousInputEstimate);
+  return Math.max(estimatedInputTokens, (usage?.inputTokens ?? 0) + addedInput);
+}
+
 export function boundedOutputTokens(model, desired, usage, estimatedInputTokens, previousInputEstimate = estimatedInputTokens) {
   if (!Number.isSafeInteger(desired) || desired < 1 || !Number.isSafeInteger(estimatedInputTokens) || estimatedInputTokens < 0) return undefined;
-  const addedInput = Math.max(0, estimatedInputTokens - previousInputEstimate);
-  const input = Math.max(estimatedInputTokens, (usage?.inputTokens ?? 0) + addedInput);
+  const input = estimatedProviderInput(usage,estimatedInputTokens,previousInputEstimate);
   const headroom = (model?.contextWindow ?? Infinity) - input;
   const limit = Math.floor(Math.min(desired, model?.maxOutputTokens ?? Infinity, headroom));
   return Number.isSafeInteger(limit) && limit > 0 ? limit : undefined;
