@@ -1,6 +1,6 @@
 <header>
   <div class="conversation-heading">
-    <button id="workspaceMenuToggle" class="workspace-picker" type="button" popovertarget="workspaceMenu" aria-label="Choose workspace" aria-describedby="location" title="Choose workspace">
+    <button id="workspaceMenuToggle" class="workspace-picker" type="button" popovertarget="workspaceMenu" aria-label="Choose workspace" title="Choose workspace">
       <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg><span id="activeProjectName" hidden></span><span id="location">Choose workspace</span><span class="disclosure-arrow" aria-hidden="true"></span>
     </button>
     <div id="workspaceMenu" class="workbench-menu" popover="auto" role="group" aria-label="Choose workspace">
@@ -254,6 +254,27 @@
   <form method="dialog"><button id="copyBuildInfo" type="button">Copy build info</button><button type="submit" autofocus>Done</button></form>
   <p id="buildCopyStatus" role="status"></p>
 </dialog>
+<template id="desktopAttachmentLayout">
+  <div class="attachment-review-header">
+    <h2 id="attachmentReviewHeading">Attachments for the next message</h2>
+    <button id="closeAttachments" type="button" class="dialog-close" aria-label="Close attachment preview" title="Close attachment preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+  </div>
+  <div class="attachment-review-layout">
+    <label class="attachment-picker"><span>Attachments <span id="attachmentPosition"></span></span>
+      <select id="pendingAttachments" aria-label="Attachments for the next message" aria-describedby="attachmentPosition" autofocus></select>
+    </label>
+    <section class="attachment-review-preview" aria-labelledby="selectedAttachmentName">
+      <div class="attachment-preview-header">
+        <h3 id="selectedAttachmentName"></h3>
+        <button id="removeAttachment" type="button" class="side-small">Remove</button>
+      </div>
+      <div class="attachment-preview-content" tabindex="0" role="region" aria-label="Attachment content">
+        <p id="attachmentInfo"></p><img id="attachmentImage" alt="Selected image" hidden><pre id="attachmentText"></pre>
+      </div>
+      <p role="status"></p>
+    </section>
+  </div>
+</template>
 <template id="desktopModelLayout">
   <div class="model-routing">
     <span id="expectedModel" hidden></span>
@@ -287,9 +308,18 @@
   </section>
   <section id="settingsAppearance" class="settings-group" aria-labelledby="settingsAppearanceHeading" hidden>
     <h3 id="settingsAppearanceHeading">Appearance</h3>
-    <label class="settings-row">Theme
-      <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select>
-    </label>
+    <fieldset id="theme"><legend>Theme</legend>
+      <div class="theme-choices">
+        <label><input type="radio" name="theme" value="dark">
+          <span class="theme-preview" data-theme="dark" aria-hidden="true"><span class="preview-sidebar"></span><span class="preview-chat"></span></span>
+          <span class="theme-caption">Dark</span>
+        </label>
+        <label><input type="radio" name="theme" value="light">
+          <span class="theme-preview" data-theme="light" aria-hidden="true"><span class="preview-sidebar"></span><span class="preview-chat"></span></span>
+          <span class="theme-caption">Light</span>
+        </label>
+      </div>
+    </fieldset>
   </section>
   <section id="settingsUpdates" class="settings-group" aria-labelledby="settingsUpdatesHeading" hidden>
     <h3 id="settingsUpdatesHeading">Updates</h3>

@@ -104,6 +104,17 @@
   <div class="tools usage-exports"><button id="copySummary" type="button" disabled>Copy summary</button><button id="saveSummary" type="button" disabled>Export Markdown</button></div>
   <p id="summaryStatus" role="status"></p>
   <details class="usage-section" id="usageInferenceDetails" open><summary>Inference history</summary>
+  <div id="singleInference" hidden>
+    <dl class="usage-overview">
+      <div><dt>Model</dt><dd id="singleInferenceModel"></dd></div>
+      <div><dt>Duration</dt><dd id="singleInferenceDuration"></dd></div>
+      <div><dt>Tokens</dt><dd id="singleInferenceTokens"></dd></div>
+      <div><dt>Cost</dt><dd id="singleInferenceCost"></dd></div>
+    </dl>
+    <button id="toggleInferenceBreakdown" type="button" aria-expanded="false" aria-controls="inferenceHistoryFull">Show breakdown</button>
+    <span id="singleInferenceFailed" hidden>Failed call</span>
+  </div>
+  <div id="inferenceHistoryFull">
   <dl>
     <dt>Started</dt><dd id="insightStart"></dd>
     <dt>Last finished turn</dt><dd id="insightLastTurn">None recorded</dd>
@@ -125,6 +136,7 @@
     <div class="tools"><button id="olderInferences" type="button" hidden>Earlier calls</button><button id="newerInferences" type="button" hidden>Newer calls</button><span id="inferencePage"></span></div>
     <details id="inferenceDebug"><summary>Debug selected inference</summary><pre id="inferenceJson"></pre></details>
   </section>
+  </div>
   </details>
   <details class="usage-section" id="usageTokenDetails" open><summary>Tokens, context and models</summary>
   <dl>

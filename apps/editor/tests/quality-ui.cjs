@@ -21,6 +21,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     const composer=frame.locator("#prompt");
     const sourceDraft="Compare the original catalog observations.", forkDraft="Check the alternate catalog result.";
     await composer.fill(sourceDraft);
+    await earlier.getByRole("button",{name:"More prompt actions"}).click();
     await earlier.getByRole("button",{name:"Restart from here"}).click();
     await frame.locator("#forkKeep:enabled").waitFor();
     assert.equal(await frame.locator("#restartTurn").inputValue(),String(ordinal));

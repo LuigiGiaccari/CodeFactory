@@ -66,6 +66,7 @@ exports.verify=async function verify(frame,{workspace,send,reply,approveEdit,fre
       has:frame.getByText(fixture.first,{exact:true})
     });
     assert.equal(await duplicates.count(),2);
+    await duplicates.last().getByRole("button",{name:"More prompt actions"}).press("Enter");
     await duplicates.last().getByRole("button",{name:"Restart from here"}).press("Enter");
     await frame.locator("#forkKeep:focus:enabled").waitFor();
     assert.equal(await frame.locator("#restartTurn").inputValue(),"3");
@@ -77,6 +78,7 @@ exports.verify=async function verify(frame,{workspace,send,reply,approveEdit,fre
     assert.equal(await duplicates.count(),1);
     assert.ok(await frame.locator("#chat").getByText(fixture.editedReply,{exact:true}).isVisible());
     await sourceAgain();
+    await duplicates.first().getByRole("button",{name:"More prompt actions"}).click();
     await duplicates.first().getByRole("button",{name:"Restart from here"}).click();
     await frame.locator("#forkKeep:focus:enabled").waitFor();
     assert.equal(await frame.locator("#restartTurn").inputValue(),"1");

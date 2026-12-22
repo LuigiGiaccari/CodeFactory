@@ -75,7 +75,7 @@ function estimate(usage, pricing) {
 
 // Use the pricing snapshot at request time. Totals can then be reproduced
 // after the routing catalog, its prices, or the user's configuration changes.
-export function accountCall({model, kind = "completion", status = "success", usage, pricing, finishReason, failure}) {
+export function accountCall({model, kind = "completion", status = "success", usage, pricing, durationMs, finishReason, failure}) {
   const data = normalizedUsage(usage);
   const cost = {source: "unknown", amount: null, currency: null};
   if (data?.actualCost !== undefined && data.currency) {
@@ -86,7 +86,8 @@ export function accountCall({model, kind = "completion", status = "success", usa
   }
   const reason = safeFinishReason(finishReason);
   const detail = status === "failed" && safeCallFailure(failure);
-  return {model, kind, status, usage: data ?? null, cost, ...(reason && {finishReason:reason}), ...(detail && {failure:detail})};
+  return {model, kind, status, usage: data ?? null, cost, ...(count(durationMs) !== undefined && {durationMs}),
+    ...(reason && {finishReason:reason}), ...(detail && {failure:detail})};
 }
 
 // Classify a call before adding it to other calls. Partial cache counters
@@ -134,7 +135,7 @@ export function inferenceUsage(entry,index) {
   const cost = ["estimated","measured"].includes(source) && amount(price) !== undefined && currencyCode(currency)
     ? {source,amount:price,currency:currencyCode(currency)} : {source:"unknown",amount:null,currency:null};
   return {index,model:inferenceModel(entry),kind:entry.kind ?? "completion",status:entry.status ?? "success",
-    usage:usage ?? null,cost,tokenMix};
+    usage:usage ?? null,cost,tokenMix,...(count(entry.durationMs) !== undefined && {durationMs:entry.durationMs})};
 }
 
 // Keep unrounded prefix sums so continuing from an archived checkpoint uses

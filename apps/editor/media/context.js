@@ -285,13 +285,16 @@ function attachmentControls(by,post,draft) {
   }
   function preview() {
     clearPreview();
+    chips?.syncReview();
     const id=by("pendingAttachments").value;
     if (id) post("attachmentPreview",{id});
   }
   function list(selected=by("pendingAttachments").value) {
     const select=by("pendingAttachments");
+    const previousIndex=select.selectedIndex;
     select.replaceChildren(...items.map(item=>new Option(item.label,item.id)));
     if (items.some(item=>item.id===selected)) select.value=selected;
+    else if (items.length) select.selectedIndex=Math.min(Math.max(0,previousIndex),items.length-1);
     if (items.length) preview();
     else by("attachmentsDialog").close();
   }
