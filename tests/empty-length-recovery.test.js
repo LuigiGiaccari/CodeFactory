@@ -151,6 +151,32 @@ test("the budget gate can decline an empty-output retry before dispatch", async 
   assert.deepEqual(report.emptyOutputLimits[0].fallbackDecision,{reason:"budget_declined",remainingCandidates:2});
 });
 
+test("steering during approval of a new budget cancels the prepared retry before the model request", async t => {
+  const pricing = {currency:"USD",inputPerMillion:20,outputPerMillion:0};
+  const f = await setup(t,n => n === 1 ? limited() : reply({content:"Three."}),
+    {models:["primary","backup","reserve"].map(id => ({id,pricing}))});
+  const note = {id:"new-question",text:"Change of plan. Count the inputs."};
+  let pending = [], approvals = 0;
+  const result = await f.run({approveBudget() { approvals++; pending = [note]; return true; },
+    steering:{pending:() => pending,received() { pending = []; }}});
+  assert.equal(approvals,1);
+  assert.equal(result.text,"Three.");
+  assert.deepEqual(f.calls.map(c => c.model),["primary","primary"]);
+  assert.deepEqual(f.calls[1].messages,f.calls[0].messages.concat({role:"user",content:note.text}));
+  assert.equal(f.calls[1].max_completion_tokens,undefined);
+  assert.deepEqual((await f.report()).emptyOutputLimits[0].fallbackDecision,{reason:"user_steered",remainingCandidates:2});
+});
+
+test("cancelling after a blank output is accounted stops the turn before regeneration", async t => {
+  const controller = new AbortController();
+  const f = await setup(t,() => limited());
+  await assert.rejects(f.run({signal:controller.signal,onUsageChanged() { if (f.calls.length) controller.abort(); }}),{name:"AbortError"});
+  assert.deepEqual(f.calls.map(c => c.model),["primary"]);
+  const report = await f.report();
+  assert.equal(report.lastOutcome,"cancelled");
+  assert.deepEqual(report.emptyOutputLimits[0].fallbackDecision,{reason:"cancelled",remainingCandidates:2});
+});
+
 test("an empty retry cannot exceed a pinned model's input limit including the new instruction", async t => {
   const limit = 4096;
   const f = await setup(t,() => limited(),{models:[{id:"primary",maxInputTokens:limit},{id:"backup"},{id:"reserve"}]});

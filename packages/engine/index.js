@@ -146,6 +146,7 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
       pendingApproval ??= raise(pause,options.signal).finally(()=>{pendingApproval=undefined;});
       await pendingApproval;
     }
+    options.beforeDispatch?.();
     let response;
     const onRequest = body => {
       inspector.capture(root,session.sessionId,kind,body,previewFilter());
@@ -358,6 +359,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   let continuingAction = false;
   let outputRecovery;
   let outputRecoveryUsed = false;
+  const steeredRecovery = Error("A new correction superseded the output-limit retry.");
   let activeRequest = effectiveRequest.content;
   const canWriteFiles = permissions && permittedNames.has("write_file");
   const toolLimitInstruction = tools.length && [
@@ -725,7 +727,10 @@ async function runTurn(config, home, session, root, save, request, input, permis
     let dispatched = false;
     try {
       const candidate = choice.candidates.indexOf(options.model);
-      return await trackedCall("completion", {...options, remainingCandidates:choice.candidates.length - candidate - 1, onDispatch() {
+      return await trackedCall("completion", {...options, remainingCandidates:choice.candidates.length - candidate - 1,
+        beforeDispatch() {
+          if (outputRecovery && input.steering?.pending().length) throw steeredRecovery;
+        }, onDispatch() {
         dispatched = true;
         if (outputRecovery) outputRecoveryUsed = true;
         if (fallback) fallbackDecision(fallback.error, fallback.reason, fallback.remainingCandidates);
@@ -734,7 +739,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         activity.phase("generation",{model:options.model, retry});
       }});
     } catch (error) {
-      if (fallback && !dispatched) recordBlockedFallback(fallback.error, error, fallback.remainingCandidates);
+      if (fallback && !dispatched && error !== steeredRecovery) recordBlockedFallback(fallback.error, error, fallback.remainingCandidates);
       throw error;
     }
   }
@@ -906,6 +911,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         if (!response.text?.trim() && !response.toolCalls?.length && !["length","content_filter"].includes(response.finishReason)) {
           throw Object.assign(new Error("The provider returned no text or tool calls."), { retryable: true });
         }
+        outputRecovery = undefined;
         result = response;
         if (externalChanges) session.fileObservations=externalChanges.observations;
         if (!emitted && result.text) {
@@ -916,7 +922,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
         }
         break;
       } catch (error) {
+        if (error === steeredRecovery) continue;
         pendingFallback = undefined;
+        if (error.emptyOutputLimit && signal?.aborted) {
+          fallbackDecision(error, "cancelled");
+          signal.throwIfAborted();
+        }
         if (signal?.aborted || emitted) {
           const partial = emitted && !roundTools.length && !error.receivedToolCalls && fullText.slice(answerStart);
           if (partial && partial.trim() && !signal?.aborted && error.providerFinishReason === undefined &&

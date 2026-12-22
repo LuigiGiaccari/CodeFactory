@@ -65,7 +65,8 @@ export function reportedEmptyOutputLimits(turn) {
 
 export function recordEmptyOutputLimit(turn, entry) {
   const history = reportedEmptyOutputLimits(turn).emptyOutputLimits ?? [];
-  turn.emptyOutputLimits = [...history.slice(1 - historyLimit), entry];
+  history.push(entry);
+  turn.emptyOutputLimits = history.slice(-historyLimit);
 }
 
 export function recordProviderFailure(turn, error, decision) {
