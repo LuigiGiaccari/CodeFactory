@@ -41,7 +41,7 @@ function createFileTabs(by,storage,open) {
     if (current) {
       const folders=current.path.split(/[\\/]/);
       const filename=folders.pop();
-      const root=current.repositoryLabel || by("sideFileWorkspace").textContent;
+      const root=current.repositoryLabel || by("sideFileWorkspace").dataset.primaryLabel;
       const folder=[root,...folders].filter(Boolean).join(" / ");
       by("readerFilename").textContent=filename;
       by("readerFilename").title=current.path;
@@ -58,6 +58,7 @@ function createFileTabs(by,storage,open) {
       const name=sameRepository ? location.path : basename(location.path);
       const label=document.createElement("span");
       label.textContent=sameName.length>1 && location.repositoryLabel ? location.repositoryLabel+" / "+name : name;
+      node.append(by("sideFileGlyph").content.cloneNode(true));
       if (isPin) node.append(pinGlyph.content.cloneNode(true));
       node.append(label);
       node.type="button"; node.setAttribute("role","tab"); node.setAttribute("aria-controls","sidePreviewPane");

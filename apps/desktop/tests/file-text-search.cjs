@@ -17,6 +17,10 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.deepEqual((await results.locator("h3").allTextContents()).sort(),["examples/diagnostics.txt",file]);
   assert.equal(await hit.getAttribute("data-line"),"6301");
   assert.deepEqual(await hit.locator("mark").allTextContents(),[query,query]);
+  await input.press("ArrowDown");
+  assert.ok(await results.locator("button").first().evaluate(row =>
+    row === document.activeElement && getComputedStyle(row).outlineStyle === "solid" &&
+    getComputedStyle(row).backgroundColor !== getComputedStyle(row.querySelector("mark")).backgroundColor));
   await page.locator("#fileTextStatus").filter({hasText:"3 occurrences."}).waitFor();
   await hit.locator("mark").nth(1).click();
   await page.waitForFunction(({line,query})=>{

@@ -193,18 +193,21 @@ body.side-collapsed #workspaceSidebar { display:none }
 .file-text-group button:focus-visible { outline-offset:-2px }
 .file-text-group small { flex:none; min-width:3ch; text-align:right; color:var(--secondary); font-variant-numeric:tabular-nums }
 .file-text-group code { white-space:pre-wrap; overflow-wrap:anywhere; font:.8rem/1.45 Consolas, monospace }
-.file-text-group mark { background:color-mix(in srgb,var(--accent) 23%,transparent); color:inherit; border-radius:2px }
 #fileTextResults .file-text-group { padding:6px 0 }
 #fileTextResults h3 { margin:5px 6px; font:600 var(--type-control) var(--ui) }
 #fileTextResults button { min-height:28px; gap:8px; padding:4px 6px; border:0; border-radius:4px }
-#fileTextResults button:is([aria-current="true"],:focus-visible) { background:var(--side-selected) }
+#fileTextResults button[aria-current="true"] { background:var(--side-selected) }
+#fileTextResults button:focus-visible { background:var(--hover); outline:2px solid var(--focus); outline-offset:-2px }
 #fileTextResults small { min-width:5ch; font:400 var(--type-meta) var(--mono) }
 #fileTextResults code { font:400 var(--type-code) var(--mono) }
-#fileTextResults mark { color:var(--text); font-weight:600 }
+#fileTextResults { --match-bg:#d9b469; --match-ink:#272010 }
+:root[data-theme="light"] #fileTextResults { --match-bg:#ffdf8d; --match-ink:#462f02 }
+#fileTextResults mark { background:var(--match-bg); color:var(--match-ink); border-radius:2px; font-weight:600 }
 #fileTextResults mark[aria-current="true"] { outline:2px solid currentColor; outline-offset:1px }
 #fileTextStatus, #quickOpenStatus { font:500 var(--type-meta) var(--ui) }
 #fileTextStatus:not(:empty) { margin:6px 0 0 }
 @media (forced-colors:active) {
+  #fileTextResults mark { color:MarkText; background:Mark; forced-color-adjust:none }
   #quickOpenResults li[aria-selected="true"], #fileTextResults [aria-current="true"] { outline:2px solid Highlight; outline-offset:-2px }
 }
 #workspaceSidebar :is(#new,#sideFilterToggle) { padding:3px 6px; min-height:28px; background:transparent; font-size:.79rem; font-weight:600 }
@@ -292,6 +295,10 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar #settingsToggle { display:flex; align-items:center; gap:10px; min-height:32px; width:100%; padding:5px 9px; color:var(--secondary); background:transparent; font-size:.83rem; text-align:left }
 #workspaceSidebar #settingsToggle:hover { background:var(--hover) }
 #sideFilesPane > :not(#sideTree):not(#sideChangedList) { flex-shrink:0 }
+#sideFilesPane > .side-heading { flex-wrap:nowrap }
+#sideFileWorkspace { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin:0 }
+#sideFilesPane .file-search-tools { align-self:flex-start; gap:0; border:1px solid var(--side-edge); border-radius:6px; background:var(--field) }
+#sideFindText { border-inline-start-color:var(--side-edge) }
 #sideTree { flex:1 0 4.75rem }
 #sideFileFilter { display:flex; max-width:100%; flex:none; gap:2px; padding:3px; background:color-mix(in srgb,var(--side-edge) 38%,var(--side-bg)); border-radius:6px; align-self:flex-start }
 :is(#workspaceSidebar,#projectToolDrawer) #sideFileFilter button { padding:4px 7px; color:var(--secondary); background:transparent; font:500 var(--type-meta) var(--ui) }
@@ -328,12 +335,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 #sidePreviewHeader { display:flex; flex:none; align-items:center; min-width:0; gap:4px; margin-top:4px; border-bottom:1px solid var(--side-edge) }
 body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 #fileReader:has(#sideTurnReview:not([hidden])) #sidePreviewHeader { display:none }
-#sideFileTabs { display:flex; flex:1; min-width:min(8rem,40%); align-self:stretch; overflow-x:auto; scrollbar-width:thin }
+#sideFileTabs { display:flex; flex:0 1 auto; min-width:min(8rem,35%); align-self:stretch; overflow-x:auto; scrollbar-width:thin }
 #sidePreviewActions { display:flex; flex:none; gap:2px }
 :is(#workspaceSidebar,#projectToolDrawer,#fileReader) #sidePreviewActions button { display:grid; place-items:center; width:28px; height:28px; padding:0; border:1px solid transparent; border-radius:6px; background:transparent; color:var(--secondary) }
 :is(#workspaceSidebar,#projectToolDrawer,#fileReader) #sidePreviewActions button:hover:not(:disabled) { background:var(--hover); color:var(--text) }
 #sidePreviewActions .ui-icon { width:16px; height:16px }
-:is(#workspaceSidebar,#projectToolDrawer,#fileReader) #sidePreviewActions #sidePinFile[aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
+:is(#workspaceSidebar,#projectToolDrawer,#fileReader) #sidePreviewActions [aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
 #centralTabs #sideFileTabs button { flex:none; display:inline-flex; align-items:center; justify-content:center; gap:5px; height:34px;
   min-width:min(76px,100%); max-width:min(156px,100%); padding:0 9px; border:0; border-radius:0; background:transparent; color:var(--secondary); font:500 var(--type-code) var(--ui) }
 #sideFileTabs button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
@@ -349,6 +356,11 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 #sideSyntax { position:relative; margin:0; padding:8px 10px; white-space:pre; tab-size:4; font:inherit; unicode-bidi:plaintext }
 #sideFilePreview { position:relative; display:block; width:100%; field-sizing:content; resize:none; white-space:pre; tab-size:4; margin:0; padding:8px 10px; min-height:min(155px,26vh); max-height:calc(32vh + 3lh); overflow:auto; background:transparent; border:0; font:inherit }
 #sideFilePreview:focus-visible { outline:none }
+.side-code-preview[data-wrapped] :is(#sideFilePreview,#sideSyntax,.wrapped-line) { white-space:pre-wrap; overflow-wrap:break-word; tab-size:4; unicode-bidi:plaintext }
+.side-code-preview[data-wrapped] #sideSyntax { width:var(--wrap-width); box-sizing:border-box }
+.wrapped-line { display:block; position:relative; width:calc(var(--wrap-width) - 20px); min-height:1lh; visibility:hidden; text-align:start }
+.wrapped-line::before { content:attr(data-number); position:absolute; inset:0 auto auto 0; width:calc(var(--gutter-width) - 1ch - 1px); text-align:right; visibility:visible }
+.side-code-preview[data-wrapped] #sidePreviewInk::before { top:calc(8px + var(--wrapped-top,0px) - var(--scroll-y,0px)); height:var(--wrapped-height,0px) }
 @media (forced-colors:none) {
   #sideFilePreview.syntax-visible { color:transparent; caret-color:var(--text) }
   #sideFilePreview.syntax-visible::selection { color:transparent; background:color-mix(in srgb,var(--accent) 32%,transparent) }
@@ -367,6 +379,9 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 #readerFilename, #readerFolder { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #readerFilename { margin:0; font:650 1.25rem/1.35 var(--ui); letter-spacing:-.02em }
 #readerFolder { color:var(--secondary); font:400 var(--type-control) var(--ui) }
+#fileReader[data-docked] #readerIdentity { display:contents }
+#fileReader[data-docked] #readerFilename { grid-area:1 / 1 }
+#fileReader[data-docked] #readerFolder { grid-row:2; grid-column:1 / -1 }
 #fileReader #sidePreviewActions { grid-row:1; grid-column:2; align-items:center }
 #fileReader #sidePreviewActions #backToChat { display:inline-flex; width:auto; padding-inline:7px; align-items:center; gap:5px; font:500 var(--type-control) var(--ui) }
 @container (max-width:26rem) {
@@ -421,16 +436,27 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
   border-radius:6px; background:var(--field); font:400 var(--type-code) var(--mono); tab-size:4;
 }
 #projectDiffRaw { margin:0; padding:8px; white-space:pre; font:inherit }
-#projectDiffPatch .diff-hunk {
-  margin:8px 0 4px; padding:4px 8px; border-block:1px solid var(--side-edge);
-  background:var(--surface); color:var(--secondary); font:600 var(--type-meta) var(--ui);
+#projectDiffReview:not([hidden]) { display:grid; grid-template-columns:max-content max-content 1ch minmax(0,1fr); align-content:start; column-gap:.65ch }
+#projectDiffPatch :is(.diff-code,.diff-columns) { display:grid; grid-template-columns:subgrid; grid-column:1/-1; padding-inline:6px }
+#projectDiffPatch .diff-columns {
+  margin:6px 0 4px; padding-block:4px; border-block:1px solid var(--side-edge);
+  background:var(--surface); color:var(--secondary); font:500 var(--type-meta) var(--ui);
 }
-#projectDiffPatch .diff-hunk:first-child { margin-top:0; border-top:0 }
-#projectDiffPatch .diff-code { display:grid; grid-template-columns:2ch minmax(0,1fr); min-height:1lh; padding:0 8px }
+#projectDiffPatch .diff-columns:first-child { margin-top:0; border-top:0 }
+#projectDiffPatch .diff-columns span { text-align:end }
+#projectDiffPatch .diff-hunk { grid-column:3/-1; margin:0; font:inherit; font-weight:600 }
+#projectDiffPatch .diff-code { min-height:1lh }
+#projectDiffPatch :is(.diff-old-line,.diff-new-line) { color:var(--secondary); text-align:end; font-variant-numeric:tabular-nums; user-select:none }
 #projectDiffPatch .diff-code code { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit }
-#projectDiffPatch .diff-note { padding:4px 8px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--secondary) }
+#projectDiffPatch .diff-note { grid-column:1/-1; padding:4px 8px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--secondary) }
 #projectDiffPatch .diff-add { background:color-mix(in srgb,#48a868 18%,transparent) }
 #projectDiffPatch .diff-remove { background:color-mix(in srgb,#cd6365 18%,transparent) }
+#projectDiffPatch .diff-code mark { color:inherit; border-radius:2px; font-weight:600 }
+#projectDiffPatch .diff-add mark { background:color-mix(in srgb,#48a868 39%,transparent) }
+#projectDiffPatch .diff-remove mark { background:color-mix(in srgb,#cd6365 39%,transparent) }
+@media (forced-colors:active) {
+  #projectDiffPatch .diff-code mark { text-decoration:underline }
+}
 #projectToolRail {
   grid-area:tools; display:flex; flex-direction:column; align-items:center; gap:5px;
   min-height:0; overflow-y:auto; padding:9px 0; border-left:1px solid var(--side-edge); background:var(--side-rail);
@@ -440,6 +466,15 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
   padding:0; color:var(--secondary); background:transparent; border:1px solid transparent; border-radius:7px;
 }
 #projectToolRail .ui-icon { width:20px; height:20px }
+#railFiles { anchor-name:--files-right }
+#railBrowser { anchor-name:--browser-right }
+#railFiles::after { position-anchor:--files-right }
+#railBrowser::after { position-anchor:--browser-right }
+#projectToolRail :is(#railFiles,#railBrowser):is(:focus-visible,:hover)::after {
+  content:attr(aria-label); position:fixed; z-index:12; right:calc(anchor(left) + 5px); top:anchor(center); transform:translateY(-50%);
+  white-space:nowrap; pointer-events:none; padding:4px 8px; border:1px solid var(--side-edge); border-radius:5px;
+  background:var(--surface); color:var(--text); font:500 var(--type-meta) var(--ui);
+}
 #projectToolRail button:hover:not(:disabled), #projectToolDrawer #closeProjectTool:hover { background:var(--hover); color:var(--text) }
 #projectToolRail button[aria-expanded="true"] { background:var(--side-selected); color:var(--accent) }
 #projectToolRail button[aria-expanded="true"]::before {

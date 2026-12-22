@@ -186,7 +186,6 @@
       </div>
       <div class="prompt-tools">
         <span class="side-question-indicator">Side question</span>
-        <button id="expectedModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog" hidden></button>
       </div>
       <div id="draftModelNotice" role="status" hidden></div>
       <div id="routingPresetNotice" role="status" hidden></div>
@@ -220,7 +219,7 @@
             <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 16 5v4.5c0 3.3-2.1 5.9-6 8-3.9-2.1-6-4.7-6-8V5z"/></svg>
             <span class="permission-summary">Permissions</span>
           </button>
-          <button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog">Automatic model</button>
+          <button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog"><span id="modelLabel">Automatic model</span><span class="disclosure-arrow" aria-hidden="true"></span></button>
           <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage" disabled><span class="context-prefix">Next request · </span><span id="usageContextLabel">Unavailable</span></button>
         </div>
         <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><span class="toolbar-label">Options</span><span class="disclosure-arrow" aria-hidden="true"></span></button>
@@ -249,10 +248,17 @@
   <form method="dialog"><button id="copyBuildInfo" type="button">Copy build info</button><button type="submit" autofocus>Done</button></form>
   <p id="buildCopyStatus" role="status"></p>
 </dialog>
+<template id="desktopModelLayout">
+  <div class="model-routing">
+    <span id="expectedModel" hidden></span>
+    <button id="modelRouteAction" type="button" hidden></button>
+  </div>
+  <div class="model-footer"></div>
+</template>
 <dialog id="settingsDialog" aria-labelledby="settingsHeading">
   <div class="settings-header">
     <h2 id="settingsHeading">Settings</h2>
-    <form method="dialog"><button id="closeSettings" type="submit" aria-label="Close settings" title="Close settings"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
+    <form method="dialog"><button id="closeSettings" class="dialog-close" type="submit" aria-label="Close settings" title="Close settings"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button></form>
   </div>
   <div class="settings-layout">
   <nav id="settingsCategories" aria-label="Settings categories"></nav>

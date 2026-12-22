@@ -695,7 +695,7 @@ function conversationCitation(label,target) {
   }
   function selectDraft(location) {
     workspaceKey = location.workspaceKey;
-    if (currentLocation !== location.conversationKey) clearDraftEstimate();
+    if (currentLocation !== location.conversationKey || draftKey !== location.draftKey) clearDraftEstimate();
     if (!editor && currentLocation !== location.conversationKey) awaitingDraftReady = true;
     currentLocation = location.conversationKey;
     updateSend();
@@ -770,30 +770,23 @@ function conversationCitation(label,target) {
   };
   let estimateTimer, ticket = 0, submittedAt, turn;
   const clock = () => performance.now();
-  const expectedModel = editor ? null : by("expectedModel");
   const estimateText = editor ? by("contextEstimate") : null;
   const estimateControl = estimateText ?? by("openInsights");
-  let pendingModelClick;
-  function activateExpectedModel() {
-    if (!imageEstimate) { pendingModelClick=ticket; return; }
-    if (!imageEstimate.modelDirectiveRange) return imageEstimate.overBudget ? models.openFits() : by("models").click();
-    const full=composerText(), offset=full.length-full.trimStart().length;
-    const [start,end]=imageEstimate.modelDirectiveRange;
-    prompt.focus();
-    selectDraftRange(start+offset,end+offset);
-  }
-  if (expectedModel) expectedModel.onclick=activateExpectedModel;
-  function showDraftEstimate(visible) {
-    if (expectedModel) {
-      expectedModel.hidden=!visible;
-      if (visible && !expectedModel.textContent) {
-        expectedModel.textContent="Estimating model…";
-        expectedModel.title="Checking which model can handle this draft";
-        expectedModel.setAttribute("aria-haspopup","dialog");
-        expectedModel.setAttribute("aria-controls","modelDialog");
-      }
-      if (!visible) expectedModel.textContent="";
+  if (!editor) by("modelRouteAction").onclick = () => {
+    if (!imageEstimate) return;
+    if (imageEstimate.modelDirectiveRange) {
+      const full = composerText(), offset = full.length - full.trimStart().length;
+      const [start,end] = imageEstimate.modelDirectiveRange;
+      by("modelDialog").close();
+      prompt.focus();
+      selectDraftRange(start + offset,end + offset);
+    } else if (imageEstimate.overBudget) {
+      by("modelFitFilter").click();
+      by("modelSearch").focus();
     }
+  };
+  function showDraftEstimate(visible) {
+    if (!editor) models.setRoute(undefined,visible);
     if (estimateText) {
       if (!visible) { estimateText.textContent=""; estimateText.title=""; }
       else if (!estimateText.textContent) estimateText.textContent="Estimating input…";
@@ -802,7 +795,7 @@ function conversationCitation(label,target) {
   function clearDraftEstimate() {
     ++ticket;
     clearTimeout(estimateTimer);
-    pendingModelClick=imageEstimate=undefined;
+    imageEstimate=undefined;
     checkedImageDraft=false;
     models.setDraft(undefined);
     showDraftEstimate(false);
@@ -810,7 +803,7 @@ function conversationCitation(label,target) {
   }
   function estimateDraft() {
     const current = ++ticket;
-    pendingModelClick=imageEstimate=undefined;
+    imageEstimate=undefined;
     models.setDraft(undefined);
     updateSend();
     if (estimateTimer) clearTimeout(estimateTimer);
@@ -819,7 +812,6 @@ function conversationCitation(label,target) {
     const visible = !blocked && !locked && !contextOnly && !by("retryDialog").open;
     showDraftEstimate(visible);
     estimateControl.setAttribute("aria-busy",String(visible));
-    expectedModel?.setAttribute("aria-busy",String(visible));
     if (blocked) { insights.estimate(undefined); return; }
     if (locked) return;
     estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:draftText(),sideQuestion:by("sideQuestion").checked,
@@ -1128,20 +1120,9 @@ function conversationCitation(label,target) {
       updateSend();
       insights.estimate(m);
       estimateControl.setAttribute("aria-busy","false");
-      if (expectedModel && !expectedModel.hidden) {
+      if (!editor && !by("expectedModel").hidden) {
         models.setDraft(m,imageNames.length > 0);
-        expectedModel.setAttribute("aria-busy","false");
-        expectedModel.textContent=m.unavailable ? "Model estimate unavailable" : m.overBudget ? "Model context exceeded" :
-          m.model ? "Expected model · "+m.model : "No eligible model";
-        expectedModel.setAttribute("aria-haspopup",m.modelDirectiveRange ? "false" : "dialog");
-        expectedModel.setAttribute("aria-controls",m.modelDirectiveRange ? "prompt" : "modelDialog");
-        const action=m.modelDirectiveRange ? "Edit the model requested in your prompt" :
-          m.overBudget ? "Choose a model with more input capacity" : "Choose a model";
-        expectedModel.title=[m.model,action].filter(Boolean).join(" · ");
-        if (pendingModelClick===ticket && document.activeElement===expectedModel) {
-          pendingModelClick=undefined;
-          activateExpectedModel();
-        }
+        models.setRoute(m,true);
       }
       if (estimateText?.textContent) {
         estimateText.textContent=m.unavailable ? "Context estimate unavailable" : m.estimatedTokens.toLocaleString()+" estimated input tokens"+

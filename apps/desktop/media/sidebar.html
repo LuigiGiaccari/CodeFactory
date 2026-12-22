@@ -1,6 +1,8 @@
 <svg class="side-symbols" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
   <symbol id="cf-icon-projects" viewBox="0 0 20 20"><path d="M3 6V3.5h5.2l1.6 2h6.7v2 M2.5 7.5h5l1.7 2h8.3v7h-15z"/></symbol>
   <symbol id="cf-icon-file-tree" viewBox="0 0 20 20"><path d="M4 3v11.5h5 M4 6h5"/><rect x="10" y="3.5" width="6.5" height="5" rx="1"/><rect x="10" y="12" width="6.5" height="5" rx="1"/></symbol>
+  <symbol id="cf-icon-files-right" viewBox="0 0 20 20"><path d="M13.5 2.5H18v15h-4.5 M2 4v10h4 M2 6h4"/><rect x="6" y="4" width="5" height="4" rx=".7"/><rect x="6" y="12" width="5" height="4" rx=".7"/></symbol>
+  <symbol id="cf-icon-browser-right" viewBox="0 0 20 20"><path d="M13.5 2.5H18v15h-4.5 M1.5 10h10 M6.5 5c-2.6 2.5-2.6 7.5 0 10 2.6-2.5 2.6-7.5 0-10Z"/><circle cx="6.5" cy="10" r="5.2"/></symbol>
   <symbol id="cf-icon-diff" viewBox="0 0 20 20"><path d="M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 9h5 M9.5 6.5v5 M7 14h5"/></symbol>
   <symbol id="cf-icon-terminal" viewBox="0 0 20 20"><rect x="2" y="3.5" width="16" height="13" rx="2"/><path d="m5.5 7 3 3-3 3 M11 13h3"/></symbol>
   <symbol id="cf-icon-conversations" viewBox="0 0 20 20"><path d="M3 3.5h12.5v8H8l-3.5 3v-3H3z M9 14h3l3.5 2.5V14h2V7"/></symbol>
@@ -123,13 +125,12 @@
     </div>
   </section>
   <section id="sideFilesPane" class="side-pane" aria-labelledby="sideFilesHeading" hidden>
-    <div class="side-heading"><h2 id="sideFilesHeading">Files</h2><div class="side-actions">
+    <div class="side-heading"><h2 id="sideFilesHeading">Files</h2><span id="sideFileWorkspace" class="side-path"></span><div class="side-actions">
       <button id="sideFileBack" type="button" class="side-small file-history-button" aria-label="Back in Files" title="Back in Files" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
       <button id="sideFileForward" type="button" class="side-small file-history-button" aria-label="Forward in Files" title="Forward in Files" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
-      <button id="sideFilesRefresh" type="button" class="side-small">Refresh</button>
+      <button id="sideFilesRefresh" type="button" class="side-small file-history-button" aria-label="Refresh files" title="Refresh files"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
     </div></div>
-    <div id="sideFileWorkspace" class="side-path"></div>
-    <div class="side-actions">
+    <div class="side-actions file-search-tools" role="group" aria-label="File search">
       <button id="sideFindFile" type="button" class="side-small" aria-haspopup="dialog" aria-keyshortcuts="Control+P" title="Find file (Ctrl+P)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search-file"/></svg>Find file</button>
       <button id="sideFindText" type="button" class="side-small" aria-haspopup="dialog" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Find in files</button>
     </div>
@@ -146,6 +147,7 @@
     <ul id="sideTree" aria-label="Workspace files"></ul>
     <div id="fileTreeDivider" role="separator" aria-label="File tree height" aria-controls="sideTree" aria-orientation="horizontal" tabindex="0" hidden></div>
     <template id="sideTabPin"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></template>
+    <template id="chatTabGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-conversations"/></svg></template>
   </section>
   <section id="sideBrowserPane" class="side-pane" aria-labelledby="sideBrowserHeading" hidden>
     <div class="side-heading"><h2 id="sideBrowserHeading">Browser</h2></div>
@@ -167,8 +169,8 @@
 </aside>
 <nav id="projectToolRail" aria-label="Project tools">
   <button id="railDiffs" type="button" aria-label="File diffs" title="File diffs" aria-controls="projectDiffPane" aria-expanded="false" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-diff"/></svg></button>
-  <button id="railFiles" type="button" aria-label="File browser" title="File browser" aria-controls="sideFilesPane" aria-expanded="false" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg></button>
-  <button id="railBrowser" type="button" aria-label="Web browser" title="Web browser" aria-controls="sideBrowserPane" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-globe"/></svg></button>
+  <button id="railFiles" type="button" aria-label="Open Files on right" aria-controls="sideFilesPane" aria-expanded="false" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-files-right"/></svg></button>
+  <button id="railBrowser" type="button" aria-label="Open Browser on right" aria-controls="sideBrowserPane" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-browser-right"/></svg></button>
   <button id="railTerminal" type="button" aria-label="Open terminal in project root" title="Open terminal in project root" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-terminal"/></svg></button>
 </nav>
 <aside id="projectToolDrawer" aria-label="Project tool" hidden>
@@ -212,6 +214,7 @@
         <span id="readerFolder"></span>
       </div>
       <div id="sidePreviewActions" role="group" aria-label="File preview actions">
+        <button id="sideWrapLines" type="button" aria-label="Wrap lines" title="Wrap lines" aria-pressed="false" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5h15 M2.5 9h11.3a3 3 0 0 1 0 6H9m2.5-2.5L9 15l2.5 2.5 M2.5 14.5h3"/></svg></button>
         <button id="toggleFileDock" type="button" aria-label="Preview below tree" title="Preview below tree" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M3 9h14"/></svg></button>
         <button id="backToChat" type="button" aria-label="Back to chat" aria-keyshortcuts="Escape" title="Back to chat (Escape)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg><span>Back to chat</span></button>
         <button id="sideSearchCurrentFile" type="button" aria-label="Search this file" aria-haspopup="dialog" aria-keyshortcuts="Control+F" title="Search this file (Ctrl+F)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>

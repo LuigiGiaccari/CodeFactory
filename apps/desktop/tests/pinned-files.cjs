@@ -10,7 +10,8 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   const preview=page.locator("#sideFilePreview"), pin=page.locator("#sidePinFile");
   const reader=page.getByRole("region",{name:"File preview",exact:true});
   const back=reader.getByRole("button",{name:"Back to chat",exact:true});
-  const text=Array.from({length:2600},(_,i)=>"const total"+(i+1)+" = invoice.net + invoice.tax;").join("\n");
+  const text=Array.from({length:2600},(_,i)=>"const total"+(i+1)+" = invoice.net + invoice.tax;"+
+    (i===0 ? " // "+"wrapped source line ".repeat(9) : "")).join("\n");
   await fs.writeFile(name(ledger),text);
   await fs.writeFile(name(receipt),"export const receipt = 6;\n");
   await page.locator("#sideFilesRefresh").click();
@@ -30,6 +31,32 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   const treeDivider = page.getByRole("separator",{name:"File tree height"});
   await treeDivider.waitFor();
   assert.ok(await page.locator("#sideFilesPane #fileReader").isVisible());
+  const wrap=page.getByRole("button",{name:"Wrap lines",exact:true});
+  assert.equal(await wrap.getAttribute("aria-pressed"),"true");
+  await page.waitForFunction(()=>{
+    const field=document.querySelector("#sideFilePreview"), rows=document.querySelector("#sideLineNumbers").children;
+    return rows[1]?.dataset.number==="2" && rows[0].offsetHeight > parseFloat(getComputedStyle(field).lineHeight)*2 &&
+      field.scrollWidth<=field.clientWidth+1;
+  });
+  const second=await preview.evaluate(field=>{
+    const start=field.value.indexOf("const total2 ");
+    field.focus(); field.setSelectionRange(start,start+12);
+    return start;
+  });
+  await page.locator("#sideSelectionCount").filter({hasText:"Lines 2–2"}).waitFor();
+  const caret=await preview.evaluate(async field=>{
+    const rows=document.querySelector("#sideLineNumbers").children;
+    field.scrollTop=rows[1].offsetTop-rows[0].offsetTop;
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const number=rows[1];
+    const x=field.getBoundingClientRect().left+10, y=number.getBoundingClientRect().top+parseFloat(getComputedStyle(field).lineHeight)/2;
+    return document.caretPositionFromPoint(x,y)?.offset;
+  });
+  assert.equal(caret,second,"The second source number aligns with the native caret at the start of line 2.");
+  await wrap.click();
+  assert.equal(await preview.getAttribute("wrap"),"off");
+  assert.equal(await preview.evaluate(field=>field.value.slice(field.selectionStart,field.selectionEnd)),"const total2");
+  await wrap.click();
   assert.ok(await page.locator("#prompt").isVisible());
   const height = Number(await treeDivider.getAttribute("aria-valuenow"));
   await treeDivider.press("ArrowDown");
@@ -43,6 +70,7 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   const bounds = await row(ledger).boundingBox(), tree = await page.locator("#sideTree").boundingBox();
   assert.ok(bounds.y >= tree.y-1 && bounds.y+bounds.height <= tree.y+tree.height+1);
   await page.getByRole("button",{name:"Return preview to center",exact:true}).click();
+  assert.equal(await preview.getAttribute("wrap"),"off");
   assert.equal(await tab(ledger).getAttribute("aria-selected"),"true");
   await tab(ledger).press("Control+f");
   await page.getByRole("heading",{name:"Find in "+ledger,exact:true}).waitFor();

@@ -79,6 +79,16 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     await page.locator("#projectDiffPatch .diff-add").filter({hasText:addition}).waitFor();
     assert.equal(await page.locator("#projectDiffReview .diff-hunk").textContent(),"Line 1");
     assert.equal(await page.locator("#projectDiffRawToggle").getAttribute("aria-expanded"),"false");
+    const added = page.locator("#projectDiffReview .diff-add");
+    assert.equal(await added.locator(".diff-new-line").textContent(),"1");
+    assert.equal(await added.locator(".diff-old-line").textContent(),"");
+    if (kind === "unstaged") {
+      const removed = page.locator("#projectDiffReview .diff-remove");
+      assert.equal(await removed.locator(".diff-old-line").textContent(),"1");
+      assert.equal(await removed.locator(".diff-new-line").textContent(),"");
+      assert.deepEqual(await removed.locator("code mark").allTextContents(),["index"]);
+      assert.deepEqual(await added.locator("code mark").allTextContents(),["working"]);
+    }
     if (kind === "staged") {
       assert.doesNotMatch(await page.locator("#projectDiffReview").textContent(),/diff --git|index [a-f0-9]+\.\./);
       await page.locator("#projectDiffRawToggle").press("Enter");

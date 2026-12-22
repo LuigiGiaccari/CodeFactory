@@ -1,4 +1,4 @@
-function createChangedFiles(by,read,closePreview,showRecorded,visible,onFiles) {
+function createChangedFiles(by,read,closePreview,showRecorded,visible,onFiles,onFilter) {
   const all = by("sideAllFilter"), changed = by("sideChangedFilter");
   const list = by("sideChangedList"), status = by("sideChangedStatus");
   let active = false, ticket = 0, workspaceKey, sessionId;
@@ -68,6 +68,7 @@ function createChangedFiles(by,read,closePreview,showRecorded,visible,onFiles) {
   function filter(on,keepPreview = false) {
     if (active === on) return;
     active = on;
+    onFilter();
     if (!keepPreview) closePreview();
     by("sideFilesPane").dataset.filter = on ? "changed" : "all";
     all.setAttribute("aria-pressed",String(!on));

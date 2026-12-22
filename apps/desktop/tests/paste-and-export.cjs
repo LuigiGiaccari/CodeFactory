@@ -32,7 +32,8 @@ module.exports=async({app,page,home,calls,waitIdle,pass,queueApproval})=>{
   });
   await input.fill("");
   await paste("  /model missing-paste-model explain\r\n"+raw,0);
-  await page.locator("#expectedModel").filter({hasText:"Model estimate unavailable"}).click();
+  await page.locator("#models").filter({hasText:"Model estimate unavailable"}).click();
+  await page.getByRole("button",{name:"Edit model in prompt"}).click();
   assert.equal(await input.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),"missing-paste-model");
   await page.keyboard.insertText("replacement");
   assert.equal(await copyDraft(),"  /model replacement explain\r\n"+raw);

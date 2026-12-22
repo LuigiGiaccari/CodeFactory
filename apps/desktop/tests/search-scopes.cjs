@@ -29,8 +29,15 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   await page.waitForFunction(file=>document.activeElement?.dataset.path === file &&
     document.activeElement.getAttribute("aria-current") === "true",file);
   assert.equal(await page.locator("#sideTreeRepository").inputValue(),secondary);
+  const treeWorkspace=page.locator("#sideFileWorkspace");
+  assert.equal(await treeWorkspace.textContent(),secondaryName);
+  assert.equal(await treeWorkspace.getAttribute("title"),secondary);
+  assert.equal(await page.locator("#readerFolder").textContent(),secondaryName+" / common");
   assert.equal(await preview.evaluate(node=>node.value.split("\n")[0]),"// "+secondaryName);
   await page.locator("#sideTreeRepository").selectOption("");
+  assert.equal(await treeWorkspace.textContent(),primaryName);
+  assert.equal(await treeWorkspace.getAttribute("title"),primary);
+  assert.equal(await page.locator("#readerFolder").textContent(),secondaryName+" / common");
   assert.equal(await page.locator('#sideTree [aria-current="true"]').count(),0);
   await page.getByRole("button",{name:"Reveal in Files",exact:true}).click();
   await page.waitForFunction(file=>document.activeElement?.dataset.path === file,file);

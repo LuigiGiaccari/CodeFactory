@@ -892,7 +892,9 @@ for (const client of ["editor","desktop"]) {
     assert.equal(busy["aria-busy"],"true");
     if (client==="desktop") {
       assert.equal(expected.hidden,false);
-      assert.equal(expected.textContent,"Expected model · original");
+      assert.equal(expected.textContent,"Estimating model…");
+      assert.equal(ui.get("modelLabel").textContent,"Checking model…");
+      assert.equal(ui.get("modelRouteAction").hidden,true);
     }
     report(third,"new-model",140);
     assert.equal(count.textContent,client==="desktop" ? "~140 tokens" : "140 estimated input tokens");
