@@ -79,3 +79,22 @@ export function budgetPause(limit,cost) {
   const next=Number((group.total+limit.amount).toPrecision(15));
   return {...limit,spent:group.total,next,display:cost.display};
 }
+
+export function affordableOutputTokens(pricing,budget,cost,estimatedInputTokens,target) {
+  if (!budget || pricing?.currency !== budget.currency) return {outputTokens:target};
+  const inputRates=[pricing.inputPerMillion,pricing.cacheReadPerMillion ?? pricing.inputPerMillion,
+    pricing.cacheWritePerMillion ?? pricing.inputPerMillion];
+  if (![...inputRates,pricing.outputPerMillion].every(rate=>Number.isFinite(rate) && rate>=0)) return {outputTokens:target};
+
+  // Pending input may be entirely uncached, read from cache or written to it.
+  const inputRate=Math.max(...inputRates);
+  const inputCost=estimatedInputTokens * (inputRate / 1_000_000);
+  const outputCost=pricing.outputPerMillion / 1_000_000;
+  const minimumCost=inputCost+outputCost;
+  if (inputRate===0 && outputCost===0) return {outputTokens:target,minimumCost};
+  const spent=cost.currencies.find(group=>group.currency===budget.currency)?.total ?? 0;
+  const remaining=budget.amount-spent;
+  if (remaining<minimumCost) return {outputTokens:0,minimumCost};
+  const affordable=outputCost===0 ? target : Math.max(1,Math.floor((remaining-inputCost)/outputCost));
+  return {outputTokens:Math.min(target,affordable),minimumCost};
+}

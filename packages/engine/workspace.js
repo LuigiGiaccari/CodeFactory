@@ -18,7 +18,7 @@ export const workspaceTools = [
     type: "object", properties: { path: { type: "string" }, oldText: { type: "string", minLength: 1 }, newText: { type: "string" } },
     required: ["path","oldText","newText"], additionalProperties: false,
   } } },
-  { type: "function", function: { name: "write_file", description: "Propose creating or replacing a UTF-8 file in the workspace.", parameters: {
+  { type: "function", function: { name: "write_file", description: "Propose creating or replacing a UTF-8 file in the workspace. An approved new file can include new parent directories.", parameters: {
     type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"], additionalProperties: false,
   } } },
 ];
@@ -30,7 +30,32 @@ function isWithin(root, target) {
 
 export class NonRegularWorkspacePath extends Error {}
 
-export async function targetFile(root, ref, {literalGitPath=false}={}) {
+async function checkDirectory(directory) {
+  const resolved = await fs.realpath(directory);
+  if (path.relative(resolved,directory) !== "") throw new NonRegularWorkspacePath("Select a regular workspace directory without symbolic links.");
+  return resolved;
+}
+
+async function missingParentDirectories(root, directory) {
+  const missing = [];
+  let current = directory;
+  while (path.relative(root,current) !== "") {
+    try {
+      const stat = await fs.lstat(current);
+      if (!stat.isDirectory() || stat.isSymbolicLink())
+        throw new NonRegularWorkspacePath("Select a regular workspace directory without symbolic links.");
+      break;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    missing.push(current);
+    current = path.dirname(current);
+  }
+  await checkDirectory(current);
+  return missing.reverse();
+}
+
+export async function targetFile(root, ref, {literalGitPath=false,allowMissingParents=false}={}) {
   const posixName = literalGitPath && path.sep === "/";
   if (typeof ref !== "string" || (!posixName && !ref.trim()) || !ref || path.isAbsolute(ref) || ref.includes("\0") ||
       (!posixName && (ref.includes(":") || (path.sep === "/" && ref.includes("\\")))))
@@ -38,12 +63,19 @@ export async function targetFile(root, ref, {literalGitPath=false}={}) {
   const parts = posixName ? ref.split("/") : ref.split(/[\\/]/);
   if (parts.some(part => part === ".." || part.toLowerCase() === ".git")) throw new Error("File path is outside the editable workspace.");
   const target = path.resolve(root, ref);
-  const parent = await fs.realpath(path.dirname(target));
-  if (path.relative(parent,path.dirname(target)) !== "") throw new NonRegularWorkspacePath("Select a regular workspace directory without symbolic links.");
+  const parent = path.dirname(target);
   if (!isWithin(root, parent) || !isWithin(root, target) || target === root ||
       path.relative(root,parent).split(path.sep).some(part => part.toLowerCase() === ".git"))
     throw new Error("File path is outside the workspace.");
-  const file = path.join(parent, path.basename(target));
+  let resolvedParent;
+  try { resolvedParent = await checkDirectory(parent); }
+  catch (error) {
+    if (!allowMissingParents || error.code !== "ENOENT") throw error;
+    const missingParents = await missingParentDirectories(root,parent);
+    if (missingParents.length) return {file:target,missingParents};
+    resolvedParent = await checkDirectory(parent);
+  }
+  const file = path.join(resolvedParent,path.basename(target));
   let stat;
   try { stat = await fs.lstat(file); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
@@ -67,7 +99,7 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
   if (call.name === "run_command") return runCommand(args, root, approveCommand, signal);
   if (!["read_file","write_file","replace_text"].includes(call.name)) throw new Error("Unknown workspace tool.");
   signal?.throwIfAborted();
-  const { file, stat } = await targetFile(root, args.path);
+  const { file, stat, missingParents = [] } = await targetFile(root, args.path,{allowMissingParents:call.name === "write_file"});
   if (call.name === "read_file") return readText(file,stat,args,signal);
   let original, replacement;
   if (call.name === "replace_text") {
@@ -104,8 +136,16 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
   }
   const checkTarget = async () => {
     const check = await targetFile(root,args.path);
-    if (check.file !== file || !unchanged(stat,check.stat)) throw new Error("The file changed during approval. Request a new edit.");
+    if (path.relative(check.file,file) !== "" || !unchanged(stat,check.stat)) throw new Error("The file changed during approval. Request a new edit.");
   };
+  // Create only the directories absent at review, one component at a time.
+  // A concurrent edit can create the same directory while approval is pending.
+  for (const dir of missingParents) {
+    signal?.throwIfAborted();
+    await checkDirectory(path.dirname(dir));
+    try { await fs.mkdir(dir); }
+    catch (error) { if (error.code !== "EEXIST") throw error; }
+  }
   await checkTarget();
   // Coordinate final writes across hosts. Approvals never hold a lock while a
   // user is reviewing; the second writer checks its reviewed version again.

@@ -85,7 +85,7 @@ function checkRepairRequest(body) {
   assert.doesNotMatch(history, /discard-whole|discard-fragment|discarded\.txt|partial\.txt|unfinished-fragment/);
 }
 
-test("a pinned retry gets past a 4096-token provider default and writes all five requested files", async t => {
+test("a pinned request recovers from an early 4096-token cutoff without reducing the 65536-token allowance", async t => {
   const files = Array.from({length:5}, (_,i) => ({
     path:`plan-${i+1}.md`, content:`# Implementation plan ${i+1}\n\nUse the recorded observation from input.txt.\n`
   }));
@@ -97,9 +97,8 @@ test("a pinned retry gets past a 4096-token provider default and writes all five
       return completion({tool_calls:reads},"tool_calls",50000+n*500,90);
     }
     if (n === 11 || n === 12) {
-      // Rewording alone cannot recover this response. The provider clips
-      // again unless the serialized request actually raises the allowance.
-      if ((allowance(body) ?? 4096) < 8192) return truncatedBatch("unfinished-fragment",121521);
+      // This gateway clipped the first native batch below the requested ceiling.
+      if (n === 11 || allowance(body) !== 65536) return truncatedBatch("unfinished-fragment",121521);
       const writes = files.map((file,i) => write(`write-${i}`,file.path,file.content));
       return completion({tool_calls:writes},"tool_calls",121591,5000);
     }
@@ -108,9 +107,10 @@ test("a pinned retry gets past a 4096-token provider default and writes all five
   },{contextWindow:1000000});
   const result = await f.run(opus,{prompt:"Use input.txt to write five implementation plans as separate Markdown files."});
   assert.deepEqual(f.requests.map(body => body.model),Array(13).fill(opus));
-  assert.ok(f.requests.slice(0,11).every(body => allowance(body) === undefined));
-  assert.equal(allowance(f.requests[11]),8192);
-  assert.equal(allowance(f.requests[12]),undefined);
+  assert.ok(f.requests.slice(0,11).every(body => allowance(body) === 65536));
+  assert.equal(allowance(f.requests[11]),65536);
+  assert.ok(f.requests[12].tools.length);
+  assert.equal(allowance(f.requests[12]),65536);
   assert.deepEqual(f.reviews,files.map(file => file.path));
   for (const file of files) assert.equal(await f.read(file.path),file.content);
   const saved = await f.saved(result.sessionId);

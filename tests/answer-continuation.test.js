@@ -96,7 +96,7 @@ test("declining a budget increase saves the truncated reply without billing a co
     {pricing:{currency:"USD", inputPerMillion:100000, outputPerMillion:0}});
   const {sessionId} = await engine.setConversationBudget({workspace, budget:{currency:"USD", amount:1}});
   let approvals = 0;
-  await assert.rejects(run({sessionId, prompt:"Describe the result.", approveBudget:() => { approvals++; return false; }}),
+  await assert.rejects(run({sessionId, toolsEnabled:false, prompt:"Describe the result.", approveBudget:() => { approvals++; return false; }}),
     {code:"BUDGET_REACHED"});
   assert.equal(approvals, 1);
   assert.equal(calls.length, 1);

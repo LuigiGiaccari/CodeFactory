@@ -26,7 +26,7 @@ function tool(id, name, args) {
   return {id,type:"function",function:{name,arguments:JSON.stringify(args)}};
 }
 
-async function setup(t, respond, config = {}) {
+async function setup(t, respond, config = {}, budget = {currency:"USD",amount:1}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),"cf-empty-output-"));
   t.after(() => fs.rm(dir,{recursive:true,force:true,maxRetries:3}));
   const home = path.join(dir,"data"), workspace = path.join(dir,"repo"), profilePath = path.join(dir,"profile.json");
@@ -36,7 +36,7 @@ async function setup(t, respond, config = {}) {
   await fs.writeFile(profilePath,JSON.stringify({version:1,connection:{baseURL:"http://localhost"},models,
     defaultProfile:"main",profiles:[{id:"main",pool:models.map(m => m.id),rules:[]}],...config}));
   const engine = await createEngine({home,profilePath});
-  const scope = {workspace,...await engine.setConversationBudget({workspace,budget:{currency:"USD",amount:1}})};
+  const scope = {workspace,...await engine.setConversationBudget({workspace,budget})};
   const calls = [];
   t.mock.method(globalThis,"fetch",async (url,{body}) => {
     assert.equal(new URL(url).hostname,"localhost");
@@ -65,7 +65,7 @@ test("Frontier regenerates an empty 4096-token response after eleven tool rounds
     }
     if (n === 12) return limited();
     if (n === 13) {
-      assert.equal(body.max_completion_tokens,8192);
+      assert.equal(body.max_completion_tokens,65536);
       assert.ok(body.tools.some(def => def.function.name === "write_file"));
       assert.deepEqual(body.messages.filter(m => m.role === "tool").map(m => m.tool_call_id),ids);
       assert.match(body.messages.at(-1).content,/output limit/);
@@ -91,7 +91,7 @@ test("Frontier regenerates an empty 4096-token response after eleven tool rounds
   assert.equal(session.ledger[11].usage.outputTokens,4096);
   assert.deepEqual(session.messages.filter(m => m.role === "assistant" && !m.tool_calls).map(m => m.content),[visible]);
   const report = await f.report();
-  assert.deepEqual(report.emptyOutputLimits,[{finishReason:"length",responseHttpStatus:200,observedOutputTokens:4096,
+  assert.deepEqual(report.emptyOutputLimits,[{finishReason:"length",responseHttpStatus:200,observedOutputTokens:4096,requestedOutputTokens:65536,
     fallbackDecision:{reason:"next_candidate",remainingCandidates:2}}]);
   assert.equal(report.providerFailures,undefined);
   assert.doesNotMatch(JSON.stringify([report,session]),/fixture-hidden-reasoning/);
@@ -105,7 +105,7 @@ test("an automatic retry sends the smaller backup's own output ceiling", async t
   const f = await setup(t,(n,body) => {
     if (n === 1) {
       assert.equal(body.model,"primary");
-      assert.equal(body.max_completion_tokens,undefined);
+      assert.equal(body.max_completion_tokens,64000);
       return limited("length",4096);
     }
     assert.equal(n,2);
@@ -153,7 +153,7 @@ test("a steering correction after a blank output supersedes the undispatched ret
   assert.equal(result.text,"Five.");
   assert.deepEqual(f.calls.map(c => c.model),["primary","primary"]);
   assert.deepEqual(f.calls[1].messages,f.calls[0].messages.concat({role:"user",content:note.text}));
-  assert.equal(f.calls[1].max_completion_tokens,undefined);
+  assert.equal(f.calls[1].max_completion_tokens,65536);
   assert.equal((await f.report()).emptyOutputLimits[0].fallbackDecision.reason,"user_steered");
 });
 
@@ -182,7 +182,7 @@ test("steering during approval of a new budget cancels the prepared retry before
   assert.equal(result.text,"Three.");
   assert.deepEqual(f.calls.map(c => c.model),["primary","primary"]);
   assert.deepEqual(f.calls[1].messages,f.calls[0].messages.concat({role:"user",content:note.text}));
-  assert.equal(f.calls[1].max_completion_tokens,undefined);
+  assert.equal(f.calls[1].max_completion_tokens,65536);
   assert.deepEqual((await f.report()).emptyOutputLimits[0].fallbackDecision,{reason:"user_steered",remainingCandidates:2});
 });
 
@@ -231,4 +231,232 @@ test("imported empty-output evidence is bounded and excludes untrusted fields", 
   assert.deepEqual(diagnostics.emptyOutputLimits[0],good);
   assert.deepEqual(diagnostics.emptyOutputLimits.at(-1),{finishReason:"max_tokens"});
   assert.doesNotMatch(JSON.stringify(diagnostics),/secret/);
+});
+
+function clippedWrite(output) {
+  return reply({tool_calls:[{id:"discarded",type:"function",
+    function:{name:"write_file",arguments:'{"path":"discarded.txt","content":"discarded-fragment'}}]},"length",87577,output);
+}
+
+test("a resumed automatic turn keeps the successful backup's larger allowance across fresh tool rounds", async t => {
+  const output = "ai_output/prompts/test-timestamp/";
+  const plans = files.map(file => ({...file,path:output + file.path}));
+  const index = {path:output + "index.md",content:"Five verified plans."};
+  const f = await setup(t,(n,body) => {
+    if (n === 1) return reply({content:"Earlier turn complete."});
+    if (n <= 7) {
+      const count = n === 2 ? 3 : n === 3 ? 2 : 1;
+      return reply({tool_calls:Array.from({length:count},(_,i) => tool("sample-" + n + "-" + i,"read_file",{path:"input.txt"}))},"tool_calls");
+    }
+    if (n === 8) return limited();
+    if (n === 9) {
+      assert.equal(body.model,"backup");
+      assert.equal(body.max_completion_tokens,65536);
+      return reply({tool_calls:[index,...plans].map((file,i) => tool("write-" + i,"write_file",file))},"tool_calls",80988,7713);
+    }
+    if (n === 10) {
+      assert.equal(body.model,"backup");
+      if (body.max_completion_tokens !== 65536) return clippedWrite(4096);
+      const receipts = body.messages.filter(m => m.role === "tool").slice(-6);
+      assert.deepEqual(receipts.map(m => m.content),[index,...plans].map(file => "Wrote " + file.path));
+      return reply({tool_calls:[tool("verify-index","read_file",{path:index.path})]},"tool_calls",87577,5100);
+    }
+    if (n === 11) {
+      assert.equal(body.max_completion_tokens,65536);
+      return reply({content:"Saved the index and five plans."});
+    }
+    assert.equal(n,12);
+    assert.equal(body.max_completion_tokens,65536);
+    return reply({content:"Fresh turn."});
+  });
+  const granted = [];
+  await assert.rejects(fs.stat(path.join(f.workspace,output)),{code:"ENOENT"});
+  await f.run({prompt:"Earlier question."});
+  const result = await f.run({approveEdit(change) { granted.push(change.path); return true; }});
+  assert.equal(result.text,"Saved the index and five plans.");
+  assert.deepEqual(granted,[index.path,...plans.map(v => v.path)]);
+  const session = await f.saved();
+  assert.ok(session.ledger.every(row => row.status === "success"));
+  assert.equal(session.restartTurns[1].metrics.toolCalls,16);
+  for (const file of [...plans,index])
+    assert.equal(await fs.readFile(path.join(f.workspace,file.path),"utf8"),file.content);
+  assert.doesNotMatch(JSON.stringify(session),/discarded-fragment/);
+  assert.equal((await f.run({prompt:"New unrelated task."})).text,"Fresh turn.");
+});
+
+test("one committed edit unlocks a second separate repair; a third clipping episode stops", async t => {
+  const f = await setup(t,(n,body) => {
+    if (n === 1) return limited();
+    if (n === 2 || n === 4) {
+      assert.equal(body.max_completion_tokens,n === 2 ? 65536 : 73728);
+      return reply({tool_calls:[tool("written-" + n,"write_file",{path:n+".md",content:"Generated " + n})]},
+        "tool_calls",80988,n === 2 ? 7713 : 10400);
+    }
+    assert.ok(n === 3 || n === 5);
+    assert.equal(body.max_completion_tokens,n === 3 ? 65536 : 73728);
+    return clippedWrite(body.max_completion_tokens);
+  });
+  const approvals = [];
+  await assert.rejects(f.run({model:"primary",approveEdit(change) { approvals.push(change.path); return true; }}),/output limit again/);
+  assert.deepEqual(approvals,["2.md","4.md"]);
+  assert.deepEqual(f.calls.map(c => c.model),Array(5).fill("primary"));
+  assert.equal(await fs.readFile(path.join(f.workspace,"2.md"),"utf8"),"Generated 2");
+  assert.equal(await fs.readFile(path.join(f.workspace,"4.md"),"utf8"),"Generated 4");
+  const report = await f.report();
+  assert.deepEqual(report.providerFailures.map(e => e.fallbackDecision.reason),["retry_smaller_tool_call","tool_retry_exhausted"]);
+  assert.equal(report.lastFailedCompletion.requestedOutputTokens,73728);
+  assert.equal((await f.saved()).restartTurns[0].metrics.toolCalls,2);
+});
+
+test("invalid paths and contents, denied and unchanged writes do not authorize a second repair", async t => {
+  const f = await setup(t,(n,body) => {
+    if (n === 1) return limited();
+    if (n === 2) return reply({tool_calls:[
+      tool("bad-destination","write_file",{path:"../escaped.md",content:"bad"}),
+      tool("bad-contents","write_file",{path:"malformed.md",content:{invalid:true}}),
+      tool("no-approval","write_file",{path:"denied.md",content:"denied"}),
+      tool("no-change","write_file",{path:"input.txt",content:"Evidence from disk."}),
+    ]},"tool_calls",80988,7713);
+    assert.equal(n,3);
+    assert.equal(body.max_completion_tokens,65536);
+    return clippedWrite(65536);
+  });
+  await assert.rejects(f.run({model:"primary",approveEdit(change) { return change.path === "input.txt"; }}),/output limit again/);
+  assert.deepEqual((await fs.readdir(f.workspace)).sort(),["input.txt"]);
+  const saved = await f.saved();
+  assert.equal(saved.restartTurns[0].metrics.toolCalls,4);
+  assert.deepEqual(saved.messages.filter(m => m.role === "tool").map(m => m.tool_call_id),["bad-destination","bad-contents","no-approval","no-change"]);
+  const report = await f.report();
+  assert.equal(report.providerFailures[0].fallbackDecision.reason,"tool_retry_exhausted");
+});
+
+test("an ordinary fallback candidate does not inherit another model's recovered allowance", async t => {
+  const f = await setup(t,(n,body) => {
+    if (n === 1) return limited("length",65536);
+    if (n === 2) {
+      assert.equal(body.max_completion_tokens,73728);
+      return reply({tool_calls:[tool("read","read_file",{path:"input.txt"})]},"tool_calls",80988,7713);
+    }
+    if (n === 3) {
+      assert.equal(body.model,"backup");
+      assert.equal(body.max_completion_tokens,73728);
+      return new Response("service unavailable",{status:503});
+    }
+    assert.equal(n,4);
+    assert.notEqual(body.model,"backup");
+    assert.equal(body.max_completion_tokens,65536);
+    return reply({content:"Done."});
+  });
+  assert.equal((await f.run()).text,"Done.");
+});
+
+test("a steering correction clears an allowance earned by the preceding tool batch", async t => {
+  let pending = [];
+  const note = {id:"new-work",text:"Change of plan, answer briefly."};
+  const f = await setup(t,(n,body) => {
+    if (n === 1) return limited("length",65536);
+    if (n === 2) {
+      assert.equal(body.max_completion_tokens,73728);
+      return reply({tool_calls:[tool("write","write_file",files[0])]},"tool_calls",80988,7713);
+    }
+    assert.equal(n,3);
+    assert.equal(body.max_completion_tokens,65536);
+    assert.equal(body.messages.at(-1).content,note.text);
+    return reply({content:"Done."});
+  });
+  const result = await f.run({approveEdit() { pending = [note]; return true; },
+    steering:{pending:() => pending,received() { pending = []; }}});
+  assert.equal(result.text,"Done.");
+});
+
+test("the retained output allowance is clamped as fresh tool results consume measured headroom", async t => {
+  const f = await setup(t,(n,body) => {
+    if (n === 1) return limited();
+    if (n === 2) {
+      assert.equal(body.max_completion_tokens,65536);
+      return reply({tool_calls:[tool("write","write_file",{path:"new.md",content:"x".repeat(8000)})]},
+        "tool_calls",192000,7713);
+    }
+    assert.equal(n,3);
+    assert.ok(body.max_completion_tokens > 0 && body.max_completion_tokens < 8000,body.max_completion_tokens);
+    return reply({content:"Done."});
+  });
+  assert.equal((await f.run({approveEdit:() => true})).text,"Done.");
+});
+
+test("only file-capable Act main requests start at the large output budget", async t => {
+  const cases = [
+    {mode:"ask",write:false},
+    {mode:"plan",write:true},
+    {mode:"act",toolsEnabled:false,write:false},
+    {mode:"act",model:"primary",write:true,limit:65536},
+    {mode:"act",write:true,limit:65536},
+  ];
+  const f = await setup(t,(n,body) => {
+    const expected = cases[n-1];
+    assert.equal(body.tools?.some(def => def.function.name === "write_file") ?? false,expected.write);
+    assert.equal(body.max_completion_tokens,expected.limit);
+    return reply({content:"Done."});
+  });
+  for (const {mode,model,toolsEnabled} of cases) assert.equal((await f.run({mode,model,toolsEnabled})).text,"Done.");
+});
+
+test("a small writable model starts and retries at its physical output ceiling", async t => {
+  const models = [{id:"small",contextWindow:200000,maxOutputTokens:6000}];
+  const f = await setup(t,(n,body) => {
+    assert.equal(body.max_completion_tokens,6000);
+    if (n === 1) return limited("length",6000);
+    assert.match(JSON.stringify(body.messages),/short, complete tool call/);
+    return reply({content:"Done."});
+  },{models,profiles:[{id:"main",pool:["small"],rules:[]}]});
+  assert.equal((await f.run({model:"small"})).text,"Done.");
+  assert.equal(f.calls.length,2);
+});
+
+test("a backup with no output headroom for the measured input is skipped without dispatch", async t => {
+  const models = [{id:"primary",contextWindow:200000},{id:"tight",contextWindow:12000}];
+  const f = await setup(t,n => n === 1 ? limited() : reply({content:"Done."}),
+    {models,profiles:[{id:"main",pool:["primary","tight"],rules:[]}]});
+  assert.equal((await f.run()).text,"Done.");
+  assert.deepEqual(f.calls.map(c => [c.model,c.max_completion_tokens]),[["primary",65536],["primary",65536]]);
+  assert.equal((await f.report()).emptyOutputLimits[0].fallbackDecision.reason,"retry_empty_output");
+});
+
+test("writable Act reserves input at the higher cache rate and limits output to remaining USD", async t => {
+  const pricing = {currency:"USD",inputPerMillion:2,cacheReadPerMillion:0.2,cacheWritePerMillion:12,outputPerMillion:100};
+  const models = [{id:"priced",contextWindow:200000,maxOutputTokens:64000,pricing}];
+  const f = await setup(t,n => {
+    if (n === 1) return Response.json({choices:[{message:{tool_calls:[tool("sample","read_file",{path:"input.txt"})]},finish_reason:"tool_calls"}],
+      usage:{prompt_tokens:12000,completion_tokens:400,cost_usd:0.7}});
+    return reply({content:"Done."});
+  },{models,profiles:[{id:"main",pool:["priced"],rules:[]}]});
+  const estimate = (await f.estimate(prompt)).estimatedTokens;
+  const first = Math.floor(((1 - Math.ceil(estimate * 1.1) * 12 / 1000000) * 1000000) / 100);
+  await f.run({model:"priced"});
+  assert.equal(f.calls[0].max_completion_tokens,first);
+  assert.ok(first > 0 && first < 10000);
+  const next = f.calls[1].max_completion_tokens;
+  assert.ok(next > 0 && next <= Math.floor((300000 - Math.ceil(12000 * 1.1) * 12) / 100),next);
+});
+
+test("a budget too small for writable input asks for an increase before spending", async t => {
+  const pricing = {currency:"USD",inputPerMillion:20,cacheWritePerMillion:25,outputPerMillion:30};
+  const models = [{id:"priced",maxOutputTokens:64000,pricing}];
+  const f = await setup(t,() => reply({content:"Done."}),{models,profiles:[{id:"main",pool:["priced"],rules:[]}]},{currency:"USD",amount:0.001});
+  const approvals = [];
+  await assert.rejects(f.run({approveBudget:pause => { approvals.push(pause); return false; }}),{code:"BUDGET_REACHED"});
+  assert.equal(f.calls.length,0);
+  assert.equal(approvals[0].spent,0);
+  assert.ok(approvals[0].next > 0.001);
+  assert.equal((await f.run({approveBudget:() => true})).text,"Done.");
+  assert.equal(f.calls.length,1);
+  assert.ok(f.calls[0].max_completion_tokens > 0 && f.calls[0].max_completion_tokens < 64000);
+});
+
+test("different budget currencies do not invent conversion rates for a catalog ceiling", async t => {
+  const pricing = {currency:"USD",inputPerMillion:5,outputPerMillion:25};
+  const models = [{id:"priced",maxOutputTokens:64000,pricing}];
+  const f = await setup(t,() => reply({content:"Done."}),{models,profiles:[{id:"main",pool:["priced"],rules:[]}]},{currency:"EUR",amount:0.001});
+  await f.run({approveBudget() { assert.fail("unexpected cross-currency comparison"); }});
+  assert.equal(f.calls[0].max_completion_tokens,64000);
 });
