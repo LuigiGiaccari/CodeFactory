@@ -213,6 +213,7 @@
       <button id="projectDiffNext" type="button" class="side-small" aria-label="Next page of changes">Next</button>
     </div>
     <p id="projectDiffStatus" class="side-muted" role="status"></p>
+    <p id="projectDiffRecall" class="side-muted" hidden>Return to your draft to attach a change.</p>
     <div id="projectDiffFind" role="search" aria-label="Find in diff" hidden>
       <input id="projectDiffQuery" type="search" aria-label="Find in diff" placeholder="Find in diff" aria-controls="projectDiffPatch">
       <span id="projectDiffMatchCount" role="status"></span>
@@ -406,6 +407,7 @@
         <label>Interval (minutes) <input type="number" id="workspaceScheduleInterval" min="1" max="43200" required></label>
       </div>
     </fieldset>
+    <div id="workspaceScheduleConflicts" hidden></div>
     <button type="submit" id="workspaceScheduleSave">Save changes</button>
     <button type="button" id="workspaceScheduleBack">Back</button>
   </form>

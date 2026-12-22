@@ -83,6 +83,10 @@ test("editing a schedule invalidates stale offers and rejects stale edits after 
   assert.equal(edits.filter(result=>result.status==="fulfilled").length,1);
   assert.match(edits.find(result=>result.status==="rejected").reason.message,/schedule changed/);
   const updated=await other.scheduledFollowup(scope);
+  const conflict=edits.find(result=>result.status==="rejected").reason;
+  assert.equal(conflict.code,"SCHEDULE_CHANGED");
+  assert.deepEqual(conflict.latest,updated);
+  assert.equal(updated.seriesId,original.id);
   assert.notEqual(updated.id,original.id);
   assert.equal(updated.model,"sample");
   assert.equal(updated.intervalMinutes,12);
@@ -98,7 +102,7 @@ test("editing a schedule invalidates stale offers and rejects stale edits after 
   assert.deepEqual(await engine.scheduledFollowup(scope),afterRun);
   assert.equal((await other.run({...scope,scheduledId:updated.id})).skippedSchedule,true);
   await engine.cancelScheduledFollowup({...scope,id:updated.id});
-  await assert.rejects(other.editScheduledFollowup({...edit,expected:afterRun}),/schedule changed/);
+  await assert.rejects(other.editScheduledFollowup({...edit,expected:afterRun}),{code:"SCHEDULE_CHANGED",latest:null});
   assert.equal(await engine.scheduledFollowup(scope),null);
 });
 

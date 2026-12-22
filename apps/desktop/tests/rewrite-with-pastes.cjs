@@ -15,8 +15,14 @@ module.exports=async function verifyPasteRewrite(page,calls) {
     },log);
   }
   async function improve(button) {
-    await openWritingTools(page);
-    await page.getByRole("button",{name:button,exact:true}).click();
+    if (button === "Improve instruction only") {
+      await prompt.press("Control+Shift+p");
+      await page.locator("#commandInput").fill("improve prompt");
+      await page.getByRole("option",{name:button,exact:true}).click();
+    } else {
+      await openWritingTools(page);
+      await page.getByRole("button",{name:button,exact:true}).click();
+    }
     await review.waitFor();
     return JSON.parse(calls.findLast(body=>body.messages[0].content.startsWith("Rewrite the draft")).messages.at(-1).content).draft;
   }

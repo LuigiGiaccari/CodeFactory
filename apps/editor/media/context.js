@@ -28,7 +28,7 @@ function mentionAttachmentLinks(by,post,draft) {
     selection={from:draft.offset(from),to:draft.offset(to),type};
   }
   field.addEventListener("beforeinput",event=>{
-    if (!records.length) return;
+    if (!records.length || draft.recalling?.()) return;
     let from=field.selectionStart, to=field.selectionEnd;
     if (from===to && event.inputType==="deleteContentBackward") from=Math.max(0,from-1);
     if (from===to && event.inputType==="deleteContentForward") to=Math.min(field.value.length,to+1);
@@ -142,6 +142,7 @@ function mentionAttachmentLinks(by,post,draft) {
     attachmentIds:()=>records.map(record=>record.id),
     offsets:()=>new Map(records.map(item=>[item.id,item.at])),
     restoreOffsets(offsets) {
+      if (draft.recalling?.()) return;
       for (const item of records) if (offsets.has(item.id)) item.at=offsets.get(item.id);
       previous=draft.text();save();
     },
@@ -163,7 +164,7 @@ function composerMentions(by,post,links,draft) {
     field.removeAttribute("aria-activedescendant");
   }
   function current() {
-    if (field.readOnly || field.disabled || field.selectionStart!==field.selectionEnd) return;
+    if (field.readOnly || field.disabled || draft.recalling?.() || field.selectionStart!==field.selectionEnd) return;
     const end=field.selectionStart;
     if (end<field.value.length && !/\s/.test(field.value[end])) return;
     const match=/(?:^|\s)@([^\s@]{0,128})$/u.exec(field.value.slice(0,end));

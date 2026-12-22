@@ -44,9 +44,11 @@ export async function editScheduledFollowup(home, input) {
   return withSessionMetadata(home,input.workspace,input.sessionId,stem=>updateFile(stem+".schedule",{},data=>{
     const current=data.schedule, expected=input.expected;
     if (!current || current.id!==expected?.id || current.nextAt!==expected.nextAt || current.remaining!==expected.remaining)
-      throw Error("The schedule changed while you were editing. Review its latest details.");
+      throw Object.assign(Error("The schedule changed while you were editing. Review its latest details."), {
+        code:"SCHEDULE_CHANGED", latest:current ?? null
+      });
     // A replacement gets a new ID so any timer already offering the old run cannot claim it.
-    return data.schedule=scheduleFields({...input,model:current.model,profile:current.profile});
+    return data.schedule={...scheduleFields({...input,model:current.model,profile:current.profile}),seriesId:current.seriesId ?? current.id};
   },"Scheduled follow-up",1000));
 }
 
