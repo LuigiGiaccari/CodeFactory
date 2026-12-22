@@ -93,6 +93,8 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   assert.equal(await page.locator("#attachment").textContent(),"");
 
   const original="New conversation draft", unsent="Reply delivered";
+  await require("./rewrite-with-pastes.cjs")(page,calls);
+  pass("Improve a short instruction beside a folded log over 24,000 characters, opt in to rewrite a paste, and undo both with exact content");
   await prompt.fill(original);
   await page.locator("#writingTools").click();
   await page.locator("#improve").click();

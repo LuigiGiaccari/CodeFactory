@@ -1,3 +1,49 @@
+// Only send the editable instruction. Keep leading/trailing evidence local and
+// use opaque positions for pastes interleaved with more instructions.
+function protectedPasteRewrite(full,ranges) {
+  const parts=[];
+  let at=0, prefix="[[paste:";
+  while (full.includes(prefix)) prefix="["+prefix;
+  for (const [start,length,id] of ranges) {
+    parts.push({text:full.slice(at,start)});
+    const text=full.slice(start,start+length);
+    parts.push({text,id,marker:prefix+id+"]]",label:pasteLabel(id)});
+    at=start+length;
+  }
+  parts.push({text:full.slice(at)});
+  const instruction=part=>!part.marker && part.text.trim();
+  const first=parts.findIndex(instruction), last=parts.findLastIndex(instruction);
+  if (first<0) return;
+  const editable=parts.slice(first,last+1);
+  const markers=editable.filter(part=>part.marker);
+  const draft=editable.map(part=>part.marker || part.text).join("").trim();
+  const leading=parts[first].text.match(/^\s*/)[0], trailing=parts[last].text.match(/\s*$/)[0];
+  return {draft,interleaved:markers.length>0, apply(rewritten) {
+    const result=parts.slice(0,first);
+    result.push({text:leading});
+    let start=0;
+    for (const block of markers) {
+      const position=rewritten.indexOf(block.marker);
+      if (position<start || rewritten.indexOf(block.marker,position+block.marker.length)>=0)
+        throw Error("The rewrite changed a paste position. Your draft is intact. Try improving the instruction again.");
+      result.push({text:rewritten.slice(start,position)},block);
+      start=position+block.marker.length;
+    }
+    result.push({text:rewritten.slice(start)},{text:trailing},...parts.slice(last+1));
+    let text="", display="";
+    const kept=[];
+    for (const part of result) {
+      if (part.marker) kept.push([text.length,part.text.length,part.id]);
+      text+=part.text;
+      display+=part.label || part.text;
+    }
+    return {text,display,metadata:JSON.stringify(kept)};
+  }};
+}
+function pasteLabel(id) {
+  return "["+id+"]";
+}
+
 // The textarea edits the short display. Positions, never a search for label
 // text, identify each paste so literal copies of labels stay literal.
 function compactPasteControls(prompt,list,status,by) {
@@ -133,7 +179,7 @@ function compactPasteControls(prompt,list,status,by) {
     const words=raw.match(/\S+/gu)?.length || 0;
     const opening=raw.match(/[^\s][^\r\n]*/u)?.[0].trimEnd() || "Blank text";
     const title=opening.length>120 ? opening.slice(0,119)+"…" : opening;
-    return {start,id,text:raw,label:"["+id+"]",title,count:words+" "+(words===1 ? "word" : "words")};
+    return {start,id,text:raw,label:pasteLabel(id),title,count:words+" "+(words===1 ? "word" : "words")};
   }
   // Textareas normalize newlines. Keep the saved separators on untouched lines
   // and use the paste's own newline style for additional lines.
@@ -301,5 +347,7 @@ function compactPasteControls(prompt,list,status,by) {
     reconcile();
     return slice(0,at).length;
   }
-  return {text,metadata,restore,selectSource,sourceOffset,hasPastes:()=>blocks.length>0};
+  return {text,metadata,restore,selectSource,sourceOffset,hasPastes:()=>blocks.length>0,
+    protectedRewrite:()=>protectedPasteRewrite(text(),ranges()),limit};
 }
+if (typeof module!=="undefined") module.exports={protectedPasteRewrite};

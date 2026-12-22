@@ -2,7 +2,7 @@ function customizationControls(by,post,estimateDraft) {
   const button=by("customizations"), dialog=by("customizationsDialog"), rows=by("resourceRows");
   const status=by("customizationsStatus"), apply=by("saveCustomizations"), refresh=by("refreshCustomizations");
   const bulk=by("toggleResourceGroup"), fields=by("resourceFields");
-  const filter=by("resourceFilter"), inChatOnly=by("resourcesInChat");
+  const query=by("resourceFilter"), filter=by("resourceStatusFilter");
   const kinds={skill:by("showSkills"),agent:by("showAgents")};
   let key, enabled=false, locked=false, loaded=false, saving=false, kind="skill", catalog=[];
   let chosenAgent="", chosenSkills=new Set(), restoreFocus;
@@ -31,14 +31,15 @@ function customizationControls(by,post,estimateDraft) {
     restoreFocus=undefined;
     rows.replaceChildren();
     by("resourceCount").textContent="";
+    by("resourceSelected").textContent="";
     status.textContent="Scanning for skills and agents…";
     catalogRequest("getCustomizations");
   }
   button.onclick=()=>{
     dialog.showModal();
-    filter.value="";
-    inChatOnly.checked=false;
     catalog=[];
+    query.value="";
+    filter.value="all";
     rescanSummary="";
     request(false);
   };
@@ -56,15 +57,10 @@ function customizationControls(by,post,estimateDraft) {
     catalogRequest("setCustomizationEnabled",{kind,enabled:checked,...(id && {id})});
   }
   bulk.onchange=()=>setAvailability(bulk.checked);
-  function filterRows() {
-    rows.scrollTop=0;
-    if (loaded) render();
-  }
-  filter.oninput=filterRows;
-  inChatOnly.onchange=filterRows;
   function checkChoices() {
     const invalid=catalog.filter(item=>item.disabled && (item.id===chosenAgent || chosenSkills.has(item.id)));
     apply.disabled=saving || !loaded || invalid.length>0;
+    by("resourceSelected").textContent=(chosenSkills.size+Number(!!chosenAgent))+" selected";
     status.textContent=[rescanSummary,invalid.length ? "Unavailable selections: "+invalid.map(item=>item.name).join(", ")+
       ". Change or clear these choices before applying." : ""].filter(Boolean).join(" ");
   }
@@ -92,6 +88,19 @@ function customizationControls(by,post,estimateDraft) {
     restoreFocus=undefined;
     if (loaded) render();
   };
+  function filterChanged() {
+    rows.scrollTop=0;
+    if (loaded) render();
+  }
+  query.oninput=filter.onchange=filterChanged;
+  const isSelected=item=>item.kind==="agent" ? chosenAgent===item.id : chosenSkills.has(item.id);
+  function selectionChanged() {
+    checkChoices();
+    if (filter.value==="selected") {
+      render();
+      filter.focus();
+    }
+  }
   function rowFor(item) {
     const row=document.createElement("div"), details=document.createElement("details"), title=document.createElement("summary");
     row.className="resource-row";
@@ -110,7 +119,7 @@ function customizationControls(by,post,estimateDraft) {
     const pick=document.createElement("input"), toggle=document.createElement("input");
     pick.type=kind==="skill" ? "checkbox" : "radio";
     if (kind==="agent") pick.name="conversationAgent";
-    pick.checked=kind==="skill" ? chosenSkills.has(item.id) : chosenAgent===item.id;
+    pick.checked=isSelected(item);
     pick.disabled=!available(item) && (kind==="agent" || !pick.checked);
     pick.setAttribute("aria-label","Use "+item.name+" in this chat");
     pick.onchange=()=>{
@@ -118,8 +127,7 @@ function customizationControls(by,post,estimateDraft) {
       else if (pick.checked) chosenSkills.add(item.id);
       else chosenSkills.delete(item.id);
       if (!available(item)) pick.disabled=!pick.checked;
-      checkChoices();
-      if (inChatOnly.checked) { render(); inChatOnly.focus(); }
+      selectionChanged();
     };
     toggle.type="checkbox";
     toggle.className="resource-switch";
@@ -138,39 +146,41 @@ function customizationControls(by,post,estimateDraft) {
     const total=active.reduce((sum,item)=>sum+item.tokens,0);
     by("resourceCount").textContent=active.length+" of "+items.filter(item=>!item.missing).length+" enabled"+
       (Number.isFinite(total) ? " · ~"+total.toLocaleString()+" tokens available" : "");
-    bulk.disabled=usable.length===0;
+    const nameQuery=query.value.trim().toLocaleLowerCase();
+    const filtered=!!nameQuery || filter.value!=="all";
+    const shown=items.filter(item=>item.name.toLocaleLowerCase().includes(nameQuery) &&
+      (filter.value==="selected" ? isSelected(item) : filter.value==="disabled" ? !available(item) : true));
+    bulk.disabled=usable.length===0 || filtered;
+    bulk.title=filtered ? "Clear the filters to change availability for all "+kind+"s." : "";
     bulk.checked=active.length>0 && active.length===usable.length;
     bulk.indeterminate=active.length>0 && active.length<usable.length;
     bulk.setAttribute("aria-label","Enable all "+kind+"s in this workspace");
     const scroll=rows.scrollTop;
     rows.replaceChildren();
-    const query=filter.value.trim().toLocaleLowerCase();
-    const matches=(name,selected)=>name.toLocaleLowerCase().includes(query) && (!inChatOnly.checked || selected);
-    const visible=items.filter(item=>matches(item.name,kind==="agent" ? chosenAgent===item.id : chosenSkills.has(item.id)));
-    const genericVisible=kind==="agent" && matches("Generic agent",!chosenAgent);
-    if (genericVisible) {
+    const showGeneric=kind==="agent" && "generic agent".includes(nameQuery) &&
+      (filter.value==="all" || (filter.value==="selected" && !chosenAgent));
+    if (showGeneric) {
       const row=document.createElement("label"), pick=document.createElement("input"), label=document.createElement("span");
       row.className="resource-row";
       label.textContent="Generic agent";
       pick.type="radio";
       pick.name="conversationAgent";
       pick.checked=!chosenAgent;
-      pick.onchange=()=>{chosenAgent="";checkChoices();};
+      pick.onchange=()=>{chosenAgent="";selectionChanged();};
       row.append(label,pick);
       rows.append(row);
     }
     for (const [scope,name] of [["workspace","Workspace"],["personal","Personal"],[undefined,"Unavailable"]]) {
-      const group=visible.filter(item=>item.scope===scope);
+      const group=shown.filter(item=>item.scope===scope);
       if (!group.length) continue;
       const heading=document.createElement("h3");
       heading.textContent=name+" "+kind+"s";
       rows.append(heading);
       group.forEach(rowFor);
     }
-    if (!visible.length && (!genericVisible || (!items.length && !query && !inChatOnly.checked))) {
+    if (!shown.length && (!showGeneric || (!items.length && !filtered))) {
       const empty=document.createElement("p");
-      empty.textContent=query || inChatOnly.checked ? "No "+kind+"s match these filters." :
-        kind==="skill" ? "No skills found. Add .codefactory/skills/<name>/SKILL.md in this workspace." :
+      empty.textContent=filtered ? "No "+kind+"s match these filters." : kind==="skill" ? "No skills found. Add .codefactory/skills/<name>/SKILL.md in this workspace." :
         "No custom agents found. Add .codefactory/agents/<name>.md in this workspace.";
       rows.append(empty);
     }
@@ -372,7 +382,7 @@ function conversationCitation(label,target) {
   prompt.form.addEventListener("beforeinput",event=>{
     if (event.target===prompt) endPromptPreview(true);
   },true);
-  const suggestions = suggestionControls(by,post,composerText,setComposer);
+  const suggestions = suggestionControls(by,post,composerText,setComposer,pastes,context.links);
   let modelOwner, modelTicket = 0, pendingModel;
   function persistModel(model,onlyIfUnset=false) {
     pendingModel = ++modelTicket;
@@ -586,10 +596,21 @@ function conversationCitation(label,target) {
     if (!locked && workspaceKey) post("resume",{...event.detail,workspaceKey});
   });
   let runningKey, activeSide = false, savedSession = false, held = true, waiting = [], replyHasText = false;
-  let queueRevision = 0, activeFollowup;
+  let queueRevision = 0, activeFollowup, runFileScope, checkingQueue=false;
   const desktopQueue = editor ? undefined : window.createDesktopFollowupQueue?.(by,{
     readDraft,saveDraft,getItems:() => waiting,setItems:items => { waiting = items; writeWaiting(); },
-    resume:() => { held = false; writeWaiting(); startNext(false); },sendNext:() => startNext(true)
+    resume:() => { held = false; writeWaiting(); startNext(false); },sendNext:() => startNext(true),
+    currentText:outgoingText,
+    fileScope:()=>draftKey?.endsWith(".new") ? runFileScope : draftKey,
+    queueWithFiles(item) {
+      if (item.text!==outgoingText() || waiting.length>=20 || exceedsMessageLimit(item.text)) return false;
+      waiting.push(item);
+      if (waiting.length===1) held=false;
+      writeWaiting();
+      setComposer(""); prompt.oninput();
+      return true;
+    },
+    continueQueue:()=>startNext(false)
   });
   by("sideQuestion").onchange = () => estimateDraft();
   function writeWaiting() {
@@ -603,7 +624,8 @@ function conversationCitation(label,target) {
     by("queueTurn").hidden = !runningKey;
     by("queueTurn").disabled = by("steerTurn").disabled = !prompt.value.trim() || waiting.length >= 20;
     if (desktopQueue) {
-      desktopQueue.render({revision:queueRevision,busy:locked || !!runningKey,held,runningKey,canSend:!draftBlocked()});
+      desktopQueue.render({revision:queueRevision,busy:locked || !!runningKey,held,runningKey,canSend:!draftBlocked(),
+        canQueue:!by("queueTurn").disabled});
       return;
     }
     const list = by("pendingTurns");
@@ -637,7 +659,7 @@ function conversationCitation(label,target) {
   by("steerTurn").onclick = () => enqueueInput("steer");
   by("queueTurn").onclick = () => enqueueInput("queue");
   function startNext(explicit) {
-    if (locked || runningKey || !waiting.length || desktopQueue?.editing || !explicit && (held || desktopQueue?.paused)) return;
+    if (locked || runningKey || !waiting.length || checkingQueue || desktopQueue?.editing || !explicit && (held || desktopQueue?.paused)) return;
     if (desktopQueue && draftBlocked()) {
       held = true;
       drawWaiting();
@@ -645,7 +667,28 @@ function conversationCitation(label,target) {
     }
     const item = waiting[0];
     if (!explicit && item.kind==="steer") return;
-    if (submit(item.text,false,{queued:true})) {
+    const queueFiles=item.attachments?.length ? {id:item.id,scope:item.fileScope,items:item.attachments} : undefined;
+    if (queueFiles) {
+      const model=by("models").value, profile=by("presets").value, revision=queueRevision;
+      checkingQueue=true;
+      transport.queueFiles({action:"check",queueId:item.id,scope:item.fileScope,items:item.attachments,prompt:item.text,model,profile})
+        .then(()=>{
+          if (item===waiting[0] && revision===queueRevision && !locked && !runningKey && !desktopQueue?.editing &&
+              (explicit || !held && !desktopQueue?.paused) && model===by("models").value && profile===by("presets").value)
+            sendItem(item,queueFiles);
+        }).catch(error=>{
+          if (item!==waiting[0]) return;
+          held=true;
+          item.problem=error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,"");
+          by("status").textContent=item.problem;
+          writeWaiting();
+        }).finally(()=>{checkingQueue=false;if (waiting[0]!==item || revision!==queueRevision) startNext(false);});
+      return;
+    }
+    sendItem(item);
+  }
+  function sendItem(item,queueFiles) {
+    if (submit(item.text,false,{queued:true,queueFiles})) {
       activeFollowup = item;
       waiting.shift();
       held = false;
@@ -816,16 +859,18 @@ function conversationCitation(label,target) {
         by("closeConversationTabStatus").textContent="Wait for the pasted image to finish attaching.";
         return;
       }
-      if (save && sessionId && readDraft(draftKey,true).trim()) {
+      if (save && sessionId && (readDraft(draftKey,true).trim() || readDraft(draftKey+".pending",true))) {
         by("closeConversationTabStatus").textContent="This conversation already has a draft in the main tab. Keep editing to preserve both drafts.";
         return;
       }
       if (save) endPromptPreview(true);
       const composer=save ? {text:composerText(),pastes:pastes?.metadata() || "",mentions:readDraft(draftKey+".mentions"),
-        model:readDraft(draftKey+".model")} : undefined;
+        model:readDraft(draftKey+".model"),pending:readDraft(draftKey+".pending"),queuePaused:readDraft(draftKey+".queuePaused"),
+        queueEdit:readDraft(draftKey+".queueEdit")} : undefined;
       setTabClosing(true);
       by("closeConversationTabStatus").textContent=save ? "Saving draft…" : "Closing…";
-      post("closeSavedConversationTab",{sessionId,conversationKey:currentLocation,composer});
+      post("closeSavedConversationTab",{sessionId,conversationKey:currentLocation,composer,
+        discardQueue:save ? undefined : waiting.filter(item=>item.attachments?.length).map(item=>item.id)});
     };
     by("saveCloseConversationTab").onclick=()=>requestClose(true);
     by("confirmCloseConversationTab").onclick=()=>requestClose(false);
@@ -1169,6 +1214,10 @@ function conversationCitation(label,target) {
   }
   const receive = (m) => {
     if (!m || typeof m !== "object") return;
+    if (m.type==="usageChanged" && m.conversationKey===runningKey && m.queueFileScope) {
+      runFileScope=m.queueFileScope;
+      drawWaiting();
+    }
     if (m.type==="promptHistory") {
       if (!recall?.ticket || m.ticket!==recall.ticket || m.conversationKey!==reportingKey) return;
       recall.ticket=undefined;
@@ -1353,9 +1402,11 @@ function conversationCitation(label,target) {
       transcript?.setWorkspace(m.workspaceKey);
       by("location").textContent = m.workspace;
       if (m.savedComposer) {
-        const {text,pastes,mentions,model,id}=m.savedComposer;
+        const {text,pastes,mentions,model,id,pending,queuePaused,queueEdit}=m.savedComposer;
         try {
           for (const [suffix,value] of [["",text],[".pastes",pastes],[".mentions",mentions],[".model",model]])
+            saveDraft(m.draftKey+suffix,value);
+          if (pending!==undefined) for (const [suffix,value] of [[".pending",pending],[".queuePaused",queuePaused],[".queueEdit",queueEdit]])
             saveDraft(m.draftKey+suffix,value);
           if (!transport.secondary) post("adoptSavedTabComposer",{draftKey:m.draftKey,id});
         } catch {
@@ -1378,6 +1429,7 @@ function conversationCitation(label,target) {
         outgoingRow = chat.lastElementChild;
       }
       runningKey = m.conversationKey;
+      runFileScope=undefined;
       showLoadedSkills();
       activeSide = m.sideQuestion === true;
       replyHasText = false;
@@ -1661,8 +1713,8 @@ function conversationCitation(label,target) {
     } else if (m.type === "sendFailed") {
       lastProblem = m.problem || "";
       if (activeFollowup && activeFollowup.text === m.prompt) {
-        // Queued runs exclude draft attachments. A retry must take that same path.
-        waiting.unshift(activeFollowup);
+        // Keep this follow-up and its own snapshots together on retry.
+        waiting.unshift({...activeFollowup,problem:m.problem});
         activeFollowup = undefined;
         held = true;
         writeWaiting();
@@ -1918,7 +1970,7 @@ function conversationCitation(label,target) {
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
     estimateDraft();
   };
-  function submit(text,clearComposer,{queued=false,resumeFailedTurn,retryAttachments}={}) {
+  function submit(text,clearComposer,{queued=false,queueFiles,resumeFailedTurn,retryAttachments}={}) {
     const retry=retryAttachments!==undefined;
     const useDraft = !queued && resumeFailedTurn === undefined && !retry;
     const images=retry ? retryAttachments.filter(item=>item.kind==="image").map(item=>item.name) : imageNames;
@@ -1949,7 +2001,7 @@ function conversationCitation(label,target) {
     }
     lock(true);
     post("run", { prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}),
-      ...(retry && {retryAttachments,keepDraftAttachmentIds:context.links?.attachmentIds() || []}),...(resumeFailedTurn !== undefined && {resumeFailedTurn}) });
+      ...(queueFiles && {queueFiles}),...(retry && {retryAttachments,keepDraftAttachmentIds:context.links?.attachmentIds() || []}),...(resumeFailedTurn !== undefined && {resumeFailedTurn}) });
     return true;
   }
   prompt.form.onsubmit = (e) => {

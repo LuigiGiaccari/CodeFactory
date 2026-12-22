@@ -5,6 +5,8 @@
 #workspaceJobList { list-style:none; padding:0; max-height:40vh; overflow:auto }
 #workspaceJobList li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3em .7em; align-items:center; padding:.45em 0; border-bottom:1px solid var(--border) }
 #workspaceJobList code { overflow-wrap:anywhere; grid-column:1 }
+#workspaceJobList time { display:block; width:fit-content; color:var(--secondary); font-size:.9em; font-weight:normal }
+#workspaceJobList time:focus-visible::after { content:attr(title); display:block; color:var(--text) }
 #workspaceJobList button { grid-column:2; grid-row:span 2 }
 #workspaceJobOutput,#workspaceJobExcerpt { max-height:30vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
 
@@ -148,6 +150,12 @@ body > header {
 #pendingTurns .queue-summary[aria-expanded="true"]:not(.queue-editing) .queue-preview { white-space:pre-wrap; overflow-wrap:anywhere }
 #pendingTurns .queue-row-actions { display:flex; flex-wrap:wrap; gap:5px; margin:4px 0 4px 2rem }
 #pendingTurns .queue-editor { min-height:3.5rem; resize:vertical; font-size:.85rem }
+#pendingTurns .queue-file-count { flex:none; color:var(--secondary); font-size:.75rem }
+#pendingTurns .queue-files { display:flex; flex-wrap:wrap; gap:.3rem; padding:.25rem 0 .25rem 2rem }
+#pendingTurns .queue-file { display:inline-flex; max-width:100%; align-items:center; gap:2px }
+#pendingTurns .queue-file button { max-width:100%; overflow-wrap:anywhere; font-size:.78rem }
+#queuePreviewDialog { max-width:min(54rem,90vw) }
+#queuePreviewImage { max-height:60vh; max-width:100%; object-fit:contain }
 #restartLinks { display:flex; flex-wrap:wrap; gap:0 12px; margin-top:1px }
 #restartLinks button { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:2px 0; border:0;
   color:var(--accent); background:transparent; font:500 .78rem/1.35 system-ui; text-align:start }
@@ -477,11 +485,11 @@ body > main {
 .attachment-preview-header h3 { margin-inline-end:auto }
 #attachmentSource[aria-pressed=true] { background:var(--side-selected); color:var(--text); border-color:var(--accent) }
 .attachment-preview-content { max-height:50vh; overflow:auto; padding:12px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field) }
-#attachmentsDialog #attachmentText { margin:0; padding:0; max-height:none; overflow:visible; font:400 var(--type-code) var(--mono); white-space:pre }
-#attachmentsDialog #attachmentText.attachment-prose { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit }
-#attachmentMarkdown { overflow-wrap:anywhere }
-#attachmentMarkdown[hidden] { display:none }
-#attachmentMarkdown h4 { font-size:1.2em }
+:is(#attachmentsDialog,#queuePreviewDialog) .attachment-preview-content > pre { margin:0; padding:0; max-height:none; overflow:visible; font:400 var(--type-code) var(--mono); white-space:pre }
+:is(#attachmentsDialog,#queuePreviewDialog) .attachment-preview-content > pre.attachment-prose { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit }
+.attachment-preview-content .reply-markdown { overflow-wrap:anywhere }
+.attachment-preview-content .reply-markdown[hidden] { display:none }
+.attachment-preview-content .reply-markdown h4 { font-size:1.2em }
 #attachmentInfo { margin:0 0 8px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #attachmentInfo:empty, .attachment-review-preview p:empty { display:none }
 @media (max-width:700px) {
