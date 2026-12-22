@@ -13,7 +13,8 @@ module.exports = async function verifyAttachmentPalette(app,page,workspace) {
   await search("snippet");
   const selected = page.getByRole("option",{name:"Attach highlighted lines"});
   assert.equal(await selected.getAttribute("aria-disabled"),"true");
-  assert.equal(await selected.locator("small").textContent(),"Select lines in a file first.");
+  assert.equal(await page.locator("#"+await selected.getAttribute("aria-describedby")).textContent(),"Select lines in a file first.");
+  assert.equal(await field.getAttribute("aria-activedescendant"),null);
   await field.press("Enter");
   assert.ok(await field.isVisible());
   await field.press("Escape");

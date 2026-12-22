@@ -34,16 +34,14 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById(message.id)?.click();
   });
   const control = document.getElementById("theme");
-  control.value = document.documentElement.dataset.theme;
-  control.addEventListener("change", async () => {
-    control.disabled = true;
+  const choices = control.elements.namedItem("theme");
+  choices.value = document.documentElement.dataset.theme;
+  control.addEventListener("change", async event => {
     try {
-      await window.codefactory.setTheme(control.value);
+      await window.codefactory.setTheme(event.target.value);
     } catch {
-      control.value = document.documentElement.dataset.theme;
+      choices.value = document.documentElement.dataset.theme;
       document.getElementById("status").textContent = "Could not save your theme preference.";
-    } finally {
-      control.disabled = false;
     }
   });
 

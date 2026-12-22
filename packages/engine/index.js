@@ -150,6 +150,7 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
       inspector.capture(root,session.sessionId,kind,body,previewFilter());
       options.onDispatch?.();
     };
+    const started = performance.now();
     try {
       response = kind === "routing-decision" ? await decisionCompletion({...options,onRequest}) :
         await complete({ ...options, onRequest, promptCache, cacheHistory: kind === "completion" || kind === "investigation" });
@@ -157,7 +158,7 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
     catch (error) {
       if (error.requestStarted) {
         const cancelled = error.name === "AbortError" || (kind === "routing-decision" && options.signal?.aborted);
-        const entry = accountCall({model:options.model, kind, status:"failed", usage:error.usage, pricing,
+        const entry = accountCall({model:options.model, kind, status:"failed", usage:error.usage, pricing, durationMs:Math.round(performance.now()-started),
           finishReason:error.providerFinishReason, failure:{
             type:cancelled ? "caller_cancelled" : error.name === "ProviderError" ? "provider" : undefined,
             ...safeTransportDiagnostics(error), providerDetails:error.providerDetails, httpStatus:error.status,
@@ -169,7 +170,7 @@ function meteredProvider(config, session, save, {inspector,root,previewFilter,ap
       }
       throw error;
     }
-    await record(accountCall({ model: options.model, kind, usage: response.usage, pricing,
+    await record(accountCall({ model: options.model, kind, usage: response.usage, pricing, durationMs:Math.round(performance.now()-started),
       finishReason:response.providerFinishReason }));
     return response;
   };

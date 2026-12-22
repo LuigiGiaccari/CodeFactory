@@ -36,7 +36,14 @@ module.exports = async function checkApplicationMenu(app, page) {
     await picker.waitFor();
     assert.equal(await picker.inputValue(),"settingsUpdates");
     await picker.selectOption("settingsAppearance");
-    assert.ok(await settings.locator("#theme").isVisible());
+    const themes = settings.getByRole("group",{name:"Theme",exact:true});
+    const original = await themes.getByRole("radio",{checked:true}).inputValue();
+    const other = original === "light" ? "dark" : "light";
+    await themes.getByRole("radio",{checked:true}).press("ArrowRight");
+    await page.waitForFunction(value=>document.documentElement.dataset.theme === value,other);
+    assert.equal(await themes.getByRole("radio",{checked:true}).inputValue(),other);
+    await themes.getByRole("radio",{checked:true}).press("ArrowLeft");
+    await page.waitForFunction(value=>document.documentElement.dataset.theme === value,original);
     await picker.selectOption("settingsUpdates");
     const close = await settings.getByRole("button",{name:"Close settings"}).boundingBox();
     assert.ok(close && close.y >= 0 && close.y + close.height <= 480);

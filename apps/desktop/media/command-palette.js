@@ -56,7 +56,7 @@
   };
   const actions = Object.entries(groups).flatMap(([scope,items]) =>
     items.map(([id,label,aliases,requirement,shortcut]) => ({target:by(id), label, aliases, scope, requirement, shortcut})));
-  let matches = [], selected = -1;
+  let runnable = [], selected = -1;
 
   function actionName({label,target}) {
     return label || target.getAttribute("aria-label") || target.textContent;
@@ -72,17 +72,16 @@
     return target.disabled ? target.dataset.unavailableReason || requirement || "Currently unavailable." : "";
   }
   function select(index) {
-    const options = list.querySelectorAll('[role="option"]');
-    options[selected]?.setAttribute("aria-selected","false");
+    list.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected","false");
     selected = index;
-    const option = options[index];
+    const option = runnable[index] && by("command-" + runnable[index].target.id);
     if (!option) { input.removeAttribute("aria-activedescendant"); return; }
     option.setAttribute("aria-selected","true");
     input.setAttribute("aria-activedescendant",option.id);
     option.scrollIntoView({block:"nearest"});
   }
   function choose(index) {
-    const action = matches[index];
+    const action = runnable[index];
     if (!action || unavailable(action)) return;
     dialog.close();
     const reader = by("fileReader");
@@ -102,7 +101,7 @@
     }
     action.target.click();
   }
-  function commandOption(action) {
+  function commandOption(action, reasonId) {
     const row = document.createElement("div"), name = document.createElement("span");
     row.id = "command-" + action.target.id;
     row.setAttribute("role","option");
@@ -126,53 +125,85 @@
       descriptions.push(keys.id);
       row.append(keys);
     }
-    const reason = unavailable(action);
-    if (reason || action.target.dataset.selectionLabel) {
+    if (reasonId) {
+      row.setAttribute("aria-disabled","true");
+      descriptions.push(reasonId);
+    } else if (action.target.dataset.selectionLabel) {
       const detail = document.createElement("small");
       detail.id = row.id + "-reason";
-      detail.textContent = reason || action.target.dataset.selectionLabel;
+      detail.textContent = action.target.dataset.selectionLabel;
       descriptions.push(detail.id);
-      if (reason) row.setAttribute("aria-disabled","true");
       row.append(detail);
     }
     if (descriptions.length) row.setAttribute("aria-describedby",descriptions.join(" "));
-    row.onclick = () => {
-      const index = matches.indexOf(action);
+    if (!reasonId) row.onclick = () => {
+      const index = runnable.indexOf(action);
       select(index);
       choose(index);
     };
     return row;
   }
+  function section(scope) {
+    const group = document.createElement("div"), heading = document.createElement("h3");
+    heading.id = "command-group-" + scope.toLowerCase();
+    heading.textContent = scope;
+    group.setAttribute("role","group");
+    group.setAttribute("aria-labelledby",heading.id);
+    group.append(heading);
+    return group;
+  }
   function render(keepSelection = false) {
-    const previous = keepSelection && matches[selected];
+    const previous = keepSelection && runnable[selected];
     const terms = input.value.toLowerCase().replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+").trim().split(/\s+/);
-    matches = actions.filter(action => {
+    const hits = actions.filter(action => {
       const text = [actionName(action),action.aliases,action.scope,shortcutText(action)].join(" ").toLowerCase();
       return terms.every(term => text.includes(term));
     });
-    const sections = Object.groupBy(matches, action => action.scope);
+    const blocked = new Map();
+    runnable = [];
+    for (const action of hits) {
+      const reason = unavailable(action);
+      if (reason) {
+        if (!blocked.has(reason)) blocked.set(reason,[]);
+        blocked.get(reason).push(action);
+      } else runnable.push(action);
+    }
+    const sections = Object.groupBy(runnable, action => action.scope);
     list.replaceChildren(...Object.entries(sections).map(([scope,items]) => {
-      const group = document.createElement("div"), heading = document.createElement("h3");
-      heading.id = "command-group-" + scope.toLowerCase();
-      heading.textContent = scope;
-      group.setAttribute("role","group");
-      group.setAttribute("aria-labelledby",heading.id);
-      group.append(heading,...items.map(commandOption));
+      const group = section(scope);
+      group.append(...items.map(action => commandOption(action)));
       return group;
     }));
+    const reasons = [];
+    if (blocked.size) {
+      const group = section("Unavailable");
+      for (const [reason,items] of blocked) {
+        const detail = document.createElement("p");
+        detail.className = "command-prerequisite";
+        detail.id = "command-requirement-" + items[0].target.id;
+        detail.textContent = reason;
+        reasons.push(detail.id);
+        group.append(detail,...items.map(action => commandOption(action,detail.id)));
+      }
+      list.append(group);
+    }
+    if (!runnable.length && reasons.length) input.setAttribute("aria-describedby",reasons.join(" "));
+    else input.removeAttribute("aria-describedby");
     if (!keepSelection) list.scrollTop = 0;
-    by("commandStatus").textContent = matches.length ? "" : "No matching actions.";
+    by("commandStatus").textContent = hits.length ? "" : "No matching actions.";
     const phrase = input.value.trim().toLowerCase();
-    const preferred = previous || matches.find(action => actionName(action).toLowerCase() === phrase) ||
-      matches.find(action => actionName(action).toLowerCase().startsWith(phrase));
-    select(matches.length ? Math.max(0,matches.indexOf(preferred)) : -1);
+    const preferred = runnable.includes(previous) ? previous :
+      runnable.find(action => actionName(action).toLowerCase() === phrase) ||
+      runnable.find(action => actionName(action).toLowerCase().startsWith(phrase)) || runnable[0];
+    select(runnable.indexOf(preferred));
   }
   const observer = new MutationObserver(() => { if (dialog.open) render(true); });
   for (const {target} of actions) observer.observe(target,{attributes:true,attributeFilter:["hidden","disabled","data-unavailable-reason","data-selection-label"]});
+  observer.observe(by("cancel"),{attributes:true,attributeFilter:["disabled"]});
   input.oninput = () => render();
   input.onkeydown = event => {
-    if (event.isComposing || !matches.length) return;
-    if (event.key === "ArrowDown") select(Math.min(matches.length-1,selected+1));
+    if (event.isComposing || !runnable.length) return;
+    if (event.key === "ArrowDown") select(Math.min(runnable.length-1,selected+1));
     else if (event.key === "ArrowUp") select(Math.max(0,selected-1));
     else if (event.key === "Enter") choose(selected);
     else return;

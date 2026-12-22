@@ -3,6 +3,6 @@
   api.observeTheme(theme => {
     document.documentElement.dataset.theme = theme;
     const control = document.getElementById("theme");
-    if (control) control.value = theme;
+    if (control) control.elements.namedItem("theme").value = theme;
   });
 })();
