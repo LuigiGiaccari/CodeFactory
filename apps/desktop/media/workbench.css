@@ -831,8 +831,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #openConversationTabs [role="tab"] span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #openConversationTabs .tab-title { display:flex; min-width:0 }
 /* Keep the words that distinguish related chats visible when tab space runs short. */
-#openConversationTabs [role="tab"] .tab-shared-prefix { flex-shrink:1000; white-space:pre }
-@media (max-width:760px) {
+#openConversationTabs [role="tab"] .tab-shared-prefix { white-space:pre }
+#openConversationTabs .tab-title > :last-child { flex:none; max-width:100% }
+@media (max-width:1024px) {
   #openConversationTabs:has(> span:nth-child(3)) .tab-shared-prefix { display:none }
 }
 #openConversationTabs .ui-icon { width:14px; height:14px; flex:none }
