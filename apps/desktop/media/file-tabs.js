@@ -58,6 +58,7 @@ function createFileTabs(by,storage,open) {
       const name=sameRepository ? location.path : basename(location.path);
       const label=document.createElement("span");
       label.textContent=sameName.length>1 && location.repositoryLabel ? location.repositoryLabel+" / "+name : name;
+      node.append(by("sideFileGlyph").content.cloneNode(true));
       if (isPin) node.append(pinGlyph.content.cloneNode(true));
       node.append(label);
       node.type="button"; node.setAttribute("role","tab"); node.setAttribute("aria-controls","sidePreviewPane");

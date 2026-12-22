@@ -169,6 +169,15 @@ function createAttachmentChips(by, post, review) {
   const syncTitle = () => { titleButton.disabled = rename.hidden || rename.disabled; };
   syncTitle();
   new MutationObserver(syncTitle).observe(rename,{attributes:true,attributeFilter:["hidden","disabled"]});
+  const modelDialog = by("modelDialog");
+  const modelLayout = by("desktopModelLayout").content;
+  const routing = modelLayout.querySelector(".model-routing"), footer = modelLayout.querySelector(".model-footer");
+  modelDialog.querySelector(".model-top").after(by("modelSearch"));
+  by("modelFilters").after(routing);
+  routing.prepend(by("modelAutomatic"));
+  footer.append(by("modelDraftEstimate"),by("modelKeys"));
+  modelDialog.append(footer);
+
   const usageDetails = by("desktopUsageDetails");
   const usageDialog = by("insightsDialog");
   const estimate = by("insightContext"), nextRequest = by("nextRequestOverview");
@@ -351,6 +360,15 @@ function createAttachmentChips(by, post, review) {
 (() => {
   const api = window.codefactory, bar = document.getElementById("openConversationTabs");
   const reader = document.getElementById("fileReader");
+  function revealCurrentTab() {
+    if (!bar.clientWidth || bar.scrollWidth <= bar.clientWidth) return;
+    const current = bar.querySelector('[aria-selected="true"]')?.parentElement;
+    if (!current) return;
+    const tab = current.getBoundingClientRect(), strip = bar.getBoundingClientRect();
+    if (tab.right > strip.right) bar.scrollLeft += tab.right-strip.right;
+    else if (tab.left < strip.left) bar.scrollLeft += tab.left-strip.left;
+  }
+  new ResizeObserver(revealCurrentTab).observe(bar);
   function markSelected() {
     for (const group of bar.children) {
       const current = group.dataset.id === bar.dataset.current;
@@ -371,6 +389,7 @@ function createAttachmentChips(by, post, review) {
     }
     if (message.type !== "conversationTabs") return;
     const {tabs,current} = message;
+    const switched = bar.dataset.active !== String(message.active);
     bar.dataset.current = String(current);
     bar.dataset.active = String(message.active);
     const previous = new Map(Array.from(bar.children,el => [el.dataset.id,el]));
@@ -383,6 +402,7 @@ function createAttachmentChips(by, post, review) {
         const select = document.createElement("button"), dismiss = document.createElement("button");
         select.type = dismiss.type = "button";
         select.setAttribute("role","tab");
+        select.append(document.getElementById("chatTabGlyph").content.cloneNode(true),document.createElement("span"));
         select.onclick = () => api.postMessage({type:"selectConversationTab",id:tab.id});
         dismiss.className = "close-conversation-tab";
         dismiss.textContent = "×";
@@ -396,7 +416,7 @@ function createAttachmentChips(by, post, review) {
       }
       previous.delete(key);
       const [select,dismiss] = group.children;
-      select.textContent = tab.status === "Approval needed" ? "Approval needed · "+tab.title : tab.title;
+      select.lastElementChild.textContent = tab.status === "Approval needed" ? "Approval needed · "+tab.title : tab.title;
 
       select.title = [tab.title,tab.status].filter(Boolean).join(" · ");
       select.setAttribute("aria-label",select.title);
@@ -408,5 +428,6 @@ function createAttachmentChips(by, post, review) {
     }
     for (const group of previous.values()) group.remove();
     markSelected();
+    if (switched && current === message.active) revealCurrentTab();
   });
 })();
