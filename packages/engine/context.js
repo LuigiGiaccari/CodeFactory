@@ -210,8 +210,9 @@ export async function compactContext({config, model, requestedSummaryModel, sess
     messages[1].content=fitText(source,room);
     try {
       const answer = messages[1].content && messages[1].content!=="…" && (!allowSummary || allowSummary(summaryModel,messages)) && await trackedCall("compaction", {
-        connection:config.connection, model:summaryModel, signal, messages,
+        connection:config.connection, model:summaryModel, signal, messages,operationRecovery:()=>requestedSummaryModel ? undefined : "local_summary",
       });
+      if (answer && (!answer.text?.trim() || answer.toolCalls?.length)) await answer.recordUnusable?.(requestedSummaryModel ? undefined : "local_summary");
       if (requestedSummaryModel && (!answer?.text?.trim() || answer.toolCalls?.length))
         throw new Error("The requested model could not produce a compaction summary.");
       if (answer?.text?.trim() && !answer.toolCalls?.length) {

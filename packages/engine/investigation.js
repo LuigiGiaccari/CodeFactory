@@ -1,5 +1,5 @@
 import { excerpt } from "./continuity.js";
-import { tryWorkerModels } from "./model-operation.js";
+import { tryWorkerModels, workerRecovery } from "./model-operation.js";
 
 const maxTasks = 3;
 const rounds = 4;
@@ -43,9 +43,13 @@ export function turnInvestigations({tools,read,callModel,rules,select,signal,sub
         const route = await select(question,requestedModel,messages,definitions,priorRoute);
         const {id,response} = await tryWorkerModels(route.candidates,signal,id=>observer.attempt(id,async ()=>{
           calls++;
-          const response = await callModel(messages,definitions,{id,route});
-          if (!response.text?.trim() && !response.toolCalls?.length)
-            throw Object.assign(Error("The investigator returned no answer."),{retryable:true});
+          const response = await callModel(messages,definitions,{id,route,operationRecovery:error=>workerRecovery(route.candidates,id,error)});
+          if (!response.text?.trim() && !response.toolCalls?.length) {
+            const error=Object.assign(Error("The investigator returned no answer."),
+              {retryable:!response.receivedRefusal && response.finishReason!=="content_filter"});
+            await response.recordUnusable?.(workerRecovery(route.candidates,id,error));
+            throw error;
+          }
           return {id,response};
         }));
         priorRoute = {...route,model:id};

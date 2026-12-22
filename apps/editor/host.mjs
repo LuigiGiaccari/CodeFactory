@@ -937,6 +937,10 @@ export function createChatHost(api) {
       } else if (message.type === "showReport") {
         if (message.conversationKey !== undefined && message.conversationKey !== conversationKey) return;
         if (reportPath) await api.showReport(reportPath);
+      } else if (message.type === "showProviderReport") {
+        if (message.conversationKey !== conversationKey || !workspace || !sessionId) return;
+        const file = await (await getEngine()).providerReportPath({workspace,sessionId});
+        if (file && message.conversationKey === conversationKey) await api.showReport(file);
       } else if (message.type === "previewIssue") {
         if (!reportId) throw Error("Save a local report first.");
         await showIssuePreview(await getEngine());
@@ -1011,6 +1015,7 @@ export function createChatHost(api) {
         await resume(instance,message.sessionId,message.focusIndex,message.focusText);
       } else if (message.type === "run" || message.type==="executePlan") {
         const scheduledId = message[scheduledTrigger];
+        const useDraftAttachments = message.type === "run" && !message.queued && message.resumeFailedTurn === undefined;
         if (scheduledId && (message.conversationKey !== conversationKey || lifetime.signal.aborted)) return;
         if (message.type==="run" && typeof message.prompt !== "string") return;
         if (message.type==="run" && message.prompt.length>200000) {
@@ -1055,6 +1060,7 @@ export function createChatHost(api) {
             workspace,
             sessionId,
             prompt: message.prompt,
+            resumeFailedTurn: message.resumeFailedTurn,
             customizations:draftCustomizations,
             scheduledId,onScheduledStart:start,
             approveBudget:scheduledId ? undefined : pause=>approval(()=>approveBudget(pause)),
@@ -1071,8 +1077,8 @@ export function createChatHost(api) {
             actPermissions:await permissionsForNewTurn(instance),
             responseDetail,
             executePlan: message.type==="executePlan",
-            attachments: message.type==="run" && !message.queued ? context.values() : [],
-            attachmentHeadings: message.type==="run" && !message.queued ? context.receiptHeadings() : undefined,
+            attachments: useDraftAttachments ? context.values() : [],
+            attachmentHeadings: useDraftAttachments ? context.receiptHeadings() : undefined,
             editorTools: api.editorContext?.tools,
             rememberModel:typeof message.model === "string",
             model: message.model || undefined,
@@ -1112,15 +1118,17 @@ export function createChatHost(api) {
           });
           if (result.skippedSchedule) return;
           outcome = "complete";
+          if (result.providerReportUnavailable) post("notice",{text:"Could not save the local provider failure report."});
           lastTurn = result.lastTurn;
           work = result.work;
           replyIndex = result.replyIndex;
           if (message.type==="run") userMessageIndex = result.userMessageIndex;
           if (result.cost) post("cost", { cost: result.cost });
           if (!streamed && result.text) post("delta", { text: result.text });
-          if (message.type==="run" && !message.queued) await context.sent();
+          if (useDraftAttachments) await context.sent();
           await refreshSession(result.sessionId);
         } catch (error) {
+          if (error.providerReportUnavailable) post("notice",{text:"Could not save the local provider failure report."});
           if (scheduledId && !started) {
             if (error.code !== "SESSION_BUSY" && !lifetime.signal.aborted)
               post("scheduleError",{conversationKey,message:error.message});
@@ -1325,7 +1333,7 @@ export function createChatHost(api) {
         removalTicket=undefined;
         post("dismissChatRemoval",{conversationKey});
       }
-      context.clearMentions();
+      if (message.resumeFailedTurn === undefined) context.clearMentions();
       estimation?.abort();
       settledOutcome = undefined;
       steering = [];
