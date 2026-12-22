@@ -19,10 +19,22 @@ body > header {
 .conversation-title-row { display:flex; flex-wrap:wrap; gap:3px 9px; align-items:center }
 .conversation-title-row h1 { min-width:0; max-width:100%; margin:0; line-height:1 }
 #modelDialog { --model-columns:minmax(0,1fr) 6rem 7rem; width:42rem; max-width:calc(100vw - 24px) }
+#modelDialog[open] { gap:8px; padding:0 16px 12px; border-radius:12px; overflow:auto }
+#modelDialog .model-top { margin-inline:-16px }
+#modelDialog .model-routing { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; padding:1px 0 }
+#modelDialog #modelAutomatic { padding:5px 10px; min-height:30px }
+#modelAutomatic .model-description { display:none }
+#modelDialog #expectedModel { color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
+#modelRouteAction { padding:3px 6px; font:500 var(--type-meta) var(--ui) }
+#modelDialog .model-footer {
+  display:flex; flex-wrap:wrap; justify-content:space-between; gap:.3rem 1rem;
+  margin-top:auto; padding-top:7px; border-top:1px solid var(--side-edge);
+}
+#modelDialog #modelKeys { margin:0 }
 #modelList, #modelColumns { scrollbar-gutter:stable }
 #modelColumns:not([hidden]) {
   display:grid; grid-template-columns:var(--model-columns); gap:.75rem; overflow:hidden;
-  padding-inline:calc(.65rem + 3px) calc(2.5rem + .65rem + 1px); margin-bottom:-.6rem;
+  padding-inline:calc(.65rem + 3px) calc(2.5rem + .65rem + 1px); margin-bottom:-.35rem;
   color:var(--secondary); font:600 var(--type-meta) var(--ui); text-align:end;
 }
 #modelColumns span:first-child { text-align:start }
@@ -315,14 +327,20 @@ body > main {
   max-height:calc(100dvh - 32px); padding:0; overflow:hidden; border:1px solid var(--side-edge); border-radius:12px;
   font:400 var(--type-control) var(--ui);
 }
-#insightsDialog .insights-titlebar {
-  flex:none; padding:12px 16px; border-bottom:1px solid var(--side-edge); background:var(--surface);
+#insightsDialog .insights-titlebar, #modelDialog .model-top, #settingsDialog .settings-header {
+  display:flex; flex:none; align-items:center; justify-content:space-between; gap:12px;
+  padding:10px 14px; border-bottom:1px solid var(--side-edge); background:var(--surface);
 }
-.insights-titlebar #insightsHeading { font:600 var(--type-heading) var(--ui) }
-#closeInsights { display:grid; place-items:center; width:34px; height:34px; padding:0; border:0; color:var(--secondary); background:transparent }
-#closeInsights:hover { color:var(--text); background:var(--hover) }
-#closeInsights svg { display:block }
-#closeInsights span { display:none }
+.settings-header form { margin:0 }
+:is(.insights-titlebar, .model-top, .settings-header) h2 { margin:0; font:600 var(--type-heading) var(--ui) }
+:is(#insightsDialog, #modelDialog, #settingsDialog) .dialog-close {
+  display:grid; flex:none; place-items:center; width:32px; height:32px; padding:0;
+  border:1px solid transparent; border-radius:5px; background:transparent; color:var(--secondary);
+}
+.dialog-close svg { display:block }
+.dialog-close span { display:none }
+:is(#insightsDialog, #modelDialog, #settingsDialog) .dialog-close:hover { background:var(--hover); color:var(--text) }
+.dialog-close:focus-visible { outline:2px solid var(--focus); outline-offset:1px }
 #insightsDialog .insights-body { padding:0 16px 8px; overflow:auto; overscroll-behavior:contain }
 #insightsDialog #nextRequestOverview { display:grid; grid-template-columns:1fr auto; gap:3px 12px; align-items:baseline; margin:12px 0 16px }
 #nextRequestOverview dt { font:600 var(--type-control) var(--ui) }
@@ -375,7 +393,7 @@ body > main {
 }
 #expandPrompt::before { content:"⤢"; font:1rem/1 system-ui }
 #expandPrompt[aria-expanded="true"]::before { content:"⤡" }
-#expandPrompt:hover,#writingTools:hover,#expectedModel:hover { color:var(--text); background:var(--hover) }
+#expandPrompt:hover,#writingTools:hover { color:var(--text); background:var(--hover) }
 #prompt {
   field-sizing: content;
   min-height: 4.5em;
@@ -398,7 +416,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #composer:has(#expandPrompt[aria-expanded="true"]) .prompt-editor { flex:1; min-height:4.5em; overflow:hidden }
 #composer:has(#expandPrompt[aria-expanded="true"]) #prompt { field-sizing:fixed; height:100%; min-height:0; max-height:none }
 #composer .prompt-tools { justify-content:flex-start; gap:3px 9px; margin:4px 0; min-width:0; min-height:1.45rem }
-#composer:not(:has(#sideQuestion:checked)) .prompt-tools:has(#expectedModel[hidden]) { display:none }
+#composer:not(:has(#sideQuestion:checked)) .prompt-tools { display:none }
 #suggestionRow {
   display:flex; align-items:center; gap:6px; min-width:0; margin-top:3px;
   color:var(--secondary); font:400 var(--type-meta) var(--ui);
@@ -422,8 +440,6 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 #suggestionRow #regenerateFollowup:not([hidden]) { display:inline-flex; align-items:center; gap:4px }
 #suggestionRow:has(#suggestionText:not(:empty)) #regenerateFollowup span { display:none }
 #suggestionRow button:hover:not(:disabled) { color:var(--text); background:var(--hover) }
-#composer .prompt-tools button { padding:2px 3px; font-size:.76rem }
-#expectedModel { width:min(100%,22rem); min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; color:var(--text) }
 #composer .side-question-indicator { display:none; color:var(--accent); font-size:.78rem }
 #composer:has(#sideQuestion:checked) .side-question-indicator { display:inline }
 #composer .pending-input:not(:has(> :not([hidden]))) { display:none }
@@ -478,6 +494,11 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   flex:none; min-height:26px; padding:2px 6px; border:1px solid var(--side-edge); border-radius:5px;
   font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums;
 }
+#models { display:inline-flex; align-items:center; justify-content:center; gap:5px; max-width:min(20rem,60%) }
+#models::after { content:none }
+#modelLabel { min-width:0; overflow:hidden; text-overflow:ellipsis }
+#models .disclosure-arrow { flex:none; margin-inline:2px }
+#models[data-warning=true] { color:var(--review-error) }
 #openInsights:hover { color:var(--text); background:var(--hover) }
 #openInsights[data-over-budget="true"] { color:var(--review-error); border-color:currentColor }
 .composer-options #actPermissions {
@@ -546,9 +567,6 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #workflowState:empty, #cost:empty { display: none }
 #settingsDialog { width:min(42rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); padding:0; overflow:hidden; border-radius:12px }
 #settingsDialog[open] { display:flex; flex-direction:column }
-.settings-header { display:flex; flex:none; align-items:center; justify-content:space-between; padding:14px 18px; border-bottom:1px solid var(--side-edge) }
-#settingsDialog h2 { margin:0; font:600 var(--type-heading) var(--ui) }
-#closeSettings { display:grid; place-items:center; width:30px; height:30px; padding:4px; background:transparent; color:var(--secondary) }
 .settings-layout { display:grid; grid-template-columns:9.75rem minmax(0,1fr); min-height:0; overflow:hidden }
 #settingsCategories { display:flex; flex-direction:column; gap:4px; padding:12px 8px; overflow:auto; background:var(--side-bg); border-inline-end:1px solid var(--side-edge) }
 #settingsCategories button { background:transparent; border:0; padding:8px 10px; text-align:start; font:500 var(--type-control) var(--ui); border-radius:5px }
@@ -614,9 +632,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   .composer-options { padding-inline-start:3px; gap:2px }
   #attachToggle, #writingTools { min-width:30px; min-height:30px; justify-content:center }
   .composer-actions .toolbar-label, #writingTools .disclosure-arrow, #send kbd { display:none }
-  #models[data-automatic="true"] { font-size:0 }
-  #models[data-automatic="true"]::before { content:"Auto model" / ""; font:500 .8rem/1 var(--ui) }
-  #models[data-automatic="true"]::after { font-size:.8rem }
+  #models[data-compact]:not([data-compact=""]) { width:5.7rem; font-size:0 }
+  #models[data-compact]:not([data-compact=""])::before { content:attr(data-compact) / ""; font:500 .8rem/1 var(--ui) }
+  #models[data-compact]:not([data-compact=""]) #modelLabel { display:none }
   #writingTools::before { content:"⋯" / ""; font:600 1.1rem/1 var(--ui) }
   #send, #cancel { min-width:48px; padding-inline:7px }
 }
@@ -624,7 +642,6 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   #openInsights .context-prefix { display:none }
 }
 @container composer-toolbar (max-width:30rem) {
-  #models[data-automatic="true"]::before { content:"Auto" / "" }
   #actPermissions .ui-icon { display:none }
 }
 @container composer-toolbar (max-width:26rem) {
@@ -655,12 +672,16 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   grid-area:tabs; min-width:0; display:flex; align-items:stretch; gap:4px;
   overflow-x:auto; scrollbar-width:thin; padding:2px 6px 0; border-bottom:1px solid var(--side-edge);
 }
-#conversationTabBar,#openConversationTabs,#openConversationTabs > span { display:flex; align-items:center; flex:none }
+#conversationTabBar,#openConversationTabs,#openConversationTabs > span { display:flex; align-items:center; flex:0 1 auto; min-width:0 }
+#conversationTabBar { min-width:min(9rem,65%) }
+#openConversationTabs { overflow-x:auto; scrollbar-width:thin }
 #conversationTabBar button { min-height:28px; border:0; background:transparent; color:var(--secondary); border-radius:4px }
-#openConversationTabs > span { border-bottom:2px solid transparent }
+#openConversationTabs > span { min-width:6rem; border-bottom:2px solid transparent }
 #openConversationTabs > span:has([aria-selected="true"]) { border-bottom-color:var(--accent); background:var(--side-selected) }
-#openConversationTabs [role="tab"] { max-width:clamp(7rem,15vw,16rem); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-#openConversationTabs .running [role="tab"]::before { content:""; display:inline-block; width:.5em; height:.5em; margin-right:5px; background:var(--accent); border-radius:50% }
+#openConversationTabs [role="tab"] { display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:22.5rem }
+#openConversationTabs [role="tab"] span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#openConversationTabs .ui-icon { width:14px; height:14px; flex:none }
+#openConversationTabs .running [role="tab"]::before { content:""; flex:none; width:.5em; height:.5em; background:var(--accent); border-radius:50% }
 #conversationTabBar button:hover { color:var(--fg); background:var(--hover) }
 #openConversationTabs .close-conversation-tab { padding-inline:6px; font-size:1rem }
-#newConversationTab { width:30px; padding:0; font-size:1.15rem }
+#newConversationTab { flex:none; width:30px; padding:0; font-size:1.15rem }

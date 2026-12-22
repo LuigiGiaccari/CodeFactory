@@ -102,7 +102,7 @@ button { cursor:pointer } button:disabled { opacity:.55 } button:focus-visible,s
 #insightsDialog { width:50rem; max-width:94vw; max-height:90vh; overflow:auto }
 .insights-titlebar { display:flex; align-items:center; justify-content:space-between; gap:1rem }
 .insights-titlebar h2 { margin:0 }
-#closeInsights svg { display:none }
+.dialog-close svg { display:none }
 .usage-section > summary { cursor:pointer; padding:.6rem 0; font-weight:600 }
 #insightBudget { color:var(--secondary,var(--vscode-descriptionForeground,inherit)); font-weight:400 }
 #insightsDialog dl.usage-overview { grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr)) }
