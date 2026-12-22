@@ -839,7 +839,7 @@
       }
     }
     const pane = by("sideConversationPane"), top = pane.scrollTop;
-    renderSessions();
+    renderSessions(true);
     if (continuation) pane.scrollTop = top;
     if (focusNext) [...searchResults.querySelectorAll("button[data-search-key]")].find(row=>row.dataset.searchKey === focusNext)?.focus({preventScroll:true});
     if (openFirst && openFirst.workspaceKey === workspaceKey && openFirst.query === query && document.activeElement === filter) {
@@ -863,7 +863,7 @@
       renderSessions();
       return;
     }
-    renderSessions();
+    renderSessions(true);
     searchTimer = setTimeout(() => loadSearchPage(ticket,query),140);
   }
   function refreshSessions(items) {
@@ -872,7 +872,7 @@
       item.title !== sessionItems[index]?.title || item.pinned !== sessionItems[index]?.pinned);
     sessionItems = items;
     showRestartLinks();
-    if (changed && filter.value.trim()) updateSearch();
+    if (changed && filter.value.trim() && chatScope.value !== "archived") updateSearch();
     else renderSessions();
   }
   by("sideConversationPane").addEventListener("pointerdown",event => {
@@ -964,7 +964,7 @@
       }
     }
   }
-  function renderSessions() {
+  function renderSessions(searchResultChanged=false) {
     const title = sessionItems.find(item => item.sessionId === activeId)?.title;
     heading.textContent = title || (activeId ? "Conversation" : "New conversation");
     heading.title = activeId ? "Rename conversation: " + heading.textContent : heading.textContent;
@@ -972,12 +972,15 @@
     const oldAction = document.activeElement?.dataset.actionKey;
     const query = filter.value.trim();
     let refocus;
-    if (query) {
+    if (!query) renderSavedSessions(list,pinnedList);
+    else if (searchResultChanged || chatScope.value !== "archived") {
+      // Live chat status does not change archive rows. Keep their controls in
+      // place so a closing reader can return focus to the hit that opened it.
       const fragment = document.createDocumentFragment();
       refocus = renderSearch(fragment,document.activeElement?.dataset.searchKey);
       list.replaceChildren(fragment);
       pinnedList.replaceChildren();
-    } else renderSavedSessions(list,pinnedList);
+    }
     const hasPins = !!pinnedList.childElementCount;
     pinnedList.hidden = !hasPins;
     by("sidePinnedHeading").hidden = !hasPins;
