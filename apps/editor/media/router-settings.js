@@ -2,7 +2,9 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
   const trigger = by("routerSettings"), dialog = by("routerDialog"), preset = by("routerPreset");
   const list = by("routerOrder"), candidate = by("routerCandidate"), status = by("routerStatus");
   const suggestion = by("suggestionModel"), target = by("routerTarget");
-  const close = by("routerClose"), save = by("routerSave"), reload = by("routerReload"), reset = by("routerReset");
+  const close = by("routerClose"), save = by("routerSave"), reload = by("routerReload");
+  const mode = by("routerOrderMode"), first = by("routerFirst"), up = by("routerUp"), down = by("routerDown"), remove = by("routerRemove");
+  let selectedModel;
   let conversationKey, ready = false, running = false, sequence = 0, pending;
   let catalog = new Map(), presetLabels = new Map(), profiles = [], selected, orders;
   let savedSuggestionModel = "";
@@ -28,7 +30,19 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
     by("routerTurnLock").hidden = !running;
     reload.disabled = locked;
   }
-  function render(focusId, focusAction) {
+  function selectModel(id) {
+    selectedModel = id;
+    const order = visibleOrder(), index = order.indexOf(id);
+    const name = displayName(id) || "model";
+    first.disabled = up.disabled = index < 1;
+    down.disabled = index < 0 || index === order.length - 1;
+    remove.disabled = index < 0 || order.length < 2;
+    first.setAttribute("aria-label","Move " + name + " to first");
+    up.setAttribute("aria-label","Move " + name + " up");
+    down.setAttribute("aria-label","Move " + name + " down");
+    remove.setAttribute("aria-label","Remove " + name);
+  }
+  function render(focusRow = false) {
     const order = visibleOrder();
     const priority = orders[target.value];
     let help = priority.length
@@ -40,54 +54,37 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
         : "This profile has no eligible default subagent models.";
     }
     by("routerHelp").textContent = help;
-    reset.textContent = priority.length ? "Restore automatic order" : "Use this order";
-    reset.disabled = !order.length;
+    mode.value = priority.length ? "custom" : "automatic";
+    mode.disabled = !modelGroup().defaultOrder.length && !priority.length;
+    selectModel(order.includes(selectedModel) ? selectedModel : order[0]);
     list.replaceChildren();
-    let focus;
+    let active;
     order.forEach((id, index) => {
-      const item = document.createElement("li"), row = document.createElement("div");
+      const item = document.createElement("li"), row = document.createElement("label");
       item.dataset.model = id;
       row.className = "router-row";
-      const info = document.createElement("div"), name = displayName(id);
+      const pick = document.createElement("input"), rank = document.createElement("span");
+      pick.type = "radio";
+      pick.name = "routerSelectedModel";
+      pick.checked = id === selectedModel;
+      pick.onchange = () => selectModel(id);
+      if (pick.checked) active = pick;
+      rank.className = "router-rank";
+      rank.textContent = String(index + 1);
+      const info = document.createElement("span"), name = displayName(id);
       info.className = "router-model";
       const title = document.createElement("strong");
       title.textContent = name;
       info.append(title);
-      const tier = catalog.get(id)?.priceTier;
-      const details = [id !== name && id, tier === "paid" && "Paid", tier === "free" && "Free"].filter(Boolean);
-      if (details.length) {
+      if (id !== name) {
         const detail = document.createElement("small");
-        detail.textContent = details.join(" · ");
+        detail.textContent = id;
         info.append(detail);
       }
-      const moves = document.createElement("div");
-      moves.className = "router-moves";
-      function action(label, symbol, disabled, destination) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = symbol;
-        button.disabled = disabled;
-        button.title = label;
-        button.setAttribute("aria-label", label);
-        button.onclick = () => {
-          if (pending || disabled) return;
-          const reordered = [...order];
-          reordered.splice(index, 1);
-          if (destination !== undefined) reordered.splice(destination, 0, id);
-          orders[target.value] = reordered;
-          const next = destination === undefined ? reordered[Math.min(index, reordered.length - 1)] : id;
-          render(next, symbol);
-          status.textContent = destination === undefined ? "Removed " + name + " from the preferred list." :
-            name + " is now number " + (destination + 1) + ".";
-        };
-        moves.append(button);
-        if (id === focusId && !disabled && (!focus || symbol === focusAction)) focus = button;
-      }
-      action("Move " + name + " to first", "First", index === 0, 0);
-      action("Move " + name + " up", "↑", index === 0, index - 1);
-      action("Move " + name + " down", "↓", index === order.length - 1, index + 1);
-      action("Remove " + name, "×", order.length === 1);
-      row.append(info, moves);
+      const tier = document.createElement("small"), price = catalog.get(id)?.priceTier;
+      tier.className = "router-tier";
+      tier.textContent = price === "paid" ? "Paid" : price === "free" ? "Free" : "";
+      row.append(pick,rank,info,tier);
       item.append(row);
       list.append(item);
     });
@@ -95,23 +92,46 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
     candidate.replaceChildren(...available.map(id => new Option(displayName(id) === id ? id : displayName(id) + " · " + id, id)));
     by("routerAddRow").hidden = !available.length;
     updateButtons();
-    focus?.focus();
+    if (focusRow) active?.focus();
   }
+  function reorder(action, offset) {
+    if (action.disabled || pending || running || !selected) return;
+    const order = [...visibleOrder()], index = order.indexOf(selectedModel);
+    const [id] = order.splice(index, 1);
+    const name = displayName(id);
+    if (action === remove) {
+      selectedModel = order[Math.min(index, order.length - 1)];
+      status.textContent = "Removed " + name + " from the preferred list.";
+    } else {
+      const destination = action === first ? 0 : index + offset;
+      order.splice(destination,0,id);
+      status.textContent = name + " is now number " + (destination + 1) + ".";
+    }
+    orders[target.value] = order;
+    render();
+    if (action.disabled) list.querySelector("input:checked")?.focus();
+  }
+  first.onclick = () => reorder(first,0);
+  up.onclick = () => reorder(up,-1);
+  down.onclick = () => reorder(down,1);
+  remove.onclick = () => reorder(remove);
   by("routerAdd").onclick = () => {
     if (pending || !selected || !modelGroup().pool.includes(candidate.value) || visibleOrder().includes(candidate.value)) return;
     const id = candidate.value;
     orders[target.value] = [...visibleOrder(), id];
-    render(id, "↑");
+    selectedModel = id;
+    render(true);
     status.textContent = "Added " + displayName(id) + " at number " + visibleOrder().length + ".";
   };
-  reset.onclick = () => {
+  mode.onchange = () => {
     if (pending || !selected) return;
-    orders[target.value] = orders[target.value].length ? [] : [...modelGroup().defaultOrder];
+    orders[target.value] = mode.value === "automatic" ? [] : [...modelGroup().defaultOrder];
     render();
     status.textContent = orders[target.value].length ? "Save to use this model order." : "Save to use automatic routing.";
   };
   function select(profile) {
     selected = profile;
+    selectedModel = undefined;
     preset.value = profile.id;
     orders = {conversation:[...profile.priority], subagents:[...(profile.subagents?.priority ?? [])]};
     target.disabled = !profile.subagents;
@@ -119,6 +139,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
     render();
   }
   target.onchange = () => {
+    selectedModel = undefined;
     render();
     status.textContent = "";
   };

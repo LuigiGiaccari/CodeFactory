@@ -39,5 +39,31 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
   await second.getByRole("button",{name:"Copy as Markdown",exact:true}).click();
   await second.getByText("Copied",{exact:true}).waitFor();
   assert.equal(await readClipboard(),"| Second |\n| --- |\n| Other |");
+  await emit({type:"clear"},{type:"running"},{type:"delta",text:
+    "| Ledger | Net | Tax | Status | Settlement reference |\n| --- | --- | ---: | --- | --- |\n| EU services | 106.80 | 12.40 | Matched | settlement-2026-09-18-EU |"},{type:"finished"});
+  const region=tables.first();
+  await region.locator("tbody td").last().waitFor();
+  const metrics=await region.evaluate(wrapper=>{
+    wrapper.style.maxWidth="18rem";
+    const [identifier,value]=wrapper.querySelector("tbody tr").cells;
+    const left=identifier.getBoundingClientRect().left;
+    wrapper.scrollLeft=wrapper.scrollWidth;
+    return {scrolled:wrapper.scrollLeft,pinned:Math.abs(identifier.getBoundingClientRect().left-left)<2,
+      wrapping:getComputedStyle(value).whiteSpace,alignment:getComputedStyle(value).textAlign};
+  });
+  assert.ok(metrics.scrolled>0 && metrics.pinned);
+  assert.equal(metrics.wrapping,"nowrap");
+  assert.equal(metrics.alignment,"end");
+  await region.evaluate(wrapper=>{wrapper.scrollLeft=0;});
+  await region.press("Control+f");
+  await page.locator("#transcriptQuery").fill("settlement-2026-09-18-EU");
+  await page.locator("#transcriptMatchCount").getByText("1 of 1",{exact:true}).waitFor();
+  assert.ok(await region.evaluate(wrapper=>{
+    const [range]=CSS.highlights.get("transcript-current");
+    const match=range.getBoundingClientRect();
+    return wrapper.scrollLeft>0 && match.left>=wrapper.querySelector("tbody td").getBoundingClientRect().right-1 &&
+      match.left<wrapper.getBoundingClientRect().right;
+  }));
+  await page.locator("#transcriptQuery").press("Escape");
   console.log("Table copy preserved spreadsheet cells and original Markdown for each table by mouse and keyboard.");
 };

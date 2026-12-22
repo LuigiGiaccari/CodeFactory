@@ -1266,7 +1266,8 @@ export function createChatHost(api) {
         signal.throwIfAborted();
         const result = await instance.suggestPrompt({workspace,sessionId,actPermissions:await permissionsForNewTurn(instance),mode,hideUntilFirstTurn:true,includeModels:true,
           approveBudget:automatic ? undefined : approveBudget,
-          followup:automatic,regenerate:automatic && message.regenerate===true,promptAction:message.promptAction,expectedReplyIndex,
+          followup:automatic,compareDraft:!automatic,comparisonFrame:message.comparisonFrame,
+          regenerate:automatic && message.regenerate===true,promptAction:message.promptAction,expectedReplyIndex,
           draft:message.draft,model:message.model||undefined,profile:message.profile||undefined,signal});
         if (automatic && result.followups === false) {
           followups = false;
@@ -1280,6 +1281,7 @@ export function createChatHost(api) {
         }
         if (!signal.aborted && key === conversationKey)
           post("suggestion",{conversationKey:key,ticket,draft:message.draft,text:result.suggestion,
+            ...(result.comparison && {comparison:result.comparison}),
             ...(result.model && {model:result.model}),...(result.dismissed && {dismissed:true})});
       } catch (error) {
         if (!lifetime.signal.aborted && key === conversationKey && error.sessionId)
