@@ -1,4 +1,5 @@
 const {openTab,focusTab,closeTab} = require("./conversation-tab.cjs");
+const observeWorkflowAction = require("./observe-workflow-action.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -42,29 +43,12 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     await preview.getByRole("button", {name:"Apply change"}).click();
     await waitIdle(page);
   }
-  async function awaitAction(action, type, notice, close) {
-    // Register before clicking, including when we dismiss the dialog in the same turn.
-    const response=await page.evaluate(({action,close,type,notice}) => new Promise((resolve,reject) => {
-      const started = Date.now();
-      const elapsed = () => (Date.now()-started) + " ms";
-      const timer = setTimeout(() => {
-        const status=document.querySelector("dialog[open] [role=status]")?.textContent ?? "dialog closed";
-        reject(Error("Missing " + type + " after " + action + " (" + elapsed() + "): " + status));
-      }, 30000);
-      window.codefactory.onMessage(message => {
-        if (message.type === "error" && !message.background) {
-          clearTimeout(timer);
-          reject(Error(action + " failed after " + elapsed() + ": " + message.message));
-        } else if (message.type === type && (!notice || message.notice === notice)) {
-          clearTimeout(timer);
-          resolve(message);
-        }
-      });
-      document.querySelector(action).click();
-      if (close) document.querySelector(close).click();
-    }), {action,close,type,notice});
+  async function awaitAction(action, type, {notice,close,onSettled,watchWorktree=false}={}) {
+    const result=await page.evaluate(observeWorkflowAction,{action,close,type,notice,watchWorktree});
+    if (onSettled) await onSettled(result);
+    if (result.error) throw Error(result.error);
     if (close) assert.equal(await page.locator("dialog[open]").count(), 0, "A late response reopened a dismissed dialog");
-    return response;
+    return result.message;
   }
   await choose(project);
   const railFile = path.join(project,"rail notes.txt");
@@ -276,9 +260,21 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await git("-C",managed,"add","workflow.txt");
   await git("-C",managed,"-c","user.name=Tester","-c","user.email=tester@example.invalid","commit","-qm","Finish task");
   await clickTool(page,"#trees");
-  await queueApproval(app,["Confirm"]);
   await page.locator("#treeApply:enabled").waitFor();
-  const applied=await awaitAction("#treeApply","worktrees");
+  const approval=await queueApproval(app,["Confirm"],{capture:true});
+  let confirmation;
+  const applied=await awaitAction("#treeApply","worktrees",{watchWorktree:true,async onSettled({started,ended,error}) {
+    [confirmation]=await approval.jsonValue();
+    await approval.dispose();
+    const outcome=error ? "failure" : "reply";
+    console.log(confirmation && confirmation.at<=ended
+      ? "Worktree Apply: click to confirmation "+(confirmation.at-started)+" ms, confirmation to "+outcome+" "+(ended-confirmation.at)+" ms"
+      : "Worktree Apply: "+(ended-started)+" ms to "+outcome+" before confirmation");
+  }});
+  assert.equal(confirmation?.message,"Apply worktree changes to the primary workspace?");
+  const [,destination,...files]=confirmation.detail.split(/\r?\n/);
+  assert.equal(path.resolve(destination),path.resolve(project));
+  assert.deepEqual(files,["workflow.txt"]);
   assert.equal(applied.notice,"Worktree changes applied.");
   assert.equal(await page.locator("#treesDialog [role=status]").innerText(),applied.notice);
   assert.equal(await fs.readFile(path.join(project,"workflow.txt"),"utf8"),fixture.contents);
@@ -288,7 +284,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.ok(primary.items.length);
   assert.equal(await page.locator("#location").textContent(),"workflow-project");
   await queueApproval(app,["Confirm"]);
-  await awaitAction("#treeRemove","worktrees","Worktree removed.","#closeTrees");
+  await awaitAction("#treeRemove","worktrees",{notice:"Worktree removed.",close:"#closeTrees"});
   await assert.rejects(fs.stat(managed),{code:"ENOENT"});
   pass("Worktree creation isolated task changes, Apply brought them into the primary checkout, and clean removal succeeded");
   const userFile=path.join(home,"guide.md");
@@ -301,7 +297,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#rulesPath").fill(catalog.target);
   await page.locator("#lookupRules").click();
   await page.locator("#ruleSources").getByText(/catalog\/AGENTS\.md/).waitFor();
-  await awaitAction("#lookupRules","ruleSources",undefined,"#closeRules");
+  await awaitAction("#lookupRules","ruleSources",{close:"#closeRules"});
   for (const [decision,reply,contents] of [["Decline",catalog.declined,catalog.before],["Apply change",catalog.accepted,catalog.after]]) {
     await page.locator("#new").click();
     const review=await openReview(app,()=>send(page,catalog.prompt));
