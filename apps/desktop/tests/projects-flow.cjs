@@ -368,6 +368,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await saved.click({button:"right"});
   const [detached] = await Promise.all([app.waitForEvent("window"),
     page.getByRole("menuitem",{name:"Open in new window",exact:true}).click()]);
+  const detachedWindow = await app.browserWindow(detached);
   try {
     await detached.waitForFunction(id => document.getElementById("sessions")?.value === id,targetId);
     await detached.locator('#chat article[data-role="user"]').getByText("Review the measurements",{exact:true}).waitFor();
@@ -376,7 +377,13 @@ module.exports = async function verifyProjects(app,page,home) {
     assert.equal(await newTab.locator("#openConversationTabs [role=tab]").count(),2);
     assert.equal(await page.locator("#openConversationTabs [role=tab]").count(),1);
     await closeTab(newTab);
-  } finally { await detached.close(); }
+  } finally {
+    await detachedWindow.evaluate(win => new Promise(resolve => {
+      win.once("closed",() => resolve());
+      win.close();
+    }));
+    await detachedWindow.dispose();
+  }
   assert.deepEqual(await ownerWindows(),originalWindows);
   assert.ok(await page.locator("#cancel").isEnabled(),"Closing another window must preserve this running turn");
   const target = await openTab(app,() => saved.click());
