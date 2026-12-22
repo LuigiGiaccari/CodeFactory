@@ -83,12 +83,18 @@
   </div>
   <p class="resource-note">Availability is saved for this workspace. Enabled files marked “In chat” load with each turn of this conversation.</p>
   <fieldset id="resourceFields" disabled aria-label="Resource availability and conversation selection">
+    <div class="resource-filters">
+      <input id="resourceQuery" type="search" aria-label="Filter by name" placeholder="Filter by name" aria-controls="resourceRows">
+      <select id="resourceFilter" aria-label="Filter by status" aria-controls="resourceRows">
+        <option value="all">All statuses</option><option value="selected">In this chat</option><option value="disabled">Disabled</option>
+      </select>
+    </div>
     <label class="resource-bulk"><strong id="resourceBulkName">All skills</strong><span id="resourceCount"></span><input id="toggleResourceGroup" type="checkbox" class="resource-switch"></label>
     <div class="resource-row resource-columns" aria-hidden="true"><span>Instructions</span><span>In chat</span><span>Enabled</span></div>
     <div id="resourceRows"></div>
   </fieldset>
   <p id="customizationsStatus" role="status"></p>
-  <div class="tools"><button id="refreshCustomizations" type="button">Rescan files</button><button id="cancelCustomizations" type="button">Close</button><button id="saveCustomizations" type="button" disabled>Apply to chat</button></div>
+  <div class="tools"><button id="refreshCustomizations" type="button">Rescan files</button><button id="cancelCustomizations" type="button">Close</button><span id="resourceSelected" role="status"></span><button id="saveCustomizations" type="button" disabled>Apply to chat</button></div>
 </dialog>
 <dialog id="rewriteDialog" aria-labelledby="rewriteHeading">
   <h2 id="rewriteHeading">Review prompt rewrite</h2>

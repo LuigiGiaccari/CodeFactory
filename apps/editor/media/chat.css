@@ -346,6 +346,9 @@ body #mode, body #actPermissions[data-automatic="true"] {
 .resource-tabs button[aria-pressed=true] { border-bottom-color:currentColor; font-weight:600 }
 .resource-note,#resourceCount,.resource-meta,.resource-columns { font-size:.85em; color:var(--secondary,var(--vscode-descriptionForeground,inherit)) }
 #resourceFields { margin:0; padding:0; min-width:0; border:0 }
+.resource-filters { display:flex; flex-wrap:wrap; gap:.4rem; margin-bottom:.45rem }
+.resource-filters input { flex:1 1 12ch; min-width:8ch }
+#resourceSelected { font-size:.85em; margin-inline-start:auto }
 .resource-bulk { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .6rem; padding:.45rem .6rem; background:color-mix(in srgb,currentColor 7%,transparent); border-radius:5px }
 .resource-bulk input { margin-inline-start:auto }
 #resourceRows { max-height:44vh; overflow:auto }

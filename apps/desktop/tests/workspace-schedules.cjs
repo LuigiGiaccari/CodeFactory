@@ -7,6 +7,7 @@ const http = require("node:http");
 const {once} = require("node:events");
 const launchCandidate = require("./launch-candidate.cjs");
 const {clickTool} = require("../../editor/tests/conversation-tools.cjs");
+const {openTab,focusTab}=require("./conversation-tab.cjs");
 
 module.exports = async function workspaceSchedules(executablePath) {
   const {withSession,preferenceStem}=await import("../../../packages/engine/sessions.js");
@@ -17,9 +18,13 @@ module.exports = async function workspaceSchedules(executablePath) {
   const project={id:randomUUID(),name:"Delivery",folders:[projectFolder,path.join(root,"Disconnected")]};
   const projectHome=path.join(desktop,"projects",project.id);
   const calls=[];
-  const server=http.createServer((request,response)=>{
-    calls.push(request.url);
-    response.writeHead(500).end();
+  const server=http.createServer(async (request,response)=>{
+    const body=[];
+    for await (const chunk of request) body.push(chunk);
+    calls.push(JSON.parse(Buffer.concat(body).toString()));
+    response.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify({
+      choices:[{message:{role:"assistant",content:"Scheduled review complete."},finish_reason:"stop"}]
+    }));
   });
   let app;
   async function seed(scopeHome,folder,title,prompt,remaining) {
@@ -78,6 +83,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     await first.filter({hasText:"Weekly release"}).waitFor();
     assert.match(await first.innerText(),/Overdue[\s\S]+Delivery[\s\S]+3 runs remaining/);
     assert.equal(await first.locator("time").getAttribute("datetime"),new Date(overdue.nextAt).toISOString());
+    await first.getByRole("button",{name:"Open chat and run follow-up"}).waitFor();
     await first.locator("time").focus();
     assert.match(await first.locator("time").getAttribute("aria-label"),/Overdue by .* · .+/);
     assert.equal(await rows.count(),2);
@@ -153,6 +159,32 @@ module.exports = async function workspaceSchedules(executablePath) {
     await page.locator("#schedulePrompt").waitFor();
     assert.ok(await page.locator("#cancelSchedule").isHidden());
     assert.deepEqual(calls,[],"Managing schedules must not deliver an overdue prompt.");
+    await page.locator("#scheduleDialog").press("Escape");
+    const later=await seed(projectHome,projectFolder,"Tomorrow's review","Check the next build",1);
+    await launch.click();
+    const future=rows.filter({hasText:"Tomorrow's review"});
+    const futureTab=await openTab(app,()=>future.getByRole("button",{name:"Open chat in new tab"}).click());
+    await futureTab.waitForFunction(id=>document.querySelector("#sessions").value===id,later.owner.sessionId);
+    await focusTab(app,page);
+    assert.deepEqual(calls,[],"Opening a future item should only navigate.");
+    assert.equal(await page.locator("#prompt").inputValue(),draft);
+    const followup=await seed(projectHome,projectFolder,"Final review","Check the final release",1);
+    await launch.click();
+    const owner=rows.filter({hasText:"Final review"});
+    await owner.getByRole("button",{name:"Open chat in new tab"}).waitFor();
+    await fs.writeFile(followup.stem+".schedule",JSON.stringify({
+      schedule:{...followup.schedule,nextAt:Date.now()-60000}
+    }));
+    await owner.getByRole("button",{name:"Open chat in new tab"}).click();
+    await manager.getByText(/This follow-up changed/).waitFor();
+    assert.deepEqual(calls,[]);
+    const peer=await openTab(app,()=>owner.getByRole("button",{name:"Open chat and run follow-up"}).click());
+    await peer.waitForFunction(id=>document.querySelector("#sessions").value===id,followup.owner.sessionId);
+    await peer.locator("#chat").getByText("Scheduled review complete.",{exact:true}).waitFor();
+    assert.equal(calls.length,1);
+    assert.ok(JSON.stringify(calls[0].messages).includes("Check the final release"));
+    await focusTab(app,page);
+    assert.equal(await page.locator("#prompt").inputValue(),draft);
     console.log("Workspace schedules lists closed and overdue chats, edits all four fields in another project's follow-up, and preserves the current draft and schedule model.");
   } finally {
     if (app) await app.close();

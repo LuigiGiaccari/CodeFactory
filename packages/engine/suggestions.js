@@ -129,7 +129,8 @@ export async function suggest({config,session,input,preferredModel,trackedCall,c
   const followup = input.followup === true;
   const generate = input.promptAction === "suggest";
   const visibleOnly = generate || followup;
-  const system = followup ? followupInstruction : generate ? starterInstruction : instruction;
+  const system = followup ? followupInstruction : generate ? starterInstruction :
+    input.promptAction==="improveWithPastePositions" ? instruction+" Keep each bracketed paste position exactly once in its original order." : instruction;
   if (!followup && (typeof draft !== "string" || draft.length>24000))
     throw Error("Prompt tools accept up to 24,000 draft characters.");
   if (!visibleOnly && !draft.trim()) throw Error("Enter a draft to improve.");

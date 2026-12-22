@@ -19,14 +19,15 @@ function editedQueueText(raw,display,selection,pasted) {
     raw.slice(rawOffset(previous.length-suffix));
 }
 
-function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,resume,sendNext}) {
+function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,resume,sendNext,currentText,fileScope,queueWithFiles,continueQueue}) {
   const list = by("pendingTurns"), header = by("followupQueueHeader"), toggle = by("pauseFollowups");
-  let key, paused = false, expanded, edit, state, lastRender;
+  let key, paused = false, expanded, edit, state, lastRender, working=false, scopeGeneration=0;
   const controls = new Map();
   function store(suffix,value) {
     if (key) saveDraft(key+suffix,value);
   }
   function selectScope(next,adoptFrom) {
+    if (key!==next && key!==adoptFrom) scopeGeneration++;
     if (key && key === adoptFrom) {
       for (const suffix of [".queuePaused",".queueEdit"]) {
         saveDraft(next+suffix,readDraft(key+suffix));
@@ -44,6 +45,73 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
     expanded = edit?.id;
     lastRender = undefined;
   }
+  const pickers=[["queueWithFiles","attach","Add files…"],["queueWithImage","attachImage","Add image…"],
+    ["queueWithLines","attachSelection","Add lines…"]];
+  const files=(item,action,extra={})=>window.codefactory.queueFiles({queueId:item.id,scope:item.fileScope,action,...extra});
+  async function pickLines(item,lines,creating) {
+    const dialog=by("queueLineDialog"), first=by("queueLineStart"), last=by("queueLineEnd");
+    by("queueLinePath").textContent=lines.name;
+    first.value=last.value=last.min="1";
+    first.oninput=()=>{last.min=first.value;};
+    dialog.returnValue="";
+    const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
+    dialog.showModal();
+    await closed;
+    if (dialog.returnValue==="add") return files(item,"addLines",{creating,token:lines.token,startLine:Number(first.value),endLine:Number(last.value)});
+  }
+  async function inspect(preview) {
+    const dialog=by("queuePreviewDialog"), image=by("queuePreviewImage");
+    by("queuePreviewHeading").textContent=preview.name;
+    by("queuePreviewText").textContent=preview.text || preview.caption || "";
+    image.hidden=!preview.image;
+    if (preview.image) {image.src=preview.image;image.alt=preview.name;}
+    const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
+    dialog.showModal();
+    await closed;
+    image.removeAttribute("src");
+    by("queuePreviewText").textContent="";
+  }
+  async function manageFiles(action,item,attachmentId) {
+    if (working) return;
+    const creating=!item, generation=scopeGeneration;
+    if (creating) {
+      if (!state.runningKey || !state.canQueue) return;
+      item={id:crypto.randomUUID(),fileScope:fileScope(),kind:"queue",text:currentText(),turnKey:state.runningKey};
+    } else item={...item,fileScope:item.fileScope || fileScope()};
+    working=true;
+    render(state);
+    try {
+      let result=await files(item,action,{attachmentId,creating});
+      if (result.lines) result=await pickLines(item,result.lines,creating);
+      if (!result) return;
+      if (result.preview) { if (generation===scopeGeneration) await inspect(result.preview); return; }
+      if (result.summary && generation===scopeGeneration) by("status").textContent=result.summary;
+      if (creating && !result.items.length) return;
+      if (generation!==scopeGeneration || (!creating && !getItems().some(other=>other.id===item.id))) {
+        if (creating) await files(item,"abandon");
+        return;
+      }
+      if (action==="discard") {
+        expanded=undefined;
+        setItems(getItems().filter(other=>other.id!==item.id));
+      } else {
+        // An unreadable manifest can leave several references unavailable.
+        // Removing or replacing one must never silently omit the others.
+        const available=new Set(result.items.map(ref=>ref.id));
+        const missing=(item.attachments || []).filter(ref=>!available.has(ref.id) &&
+          !(action==="removeAttachment" && ref.id===attachmentId));
+        item.attachments=[...result.items,...missing];
+        if (creating) {
+          if (!queueWithFiles(item)) {
+            await files(item,"abandon");
+            by("status").textContent="The follow-up changed while choosing files. Review it and queue again.";
+          } else await files(item,"commit");
+        } else setItems(getItems().map(other=>other.id===item.id ? {...other,fileScope:item.fileScope,attachments:item.attachments,problem:undefined} : other));
+      }
+    } catch (error) {if (generation===scopeGeneration) by("status").textContent=error.message;}
+    finally {working=false;render(state);continueQueue();}
+  }
+  for (const [id,type] of pickers) by(id).onclick=()=>manageFiles(type);
   function setPaused(next) {
     paused = next;
     store(".queuePaused",paused ? "1" : "");
@@ -98,10 +166,17 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
   }
   function render(next) {
     state = next;
-    const {revision,busy,held,runningKey,canSend} = state;
-    const signature = [revision,busy,held,runningKey,canSend,paused,expanded,edit?.id];
+    const {revision,busy,held,runningKey,canSend,canQueue} = state;
+    const availableScope=fileScope();
+    const signature = [revision,busy,held,runningKey,canSend,canQueue,availableScope,paused,expanded,edit?.id,working];
     if (lastRender?.every((value,i) => value === signature[i])) return;
     lastRender = signature;
+    for (const [id,ordinary] of pickers) {
+      by(id).hidden=!runningKey;
+      by(id).disabled=!canQueue || working || !availableScope;
+      by(id).title=canQueue ? "Choose attachments for this follow-up" : "Enter a follow-up message first";
+      by(ordinary).hidden=!!runningKey;
+    }
     const items = getItems();
     const oldFocus = document.activeElement;
     const cursor = oldFocus?.dataset?.queueAction === "input" ? [oldFocus.selectionStart,oldFocus.selectionEnd] : undefined;
@@ -111,7 +186,7 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
     by("followupQueueCount").textContent = String(items.length);
     by("followupQueueState").textContent = paused ? "Paused" : held ? "Held" : "Automatic";
     toggle.textContent = manual ? "Resume queue" : "Pause queue";
-    toggle.disabled = !!edit || !canSend && !busy;
+    toggle.disabled = !!edit || working || !canSend && !busy;
     toggle.title = edit ? "Save or cancel the edit before resuming" : toggle.textContent;
     const queued = items.filter(item => !liveSteering(item));
     const rows = items.map((item,index) => {
@@ -132,7 +207,19 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
       text.className = "queue-preview";
       text.textContent = (liveSteer ? "Steering pending · " : "") + item.text;
       summary.append(position,text);
+      if (item.attachments?.length) {
+        const count=document.createElement("span");
+        count.className="queue-file-count";
+        count.textContent=item.attachments.length+(item.attachments.length===1 ? " file" : " files");
+        summary.append(count);
+      }
       li.append(summary);
+      if (item.problem) {
+        const note=document.createElement("small");
+        note.className="queue-problem";
+        note.textContent=item.problem;
+        li.append(note);
+      }
       if (!open) return li;
       const actions = document.createElement("div");
       actions.className = "queue-row-actions";
@@ -167,6 +254,21 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
         li.append(input);
         actions.append(save,action(item.id,"cancel","Cancel",() => finishEdit(false)));
       } else if (!liveSteer) {
+        if (item.attachments?.length) {
+          const files=document.createElement("div");
+          files.className="queue-files";
+          for (const ref of item.attachments) {
+            const chip=document.createElement("div");
+            chip.className="queue-file";
+            const preview=action(item.id,"preview-"+ref.id,ref.label,()=>manageFiles("attachmentPreview",item,ref.id));
+            const remove=action(item.id,"remove-"+ref.id,"×",()=>manageFiles("removeAttachment",item,ref.id));
+            preview.setAttribute("aria-label","Preview "+ref.label);
+            remove.setAttribute("aria-label","Remove "+ref.label);
+            chip.append(preview,remove);
+            files.append(chip);
+          }
+          li.append(files);
+        }
         const rank = queued.indexOf(item);
         const up = action(item.id,"up","Move up",() => move(item,-1));
         const down = action(item.id,"down","Move down",() => move(item,1));
@@ -174,8 +276,10 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
         const change = action(item.id,"edit","Edit",() => startEdit(item));
         change.title = "Edit follow-up and pause automatic sending";
         actions.append(change,up,down);
+        for (const [,type,label] of pickers) actions.append(action(item.id,type,label,()=>manageFiles(type,item)));
         if (index === 0 && !busy && canSend) actions.append(action(item.id,"send","Send next",sendNext));
         actions.append(action(item.id,"remove","Remove",() => {
+          if (item.attachments?.length) return manageFiles("discard",item);
           const next = items[index+1] || items[index-1];
           expanded = undefined;
           setItems(items.filter(other => other.id !== item.id));
@@ -184,6 +288,7 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
         }));
       }
       if (actions.childElementCount) li.append(actions);
+      if (working) for (const control of controls.values()) control.disabled=true;
       return li;
     });
     list.replaceChildren(...rows);
@@ -192,5 +297,5 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
       if (cursor && edit) controls.get(edit.id+":input")?.setSelectionRange(...cursor);
     }
   }
-  return {selectScope,render,get paused(){return paused;},get editing(){return !!edit;}};
+  return {selectScope,render,get paused(){return paused;},get editing(){return !!edit || working;}};
 }

@@ -60,6 +60,54 @@ async function textFile(filename) {
   } finally {await file.close();}
 }
 
+// A queued item owns an independent snapshot manifest. Opening its picker never
+// changes the ordinary composer, including while its attachments are in flight.
+export function queuedAttachmentPanels(api,getEngine) {
+  const store=api.draftAttachments || api.savedTabDrafts;
+  let linePicker;
+  return async function open(key,workspace,id) {
+    if (!store || !workspace || typeof id!=="string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id))
+      throw Error("Choose a queued follow-up in this workspace.");
+    const owner=key+".followup."+id;
+    let response={};
+    const panel=contextPanel({...api,draftAttachments:store,savedTabDrafts:undefined,editorContext:undefined,
+      chooseSelectionPreview:undefined,skippedFilePreview:undefined,chooseAttachmentFiles:images=>api.chooseAttachmentFiles(images,true)},getEngine,(type,data)=>{
+      if (type==="batchAttached") response.summary=data.summary;
+      if (type==="attachmentPreview") response.preview=data;
+      if (type==="chooseLines") {linePicker={panel,owner,token:data.token}; response.lines=data;}
+    });
+    await panel.selectDraft(owner,undefined,false,workspace);
+    const original=new Set(panel.references().map(ref=>ref.id));
+    async function action(message) {
+      if (message.action==="addLines") {
+        const selected=linePicker;
+        if (selected?.owner!==owner || selected.token!==message.token) throw Error("Choose the source file again.");
+        linePicker=undefined;
+        await selected.panel.handle({...message,type:"addLines"},workspace);
+        return {items:selected.panel.references()};
+      }
+      if (message.action==="discard") await panel.reset();
+      else if (["attach","attachImage","attachSelection","removeAttachment","attachmentPreview"].includes(message.action))
+        await panel.handle({...message,type:message.action,id:message.attachmentId},workspace);
+      else throw Error("Invalid follow-up attachment action.");
+      return {...response,items:panel.references()};
+    }
+    function values(refs) {
+      if (!Array.isArray(refs) || !refs.length || refs.length>8 ||
+          refs.some(ref=>typeof ref?.id!=="string") || new Set(refs.map(ref=>ref.id)).size!==refs.length)
+        throw Error("Review the attachment list on this queued follow-up.");
+      try { return panel.values(refs); }
+      catch {throw Error("A queued attachment is unavailable. Remove or replace it before sending.");}
+    }
+    async function discardAdded(items) {
+      const current=await store.load(owner,workspace), next=new Map(current);
+      for (const {id} of items) if (!original.has(id)) next.delete(id);
+      if (next.size!==current.size) await store.save(owner,workspace,next,current);
+    }
+    return {action,values,receiptHeadings:panel.receiptHeadings,reset:()=>store.save(owner,workspace,new Map()),discardAdded};
+  };
+}
+
 export function contextPanel(api,getEngine,post) {
   const parkedAttachments=new Map();
   let attachments=new Map();
@@ -185,7 +233,7 @@ export function contextPanel(api,getEngine,post) {
           throw error;
         }
       }
-      return {draftKey:target,hasText:!!composer.text.trim(),hasAttachments:!!attachments.size};
+      return {draftKey:target,hasText:!!(composer.text.trim() || composer.pending),hasAttachments:!!attachments.size};
     },
     async finishRestore(key,id) {
       if (store && key===draftKey && id && id===restoredTabs.get(key)) {

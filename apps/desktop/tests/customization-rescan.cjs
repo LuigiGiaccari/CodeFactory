@@ -24,10 +24,12 @@ module.exports=async function verifyCustomizationRescan(page,workspace) {
     const rescan=()=>dialog.getByRole("button",{name:"Rescan files"}).click();
     await open();
     await showSkills();
+    await require("./find-diff-and-customizations.cjs").filterSkills(dialog);
     await check("fixture-keep").check();
     await check("fixture-gone").check();
     await showAgents();
     await agent.check();
+    assert.equal(await dialog.locator("#resourceSelected").textContent(),"3 selected");
     await fs.writeFile(fresh,"Inspect a new fixture.",{flag:"wx"});
     await rescan();
     await dialog.getByRole("status").filter({hasText:"1 added, 0 removed"}).waitFor();

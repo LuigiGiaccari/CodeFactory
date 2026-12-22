@@ -1,0 +1,63 @@
+const assert=require("node:assert/strict");
+
+exports.findDiff=async function findDiff(page) {
+  const patch=page.locator("#projectDiffPatch"), query=page.getByRole("searchbox",{name:"Find in diff",exact:true});
+  const count=page.locator("#projectDiffMatchCount"), path=page.locator("#projectDiffFilter"), raw=page.locator("#projectDiffRawToggle");
+  const highlight=()=>patch.evaluate(()=>[...CSS.highlights.get("diff-current")][0].toString());
+  const previousPath=await path.inputValue();
+  await patch.press("Control+f");
+  await query.fill("VERSION");
+  assert.equal(await count.textContent(),"1 of 2");
+  await query.press("Enter");
+  assert.equal(await count.textContent(),"2 of 2");
+  await page.getByRole("button",{name:"Previous diff match"}).click();
+  assert.equal(await count.textContent(),"1 of 2");
+  await query.press("Shift+Enter");
+  assert.equal(await count.textContent(),"2 of 2");
+  await query.fill("index version");
+  assert.equal(await highlight(),"index version","Match spans unchanged text and inline replacement markup");
+  await query.fill("[version]"); // Literal punctuation, with no matches.
+  assert.equal(await count.textContent(),"No matches");
+  assert.ok(await page.getByRole("button",{name:"Next diff match"}).isDisabled());
+  await raw.click();
+  await query.fill("diff --git");
+  assert.equal(await highlight(),"diff --git");
+  await raw.click();
+  assert.equal(await count.textContent(),"No matches");
+  await query.press("Escape");
+  assert.ok(await query.isHidden());
+  assert.equal(await patch.evaluate(el=>document.activeElement===el),true);
+  assert.equal(await path.inputValue(),previousPath);
+  assert.equal(await patch.evaluate(()=>CSS.highlights.has("diff-results")),false);
+};
+
+exports.filterSkills=async function filterSkills(dialog) {
+  const query=dialog.getByRole("searchbox",{name:"Filter by name"});
+  const filter=dialog.getByRole("combobox",{name:"Filter by status"}), selected=dialog.locator("#resourceSelected");
+  const use=name=>dialog.getByRole("checkbox",{name:"Use "+name+" in this chat"});
+  const toggle=dialog.getByRole("switch",{name:"Enable fixture-gone in this workspace"});
+  const apply=dialog.getByRole("button",{name:"Apply to chat",exact:true});
+  await query.fill("FIXTURE-KEEP");
+  assert.ok(await use("fixture-gone").isHidden());
+  await use("fixture-keep").check();
+  assert.equal(await selected.textContent(),"1 selected");
+  await filter.selectOption("selected");
+  await query.fill("");
+  assert.ok(await use("fixture-keep").isChecked());
+  assert.ok(await use("fixture-gone").isHidden());
+  await use("fixture-keep").click();
+  await dialog.getByText("No skills match these filters.").waitFor();
+  assert.equal(await selected.textContent(),"0 selected");
+  await filter.selectOption("all");
+  await toggle.uncheck();
+  await apply.waitFor();
+  await dialog.page().waitForFunction(()=>!document.querySelector("#refreshCustomizations").disabled);
+  await filter.selectOption("disabled");
+  await query.fill("fixture-");
+  assert.ok(await toggle.isVisible());
+  assert.ok(await use("fixture-keep").isHidden());
+  await toggle.click();
+  await dialog.getByText("No skills match these filters.").waitFor();
+  await filter.selectOption("all");
+  await query.fill("");
+};

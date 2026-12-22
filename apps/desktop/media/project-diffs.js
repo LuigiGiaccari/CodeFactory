@@ -7,6 +7,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
   const pages = by("projectDiffPages"), previous = by("projectDiffPrevious"), next = by("projectDiffNext");
   const pane = by("projectDiffPane"), fileBar = by("projectDiffFileBar"), fileToggle = by("projectDiffFileToggle");
   const previousFile = by("projectDiffFilePrevious"), nextFile = by("projectDiffFileNext");
+  const find = createDiffFind(by,pane,patch,review,raw);
   const shortWindow = matchMedia("(max-height:680px)");
   const pageSize = 100;
   let workspaceKey, repository, sessionId, selected, visible = false, generation = 0;
@@ -67,6 +68,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
     raw.hidden = !expanded;
     review.hidden = expanded;
     patch.scrollTo(0,0);
+    find.refresh();
   }
   rawToggle.onclick = () => setRaw(raw.hidden);
 
@@ -205,6 +207,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
     review.replaceChildren(rows);
     patch.hidden = !diff;
     rawToggle.hidden = !diff;
+    by("projectDiffFindToggle").hidden = !diff;
     setRaw(false);
   }
 
@@ -326,6 +329,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
     setVisible(value) {
       if (visible === value) return;
       visible = value;
+      if (!visible) find.close();
       if (returnPoint) {
         if (visible) {
           patch.scrollTo(returnPoint.left,returnPoint.top);
@@ -340,6 +344,7 @@ function createProjectDiffs(by, request, errorText, openFile) {
     discardReturn() { returnPoint=undefined; },
     setScope(key,folder,session) {
       if (workspaceKey === key && repository === folder && sessionId === session) return;
+      find.close();
       workspaceKey = key;
       repository = folder;
       sessionId = session;
