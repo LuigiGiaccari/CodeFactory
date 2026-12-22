@@ -21,6 +21,7 @@
   <div id="conversationActionsMenu" class="workbench-menu" popover="auto" role="group" aria-label="Conversation actions">
     <div class="conversation-reference"><span>Conversation ID</span><code id="conversationRef" hidden></code></div>
     <button id="findInConversation" type="button" aria-controls="transcriptFind" aria-keyshortcuts="Control+F">Find in this conversation</button>
+    <button id="checkBranchPR" type="button" aria-haspopup="dialog" aria-controls="branchChecksDialog" disabled>Check branch PR and checks</button>
     <button id="copyPrompt" type="button" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg>Copy original prompt</button>
     <button id="renameChat" type="button" aria-haspopup="dialog" aria-controls="renameChatDialog" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg>Rename conversation</button>
     <button id="exportChat" type="button" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-export"/></svg>Export conversation as Markdown</button>
@@ -86,6 +87,13 @@
   <p id="chatRemovalTitle"></p>
   <p id="chatRemovalHelp">Restore an archived conversation from Archived chats. Deleting permanently removes the conversation and its draft.</p>
   <form method="dialog" class="tools"><button value="cancel" autofocus>Cancel</button><button value="archive">Archive</button><button value="delete">Delete permanently</button></form>
+</dialog>
+<dialog id="branchChecksDialog" aria-labelledby="branchChecksHeading">
+  <div class="side-heading"><h2 id="branchChecksHeading">Branch PR and checks</h2>
+    <form method="dialog"><button class="side-small" aria-label="Close branch checks" autofocus>×</button></form>
+  </div>
+  <p id="branchChecksResult" role="status"></p>
+  <button id="refreshBranchPR" type="button">Refresh</button>
 </dialog>
 <dialog id="commandPalette" aria-labelledby="commandHeading">
   <div class="side-heading"><h2 id="commandHeading">Find an action</h2>
@@ -327,6 +335,7 @@
   </div>
 </template>
 <template id="desktopModelLayout">
+  <div class="model-filter-row"></div>
   <div class="model-routing">
     <span id="expectedModel" hidden></span>
     <button id="modelRouteAction" type="button" hidden></button>

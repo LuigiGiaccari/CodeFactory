@@ -67,6 +67,23 @@ function createImagePaste(by, updateSend) {
   return () => pending;
 }
 
+function createDesktopPlanReader(source) {
+  const article = document.createElement("article");
+  article.id = "planDocument";
+  article.className = "reply-markdown";
+  article.setAttribute("aria-label", "Saved plan");
+  article.hidden = true;
+  source.after(article);
+  return visible => {
+    article.hidden = !visible;
+    if (visible) {
+      article.replaceChildren();
+      markdownReply(article, {headingOffset:2}).append(source.textContent, true);
+      article.scrollTop = 0;
+    }
+  };
+}
+
 function createDesktopMemoryBrowser(by, describeNote) {
   const dialog = by("memoryDialog");
   dialog.replaceChildren(by("desktopMemoryLayout").content);
@@ -243,10 +260,16 @@ function createAttachmentChips(by, post, review) {
   syncTitle();
   new MutationObserver(syncTitle).observe(rename,{attributes:true,attributeFilter:["hidden","disabled"]});
   const modelDialog = by("modelDialog");
+  for (const [dialog,close] of [["routerDialog","routerClose"],["restartDialog","closeRestart"]]) {
+    by(dialog).querySelector(".decision-heading").append(by(close));
+  }
   const modelLayout = by("desktopModelLayout").content;
   const routing = modelLayout.querySelector(".model-routing"), footer = modelLayout.querySelector(".model-footer");
   modelDialog.querySelector(".model-top").after(by("modelSearch"));
-  by("modelFilters").after(routing);
+  const filterRow = modelLayout.querySelector(".model-filter-row");
+  by("modelFilters").before(filterRow);
+  filterRow.append(by("modelFilters"),modelDialog.querySelector(".model-results"));
+  filterRow.after(routing);
   routing.prepend(by("modelAutomatic"));
   footer.append(by("modelDraftEstimate"),by("modelKeys"));
   modelDialog.append(footer);
@@ -344,6 +367,7 @@ function createAttachmentChips(by, post, review) {
       by("useFollowup").setAttribute("aria-label",firstMessage ? "Use suggested first message in draft" : "Use suggested follow-up in draft");
     }
     if (message.type !== "desktopSetup") return;
+    by("checkBranchPR").disabled = !message.workspace;
     const project = message.projects?.find(item => item.id === message.projectId);
     by("activeProjectName").textContent = project?.name || "";
     by("activeProjectName").hidden = !project;
@@ -404,6 +428,11 @@ function createAttachmentChips(by, post, review) {
   }
 
   const send = by("send");
+  by("refreshBranchPR").onclick = () => refreshDesktopBranchChecks(by("refreshBranchPR"),by("branchChecksResult"));
+  by("checkBranchPR").onclick = () => {
+    by("branchChecksDialog").showModal();
+    by("refreshBranchPR").click();
+  };
   by("usageFromWritingTools").onclick = () => by("openInsights").click();
   const stop = by("cancel");
   const attach = by("attachToggle");
@@ -481,6 +510,17 @@ function createAttachmentChips(by, post, review) {
   new MutationObserver(markSelected).observe(reader,{attributes:true,attributeFilter:["hidden","data-docked"]});
   const confirmClose = document.getElementById("closeConversationTabDialog");
   const close = () => api.postMessage({type:"closeConversationTab"});
+  function sharedPrefix(title,titles) {
+    let prefix = "";
+    for (const separator of title.matchAll(/[\s/\\:._–—-]+/gu)) {
+      const end = separator.index + separator[0].length;
+      if (end === title.length) break;
+      const candidate = title.slice(0,end);
+      if (!titles.some(other => other !== title && other.startsWith(candidate))) break;
+      prefix = candidate;
+    }
+    return prefix;
+  }
   api.onMessage(message => {
     if (message.type === "showConversationTab") {
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
@@ -488,6 +528,7 @@ function createAttachmentChips(by, post, review) {
     }
     if (message.type !== "conversationTabs") return;
     const {tabs,current} = message;
+    const titles = tabs.map(tab => tab.title);
     const switched = bar.dataset.active !== String(message.active);
     bar.dataset.current = String(current);
     bar.dataset.active = String(message.active);
@@ -501,7 +542,12 @@ function createAttachmentChips(by, post, review) {
         const select = document.createElement("button"), dismiss = document.createElement("button");
         select.type = dismiss.type = "button";
         select.setAttribute("role","tab");
-        select.append(document.getElementById("chatTabGlyph").content.cloneNode(true),document.createElement("span"));
+        const label = document.createElement("span");
+        label.className = "tab-title";
+        const prefix = document.createElement("span"), tail = document.createElement("span");
+        prefix.className = "tab-shared-prefix";
+        label.append(prefix,tail);
+        select.append(document.getElementById("chatTabGlyph").content.cloneNode(true),label);
         select.onclick = () => api.postMessage({type:"selectConversationTab",id:tab.id});
         dismiss.className = "close-conversation-tab";
         dismiss.textContent = "×";
@@ -523,7 +569,14 @@ function createAttachmentChips(by, post, review) {
       }
       previous.delete(key);
       const [select,dismiss] = group.children;
-      select.lastElementChild.textContent = tab.status === "Approval needed" ? "Approval needed · "+tab.title : tab.title;
+      const [prefix, tail] = select.lastElementChild.children;
+      const shared = sharedPrefix(tab.title,titles);
+      prefix.textContent = shared;
+      tail.textContent = tab.title.slice(shared.length);
+      if (tab.status === "Approval needed") {
+        prefix.textContent = "";
+        tail.textContent = "Approval needed · "+tab.title;
+      }
 
       select.title = [tab.title,tab.status].filter(Boolean).join(" · ");
       select.setAttribute("aria-label",select.title);

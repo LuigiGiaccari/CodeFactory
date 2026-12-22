@@ -43,7 +43,7 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
     field.focus(); field.setSelectionRange(start,start+12);
     return start;
   });
-  await page.locator("#sideSelectionCount").filter({hasText:"Lines 2–2"}).waitFor();
+  await page.locator("#sideSelectionCount").filter({hasText:"Line 2 selected"}).waitFor();
   const caret=await preview.evaluate(async field=>{
     const rows=document.querySelector("#sideLineNumbers").children;
     field.scrollTop=rows[1].offsetTop-rows[0].offsetTop;
@@ -159,7 +159,7 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
       const start=field.value.indexOf(text);
       field.setSelectionRange(start,start+text.length);
     },word);
-    await page.locator("#sideSelectionCount").filter({hasText:"Lines 1–1"}).waitFor();
+    await page.locator("#sideSelectionCount").filter({hasText:"Line 1 selected"}).waitFor();
   };
   await row(ledger).click();
   await waitText(ledgerText);

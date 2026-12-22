@@ -111,6 +111,7 @@ module.exports = async function verifyTranscript(app, page, workspace) {
     await page.locator('#chat [data-role="user"]').getByText(prompt, {exact:true}).waitFor();
     await body.getByRole("button",{name:"transcript-fixture/retry.js:42"}).waitFor();
     assert.equal(await body.innerHTML(), rendered);
+    assert.equal(await page.locator("#chat .turn-work").count(),0,"A reply without recorded work has no evidence panel");
     assert.equal(await copyReply.count(), 1);
     assert.equal(await footerTime.count(), 0, "History without a recorded end retains just the copy action");
     const earlier = "# Earlier reply\n\n" + source;

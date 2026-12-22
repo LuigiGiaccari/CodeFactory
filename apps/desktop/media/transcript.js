@@ -1,4 +1,25 @@
 // Desktop-specific controls for the shared conversation renderer.
+async function refreshDesktopBranchChecks(button, result) {
+  button.disabled = true;
+  result.textContent = "Checking the current branch…";
+  try {
+    const evidence = await window.codefactory.deliveryEvidence();
+    const lines = [];
+    if (evidence.branch) lines.push("Current branch "+evidence.branch+" · "+(evidence.localHead || "no commits"));
+    if (evidence.number) {
+      lines.push(evidence.repository+" #"+evidence.number+" · "+evidence.state, "PR head "+evidence.head);
+      if (evidence.head !== evidence.localHead) lines.push("The PR head differs from the local checkout.");
+      for (const check of evidence.checks) lines.push(check.name+" · "+check.state);
+      if (evidence.totalChecks > evidence.checks.length) lines.push("Showing "+evidence.checks.length+" of "+evidence.totalChecks+" checks.");
+      if (!evidence.totalChecks && !evidence.notice) lines.push("No checks reported for this head.");
+    }
+    if (evidence.notice) lines.push(evidence.notice);
+    if (evidence.checkedAt) lines.push("Checked "+new Date(evidence.checkedAt).toLocaleString());
+    result.textContent = lines.join("\n");
+  } catch { result.textContent = "Branch evidence unavailable. Refresh to try again."; }
+  finally { button.disabled = false; }
+}
+
 function createDesktopTranscript(chat, openRestart) {
   const search = createTranscriptFind(chat);
   const brandmark = document.querySelector("#workspaceSidebar .side-brandmark");
@@ -211,31 +232,14 @@ function createDesktopTranscript(chat, openRestart) {
     });
     const observed = tests.map(test => test.timedOut ? "timed out" : test.cancelled ? "cancelled" :
       Number.isInteger(test.exitCode) ? "exit "+test.exitCode : "exit unconfirmed");
-    group.append(element("h4","","Delivery evidence"),element("p","delivery-tests",tests.length
-      ? "Test command results in order: "+observed.join(", ") : "No recognized test command result recorded for this turn."));
+    if (tests.length) group.append(element("h4","","Delivery evidence"),element("p","delivery-tests","Test command results in order: "+observed.join(", ")));
     const refresh = element("button","work-path","Check branch PR and checks");
     refresh.type = "button";
     const remote = element("div","delivery-remote");
     remote.setAttribute("role","status");
     refresh.onclick = async () => {
-      refresh.disabled = true;
-      remote.textContent = "Checking the current branch…";
-      try {
-        const evidence = await window.codefactory.deliveryEvidence();
-        const lines = [];
-        if (evidence.branch) lines.push("Current branch "+evidence.branch+" · "+(evidence.localHead || "no commits"));
-        if (evidence.number) {
-          lines.push(evidence.repository+" #"+evidence.number+" · "+evidence.state, "PR head "+evidence.head);
-          if (evidence.head !== evidence.localHead) lines.push("The PR head differs from the local checkout.");
-          for (const check of evidence.checks) lines.push(check.name+" · "+check.state);
-          if (evidence.totalChecks > evidence.checks.length) lines.push("Showing "+evidence.checks.length+" of "+evidence.totalChecks+" checks.");
-          if (!evidence.totalChecks && !evidence.notice) lines.push("No checks reported for this head.");
-        }
-        if (evidence.notice) lines.push(evidence.notice);
-        if (evidence.checkedAt) lines.push("Checked "+new Date(evidence.checkedAt).toLocaleString());
-        remote.textContent = lines.join("\n");
-      } catch { remote.textContent = "Branch evidence unavailable. Refresh to try again."; }
-      finally { refresh.disabled = false; refresh.textContent = "Refresh branch PR and checks"; }
+      await refreshDesktopBranchChecks(refresh,remote);
+      refresh.textContent = "Refresh branch PR and checks";
     };
     group.append(refresh,remote);
     return group;
@@ -248,7 +252,7 @@ function createDesktopTranscript(chat, openRestart) {
     if (commands.length) parts.push(commands.length + (commands.length === 1 ? " command" : " commands"));
     const panel=element("details","turn-work");
     const summary=element("summary");
-    summary.append(element("strong","",parts.length ? "Work summary" : "Delivery evidence"), element("span","work-count",parts.join(" · ")));
+    summary.append(element("strong","","Work summary"), element("span","work-count",parts.join(" · ")));
     panel.append(summary);
     const body=element("div","work-body");
     const outputs=[];
@@ -415,7 +419,7 @@ function createDesktopTranscript(chat, openRestart) {
           for (const code of body.querySelectorAll(".code-block code[data-language]"))
             desktopSyntax.paint(code, code.textContent, code.dataset.language);
           if (Number.isSafeInteger(replyIndex)) article.dataset.messageIndex = String(replyIndex);
-          if (summary || (source && Number.isSafeInteger(replyIndex))) workSummary(article, summary || {files:[],commands:[]});
+          if (summary?.files.length || summary?.commands.length) workSummary(article, summary);
           if (source) {
             const actions = element("footer", "reply-actions");
             const [copy, feedback] = copyControl("Copy reply", "Copy reply as Markdown", () => source);

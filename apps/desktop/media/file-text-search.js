@@ -70,19 +70,23 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     for (const match of found.matches) {
       const key = JSON.stringify([match.repository,match.path]);
       if (!groups.has(key)) {
-        const section = document.createElement("section"), group = document.createElement("details");
-        const summary = document.createElement("summary"), heading = document.createElement("h3"), countLabel = document.createElement("span");
-        section.className = "file-text-group";
+        const group = document.createElement("details"), heading = document.createElement("summary");
+        const name = document.createElement("strong"), directory = document.createElement("span");
+        const badge = document.createElement("small");
+        const parts = match.path.split("/");
+        name.textContent = parts.pop();
+        directory.textContent = [match.repositoryLabel,parts.join("/")].filter(Boolean).join(" · ");
+        const fullPath = [match.repositoryLabel,match.path].filter(Boolean).join(" · ");
+        heading.title = fullPath;
         group.open = true;
-        heading.textContent = match.repositoryLabel ? match.repositoryLabel + " · " + match.path : match.path;
-        summary.append(heading,countLabel);
-        group.append(summary);
-        section.append(group);
-        results.append(section);
-        groups.set(key,{group,heading,countLabel,occurrences:0,lines:new Map()});
+        group.className = "file-text-group";
+        heading.append(name,directory,badge);
+        group.append(heading);
+        results.append(group);
+        groups.set(key,{group,fullPath,badge,occurrences:0,lines:new Map()});
       }
       const file = groups.get(key);
-      const {group,heading,lines} = file;
+      const {group,fullPath,lines} = file;
       file.occurrences++;
       if (!lines.has(match.line)) {
         const row = document.createElement("button"), number = document.createElement("small");
@@ -119,11 +123,11 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       snippet.append(match.text.slice(cursor-left,match.snippetOffset),mark,trailing);
       matches.push({row,mark,match,query:sourceText});
       Object.assign(line,{left,text:match.text,end:start+query.length,trailing});
-      row.setAttribute("aria-label",heading.textContent + ", line " + match.line + ", " + snippet.textContent);
+      row.setAttribute("aria-label",fullPath + ", line " + match.line + ", " + snippet.textContent);
     }
+    for (const {badge,occurrences} of groups.values())
+      badge.textContent = occurrences + (occurrences === 1 ? " match" : " matches");
     const count = matches.length, fileCount = groups.size;
-    for (const {countLabel,occurrences} of groups.values())
-      countLabel.textContent = occurrences + (occurrences===1 ? " match" : " matches");
     continuation = found.continuation;
     more.hidden = !continuation;
     more.textContent = "Load more matches";
@@ -268,13 +272,13 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       dialog.close();
       return;
     }
-    const rows = Array.from(results.querySelectorAll("details[open] button"));
+    const rows = Array.from(results.querySelectorAll("details[open] > button"));
     const index = rows.indexOf(event.target);
     const inField = [input,folder,pattern].includes(event.target);
     if (!inField && index < 0) return;
     if (event.key === "Enter" && inField) {
       if (rows.length) rows[0].click();
-      else acceptFirst = true;
+      else if (!matches.length) acceptFirst = true;
     } else if (event.key === "ArrowDown" && rows.length) rows[Math.min(index+1,rows.length-1)].focus();
     else if (event.key === "ArrowUp" && index >= 0) (rows[index-1] || input).focus();
     else return;

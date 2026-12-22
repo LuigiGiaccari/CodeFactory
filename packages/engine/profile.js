@@ -255,14 +255,16 @@ export function priceTier(model) {
   return priceFields.some(field => model.pricing[field] > 0) ? "paid" : "free";
 }
 
-function briefDescription(model) {
-  if (typeof model.description === "string" && model.description.trim()) return model.description.trim();
+function catalogDescription(model) {
+  if (typeof model.description === "string" && model.description.trim()) return {description:model.description.trim()};
   const capabilities = Array.isArray(model.capabilities) ? model.capabilities : [];
   const details = [model.images ? "Text and image input" : "Text input"];
   if (capabilities.includes("tools")) details.push("tool use");
   if (model.reasoning || capabilities.includes("reasoning")) details.push("reasoning");
-  if (model.contextWindow) details.push(model.contextWindow.toLocaleString("en-US") + "-token context");
-  return details.join(" · ");
+  const capabilitiesText = details.join(" · ");
+  if (!model.contextWindow) return {description:capabilitiesText};
+  return {description:capabilitiesText + " · " + model.contextWindow.toLocaleString("en-US") + "-token context",
+    capabilitiesText};
 }
 
 export function modelCatalog(profile) {
@@ -271,7 +273,7 @@ export function modelCatalog(profile) {
     return {
       id: model.id,
       displayName: (typeof model.displayName === "string" && model.displayName.trim()) || model.id,
-      description: briefDescription(model),
+      ...catalogDescription(model),
       priceTier: priceTier(model),
       ...(Number.isFinite(capacity) && {inputCapacity:capacity})
     };

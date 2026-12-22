@@ -184,6 +184,7 @@
     <div class="side-heading">
       <h2 id="projectDiffHeading">File diffs</h2>
       <button id="projectDiffRawToggle" type="button" class="side-small" aria-expanded="false" aria-controls="projectDiffRaw" hidden>Raw patch</button>
+      <button id="projectDiffExpand" type="button" class="side-small" aria-label="Expand diff" title="Expand diff" aria-controls="projectDiffPane" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
       <button id="projectDiffRefresh" type="button" class="side-small" aria-label="Refresh file diffs" title="Refresh file diffs"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
     </div>
     <label class="file-repository">Repository<select id="projectDiffRepository" aria-controls="projectDiffList"></select></label>
@@ -231,12 +232,14 @@
       </div>
     </div>
     <section id="sidePreviewPane" role="tabpanel" aria-labelledby="sideFileTitle" hidden>
+      <div class="reader-location">
       <div id="sidePreviewStatus" class="side-muted" role="status"></div>
       <div id="matchNavigation" class="side-actions" role="group" aria-label="File search matches" hidden>
-        <button id="previousMatch" type="button" class="side-small" aria-keyshortcuts="Shift+F3" title="Previous match (Shift+F3)">Previous match</button>
+        <button id="previousMatch" type="button" class="side-small" aria-label="Previous match" aria-keyshortcuts="Shift+F3" title="Previous match (Shift+F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <span id="matchPosition" role="status"></span>
-        <button id="nextMatch" type="button" class="side-small" aria-keyshortcuts="F3" title="Next match (F3)">Next match</button>
+        <button id="nextMatch" type="button" class="side-small" aria-label="Next match" aria-keyshortcuts="F3" title="Next match (F3)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
         <button id="backToMatches" type="button" class="side-small" aria-haspopup="dialog">Back to results</button>
+      </div>
       </div>
       <div id="sideFilePages" class="side-actions" role="group" aria-label="File preview pages" hidden>
         <button id="sidePreviousLines" type="button" class="side-small">Previous lines</button>
@@ -255,10 +258,10 @@
         </form>
         <p id="sideRangeHelp" class="side-muted" role="status"></p>
       </details>
-      <p id="sideSelectionCount" class="side-muted" role="status"></p>
       <div class="side-selection-actions">
-      <button id="sideAskSelection" class="side-small" type="button" disabled>Ask about these lines</button>
-      <button id="sideAddSelection" class="side-small" type="button" disabled>Add selected lines to message</button>
+        <span id="sideSelectionCount" class="side-muted" role="status"></span>
+        <button id="sideAskSelection" class="side-small" type="button" aria-label="Ask about these lines" disabled>Ask</button>
+        <button id="sideAddSelection" class="side-small" type="button" aria-label="Add selected lines to message" disabled>Add to message</button>
       </div>
       <p id="sideSelectionStatus" class="side-muted" role="status"></p>
     </section>

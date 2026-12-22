@@ -1,6 +1,7 @@
 function planControls(by,post,readDraft,saveDraft) {
   const dialog=by("planDialog"), leave=by("planLeave"), status=by("planStatus");
   const edit=by("planEdit"), saved=by("planText"), save=by("savePlan");
+  const documentView=window.createDesktopPlanReader?.(saved);
   // Keep the draft usable in this window if persistent storage is full or unavailable.
   const volatileDrafts=new Map();
   let key, conversationKey, pending, sequence=0;
@@ -27,7 +28,8 @@ function planControls(by,post,readDraft,saveDraft) {
   function setEditing(editing,compare=false) {
     save.hidden=edit.hidden=!editing;
     by("editPlan").hidden=editing;
-    saved.hidden=editing && !compare;
+    saved.hidden=editing ? !compare : !!documentView;
+    if (documentView) documentView(!editing);
     by("planSavedLabel").hidden=!compare;
     by("reloadPlan").hidden=true;
     buttons();

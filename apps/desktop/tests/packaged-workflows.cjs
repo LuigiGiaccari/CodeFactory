@@ -427,6 +427,12 @@ async function main() {
     await work.getByRole("button",{name:"Check branch PR and checks"}).click();
     await work.getByRole("button",{name:"Refresh branch PR and checks"}).waitFor();
     assert.match(await work.locator(".delivery-remote").textContent(),/checkout unavailable|no GitHub HTTPS origin|Select a branch/);
+    await page.locator("#conversationActionsToggle").click();
+    await page.locator("#checkBranchPR").press("Enter");
+    const branchChecks = page.getByRole("dialog",{name:"Branch PR and checks"});
+    await branchChecks.getByRole("status").filter({hasText:/checkout unavailable|no GitHub HTTPS origin|Select a branch/}).waitFor();
+    await page.keyboard.press("Escape");
+    assert.ok(await page.locator("#conversationActionsToggle").evaluate(button=>document.activeElement===button));
     assert.match((await work.locator(".work-exit").allTextContents()).join(", "),/^Exit [1-9]\d*, Exit 0$/);
     assert.match(await work.innerText(),/adds the two totals/);
     const sourceLocation = work.getByRole("button",{name:"src/total.cjs:1:9",exact:true});

@@ -19,6 +19,7 @@ function modelPicker(by, post, onSelect, desktop) {
   const inputLimit = model => Number.isFinite(model.inputCapacity)
     ? Math.floor(model.inputCapacity / (draft?.multiplier ?? 1)) : null;
   const supportsImages = model => !draft.images || imageRoutes.models.includes(model.id);
+  const isExpected = id => !trigger.value && !route?.warning && route?.model === id;
   function fits(model) {
     const limit = inputLimit(model);
     return limit !== null && limit >= draft.tokens && supportsImages(model);
@@ -43,16 +44,18 @@ function modelPicker(by, post, onSelect, desktop) {
       selected ? "You selected "+selected.id+". Open to change models or return to automatic routing." :
       "Your routing profile chooses a model for each request. Open to choose one yourself.";
     let caption = label;
+    const routeName = route?.model && (catalog.find(model => model.id === route.model)?.displayName || route.model);
     if (routePending) caption = "Checking model…";
-    else if (route?.warning) caption = route.detail;
-    else if (route?.directive && route.model) caption = "Draft · " + route.model;
-    else if (!trigger.value && route?.model) caption = "Auto · " + route.model;
+    else if (route?.warning) caption = route.warning;
+    else if (route?.directive && routeName) caption = "Draft · " + routeName;
+    else if (!trigger.value && routeName) caption = "Auto · " + routeName;
     labelNode.textContent = caption;
     trigger.dataset.automatic = String(!trigger.value);
     trigger.dataset.compact = routePending ? "Checking…" : route?.warning ? "Check model" :
       route?.directive ? "Draft model" : !trigger.value ? "Auto" : "";
     trigger.dataset.warning = String(Boolean(!routePending && route?.warning));
-    const detail = routePending ? "Estimating model…" : route?.detail;
+    const detail = routePending ? "Estimating model…" : route?.warning || (routeName && "Expected model · " + routeName);
+    if (desktop) by("expectedModel").textContent = detail || "";
     trigger.setAttribute("aria-description", detail ? detail + ". " + help : help);
     trigger.setAttribute("aria-label", "Choose model, current selection: " + label);
     trigger.title = detail || help;
@@ -96,7 +99,8 @@ function modelPicker(by, post, onSelect, desktop) {
 
   function desktopChoice(choice, model, name) {
     const identity = span("model-identity", "");
-    identity.append(span("model-name", name), span("model-description", model.description));
+    identity.append(span("model-name", name), span("model-description", model.capabilitiesText || model.description));
+    identity.append(span("model-expected", "Expected for this draft"));
     if (name !== model.id) {
       const id = span("model-id", model.id);
       id.setAttribute("aria-hidden", "true");
@@ -124,6 +128,7 @@ function modelPicker(by, post, onSelect, desktop) {
     const row = document.createElement("li");
     row.className = "model-row";
     row.dataset.model = model.id;
+    if (desktop) row.dataset.expected = String(isExpected(model.id));
     const choice = document.createElement("button");
     choice.type = "button";
     choice.className = "model-choice";
@@ -287,17 +292,18 @@ function modelPicker(by, post, onSelect, desktop) {
     else {
       const warning = estimate.unavailable ? "Model estimate unavailable" : estimate.overBudget ? "Model context exceeded" :
         !estimate.model ? "No eligible model" : "";
-      route = {model:estimate.model, directive:Boolean(estimate.modelDirectiveRange), warning,
-        detail:warning || "Expected model · " + estimate.model};
+      route = {model:estimate.model, directive:Boolean(estimate.modelDirectiveRange), warning};
     }
     routePending = visible && !estimate;
     trigger.setAttribute("aria-busy", String(routePending));
     detail.hidden = !visible;
-    detail.textContent = routePending ? "Estimating model…" : route?.detail || "";
     action.hidden = !estimate?.modelDirectiveRange && !(estimate?.overBudget && draft);
     if (!action.hidden) action.textContent = estimate.modelDirectiveRange ? "Edit model in prompt" : "Show models that fit";
     const selected = catalog.find(model => model.id === trigger.value);
     showTrigger(selected, Boolean(trigger.value && !selected));
+    if (dialog.open) {
+      for (const row of list.children) row.dataset.expected = String(isExpected(row.dataset.model));
+    }
   }
   return {receive, setDraft, setRoute};
 }
