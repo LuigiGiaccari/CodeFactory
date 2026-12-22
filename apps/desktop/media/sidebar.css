@@ -310,9 +310,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 .side-session-row:has(> [aria-current="true"]) > .side-row-tools { top:auto; bottom:2px; transform:none }
 @media (hover:hover) {
-  #workspaceSidebar .side-row-tools { opacity:0; pointer-events:none }
+  #workspaceSidebar .side-row-tools { opacity:0 }
   #workspaceSidebar :is(.side-session-row,.side-scoped-row,#projectChats li,#sideAttentionRows li):is(:hover,:focus-within,:has([aria-expanded="true"])) > .side-row-tools {
-    opacity:1; pointer-events:auto;
+    opacity:1;
   }
 }
 .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) time { visibility:hidden }
