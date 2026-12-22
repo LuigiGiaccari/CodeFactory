@@ -252,9 +252,9 @@
     <button type="button" data-filter="favorites" aria-pressed="false">Favorites</button>
     <button id="modelFitFilter" type="button" data-filter="fit" aria-pressed="false" hidden>Fits this draft</button>
   </div>
+  <div class="model-results"><span id="modelMatchCount" role="status"></span> <button type="button" id="modelClearFilters" hidden>Clear filters</button></div>
   <input id="modelSearch" type="search" aria-label="Find a model" placeholder="Find a model" aria-controls="modelList" aria-describedby="modelKeys" autofocus>
   <p id="modelKeys">↑ ↓ browse results · Enter selects · Esc closes</p>
-  <div class="model-results"><span id="modelMatchCount" role="status"></span> <button type="button" id="modelClearFilters" hidden>Clear filters</button></div>
   <p id="modelDraftEstimate" hidden></p>
   <div id="modelColumns" aria-hidden="true" hidden><span>Model</span><span>Tier</span><span>Context</span></div>
   <ul id="modelList" aria-label="Models" aria-describedby="modelDraftEstimate"></ul>
