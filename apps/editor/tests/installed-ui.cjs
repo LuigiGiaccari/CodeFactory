@@ -149,7 +149,7 @@ async function report(frame) {
   await preview.waitFor({state:"hidden"});
 }
 
-async function planAndCompact(frame,workspace) {
+async function planAndCompact(frame,workspace,checkpoint) {
   await fresh(frame);
   await select(frame,"Conversation mode","Ask");
   await send(frame,flow.prompts.ask);
@@ -160,6 +160,7 @@ async function planAndCompact(frame,workspace) {
   await reply(frame,"Wrote PLAN.md");
   await click(frame,"View plan");
   assert.equal(await frame.locator("#planDialog[open] #planText").textContent(),flow.plan);
+  await checkpoint("Verified saved plan contents");
   await click(frame,"Close saved plan");
   await select(frame,"Conversation mode","Act");
   await assert.rejects(fs.stat(path.join(workspace,"workflow.txt")),{code:"ENOENT"});
@@ -186,7 +187,7 @@ async function memory(frame) {
   await click(dialog,"Close memory");
 }
 
-async function worktree(frame,workspace,vscode) {
+async function worktree(frame,workspace,vscode,checkpoint) {
   const gitEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith("GIT_")));
   const git=(...args)=>execFile("git",["-C",workspace,"-c","user.name=Tester","-c","user.email=tester@example.invalid",...args],
     {env:gitEnv,windowsHide:true});
@@ -220,6 +221,7 @@ async function worktree(frame,workspace,vscode) {
   await reply(frame,"Wrote workflow.txt");
   assert.equal(await fs.readFile(target,"utf8"),"task baseline");
   assert.equal(await fs.readFile(path.join(tree.workspace,"workflow.txt"),"utf8"),flow.contents);
+  await checkpoint("Verified isolated worktree edit");
   await fs.writeFile(path.join(tree.workspace,"task-only.txt"),"task work");
   await click(frame,"Conversation actions");
   await click(frame,"Worktrees");
@@ -227,6 +229,7 @@ async function worktree(frame,workspace,vscode) {
   await native("TaskWorktree","Confirm");
   await dialog.getByText("Worktree changes applied.",{exact:true}).waitFor({timeout:60_000});
   assert.equal(await fs.readFile(path.join(workspace,"task-only.txt"),"utf8"),"task work");
+  await checkpoint("Verified applied worktree file");
   await click(dialog,"Use primary workspace");
   await frame.waitForFunction(base=>document.querySelector("#location").textContent===base &&
     document.querySelector("#workflowState").textContent==="",
@@ -240,7 +243,7 @@ async function worktree(frame,workspace,vscode) {
   await dialog.waitFor({state:"hidden"});
 }
 
-async function exercise(phase,frame,workspace,vscode) {
+async function exercise(phase,frame,workspace,vscode,checkpoint) {
   if (phase==="Report") {
     await report(frame);
   } else if (phase==="Deny" || phase==="Approve") {
@@ -262,7 +265,7 @@ async function exercise(phase,frame,workspace,vscode) {
     assert.equal(await sessions.locator("option:checked").textContent(),repair.prompt);
     await report(frame);
   } else if (phase==="PlanAndCompact") {
-    await planAndCompact(frame,workspace);
+    await planAndCompact(frame,workspace,checkpoint);
   } else if (phase==="Memory") {
     await memory(frame);
   } else if (phase==="RecallAndImport") {
@@ -276,7 +279,7 @@ async function exercise(phase,frame,workspace,vscode) {
     await send(frame,flow.prompts.continue);
     await reply(frame,"Amber confirmed.");
   } else if (phase==="TaskWorktree") {
-    await worktree(frame,workspace,vscode);
+    await worktree(frame,workspace,vscode,checkpoint);
   } else if (phase==="DeclineEdit" || phase==="AcceptEdit") {
     await fresh(frame);
     if (phase==="DeclineEdit") {
@@ -300,22 +303,25 @@ exports.language=async function(browser,vscode) {
   await vscode.commands.executeCommand("codefactory.open");
   await require("./language-flow.cjs").verify(await chatFrame(browser),vscode,{fresh,send,reply,native});
 };
-exports.advanced = async function(browser,vscode,probe) {
+exports.advanced = async function(browser,vscode,probe,checkpoint) {
   const workspace=vscode.workspace.workspaceFolders[0].uri.fsPath;
   await vscode.commands.executeCommand("codefactory.open");
   const frame=await chatFrame(browser);
   let phase="conversation Markdown";
   try {
     await require("./markdown-ui.cjs")(frame,false);
+    await checkpoint(phase);
     phase="restart";
     await require("./restart-ui.cjs").verify(frame,{
       workspace,send:text=>send(frame,text),reply:text=>reply(frame,text),fresh:()=>fresh(frame),
       approveEdit:async action=>{await action();await native(phase,"ApproveEdit");},
     });
+    await checkpoint(phase);
     phase="background jobs";
-    await require("./jobs-ui.cjs").verify(frame,{workspace,approveJob:async action=>{
+    await require("./jobs-ui.cjs").verify(frame,{workspace,checkpoint,approveJob:async action=>{
       await action();await native(phase,"ApproveCommand");
     }});
+    await checkpoint(phase);
     phase="concurrent conversations";
     await require("./parallel-ui.cjs").verify(frame,{probe,openSecond:async()=>{
       const group = vscode.window.tabGroups.activeTabGroup;
@@ -335,10 +341,13 @@ exports.advanced = async function(browser,vscode,probe) {
         await focus(first);
       }};
     }});
+    await checkpoint(phase);
     phase="long conversations and suggestions";
-    await require("./quality-ui.cjs").verify(frame,{workspace});
+    await require("./quality-ui.cjs").verify(frame,{workspace,checkpoint});
+    await checkpoint(phase);
     phase="skills and agents";
     await skillControls(frame,workspace);
+    await checkpoint(phase);
     phase="conversation links";
     await fresh(frame);
     const url="https://example.test/guide";
@@ -350,19 +359,20 @@ exports.advanced = async function(browser,vscode,probe) {
     assert.ok(await chooser.getByRole("button",{name:"Built-in browser"}).isVisible());
     assert.ok(await chooser.getByRole("button",{name:"Default browser"}).isVisible());
     await chooser.getByRole("button",{name:"Cancel"}).click();
+    await checkpoint(phase);
   } catch (error) {
     const status=await frame.locator("#status").textContent({timeout:1000}).catch(()=>"");
     throw Error("Installed editor "+phase+" failed. Status: "+JSON.stringify(status)+". "+error.message);
   }
 };
-exports.interact = async function(phase,browser,vscode,requests) {
+exports.interact = async function(phase,browser,vscode,requests,checkpoint) {
   let frame;
   try {
     await vscode.commands.executeCommand("codefactory.open");
     frame=await chatFrame(browser);
     const workspace=vscode.workspace.workspaceFolders[0].uri.fsPath;
     await frame.waitForFunction(base=>document.querySelector("#location").textContent===base,path.basename(workspace));
-    await exercise(phase,frame,workspace,vscode);
+    await exercise(phase,frame,workspace,vscode,checkpoint);
   } catch (error) {
     const status=await frame?.locator("#status").textContent({timeout:1500}).catch(()=>"");
     const dialog=await frame?.locator("dialog[open]").getAttribute("id",{timeout:500}).catch(()=>"");

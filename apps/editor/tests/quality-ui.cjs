@@ -3,7 +3,7 @@ const fs = require("node:fs/promises");
 const quality = require("../../../tests/quality-fixture.cjs");
 const { clickTool, openWritingTools } = require("./conversation-tools.cjs");
 
-exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HOME,inlineRestart=false,attachForReview,followupCount,restartDesktop,selectSession=id=>frame.locator("#sessions").selectOption(id)}) {
+exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HOME,inlineRestart=false,attachForReview,followupCount,restartDesktop,checkpoint,selectSession=id=>frame.locator("#sessions").selectOption(id)}) {
   const {id,file} = await quality.seed(home,workspace);
   await frame.locator("#new").click();
   await frame.locator("#sessions option[value='"+id+"']").waitFor({state:"attached"});
@@ -68,6 +68,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   assert.equal(after.compaction.strategy,"summary");
   assert.equal(after.compaction.covered,throughTurn*2);
   assert.match(after.compaction.summary,/comet manifest/);
+  await checkpoint?.("Verified compacted long conversation");
   const chat = await rows.count();
   const draft = frame.locator("#prompt");
   if (attachForReview) await attachForReview();

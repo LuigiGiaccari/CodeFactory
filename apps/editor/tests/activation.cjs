@@ -16,6 +16,16 @@ const parallel = require("./parallel-ui.cjs");
 const language=require("./language-flow.cjs");
 const attachments=require("../../../tests/attachment-fixture.cjs");
 exports.run = async function run(vscode = require("vscode")) {
+  const receipt=process.env.CODEFACTORY_QA_RECEIPT;
+  const checkpoints=[...require("./installed-checkpoints.json")];
+  async function checkpoint(name) {
+    assert.equal(name,checkpoints.shift(),"Unexpected installed editor checkpoint: "+name);
+    await fs.appendFile(receipt+".progress",name+"\n");
+  }
+  async function publish(file,text) {
+    await fs.writeFile(file+".tmp",text);
+    await fs.rename(file+".tmp",file);
+  }
   const ext = vscode.extensions.getExtension("codefactory-tools.codefactory-editor");
   assert.ok(ext);
   assert.equal(ext.packageJSON.version, require("../package.json").version);
@@ -28,6 +38,7 @@ exports.run = async function run(vscode = require("vscode")) {
     dir:path.join(path.dirname(process.env.CODEFACTORY_QA_RECEIPT),"host-workflows")});
   const commands = await vscode.commands.getCommands(true);
   assert.ok(commands.includes("codefactory.open") && commands.includes("codefactory.newConversationTab") && commands.includes("codefactory.chooseProfile") && commands.includes("codefactory.checkForUpdates"));
+  await checkpoint("Extension activation, host workflows and command registration");
   let server;
   const budget = require("../../../tests/provider-budget-fixture.cjs")();
   let fixtureError, phase="activation";
@@ -112,11 +123,14 @@ exports.run = async function run(vscode = require("vscode")) {
       const frame=await installedUI.chatFrame(browser);
       await budget.verify(frame);
       await modelPicker.verify(frame, "editor result");
+      await checkpoint("Provider budget and model selection");
       await insights.verify(frame);
       await actPermissions.verify(frame, id => frame.locator("#sessions").selectOption(id));
+      await checkpoint("Request insights and conversation permissions");
       await require("../../../tests/mcp-settings-fixture.cjs").verify(frame, process.env.CODEFACTORY_PROFILE);
       assert.equal(greetingModel, "quick-edit");
       await routerSettings.verify(frame, {profile:process.env.CODEFACTORY_PROFILE,observedModels:priorityRequests,reply:"editor result"});
+      await checkpoint("Tool settings and routing profiles");
     }
     if (process.env.CODEFACTORY_QA_LANGUAGE_ONLY) {
       phase="editor language service";
@@ -126,7 +140,7 @@ exports.run = async function run(vscode = require("vscode")) {
       const path=require('node:path');
       const interact=name=>{
         phase=name;
-        return installedUI.interact(name,browser,vscode,requests);
+        return installedUI.interact(name,browser,vscode,requests,checkpoint);
       };
       async function reopenPanel() {
         const panel=vscode.window.tabGroups.all.flatMap(group=>group.tabs).find(tab=>tab.input instanceof vscode.TabInputWebview && tab.label.startsWith("CodeFactory"));
@@ -146,13 +160,16 @@ exports.run = async function run(vscode = require("vscode")) {
       assert.ok(report?.cost && !Object.hasOwn(report,"transcript"));
       const session=JSON.parse(await fs.readFile(path.join(sessionDir,report.sessionId+".json"),"utf8"));
       assert.equal(session.messages.at(-1).content,"editor result");
+      await checkpoint("Saved report and conversation");
       await reopenPanel();
       const target=path.join(vscode.workspace.workspaceFolders[0].uri.fsPath,"native.txt");
       await fs.writeFile(target,"original fixture");
       await interact("Deny");
       assert.equal(await fs.readFile(target,"utf8"),"original fixture");
+      await checkpoint("Declined native edit");
       await interact("Approve");
       assert.equal(await fs.readFile(target,"utf8"),"approved fixture");
+      await checkpoint("Approved native edit");
       const workspace = vscode.workspace.workspaceFolders[0].uri.fsPath;
       await repair.seed(workspace);
       await reopenPanel();
@@ -160,12 +177,14 @@ exports.run = async function run(vscode = require("vscode")) {
       const declined = (await readRecords(sessionDir)).find(s=>s.messages.at(-1)?.content === repair.denied);
       assert.ok(declined, "Declining the native command dialog should return a denial to the provider.");
       await assert.rejects(fs.stat(path.join(workspace,".test-runs")), {code:"ENOENT"});
+      await checkpoint("Declined native command");
       await interact("Repair");
       const fixed = (await readRecords(sessionDir)).find(s=>s.sessionId === declined.sessionId);
       assert.equal(fixed.messages.at(-1).content, repair.success);
       repair.assertHistory(fixed.messages);
       await repair.verify(workspace);
       assert.ok(fixed.ledger.length > declined.ledger.length);
+      await checkpoint("Repaired failing test");
       await reopenPanel();
       await interact("ResumeRepair");
       const recoveredReport = (await readRecords(reports)).find(r=>r.sessionId === fixed.sessionId);
@@ -173,12 +192,16 @@ exports.run = async function run(vscode = require("vscode")) {
       assert.equal(recoveredReport.cost.calls, fixed.ledger.length);
       assert.equal(recoveredReport.cost.estimatedCalls, fixed.ledger.length);
       assert.ok(!Object.hasOwn(recoveredReport,"transcript"));
+      await checkpoint("Resumed repair and verified cost report");
       const stateDir=path.dirname(process.env.CODEFACTORY_QA_RECEIPT);
       const transcript=path.join(stateDir,"selected.json"), content=JSON.stringify(workflow.importFile());
       await fs.writeFile(transcript,content);
       await interact("PlanAndCompact");
+      await checkpoint("Reviewed plan, execution and compaction");
       await interact("Memory");
+      await checkpoint("Saved scoped memory");
       await interact("RecallAndImport");
+      await checkpoint("Recalled memory and resumed imported conversation");
       await interact("TaskWorktree");
       assert.equal(await fs.readFile(transcript,"utf8"),content);
       const result=(await readRecords(sessionDir)).find(s=>s.title===workflow.prompts.ask);
@@ -189,6 +212,7 @@ exports.run = async function run(vscode = require("vscode")) {
       const gitEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith("GIT_")));
       const staged=await run("git",["-C",workspace,"diff","--cached","--name-only"],{windowsHide:true,env:gitEnv});
       assert.deepEqual(staged.stdout.trim().split(/\r?\n/),["task-only.txt","workflow.txt"]);
+      await checkpoint("Applied task worktree and verified staged changes");
       await catalog.seed(workspace,path.join(stateDir,"instructions.md"));
       for (const [phase,expected,outcome] of [["DeclineEdit",catalog.before,catalog.declined],["AcceptEdit",catalog.after,catalog.accepted]]) {
         let visibleDiff;
@@ -201,9 +225,11 @@ exports.run = async function run(vscode = require("vscode")) {
         assert.match(visibleDiff,/^-widget=teh blue\r?\n\+widget=the blue$/m,"The native editor must display the reviewed hunk.");
         await catalog.verifyFile(workspace,expected);
         assert.ok((await readRecords(sessionDir)).some(record=>record.messages.at(-1)?.content===outcome));
+        await checkpoint(phase==="DeclineEdit" ? "Declined scoped edit" : "Accepted scoped edit");
       }
       phase="advanced workflows";
-      await installedUI.advanced(browser,vscode,probe);
+      await installedUI.advanced(browser,vscode,probe,checkpoint);
+      assert.deepEqual(checkpoints,[],"The installed workflow did not complete every checkpoint.");
     } else if (port) {
       const frame=await installedUI.chatFrame(browser);
       await frame.locator("#sessions option").nth(1).waitFor({ state: "attached" });
@@ -223,12 +249,11 @@ exports.run = async function run(vscode = require("vscode")) {
       assert.ok(await frame.locator("#issueBody").inputValue());
       await frame.locator("#cancelIssue").click();
     }
-    if (process.env.CODEFACTORY_QA_RECEIPT)
-      await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT, port || process.env.CODEFACTORY_QA_NATIVE_UI ? "streamed" : "activated");
+    await publish(receipt,port || process.env.CODEFACTORY_QA_NATIVE_UI ? "streamed" : "activated");
   } catch(error) {
     const failure=String(error.stderr || error.stack || error.message).slice(0,2000);
     const provider=fixtureError ? "\nProvider fixture: "+String(fixtureError.stack || fixtureError.message).slice(0,2000) : "";
-    await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT+".error",phase+"\n"+failure+provider);
+    await publish(receipt+".error",phase+"\n"+failure+provider);
     throw error;
   } finally {
     if (server) {
