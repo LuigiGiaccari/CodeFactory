@@ -74,22 +74,33 @@ export function queuedAttachmentPanels(api,getEngine) {
       chooseSelectionPreview:undefined,skippedFilePreview:undefined,chooseAttachmentFiles:images=>api.chooseAttachmentFiles(images,true)},getEngine,(type,data)=>{
       if (type==="batchAttached") response.summary=data.summary;
       if (type==="attachmentPreview") response.preview=data;
-      if (type==="chooseLines") {linePicker={panel,owner,token:data.token}; response.lines=data;}
+      if (type==="chooseLines") {linePicker={panel,owner,name:data.name,token:data.token}; response.lines=data;}
     });
     await panel.selectDraft(owner,undefined,false,workspace);
     const original=new Set(panel.references().map(ref=>ref.id));
     async function action(message) {
-      if (message.action==="addLines") {
+      if (["addLines","previewLines","findLines","cancelLines"].includes(message.action)) {
         const selected=linePicker;
         if (selected?.owner!==owner || selected.token!==message.token) throw Error("Choose the source file again.");
-        linePicker=undefined;
+        if (message.action==="previewLines")
+          return {items:panel.references(),page:await api.queueLinePreview(workspace,selected.name,message.page)};
+        if (message.action==="findLines") {
+          const cursor=message.more && selected.query===message.query ? selected.cursor : undefined;
+          const found=await api.queueLineSearch(workspace,selected.name,message.query,cursor);
+          selected.query=message.query;selected.cursor=found.nextCursor;
+          return {items:panel.references(),found:{matches:found.matches.map(({line,column})=>({line,column})),
+            more:!!found.nextCursor,truncated:found.truncated}};
+        }
+        if (message.action==="cancelLines") {linePicker=undefined;return {items:panel.references()};}
         await selected.panel.handle({...message,type:"addLines"},workspace);
+        linePicker=undefined;
         return {items:selected.panel.references()};
       }
       if (message.action==="discard") await panel.reset();
       else if (["attach","attachImage","attachSelection","removeAttachment","attachmentPreview"].includes(message.action))
         await panel.handle({...message,type:message.action,id:message.attachmentId},workspace);
       else throw Error("Invalid follow-up attachment action.");
+      if (response.lines) response.lines.page=await api.queueLinePreview(workspace,response.lines.name);
       return {...response,items:panel.references()};
     }
     function values(refs) {

@@ -68,6 +68,7 @@
 <div id="centralTabs" hidden>
   <div id="conversationTabBar" role="group" aria-label="Conversation tabs">
     <div id="openConversationTabs" role="tablist" aria-label="Open conversation tabs"></div>
+    <div id="conversationTabTip" popover="manual" aria-hidden="true"></div>
   </div>
   <div id="sideFileTabs" role="tablist" aria-label="File previews" hidden></div>
 </div>
@@ -228,6 +229,7 @@
         <button id="editConversationBudget" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="Edit conversation spending limit" disabled>Cost — / —</button>
       </div>
       <div id="draftModelNotice" role="status" hidden></div>
+      <div id="promptRecall" hidden><span role="status"><strong>Recalled prompt · Text only</strong> <span id="promptRecallDetail"></span></span> <button type="button" id="restoreRecalledDraft">Return to draft</button></div>
       <div id="routingPresetNotice" role="status" hidden></div>
       <div class="attachment-summary">
         <fieldset id="attachmentChips" aria-label="Pending attachments" hidden><ul id="attachment"></ul></fieldset>
@@ -405,10 +407,23 @@
 <dialog id="queueLineDialog" aria-labelledby="queueLineHeading">
   <h2 id="queueLineHeading">Attach lines to follow-up</h2>
   <p id="queueLinePath"></p>
-  <form method="dialog">
-    <label>First line <input id="queueLineStart" type="number" min="1" value="1" required></label>
-    <label>Last line <input id="queueLineEnd" type="number" min="1" value="1" required></label>
-    <button value="cancel" formnovalidate>Cancel</button><button value="add">Add lines</button>
+  <form id="queueLineFind" class="tools" role="search">
+    <input id="queueLineQuery" type="search" aria-label="Find text in source" placeholder="Find text in source" maxlength="256">
+    <button>Find next</button><span id="queueLineMatch" role="status"></span>
+  </form>
+  <div class="queue-line-reader">
+    <pre id="queueLineNumbers" aria-hidden="true"></pre>
+    <textarea id="queueLineSource" aria-label="Source lines" aria-describedby="queueLineHelp" readonly wrap="off" spellcheck="false"></textarea>
+  </div>
+  <div class="tools" id="queueLinePage" hidden>
+    <button type="button" id="queueLinePrevious">Previous lines</button><button type="button" id="queueLineNext">Next lines</button>
+  </div>
+  <p id="queueLineHelp">Select text in the source or enter a line range.</p>
+  <form id="queueLineForm" novalidate>
+    <div class="tools"><label>First line <input id="queueLineStart" type="number" min="1" value="1" required></label>
+      <label>Last line <input id="queueLineEnd" type="number" min="1" value="1" required></label></div>
+    <p id="queueLineStatus" role="status"></p>
+    <div class="tools"><button id="queueLineCancel" type="button">Cancel</button><button id="queueLineAdd">Add lines</button></div>
   </form>
 </dialog>
 <dialog id="queuePreviewDialog" aria-labelledby="queuePreviewHeading">

@@ -47,7 +47,14 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
       throw Error("Could not open the secondary tab: "+(await page.locator("body").innerText()).slice(0,2400),{cause:error});
     });
     const prompt=peer.locator("#prompt"),dialog=peer.locator("#closeConversationTabDialog");
+    const tab=label=>peer.getByRole("tab",{name:label+" · Unsent draft",exact:true});
+    await tab(other).waitFor();
+    await prompt.fill("Compare berth plans.\nUse the second worksheet.");
+    await tab("Compare berth plans.").waitFor();
+    await prompt.fill("");
+    await peer.getByRole("tab",{name:"New conversation",exact:true}).waitFor();
     await prompt.fill(title+"\n");
+    await tab(title).waitFor();
     await prompt.evaluate((element,text)=>{
       element.setSelectionRange(element.value.length,element.value.length);
       const data=new DataTransfer();

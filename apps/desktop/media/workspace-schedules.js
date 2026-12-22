@@ -4,6 +4,9 @@
   const form=by("workspaceScheduleForm"), time=by("workspaceScheduleAt"), save=by("workspaceScheduleSave");
   const refresh=by("workspaceScheduleRefresh");
   const prompt=by("workspaceSchedulePrompt"), runs=by("workspaceScheduleRuns"), interval=by("workspaceScheduleInterval");
+  const fields=by("workspaceScheduleFields"), conflicts=by("workspaceScheduleConflicts");
+  const labels={prompt:"Message",nextAt:"Next run",remaining:"Runs remaining",intervalMinutes:"Interval (minutes)"};
+  let displayedTime;
   runs.oninput=()=>{interval.disabled=runs.valueAsNumber<=1;};
   let revision=0, selected, action, timer, clock, saving=false;
   const localFormat = new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",
@@ -33,6 +36,20 @@
     element.textContent=text;
     return element;
   }
+  function writeDraft(draft) {
+    prompt.value=draft.prompt;
+    runs.value=draft.remaining;
+    interval.value=draft.intervalMinutes;
+    interval.disabled=draft.remaining===1;
+    const date=new Date(draft.nextAt);
+    time.value=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
+    time.defaultValue=time.value;
+    displayedTime=draft.nextAt;
+  }
+  function readDraft() {
+    return {prompt:prompt.value,nextAt:time.value===time.defaultValue ? displayedTime : new Date(time.value).getTime(),
+      remaining:runs.valueAsNumber,intervalMinutes:interval.valueAsNumber};
+  }
   function edit(row,kind) {
     selected=row;
     action=kind;
@@ -40,17 +57,14 @@
     list.hidden=true;
     refresh.hidden=true;
     status.textContent="";
-    const editing=kind==="edit", fields=by("workspaceScheduleFields");
+    const editing=kind==="edit";
     by("workspaceScheduleSelection").textContent=(editing ? "Edit follow-up for " : "Cancel follow-up for ")+(row.title || "Untitled conversation");
     fields.hidden=fields.disabled=!editing;
+    conflicts.hidden=true;
+    conflicts.replaceChildren();
+    save.disabled=false;
     save.textContent=editing ? "Save changes" : "Cancel follow-up";
-    prompt.value=row.prompt;
-    runs.value=row.remaining;
-    interval.value=row.intervalMinutes;
-    interval.disabled=row.remaining===1;
-    const date=new Date(row.nextAt);
-    time.value=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
-    time.defaultValue=time.value;
+    writeDraft(row);
     (editing ? prompt : by("workspaceScheduleBack")).focus();
     ++revision;
     clearTimeout(timer);
@@ -91,7 +105,7 @@
         dialog.close();
       } catch (error) {
         dialog.inert=false;
-        await load(error.message,id,"open");
+        await load(readableError(error),id,"open");
       } finally { saving=dialog.inert=false; }
     };
     const more=node("button","⋯");
@@ -138,7 +152,7 @@
       const future=rows.find(row=>row.nextAt>Date.now());
       if (future) timer=setTimeout(()=>void load(),Math.min(2147483647,Math.max(1,future.nextAt-Date.now())));
     } catch (error) {
-      if (ticket===revision && dialog.open) status.textContent=error.message;
+      if (ticket===revision && dialog.open) status.textContent=readableError(error);
     }
   }
   function showList() {
@@ -147,6 +161,51 @@
     refresh.hidden=false;
     selected=undefined;
   }
+  function reconcile(latest,draft) {
+    if (!latest || (latest.seriesId ?? latest.id)!==(selected.seriesId ?? selected.id)) {
+      status.textContent="The original follow-up ended or was canceled. You can copy your edits before going back.";
+      save.disabled=true;
+      return false;
+    }
+    const merged={...draft};
+    for (const [key,label] of Object.entries(labels)) {
+      if (draft[key]===selected[key]) merged[key]=latest[key];
+      else if (latest[key]!==selected[key] && latest[key]!==draft[key]) {
+        const group=document.createElement("fieldset");
+        group.append(node("legend",label+" changed in both places"));
+        for (const [caption,value] of [["Keep mine",draft[key]],["Use updated",latest[key]]]) {
+          const choice=document.createElement("input"), option=document.createElement("label");
+          choice.type="radio";
+          choice.name="resolve-"+key;
+          const display=key==="nextAt" ? localFormat.format(value) : String(value);
+          option.append(choice,node("strong",caption),node("span",display));
+          choice.onchange=()=>{
+            merged[key]=value;
+            writeDraft(merged);
+            group.remove();
+            const next=conflicts.querySelector("input");
+            if (next) next.focus();
+            else {
+              fields.disabled=save.disabled=false;
+              conflicts.hidden=true;
+              status.textContent="Choices applied. Save changes to update the follow-up.";
+              save.focus();
+            }
+          };
+          group.append(option);
+        }
+        conflicts.append(group);
+      }
+    }
+    selected={...selected,...latest};
+    writeDraft(merged);
+    if (!conflicts.childElementCount) return true;
+    conflicts.hidden=false;
+    fields.disabled=save.disabled=true;
+    status.textContent="Choose which value to save for each changed field. Your other edits are preserved.";
+    return false;
+  }
+  const readableError=error=>error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,"");
   by("workspaceSchedules").onclick=()=>{
     showList();
     list.replaceChildren();
@@ -164,27 +223,32 @@
   };
   form.onsubmit=async event=>{
     event.preventDefault();
-    if (!selected || saving) return;
-    const nextAt=time.value===time.defaultValue ? selected.nextAt : new Date(time.value).getTime();
-    if (action==="edit" && (!Number.isFinite(nextAt) || nextAt<=Date.now())) {
-      status.textContent="Choose a next run in the future.";
-      time.focus();
-      return;
-    }
-    const {id,nextAt:previous,remaining,sessionId,projectId,folder,treeId}=selected;
+    if (!selected || saving || save.disabled) return;
     saving=form.inert=true;
     const closeButton=dialog.querySelector('form[method="dialog"] button');
     closeButton.disabled=true;
     try {
-      await api.workspaceSchedules({action,sessionId,projectId,folder,treeId,expected:{id,nextAt:previous,remaining},nextAt,
-        prompt:prompt.value,remaining:runs.valueAsNumber,intervalMinutes:interval.valueAsNumber});
-      const message=action==="cancel" ? "Follow-up canceled." : "Follow-up updated.";
-      showList();
-      refresh.focus();
-      await load(message);
+      for (let attempt=0;attempt<2;attempt++) {
+        const draft=readDraft(), {id,nextAt,remaining,sessionId,projectId,folder,treeId}=selected;
+        const result=await api.workspaceSchedules({action,sessionId,projectId,folder,treeId,expected:{id,nextAt,remaining},...draft});
+        if (result?.changed) {
+          if (!reconcile(result.latest,draft)) return;
+          continue;
+        }
+        const message=action==="cancel" ? "Follow-up canceled." :
+          attempt ? "Follow-up updated with your edits and the latest schedule changes." : "Follow-up updated.";
+        showList();
+        refresh.focus();
+        await load(message);
+        return;
+      }
+      status.textContent="The follow-up changed again. Review the updated fields and save your edits.";
     } catch (error) {
-      status.textContent=error.message+" Use Back to review the latest schedules.";
-    } finally { saving=form.inert=closeButton.disabled=false; }
+      status.textContent=readableError(error);
+    } finally {
+      saving=form.inert=closeButton.disabled=false;
+      if (!conflicts.hidden) conflicts.querySelector("input")?.focus();
+    }
   };
   refresh.onclick=()=>void load();
   dialog.addEventListener("cancel",event=>{ if (saving) event.preventDefault(); });

@@ -114,7 +114,7 @@ export function createChatHost(api) {
       const instance = await getEngine();
       const estimate = await instance.estimateContext({workspace,sessionId,mode,prompt:message.prompt.trim(),
         responseDetail,customizations:draftCustomizations,sideQuestion:message.sideQuestion === true,contextOnly:message.contextOnly === true,
-        model:message.model || undefined,profile:message.profile || undefined,attachments:context.values(message.retryAttachments),
+        model:message.model || undefined,profile:message.profile || undefined,attachments:message.recalled ? [] : context.values(message.retryAttachments),
         editorTools:api.editorContext?.tools,signal:controller.signal});
       if (key === conversationKey && !controller.signal.aborted) {
         post("contextEstimate",{ticket:message.ticket,...estimate});
@@ -1068,7 +1068,7 @@ export function createChatHost(api) {
         await resume(instance,message.sessionId,message.focusIndex,message.focusText);
       } else if (message.type === "run" || message.type==="executePlan") {
         const scheduledId = message[scheduledTrigger];
-        const usesAttachments = message.type === "run" && !message.queued && message.resumeFailedTurn === undefined;
+        const usesAttachments = message.type === "run" && !message.queued && !message.recalled && message.resumeFailedTurn === undefined;
         const retryAttachments=message.retryAttachments;
         const attemptedAttachments=usesAttachments ? retryAttachments ?? context.references() : [];
         if (scheduledId && (message.conversationKey !== conversationKey || lifetime.signal.aborted)) return;

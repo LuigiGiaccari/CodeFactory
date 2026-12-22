@@ -32,7 +32,12 @@
       ["newConversationTab","New conversation tab","open concurrent chat"],
       ["importChat","Import conversation","chat history"],
       ["models","Choose model","model picker"],
-      ["openInsights","Usage","cost tokens diagnostics"],
+      ["writingTools","Writing tools","composer options writing tools"],
+      ["customizations","Skills & agents","writing tools skills and agents customizations"],
+      ["improve","","writing tools improve prompt rewrite instruction","Enter a prompt or accept a suggestion first."],
+      ["improveWithPastes","","writing tools improve prompt rewrite including folded pasted text","Fold pasted text into the prompt first."],
+      ["responseDetail","Response detail","writing tools response detail compact model default detailed"],
+      ["openInsights","Usage","writing tools cost tokens diagnostics"],
       ["memory","Memory","notes"],
       ["showPlan","View plan","saved plan","Save a plan in this conversation."],
       ["executePlan","Execute plan","run saved plan","Save a plan in this conversation."],
@@ -66,6 +71,8 @@
   }
 
   function unavailable({target,requirement}) {
+    if (!by("promptRecall").hidden && ["attach","attachImage","attachSelection","attachHighlighted"].includes(target.id))
+      return "Return to your draft to attach files.";
     if (target.hidden) return requirement || "Unavailable in this view.";
     if (target.disabled && target.closest("#projectToolRail")) return requirement || "Currently unavailable.";
     if (target.disabled && !by("cancel").disabled) return "Wait for the current turn to finish.";
@@ -85,7 +92,7 @@
     if (!action || unavailable(action)) return;
     dialog.close();
     const reader = by("fileReader");
-    if (action.scope === "Conversation" && action.target.id !== "attachHighlighted" && !reader.hidden && !reader.contains(action.target))
+    if (action.scope === "Conversation" && action.target.id !== "attachHighlighted" && !reader.contains(action.target))
       window.dispatchEvent(new CustomEvent("codefactory:show-conversation"));
     if (action.target.id === "sideFilterToggle") {
       action.target.dispatchEvent(new Event("open-conversation-search"));
@@ -99,7 +106,12 @@
       (action.target.id === "railBrowser" ? by("sideAddress") : by("closeProjectTool")).focus();
       return;
     }
-    action.target.click();
+    if (action.target.id === "writingTools" || action.target.id === "responseDetail") {
+      by("writingTools").focus();
+      by("writingMenu").showPopover({source:by("writingTools")});
+      const first = by("writingMenu").querySelector("button:not(:disabled):not([hidden]), select:not(:disabled)");
+      (action.target.id === "responseDetail" ? action.target : first)?.focus();
+    } else action.target.click();
   }
   function commandOption(action, reasonId) {
     const row = document.createElement("div"), name = document.createElement("span");

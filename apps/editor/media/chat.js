@@ -254,7 +254,7 @@ function conversationCitation(label,target) {
   const savedActions = ["copyPrompt","renameChat","exportChat","deleteChat"];
   const workflow = workflowUI(by,post);
   const plans = planControls(by,post,readDraft,saveDraft);
-  const context = attachmentControls(by,post,{read:readDraft,save:saveDraft,text:()=>composerText(),
+  const context = attachmentControls(by,post,{read:readDraft,save:saveDraft,text:()=>composerText(),recalling:isRecalling,
     offset:at=>pastes ? pastes.sourceOffset(at) : at,select:selectDraftRange,refresh:updateSend});
   const insights = conversationInsights(by,post,estimateDraft,!editor);
   const budgetLine = by("providerBudgetInline"), budgetDetails = by("providerBudgetDetails");
@@ -309,32 +309,48 @@ function conversationCitation(label,target) {
     if (pastes) pastes.restore(text,ranges);
     else prompt.value=text;
   }
-  // Keep the original draft, including folded pastes and mention links, until
-  // the user returns to it or edits a recalled prompt.
+  // The attachment store and persisted composer continue to belong to the
+  // parked draft. History is an editable text-only preview.
   let recall, recallTicket=0;
-  function showRecalledPrompt() {
-    const restoring=recall.index<0;
-    const draft=recall.draft;
-    setComposer(restoring ? draft.text : recall.prompts[recall.index],restoring ? draft.pastes : undefined);
-    const caret=restoring ? draft.caret : prompt.value.length;
+  function isRecalling() { return recall?.index>=0; }
+  function describeRecall() {
+    const active=isRecalling();
+    by("promptRecall").hidden=!active;
+    if (!active) return;
+    const files=attachedItems.map(item=>item.label || item.name);
+    by("promptRecallDetail").textContent=files.length
+      ? "Your draft keeps "+files.join(", ")+"."
+      : "Your draft will return after sending.";
+  }
+  function restoreParkedDraft() {
+    const preview=recall;
+    recall=undefined;
+    if (!preview || preview.index<0) return false;
+    const {text,pastes:ranges,caret,sideQuestion}=preview.draft;
+    setComposer(text,ranges);
     prompt.setSelectionRange(caret,caret);
+    by("sideQuestion").checked=sideQuestion;
+    describeRecall();
+    suggestions.invalidate();
     workflowInput=expandedWorkflow=undefined;
     workflowPicker.close();
     estimateDraft();
-    if (restoring) recall=undefined;
+    return true;
   }
-  function endPromptPreview(keep) {
-    const preview=recall;
-    recall=undefined;
-    if (!preview || preview.index<0) return;
-    if (keep) {
-      context.links?.sync();
-      saveComposer(draftKey);
-      updateSend();
-    } else {
-      setComposer(preview.draft.text,preview.draft.pastes);
-      prompt.setSelectionRange(preview.draft.caret,preview.draft.caret);
+  by("restoreRecalledDraft").onclick=()=>{restoreParkedDraft();prompt.focus();};
+  function showRecalledPrompt() {
+    if (recall.index===0 && !recall.shown) {
+      recall.shown=true;
+      by("sideQuestion").checked=false;
     }
+    setComposer(recall.prompts[recall.index]);
+    const caret=prompt.value.length;
+    prompt.setSelectionRange(caret,caret);
+    describeRecall();
+    suggestions.invalidate();
+    workflowInput=expandedWorkflow=undefined;
+    workflowPicker.close();
+    estimateDraft();
   }
   function requestOlderPrompts() {
     recall.ticket=++recallTicket;
@@ -364,7 +380,7 @@ function conversationCitation(label,target) {
     const caret=prompt.selectionStart;
     if (!atPromptEdge(older,caret)) return;
     event.preventDefault();
-    recall ??= {prompts:[],index:-1,draft:{text:composerText(),pastes:pastes?.metadata(),caret}};
+    recall ??= {prompts:[],index:-1,draft:{text:composerText(),pastes:pastes?.metadata(),caret,sideQuestion:by("sideQuestion").checked}};
     if (!older && recall.ticket) {
       // Reversing direction cancels the outstanding step.
       recall.ticket=undefined;
@@ -376,12 +392,10 @@ function conversationCitation(label,target) {
       if (recall.before!==null) requestOlderPrompts();
       return;
     }
+    if (!older && recall.index===0) {restoreParkedDraft();return;}
     recall.index+=older ? 1 : -1;
     showRecalledPrompt();
   });
-  prompt.form.addEventListener("beforeinput",event=>{
-    if (event.target===prompt) endPromptPreview(true);
-  },true);
   const suggestions = suggestionControls(by,post,composerText,setComposer,pastes,context.links);
   let modelOwner, modelTicket = 0, pendingModel;
   function persistModel(model,onlyIfUnset=false) {
@@ -604,7 +618,7 @@ function conversationCitation(label,target) {
     currentText:outgoingText,
     fileScope:()=>draftKey?.endsWith(".new") ? runFileScope : draftKey,
     queueWithFiles(item) {
-      if (item.text!==outgoingText() || waiting.length>=20 || exceedsMessageLimit(item.text)) return false;
+      if (isRecalling() || item.text!==outgoingText() || waiting.length>=20 || exceedsMessageLimit(item.text)) return false;
       waiting.push(item);
       if (waiting.length===1) held=false;
       writeWaiting();
@@ -655,7 +669,7 @@ function conversationCitation(label,target) {
     if (waiting.length===1) held = false;
     writeWaiting();
     if (kind==="steer") post("steer",{conversationKey:runningKey,id:item.id,text});
-    setComposer(""); prompt.oninput();
+    if (!restoreParkedDraft()) {setComposer(""); prompt.oninput();}
   }
   by("steerTurn").onclick = () => enqueueInput("steer");
   by("queueTurn").onclick = () => enqueueInput("queue");
@@ -761,7 +775,8 @@ function conversationCitation(label,target) {
     // Ordinary drafts can use the picker immediately. For possible directives
     // only the engine decides whether the text names a model or is an ordinary instruction.
     const retry=by("retryDialog").open;
-    const hasImages=retry ? retryFiles().some(item=>item.kind==="image") : imageNames.length>0;
+    const draftFiles=!isRecalling();
+    const hasImages=retry ? retryFiles().some(item=>item.kind==="image") : draftFiles && imageNames.length>0;
     const needsEstimate = hasImages && /^\s*(?:\/model|(?:please\s+)?use)(?:\s|$)/i.test(draftText());
     const requested = needsEstimate && imageEstimate?.requestedModel;
     const blocked = draftBlocked(requested);
@@ -787,14 +802,14 @@ function conversationCitation(label,target) {
         by("chooseImageModel").hidden = !incompatible || !!requested || !imageRoutes?.models.length;
       }
     }
-    const needsAttachmentMessage = !editor && hasTextAttachments && !imageNames.length && !draftText().trim();
+    const needsAttachmentMessage = draftFiles && !editor && hasTextAttachments && !imageNames.length && !draftText().trim();
     const hint = by("attachmentMessageHint");
     if (hint) {
       hint.hidden = !needsAttachmentMessage || locked;
       hint.textContent = hint.hidden ? "" : "Add a message to send the attached text.";
     }
-    by("send").disabled = blocked || needsAttachmentMessage || !!context.links?.blocked() || !!imagePastePending?.() || incompatible ||
-      hasMissingAttachments || !!checking || !!unknown || (imageNames.length > 0 && !imageRoutes);
+    by("send").disabled = blocked || needsAttachmentMessage || draftFiles && (context.links?.blocked() || hasMissingAttachments) ||
+      !!imagePastePending?.() || incompatible || !!checking || !!unknown || (hasImages && !imageRoutes);
     if (retry) {
       by("sendRetry").disabled = blocked || (!draftText().trim() && (editor || !hasImages)) ||
         (!by("retryOmitField").hidden && !by("retryOmit").checked) ||
@@ -865,7 +880,7 @@ function conversationCitation(label,target) {
         by("closeConversationTabStatus").textContent="This conversation already has a draft in the main tab. Keep editing to preserve both drafts.";
         return;
       }
-      if (save) endPromptPreview(true);
+      if (save) restoreParkedDraft();
       const composer=save ? {text:composerText(),pastes:pastes?.metadata() || "",mentions:readDraft(draftKey+".mentions"),
         model:readDraft(draftKey+".model"),pending:readDraft(draftKey+".pending"),queuePaused:readDraft(draftKey+".queuePaused"),
         queueEdit:readDraft(draftKey+".queueEdit")} : undefined;
@@ -999,15 +1014,15 @@ function conversationCitation(label,target) {
     updateSend();
     if (estimateTimer) clearTimeout(estimateTimer);
     const retry=by("retryDialog").open;
-    const contextOnly = !draftText().trim() && !(retry ? retryFiles().some(item=>item.kind==="image") : imageNames.length);
-    const blocked = missingPreset || savingPreset || !draftKey || (!retry && hasMissingAttachments);
+    const contextOnly = !draftText().trim() && !(retry ? retryFiles().some(item=>item.kind==="image") : !isRecalling() && imageNames.length);
+    const blocked = missingPreset || savingPreset || !draftKey || (!retry && !isRecalling() && hasMissingAttachments);
     const visible = !blocked && !locked && !contextOnly && !by("retryDialog").open;
     showDraftEstimate(visible);
     estimateControl.setAttribute("aria-busy",String(visible));
     if (blocked) { insights.estimate(undefined); return; }
     if (locked) return;
     estimateTimer = setTimeout(() => post("estimateContext",{ticket:current,prompt:draftText(),sideQuestion:retry ? failedSide : by("sideQuestion").checked,
-      ...(retry && {retryAttachments:retryFiles()}),
+      ...(retry ? {retryAttachments:retryFiles()} : isRecalling() && {recalled:true}),
       model:by("models").value,profile:by("presets").value,contextOnly}),300);
   }
   function showPresets(presets,selected) {
@@ -1239,7 +1254,7 @@ function conversationCitation(label,target) {
     }
     if (["clear","running","mentionAttached"].includes(m.type) ||
         m.type==="attached" && (m.removedId || m.replacedId || m.restoredId) ||
-        ["location","ready"].includes(m.type) && m.conversationKey!==reportingKey) endPromptPreview(false);
+        ["location","ready"].includes(m.type) && m.conversationKey!==reportingKey) restoreParkedDraft();
     if (m.type==="workflowChoices") { workflowPicker.receive(m); return; }
     if (m.type==="workflowPreview") { workflowPicker.receivePreview(m); return; }
     if (m.type==="workflowDraft") {
@@ -1340,6 +1355,7 @@ function conversationCitation(label,target) {
       if (m.type === "clear") imageRoutes = undefined;
       const items = m.items || [];
       attachedItems=items;
+      describeRecall();
       if (by("retryDialog").open) showRetryAttachments();
       imageNames = items.filter(item => item.kind === "image").map(item => item.name);
       hasMissingAttachments = items.some(item => item.kind === "missing");
@@ -1359,7 +1375,7 @@ function conversationCitation(label,target) {
       insights.estimate(m);
       estimateControl.setAttribute("aria-busy","false");
       if (!editor && !by("expectedModel").hidden) {
-        models.setDraft(m,imageNames.length > 0);
+        models.setDraft(m,!isRecalling() && imageNames.length > 0);
         models.setRoute(m,true);
       }
       if (estimateText?.textContent) {
@@ -1965,13 +1981,14 @@ function conversationCitation(label,target) {
     if (e.target.value) post("resume", { sessionId: e.target.value });
   };
   prompt.oninput = event => {
-    recall=undefined;
-    context.links?.sync();
+    if (isRecalling()) recall.ticket=undefined;
+    else {recall=undefined;context.links?.sync();}
     submittedDraft=undefined;
     workflowInput=expandedWorkflow=undefined;
     if (!locked && !event?.submitting) workflowPicker.refresh();
     else workflowPicker.close();
     suggestions.invalidate();
+    if (isRecalling()) {estimateDraft();return;}
     saveComposer(draftKey);
     if (!event?.submitting) syncFirstDraftVisibility();
     if (!editor && draftKey) document.dispatchEvent(new CustomEvent("draft-input",{detail:{draftKey,hasText:!!prompt.value.trim()}}));
@@ -1980,7 +1997,8 @@ function conversationCitation(label,target) {
   function submit(text,clearComposer,{queued=false,queueFiles,resumeFailedTurn,retryAttachments}={}) {
     const retry=retryAttachments!==undefined;
     const useDraft = !queued && resumeFailedTurn === undefined && !retry;
-    const images=retry ? retryAttachments.filter(item=>item.kind==="image").map(item=>item.name) : imageNames;
+    const recalled=useDraft && isRecalling();
+    const images=retry ? retryAttachments.filter(item=>item.kind==="image").map(item=>item.name) : recalled ? [] : imageNames;
     if ((!text.trim() && (editor || !images.length)) || exceedsMessageLimit(text) || missingPreset || savingPreset ||
         (retry ? by("sendRetry").disabled : useDraft ? by("send").disabled : draftBlocked())) return false;
     const sideQuestion = retry ? failedSide : useDraft && savedSession && by("sideQuestion").checked;
@@ -2000,7 +2018,10 @@ function conversationCitation(label,target) {
       saveDraft(draftKey+".failedIndex","");
     }
     placeRetry();
-    if (clearComposer) {
+    if (recalled) {
+      submittedDraft=undefined;
+      restoreParkedDraft();
+    } else if (clearComposer) {
       const draft={text:composerText(),pastes:pastes?.metadata(),mentions:context.links?.take()};
       setComposer("");
       prompt.oninput({submitting:true});
@@ -2008,12 +2029,11 @@ function conversationCitation(label,target) {
     }
     lock(true);
     post("run", { prompt: text, conversationKey:reportingKey, model: by("models").value, profile: by("presets").value,...(sideQuestion && {sideQuestion}),...(queued && {queued}),
-      ...(queueFiles && {queueFiles}),...(retry && {retryAttachments,keepDraftAttachmentIds:context.links?.attachmentIds() || []}),...(resumeFailedTurn !== undefined && {resumeFailedTurn}) });
+      ...(recalled && {recalled}),...(queueFiles && {queueFiles}),...(retry && {retryAttachments,keepDraftAttachmentIds:context.links?.attachmentIds() || []}),...(resumeFailedTurn !== undefined && {resumeFailedTurn}) });
     return true;
   }
   prompt.form.onsubmit = (e) => {
     e.preventDefault();
-    endPromptPreview(true);
     const text=outgoingText();
     if (text!==expandedWorkflow && /^\/(?:[\w-]+(?:\s|$)|$)/.test(text) && !/^\/model(?:\s|$)/.test(text)) {
       expandWorkflow(text==="/" ? "/workflows" : text);
