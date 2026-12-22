@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { workspaceCall } from "./workspace.js";
 import { modeCall, toolsForMode } from "./modes.js";
 
@@ -217,4 +219,50 @@ test("Ask excludes precise mutations and Plan reads and replaces only allowed pr
   });
   assert.equal(await invoke("read_file",{path:"plan/PLAN.md",startLine:2,endLine:2}),"after\r\n");
   assert.deepEqual(await fs.readdir(root),[]);
+});
+
+test("Windows readers scanning edit files cannot strand an approved private plan", {skip:process.platform!=="win32"}, async t=>{
+  const {root,home}=await setup(t);
+  const session={sessionId:"example",mode:"plan"};
+  const content="# Workflow plan\n";
+  let published,reader,exited;
+  const link=fs.link.bind(fs);
+  t.mock.method(fs,"link",async (tmp,file)=>{
+    await link(tmp,file);
+    published=file;
+    // At publication an indexer attempts to open the staging name and edit
+    // lock without delete sharing. Keep any acquired handles through cleanup.
+    const script=`
+      $ErrorActionPreference='Stop'
+      $handles=@()
+      try {
+        foreach ($entry in Get-ChildItem -LiteralPath $env:CF_TEST_EDIT_DIR -Filter '.codefactory-*' -Force) {
+          try { $handles += [IO.File]::Open($entry.FullName,'Open','Read','ReadWrite') }
+          catch [IO.IOException] { if (($_.Exception.GetBaseException().HResult -band 65535) -ne 32) { throw } }
+        }
+        [Console]::WriteLine('ready')
+        [void][Console]::ReadLine()
+      } finally { foreach ($handle in $handles) { $handle.Dispose() } }
+      $plan=Get-ChildItem -LiteralPath $env:CF_TEST_EDIT_DIR -Filter 'PLAN.md'
+      if ($plan.Attributes -band [IO.FileAttributes]::Temporary -or $plan.Length -ne [int]$env:CF_TEST_EDIT_SIZE) {
+        throw "Unexpected published plan attributes or length: $($plan.Attributes), $($plan.Length)"
+      }`;
+    reader=spawn("powershell.exe",["-NoProfile","-NonInteractive","-Command",script],
+      {env:{...process.env,CF_TEST_EDIT_DIR:path.dirname(file),CF_TEST_EDIT_SIZE:String(Buffer.byteLength(content))},
+        windowsHide:true,stdio:["pipe","pipe","inherit"]});
+    exited=once(reader,"exit");
+    const [ready]=await Promise.race([once(reader.stdout,"data"),exited]);
+    assert.equal(String(ready).trim(),"ready");
+  });
+  try {
+    const result=await modeCall({name:"write_file",arguments:JSON.stringify({path:"PLAN.md",content})},
+      {root,home,session,approveEdit:()=>true});
+    assert.equal(result,"Wrote PLAN.md");
+  } finally {
+    reader?.stdin.end();
+    if (exited) assert.equal((await exited)[0],0);
+  }
+  assert.equal(session.planFile,"PLAN.md");
+  assert.equal(await fs.readFile(published,"utf8"),content);
+  assert.deepEqual(await fs.readdir(path.dirname(published)),["PLAN.md"]);
 });
