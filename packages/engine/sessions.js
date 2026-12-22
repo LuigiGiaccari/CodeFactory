@@ -54,13 +54,21 @@ async function readSessionHeader(file, needOutcome) {
   } finally { await handle.close(); }
 }
 
-export async function listSessions(home, workspace, signal, needOutcome=false, includeDraftId, {includeArchived=false}={}) {
+async function sessionDirectorySnapshot(home,workspace) {
   const { dir } = await location(home, workspace);
-  let names;
-  try { names = await fs.readdir(dir); }
-  catch (error) { if (error.code === "ENOENT") return []; throw error; }
+  try { return {dir,entries:new Set(await fs.readdir(dir))}; }
+  catch (error) { if (error.code === "ENOENT") return {dir,entries:new Set()}; throw error; }
+}
+
+async function sidebarFields({dir,entries},stem,title) {
+  if (entries.has(stem+".title")) title = await fs.readFile(path.join(dir,stem+".title"),"utf8");
+  return {title,...(entries.has(stem+".pin") && {pinned:true})};
+}
+
+export async function listSessions(home, workspace, signal, needOutcome=false, includeDraftId, {includeArchived=false}={}) {
+  const snapshot = await sessionDirectorySnapshot(home,workspace);
+  const {dir,entries} = snapshot;
   const items = [];
-  const entries = new Set(names);
   async function readItem(name) {
     const stem = name.slice(0,-5);
     const archived = entries.has(stem+".archived");
@@ -69,13 +77,13 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
     const { sessionId, title, outcome, promptDraft } = header;
     const updatedAt = needOutcome ? header.attentionAt ?? header.updatedAt : header.updatedAt;
     if (promptDraft && sessionId!==includeDraftId) return null;
-    const displayTitle = entries.has(stem+".title") ? await fs.readFile(path.join(dir,stem+".title"),"utf8") : title;
+    const display = await sidebarFields(snapshot,stem,title);
     const reviewed = needOutcome && entries.has(stem+".reviewed") &&
       await fs.readFile(path.join(dir,stem+".reviewed"),"utf8") === updatedAt;
-    return { sessionId, title:displayTitle, updatedAt, ...(promptDraft && {promptDraft:true}), ...(archived && {archived:true}),
-      ...(needOutcome && {outcome,reviewed}), ...(entries.has(stem+".pin") && {pinned:true}) };
+    return { sessionId, ...display, updatedAt, ...(promptDraft && {promptDraft:true}), ...(archived && {archived:true}),
+      ...(needOutcome && {outcome,reviewed}) };
   }
-  const journals = names.filter(entry => entry.endsWith(".json"));
+  const journals = [...entries].filter(entry => entry.endsWith(".json"));
   for (let i=0;i<journals.length;i+=4) {
     signal?.throwIfAborted();
     items.push(...await Promise.all(journals.slice(i,i+4).map(name=>readItem(name).catch(error=>{
@@ -103,16 +111,23 @@ export async function searchSessions(home,workspace,query,signal,{evidenceFor,li
   let count = 0;
   // Snapshot the remaining conversation order. Message continuations use stable journal indices.
   const sessions = cursor?.sessions || await listSessions(home,workspace,signal);
-  for (const [position,{sessionId,title,pinned}] of sessions.entries()) {
+  const current = cursor ? await sessionDirectorySnapshot(home,workspace) : undefined;
+  for (const [position,session] of sessions.entries()) {
+    const {sessionId} = session;
     const before = position === 0 ? cursor?.before : undefined;
     const full = next => ({groups,truncated:true,
       ...(paged && {nextCursor:{sessions:sessions.slice(position),before:next}})});
     signal?.throwIfAborted();
-    if (sessionId === evidenceFor) continue;
+    if (sessionId === evidenceFor || current?.entries.has(sessionId+".archived")) continue;
     const manifest = await readManifest(home,workspace,sessionId).catch(error=>{
       if (error.cause?.code !== "ENOENT") throw error;
     });
     if (!manifest) continue;
+    const display = current ? await sidebarFields(current,sessionId,manifest.title).catch(error=>{
+      if (error.code !== "ENOENT") throw error; // Deleted since the directory snapshot.
+    }) : session;
+    if (!display) continue;
+    const {title,pinned} = display;
     const titleMatch = before === undefined && !evidenceFor && match(title || "");
     const group = {sessionId,title,...(pinned && {pinned}),titleMatch,matches:[]};
     if (titleMatch) {
