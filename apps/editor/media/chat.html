@@ -44,6 +44,11 @@
 </section></div>
 <form id="composer"><label for="prompt">Message</label><textarea id="prompt" rows="2" maxlength="200000" aria-describedby="promptHint" aria-autocomplete="list" aria-controls="mentionOptions" placeholder="Message or @mention a file or symbol"></textarea>
 <div id="mentionPicker" hidden><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
+<div id="workflowPicker" role="group" aria-label="Project workflows" hidden>
+  <div id="workflowPickerStatus" role="status"></div>
+  <div id="workflowChoices"></div>
+  <button id="workflowSendText" type="button" hidden>Send as text</button>
+</div>
 <div id="mentionAttachmentChoice" role="group" aria-labelledby="mentionAttachmentMessage" hidden><span id="mentionAttachmentMessage" role="status"></span> <button type="button" id="mentionKeep">Keep attachment</button> <button type="button" id="mentionRemove">Remove attachment</button></div>
 <div class="pending-input">
   <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
@@ -168,6 +173,7 @@
     <label>Currency <input id="budgetCurrency" size="4" maxlength="3" pattern="[A-Za-z]{3}" required value="USD"></label>
     <label>Amount <input id="budgetAmount" type="number" step="any" min="0" placeholder="Unlimited"></label>
     <button id="saveBudget" type="submit">Save threshold</button>
+    <button id="discardBudgetEdit" type="button" hidden>Discard changes</button>
   </form>
   <p id="budgetStatus" role="status"></p>
   </details>
@@ -346,7 +352,14 @@
   <h3>Inbox</h3><div id="inbox"></div><button id="olderMail" hidden>Older messages</button>
   <p role="status"></p><button id="refreshMail">Refresh inbox</button> <button id="closeMail">Close messages</button>
 </dialog>
-<dialog id="retryDialog" aria-labelledby="retryHeading"><h2 id="retryHeading">Edit and retry</h2><label for="retryText">Failed message</label><textarea id="retryText" rows="5" maxlength="200000"></textarea><p>Your newer draft stays in the composer.</p><div class="tools"><button id="closeRetry" type="button">Cancel</button><button id="sendRetry" type="button">Send edited message</button></div></dialog>
+<dialog id="retryDialog" aria-labelledby="retryHeading">
+  <h2 id="retryHeading">Edit and retry</h2>
+  <label for="retryText">Failed message</label><textarea id="retryText" rows="5" maxlength="200000"></textarea>
+  <p id="retryAttachmentSummary"></p><ul id="retryAttachments" aria-label="Original attachments"></ul>
+  <label id="retryOmitField" hidden><input type="checkbox" id="retryOmit"> Send without unavailable attachments</label>
+  <p>After a successful retry, the composer keeps your current draft text and its own attachments.</p><p id="retrySendStatus" role="status"></p>
+  <div class="tools"><button id="closeRetry" type="button">Cancel</button><button id="sendRetry" type="button">Send edited message</button></div>
+</dialog>
 <dialog id="renameChatDialog" aria-labelledby="renameChatHeading"><form id="renameChatForm">
   <h2 id="renameChatHeading">Rename conversation</h2>
   <label>Conversation title <input id="renameChatTitle" type="text" maxlength="100" required autofocus></label>

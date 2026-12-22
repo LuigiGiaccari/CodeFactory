@@ -3,6 +3,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   const dialog = by("newProjectDialog"), name = by("newProjectName");
   const status = by("projectChatStatus");
   const multiDialog = by("multiFolderDialog");
+  const primary=by("projectPrimary"), choices=by("projectReadFolders");
   const undoFolder = by("undoProjectFolder"), folderStatus = by("projectFolderStatus");
   const search = by("projectChatSearch");
   const searchScope = by("projectSearchScope"), more = by("projectSearchMore");
@@ -51,7 +52,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   function updateNewChatControls() {
     const unavailable = !workspace || missing.has(workspace);
     by("projectNewChat").disabled = unavailable;
-    by("projectMultiChat").disabled = unavailable || !project?.folders.some(path => path !== workspace && !missing.has(path));
+    by("projectMultiChat").disabled = (project?.folders.filter(path=>!missing.has(path)).length ?? 0)<2;
   }
   function snippetText(node,snippet) {
     const mark = document.createElement("mark");
@@ -106,6 +107,12 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     folderStatus.textContent = message;
     if (removed && focused.removeFolder === removed.path) undoFolder.focus({preventScroll:true});
     updateNewChatControls();
+    if (multiDialog.open) {
+      const available=project.folders.filter(path=>!missing.has(path));
+      const shown=Array.from(primary.options,option=>option.value);
+      if (available.length!==shown.length || available.some((path,i)=>path!==shown[i]))
+        setFolderChoices(available,primary.value,readFolders());
+    }
   }
   more.onclick = () => {
     if (continuation && !pendingSearch) void refreshHistory(true);
@@ -236,6 +243,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     by("projectMultiChat").hidden = !(project?.folders.length > 1);
     if (previousId !== project?.id) missing.clear();
     if (searchScope.value && !project?.folders.includes(JSON.parse(searchScope.value).folder)) searchScope.value = "";
+    if (previousId!==project?.id && multiDialog.open) multiDialog.close("cancel");
     renderFolders();
     if (previousId !== project?.id) {
       by("projectChatActionStatus").textContent = "";
@@ -273,27 +281,36 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     startProjectDraft({id:project.id,folder:workspace},openChat);
   };
 
-  by("projectMultiChat").onclick = () => {
-    if (!project) return;
-    const choices = by("projectReadFolders");
+  function showReadFolders(selected) {
     for (const label of choices.querySelectorAll("label")) label.remove();
-    by("projectPrimary").textContent = "Edits and commands use " + workspace;
-    for (const path of project.folders.filter(path => path !== workspace && !missing.has(path))) {
+    for (const path of project.folders.filter(path => path !== primary.value && !missing.has(path))) {
       const label = document.createElement("label"), input = document.createElement("input");
       input.type = "checkbox";
       input.value = path;
+      input.checked=selected.includes(path);
       label.append(input,document.createTextNode(path));
       choices.append(label);
     }
-    by("startMultiChat").disabled = true;
-    choices.onchange = () => { by("startMultiChat").disabled = !choices.querySelector(":checked"); };
+    choices.onchange();
+  }
+  const readFolders=()=>Array.from(choices.querySelectorAll(":checked"),input=>input.value);
+  choices.onchange=()=>{by("startMultiChat").disabled=!primary.value || !choices.querySelector(":checked");};
+  primary.onchange=()=>showReadFolders(readFolders());
+  function setFolderChoices(available,selected,reads) {
+    primary.replaceChildren(...available.map(path=>new Option(path,path)));
+    primary.value=selected;
+    showReadFolders(reads);
+  }
+  by("projectMultiChat").onclick = () => {
+    if (!project) return;
+    const available=project.folders.filter(path=>!missing.has(path));
+    setFolderChoices(available,available.includes(workspace) ? workspace : available[0],[]);
     multiDialog.returnValue = "";
     multiDialog.showModal();
   };
   multiDialog.addEventListener("close",() => {
     if (multiDialog.returnValue !== "start") return;
-    const readFolders = Array.from(by("projectReadFolders").querySelectorAll(":checked"),input => input.value);
-    startProjectDraft({id:project.id,folder:workspace,readFolders},openChat);
+    startProjectDraft({id:project.id,folder:primary.value,readFolders:readFolders()},openChat);
   });
   api.onMessage(message => {
     if (message.type === "clear" || message.type === "workflowState") {

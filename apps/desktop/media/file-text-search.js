@@ -70,14 +70,20 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     for (const match of found.matches) {
       const key = JSON.stringify([match.repository,match.path]);
       if (!groups.has(key)) {
-        const group = document.createElement("section"), heading = document.createElement("h3");
-        group.className = "file-text-group";
+        const section = document.createElement("section"), group = document.createElement("details");
+        const summary = document.createElement("summary"), heading = document.createElement("h3"), countLabel = document.createElement("span");
+        section.className = "file-text-group";
+        group.open = true;
         heading.textContent = match.repositoryLabel ? match.repositoryLabel + " · " + match.path : match.path;
-        group.append(heading);
-        results.append(group);
-        groups.set(key,{group,heading,lines:new Map()});
+        summary.append(heading,countLabel);
+        group.append(summary);
+        section.append(group);
+        results.append(section);
+        groups.set(key,{group,heading,countLabel,occurrences:0,lines:new Map()});
       }
-      const {group,heading,lines} = groups.get(key);
+      const file = groups.get(key);
+      const {group,heading,lines} = file;
+      file.occurrences++;
       if (!lines.has(match.line)) {
         const row = document.createElement("button"), number = document.createElement("small");
         const snippet = document.createElement("code");
@@ -116,6 +122,8 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       row.setAttribute("aria-label",heading.textContent + ", line " + match.line + ", " + snippet.textContent);
     }
     const count = matches.length, fileCount = groups.size;
+    for (const {countLabel,occurrences} of groups.values())
+      countLabel.textContent = occurrences + (occurrences===1 ? " match" : " matches");
     continuation = found.continuation;
     more.hidden = !continuation;
     more.textContent = "Load more matches";
@@ -152,7 +160,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     }
     for (const label of found.unavailable || []) unavailable.add(label);
     if (unavailable.size) status.textContent += " Unavailable: "+[...unavailable].join(", ")+".";
-    if (acceptFirst) { acceptFirst = false; results.querySelector("button")?.click(); }
+    if (acceptFirst) { acceptFirst = false; results.querySelector("details[open] button")?.click(); }
   }
   function fetchPage(query,next) {
     const scope = selectedPath ? {} : {folder:folder.value.trim() || undefined,fileGlob:pattern.value.trim() || undefined};
@@ -211,7 +219,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       render(found,query);
       if (selected >= 0) updatePosition();
       if (advance && !navigation.hidden && !dialog.open && previous === selected && matches[before]) choose(before);
-      else if (dialog.open && matches[before]) matches[before].row.focus();
+      else if (dialog.open && matches[before]) resultFocus(matches[before].row).focus();
     } catch (error) {
       if (ticket !== generation) return;
       continuation = undefined;
@@ -230,11 +238,14 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   }
   by("previousMatch").onclick = () => step(-1);
   by("nextMatch").onclick = () => step(1);
+  function resultFocus(row) {
+    return row.closest("details:not([open])")?.querySelector("summary") || row;
+  }
   by("backToMatches").onclick = () => {
     if (!matches[selected]) return;
     dialog.showModal();
     results.scrollTop = scrollTop;
-    const row = matches[selected].row;
+    const row = resultFocus(matches[selected].row);
     row.focus({preventScroll:true});
     row.scrollIntoView({block:"nearest"});
   };
@@ -257,7 +268,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
       dialog.close();
       return;
     }
-    const rows = Array.from(results.querySelectorAll("button"));
+    const rows = Array.from(results.querySelectorAll("details[open] button"));
     const index = rows.indexOf(event.target);
     const inField = [input,folder,pattern].includes(event.target);
     if (!inField && index < 0) return;
