@@ -51,11 +51,15 @@ exports.verify = async function verify({ page, workspace, sourceSession }) {
     assert.ok(await chat.evaluate(element => element.scrollTop > 0 && element.scrollHeight - element.scrollTop - element.clientHeight <= 2));
     await chat.evaluate(element => { element.scrollTop = 0; });
     await jump.waitFor();
+    const jumpBox = await jump.boundingBox(), chatBox = await chat.boundingBox();
+    assert.ok(jumpBox.y >= chatBox.y + chatBox.height - 1, "Jump must leave the entire transcript clickable");
+    assert.ok(Math.abs((jumpBox.x+jumpBox.width/2) - (chatBox.x+chatBox.width/2)) < 2, "Jump is centered below the transcript");
     sendMore();
     await last.locator("ol > li").last().waitFor({state: "attached"});
     assert.equal(await chat.evaluate(element => element.scrollTop), 0);
-    await jump.click();
+    await jump.press("Enter");
     assert.ok(await chat.evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight <= 2));
+    assert.ok(await chat.evaluate(element => element === document.activeElement));
   } finally { finish?.(); }
   const answer = chat.locator(":scope > article").last();
   await answer.getByRole("heading", {name: "Finished"}).waitFor();

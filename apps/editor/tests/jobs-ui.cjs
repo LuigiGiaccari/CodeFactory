@@ -41,6 +41,7 @@ exports.verify = async function verify(frame,{workspace,approveJob,inspectMonito
   };
   const start=async task=>{
     const previous=await selected.inputValue();
+    if (await dialog.locator("#jobLaunch").isHidden()) await dialog.getByRole("button",{name:"New job",exact:true}).click();
     await dialog.locator("#jobCommand").fill("node");
     const args=dialog.locator("#jobArgs input");
     const values=[path.relative(workspace,build),task,"two words",""];
