@@ -70,13 +70,15 @@ def wait_for_editor(process, run, group, expected):
             return
         if (workflows and result is not None) or status == 0:
             # A launcher may exit just before its extension host publishes the receipt.
-            # Conversely, a receipt alone cannot establish that the editor quit cleanly.
+            # A successful workflow receipt starts a final idle interval for editor shutdown.
             if transition is None:
                 transition = now
-            if now - transition >= RECEIPT_GRACE_SECONDS:
-                if result is None:
-                    raise AssertionError(f'{run}: missing test receipt after VS Code exited; last completed: {last_phase}')
-                raise TimeoutError(f'{run}: VS Code did not quit after publishing its test receipt')
+                if result is not None:
+                    last_phase = 'test receipt'
+            if result is None and now - transition >= RECEIPT_GRACE_SECONDS:
+                raise AssertionError(f'{run}: missing test receipt after VS Code exited; last completed: {last_phase}')
+            if result is not None and now - transition >= WORKFLOW_IDLE_SECONDS:
+                raise TimeoutError(f'{run}: VS Code did not quit within {WORKFLOW_IDLE_SECONDS}s after publishing its test receipt')
         elif workflows and now - last_progress >= WORKFLOW_IDLE_SECONDS:
             raise TimeoutError(f'{run}: no completed workflow phase for {WORKFLOW_IDLE_SECONDS}s; last completed: {last_phase}')
         time.sleep(.25)

@@ -34,7 +34,8 @@ class EditorWatchdog(unittest.TestCase):
                         output.write(value)
             return self.status
         def sleep(seconds):
-            self.now += seconds if tick is None else tick
+            wake = self.now + (seconds if tick is None else tick)
+            self.now = min(events[0][0], wake) if events else wake
         process.poll.side_effect = poll
         clock = Mock()
         clock.monotonic.side_effect = lambda: self.now
@@ -92,6 +93,18 @@ class EditorWatchdog(unittest.TestCase):
         self.observe([(.25, "", b"streamed"), (4, "exit", 0)], group="language", wall=5)
         self.assertEqual(self.now, 4)
 
+    def test_completed_workflows_allow_measured_editor_shutdown(self):
+        events = [self.phase(n * 120, n - 1) for n in range(1, 5)]
+        events.extend([(547.6, "", b"streamed"), (585.95, "exit", 0)])
+        with patch("builtins.print"):
+            self.observe(events, wall=RUNNER["WORKFLOW_WALL_SECONDS"], idle=RUNNER["WORKFLOW_IDLE_SECONDS"], tick=15)
+        self.assertEqual(self.now, 585.95)
+
+    def test_receipt_does_not_extend_the_total_limit_for_quit(self):
+        with self.assertRaisesRegex(TimeoutError, "total limit; last completed: test receipt"):
+            self.observe([(2, "", b"streamed"), (6, "exit", 0)], wall=5, idle=10)
+        self.assertEqual(self.now, 5)
+
     def test_real_errors_and_bad_exit_codes_take_precedence_over_a_receipt(self):
         for suffix in (".error", ".driver-error"):
             with self.subTest(suffix=suffix), self.assertRaisesRegex(AssertionError, "native failure"), patch("builtins.print") as log:
@@ -133,7 +146,7 @@ class EditorWatchdog(unittest.TestCase):
             launched.append(process)
             return process
         run = RUNNER["run_editor"]
-        with patch.object(subprocess, "Popen", launch), patch.dict(run.__globals__, RECEIPT_GRACE_SECONDS=.25):
+        with patch.object(subprocess, "Popen", launch), patch.dict(run.__globals__, WORKFLOW_IDLE_SECONDS=.25):
             with self.assertRaisesRegex(TimeoutError, "did not quit"):
                 run(command, os.environ.copy(), self.root, "workflows", "streamed")
         self.assertIsNotNone(launched[0].returncode)
