@@ -6,7 +6,7 @@ import { searchTool, searchWorkspace } from "./search.js";
 import { readText, replacementFileLimit, textLimit, unchanged, validText } from "./text-file.js";
 import { prepareReplacement } from "./replacement.js";
 import { replacementDiff } from "./review-diff.js";
-import { openWindowsStagingLink, openWriterLock } from "./private-json.js";
+import { guardWindowsStagingLink, openWriterLock } from "./private-json.js";
 
 export const workspaceTools = [
   searchTool,
@@ -54,7 +54,7 @@ export async function targetFile(root, ref, {literalGitPath=false}={}) {
 export async function lockEdit(file) {
   const key = process.platform === "win32" ? file.toLowerCase() : file;
   const lock = path.join(path.dirname(file),".codefactory-edit-" + createHash("sha256").update(key).digest("hex") + ".lock");
-  try { return await openWriterLock(lock); }
+  try { return await openWriterLock(lock,{unlinkOnWindows:true}); }
   catch (error) {
     if (error.code === "EEXIST") throw new Error("Another edit holds this file's lock. Read the file again before retrying.");
     throw error;
@@ -115,10 +115,14 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
   // handle removes only the staging name even when an indexer scans the edit.
   // A replacement renames the staged file itself and must keep it after close.
   const deleteOnClose = !stat && process.platform === "win32";
-  let stagingHandle;
+  let removeStaging, created = false;
   try {
-    await fs.writeFile(tmp, content, { flag: "wx", mode: stat?.mode ?? 0o600 });
-    if (deleteOnClose) stagingHandle = await openWindowsStagingLink(tmp);
+    const writer = await fs.open(tmp,"wx",stat?.mode ?? 0o600);
+    created = true;
+    try {
+      if (deleteOnClose) removeStaging = await guardWindowsStagingLink(tmp);
+      await writer.writeFile(content);
+    } finally { await writer.close(); }
     await checkTarget();
     if (original !== undefined) {
       if (await readText(file,stat,{},signal,replacementFileLimit) !== original) throw new Error("The file changed during approval. Request a new edit.");
@@ -132,8 +136,8 @@ export async function workspaceCall(call, root, approveEdit, signal, approveComm
     await finish?.();
   } finally {
     try {
-      if (stagingHandle) await stagingHandle.close();
-      else await fs.rm(tmp,{force:true});
+      if (removeStaging) await removeStaging();
+      else if (created) await fs.rm(tmp,{force:true});
     }
     finally { await unlock(); }
   }

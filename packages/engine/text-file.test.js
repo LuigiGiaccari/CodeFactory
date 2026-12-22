@@ -266,3 +266,24 @@ test("Windows readers scanning edit files cannot strand an approved private plan
   assert.equal(await fs.readFile(published,"utf8"),content);
   assert.deepEqual(await fs.readdir(path.dirname(published)),["PLAN.md"]);
 });
+
+test("Windows shared readers leave the next edit and its replacement lock available", {skip:process.platform!=="win32"}, async t=>{
+  const {root,tool}=await setup(t);
+  const readers=[];
+  const link=fs.link.bind(fs);
+  t.mock.method(fs,"link",async(tmp,file)=>{
+    await link(tmp,file);
+    for (const entry of await fs.readdir(root)) {
+      if (entry.startsWith(".codefactory-")) readers.push(await fs.open(path.join(root,entry),"r"));
+    }
+  });
+  const edit=content=>tool("write_file",{path:"PLAN.md",content},()=>true);
+  try {
+    assert.equal(await edit("first"),"Wrote PLAN.md");
+    assert.equal(readers.length,2);
+    assert.deepEqual(await fs.readdir(root),["PLAN.md"]);
+    assert.equal(await edit("second"),"Wrote PLAN.md");
+  } finally { await Promise.all(readers.map(reader=>reader.close())); }
+  assert.equal(await fs.readFile(path.join(root,"PLAN.md"),"utf8"),"second");
+  assert.deepEqual(await fs.readdir(root),["PLAN.md"]);
+});
