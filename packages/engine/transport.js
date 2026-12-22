@@ -69,7 +69,20 @@ export function requestHeaders(connection, streaming) {
 
 function statusError(status, error) {
   const retryable = [408, 425, 429].includes(status) || (status >= 500 && status < 600);
-  return Object.assign(new ProviderError("The model provider returned HTTP " + status + ".", retryable, status, error), {transportReason:"http_error"});
+  const failure = Object.assign(new ProviderError("The model provider returned HTTP " + status + ".", retryable, status, error), {transportReason:"http_error"});
+  return applyProviderRejection(failure);
+}
+
+// Gate recovery on structured provider codes even when a proxy rewrites the status.
+function applyProviderRejection(failure) {
+  const codes = [failure.providerDetails?.code, failure.providerDetails?.type];
+  if ([401,403].includes(failure.status) || codes.some(code =>
+    ["authentication_error","invalid_api_key","permission_error","permission_denied","access_denied"].includes(code)))
+    failure.credentialRejected = true;
+  if (codes.some(code => ["content_policy_violation","content_filter","content_filtered","refusal"].includes(code)))
+    failure.receivedRefusal = true;
+  if (failure.credentialRejected || failure.receivedRefusal) failure.retryable = false;
+  return failure;
 }
 
 function responseError(packet) {
@@ -77,14 +90,14 @@ function responseError(packet) {
   const status = Number(error?.status ?? error?.code);
   if (contextOverflow(error) || contextOverflow(packet)) {
     const failure = statusError(Number.isInteger(status) && status >= 400 ? status : 400, packet);
-    failure.contextOverflow = true;
+    failure.contextOverflow = !failure.credentialRejected && !failure.receivedRefusal;
     return failure;
   }
   if (Number.isInteger(status) && status >= 400 && status < 600) return statusError(status, packet);
   const retryable = [error?.type, error?.code].some(value =>
     ["rate_limit_exceeded", "rate_limit_error", "server_error", "overloaded_error", "service_unavailable", "timeout"].includes(value)
   );
-  return new ProviderError("The model provider returned an error in the response.", retryable, undefined, packet);
+  return applyProviderRejection(new ProviderError("The model provider returned an error in the response.", retryable, undefined, packet));
 }
 
 // Bound a recovery allowance by the destination and current input. The provider
@@ -397,6 +410,7 @@ export async function complete({ connection, model, messages, tools, options, ou
   const pieces = [], calls = new Map();
   const visible = replyTextReader();
   let finishReason, sawChoice = false, delivered = false, receivedToolCalls = false, requestStarted = false, responseHttpStatus, usage;
+  let receivedRefusal = false;
   const outputLimitCounts = () => safeTransportDiagnostics({requestedOutputTokens:outputTokenLimit, observedOutputTokens:usage?.outputTokens});
   async function emit(text, pendingToolDecision = false) {
     if (!text) return;
@@ -422,12 +436,15 @@ export async function complete({ connection, model, messages, tools, options, ou
     if (!choice) return; // Usage-only packets have no choices.
     sawChoice = true;
     if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;
+    if (choice.finish_reason === "refusal") receivedRefusal = true;
     const part = streamingPacket ? choice.delta : choice.message;
     if (!part) {
       if (streamingPacket && finishReason) return;
       throw transportError("invalid_response", "The provider returned an invalid completion choice.");
     }
     if (part.tool_calls != null && (!Array.isArray(part.tool_calls) || part.tool_calls.length)) receivedToolCalls = true;
+    if ((typeof part.refusal === "string" && part.refusal.length) ||
+        (Array.isArray(part.content) && part.content.some(item => item?.type === "refusal"))) receivedRefusal = true;
     const text = contentText(part.content) || (typeof part.refusal === "string" ? part.refusal : "");
     if (streaming && streamingPacket && (text || hasReasoningText(part))) deadline.refresh();
     // A provider can stream public commentary before announcing its tool call.
@@ -467,7 +484,8 @@ export async function complete({ connection, model, messages, tools, options, ou
       const data = await boundedProviderResponse(response);
       usage = readProviderUsage(data?.usage ?? data?.error?.usage, connection.usageCurrency);
       const error = statusError(response.status, data);
-      error.contextOverflow = response.status === 413 || contextOverflow(data?.error) || contextOverflow(data);
+      error.contextOverflow = !error.credentialRejected && !error.receivedRefusal &&
+        (response.status === 413 || contextOverflow(data?.error) || contextOverflow(data));
       throw error;
     }
     if (!response.body) throw transportError("invalid_response", "The model provider returned an empty response.", true);
@@ -489,9 +507,14 @@ export async function complete({ connection, model, messages, tools, options, ou
     const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
     // Some compatible gateways pass the underlying model's stop labels through.
     // Normalize control flow while retaining the provider's label for diagnostics.
+    const text = pieces.join("");
     let completionReason = finishReason;
     if (finishReason === "max_tokens") completionReason = "length";
     if (finishReason === "end_turn" || finishReason === "stop_sequence") completionReason = "stop";
+    if (receivedRefusal) {
+      if (toolCalls.length || !text.trim()) throw transportError("invalid_response", "The model provider declined the request.");
+      if (completionReason !== "content_filter") completionReason = "stop";
+    }
     if (completionReason === "length" && toolCalls.length && toolCalls.every(call => call.id || call.name || call.arguments)) {
       // No part of this batch has been returned to the caller, even if an earlier call looks complete.
       throw transportError("tool_output_truncated", "The provider reached its output limit before finishing its tool calls.",
@@ -501,8 +524,8 @@ export async function complete({ connection, model, messages, tools, options, ou
       throw transportError("invalid_response", "The provider did not finish its tool call.");
     }
     requestSignal.throwIfAborted();
-    const text = pieces.join("");
     return { text, toolCalls, finishReason: completionReason ?? (toolCalls.length ? "tool_calls" : "stop"),
+      ...(receivedRefusal && {receivedRefusal:true}),
       ...(completionReason === "length" && !toolCalls.length && !text.trim() && {responseHttpStatus,...outputLimitCounts()}),
       ...(finishReason !== undefined && {providerFinishReason:safeFinishReason(finishReason)}),
       ...(usage && { usage }) };
@@ -515,6 +538,7 @@ export async function complete({ connection, model, messages, tools, options, ou
       cancelled.visibleTextEmitted = delivered;
       if (responseHttpStatus !== undefined) cancelled.responseHttpStatus = responseHttpStatus;
       if (receivedToolCalls) cancelled.receivedToolCalls = true;
+      if (receivedRefusal) cancelled.receivedRefusal = true;
       if (finishReason !== undefined) cancelled.providerFinishReason = safeFinishReason(finishReason);
       if (usage) cancelled.usage = usage;
       throw Object.assign(cancelled, counts);
@@ -525,8 +549,9 @@ export async function complete({ connection, model, messages, tools, options, ou
     safe.visibleTextEmitted = delivered;
     if (responseHttpStatus !== undefined) safe.responseHttpStatus = responseHttpStatus;
     if (receivedToolCalls) safe.receivedToolCalls = true;
+    if (receivedRefusal) safe.receivedRefusal = true;
     // A replay on another model would duplicate text already shown to the user.
-    if (delivered) safe.retryable = false;
+    if (delivered || receivedRefusal) safe.retryable = false;
     safe.requestStarted = requestStarted;
     if (finishReason !== undefined) safe.providerFinishReason = safeFinishReason(finishReason);
     if (usage) safe.usage = usage;

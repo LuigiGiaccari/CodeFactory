@@ -8,6 +8,7 @@ import { outsideWorkspace } from "./private-directory.js";
 import { relativeRulePath } from "./rules.js";
 import { projectRootPaths } from "./workspace-storage.js";
 import { sessionPermissions } from "./act-permissions.js";
+import { lastProviderReportId } from "./fallback-diagnostics.js";
 
 export function validMode(mode) {
   if (!["ask", "plan", "act"].includes(mode)) throw new Error("Choose Ask, Plan or Act.");
@@ -53,14 +54,26 @@ async function safeDirectory(home, root, session, create = false) {
   return dir;
 }
 
+export function resumableFailureIndex(session) {
+  const last = session.restartTurns?.at(-1);
+  if (session.outcome !== "failed" || last?.metrics?.outcome !== "failed" || !Number.isSafeInteger(last.start) || last.start < 0) return;
+  if (session.failure?.receivedRefusal || last.lastFailedCompletion?.receivedRefusal ||
+      [last.lastFailedCompletion?.finishReason,last.providerFinishReasons?.at(-1)].some(reason => reason === "refusal" || reason === "content_filter")) return;
+  return last.start;
+}
+
 export function stateOf(home, root, session) {
   const planPath = privateName(session.planFile) ? path.join(planDirectory(home, root, session), session.planFile) : null;
   const last = session.restartTurns?.at(-1);
+  const resumeIndex = resumableFailureIndex(session);
+  const providerReportId = lastProviderReportId(session);
   return { mode: validMode(session.mode ?? "act"), planPath,
+    ...(providerReportId && {lastProviderReportId:providerReportId}),
     ...(session.forkedFrom && {forkedFrom:session.forkedFrom}),
     ...(session.projectRoots?.length && {projectRoots:projectRootPaths(home,session.projectRoots)}),
     compactionCount: session.compaction?.count ?? 0, compaction: session.compaction ?? null,
     ...(last?.metrics && {lastTurn:last.metrics}),
+    ...(resumeIndex !== undefined && {resumableFailureIndex:resumeIndex}),
     ...(last?.metrics?.outcome === "failed" && Number.isSafeInteger(last.start) && {lastFailedTurnIndex:last.start}) };
 }
 

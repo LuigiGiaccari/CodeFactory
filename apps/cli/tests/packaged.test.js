@@ -319,6 +319,12 @@ test("CLI from the extracted portable ZIP", async t => {
     const recovered = await json(["run","--workspace",root,"--prompt","recover","--profile","fallback"]);
     assert.deepEqual(recovered.attempted,["unavailable","standard"]);
     assert.equal(recovered.cost.unknownCalls,1);
+    const automatic = await json(["report","--workspace",root,"--session",recovered.sessionId,"--last-failure"]);
+    const recoveredReport = JSON.parse(await fs.readFile(automatic.path,"utf8"));
+    assert.equal(recoveredReport.reportId,recovered.lastProviderReportId);
+    assert.equal(recoveredReport.sessionId,recovered.sessionId);
+    assert.equal(recoveredReport.lastOutcome,"complete");
+    assert.equal(recoveredReport.transcript,undefined);
     const failed = await fail(["run","--workspace",root,"--model","standard","--prompt","provider failure","--json"],/HTTP 503/);
     assert.doesNotMatch(failed.err,/synthetic-private-diagnostic/);
     const id = failed.err.match(/Session ([\da-f-]{36})/)?.[1];

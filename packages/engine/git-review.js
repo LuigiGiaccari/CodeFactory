@@ -189,11 +189,16 @@ export async function reviewChanges({root,target,ref,config,model,clean,trackedC
     if (estimateTokens(prompt)>limit) throw Error("Git review verification exceeds the model context. Select a larger model.");
     const answer=await trackedCall("diff-review",{connection:config.connection,model,messages:prompt,
       options:completionOptions(config,{thinking:false},model),signal});
-    if (answer.toolCalls?.length || answer.text?.length>8192 || (answer.finishReason && answer.finishReason!=="stop"))
+    if (answer.toolCalls?.length || answer.text?.length>8192 || (answer.finishReason && answer.finishReason!=="stop")) {
+      await answer.recordUnusable?.();
       throw Error("Git review returned an incomplete answer.");
+    }
     let rows;
     try { rows=JSON.parse(answer.text)?.[field]; } catch { /* Report a provider format error. */ }
-    if (!Array.isArray(rows) || rows.length>5) throw Error("Git review returned invalid "+field+".");
+    if (!Array.isArray(rows) || rows.length>5) {
+      await answer.recordUnusable?.();
+      throw Error("Git review returned invalid "+field+".");
+    }
     return rows;
   }
   const candidates=(await ask(instructions,hunks,"findings")).map(row=>{

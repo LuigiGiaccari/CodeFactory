@@ -56,6 +56,7 @@ const help = `CodeFactory CLI ${version}
   codefactory suggest --prompt <draft> [--session <id>] [--model <id>]
   codefactory cost --session <id> [--workspace <dir>] [--budget "USD 1.50" | --budget off] [--json]
   codefactory report --session <id> --description <text> [--include-transcript] [--github [--attachment-files]]
+  codefactory report --session <id> --last-failure [--json]
   codefactory issue-preview --report <id> [--attachment-files] [--json]
   codefactory issue-create --report <id> --confirm <preview-id>
   codefactory --version
@@ -84,7 +85,7 @@ const argumentSpec = {
     json: { type: "boolean" }, stream: { type: "boolean" }, stdin: { type: "boolean" }, "approve-edits": { type: "boolean" }, "side-question":{type:"boolean"},
     "no-tools": { type: "boolean" }, "command-approvals": { type: "string" },
     "auto-approve": {type:"string", multiple:true},
-    description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"},
+    description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"}, "last-failure":{type:"boolean"},
     report:{type:"string"}, confirm:{type:"string"}, "attachment-files":{type:"boolean"},
     mode:{type:"string"},scope:{type:"string"},text:{type:"string"},id:{type:"string"},title:{type:"string"},
     path:{type:"string",multiple:true},
@@ -178,6 +179,8 @@ async function main() {
     throw new Error("Use model filters and star options with models.");
   }
   if (command !== "permissions" && "auto-approve" in values) throw new Error("Use --auto-approve with permissions.");
+  if (values["last-failure"] && (command !== "report" || !values.session || values.description !== undefined || values.github || values["include-transcript"]))
+    throw new Error("Use report --last-failure with the saved conversation's --session.");
   if (values["attachment-files"] && !(command === "issue-preview" || (command === "report" && values.github)))
     throw new Error("Use --attachment-files with issue-preview or report --github.");
   if (values["side-question"] && (command !== "run" || !values.session)) throw Error("Use --side-question with run and a saved --session.");
@@ -255,6 +258,12 @@ async function main() {
     return;
   }
   if (command === "report") {
+    if (values["last-failure"]) {
+      const file = await engine.providerReportPath({workspace:values.workspace,sessionId:values.session});
+      if (!file) throw Error("This conversation has no saved provider failure report.");
+      if (values.json) output({path:file}); else console.log(file);
+      return;
+    }
     const report = await engine.reportConversation({workspace:values.workspace,sessionId:values.session,description:values.description,includeTranscript:values["include-transcript"]});
     if (values.github) {
       const preview = await engine.prepareIssue({...report,attachmentMode:values["attachment-files"]});
@@ -410,6 +419,9 @@ async function main() {
         throw error;
       });
     sessionId = result.sessionId;
+    if (result.providerReportUnavailable) process.stderr.write("Could not save the local provider failure report.\n");
+    else if (result.lastProviderReportId && !values.json && !streaming)
+      process.stderr.write("Local diagnostic: codefactory report --session " + sessionId + " --last-failure\n");
     attachments.length=0;
     mode=result.mode;
     if (collect) {
@@ -523,10 +535,15 @@ function showIssueResult(result) {
 function printError(error) {
   process.stderr.write("CodeFactory: " + error.message + "\n");
   if (error.sessionId) process.stderr.write("Session " + error.sessionId + "\n");
+  if (error.providerReportUnavailable) process.stderr.write("Could not save the local provider failure report.\n");
+  else if (error.lastProviderReportId && error.sessionId)
+    process.stderr.write("Local diagnostic: codefactory report --session " + error.sessionId + " --last-failure\n");
 }
 main().catch(error => {
   process.exitCode = controller.signal.aborted ? 130 : error.code === "OUTPUT_SCHEMA_INVALID" ? 4 : 1;
   if (streaming || artifactOutput) output({type:"result",status:controller.signal.aborted ? "cancelled" : "failed",
-    error:error.message,exitCode:process.exitCode,sessionId:error.sessionId,artifacts:error.artifacts,artifactError:error.artifactError});
+    error:error.message,exitCode:process.exitCode,sessionId:error.sessionId,lastProviderReportId:error.lastProviderReportId,
+    ...(error.providerReportUnavailable && {providerReportUnavailable:true}),
+    artifacts:error.artifacts,artifactError:error.artifactError});
   printError(error);
 });

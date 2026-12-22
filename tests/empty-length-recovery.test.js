@@ -206,18 +206,18 @@ test("an empty retry cannot exceed a pinned model's input limit including the ne
   assert.deepEqual((await f.report()).emptyOutputLimits[0].fallbackDecision,{reason:"no_eligible_backup",remainingCandidates:0});
 });
 
-test("an empty and a truncated native response share a single regeneration allowance", async t => {
+test("an empty response and a clipped repair fall through to the last untried model without forwarding fragments", async t => {
   const f = await setup(t,n => {
     if (n === 1) return limited();
-    assert.equal(n,2);
+    if (n === 3) return reply({content:"Evidence recovered."});
     return reply({tool_calls:[{id:"discarded",type:"function",function:{name:"write_file",arguments:'{"path":"private-fragment'}}]},"length");
   });
-  await assert.rejects(f.run(),/output limit again/);
+  assert.equal((await f.run()).text,"Evidence recovered.");
   const report = await f.report();
   assert.equal(report.emptyOutputLimits[0].fallbackDecision.reason,"next_candidate");
-  assert.equal(report.providerFailures[0].fallbackDecision.reason,"tool_retry_exhausted");
-  assert.deepEqual(f.calls.map(c => c.model),["primary","backup"]);
-  assert.doesNotMatch(JSON.stringify([report,await f.saved()]),/private-fragment/);
+  assert.equal(report.providerFailures[0].fallbackDecision.reason,"next_candidate");
+  assert.deepEqual(f.calls.map(c => c.model),["primary","backup","reserve"]);
+  assert.doesNotMatch(JSON.stringify([f.calls,report,await f.saved()]),/private-fragment/);
 });
 
 test("imported empty-output evidence is bounded and excludes untrusted fields", () => {
