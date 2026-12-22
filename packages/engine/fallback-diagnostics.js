@@ -2,7 +2,7 @@ import { safeFinishReason, safeProviderDetails, safeTransportDiagnostics } from 
 
 const reasons = new Set(["non_retryable", "partial_response", "fixed_model", "no_remaining_candidates",
   "continuation_failed", "cancelled", "no_eligible_backup", "next_candidate", "resume_with_backup",
-  "resume_same_model", "compact_and_retry", "user_steered", "budget_declined"]);
+  "resume_same_model", "compact_and_retry", "user_steered", "budget_declined", "retry_smaller_tool_call", "tool_retry_exhausted"]);
 const historyLimit = 16;
 
 export function safeFallbackDecision(value) {

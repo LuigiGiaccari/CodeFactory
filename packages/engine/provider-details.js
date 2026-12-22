@@ -12,7 +12,7 @@ export const maxReportedFinishReasons = 128;
 
 const transportReasons = new Set([
   "timeout", "connection_failed", "connection_lost", "stream_ended", "invalid_json", "invalid_response",
-  "provider_error", "http_error", "tls_error", "request_callback", "response_callback",
+  "tool_output_truncated", "provider_error", "http_error", "tls_error", "request_callback", "response_callback",
 ]);
 
 // A report can be created from imported data. Never copy provider messages,
