@@ -1291,17 +1291,23 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("routerPreset").children[1].text,"Project review · smart");
     assert.equal(ui.get("routerSave").disabled,true);
     const rows=()=>Array.from(ui.get("routerOrder").children,row=>row.dataset.model);
-    const moves=i=>ui.get("routerOrder").children[i].children[0].children[1].children;
+    const pick=i=>ui.get("routerOrder").children[i].children[0].children[0].onchange();
     assert.deepEqual(rows(),["a","b"]);
-    assert.equal(moves(1)[1]["aria-label"],"Move Beta up");
-    moves(1)[1].onclick();
+    assert.equal(ui.get("routerOrderMode").value,"automatic");
+    pick(1);
+    assert.equal(ui.get("routerUp")["aria-label"],"Move Beta up");
+    assert.equal(ui.get("routerSave").disabled,true);
+    ui.click("routerUp");
+    assert.equal(ui.get("routerOrderMode").value,"custom");
     assert.deepEqual(rows(),["b","a"]);
     assert.equal(ui.get("routerPreset").disabled,true);
-    moves(1)[3].onclick();
+    pick(1);
+    ui.click("routerRemove");
     assert.deepEqual(rows(),["b"]);
     ui.get("routerCandidate").value="a";
     ui.click("routerAdd");
     assert.deepEqual(rows(),["b","a"]);
+    assert.equal(ui.get("routerRemove")["aria-label"],"Remove Alpha");
     ui.click("routerSave");
     const update=ui.sent.at(-1);
     assert.deepEqual(JSON.parse(JSON.stringify(update)),{type:"saveRouterSettings",ticket:update.ticket,
@@ -1314,7 +1320,8 @@ for (const client of ["editor","desktop"]) {
     ui.click("settingsDiscard");
     respond(undefined,[profiles[0],{...profiles[1],priority:["b"]}]);
     assert.deepEqual(rows(),["b"]);
-    ui.click("routerReset");
+    ui.get("routerOrderMode").value="automatic";
+    ui.get("routerOrderMode").onchange();
     assert.deepEqual(rows(),["a","b"]);
     ui.click("routerSave");
     const reset=ui.sent.at(-1);
@@ -1323,7 +1330,8 @@ for (const client of ["editor","desktop"]) {
     respond(reset);
     assert.match(ui.get("routerStatus").textContent,/Saved/);
     assert.equal(ui.get("routerSave").disabled,true);
-    moves(1)[0].onclick();
+    pick(1);
+    ui.click("routerFirst");
     assert.equal(ui.get("routerUnsaved").hidden,false);
     ui.click("routerClose");
     assert.ok(ui.get("settingsDiscardDialog").open);
@@ -1357,7 +1365,8 @@ for (const client of ["editor","desktop"]) {
     edit("subagents");
     assert.deepEqual(rows(),["small","tiny"]);
     assert.deepEqual(ui.get("routerCandidate").children.map(option=>option.value),["free"]);
-    ui.get("routerOrder").children[1].children[0].children[1].children[0].onclick();
+    ui.get("routerOrder").children[1].children[0].children[0].onchange();
+    ui.click("routerFirst");
     edit("conversation");
     assert.deepEqual(rows(),["large"]);
     assert.equal(ui.get("routerSave").disabled,false);
@@ -1371,7 +1380,8 @@ for (const client of ["editor","desktop"]) {
     profile.subagents.priority=["tiny","small"];
     respond();
     assert.equal(target.value,"subagents");
-    ui.click("routerReset");
+    ui.get("routerOrderMode").value="automatic";
+    ui.get("routerOrderMode").onchange();
     assert.deepEqual(rows(),["small","tiny"]);
     ui.click("routerSave");
     assert.deepEqual(Array.from(ui.sent.at(-1).subagentPriority),[]);
@@ -1396,7 +1406,8 @@ for (const client of ["editor","desktop"]) {
     const request=ui.sent.at(-1);
     ui.receive({type:"routerSettings",conversationKey,ticket:request.ticket,defaultProfile:"default",
       profiles:[{id:"default",pool:["a","b"],priority:[],defaultOrder:["a","b"]}]});
-    ui.get("routerOrder").children[1].children[0].children[1].children[1].onclick();
+    ui.get("routerOrder").children[1].children[0].children[0].onchange();
+    ui.click("routerUp");
     ui.receive({type:"running",conversationKey});
     assert.ok(ui.get("routerDialog").open);
     assert.equal(ui.get("routerUnsaved").hidden,false);
@@ -1810,8 +1821,10 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("permissionEdit").checked,true);
     assert.equal(ui.get("permissionRead").checked,false);
     assert.equal(ui.get("permissionFull").indeterminate,true);
+    assert.equal(ui.get("permissionSummary").textContent,"Custom · 1 of 5 allowed");
+    assert.equal(ui.get("savePermissions").textContent,"Apply to this chat");
     toggle("permissionEdit",false);
-    assert.equal(ui.get("permissionStatus").textContent,"Ask every time");
+    assert.equal(ui.get("permissionSummary").textContent,"Ask every time");
     ui.click("cancelPermissions");
     ui.click("actPermissions");
     reply();

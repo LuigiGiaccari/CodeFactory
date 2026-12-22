@@ -7,9 +7,9 @@ module.exports = async function checkCompactDialog(page, selector) {
     const dialog = page.locator(selector);
     await page.waitForFunction(()=>innerWidth===640 && innerHeight===360);
     const layout = await dialog.evaluate(element=>{
-      const body=element.querySelector(".decision-body"), close=element.querySelector(".dialog-close");
+      const body=element.querySelector(".decision-body"), heading=element.querySelector(".decision-heading");
       const footer=element.querySelector(":scope > .tools");
-      const bounds=()=>[close,footer].map(node=>[node.getBoundingClientRect().top,node.getBoundingClientRect().bottom]);
+      const bounds=()=>[heading,footer].map(node=>[node.getBoundingClientRect().top,node.getBoundingClientRect().bottom]);
       const before=bounds();
       body.scrollTop=body.scrollHeight;
       const after=bounds(), scrolled=body.scrollTop;
