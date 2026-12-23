@@ -351,6 +351,8 @@ body.side-collapsed #workspaceSidebar { display:none }
   border-radius:4px; background:var(--side-bg);
 }
 .side-session-row:has(> [aria-current="true"]) > .side-row-tools { top:auto; bottom:2px; transform:none }
+/* Allow the draft marker to wrap before it would sit beneath Pin and More. */
+#workspaceSidebar .side-session-list button[aria-current="true"] .side-draft-marker { margin-inline-end:48px }
 @media (hover:hover) {
   #projectChats li { position:relative }
   #projectChats li > .side-row-tools { position:absolute; inset-inline-end:0; border-radius:4px; background:var(--side-bg); pointer-events:none }

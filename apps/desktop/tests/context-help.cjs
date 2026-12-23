@@ -31,6 +31,22 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   await badge.waitFor();
   const badgeBox=await badge.boundingBox(), titleBox=await row.locator(".side-title").boundingBox();
   assert.ok(badgeBox.y >= titleBox.y+titleBox.height,"The selected chat's draft badge sits below its title");
+  // The selected chat can still be unread while a different window has focus.
+  const overlaps=await badge.evaluate(marker=>{
+    const button=marker.parentElement, status=button.querySelector(".side-row-status");
+    const original=status.dataset.label;
+    try {
+      return ["Unread reply","Approval needed"].filter(label=>{
+        status.dataset.label=label;
+        const badge=marker.getBoundingClientRect(), tools=button.nextElementSibling.getBoundingClientRect();
+        return badge.bottom>tools.top && badge.right>tools.left;
+      });
+    } finally {
+      if (original===undefined) delete status.dataset.label;
+      else status.dataset.label=original;
+    }
+  });
+  assert.deepEqual(overlaps,[],"Pin and More must leave the Unsent badge accessible");
   // Cross two children before the row's hover delay expires, then stay on the badge.
   await row.locator(".side-title").hover();
   await badge.hover();
