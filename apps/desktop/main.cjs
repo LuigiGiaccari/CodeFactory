@@ -598,7 +598,9 @@ async function initialize() {
       await require("./workspace-files.cjs").treeOperation(entry?.root || workspace,request,{
         trash:file=>shell.trashItem(file), reveal:file=>shell.showItemInFolder(file),
         terminal:openProjectTerminal, copyText:value=>clipboard.writeText(value),
-        attach:file=>chat.host.attachDroppedFiles([file],request.conversationKey)
+        attach:file=>request.directory
+          ? chat.host.attachSelection({kind:"text",name:"Folder · "+path.basename(file),text:file},workspace,request.conversationKey,true)
+          : chat.host.attachDroppedFiles([file],request.conversationKey)
       });
       return;
     }

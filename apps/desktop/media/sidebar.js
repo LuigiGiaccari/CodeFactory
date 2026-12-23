@@ -1788,7 +1788,7 @@
     markEditedRows();
   }
   let treeClipboard;
-  function showTreeActions(ref = "", directory = true) {
+  function showTreeActions(ref = "", directory = true, shortcut) {
     const menu = by("treeActions"), commands = by("treeCommands");
     const scope = workspaceKey, repository = treeRepository, sessionId = fileSessionId;
     const valid = () => scope === workspaceKey && repository === treeRepository && sessionId === fileSessionId;
@@ -1848,7 +1848,10 @@
     action("Add to chat",()=>perform("attach"));
     action("Copy path",()=>perform("path"));
     action("Copy relative path",()=>perform("relative"));
-    menu.showModal();
+    if (shortcut) {
+      const match = Array.from(commands.children).find(control=>control.textContent===shortcut);
+      if (match && !match.disabled) match.click();
+    } else menu.showModal();
   }
   by("treeRootActions").onclick=()=>showTreeActions();
   function fileEntry(entry) {
@@ -1872,6 +1875,14 @@
     });
     row.dataset.path = entry.path;
     row.title = entry.path;
+    row.addEventListener("keydown",event=>{
+      const key=event.key.toLowerCase();
+      const shortcut=(event.ctrlKey || event.metaKey) ? ({x:"Cut",c:"Copy",v:"Paste…"})[key] :
+        ({f2:"Rename…",delete:"Delete…"})[key];
+      if (!shortcut || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      showTreeActions(entry.path,directory,shortcut);
+    });
     row.addEventListener("contextmenu",event=>{
       event.preventDefault();
       showTreeActions(entry.path,directory);
