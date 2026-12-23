@@ -94,12 +94,15 @@ module.exports = async function verifyWorkbench(app, page) {
   await page.keyboard.press("Control+Shift+f");
   await page.locator("#sideSessionFilter").press("Escape");
   const {workspaceKey}=await page.evaluate(()=>window.codefactory.sidebarConversations());
-  const selected=await page.locator("#sessions").inputValue() || "new";
+  // The preceding transcript tests clear the selection. Resume a specific row
+  // before publishing the fixture list instead of relying on a background refresh.
+  const selected="layout-fixture";
   const sidebarSuffixes=["May totals","May refunds","June totals","June refunds"];
   await app.evaluate(({BrowserWindow},{workspaceKey,sidebarSuffixes,selected})=>{
     const target=BrowserWindow.getAllWindows().find(win=>win.webContents.getURL().endsWith("/index.html"));
     const sessions=sidebarSuffixes.map((suffix,index)=>({sessionId:index ? "related-"+index : selected,title:"Invoice reconciliation — "+suffix}));
     sessions.push({sessionId:"duplicate-a",title:"Invoice reconciliation — summary"},{sessionId:"duplicate-b",title:"Invoice reconciliation — summary"});
+    target.webContents.send("codefactory:response",{type:"resumed",sessionId:selected,history:[]});
     target.webContents.send("codefactory:response",{type:"sidebarSessions",workspaceKey,sessions});
   },{workspaceKey,sidebarSuffixes,selected});
   for (const [index,suffix] of sidebarSuffixes.entries()) {
