@@ -59,8 +59,9 @@ module.exports = async function verifyPasteAndFilters(page) {
   // The favorites response can replace the rows between Playwright calls.
   // Measure the same live row on both sides of focus in one renderer task.
   await favorite.waitFor({state:"visible"});
-  const {before,after,focused} = await favorite.evaluate(star=>{
-    const row=star.closest(".model-row");
+  const {before,after,focused} = await page.evaluate(()=>{
+    const row=document.querySelector('#modelList [data-model="quick-edit"]');
+    const star=row.querySelector(".model-star");
     const before=row.getBoundingClientRect().height;
     star.focus();
     return {before,after:row.getBoundingClientRect().height,focused:document.activeElement===star};
