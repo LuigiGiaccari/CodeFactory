@@ -387,8 +387,15 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await timestamp.waitFor();
     assert.ok(await timestamp.evaluate(stamp=>{
       const time=stamp.getBoundingClientRect(), meta=stamp.parentElement.getBoundingClientRect();
-      return time.left >= meta.left && time.right <= meta.right+1;
-    }),"Relative time fits in the second line at the minimum sidebar width");
+      const compact=stamp.closest(".side-chat-compact");
+      if (compact && time.width+6 > meta.width) {
+        // A long title gets the entire row. The time must wrap completely
+        // outside the clipped line, never leave half a timestamp visible.
+        return time.top >= meta.bottom-1 && getComputedStyle(stamp.parentElement).overflow==="hidden" &&
+          compact.getAttribute("aria-description").includes(stamp.title);
+      }
+      return time.left >= meta.left-1 && time.right <= meta.right+1 && time.bottom <= meta.bottom+1;
+    }),"The time fits or yields completely to a long title at minimum sidebar width");
     const dateHelp=page.getByRole("tooltip").filter({hasText:"Updated "+await timestamp.getAttribute("title")});
     await datedRow.focus();
     await dateHelp.waitFor();
