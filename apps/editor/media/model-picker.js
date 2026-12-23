@@ -99,8 +99,8 @@ function modelPicker(by, post, onSelect, desktop) {
 
   function desktopChoice(choice, model, name) {
     const identity = span("model-identity", "");
-    identity.append(span("model-name", name), span("model-description", model.capabilitiesText || model.description));
-    identity.append(span("model-expected", "Expected for this draft"));
+    identity.append(span("model-name", name), span("model-expected", "Expected for this draft"));
+    identity.append(span("model-description", model.capabilitiesText || model.description));
     if (name !== model.id) {
       const id = span("model-id", model.id);
       id.setAttribute("aria-hidden", "true");

@@ -919,6 +919,20 @@ function conversationActions(by,post,mailStore) {
     post("jobStart",{ticket:launchTicket,command:by("jobCommand").value,args:jobArguments(),folder:by("jobFolder").value});
   });
   click("jobCancel",()=>{clearTimeout(jobTimer);jobControls(true);post("jobCancel",{ticket:++jobTicket,id:by("jobList").value});});
+  const mailToggle=by("newMail"), inboxFirst=mailToggle.hidden===false;
+  const mailDate=new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"short"});
+  function showMailComposer(open) {
+    if (!inboxFirst) return;
+    by("mailCompose").hidden=!open;
+    mailToggle.setAttribute("aria-expanded",String(open));
+    mailToggle.textContent=open ? "Back to inbox" : by("mailText").value ? "Continue draft" : "New message";
+  }
+  if (inboxFirst) mailToggle.onclick=()=>{
+    const opening=by("mailCompose").hidden;
+    showMailComposer(opening);
+    if (opening) (mailRecipient ? by("mailText") : by("recipient")).focus();
+    else mailToggle.focus();
+  };
   function mailControls() {
     by("refreshMail").disabled=by("olderMail").disabled=!!pendingMail;
     by("sendMail").disabled=!!pendingMail || !mailRecipients.has(mailRecipient) || !by("mailText").value.trim();
@@ -966,7 +980,20 @@ function conversationActions(by,post,mailStore) {
     by("inbox").replaceChildren(...mailMessages.map(note=>{
       const row=document.createElement("article"), label=document.createElement("b"), body=document.createElement("span");
       const sender=mailRecipients.get(note.from);
-      label.textContent=(sender || "Unavailable conversation · "+note.from.slice(0,8))+" · "+note.sentAt;
+      const senderName=sender || "Unavailable conversation · "+note.from.slice(0,8);
+      label.textContent=senderName;
+      if (inboxFirst) {
+        const meta=document.createElement("div"), time=document.createElement("time");
+        meta.className="mail-meta";
+        const date=new Date(note.sentAt);
+        time.dateTime=note.sentAt;
+        time.textContent=Number.isFinite(date.getTime()) ? mailDate.format(date) : note.sentAt;
+        meta.append(label,time);
+        row.append(meta);
+      } else {
+        label.textContent+=" · "+note.sentAt;
+        row.append(label);
+      }
       body.textContent=note.text;
       const reply=document.createElement("button");
       reply.type="button"; reply.className="mail-reply";
@@ -976,9 +1003,10 @@ function conversationActions(by,post,mailStore) {
       reply.onclick=()=>{
         if (!mailRecipients.has(note.from)) return;
         addressMail(note.from);
+        showMailComposer(true);
         by("mailText").focus();
       };
-      row.append(label,body,reply);
+      row.append(body,reply);
       return row;
     }));
   }
@@ -1000,6 +1028,11 @@ function conversationActions(by,post,mailStore) {
       by("mailText").value=mailDrafts.get("") || "";
       if (owner) mailStore.select(owner,"");
       mailControls();
+      if (inboxFirst && !by("mailText").value) {
+        const returnFocus=by("mailDialog").open && by("mailCompose").contains(document.activeElement);
+        showMailComposer(false);
+        if (returnFocus) mailToggle.focus();
+      }
     }
   }
   click("mail",()=>{
@@ -1010,6 +1043,7 @@ function conversationActions(by,post,mailStore) {
       by("mailText").value=mailDrafts.get(mailRecipient) || "";
     }
     if (!pendingMail && !by("mailText").value) addressMail("");
+    showMailComposer(false);
     by("mailDialog").showModal();
     requestMail("inbox");
   });

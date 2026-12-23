@@ -76,6 +76,8 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     const expectedRow = page.locator('#modelList [data-expected="true"]');
     assert.equal(await expectedRow.getAttribute("data-model"),"sample");
     assert.equal(await expectedRow.locator(".model-choice").getAttribute("aria-pressed"),"false");
+    assert.ok(await expectedRow.locator(".model-expected").isVisible());
+    assert.ok(await page.locator("#expectedModel").isHidden());
     assert.equal(await page.locator("#modelAutomatic").getAttribute("aria-pressed"),"true");
     await choose("quick-edit");
     await page.waitForFunction(()=>document.querySelector("#models").title==="Expected model · Quick edit");
@@ -118,6 +120,11 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
       await resize(size);
       if (size[0] < 520) {
         assert.ok(await page.locator("#modelColumns").isHidden());
+        const first=choices.first();
+        await page.locator("#modelSearch").focus();
+        assert.ok(await first.locator(".model-description").isHidden());
+        await first.locator(".model-choice").focus();
+        assert.ok(await first.locator(".model-description").isVisible());
         assert.ok(await choices.first().evaluate(row=>row.querySelector(".model-price").getBoundingClientRect().top >=
           row.querySelector(".model-identity").getBoundingClientRect().bottom));
       } else {

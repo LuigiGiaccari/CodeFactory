@@ -40,7 +40,9 @@ module.exports = async function verifySettingsAndModels(page, capture) {
 
   await openSettings("routerSettings");
   const suggestion = page.locator("#suggestionModel"), close = page.locator("#routerClose");
-  await page.locator("#suggestionModel:enabled").waitFor();
+  await page.locator("#routerPreset:enabled").waitFor();
+  assert.ok(await suggestion.isHidden());
+  await page.locator("#routerSuggestions summary").click();
   await require("./compact-decision-dialog.cjs")(page,"#routerDialog");
   const original = await suggestion.inputValue();
   const other = await suggestion.locator("option").evaluateAll((choices, current) =>
@@ -52,7 +54,8 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   await close.click();
   assert.ok(await discard.isHidden());
   await openSettings("routerSettings");
-  await page.locator("#suggestionModel:enabled").waitFor();
+  await page.locator("#routerPreset:enabled").waitFor();
+  await page.locator("#routerSuggestions summary").click();
   assert.equal(await suggestion.inputValue(),other);
   await suggestion.selectOption(original);
   await saved.waitFor();
@@ -65,7 +68,7 @@ module.exports = async function verifySettingsAndModels(page, capture) {
   await close.click();
   await page.locator("#settingsDiscard").click();
   await openSettings("routerSettings");
-  await page.locator("#suggestionModel:enabled").waitFor();
+  await page.locator("#routerPreset:enabled").waitFor();
   assert.equal(await mode.inputValue(),previousMode);
   await close.click();
   if (await page.locator("#closeSettings").isVisible()) await page.locator("#closeSettings").click();

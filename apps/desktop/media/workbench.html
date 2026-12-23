@@ -204,15 +204,15 @@
     <form id="composer" aria-label="Compose a message">
       <div class="prompt-editor">
         <textarea id="prompt" aria-label="Message" aria-describedby="suggestionKeys promptHint" aria-autocomplete="list" aria-controls="mentionOptions" rows="3" maxlength="200000" placeholder="Message or @mention a file or symbol"></textarea>
+        <div id="suggestionRow" role="group" aria-label="Prompt suggestions">
+          <span id="suggestionCaption">Suggested first message</span>
+          <span id="suggestionText" hidden></span>
+          <span id="promptHint" role="status"></span>
+          <span id="suggestionKeys" hidden></span>
+          <button id="useFollowup" type="button" aria-label="Use suggested follow-up in draft" aria-describedby="suggestionText" title="Use in draft (Tab)" hidden>Use <kbd>Tab</kbd></button>
+          <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg><span>Regenerate</span></button>
+        </div>
         <button id="expandPrompt" type="button" aria-label="Expand editor" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
-      </div>
-      <div id="suggestionRow" role="group" aria-label="Prompt suggestions">
-        <span id="suggestionCaption">Suggested first message</span>
-        <span id="suggestionText" hidden></span>
-        <span id="promptHint" role="status"></span>
-        <span id="suggestionKeys" hidden></span>
-        <button id="useFollowup" type="button" aria-label="Use suggested follow-up in draft" aria-describedby="suggestionText" title="Use in draft (Tab)" hidden>Use <kbd>Tab</kbd></button>
-        <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg><span>Regenerate</span></button>
       </div>
       <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
       <div id="removedPaste" hidden><span id="removedPasteStatus" role="status"></span> <button type="button" id="undoPasteRemoval">Undo</button></div>
@@ -235,10 +235,7 @@
         </div>
         <ul id="pendingTurns" aria-label="Pending messages" hidden></ul>
       </div>
-      <div class="prompt-tools">
-        <span class="side-question-indicator">Side question</span>
-        <button id="editConversationBudget" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="Edit conversation spending limit" disabled>Cost — / —</button>
-      </div>
+      <span class="side-question-indicator">Side question</span>
       <div id="draftModelNotice" role="status" hidden></div>
       <div id="promptRecall" hidden><span role="status"><strong>Recalled prompt · Text only</strong> <span id="promptRecallDetail"></span></span> <button type="button" id="restoreRecalledDraft">Return to draft</button></div>
       <div id="routingPresetNotice" role="status" hidden></div>
@@ -279,7 +276,10 @@
             <span class="permission-summary">Permissions</span>
           </button>
           <button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog"><span id="modelLabel">Automatic model</span><span class="disclosure-arrow" aria-hidden="true"></span></button>
+        </div>
+        <div class="composer-usage" role="group" aria-label="Context and spending">
           <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage" disabled><span class="context-prefix">Next request · </span><span id="usageContextLabel">Unavailable</span></button>
+          <button id="editConversationBudget" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="Edit conversation spending limit" disabled>Cost — / —</button>
         </div>
         <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><span class="toolbar-label">Options</span><span class="disclosure-arrow" aria-hidden="true"></span></button>
         <div id="writingMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="writingTools">
@@ -359,6 +359,11 @@
       <p role="status"></p>
     </section>
   </div>
+</template>
+<template id="desktopRouterLayout">
+  <div class="router-selectors"></div>
+  <details id="routerDetails"><summary>How routing works</summary></details>
+  <details id="routerSuggestions"><summary>Suggestion model</summary></details>
 </template>
 <template id="desktopModelLayout">
   <div class="model-filter-row"></div>

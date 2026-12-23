@@ -167,7 +167,7 @@ async function initialize() {
         const sessionId = chat.host.activeSession({includeRunning:true});
         const state = settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),sessionId)];
         const savedTitle = chat.title || chat.attention?.title;
-        return {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:!savedTitle && !!chat.draftTitle,
+        return {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:chat.hasDraft,
           status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,
           unreadIndex:Number.isSafeInteger(state) ? state : undefined,markedUnread:state === "manual"};
       });
@@ -794,8 +794,9 @@ async function initialize() {
     if (msg?.type === "ready") publishTabs();
     if (msg?.type === "draftTabTitle") {
       if (msg.conversationKey === chat.tabLocation && typeof msg.title === "string" && msg.title.length <= 160 &&
-          msg.title !== chat.draftTitle) {
+          typeof msg.hasDraft === "boolean" && (msg.title !== chat.draftTitle || msg.hasDraft !== chat.hasDraft)) {
         chat.draftTitle = msg.title;
+        chat.hasDraft = msg.hasDraft;
         publishTabs();
       }
     } else if (msg?.type === "readReply") {
@@ -1248,6 +1249,7 @@ async function initialize() {
       if (msg.type === "location" && msg.conversationKey !== chat.tabLocation) {
         chat.tabLocation = msg.conversationKey;
         chat.draftTitle = "";
+        chat.hasDraft = false;
       }
       if (msg.type === "ready" || msg.type === "sidebarSessions") {
         if (msg.sessions) msg = {...msg,sessions:msg.sessions.map(row=>withReadState(row,chat.projectId(),chatLocation(chat)))};
