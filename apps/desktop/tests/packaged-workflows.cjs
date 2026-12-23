@@ -375,6 +375,7 @@ async function main() {
     assert.equal(await attention.locator("li").count(),0);
     await attention.locator("#sideNextDecision").click();
     await refused.getByRole("button",{name:"Run once"}).waitFor();
+    assert.ok(await nativeReview.evaluate(win => win.isVisible()));
     await refused.getByRole("button",{name:"Review later"}).click();
     await page.locator("#openConversationTabs [role=tab]:not([aria-selected=true])").click();
     await attention.locator("summary").click();

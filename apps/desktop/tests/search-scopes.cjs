@@ -160,6 +160,7 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   assert.equal(await input.inputValue(),term);
   assert.equal(await page.locator("#projectSearchMore").isVisible(),false);
   const nav=page.locator("#chatSearchNavigation");
+  const batchId=await hits.nth(60).getAttribute("data-chat");
   await hits.nth(60).press("Enter");
   // The title result counts in the list, but only messages in the transcript.
   await nav.getByText("Match 60 of 72",{exact:true}).waitFor();
@@ -220,4 +221,5 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   await scope.selectOption("");
   await input.fill("");
   console.log("Projects returned to the exact second-page result and navigated all three occurrences within a task worktree.");
+  return batchId;
 };

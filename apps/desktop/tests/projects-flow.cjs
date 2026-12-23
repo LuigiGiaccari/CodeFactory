@@ -210,10 +210,13 @@ module.exports = async function verifyProjects(app,page,home) {
   assert.equal(await hit.getAttribute("data-message-index"),"17");
   assert.equal(await page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"reference pressure");
   await page.getByRole("button",{name:"Load messages between these turns"}).waitFor();
-  await require("./search-scopes.cjs").projectSearch(page,{home:projectHome(home,{id}),first,second});
+  const batchId = await require("./search-scopes.cjs").projectSearch(page,{home:projectHome(home,{id}),first,second});
   await search.fill("");
   await folders.getByTitle(first,{exact:true}).click();
   await folders.locator('[aria-current="true"]').filter({hasText:"calibration"}).waitFor();
+  // The second-page search result replaced calibration as this folder's last chat.
+  await page.waitForFunction(id => document.getElementById("sessions").value === id,batchId);
+  await chats.locator('button[data-chat="'+calibrationId+'"]').click();
   await page.locator('#chat article[data-role="user"]').getByText("Review the calibration",{exact:true}).waitFor();
   const draft = "Which calibration table needs review?";
   await page.locator("#projectNewChat").click();
