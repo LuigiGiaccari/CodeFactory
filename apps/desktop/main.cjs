@@ -112,7 +112,7 @@ async function initialize() {
     workspaceIdentity, projectLocations, projectSessions, conversationSearchPage, searchProjectSessions, filedProjectHistory, publicLocations, sameFolder, unavailableFolders, reconnectProjectFolder,
     removeProjectFolder, undoProjectFolderRemoval} = require("./projects.cjs");
   const {listDirectory, previewFile, findFiles, findText, resolveLocations,searchRepositories,findInRepositories,
-    attachmentRange,attachmentSource} = require("./workspace-files.cjs");
+    attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot} = require("./workspace-files.cjs");
   await fs.mkdir(data, { recursive: true });
   const settingsFile = path.join(data, "settings.json");
   const {publishFile} = await import(pathToFileURL(path.join(__dirname,"engine/private-json.js")).href);
@@ -172,19 +172,24 @@ async function initialize() {
     });
   }
   function publishTabs() {
+    const all = [...conversations.values()].filter(chat=>activeByWindow.has(chat.win) && !chat.contents.isDestroyed()).map(chat=>{
+      const sessionId = chat.host.activeSession({includeRunning:true});
+      const location = chatLocation(chat), projectId = chat.projectId();
+      const state = settings.unreadReplies?.[replyKey(projectId,location,sessionId)];
+      const savedTitle = chat.title || chat.attention?.title;
+      return {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:chat.hasDraft,
+        status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,
+        windowId:chat.win.id,project:settings.projects?.find(item=>item.id===projectId)?.name,
+        folder:location.folder,tree:location.treeLabel,
+        unreadIndex:Number.isSafeInteger(state) ? state : undefined,markedUnread:state === "manual"};
+    });
     for (const [win,active] of activeByWindow) {
       const members = tabsIn(win);
-      const tabs = members.map(chat => {
-        const sessionId = chat.host.activeSession({includeRunning:true});
-        const state = settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),sessionId)];
-        const savedTitle = chat.title || chat.attention?.title;
-        return {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:chat.hasDraft,
-          status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,
-          unreadIndex:Number.isSafeInteger(state) ? state : undefined,markedUnread:state === "manual"};
-      });
+      const tabs = all.filter(tab=>tab.windowId===win.id);
+      const otherTabs = all.filter(tab=>tab.windowId!==win.id);
       for (const chat of members) {
         const peerRunning = [...conversations.values()].some(other => other.host.isRunning() && sameSavedChat(chat,other));
-        chat.send({type:"conversationTabs",tabs,current:chat.contents.id,active:active.contents.id,peerRunning});
+        chat.send({type:"conversationTabs",tabs,otherTabs,current:chat.contents.id,active:active.contents.id,peerRunning});
       }
     }
   }
@@ -571,6 +576,7 @@ async function initialize() {
       return {projects:current.projects.map(item => item.id === project.id ? {...item,name} : item)};
     });
     for (const other of conversations.values()) other.reportSetup();
+    publishTabs();
   });
   async function checkReadRoot(root) {
     if (path.relative(await fs.realpath(root),root) !== "") throw Error("The selected repository has moved.");
@@ -598,6 +604,9 @@ async function initialize() {
     if (entry.repository) await checkReadRoot(entry.root);
     return entry;
   }
+  function diffLabel(entry,request) {
+    return [entry?.repositoryLabel,request.subfolder,request.path].filter(Boolean).join("/");
+  }
   ipcMain.handle("codefactory:files", async (event, request) => {
     const chat = fromChat(event);
     const workspace = publishedWorkspace(chat);
@@ -624,7 +633,8 @@ async function initialize() {
       if (typeof name !== "string" || !name || !range ||
           !["staged","unstaged","untracked"].includes(kind)) throw Error("Reopen the change to add it.");
       const entry = request.repository && await readRepository(chat,workspace,request);
-      const label = (entry ? entry.repositoryLabel+"/" : "")+name;
+      if (request.subfolder) await diffRepositoryRoot(entry?.root || workspace,request.subfolder);
+      const label = diffLabel(entry,request);
       const text = label+" ("+kind+")\n"+hunk;
       if (Buffer.byteLength(text) > 64*1024) throw Error("This change exceeds the 64 KiB text attachment limit.");
       await chat.host.attachSelection({kind:"text",name:"Diff · "+label+" · "+kind+" · "+range[1],text},workspace,request.conversationKey,true);
@@ -637,18 +647,26 @@ async function initialize() {
       chat[slot] = controller;
       try {
         const entry = request.repository && await readRepository(chat,workspace,request);
-        const root = entry?.root || workspace;
-        const result = request.action === "treeChanges" ? await listProjectDiffs(root,controller.signal) :
-          request.action === "projectDiffs" ? await listProjectDiffGroups(root,controller.signal) :
+        const folder = entry?.root || workspace;
+        const root = request.subfolder ? await diffRepositoryRoot(folder,request.subfolder) : folder;
+        let result;
+        if (request.action === "projectDiffs") {
+          try { result = await listProjectDiffGroups(root,controller.signal); }
+          catch (error) {
+            if (request.subfolder || error.code !== "NOT_A_WORK_TREE") throw error;
+            result = await discoverDiffRepositories(folder,controller.signal);
+          }
+        } else result = request.action === "treeChanges" ? await listProjectDiffs(root,controller.signal) :
           await readProjectDiff(root,request.kind,request.path,controller.signal);
         if (request.action === "projectDiff" && result.diff) {
-          const label=(entry ? entry.repositoryLabel+"/" : "")+request.path+" ("+request.kind+")\n";
+          const label=diffLabel(entry,request)+" ("+request.kind+")\n";
           // Use the same normalized snapshot that the review sends, including its repository and line range.
           const hunks=result.diff.replace(/\n$/,"").split(/\r?\n/).join("\n").split(/\n(?=@@ -\d)/);
           result.hunkKeys=hunks.filter(hunk=>hunk.startsWith("@@ -")).map(hunk=>
             createHash("sha256").update(label+hunk).digest("hex"));
         }
         if (entry) await readRepository(chat,workspace,request);
+        if (request.subfolder) await diffRepositoryRoot(folder,request.subfolder);
         controller.signal.throwIfAborted();
         if (workspace !== publishedWorkspace(chat) || request.workspaceKey !== chat.workspaceKey)
           throw Error("The project changed. Open the diff again.");
@@ -1227,7 +1245,7 @@ async function initialize() {
   });
   ipcMain.handle("codefactory:search-project", async (event, id, query, scope, continuation) => {
     const chat = fromChat(event);
-    if (!chat || chat.projectId() !== id) throw Error("Choose a project to search its conversations.");
+    if (!chat) throw Error("Choose a project to search its conversations.");
     chat.projectSearch?.abort();
     if (!query) return {rows:[],missing:[],truncated:false};
     const project = projectById(settings,id), home = projectHome(dataHome(),project);
@@ -1237,6 +1255,14 @@ async function initialize() {
       const key = JSON.stringify([id,query,scope]);
       const cursor = searchContinuation(chat,"projectSearchPage",key,continuation);
       const catalog = filedProjectHistory(await sidebarGroups(),id);
+      // Following a filed result opens its original journal. Keep searching the
+      // project that lists it only while this exact chat is still filed there.
+      if (chat.projectId() !== id) {
+        const {folder,treeId}=chatLocation(chat);
+        const sessionId=chat.host.activeSession({includeRunning:true});
+        if (!catalog.sessions.some(row=>row.sessionId===sessionId && row.projectId===(chat.projectId() ?? null) &&
+            row.folder===folder && row.treeId===treeId)) throw Error("Choose a project to search its conversations.");
+      }
       const results = await searchProjectSessions(project,home,query,controller.signal,searchSessions,worktreeActions({home}).worktrees,scope,cursor,catalog);
       controller.signal.throwIfAborted();
       results.rows = results.rows.map(row=>withReadState(row));

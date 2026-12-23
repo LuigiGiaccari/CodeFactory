@@ -1,4 +1,4 @@
-function createProjectsPane(by, api, showProjects, openChat, renameButton, actionsButton) {
+function createProjectsPane(by, api, showProjects, openChat, renameButton, actionsButton, navigation) {
   const projectList = by("projectList"), folders = by("projectFolders"), chats = by("projectChats");
   const dialog = by("newProjectDialog"), name = by("newProjectName");
   const status = by("projectChatStatus");
@@ -7,7 +7,8 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
   const undoFolder = by("undoProjectFolder"), folderStatus = by("projectFolderStatus");
   const search = by("projectChatSearch");
   const searchScope = by("projectSearchScope"), more = by("projectSearchMore");
-  let continuation;
+  const pane = by("sideProjectsPane");
+  let continuation, pages=0, results=[], restore, setup, sourceProject;
   let project, workspace, sessionId, historyRequest = 0, visible = false, running = false;
   let searchTimer, pendingSearch, openFirst = false;
   let missing = new Set();
@@ -54,14 +55,52 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     by("projectNewChat").disabled = unavailable;
     by("projectMultiChat").disabled = (project?.folders.filter(path=>!missing.has(path)).length ?? 0)<2;
   }
-  function snippetText(node,snippet) {
-    const mark = document.createElement("mark");
-    mark.textContent = snippet.match;
-    node.replaceChildren(snippet.prefix,mark,snippet.suffix);
+  function openHit(chat,occurrence=0) {
+    const owner=chat.projectId;
+    const searchContext=Number.isSafeInteger(chat.index) ? {
+      projectId:project.id,scope:searchScope.value,query:search.value,pages,
+      top:visible ? pane.scrollTop : navigation.current()?.top || 0,
+      group:navigation.searchGroupKey(chat),occurrence
+    } : undefined;
+    api.postMessage({type:owner ? "openProject" : "openSidebarConversation",id:owner,folder:chat.folder,
+      sessionId:chat.sessionId,treeId:chat.treeId,focusIndex:chat.index,focusText:chat.snippet?.match,searchContext});
+    openChat();
   }
   function cancelSearch() {
     if (pendingSearch) void api.searchProject(pendingSearch.id,"").catch(() => {});
     pendingSearch = undefined;
+  }
+  function focusResult(context) {
+    const index=results.findIndex(row=>row.index===context.index && navigation.searchGroupKey(row)===context.group);
+    const target=chats.children[index]?.firstElementChild || search;
+    pane.scrollTop=context.top;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"nearest"});
+  }
+  function resume(context) {
+    // A filed chat can open its journal in a different project. Keep the
+    // search rooted in the project that listed it, without moving the chat.
+    sourceProject=context.projectId;
+    if (project?.id!==sourceProject && setup) setSetup(setup);
+    search.value=context.query;
+    if (context.scope && ![...searchScope.options].some(option=>option.value===context.scope))
+      searchScope.add(new Option("Search location",context.scope));
+    searchScope.value=context.scope;
+    restore=context;
+    results=[];
+    void refreshHistory();
+  }
+  function back(context) {
+    context.returning=true;
+    showProjects();
+    if (!restore) focusResult(context);
+  }
+  function leaveSource() {
+    if (!sourceProject) return false;
+    sourceProject=undefined;
+    if (project?.id===setup.projectId) return false;
+    setSetup(setup);
+    return true;
   }
   function renderFolders() {
     const focused = document.activeElement.dataset;
@@ -118,18 +157,30 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     if (continuation && !pendingSearch) void refreshHistory(true);
   };
   async function refreshHistory(append = false) {
+    const reading=navigation.current();
+    if (!append && reading && !restore) return;
     if (!append) { more.hidden = true; continuation = undefined; }
     more.setAttribute("aria-disabled",String(append));
     const ticket = ++historyRequest;
     clearTimeout(searchTimer);
     searchTimer = undefined;
-    if (!project || !visible) { cancelSearch(); return; }
+    if (!project || (!visible && !reading && !restore)) { cancelSearch(); return; }
     const query = search.value.trim();
     const scope = searchScope.value ? JSON.parse(searchScope.value) : undefined;
     if (!query) cancelSearch();
     try {
       if (query) pendingSearch = {id:project.id,ticket};
       const result = query ? await api.searchProject(project.id,query,scope,append ? continuation : undefined) : await api.projectSessions(project.id);
+      // Continuations belong to one window. Replay loaded pages when a hit
+      // opens in a different tab, retaining the originating location filter.
+      let loaded=append ? pages+1 : 1;
+      while (ticket===historyRequest && result.continuation && loaded<restore?.pages) {
+        const next=await api.searchProject(project.id,query,scope,result.continuation);
+        result.rows.push(...next.rows);
+        result.continuation=next.continuation;
+        result.truncated=next.truncated;
+        loaded++;
+      }
       if (ticket !== historyRequest) return;
       updateSearchLocations(result.locations);
       let sessions = query ? result.rows : result.sessions;
@@ -142,18 +193,17 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       const focused = chats.contains(document.activeElement) && document.activeElement.dataset;
       const nextIndex = append ? chats.childElementCount : 0;
       const focusNext = append && document.activeElement === more;
-      if (!append) chats.replaceChildren();
+      if (!append) { chats.replaceChildren(); results=[]; }
+      pages=loaded;
       const prefixes = !query && conversationTitlePrefixes(sessions.map(chat=>chat.title || "Untitled conversation"));
       // The Folders section above already identifies a project's only location.
       const sharedFolder = project.folders.length === 1 && result.locations.length === 1 ? project.folders[0] : undefined;
       for (const chat of sessions) {
         const title = chat.title || "Untitled conversation";
         const owner = chat.projectId === undefined ? project.id : chat.projectId;
-        const button = row(chats,title,() => {
-          api.postMessage({type:owner ? "openProject" : "openSidebarConversation",id:owner,folder:chat.folder,sessionId:chat.sessionId,treeId:chat.treeId,
-            focusIndex:chat.index,focusText:chat.snippet?.match});
-          openChat();
-        },owner === project.id && chat.sessionId === sessionId && chat.folder === workspace);
+        const hit={...chat,projectId:owner};
+        if (query) results.push(hit);
+        const button = row(chats,title,()=>openHit(hit),owner === project.id && chat.sessionId === sessionId && chat.folder === workspace);
         button.disabled = false;
         if (prefixes) {
           setSidebarTitle(button.firstChild,title,prefixes.get(title));
@@ -174,11 +224,15 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         const moreActions = actions.querySelector("[data-action-key]");
         if (moreActions.dataset.actionKey === focused?.actionKey) moreActions.focus({preventScroll:true});
         if (chat.snippet) {
-          if (chat.index === undefined) snippetText(button.firstChild,chat.snippet);
+          if (chat.index === undefined) {
+            button.firstChild.replaceChildren();
+            navigation.matchText(button.firstChild,chat.snippet);
+          }
           else {
             const snippet = document.createElement("span");
             snippet.className = "project-snippet";
-            snippetText(snippet,chat.snippet);
+            if (chat.snippet.occurrences) snippet.append(chat.snippet.occurrences+" matches · ");
+            navigation.matchText(snippet,chat.snippet);
             button.append(snippet);
           }
         }
@@ -187,21 +241,33 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       continuation = result.continuation;
       more.hidden = !continuation;
       if (focusNext) chats.children[nextIndex]?.firstElementChild?.focus({preventScroll:true});
-      const count = chats.childElementCount;
+      const count = query ? navigation.matchCount(results) : chats.childElementCount;
       if (!count && (scope ? missing.has(scope.folder) : missing.size)) status.textContent = "Reconnect an unavailable folder to see its conversations.";
       else if (!query) status.textContent = sessions.length ? "" : scope ? "No conversations in this location." : "No conversations in this project yet.";
       else if (result.truncated) status.textContent = count + " matches shown.";
       else status.textContent = count ? count + (count === 1 ? " match" : " matches") :
         "No matching conversations in this project.";
+      if (restore) {
+        pane.scrollTop=restore.top;
+        if (restore.returning) focusResult(restore);
+        restore=undefined;
+      }
       if (query && openFirst && document.activeElement === search) chats.querySelector("button:enabled")?.click();
     } catch (error) {
       if (ticket === historyRequest) status.textContent = error.message || "Could not load project conversations.";
     } finally {
       if (pendingSearch?.ticket === ticket) pendingSearch = undefined;
-      if (ticket === historyRequest) { openFirst = false; more.removeAttribute("aria-disabled"); }
+      if (ticket === historyRequest) {
+        openFirst = false;
+        more.removeAttribute("aria-disabled");
+        if (navigation.current()) navigation.updateSearchNavigation();
+      }
     }
   }
   search.oninput = () => {
+    navigation.clear();
+    restore=undefined;
+    if (!search.value.trim() && leaveSource()) return;
     more.hidden = true; continuation = undefined;
     ++historyRequest;
     openFirst = false;
@@ -212,6 +278,8 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     searchTimer = setTimeout(refreshHistory,140);
   };
   searchScope.onchange = () => {
+    navigation.clear();
+    restore=undefined;
     cancelSearch();
     openFirst = false;
     chats.replaceChildren();
@@ -232,14 +300,19 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     event.preventDefault();
   });
   function setSetup(message) {
+    setup=message;
     const items = message.projects || [];
     const previousId = project?.id;
-    project = items.find(item => item.id === message.projectId);
-    workspace = message.workspace;
+    project = items.find(item => item.id === (sourceProject || message.projectId));
+    workspace = project?.id===message.projectId ? message.workspace : project?.lastFolder;
     const focus = projectList.contains(document.activeElement) && document.activeElement.dataset;
     projectList.replaceChildren();
     for (const item of items) {
-      const button = row(projectList,item.name,() => api.postMessage({type:"openProject",id:item.id}),item.id === project?.id);
+      const button = row(projectList,item.name,() => {
+        sourceProject=undefined;
+        navigation.clear();
+        api.postMessage({type:"openProject",id:item.id});
+      },item.id === project?.id);
       button.dataset.key = item.id;
       button.title = item.name;
       const edit = renameButton({projectId:item.id},item.name);
@@ -354,7 +427,12 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     if (message.type === "desktopSetup") setSetup(message);
     if (message.type === "sidebarHistoryChanged" && project) void refreshHistory();
     if (message.type === "ready" || message.type === "clear" || message.type === "resumed") {
+      // The ready event follows resumed and belongs to the same journal. It
+      // must not replace the search with the journal owner's project history.
+      if (message.type==="ready" && sourceProject && message.sessionId===sessionId) return;
       sessionId = message.sessionId;
+      if (message.searchContext?.projectId) return;
+      if (leaveSource()) return;
       void refreshHistory();
     }
     if (message.type === "running" || message.type === "finished" || (message.type === "error" && !message.background)) {
@@ -364,9 +442,18 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     }
   });
   window.addEventListener("focus",() => void refreshHistory());
-  return function setVisible(next) {
-    if (visible === next) return;
-    visible = next;
-    void refreshHistory();
+  return {
+    openHit,resume,back,
+    messages:()=>results.filter(row=>Number.isSafeInteger(row.index)).map(hit=>({group:hit,hit})),
+    get continuation(){ return continuation; },
+    get pending(){ return !!pendingSearch; },
+    loadMore:()=>refreshHistory(true),
+    setVisible(next) {
+      if (visible === next) return;
+      visible = next;
+      if (visible && sourceProject && search.value.trim()) return;
+      if (!visible && !navigation.current() && leaveSource()) return;
+      void refreshHistory();
+    }
   };
 }

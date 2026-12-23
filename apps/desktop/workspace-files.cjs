@@ -40,6 +40,57 @@ function readableError(error, missing = "The workspace path no longer exists. Re
   return error;
 }
 
+// Discover normal checkouts, without following a .git link or gitfile to metadata
+// outside the selected folder. Never invoke Git in every folder in a workspace.
+async function repositoryMarker(folder) {
+  const marker = path.join(folder,".git");
+  const stat = await fs.lstat(marker).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  if (!stat) return "absent";
+  if (!stat.isDirectory() || stat.isSymbolicLink() || path.relative(marker,await fs.realpath(marker)))
+    return "linked";
+  return (await fs.lstat(path.join(marker,"HEAD"))).isFile() ? "repository" : "invalid";
+}
+
+async function discoverDiffRepositories(workspace,signal) {
+  const repositories = [], parents = [""];
+  let scanned = 0, folders = 0, limited = false;
+  // Breadth first so a large build folder cannot hide its siblings.
+  scan: for (const parent of parents) {
+    let dir;
+    try { dir = await fs.opendir((await locate(workspace,parent,true)).file); }
+    catch (error) {
+      if (!parent) throw readableError(error);
+      continue;
+    }
+    for await (const entry of dir) {
+      signal?.throwIfAborted();
+      if (++scanned > scanLimit) { limited = true; break scan; }
+      if (!entry.isDirectory() || entry.isSymbolicLink() || !allowedName(entry.name)) continue;
+      if (++folders > entryLimit) { limited = true; break scan; }
+      const ref = parent ? parent+"/"+entry.name : entry.name;
+      try {
+        const {file} = await locate(workspace,ref,true);
+        const marker = await repositoryMarker(file);
+        if (marker === "repository") repositories.push(ref);
+        else if (marker === "absent" && !parent) parents.push(ref);
+      } catch { /* Skip inaccessible entries and folders removed during the scan. */ }
+    }
+  }
+  return {repositories:repositories.sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),limited};
+}
+
+async function diffRepositoryRoot(workspace,ref) {
+  if (typeof ref !== "string" || !ref || ref.split("/").length > 2)
+    throw Error("Choose a repository inside the current folder.");
+  try {
+    const {file} = await locate(workspace,ref,true);
+    if (await repositoryMarker(file) === "repository") return file;
+  } catch (error) { throw readableError(error); }
+  throw Error("The selected repository is unavailable. Refresh file diffs.");
+}
+
 function takeCursor(token) {
   const held = cursors.get(token);
   if (!held) return;
@@ -432,4 +483,4 @@ async function attachmentSource(workspace,item,readTextPage,readImage) {
 }
 
 module.exports = {treeOperation,listDirectory, previewFile, findFiles, findText, resolveLocations, searchRepositories,findInRepositories,
-  attachmentRange,attachmentSource};
+  attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot};

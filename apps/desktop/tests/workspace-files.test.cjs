@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const {listDirectory, previewFile, findFiles, findText, searchRepositories, findInRepositories,
-  attachmentRange,attachmentSource} = require("../workspace-files.cjs");
+  attachmentRange,attachmentSource,discoverDiffRepositories,diffRepositoryRoot} = require("../workspace-files.cjs");
 
 async function fixture(t) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"cf-tree-"));
@@ -14,6 +14,28 @@ async function fixture(t) {
   await fs.mkdir(other);
   return {workspace,other};
 }
+
+test("diff discovery finds checkouts two levels deep and rejects linked, missing and out-of-scope roots", async t => {
+  const {workspace,other} = await fixture(t);
+  const link=process.platform==="win32" ? "junction" : "dir";
+  for (const root of [other,...["North","team/South","team/group/deep","North/sub"].map(ref=>path.join(workspace,ref))]) {
+    await fs.mkdir(path.join(root,".git"),{recursive:true});
+    await fs.writeFile(path.join(root,".git","HEAD"),"ref: refs/heads/main\n");
+  }
+  await fs.symlink(other,path.join(workspace,"alias"),link);
+  await fs.mkdir(path.join(workspace,"metadata"));
+  await fs.symlink(path.join(other,".git"),path.join(workspace,"metadata",".git"),link);
+  await fs.mkdir(path.join(workspace,"external"));
+  await fs.writeFile(path.join(workspace,"external",".git"),"gitdir: "+path.join(other,".git"));
+  assert.deepEqual(await discoverDiffRepositories(workspace),{repositories:["North","team/South"],limited:false});
+  assert.equal(await diffRepositoryRoot(workspace,"team/South"),await fs.realpath(path.join(workspace,"team","South")));
+  for (const ref of ["",other,"../other","alias","metadata","external","team/group/deep","team/.git"])
+    await assert.rejects(diffRepositoryRoot(workspace,ref));
+  await fs.rename(path.join(workspace,"North"),path.join(workspace,"West"));
+  await fs.symlink(other,path.join(workspace,"North"),link);
+  await assert.rejects(diffRepositoryRoot(workspace,"North"),/Linked/);
+  await assert.rejects(discoverDiffRepositories(workspace,AbortSignal.abort()),{name:"AbortError"});
+});
 
 test("directories list one level, sorted folders first, with scope-relative paths", async t => {
   const {workspace,other} = await fixture(t);
