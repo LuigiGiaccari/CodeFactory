@@ -175,9 +175,12 @@ async function initialize() {
     const all = [...conversations.values()].filter(chat=>activeByWindow.has(chat.win) && !chat.contents.isDestroyed()).map(chat=>{
       const sessionId = chat.host.activeSession({includeRunning:true});
       const location = chatLocation(chat), projectId = chat.projectId();
-      const state = settings.unreadReplies?.[replyKey(projectId,location,sessionId)];
+      const key = replyKey(projectId,location,sessionId);
+      const state = settings.unreadReplies?.[key];
+      const result = chat.tabResult?.key === key ? chat.tabResult : undefined;
       const savedTitle = chat.title || chat.attention?.title;
       return {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:chat.hasDraft,
+        outcome:result?.outcome,reviewed:result?.reviewed,
         status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,
         windowId:chat.win.id,project:settings.projects?.find(item=>item.id===projectId)?.name,
         folder:location.folder,tree:location.treeLabel,
@@ -1126,11 +1129,24 @@ async function initialize() {
       return [row];
     })}));
     const active = new Map();
+    let tabsChanged = false;
     for (const [index,chat] of peers.entries()) {
       if (chat.win.isDestroyed()) continue;
       const location = {...chatLocation(chat),projectId:chat.projectId() ?? null,sessionId:chat.host.activeSession({includeRunning:true})};
       const key = rowKey(location.projectId,roots[index],location.sessionId), row = saved.get(key);
       if (!row && !chat.attention) continue;
+      if (row) {
+        row.open = true;
+        // Reuse the sidebar's saved outcome and review marker. Plain history
+        // snapshots only carry titles and cannot distinguish these states.
+        const key = replyKey(location.projectId,location,location.sessionId);
+        const {outcome,reviewed} = row;
+        const previous = chat.tabResult;
+        if (previous?.key !== key || previous.outcome !== outcome || previous.reviewed !== reviewed) {
+          chat.tabResult = {key,outcome,reviewed};
+          tabsChanged = true;
+        }
+      }
       if (row && chat.attention) row.status = chat.attention.status;
       if (row && chat.hasDraft) row.hasDraft = true;
       const activeKey = row ? key : chat.contents.id;
@@ -1142,6 +1158,7 @@ async function initialize() {
       active.set(activeKey,{...location,...row,sessionId:row?.sessionId,windowId:chat.contents.id,currentWindow:chat === origin,
         title:row?.title || chat.attention?.title || "New conversation",status:chat.attention?.status || "Open"});
     }
+    if (tabsChanged) publishTabs();
     return {workspaceKey,unassigned:standalone.sessions,projects,active:[...active.values()],archived};
   });
   // Build an on-demand catalogue. Ordinary composer text stays in the renderer,
@@ -1726,6 +1743,7 @@ async function initialize() {
         if (msg.type === "finished") {
           chat.attention = undefined;
           const id = host.activeSession();
+          if (id) chat.tabResult = {key:replyKey(chat.projectId(),chatLocation(chat),id),outcome:msg.outcome};
           const index = msg.outcome === "complete" ? msg.replyIndex : undefined;
           if (id && (Number.isSafeInteger(index) || Number.isSafeInteger(settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),id)])))
             void trackAction("unreadReply",storeReadState(chat.projectId(),chatLocation(chat),id,index)).catch(error =>

@@ -3,6 +3,20 @@ function createFileTabs(by,storage,open) {
   const pinGlyph=by("sideTabPin");
   const keyOf=location=>JSON.stringify([location.repository || "",location.path]);
   const basename=path=>path.split(/[\\/]/).at(-1);
+  const folder=by("readerFolder");
+  let folderPath="";
+  function fitFolder() {
+    const clip=folder.parentElement;
+    if (!clip.clientWidth) return;
+    folder.textContent=folderPath;
+    if (clip.scrollWidth<=clip.clientWidth) return;
+    const parts=folderPath.split(" / ");
+    folder.textContent=parts.length>1 ? "… / "+parts.at(-1) : "…";
+    if (clip.scrollWidth>clip.clientWidth) folder.textContent="…";
+  }
+  const pathObserver=new ResizeObserver(fitFolder);
+  pathObserver.observe(by("readerIdentity"));
+  pathObserver.observe(by("sidePreviewHeader"));
   function tabLabel(location,list) {
     const name=basename(location.path);
     const peers=list.filter(other=>other!==location && basename(other.path)===name);
@@ -58,11 +72,10 @@ function createFileTabs(by,storage,open) {
       const folders=current.path.split(/[\\/]/);
       const filename=folders.pop();
       const root=current.repositoryLabel || by("sideFileWorkspace").dataset.primaryLabel;
-      const folder=[root,...folders].filter(Boolean).join(" / ");
       by("readerFilename").textContent=filename;
-      by("readerFilename").title=current.path;
-      by("readerFolder").textContent=folder;
-      by("readerFolder").title=folder;
+      folderPath=folder.textContent=[root,...folders].filter(Boolean).join(" / ");
+      by("readerFullPath").textContent=[root,current.path].filter(Boolean).join(" / ");
+      fitFolder();
     }
     const focused=strip.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
     const focusKey=list.some(item=>keyOf(item)===focused) ? focused :

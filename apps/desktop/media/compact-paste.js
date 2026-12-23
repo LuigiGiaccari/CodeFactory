@@ -47,9 +47,88 @@ function pasteLabel(id) {
   return "["+id+"]";
 }
 
+// Paint only the backgrounds underneath the native textarea. The same text
+// and line wrapping keep its caret, selection and undo history authoritative.
+function pasteReferences(prompt,list,ink,tip) {
+  if (!window.ResizeObserver) return ()=>{};
+  let active, composing=false;
+  function clear() {
+    if (!active) return;
+    active.mark.classList.remove("active");
+    active.row.classList.remove("active");
+    active=undefined;
+    tip.hidePopover();
+  }
+  function preview(mark) {
+    if (mark===active?.mark) return;
+    clear();
+    if (!mark || composing) return;
+    const row=list.querySelector('[data-paste-id="'+mark.dataset.reference+'"]');
+    active={mark,row};
+    mark.classList.add("active");
+    row.classList.add("active");
+    tip.showPopover();
+    tip.textContent=mark.textContent+" "+row.querySelector(".paste-name").textContent;
+    const rect=prompt.getBoundingClientRect();
+    tip.style.left=Math.max(8,Math.min(mark.getBoundingClientRect().left,innerWidth-tip.offsetWidth-8))+"px";
+    tip.style.top=Math.max(8,rect.top-tip.offsetHeight-6)+"px";
+  }
+  function scroll() {
+    if (ink.hidden) return;
+    ink.scrollTop=prompt.scrollTop;
+    ink.scrollLeft=prompt.scrollLeft;
+  }
+  new ResizeObserver(()=>{
+    ink.style.width=prompt.clientWidth+"px";
+    ink.style.height=prompt.clientHeight+"px";
+    scroll();
+  }).observe(prompt);
+  prompt.addEventListener("scroll",()=>{clear(); scroll();});
+  prompt.addEventListener("pointermove",event=>{
+    if (ink.hidden || event.buttons) return;
+    // The textarea stays on top for native click, drag and selection.
+    preview(document.elementsFromPoint(event.clientX,event.clientY).find(el=>el.parentElement===ink));
+  });
+  for (const type of ["pointerleave","pointerdown","blur"]) prompt.addEventListener(type,clear);
+  prompt.addEventListener("compositionstart",()=>{composing=true; clear();});
+  prompt.addEventListener("compositionend",()=>{composing=false;});
+  prompt.addEventListener("keydown",event=>{if (event.key==="Escape") clear();});
+  prompt.addEventListener("selectionchange",()=>{
+    if (ink.hidden || document.activeElement!==prompt || composing) return;
+    const at=prompt.selectionStart;
+    preview(at===prompt.selectionEnd ? [...ink.children].find(mark=>
+      at>Number(mark.dataset.start) && at<Number(mark.dataset.start)+mark.textContent.length) : undefined);
+  });
+  for (const type of ["pointerover","focusin"]) list.addEventListener(type,event=>{
+    const summary=event.target.closest("summary");
+    if (summary) preview(ink.querySelector('[data-reference="'+summary.parentElement.dataset.pasteId+'"]'));
+  });
+  for (const type of ["pointerout","focusout"]) list.addEventListener(type,event=>{
+    if (!event.target.closest("summary")?.contains(event.relatedTarget)) clear();
+  });
+  return (display,blocks)=>{
+    clear();
+    ink.hidden=!blocks.length;
+    ink.replaceChildren();
+    if (ink.hidden) return;
+    let at=0;
+    for (const block of blocks) {
+      const mark=document.createElement("span");
+      mark.dataset.reference=block.id;
+      mark.dataset.start=block.start;
+      mark.textContent=block.label;
+      ink.append(display.slice(at,block.start),mark);
+      at=block.start+block.label.length;
+    }
+    ink.append(display.slice(at),display.endsWith("\n") ? "\u200b" : "");
+    scroll();
+  };
+}
+
 // The textarea edits the short display. Positions, never a search for label
 // text, identify each paste so literal copies of labels stay literal.
 function compactPasteControls(prompt,list,status,by) {
+  const paint=pasteReferences(prompt,list,by("pasteInk"),by("pasteReferencePreview"));
   const limit=prompt.maxLength;
   const removal=by("removedPaste"), removalStatus=by("removedPasteStatus"), undo=by("undoPasteRemoval");
   const editor=by("editPasteDialog"), editText=by("editPasteText"), saveEdit=by("savePasteEdit");
@@ -111,6 +190,7 @@ function compactPasteControls(prompt,list,status,by) {
       details.append(summary,preview,edit,remove);
       list.append(details);
     }
+    paint(display,blocks);
   }
   function lengthLimit() {
     const folded=blocks.reduce((sum,b)=>sum+b.text.length-b.label.length,0);
@@ -168,6 +248,7 @@ function compactPasteControls(prompt,list,status,by) {
     });
     display=next;
     if (oldLength!==blocks.length) draw();
+    else if (blocks.length) paint(display,blocks);
     lengthLimit();
   }
   function text() { reconcile(); return slice(0,display.length); }

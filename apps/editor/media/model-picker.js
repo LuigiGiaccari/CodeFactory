@@ -196,7 +196,10 @@ function modelPicker(by, post, onSelect, desktop) {
     by("modelStatus").textContent = "";
     search.value = "";
     render();
+    // Measure the initial list on each open, then keep search stationary as filters change.
+    if (desktop) dialog.style.height = "";
     dialog.showModal();
+    if (desktop) dialog.style.height = dialog.offsetHeight + "px";
     post("getModelFavorites");
   }
   trigger.onclick = () => open(false);
@@ -276,6 +279,10 @@ function modelPicker(by, post, onSelect, desktop) {
       showSelection(true);
       render();
     } else if (message.type === "modelFavorites") {
+      // The response to opening the picker usually confirms the current list.
+      // Keep the live buttons in place while the user is focusing or pressing one.
+      if (desktop && favoriteModels.length === message.favoriteModels.length &&
+          favoriteModels.every((id,index) => id === message.favoriteModels[index])) return;
       favoriteModels = message.favoriteModels;
       render();
     }

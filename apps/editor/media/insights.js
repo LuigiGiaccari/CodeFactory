@@ -409,8 +409,10 @@ function inferenceHistory(by,desktop) {
     const derived=call.usage?.inputTokens+call.usage?.outputTokens;
     return number(call.usage?.totalTokens ?? (Number.isSafeInteger(derived) ? derived : undefined));
   }
-  function callCost(call) {
-    return Number.isFinite(call.cost?.amount) ? call.cost.currency+" "+call.cost.amount.toLocaleString(undefined,{maximumSignificantDigits:6})+" "+call.cost.source : "Unknown";
+  function callCost(call,includeSource=true) {
+    if (!Number.isFinite(call.cost?.amount)) return "Unknown";
+    const amount=call.cost.currency+" "+call.cost.amount.toLocaleString(undefined,{maximumSignificantDigits:6});
+    return includeSource && call.cost.source ? amount+" "+call.cost.source : amount;
   }
   function breakdown(usage,mix,includeUnclassified) {
     const values=[usage?.cachedInputTokens,usage?.cacheWriteTokens,mix?.inputReported ? mix.input : undefined,usage?.outputTokens];
@@ -450,7 +452,12 @@ function inferenceHistory(by,desktop) {
     by(prefix+"Status").textContent=call.status || "Not recorded";
     by(prefix+"Duration").textContent=duration(call.durationMs);
     by(prefix+"Tokens").textContent=tokens(call);
-    by(prefix+"Cost").textContent=callCost(call);
+    const selectedCall=prefix==="selectedInference";
+    if (selectedCall) {
+      const source=Number.isFinite(call.cost?.amount) && call.cost.source;
+      by("selectedInferenceCostLabel").textContent=source ? "Cost · "+source : "Cost";
+    }
+    by(prefix+"Cost").textContent=callCost(call,!selectedCall);
   }
   function describe(call) {
     const mix=breakdown(call.usage,call.tokenMix,true);

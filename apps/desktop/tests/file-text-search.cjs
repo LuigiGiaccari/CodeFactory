@@ -18,6 +18,16 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   assert.deepEqual((await results.locator("summary").evaluateAll(items=>items.map(item=>item.title))).sort(),["examples/diagnostics.txt",file]);
   const disclosure = results.locator('summary[title="src/reconcile.js"]');
   assert.equal(await disclosure.locator("small").textContent(),"2 matches");
+  assert.ok(await disclosure.evaluate(header=>{
+    const name=header.querySelector("strong").getBoundingClientRect();
+    const count=header.querySelector("small").getBoundingClientRect();
+    return count.left>=name.right && count.left-name.right<15;
+  }),"Each count follows its filename");
+  assert.ok(await page.locator("#fileTextStatus").evaluate(status=>{
+    const word=document.getElementById("fileTextWholeWord").getBoundingClientRect();
+    const box=status.getBoundingClientRect();
+    return box.top<word.bottom && box.bottom>word.top;
+  }),"Short totals share the options row");
   await disclosure.press("Enter");
   assert.equal(await hit.isVisible(),false);
   await disclosure.press("Space");

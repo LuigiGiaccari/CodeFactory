@@ -283,7 +283,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const rows = document.createDocumentFragment();
     hunks=[];
     activeHunk=-1;
-    let inHunk = false, oldLine, newLine;
+    let inHunk = false, oldLine, newLine, maxLine = 0;
     let removed = [], replacement = 0;
     let changeIndex=0, shift=0;
     function workingLine(line) {
@@ -360,6 +360,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           current.className = "diff-new-line";
           if (line[0] !== "+") old.textContent = oldLine++;
           if (line[0] !== "-") current.textContent = newLine++;
+          maxLine = Math.max(maxLine,oldLine-1,newLine-1);
           if (target) {
             current.type="button";
             current.title="Open "+sourcePath()+" at working line "+target;
@@ -394,6 +395,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       rows.append(note);
     }
     raw.textContent = diff;
+    review.style.setProperty("--number-width",Math.max(4,String(maxLine).length)+"ch");
     // Keep the original raw text in a single node for copying and Find in diff.
     let start=0;
     for (const hunk of hunks) {

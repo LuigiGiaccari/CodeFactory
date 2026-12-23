@@ -19,8 +19,14 @@ body > header {
 .conversation-heading { min-width: 0; flex: 1 1 10rem }
 .conversation-title-row { display:flex; flex-wrap:wrap; gap:3px 9px; align-items:center }
 .conversation-title-row h1 { min-width:0; max-width:100%; margin:0; line-height:1 }
-#modelDialog { --model-columns:minmax(0,1fr) 6rem 7rem; width:42rem; max-width:calc(100vw - 24px) }
-#modelDialog[open] { gap:8px; padding:0 16px 12px; border-radius:12px; overflow:auto }
+#modelDialog {
+  --model-columns:minmax(0,1fr) 6rem 7rem;
+  width:42rem; max-width:calc(100vw - 24px);
+}
+#modelDialog[open] {
+  height:fit-content; max-height:min(42rem,calc(100dvh - 2rem));
+  gap:8px; padding:0 16px 12px; border-radius:12px; overflow:auto;
+}
 #modelDialog .model-top { margin-inline:-16px }
 #modelDialog .model-routing { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; padding:1px 0 }
 #modelDialog .model-routing:not(:has(> :not([hidden]))),
@@ -738,7 +744,15 @@ body > main {
 #inferenceChart[data-layout=rows] button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
 #inferenceChart[data-layout=rows] button span:first-child { font-weight:600 }
 #inferenceRowHead span:nth-child(4), #inferenceChart[data-layout=rows] button span:nth-child(4) { text-align:end }
-#inferenceChart[data-layout=rows] + .usage-legend, #inferenceMix:empty { display:none }
+/* Match the complete page of bars, independent of scrolling and selection. */
+#inferenceChart[data-layout=rows] + .usage-legend,
+#inferenceChart:not(:has(.mix-read)) + .usage-legend li:has(.mix-read),
+#inferenceChart:not(:has(.mix-write)) + .usage-legend li:has(.mix-write),
+#inferenceChart:not(:has(.mix-input)) + .usage-legend li:has(.mix-input),
+#inferenceChart:not(:has(.mix-output)) + .usage-legend li:has(.mix-output),
+#inferenceChart:not(:has(.mix-unknown)) + .usage-legend li:has(.mix-unknown),
+#inferenceMix:empty { display:none }
+#selectedInferenceCost { font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 #inferenceMissing { margin:6px 0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #inferenceMissing p { margin:.3rem 0 }
 @container (max-width:440px) {
@@ -769,7 +783,7 @@ body > main {
   box-shadow: 0 2px 7px rgb(0 0 0 / 6%);
 }
 #composer:has(#prompt:focus-visible) { border-color: var(--focus) }
-.prompt-editor { display:flex; align-items:flex-start; gap:6px; min-height:0; position:relative }
+.prompt-editor { position:relative; display:flex; align-items:flex-start; gap:6px; min-height:0 }
 .starter-heading { display:none }
 main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
   .composer-dock:has(#prompt:placeholder-shown):has(#expandPrompt[aria-expanded="false"]) .starter-heading:has(#starterWorkspace:not(:empty)) {
@@ -785,13 +799,19 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
 #expandPrompt::before { content:"⤢"; font:1rem/1 system-ui }
 #expandPrompt[aria-expanded="true"]::before { content:"⤡" }
 #expandPrompt:hover,#writingTools:hover { color:var(--text); background:var(--hover) }
-#prompt, #promptFindHighlight { padding:2px 1px; font:400 var(--type-body) var(--ui) }
+#prompt, #pasteInk, #promptFindHighlight {
+  padding:2px 1px;
+  white-space:pre-wrap;
+  overflow-wrap:break-word;
+  font:400 var(--type-body) var(--ui);
+}
 #promptFindHighlight {
   position:absolute; inset:0 auto 0 0; pointer-events:none; user-select:none; z-index:1; forced-color-adjust:none;
-  white-space:pre-wrap; overflow-wrap:break-word; overflow:hidden; color:transparent;
+  overflow:hidden; color:transparent;
 }
 #promptFindHighlight mark { background:Highlight; color:HighlightText }
 #prompt {
+  position:relative;
   flex:1; min-width:0;
   field-sizing: content;
   min-height: 4.5em;
@@ -801,6 +821,25 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
   border: 0;
   border-radius: 3px;
   background: transparent;
+}
+#pasteInk {
+  position:absolute; inset:0 auto auto 0; overflow:hidden; pointer-events:none; user-select:none;
+  color:transparent; forced-color-adjust:none;
+}
+#pasteInk span, #pastedText .paste-number {
+  background:color-mix(in srgb,var(--accent) 21%,transparent); border-radius:5px;
+}
+#pasteInk span { pointer-events:auto; clip-path:inset(0 1px round 4px) }
+#pasteInk span.active { background:color-mix(in srgb,var(--accent) 38%,transparent) }
+#pastedText details.active > summary,
+#composer:has(#pasteInk .active) #draftItemsToggle[aria-expanded="false"] {
+  background:color-mix(in srgb,var(--accent) 13%,transparent); border-radius:5px;
+}
+#pasteReferencePreview {
+  position:fixed; inset:auto; margin:0; pointer-events:none; padding:6px 9px;
+  max-width:min(36rem,calc(100vw - 16px)); overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  background:var(--surface); color:var(--text); border:1px solid var(--side-edge);
+  border-radius:6px; box-shadow:0 3px 12px rgb(0 0 0 / 16%); font:500 var(--type-control) var(--ui);
 }
 #prompt::placeholder { opacity:1; color:var(--secondary) }
 #prompt:placeholder-shown { min-height:1.75em; max-height:min(64vh,28rem) }
@@ -1151,6 +1190,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #pastedText .paste-description { display:inline-flex; align-items:baseline; gap:8px; width:calc(100% - 1.6em); vertical-align:bottom }
 #pastedText .paste-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:550 }
 #pastedText .paste-number, #pastedText .paste-count { flex:none; color:var(--secondary); font:400 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
+#pastedText .paste-number { padding:1px 5px; font-weight:600; color:var(--text) }
 #pastedText .paste-count { margin-inline-start:auto }
 #pastedText pre { white-space: pre-wrap; overflow-wrap:anywhere; }
 #editPasteDialog { width:min(38rem,90vw); box-sizing:border-box }
@@ -1181,13 +1221,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #openConversationTabs [role="tab"] .tab-shared-prefix { white-space:pre }
 #openConversationTabs .tab-title > :last-child { flex:none; max-width:100% }
 #openConversationTabs:has(> span:nth-child(3)) .tab-shared-prefix { display:none }
-#openConversationTabs .ui-icon { width:14px; height:14px; flex:none }
-#openConversationTabs > :not(.draft-tab) .tab-draft-glyph,
-#openConversationTabs > .draft-tab:not(.unread) .tab-chat-glyph { display:none }
-#openConversationTabs .tab-draft-glyph { color:var(--accent) }
-#openConversationTabs .unread .ui-icon { color:var(--accent) }
-#openConversationTabs .unread .tab-title { font-weight:650 }
-#openConversationTabs .running [role="tab"]::before { content:""; flex:none; width:.5em; height:.5em; background:var(--accent); border-radius:50% }
+#openConversationTabs .side-status-icon { flex:none }
+#openConversationTabs .unread .tab-title { font-weight:700 }
 #conversationTabBar button:hover { color:var(--fg); background:var(--hover) }
 #openConversationTabs .close-conversation-tab { padding-inline:6px; font-size:1rem }
 #newConversationTab { flex:none; width:30px; padding:0; font-size:1.15rem }
