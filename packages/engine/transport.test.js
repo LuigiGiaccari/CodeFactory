@@ -30,6 +30,27 @@ const prompt = { model: "fixture-model", messages: [{ role: "user", content: "He
 const packet = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
 const event = data => "data: " + JSON.stringify(data) + "\r\n\r\n";
 
+test("continues after replaying a run_command rejected for malformed JSON", async t => {
+  const id = "functions.run_command:53";
+  const args = ' {"command": "powershell.exe", "args": ["-Command", "$t="$env:TEMP"; Write-Output $t"]} ';
+  const failed = {role:"tool", tool_call_id:id, content:"Tool failed: Expected ',' or ']' after array element in JSON at position 57"};
+  const messages = [...prompt.messages, {role:"assistant", toolCallModel:prompt.model, content:null,
+    tool_calls:[{id, type:"function", function:{name:"run_command", arguments:args}}]}, failed];
+  const {baseURL, received} = await fixture(t, res => {
+    const history = received.at(-1).payload.messages;
+    const call = history.at(-2).tool_calls[0];
+    try { JSON.parse(call.function.arguments); }
+    catch { res.writeHead(400).end(); return; }
+    assert.equal(call.id, id);
+    assert.deepEqual(history.at(-1), failed);
+    res.end(JSON.stringify({choices:[{message:{content:"Recovered"}, finish_reason:"stop"}]}));
+  });
+  const tools = [{type:"function", function:{name:"run_command", parameters:{type:"object"}}}];
+  const result = await complete({...prompt, messages, tools, connection:{baseURL, stream:false}});
+  assert.equal(result.text, "Recovered");
+  assert.equal(messages[1].tool_calls[0].function.arguments, args);
+});
+
 test("an explicit refusal is terminal even during a length cutoff or interrupted stream", async t => {
   const replies = [
     {content:null,refusal:"Declined."},
