@@ -35,7 +35,8 @@ import { collectRules, focusOn, instructionsChanged, privateRuleFilter, privateT
 import fs from "node:fs/promises";
 import { mailActions, pendingMail } from "./mail.js";
 import { attachmentLayout, readSelection, readImage, readWorkspaceImage, turnAttachments, viewImageTool } from "./attachments.js";
-import { trackTurn } from "./turn-activity.js";
+import { trackTurn, turnTimeline } from "./turn-activity.js";
+import { visibleReplyText } from "./visible-reply.js";
 import { runSideQuestion } from "./side-question.js";
 import { projectContext } from "./project-context.js";
 import { chatEvidence, chatEvidenceTool } from "./chat-evidence.js";
@@ -282,6 +283,12 @@ function approvalFor(automatic, manual, guard) {
 }
 
 async function runConversation(config, home, session, root, save, request, input) {
+  const timeline = turnTimeline(input.work,input.onWorkStep);
+  input = {...input,timeline};
+  for (const [key,label] of Object.entries({approveEdit:"Edit",approveCommand:"Command",approveRead:"Read",
+    approveAdo:"Azure DevOps",approveMcp:"MCP",approveWeb:"Web search",approveMemory:"Save memory",approveBudget:"Raise budget"})) {
+    if (input[key]) input[key] = timeline.approval(label,input[key]);
+  }
   const permissions = session.mode === "act" ? sessionPermissions(session) : undefined;
   const mcp = permissions && input.toolsEnabled !== false ? createMcpTools(config.mcpServers,{
     workspace:root, signal:input.signal, approve:approvalFor(permissions.mcp,input.approveMcp,input.allowAutoMcp),
@@ -349,13 +356,16 @@ async function runTurn(config, home, session, root, save, request, input, permis
     delete session.firstDraftTitle;
     const layout = attachment.sections.length && !input.executePlan
       ? attachmentLayout(input.prompt.trim() ? input.prompt : "",attachment.sections,storedRequest.content,clean,imageNote,input.attachmentHeadings) : undefined;
-    (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft}),
+    const longPrompt = input.prompt?.length > 1200 || input.prompt?.split(/\r\n?|\n/,12).length >= 12;
+    const promptStamp = (input.scheduledId || longPrompt) && {sentAt:new Date().toISOString(),...(input.scheduledId && {scheduled:true})};
+    (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft}),...(promptStamp && {promptStamp}),
       ...(layout && {attachments:layout})});
     if (paths.length || session.rulePaths) session.rulePaths = paths.filter(name => clean(name) === name);
     session.title ||= taskTitle(storedRequest.content.slice(storedRequest.modelDirectiveLength || 0).trim(),config.models).slice(0,100) || storedRequest.content.trim().slice(0,100);
     session.outcome = "in_progress";
     delete session.failure;
     await save();
+    if (promptStamp) input.onPromptStamp?.(promptStamp);
     input.onUsageChanged?.({sessionId:session.sessionId});
     if (layout) input.onAttachmentReceipt?.({index:start,text:storedRequest.content,attachments:layout});
   }
@@ -368,6 +378,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
   let redactLessonText = text=>text;
   const redactWorkerNotes = text=>redactLessonText(redactManualNotes(text));
   const secondaryFilter = ()=>secondaryText(config,[...privateLines,...manualPrivateText,...lessonPrivateText]);
+  const timeline = input.timeline;
+  timeline.setFilter(text=>secondaryFilter()(clean(text)));
   function captureWorkerNotes(selected) {
     const previousManual = manualPrivateText.size;
     const previousLessons = lessonPrivateText.size;
@@ -656,10 +668,12 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const changedFiles=new Map();
   let reviewerEdited = false;
   async function recordCommand(proposal,result,cancelled,startedAt) {
-    const redact=secondaryText(config,privateLines);
+    const redact=secondaryFilter();
     const reviewText=text=>redact(clean(text));
     input.work.commands.push({...result,command:reviewText(proposal.command),args:proposal.args.map(reviewText),
       ...(cancelled && {cancelled:true}),stdout:reviewText(result.stdout),stderr:reviewText(result.stderr)});
+    const command = input.work.commands.length - 1;
+    timeline.add({kind:"command",command},input.work.commands[command]);
     if (!canLearn || cancelled) return;
     await captureLesson(async()=>{
       const check = lessonCheck(scope,proposal,learnText);
@@ -702,9 +716,9 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     // Review the actual approved argv (read-only modes expand Git arguments)
     // and record a command only when the runner returns a process result.
-    const redact=secondaryText(config,privateLines);
+    const redact=secondaryFilter();
     const reviewText=text=>redact(clean(text));
-    const recordChange=async(name,preview)=>{
+    const recordChange=async(name,preview,lineChanges)=>{
       editedSinceRecovery = true;
       if (choice.candidates[current] === reviewer) reviewerEdited = true;
       const key=process.platform==="win32" ? name.toLowerCase() : name;
@@ -715,6 +729,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
         input.work.files.push(file);
       }
       file.diffs.push(preview);
+      timeline.add({kind:"edit",file:input.work.files.indexOf(file),diff:file.diffs.length-1,
+        ...(lineChanges && {lineChanges})},{path:file.path,patch:preview});
       if (canLearn) await captureLesson(()=>observeEdit(scope,{file:name,preview,sessionId:session.sessionId,turnId:start,
         eventId:session.sessionId+"-"+start+"-"+(++observationNumber)},learnText));
       if (trackReplacement) await captureLesson(()=>replacementEvent("success"));
@@ -1361,6 +1377,8 @@ async function runTurn(config, home, session, root, save, request, input, permis
     // journal, so their transient tool commentary has no persistent index.
     if (result.text) input.onToolCommentary?.(input.sideQuestion ? undefined : lastMessageIndex(session));
     live.set(stored, assistant);
+    const update = timeline.text(visibleReplyText(stored.content || ""));
+    if (update) timeline.add({kind:"update",label:update});
     const firstNewImage=workspaceImages.length;
     async function executeTool(call) {
       signal?.throwIfAborted();
@@ -1369,12 +1387,16 @@ async function runTurn(config, home, session, root, save, request, input, permis
       }
       const known = tools.some(tool => tool.function.name === call.name);
       activity.phase("tool",{tool:known ? call.name : "unknown"});
-      let content, persisted;
+      let content, persisted, failed = false;
+      const evidenceCount = input.work.timeline?.length ?? 0;
       try { ({content,persisted} = await dispatchTool(call,known)); }
       catch (error) {
         signal?.throwIfAborted();
+        failed = true;
         content = isMemory(call) ? "Private memory request failed." : "Tool failed: " + (error.code || error.message);
       }
+      timeline.finishTool(call,{tool:known ? call.name : "unknown",routine:parallelReads.has(call.name),
+        manualRead:!mayReadAutomatically,from:evidenceCount,error:failed ? content : undefined});
       if (learningUnavailable) {
         content+="\nProject learning could not save or retrieve evidence for this operation.";
         learningUnavailable=false;
@@ -1806,11 +1828,20 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
         if (input.sideQuestion) {
           if (!input.sessionId || input.executePlan) throw Error("Ask a side question in a saved conversation.");
           const routeConfig = await routingConfig(root);
+          const work = {files:[],commands:[]};
           return runSideQuestion(session,save,(scratch,saveExchange,userIndex) =>
             runConversation(routeConfig,home,scratch,root,saveExchange,request,
-              {...input,prepared,activity,inspector,work:{files:[],commands:[]},preferencesHome,projectMemoryHome,steering:undefined,sideTurnStart:userIndex,
+              {...input,prepared,activity,inspector,work,preferencesHome,projectMemoryHome,steering:undefined,sideTurnStart:userIndex,
                 onAttachmentReceipt:receipt => input.onAttachmentReceipt?.({...receipt,index:userIndex})}),
-            error => activity.finish(input.signal?.aborted || error.code === "BUDGET_REACHED" ? "cancelled" : "failed"),
+            async (error,scratch) => {
+              const metrics = activity.finish(input.signal?.aborted || error.code === "BUDGET_REACHED" ? "cancelled" : "failed");
+              const turn = scratch.restartTurns.at(-1);
+              if (turn) {
+                turn.metrics = metrics;
+                if (await saveTurnWork(home,root,scratch,work)) error.work = work;
+              }
+              return metrics;
+            },
             (scratch,saveExchange)=>saveProviderReport(home,routeConfig,root,scratch,saveExchange));
         }
         applyDraftPermissions(session,input);

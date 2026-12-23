@@ -529,7 +529,11 @@ Press **Ctrl+Shift+P** to find Desktop actions by name or keyboard shortcut. Mat
 
 Type “attach” in the action palette to choose files or images for the current draft. **Choose file and lines…** opens a source file to select an excerpt. **Attach highlighted lines** stages the selection already shown in the file preview. Both actions are also available from the composer's **Attach** menu.
 
-Expand **Work summary** beneath a Desktop reply to see the changed files, command exit status, and captured output from that turn. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the file as it exists in the workspace today. Reopening the conversation restores the recorded details. **Ctrl+F** also finds commands, arguments, changed paths, exit statuses and captured output in the Work summary and expands the matching entry.
+Desktop and VS Code group consecutive file reads and searches while a turn is running. Expand a group to see its files and queries. Command failures show a diagnostic line and exit status, with the command and captured output one click away. File rows open the patch recorded at that step. Manual approval requests show the action and record your decision. Long prompts fold in both clients, and scheduled prompts identify their source.
+
+Successful turns fold under **Worked for…** when they finish. Stopped turns and unresolved failures stay open. Expanding the timeline restores the steps in order, including failed attempts followed by a successful retry. The final answer stays visible. New turns save this activity with the conversation.
+
+In Desktop, expand **Work summary** inside the timeline for file review, source locations and delivery checks. Older replies keep their existing Work summary beneath the answer. Select a filename to inspect its recorded diff under **At this turn** in the Files pane. **Open current file** shows the current workspace file. **Ctrl+F** finds commands, arguments, changed paths, exit statuses and captured output and opens the matching entry.
 
 When the agent starts a background job, its command and status appear in the conversation. Select the **Background job** status in the header to inspect its output. If a reply fails, select **Last reply failed** above the composer to return to that turn. Choose **Open output** on that entry to inspect the exact run in the job monitor. You can follow its output while the agent is still working and reopen it later from the chat.
 

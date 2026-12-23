@@ -94,7 +94,8 @@ test("a stopped read-only turn keeps its terminal marker after tool commentary w
   const {entries} = await engine.conversationPage({workspace,sessionId});
   assert.deepEqual(entries.map(row=>row.text),["Check note.txt","Checking the file.","Turn stopped."]);
   assert.deepEqual(entries.map(row=>row.turnEnd?.outcome),[undefined,undefined,"cancelled"]);
-  assert.equal(entries.at(-1).work,undefined);
+  assert.deepEqual(entries.at(-1).work.timeline.map(event=>event.kind),["update","read"]);
+  assert.equal(entries.at(-1).work.timeline[1].target,"note.txt");
   const markdown = await engine.exportConversation({workspace,sessionId});
   assert.match(markdown,/## Assistant\n\nTurn stopped\.\n$/);
   assert.doesNotMatch(markdown,/Found\./);

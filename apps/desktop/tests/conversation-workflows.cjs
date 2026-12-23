@@ -352,6 +352,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
     const work=page.locator("#chat article").last().locator(".turn-work");
     if (decision==="Decline") assert.equal(await work.count(),0);
     else {
+      await page.locator("#chat article").last().locator(".activity-timeline > summary").click();
       await work.locator("summary").getByText("1 file changed",{exact:true}).waitFor();
       assert.equal(await work.evaluate(details=>details.open),false);
       await work.locator("summary").click();

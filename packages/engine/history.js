@@ -67,7 +67,8 @@ export async function subagentConversation(home,manifest,start,id) {
 // Keep review evidence out of model context and the frequently rewritten
 // manifest. Forked histories share the immutable proof with their parent.
 export async function saveTurnWork(home,root,session,work) {
-  if (!work.files.length && !work.commands.length) return;
+  if (!work.files.length && !work.commands.length && !work.timeline?.length) return;
+  if (work.timeline?.length) work.elapsedMs = session.restartTurns.at(-1)?.metrics?.elapsedMs;
   const index=lastMessageIndex(session);
   const part=await storePart(home,root,[work]);
   session.restartTurns.at(-1).work={index,part,bytes:Buffer.byteLength(JSON.stringify(work)),
@@ -309,6 +310,8 @@ export async function* visibleMessages(home,manifest,before,signal,terminalTurns
             ...(row.sideQuestion && {sideQuestion:true}),
             ...(row.steering && {steering:true}),
             ...(row.sideQuestion && row.attachments && {attachments:row.attachments}),
+            ...(row.sideQuestion && row.promptStamp && {promptStamp:row.promptStamp}),
+            ...(row.sideQuestion && row.sideWork && {sideWork:row.sideWork}),
             ...(row.sideQuestion && row.turnEnd && {turnEnd:row.turnEnd})};
         else if (terminalTurns?.has(index)) {
           // A turn may stop on a hidden tool result. Keep its outcome after
@@ -474,12 +477,13 @@ export function terminalTurnsByIndex(manifest) {
 export async function historyPage(home,manifest,{before,limit=50}) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw Error("Choose a valid history cursor and a limit between 1 and 200.");
   const entries = [];
-  const promptTurns=new Map((manifest.restartTurns ?? []).filter(turn=>turn.attachments || typeof turn.draft==="string").map(turn=>[turn.start,turn]));
+  const promptTurns=new Map((manifest.restartTurns ?? []).filter(turn=>turn.attachments || turn.promptStamp || typeof turn.draft==="string").map(turn=>[turn.start,turn]));
   const terminalTurns = terminalTurnsByIndex(manifest);
   let pageBytes = 0;
   for await (const entry of visibleMessages(home,manifest,before,undefined,terminalTurns)) {
     const turn = terminalTurns.get(entry.index);
-    const work = turn?.work;
+    const work = entry.sideWork ?? turn?.work;
+    delete entry.sideWork;
     const bytes = Buffer.byteLength(entry.text) + (work?.bytes ?? 0);
     // Keep individual messages intact and first paint bounded.
     if (entries.length === limit || (entries.length && pageBytes+bytes>1024*1024)) {
@@ -488,6 +492,7 @@ export async function historyPage(home,manifest,{before,limit=50}) {
     }
     if (work) [entry.work]=await readPart(home,work.part);
     const promptTurn=promptTurns.get(entry.index);
+    if (promptTurn?.promptStamp) entry.promptStamp=promptTurn.promptStamp;
     if (promptTurn?.attachments) entry.attachments=promptTurn.attachments;
     else if (typeof promptTurn?.draft==="string" && entry.text.startsWith(promptTurn.draft))
       entry.promptLength=promptTurn.draft.length;

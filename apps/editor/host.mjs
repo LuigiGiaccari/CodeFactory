@@ -1193,6 +1193,8 @@ export function createChatHost(api) {
               }
             },
             onToolCommentary(index) { post("toolCommentary",{conversationKey,index}); },
+            onWorkStep(step) { post("workStep",{conversationKey,...step}); },
+            onPromptStamp(stamp) { post("promptStamp",{conversationKey,stamp}); },
             onSubagent(agent) { post("subagentUpdate",{conversationKey,agent}); },
             onAnswerConfirmed() { post("answerConfirmed",{conversationKey}); },
             onUsageChanged,
