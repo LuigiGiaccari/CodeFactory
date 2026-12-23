@@ -173,6 +173,12 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#projectDiffRawToggle").click();
     await page.locator("#projectDiffRaw").waitFor();
     assert.ok(await page.locator("#projectDiffPatch").evaluate(el=>el.scrollTop>0));
+    await selectStaged("old-count.txt");
+    await page.locator("#projectDiffReview code").filter({hasText:"retired reading"}).waitFor();
+    await selectStaged("tide-log.txt");
+    await page.locator("#projectDiffRaw").waitFor();
+    await position.getByText("Change 2 of 2",{exact:true}).waitFor();
+    assert.ok(await page.locator("#projectDiffPatch").evaluate(el=>el.scrollTop>0));
     await page.locator("#projectDiffRefresh").click();
     await page.locator("#projectDiffRaw").waitFor();
     await position.getByText("Change 2 of 2",{exact:true}).waitFor();

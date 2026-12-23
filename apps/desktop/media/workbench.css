@@ -769,7 +769,7 @@ body > main {
   box-shadow: 0 2px 7px rgb(0 0 0 / 6%);
 }
 #composer:has(#prompt:focus-visible) { border-color: var(--focus) }
-.prompt-editor { display:flex; align-items:flex-start; gap:6px; min-height:0 }
+.prompt-editor { display:flex; align-items:flex-start; gap:6px; min-height:0; position:relative }
 .starter-heading { display:none }
 main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
   .composer-dock:has(#prompt:placeholder-shown):has(#expandPrompt[aria-expanded="false"]) .starter-heading:has(#starterWorkspace:not(:empty)) {
@@ -785,18 +785,22 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
 #expandPrompt::before { content:"⤢"; font:1rem/1 system-ui }
 #expandPrompt[aria-expanded="true"]::before { content:"⤡" }
 #expandPrompt:hover,#writingTools:hover { color:var(--text); background:var(--hover) }
+#prompt, #promptFindHighlight { padding:2px 1px; font:400 var(--type-body) var(--ui) }
+#promptFindHighlight {
+  position:absolute; inset:0 auto 0 0; pointer-events:none; user-select:none; z-index:1; forced-color-adjust:none;
+  white-space:pre-wrap; overflow-wrap:break-word; overflow:hidden; color:transparent;
+}
+#promptFindHighlight mark { background:Highlight; color:HighlightText }
 #prompt {
   flex:1; min-width:0;
   field-sizing: content;
   min-height: 4.5em;
   max-height: min(24vh, 13rem);
   margin: 0;
-  padding: 2px 1px;
   resize: none;
   border: 0;
   border-radius: 3px;
   background: transparent;
-  font: 400 var(--type-body) var(--ui);
 }
 #prompt::placeholder { opacity:1; color:var(--secondary) }
 #prompt:placeholder-shown { min-height:1.75em; max-height:min(64vh,28rem) }

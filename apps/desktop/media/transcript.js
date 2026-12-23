@@ -294,15 +294,15 @@ function createDesktopTranscript(chat, openRestart) {
       body.append(heading);
       for (const stream of ["stdout","stderr"]) {
         if (!command[stream]) continue;
-        const output = element("pre","work-output");
+        // Keep the saved output searchable with the summary folded. Link
+        // resolution and delivery controls still wait for the first reveal.
+        const output = element("pre","work-output",command[stream]);
         body.append(element("div","work-stream",command.combinedOutput ? "Combined output" : stream),output);
         outputs.push([output,command[stream]]);
       }
       if (command.truncated) body.append(element("div","work-stream","Output truncated"));
     }
     panel.append(body);
-    // Keep filenames, command arguments and outcomes searchable while folded.
-    // Resolve output links and build delivery controls only once the work is seen.
     function populateOutputs() {
       if (!panel.open) return;
       panel.removeEventListener("toggle",populateOutputs);

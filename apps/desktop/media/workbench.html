@@ -241,8 +241,18 @@
         <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg><span>Regenerate</span></button>
       </div>
     </div>
+    <div id="promptFind" role="search" aria-label="Find in draft" hidden>
+      <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>
+      <input id="promptQuery" type="text" placeholder="Find in draft" aria-label="Find in draft" aria-controls="prompt" autocomplete="off" maxlength="512">
+      <span id="promptMatchCount" role="status"></span>
+      <button id="promptPrevious" type="button" aria-label="Previous draft match" title="Previous match (Shift+Enter)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
+      <button id="promptNext" type="button" aria-label="Next draft match" title="Next match (Enter)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
+      <button id="promptEditMatch" type="button" title="Select this match in the draft (Alt+Enter)" disabled>Edit match</button>
+      <button id="promptFindClose" type="button" aria-label="Close draft search" title="Close and return to selection (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+    </div>
     <form id="composer" aria-label="Compose a message">
       <div class="prompt-editor">
+        <div id="promptFindHighlight" aria-hidden="true" hidden></div>
         <textarea id="prompt" aria-label="Message" aria-describedby="suggestionKeys promptHint" aria-autocomplete="list" aria-controls="mentionOptions" rows="3" maxlength="200000" placeholder="Message or @mention a file or symbol"></textarea>
         <button id="expandPrompt" type="button" aria-label="Expand editor" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
       </div>
@@ -278,7 +288,11 @@
       <span class="side-question-indicator">Side question</span>
       <div id="draftModelNotice" role="status" hidden></div>
       <div id="heldFollowup" hidden><details><summary>Scheduled follow-up held for review</summary><p id="heldFollowupPrompt"></p></details><button type="button" id="runDueFollowup">Run now</button></div>
-      <div id="promptRecall" hidden><span role="status"><strong>Recalled prompt · Text only</strong> <span id="promptRecallDetail"></span></span> <button type="button" id="restoreRecalledDraft">Return to draft</button></div>
+      <div id="promptRecall" hidden>
+        <span role="status"><strong>Recalled prompt · Text only<span id="promptRecallEdited" hidden> · Edited</span></strong> <span id="promptRecallDetail"></span></span>
+        <button type="button" id="revertRecalledPrompt" title="Restore the originally sent text for this prompt" hidden>Revert</button>
+        <button type="button" id="restoreRecalledDraft" title="Leave prompt history and discard temporary edits">Return to draft</button>
+      </div>
       <div id="routingPresetNotice" role="status" hidden></div>
       <div class="attachment-summary">
         <div id="attachmentWarnings" hidden>

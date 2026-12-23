@@ -113,8 +113,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (pageStart === offset) void open(list.querySelectorAll("button")[index-offset]);
     else {
       offset = pageStart;
-      selected = matches[index];
-      showPage(true);
+      showPage(true,undefined,matches[index]);
     }
     if (pane.hasAttribute("data-split")) list.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
   }
@@ -131,6 +130,19 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
 
   const hunkBar=by("diffHunks"), prevHunk=by("diffHunkPrevious"), nextHunk=by("diffHunkNext");
   let hunks=[], activeHunk=-1, trackedTop=0;
+  // Keep the most recent review positions in this conversation only.
+  const positions=new Map();
+  const positionKey=({subfolder,path,kind})=>JSON.stringify([subfolder,path,kind]);
+  function savePosition() {
+    if (!selected || !hunks.length || patch.hidden) return;
+    const saved=rememberHunk();
+    if (!saved) return;
+    const key=positionKey(saved);
+    positions.delete(key);
+    positions.set(key,saved);
+    if (positions.size>40) positions.delete(positions.keys().next().value);
+    return saved;
+  }
   function hunkTop(index) {
     const item=hunks[index];
     if (!item) return patch.scrollHeight;
@@ -177,8 +189,8 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (!item) return;
     const top=hunkTop(activeHunk), height=hunkTop(activeHunk+1)-top;
     const fraction=height>0 ? Math.max(0,Math.min(1,(patch.scrollTop-top)/height)) : 0;
-    return {...selected,subfolder:child.value,index:activeHunk,first:item.first,body:item.source.slice(1).join("\n"),
-      fraction,raw:!raw.hidden,atStart:!patch.scrollTop && activeHunk===0};
+    return {...selected,subfolder:item.subfolder,index:activeHunk,first:item.first,body:item.source.slice(1).join("\n"),
+      fraction,raw:!raw.hidden,left:patch.scrollLeft,atStart:!patch.scrollTop && activeHunk===0};
   }
   function restoreHunk(saved) {
     if (!saved) return;
@@ -193,6 +205,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
     if (saved.raw) setRaw(true);
     if (!saved.atStart || best) seek(best,exact ? saved.fraction : 0);
+    if (exact) patch.scrollLeft=saved.left;
     if (!exact) return "Change updated or removed. Showing the nearest change.";
   }
   prevHunk.onclick=()=>seek(activeHunk-1);
@@ -329,7 +342,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         header.append(old,current,actions);
         section = document.createElement("div");
         section.className = "diff-section";
-        hunks.push({section,first,source});
+        hunks.push({section,first,source,subfolder:child.value});
         section.append(header);
         rows.append(section);
       } else if (line.startsWith("diff --git ")) {
@@ -401,11 +414,13 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   }
 
   async function open(button,saved) {
+    savePosition();
     const current = ++generation;
     list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
     button.setAttribute("aria-current","true");
     const {path,kind} = button.dataset;
     selected = {path,kind};
+    const previous=positions.get(positionKey({subfolder:child.value,path,kind}));
     updateFileBar();
     showDiff("");
     report("Loading diff…");
@@ -418,7 +433,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       // limit and can otherwise move the selection to the last visible change.
       const notice=[detail,result.truncated && "Diff truncated."].filter(Boolean).join(" ");
       report(notice);
-      const change=restoreHunk(saved);
+      const change=restoreHunk(saved || previous);
       if (change) report([notice,change].filter(Boolean).join(" "));
     } catch (error) {
       if (current === generation) report(errorText(error));
@@ -476,7 +491,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
   }
 
-  function showPage(reloadPatch = false,saved) {
+  function showPage(reloadPatch = false,saved,target=selected) {
     const rows = document.createDocumentFragment();
     let active, group, lastKind;
     for (const {path,kind,heading} of matches.slice(offset,offset+pageSize)) {
@@ -509,7 +524,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       };
       row.append(button);
       group.append(row);
-      if (selected?.path === path && selected.kind === kind) active = button;
+      if (target?.path === path && target.kind === kind) active = button;
     }
     list.replaceChildren(rows);
     pages.hidden = matches.length <= pageSize;
@@ -517,6 +532,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     next.disabled = offset + pageSize >= matches.length;
     by("projectDiffPage").textContent = (offset+1) + "–" + Math.min(offset+pageSize,matches.length) + " of " + matches.length;
     if (!matches.length) {
+      savePosition();
       generation++;
       selected = undefined;
       updateFileBar();
@@ -556,8 +572,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   };
   previous.onclick = () => { offset -= pageSize; showPage(); };
   next.onclick = () => { offset += pageSize; showPage(); };
-  refresh.onclick = () => reload(true,rememberHunk());
+  refresh.onclick = () => reload(true,savePosition());
   child.onchange = () => {
+    savePosition();
     find.close();
     selected = undefined;
     filter.value = "";
@@ -588,6 +605,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     discardReturn() { returnPoint=undefined; },
     setScope(key,folder,session) {
       if (workspaceKey === key && repository === folder && sessionId === session) return;
+      positions.clear();
       find.close();
       workspaceKey = key;
       repository = folder;

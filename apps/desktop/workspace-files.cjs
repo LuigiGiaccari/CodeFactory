@@ -338,10 +338,12 @@ async function resolveLocations(workspace, paths) {
   return resolved;
 }
 
+const fileRevision = stat => [stat.dev,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs].join(":");
+
 async function previewFile(workspace, ref, atLine, readTextPage, page) {
   try {
     const {file, stat} = await locate(workspace, ref, false);
-    const revision = [stat.dev,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs].join(":");
+    const revision = fileRevision(stat);
     // History pages describe a particular file version. A replaced or shortened
     // file can be read from its beginning even if the old page no longer exists.
     if (page?.revision && page.revision !== revision) { page = undefined; atLine = undefined; }
@@ -434,14 +436,29 @@ async function treeOperation(workspace, request, services) {
   if (request.checkOnly && ["newFile","newFolder","rename"].includes(command)) return;
   if (command === "newFile") return fs.writeFile(destination, "", {flag:"wx"});
   if (command === "newFolder") return fs.mkdir(destination);
-  if (command === "rename" && ref) return fs.rename(item.file,destination);
+  async function relocate(original,from) {
+    await fs.rename(original.file,destination);
+    const folder = command === "rename" || !directory ? path.posix.dirname(ref) : ref;
+    const change = {from,to:path.posix.join(folder,name),directory:original.stat.isDirectory()};
+    // Renaming may update ctime. Only carry selections forward for the exact
+    // revision we moved, never for a file edited since the preview was opened.
+    if (!change.directory) {
+      const after = await fs.lstat(destination).catch(()=>undefined);
+      if (after && ["dev","ino","size","mtimeMs"].every(key=>original.stat[key]===after[key])) {
+        change.before = fileRevision(original.stat);
+        change.after = fileRevision(after);
+      }
+    }
+    return change;
+  }
+  if (command === "rename" && ref) return relocate(item,ref);
   if (!["copy","move"].includes(command) || !source?.ref) throw Error("Choose a file or folder to paste.");
   const original = await locate(workspace,source.ref,source.directory === true);
   const relative = path.relative(original.file,destination);
   if (!relative || (!relative.startsWith(".."+path.sep) && relative !== ".." && !path.isAbsolute(relative)))
     throw Error("Choose a destination outside the copied folder.");
   if (request.checkOnly) return;
-  if (command === "move") return fs.rename(original.file,destination);
+  if (command === "move") return relocate(original,source.ref);
   await fs.cp(original.file,destination,{recursive:true,force:false,errorOnExist:true,
     filter: async file => {
       const child = path.relative(original.file,file);

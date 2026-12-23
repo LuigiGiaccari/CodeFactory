@@ -211,10 +211,50 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
     await waitText(contents);
     assert.equal(await preview.evaluate(field=>field.value.slice(field.selectionStart,field.selectionEnd)),selected);
   }
+  // Renaming the pinned file and moving it under a renamed parent should
+  // redirect live visits, including the per-visit selection and Quick Open.
+  const checkLocation=async ref=>{
+    await tab(ref).waitFor();
+    await search.waitFor();
+    assert.equal(await tab(ref).getAttribute("data-pinned"),"true");
+    assert.equal(await page.locator("#readerFilename").getAttribute("title"),ref);
+    assert.equal(await preview.evaluate(field=>field.value.slice(field.selectionStart,field.selectionEnd)),"updated");
+    assert.equal(await fs.readFile(name(ref),"utf8"),ledgerText);
+  };
+  const editName=async value=>{
+    await page.locator("#treeName").fill(value);
+    await page.locator("#treeConfirm:enabled").click();
+  };
+  await fs.mkdir(name("src/batch"));
+  await row(ledger).press("F2");
+  await editName("renamed-ledger.js");
+  const renamed="src/renamed-ledger.js";
+  await checkLocation(renamed);
+  await row(renamed).press("Control+x");
+  await row("src/batch").press("Control+v");
+  await page.locator("#treeConfirm:enabled").click();
+  await checkLocation("src/batch/renamed-ledger.js");
+  await row("src/batch").press("F2");
+  await editName("audit");
+  const moved="src/audit/renamed-ledger.js";
+  await checkLocation(moved);
+  assert.ok((await page.locator("#readerFolder").innerText()).endsWith(" / src / audit"));
+  await page.keyboard.press("Control+p");
+  const recent=page.locator("#quickOpenResults [role=option]");
+  await recent.first().waitFor();
+  assert.equal(await recent.first().getAttribute("data-path"),moved);
+  assert.ok(!(await recent.evaluateAll(nodes=>nodes.map(node=>node.dataset.path))).includes(ledger));
+  await page.keyboard.press("Escape");
+  await page.locator("#sideFileBack").click();
+  await waitText(receiptText);
+  await page.locator("#sideFileForward").click();
+  await waitText(ledgerText);
+  await checkLocation(moved);
   await page.locator("#sideCloseFile").click();
   await waitText(receiptText);
   await page.locator("#sideCloseFile").click();
-  await Promise.all([fs.unlink(name(ledger)),fs.unlink(name(receipt))]);
+  await Promise.all([fs.unlink(name(moved)),fs.unlink(name(receipt))]);
+  await fs.rmdir(name("src/audit"));
   await prompt.fill(initialDraft);
   await page.locator("#sideFilesRefresh").click();
 };

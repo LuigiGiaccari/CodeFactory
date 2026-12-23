@@ -20,7 +20,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
       privateFiles.delete(key);
       remember(key,false);
     } else if (message.type==="attached" && api.secondary) {
-      const names=message.items.map(item=>item.name);
+      const names=message.items.map((item,i)=>({name:item.name,path:message.draftPaths?.[i]}));
       const old=privateFiles.get(key);
       if (names.length) privateFiles.set(key,names);
       else privateFiles.delete(key);
@@ -47,7 +47,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if ((project.value && project.value!==projectKey(row)) || (folder.value && folder.value!==row.folder)) continue;
       const title=row.first ? "New conversation" : row.title || "Untitled conversation";
       const index=row.text.toLowerCase().indexOf(needle);
-      if (index<0 && ![title,...row.filenames].some(value=>value.toLowerCase().includes(needle))) continue;
+      const fileNeedle=needle.replaceAll("\\","/");
+      const matchesFile=file=>file.name.toLowerCase().includes(fileNeedle) || file.path?.toLowerCase().includes(fileNeedle);
+      if (index<0 && !title.toLowerCase().includes(needle) && !row.files.some(matchesFile)) continue;
       const li=document.createElement("li"), button=document.createElement("button");
       button.type="button";
       const stamp=text("time",row.edited ? date.format(row.edited) : "Earlier draft");
@@ -61,7 +63,19 @@ function createDraftBrowser(by,api,storage,showComposer) {
         const start=Math.max(0,index-36);
         button.append(text("span",(start ? "…" : "")+row.text.slice(start,start+320)));
       }
-      if (row.filenames.length) button.append(text("small","Files · "+row.filenames.join(", ")));
+      if (row.files.length) {
+        const files=text("small","Files · ");
+        files.className="draft-files";
+        for (const [i,file] of row.files.entries()) {
+          if (i) files.append(", ");
+          const hit=needle && matchesFile(file);
+          const label=hit && !file.name.toLowerCase().includes(fileNeedle) ? file.path : file.name;
+          const part=text(hit ? "mark" : "bdi",label);
+          part.title=file.path || file.name;
+          files.append(part);
+        }
+        button.append(files);
+      }
       button.onclick=async()=>{
         if (opening) return;
         opening=true;
@@ -103,9 +117,9 @@ function createDraftBrowser(by,api,storage,showComposer) {
       rows=drafts.map(row=>({
         ...row,
         text:(storage.getItem(prefix+row.key) || row.text || "").trim(),
-        filenames:privateFiles.get(row.key) || row.filenames || [],
+        files:privateFiles.get(row.key) || row.files || [],
         edited:Math.max(Number(storage.getItem(prefix+row.key+".edited")) || 0,row.edited || 0)
-      })).filter(row=>row.text || row.filenames.length).sort((a,b)=>b.edited-a.edited);
+      })).filter(row=>row.text || row.files.length).sort((a,b)=>b.edited-a.edited);
       const names=new Map(rows.map(row=>[projectKey(row),row.projectName || "Without a project"]));
       for (const [key,label] of names) project.add(new Option(label,key));
       folders();

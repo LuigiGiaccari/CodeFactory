@@ -22,7 +22,8 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
       session.messages=[{role:"user",content:"Check the build."},{role:"assistant",content:"The check failed."}];
       session.restartTurns=[{start:0,endIndex:1}];
       await saveTurnWork(home,dir,session,{files:[{path:"docs/shiplist.md"}],
-        commands:[{command:"check-release",args:["--target","harbor-nightly"],exitCode:1,stderr:"Build incomplete"}]});
+        commands:[{command:"check-release",args:["--target","harbor-nightly"],exitCode:1,
+          stdout:"Checking manifests",stderr:"Build incomplete"}]});
       await save();
       return session.sessionId;
     });
@@ -47,7 +48,7 @@ module.exports = async function verifyArchivedWorkSearch(executablePath) {
       throw Error("Could not resume smoke tests: "+(await page.locator("body").innerText()).slice(0,3200),{cause:error});
     });
     await chat.press("Control+f");
-    for (const term of ["harbor-nightly","docs/shiplist.md","Exit 1","check-release"]) {
+    for (const term of ["Build incomplete","Checking manifests","harbor-nightly","docs/shiplist.md","Exit 1","check-release"]) {
       assert.equal(await work.evaluate(details=>details.open),false);
       await page.locator("#transcriptQuery").fill(term);
       await page.waitForFunction(term=>{

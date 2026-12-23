@@ -1,8 +1,103 @@
+function literalFindPattern(text) {
+  return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"giu");
+}
+
+function createPromptFind(by) {
+  const prompt=by("prompt"), panel=by("promptFind"), input=by("promptQuery");
+  const status=by("promptMatchCount"), previous=by("promptPrevious"), next=by("promptNext");
+  const highlight=by("promptFindHighlight"), edit=by("promptEditMatch");
+  let matches=[], current=0, original;
+  // A textarea loses its native selection highlight when focus moves to
+  // Find. Paint only the current hit over the same wrapped, scrollable text.
+  function align() {
+    if (highlight.hidden) return;
+    highlight.style.width=prompt.clientWidth+"px";
+    const mark=highlight.firstElementChild;
+    prompt.scrollTop=mark.offsetTop-(prompt.clientHeight-mark.offsetHeight)/2;
+    highlight.scrollTop=prompt.scrollTop;
+  }
+  const resize=new ResizeObserver(align);
+  prompt.addEventListener("scroll",()=>{
+    if (!highlight.hidden) highlight.scrollTop=prompt.scrollTop;
+  });
+  function show(index) {
+    current=index;
+    previous.disabled=next.disabled=matches.length<2;
+    edit.disabled=highlight.hidden=!matches.length;
+    status.textContent=!input.value ? "" : matches.length ? (index+1)+" of "+matches.length : "No matches";
+    highlight.replaceChildren();
+    if (!matches.length) return;
+    const start=matches[index], end=start+input.value.length;
+    const mark=document.createElement("mark");
+    mark.textContent=prompt.value.slice(start,end);
+    highlight.append(prompt.value.slice(0,start),mark,prompt.value.slice(end)+"\n");
+    align();
+  }
+  function search() {
+    matches=input.value ? Array.from(prompt.value.matchAll(literalFindPattern(input.value)),match=>match.index) : [];
+    show(0);
+  }
+  function move(direction) {
+    if (matches.length) show((current+direction+matches.length)%matches.length);
+  }
+  function close(restore=true,select=false) {
+    if (panel.hidden) return;
+    resize.disconnect();
+    const start=matches[current], length=input.value.length;
+    panel.hidden=highlight.hidden=true;
+    highlight.replaceChildren();
+    matches=[]; input.value=status.textContent="";
+    if (restore) {
+      prompt.focus({preventScroll:true});
+      if (select && start!==undefined) prompt.setSelectionRange(start,start+length);
+      else {
+        prompt.setSelectionRange(original.start,original.end,original.direction);
+        prompt.scrollTop=original.scroll;
+      }
+    }
+    original=undefined;
+  }
+  function open() {
+    if (panel.hidden) {
+      original={start:prompt.selectionStart,end:prompt.selectionEnd,direction:prompt.selectionDirection,scroll:prompt.scrollTop};
+      const selected=prompt.value.slice(original.start,original.end);
+      if (selected.length<=input.maxLength && !selected.includes("\n")) input.value=selected;
+      panel.hidden=false;
+      resize.observe(prompt);
+      search();
+    }
+    input.focus(); input.select();
+  }
+  input.oninput=search;
+  previous.onclick=()=>move(-1);
+  next.onclick=()=>move(1);
+  edit.onclick=()=>close(true,true);
+  by("promptFindClose").onclick=()=>close();
+  panel.onkeydown=event=>{
+    if (event.isComposing || event.defaultPrevented) return;
+    if (event.key==="Escape") close();
+    else if (event.key==="Enter" && event.target===input && event.altKey) edit.click();
+    else if (event.key==="F3" || event.key==="Enter" && event.target===input) move(event.shiftKey ? -1 : 1);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  prompt.addEventListener("focus",()=>close(false));
+  prompt.addEventListener("input",()=>close(false));
+  return {open,close};
+}
+
 function createTranscriptFind(chat) {
   const by = id=>document.getElementById(id);
   const panel=by("transcriptFind"), input=by("transcriptQuery"), status=by("transcriptMatchCount");
   const previous=by("transcriptPrevious"), next=by("transcriptNext"), earlier=by("earlier");
-  const bodies=".turn-body,.sent-attachment summary,.sent-attachment pre,.work-body > .work-path,.work-command > code,.work-command > .work-exit";
+  const bodies=".turn-body,.sent-attachment summary,.sent-attachment pre,.work-body > .work-path,.work-command > code,.work-command > .work-exit,.work-body > .work-output";
+  const draft=createPromptFind(by), expand=by("expandPrompt");
+  const expanded=()=>expand.getAttribute("aria-expanded")==="true";
+  new MutationObserver(()=>{
+    if (expanded()) close(false);
+    else draft.close(false);
+  }).observe(expand,{attributes:true,attributeFilter:["aria-expanded"]});
   let cache=new WeakMap();
   let groups=[], total=0, selected=-1, step=0, timer, error="", opener;
   const groupAt=index=>groups.find(group=>index>=group.first && index<group.first+group.offsets.length);
@@ -60,7 +155,7 @@ function createTranscriptFind(chat) {
     const old=groupAt(selected), offset=old?.offsets[selected-old.first];
     groups=[]; total=0;
     if (input.value) {
-      const pattern=new RegExp(input.value.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"giu");
+      const pattern=literalFindPattern(input.value);
       for (const body of chat.querySelectorAll(bodies)) {
         if (!cache.has(body)) cache.set(body,transcriptMatches(body,pattern));
         for (const group of cache.get(body)) {
@@ -89,6 +184,7 @@ function createTranscriptFind(chat) {
     queueRefresh();
   });
   function close(restoreFocus=true) {
+    draft.close(restoreFocus);
     if (panel.hidden) return;
     panel.hidden=true; observer.disconnect(); clearTimeout(timer);
     cache=new WeakMap(); input.value=error=""; groups=[]; total=step=0; selected=-1;
@@ -122,13 +218,16 @@ function createTranscriptFind(chat) {
   by("transcriptFindClose").onclick=()=>close();
   by("findInConversation").onclick=()=>{
     by("conversationActionsMenu").hidePopover();
+    if (expanded()) expand.click();
     open(by("conversationActionsToggle"));
   };
   document.addEventListener("keydown",event=>{
     if (event.defaultPrevented || event.isComposing || document.querySelector("dialog[open], :popover-open")) return;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase()==="f" &&
-        (event.target===document.body || event.target.closest(".transcript-pane,#composer"))) {
-      event.preventDefault(); open(event.target);
+        (event.target===document.body || event.target.closest(".transcript-pane,#composer,#promptFind"))) {
+      event.preventDefault();
+      if (expanded()) draft.open();
+      else open(event.target);
     } else if (!panel.hidden && panel.contains(event.target) && event.key==="Escape") {
       event.preventDefault(); close();
     } else if (event.target===input && event.key==="Enter") {

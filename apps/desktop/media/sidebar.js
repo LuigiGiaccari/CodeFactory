@@ -1768,7 +1768,7 @@
     const reopening = fromTab && previous?.path === path && (previous.repository || "") === repository;
     if (!match && !refresh && !page && !reopening) textSearch.leavePreview();
     if (focus) changedFiles.all();
-    if (saved) fileHistory.visit(saved);
+    if (saved && !refresh) fileHistory.visit(saved);
     else if (!refresh && !paging && diff === undefined) fileHistory.hide();
     const request = ++previewRequest;
     treeNotice.hidden = true;
@@ -1931,7 +1931,7 @@
       Object.assign(shownLocation,{repository,repositoryLabel:selectedRepositoryLabel,atLine:previewAtLine,page:filePage,pagePositions,
         revision:result.revision,status:status.textContent,changed:changedFiles.active()});
       rememberFileLocation();
-      fileHistory.visit(shownLocation);
+      if (!refresh || !fileReader.hidden) fileHistory.visit(shownLocation);
       fileTabs.show(shownLocation);
       if (highlightRange && !highlightLines(page.startLine,page.endLine))
         by("sideRangeHelp").textContent=previewLines.eof ? "This file ends at line "+previewLines.last+"." :
@@ -2007,6 +2007,24 @@
     markEditedRows();
   }
   let treeClipboard;
+  function followFileMove(change) {
+    rememberFileLocation();
+    fileTabs.relocate(change);
+    fileHistory.relocate(change);
+    quickOpen.changeScope();
+    textSearch.relocate(change);
+    if (treeClipboard?.scope===workspaceKey) treeClipboard.ref=movedFilePath(treeClipboard.ref,change);
+    const path=movedFilePath(selectedFile,change);
+    if (!selectedRepository && path!==selectedFile) {
+      // Re-read through the host so a subsequent "Add to message" uses the new
+      // path, and the normal revision check rejects an out-of-date selection.
+      void preview(path,{saved:shownLocation,refresh:true,fromTab:true,repositoryLabel:selectedRepositoryLabel});
+    }
+    if (!treeRepository && treeRequested) {
+      void reloadTree(false);
+      void refreshFileChanges();
+    }
+  }
   function showTreeActions(ref = "", directory = true, shortcut) {
     const menu = by("treeActions"), commands = by("treeCommands");
     const scope = workspaceKey, repository = treeRepository, sessionId = fileSessionId;
@@ -2027,7 +2045,8 @@
       if (!valid()) return;
       await api.files({action:"treeOperation",command,ref,directory,workspaceKey:scope,repository,sessionId,
         conversationKey,...extra});
-      if (valid()) await reloadTree(false);
+      // Moves notify all open tabs for this workspace, including this one.
+      if (valid() && command!=="move" && command!=="rename") await reloadTree(false);
     }
     async function edit(command,value="",source) {
       const dialog=by("treeEdit"), input=by("treeName"), confirm=by("treeConfirm"), notice=by("treeEditNotice");
@@ -2366,6 +2385,8 @@
         api.postMessage({type:"deleteChat",conversationKey,removalChoice:m.action === "archivePrompt" ? "archive" : "delete"});
     } else if (m.type === "showProjects") {
       showProjects();
+    } else if (m.type === "workspacePathChanged" && m.workspaceKey === workspaceKey) {
+      followFileMove(m.change);
     } else if (m.type === "openQuickFile") {
       quickOpen.open();
     } else if (m.type === "openSelectionPreview") {

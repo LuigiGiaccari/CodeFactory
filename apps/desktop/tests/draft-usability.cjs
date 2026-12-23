@@ -135,6 +135,7 @@ module.exports = async ({app,page,home,calls,selectPath,waitIdle,pass}) => {
   await page.locator("#draftsToggle").click();
   await query.fill("CONTEXT.TXT");
   await result.getByText("Files · context.txt",{exact:true}).waitFor();
+  assert.equal(await result.locator("mark").innerText(),"context.txt");
   assert.equal(await result.count(),1);
   await drafts.getByRole("button",{name:"Close drafts"}).click();
   await page.getByRole("button",{name:"Remove context.txt",exact:true}).click();
