@@ -13,7 +13,7 @@ export async function manage(engine,command,action,v,signal) {
   if (command==="import") return engine.importConversation({...context,file:v.file,task:v.task,speaker:v.speaker,preview:v.list});
   if (command==="memory") {
     // CLI conversations use the current repository as their project.
-    const args={...context,id:v.id,scope:v.scope==="project" ? "workspace" : v.scope,text:v.text};
+    const args={...context,id:v.id,scope:v.scope==="project" ? "workspace" : v.scope,text:v.text,applyMode:v.apply};
     if (action==="lessons") return engine.listProjectLessons(context);
     if (action==="correct") {
       if (!v.remedy?.trim() || (!v.id && (!v.target?.trim() || !v.symptom?.trim())))

@@ -197,8 +197,10 @@ test("packaged CLI manages private conversation workflows across processes",asyn
   assert.deepEqual(diagnostic.cost,costs);
   assert.equal(diagnostic.transcript,undefined);
 
-  const user = await cli(["memory","add","--scope","user","--text",fixture.userNote]);
+  const user = await cli(["memory","add","--scope","user","--text",fixture.userNote,"--apply","always"]);
   const local = await cli(["memory","add","--scope","workspace","--text",fixture.workspaceNote]);
+  assert.equal(local.applyMode,"relevant");
+  assert.equal((await cli(["memory","edit","--scope","workspace","--id",local.id,"--apply","always"])).text,fixture.workspaceNote);
   assert.equal((await cli(["run","--prompt",fixture.prompts.remember])).text,fixture.userNote+" "+fixture.workspaceNote);
   assert.equal((await cli(["run","--prompt",fixture.prompts.remember],b)).text,fixture.userNote);
   await cli(["memory","remove","--scope","workspace","--id",local.id]);

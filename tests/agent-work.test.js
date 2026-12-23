@@ -341,7 +341,7 @@ test("worker updates and saved exchanges redact each captured and recalled priva
     if (last.role === "user") return tools(["search_workspace",{query:first}],["read_file",{path:"evidence.txt"}]);
     return {content:"Checked "+second+" and "+recalled};
   });
-  await engine.addMemory({workspace,scope:"user",text:first+"\n"+second});
+  await engine.addMemory({workspace,scope:"user",text:first+"\n"+second,applyMode:"always"});
   const {sessionId} = await engine.run({workspace,prompt:"Start"});
   await engine.addMemory({workspace,scope:"workspace",text:recalled});
   await fs.writeFile(path.join(workspace,"evidence.txt"),"Evidence from "+recalled);
