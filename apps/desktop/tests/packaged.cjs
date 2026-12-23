@@ -51,7 +51,7 @@ async function checkComposerLayout(app, page) {
             visible:box.width > 0 && box.height > 0 && box.x >= 0 && box.right <= innerWidth &&
               box.y >= 0 && box.bottom <= innerHeight && element.contains(target)};
         });
-        assert.ok(hit.visible, "Header control unavailable at " + size.join("×") + ": " + JSON.stringify(hit));
+        assert.ok(hit.visible, "Header control unavailable at " + size.join("Ã—") + ": " + JSON.stringify(hit));
       };
       for (const id of ["conversationTitle","conversationActionsToggle","toolsToggle"]) await checkHeaderControl(id);
       const actions = page.locator("#conversationActionsToggle");
@@ -76,7 +76,7 @@ async function checkComposerLayout(app, page) {
           const rect=control.getBoundingClientRect();
           return rect.y+rect.height/2;
         }));
-      assert.ok(Math.max(...centers)-Math.min(...centers)<1, "Primary composer row wrapped at "+size.join("×"));
+      assert.ok(Math.max(...centers)-Math.min(...centers)<1, "Primary composer row wrapped at "+size.join("Ã—"));
       if (size[0]===460 || size[0]===1180) {
         const options=page.locator("#writingTools");
         await options.focus();
@@ -91,7 +91,7 @@ async function checkComposerLayout(app, page) {
       const clipped = await page.locator(".composer-options button:visible").evaluateAll(buttons =>
         buttons.filter(button => button.scrollWidth > button.clientWidth || button.scrollHeight > button.clientHeight)
           .map(button => button.textContent));
-      assert.deepEqual(clipped, [], "Clipped composer labels at " + size.join("×"));
+      assert.deepEqual(clipped, [], "Clipped composer labels at " + size.join("Ã—"));
       const bounds = await page.evaluate(() => {
         const chat = document.querySelector("#chat");
         const send = document.querySelector("#send");
