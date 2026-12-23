@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src {{source}}; style-src {{source}}; img-src data:">
 <title>CodeFactory</title><link rel="stylesheet" href="{{css}}"><link rel="stylesheet" href="{{transcriptCss}}"></head>
-<body><header><strong>CodeFactory</strong><div class="profile-actions"><button id="setup">Choose profile</button><button id="routerSettings" type="button" aria-haspopup="dialog" aria-controls="routerDialog" disabled>Router settings</button><button id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers</button></div></header>
+<body><header><strong>CodeFactory</strong><div class="profile-actions"><button id="setup">Choose profile</button><button id="routerSettings" type="button" aria-haspopup="dialog" aria-controls="routerDialog" disabled>Router settings</button><button id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers</button><button id="adoSettings" type="button" aria-haspopup="dialog" aria-controls="adoDialog" disabled>Azure DevOps</button></div></header>
 <main class="editor-chat"><div class="editor-conversation"><div class="chat-toolbar"><div class="tools"><button id="chooseWorkspace">Workspace</button><span id="location"></span><select id="presets" aria-label="Routing profile"><option value="">Default routing profile</option></select><button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog">Automatic model</button></div>
 <div class="tools"><select id="sessions" aria-label="Saved conversations"><option value="">Conversations</option></select>
   <div class="chat-action-icons" role="group" aria-label="Current conversation">
@@ -205,6 +205,21 @@
   <div id="requestPreviews"></div>
   </details>
   </div>
+</dialog>
+<dialog id="adoDialog" aria-labelledby="adoHeading">
+  <div class="decision-heading"><h2 id="adoHeading">Azure DevOps</h2><button id="adoClose" type="button">Close</button></div>
+  <form id="adoForm" class="decision-body"><fieldset id="adoFields">
+    <label>Connection <select id="adoSaved"></select></label>
+    <label>Name <input id="adoName" required maxlength="64"></label>
+    <label>Collection URL <input id="adoCollection" type="url" required placeholder="https://dev.azure.com/organization"></label>
+    <label>Sign-in <select id="adoAuth"><option value="pat">Personal access token</option><option value="windows">Windows integrated</option></select></label>
+    <label>PAT environment variable <input id="adoPatEnv" value="AZURE_DEVOPS_PAT"></label>
+    <label>Default project <input id="adoProject"></label>
+    <label>Default repository <input id="adoRepository"></label>
+    <label>REST API version <input id="adoVersion" value="7.1" required></label>
+    <div><button type="submit">Save connection</button> <button type="button" id="adoTest">Test saved connection</button>
+    <button type="button" id="adoRemove">Remove connection</button></div>
+  </fieldset><p role="status" id="adoStatus"></p></form>
 </dialog>
 <dialog id="mcpDialog" aria-labelledby="mcpHeading">
   <div class="decision-heading"><h2 id="mcpHeading">MCP servers</h2>

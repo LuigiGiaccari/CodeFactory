@@ -208,6 +208,22 @@ codefactory permissions --workspace . --session <id> --auto-approve read,web
 codefactory permissions --workspace . --session <id> --auto-approve none
 ```
 
+### Connect Azure DevOps
+
+Open **Settings → Azure DevOps** in Desktop or **Azure DevOps** beside the profile controls in VS Code. Enter your HTTPS collection URL (including the collection path for Azure DevOps Server), choose a sign-in method and save. **Test saved connection** checks the identity returned by the server. An optional default project and repository support chats outside an ADO checkout. In a checkout, the engine matches the Git remote to a saved connection. For multiple matches, name the connection, project and repository in your request.
+
+**Personal access token** reads `AZURE_DEVOPS_PAT` by default on Windows or Linux. To use an existing variable with a different name, enter its name in **PAT environment variable**. Launch the client from an environment that has the token. **Windows integrated** uses the Windows account running CodeFactory. The connection uses the system's HTTPS trust and the configured REST API version (default 7.1). Settings are shared by clients using the same CodeFactory user data directory.
+
+The CLI supports the same settings. For example, with your collection and project names:
+
+```sh
+codefactory ado save work --collection https://ado.example.invalid/tfs/Collection --auth pat --project ExampleProject
+codefactory ado test work
+codefactory ado list
+```
+
+Ask “Why did CI fail on the PR for my current branch?” or “Which active bugs are assigned to me?” Ask and Plan can inspect PRs, policy checks, work items, pipelines, builds, log ranges and test results. ADO results enter the active conversation and its configured model context. In Act you can create or update a PR, abandon or complete it, update a work item using its revision, recycle or restore it, upload and verify an attachment, download files to an existing workspace folder, or queue and manage builds. Each write, download or general REST call shows the target and details for approval. Noninteractive CLI runs decline these approvals. If a change has an uncertain outcome, inspect the server before retrying. Desktop's watched pull requests also accept ADO PR URLs.
+
 ### Manage MCP servers
 
 In Desktop, open **Settings → MCP servers**. In VS Code, choose **MCP servers** beside **Choose profile**. The panel lists the local stdio servers in the selected provider profile, including ones you previously configured by hand.

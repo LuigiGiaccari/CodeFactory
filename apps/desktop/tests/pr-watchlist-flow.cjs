@@ -10,12 +10,12 @@ module.exports = async function verifyPrWatches(app,page) {
   assert.equal(await page.evaluate(()=>document.activeElement.id),"prWatchUrl");
   const originalPath = await app.evaluate(()=>{const original=process.env.PATH;process.env.PATH="";return original;});
   try {
-    await watchForm.getByLabel("GitHub pull request URL").fill("https://example.test/not-a-pr");
+    await watchForm.getByLabel("GitHub or Azure DevOps pull request URL").fill("https://example.test/not-a-pr");
     await watchForm.getByRole("button",{name:"Pin PR"}).click();
-    await page.locator("#prWatchStatus").filter({hasText:"Enter a GitHub pull request URL"}).waitFor();
+    await page.locator("#prWatchStatus").filter({hasText:"Enter a GitHub or Azure DevOps pull request URL"}).waitFor();
     for (const repo of ["fixtures/ui","fixtures/engine"]) {
       if (await watchForm.isHidden()) await reveal.click();
-      await watchForm.getByLabel("GitHub pull request URL").fill("https://github.com/"+repo+"/pull/12");
+      await watchForm.getByLabel("GitHub or Azure DevOps pull request URL").fill("https://github.com/"+repo+"/pull/12");
       await watchForm.getByRole("button",{name:"Pin PR"}).click();
       const entry = watchList.locator("li").filter({hasText:repo+"#12"});
       await page.locator("#prWatchOffline").filter({hasText:"GitHub lookup unavailable"}).waitFor();

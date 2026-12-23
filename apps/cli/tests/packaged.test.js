@@ -27,6 +27,22 @@ test("a missing model or profile ID cannot silently select a different route", a
   assert.deepEqual(await json(["sessions","--workspace",root]),[]);
 });
 
+test("packaged ADO setup, chat modes and removal", async t => {
+  const {workspace,json,requests}=await setup(t);
+  const root=await workspace("ado chat");
+  const config=await json(["ado","save","sample","--collection","https://ado.example.invalid/tfs/Collection","--auth","pat","--workspace",root]);
+  assert.equal(config[0].patEnv,"AZURE_DEVOPS_PAT");
+  for (const mode of ["ask","plan","act"]) {
+    const result=await json(["run","--workspace",root,"--mode",mode,"--prompt","inspect ADO connections"]);
+    const catalog=requests.at(-1).tools.map(t=>t.function.name);
+    assert.ok(catalog.includes("ado_targets"));
+    assert.equal(catalog.includes("ado_change_pr"),mode==="act");
+    assert.ok(JSON.stringify(result).includes("sample"));
+  }
+  await json(["ado","remove","sample","--workspace",root]);
+  assert.deepEqual(await json(["ado","list","--workspace",root]),[]);
+});
+
 test("CLI from the extracted portable ZIP", async t => {
   const {run,json,fail,workspace,requests,stream,profile,home,version,extracted} = await setup(t);
 

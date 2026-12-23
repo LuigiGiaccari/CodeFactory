@@ -381,6 +381,11 @@ body #mode, body #actPermissions[data-automatic="true"] {
 #mcpTestTools { padding-left:1.2rem; margin-bottom:0; max-height:min(20rem,42vh); overflow:auto }
 #mcpTestTools li + li { margin-top:.45rem }
 .mcp-state { display:block; font-size:.85em; margin-top:.15rem }
+#adoDialog { width:32rem; max-width:92vw; color:inherit; background:var(--surface,var(--vscode-editor-background,Canvas)) }
+#adoDialog .decision-heading { display:flex; align-items:center; justify-content:space-between }
+#adoFields { display:grid; gap:.7rem; border:0; margin:0; padding:0 }
+#adoFields label { display:grid; gap:.25rem }
+#adoFields input, #adoFields select { width:100%; min-width:0; box-sizing:border-box; font:inherit; padding:.4rem }
 #mcpFields { border:0; padding:0; margin:0; min-width:0 }
 #mcpFields legend { font-weight:600; padding:0 }
 #mcpFields > label, .mcp-group { display:block; margin-top:.9rem }

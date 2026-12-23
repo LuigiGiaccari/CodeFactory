@@ -64,6 +64,8 @@ const help = `CodeFactory CLI ${version}
   codefactory report --session <id> --last-failure [--json]
   codefactory issue-preview --report <id> [--attachment-files] [--json]
   codefactory issue-create --report <id> --confirm <preview-id>
+  codefactory ado list|test <name>|remove <name>
+  codefactory ado save <name> --collection <HTTPS URL> --auth pat|windows [--pat-env <name>] [--project <name>] [--repository <name>] [--api-version <version>]
   codefactory --version
 
 Select an external configuration with --config <file> or CODEFACTORY_PROFILE.
@@ -79,6 +81,8 @@ Use --command-approvals <file> to allow only exact one-use commands, or
 const argumentSpec = {
   allowPositionals: true, options: {
     source: { type: "string" },
+    collection:{type:"string"},auth:{type:"string"},project:{type:"string"},repository:{type:"string"},
+    "pat-env":{type:"string"},"api-version":{type:"string"},
     "artifacts-dir": { type: "string" },
     budget: { type: "string" },
     help: { type: "boolean", short: "h" }, version: { type: "boolean" }, install: { type: "boolean" },
@@ -202,6 +206,20 @@ async function main() {
     return;
   }
   if (values.install) throw new Error("Use --install with the update command.");
+  if (command==="ado") {
+    const {listConnections,saveConnection,testConnection}=await import("../../packages/engine/ado-connections.js");
+    const {dataHome}=await import("../../packages/engine/sessions.js");
+    const home=dataHome(),root=values.workspace || process.cwd(),[,action,name]=positionals;
+    if (action==="list" && !name) return output(await listConnections(home,root));
+    if (name && positionals.length===3) {
+      if (action==="save") return output(await saveConnection(home,root,{name,collection:values.collection,auth:values.auth,
+        project:values.project,repository:values.repository,patEnv:values["pat-env"],version:values["api-version"]}));
+      if (action==="remove") return output(await saveConnection(home,root,{name},true));
+      const row=(await listConnections(home,root)).find(c=>c.name===name);
+      if (action==="test" && row) return output(await testConnection(row,controller.signal));
+    }
+    throw Error("Use ado list, save <name>, test <name> or remove <name>.");
+  }
   if (command==="memory" && positionals.length===2 && positionals[1]==="app") {
     if (values.json) output({scope:"app",text:appMemoryGuide});
     else console.log(appMemoryGuide);
