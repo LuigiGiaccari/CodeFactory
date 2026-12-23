@@ -50,6 +50,17 @@ test("project diffs distinguish index, working tree and untracked changes within
   await fs.writeFile(path.join(project,"new file.txt"),"new contents\n");
   assert.deepEqual(await listProjectDiffs(project),{files:[{path:name,kind:"staged"},
     {path:name,kind:"unstaged"},{path:"new file.txt",kind:"untracked"}],truncated:false});
+  const binary=process.platform==="win32" ? "image.bin" : "image\t1\n2.bin";
+  await fs.writeFile(path.join(project,binary),Buffer.from([1,0,2]));
+  await git(project,["add","--",binary]);
+  const listing=await listProjectDiffGroups(project,undefined,{lineCounts:true});
+  assert.deepEqual(listing.staged,[name,binary]);
+  assert.deepEqual(listing.unstaged,[name]);
+  assert.deepEqual(listing.untracked,["new file.txt"]);
+  assert.deepEqual(listing.lineCounts,{
+    staged:{[name]:{added:1,removed:0}},
+    unstaged:{[name]:{added:1,removed:1}}
+  });
   assert.match((await readProjectDiff(project,"staged",name)).diff,/\+index contents/);
   assert.deepEqual((await readProjectDiff(project,"staged",name)).workingChanges,[{first:1,count:1,replacement:1}]);
   assert.match((await readProjectDiff(project,"unstaged",name)).diff,/-index contents\n\+working contents/);

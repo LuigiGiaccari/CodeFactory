@@ -105,9 +105,10 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
     const choices = page.locator("#modelList .model-row");
     assert.deepEqual(await choices.evaluateAll(rows=>rows.map(row=>row.dataset.model)),["quick-edit"]);
     const capacity = await page.evaluate(()=>new Intl.NumberFormat().format(28672));
-    assert.equal(await choices.locator(".model-limit").innerText(),capacity+" tokens");
+    assert.equal(await choices.locator(".model-limit").textContent(),capacity+" tokens");
+    assert.equal((await choices.locator(".model-unit").boundingBox()).width,1);
     assert.equal(await choices.locator(".model-fit").count(),0);
-    assert.deepEqual(await page.locator("#modelColumns span").allTextContents(),["Model","Tier","Context"]);
+    assert.deepEqual(await page.locator("#modelColumns span").allTextContents(),["Model","Tier","Context (tokens)"]);
     const choice = choices.locator(".model-choice");
     assert.equal(await choice.getAttribute("aria-description"),"quick-edit");
     assert.equal(await choice.getAttribute("title"),"quick-edit");
@@ -123,6 +124,7 @@ module.exports=async function verifyComposer(app,page,workspace,requests) {
       await resize(size);
       if (size[0] < 520) {
         assert.ok(await page.locator("#modelColumns").isHidden());
+        assert.ok((await page.locator('[data-model="quick-edit"] .model-unit').boundingBox()).width>1);
         const first=choices.first();
         await page.locator("#modelSearch").focus();
         assert.ok(await first.locator(".model-description").isHidden());

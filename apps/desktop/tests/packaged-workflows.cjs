@@ -404,6 +404,15 @@ async function main() {
     await page.waitForFunction(()=>document.querySelector("#sessions").value==="" && !!document.querySelector("#suggestionText").textContent);
     await page.getByText("Suggested first message",{exact:true}).waitFor();
     assert.ok(await page.getByRole("button",{name:"Use suggested first message in draft"}).isVisible());
+    assert.ok(await page.locator("main").evaluate(main=>{
+      const previous=main.style.width;
+      try {
+        main.style.width="450px";
+        const bounds=selector=>main.querySelector(selector).getBoundingClientRect();
+        const title=bounds("#suggestionCaption"),key=bounds(".suggestion-key"),text=bounds("#suggestionText");
+        return key.top<title.bottom && key.bottom>title.top && text.top>=key.bottom && text.right>=key.right;
+      } finally { main.style.width=previous; }
+    }),"The compact suggestion keeps the Tab hint in the heading and gives the text the entire row");
     const emptyGaps=await page.locator(".composer-dock").evaluate(dock=>{
       const bounds=dock.getBoundingClientRect(), main=dock.closest("main").getBoundingClientRect();
       return [bounds.top-main.top,main.bottom-bounds.bottom];
@@ -564,6 +573,12 @@ async function main() {
     await invoke.getByRole("button",{name:"Decline"}).click();
     await waitIdle(page);
     assert.doesNotMatch(await fs.readFile(mcpLog,"utf8"),/tools\/call/);
+    await page.locator("#actPermissions").click();
+    await page.locator("#permissionScope:enabled").waitFor();
+    assert.ok(await page.locator("#permissionSummary").evaluate(summary =>
+      summary.getBoundingClientRect().bottom <= document.querySelector("#permissionScope").getBoundingClientRect().top));
+    await page.locator("#dismissPermissions").click();
+    await page.locator("#actPermissionsDialog").waitFor({state:"hidden"});
     await page.locator("#actPermissions").click();
     await page.locator("#permissionScope:enabled").waitFor();
     await page.getByLabel("Use MCP tools").check();

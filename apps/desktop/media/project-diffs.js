@@ -634,6 +634,21 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       button.setAttribute("aria-controls",patch.id);
       button.title = path;
       button.append(filename);
+      const counts=groups.lineCounts?.[kind]?.[path];
+      if (counts?.added || counts?.removed) {
+        const stats=document.createElement("small");
+        stats.className="diff-counts";
+        stats.setAttribute("aria-hidden","true");
+        for (const [sign,count] of [["+",counts.added],["−",counts.removed]]) {
+          if (!count) continue;
+          const value=document.createElement("span");
+          value.className=sign==="+" ? "diff-add" : "diff-remove";
+          value.textContent=sign+count;
+          stats.append(value);
+        }
+        button.setAttribute("aria-description",counts.added+" added, "+counts.removed+" removed");
+        button.append(stats);
+      }
       button.onclick = () => {
         browsing = false;
         if (button.hasAttribute("aria-current") && !patch.hidden) updateFileBar();

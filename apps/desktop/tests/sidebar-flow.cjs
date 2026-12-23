@@ -117,6 +117,12 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#prompt").fill("Check this response before sending.");
     const reviewDraft=review.locator('.attention-open:has([data-status="draft"])');
     await reviewDraft.locator('[data-status="draft"]').waitFor();
+    assert.equal(await reviewDraft.getAttribute("aria-current"),"true");
+    assert.equal(await review.locator('.attention-open[aria-current]').count(),1);
+    assert.notEqual(await reviewDraft.evaluate(button=>getComputedStyle(button.parentElement).boxShadow),"none");
+    const markReviewed=reviewDraft.locator("..").locator(".attention-review");
+    await markReviewed.hover();
+    assert.equal(await markReviewed.evaluate(button=>getComputedStyle(button,"::after").content),'"Mark reviewed"');
     assert.match(await reviewDraft.getAttribute("aria-description"),/Ready for review · Unsent draft/);
     assert.ok(await reviewDraft.evaluate(row=>row.parentElement.querySelector(".attention-review") &&
       !row.hasAttribute("data-unread")),"A read reply can have both a draft and a review action");

@@ -670,7 +670,7 @@ async function initialize() {
         const root = request.subfolder ? await diffRepositoryRoot(folder,request.subfolder) : folder;
         let result;
         if (request.action === "projectDiffs") {
-          try { result = await listProjectDiffGroups(root,controller.signal); }
+          try { result = await listProjectDiffGroups(root,controller.signal,{lineCounts:true}); }
           catch (error) {
             if (request.subfolder || error.code !== "NOT_A_WORK_TREE") throw error;
             result = await discoverDiffRepositories(folder,controller.signal);

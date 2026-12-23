@@ -17,12 +17,15 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await hit.waitFor();
   assert.deepEqual((await results.locator("summary").evaluateAll(items=>items.map(item=>item.title))).sort(),["examples/diagnostics.txt",file]);
   const disclosure = results.locator('summary[title="src/reconcile.js"]');
-  assert.equal(await disclosure.locator("small").textContent(),"2 matches");
+  assert.equal(await disclosure.locator("small").textContent(),"2 hits · 1 line");
+  assert.equal(await results.locator('summary[title="examples/diagnostics.txt"] small').textContent(),"1 hit · 1 line");
   assert.ok(await disclosure.evaluate(header=>{
     const name=header.querySelector("strong").getBoundingClientRect();
+    const directory=header.querySelector("span").getBoundingClientRect();
     const count=header.querySelector("small").getBoundingClientRect();
-    return count.left>=name.right && count.left-name.right<15;
-  }),"Each count follows its filename");
+    return getComputedStyle(header).position==="sticky" && directory.left>=name.right &&
+      directory.right<=count.left && header.getBoundingClientRect().right-count.right<10;
+  }),"Sticky file headings keep the directory by the filename and counts at the right edge");
   assert.ok(await page.locator("#fileTextStatus").evaluate(status=>{
     const word=document.getElementById("fileTextWholeWord").getBoundingClientRect();
     const box=status.getBoundingClientRect();
@@ -111,6 +114,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#fileTextStatus").filter({hasText:"Showing the first 100 occurrences."}).waitFor();
   assert.equal(await results.locator("button").count(),1);
   assert.equal(await results.locator("mark").count(),100);
+  assert.equal(await results.locator("summary small").textContent(),"100 hits · 1 line");
   await results.locator("mark").last().click();
   const atPosition = value => page.waitForFunction(value=>document.getElementById("matchPosition").textContent===value,value);
   await atPosition("100 of 100+");
