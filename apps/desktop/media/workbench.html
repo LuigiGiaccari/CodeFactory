@@ -21,7 +21,7 @@
   <button id="conversationActionsToggle" type="button" popovertarget="conversationActionsMenu" aria-label="Conversation actions" title="Conversation actions">Actions<span class="disclosure-arrow" aria-hidden="true"></span></button>
   <div id="conversationActionsMenu" class="workbench-menu" popover="auto" role="group" aria-label="Conversation actions">
     <div class="conversation-reference"><span>Conversation ID</span><code id="conversationRef" hidden></code></div>
-    <button id="findInConversation" type="button" aria-controls="transcriptFind" aria-keyshortcuts="Control+F"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Find in this conversation</button>
+    <button id="findInConversation" type="button" aria-controls="transcriptFind" aria-keyshortcuts="Control+F"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Find in this conversation<kbd aria-hidden="true">Ctrl+F</kbd></button>
     <button id="checkBranchPR" type="button" aria-haspopup="dialog" aria-controls="branchChecksDialog" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-branch"/></svg>Check branch PR and checks</button>
     <button id="copyPrompt" type="button" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-copy"/></svg>Copy original prompt</button>
     <button id="renameChat" type="button" aria-haspopup="dialog" aria-controls="renameChatDialog" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-rename"/></svg>Rename conversation</button>
@@ -41,13 +41,13 @@
     </div>
     <div class="menu-section" role="group" aria-labelledby="conversationToolsHeading">
       <h3 id="conversationToolsHeading">Conversation</h3>
-      <button id="toggleSuggestions" type="button" aria-pressed="true" title="Generate follow-ups for this conversation using the model in Router settings">Inline suggestions</button>
+      <button id="toggleSuggestions" type="button" aria-pressed="true" title="Generate follow-ups for this conversation using the model in Router settings"><span class="action-label">Inline suggestions</span></button>
       <button id="showPlan" type="button" hidden>View plan</button>
       <button id="executePlan" type="button" hidden>Execute plan</button>
       <button id="compact" type="button" aria-description="Summarize older messages for the model’s next request. You can still read the full conversation." hidden>Compact context</button>
-      <button id="restart" type="button" hidden>Restart or summarize from a message</button>
+      <button id="restart" type="button" aria-description="Choose a message to restart or summarize from" hidden>Restart or summarize…</button>
       <button id="jobs" type="button" hidden>Background jobs</button>
-      <button id="manageSchedule" type="button" aria-haspopup="dialog" aria-controls="scheduleDialog" aria-description="Schedule a text follow-up for this conversation. Attachments stay in your draft." hidden>Scheduled follow-up</button>
+      <button id="manageSchedule" type="button" aria-haspopup="dialog" aria-controls="scheduleDialog" aria-description="Schedule a text follow-up for this conversation. Attachments stay in your draft." hidden><span class="action-label">Scheduled follow-up</span></button>
       <button id="mail" type="button" hidden>Conversation messages</button>
     </div>
     <div class="menu-section" role="group" aria-labelledby="reportToolsHeading">
@@ -56,11 +56,9 @@
       <button id="showReport" type="button" hidden>Open report file</button>
       <button id="openIssue" type="button" hidden>Open GitHub issue</button>
     </div>
-    <div class="tool-status">
-      <span id="workflowState"></span>
-      <output id="cost" aria-label="Conversation cost"></output>
-    </div>
+    <div id="workflowState"></div>
   </div>
+  <output id="cost" hidden></output>
   <button id="desktop-install" type="button" aria-describedby="desktop-restart-status" hidden>Restart to update</button>
   <button id="desktop-update-notice" type="button" aria-haspopup="dialog" aria-controls="settingsDialog" hidden>Update available</button>
   <span id="desktop-restart-status" role="status"></span>
@@ -203,6 +201,14 @@
         <dd id="usageContextShare" hidden></dd>
         <dd id="usageContextTrack" hidden><meter id="usageContextMeter" min="0" max="1" value="0" aria-label="Estimated share of usable input capacity"></meter></dd>
       </dl>
+      <div id="usageConversationHeading">
+        <button id="usageEditThreshold" type="button" aria-controls="usageBudgetDetails">Edit threshold</button>
+      </div>
+      <dl>
+        <dt id="usageSpendingLabel">Spending</dt>
+        <dd id="usageSpendingTrack" hidden><meter id="usageSpendingMeter" min="0" max="1" value="0" aria-label="Share of spending threshold"></meter></dd>
+        <dd id="usageCostDetails" hidden></dd>
+      </dl>
       <span id="providerBudgetInline" hidden><span id="providerBudgetText"></span> <button type="button" id="refreshProviderBudget" aria-label="Refresh Pliny budget">Refresh</button></span>
       <section class="usage-mix" id="usageMix" aria-labelledby="usageMixHeading">
         <h3 id="usageMixHeading">Token mix</h3><span id="usageMixBar" class="usage-mix-bar" role="img" aria-label="No token data"><i class="mix-read" id="mixReadBar"></i><i class="mix-write" id="mixWriteBar"></i><i class="mix-input" id="mixInputBar"></i><i class="mix-output" id="mixOutputBar"></i><i class="mix-unknown" id="mixUnknownBar"></i></span>
@@ -228,7 +234,15 @@
         </div>
         <button id="expandPrompt" type="button" aria-label="Expand editor" aria-controls="prompt" aria-expanded="false" aria-keyshortcuts="Control+Shift+Enter" title="Expand editor (Ctrl+Shift+Enter)">Expand</button>
       </div>
-      <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
+      <button id="draftItemsToggle" type="button" aria-controls="draftItems" aria-expanded="false" hidden>
+        <span class="attachment-icon" aria-hidden="true"></span>
+        <span id="draftItemsCount" aria-live="polite"></span>
+        <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
+      </button>
+      <div id="draftItems">
+        <div id="pastedText" role="group" aria-label="Pasted text" hidden></div>
+        <fieldset id="attachmentChips" aria-label="Pending attachments" hidden><ul id="attachment"></ul></fieldset>
+      </div>
       <div id="removedPaste" hidden><span id="removedPasteStatus" role="status"></span> <button type="button" id="undoPasteRemoval">Undo</button></div>
       <button id="undoPromptRewrite" type="button" aria-keyshortcuts="Control+Z Meta+Z" hidden>Undo prompt rewrite</button>
       <div id="mentionPicker" hidden><span id="mentionStatus" role="status"></span><ul id="mentionOptions" role="listbox" aria-label="Files and symbols"></ul></div>
@@ -255,14 +269,11 @@
       <div id="promptRecall" hidden><span role="status"><strong>Recalled prompt · Text only</strong> <span id="promptRecallDetail"></span></span> <button type="button" id="restoreRecalledDraft">Return to draft</button></div>
       <div id="routingPresetNotice" role="status" hidden></div>
       <div class="attachment-summary">
-        <fieldset id="attachmentChips" aria-label="Pending attachments" hidden>
-          <ul id="attachment"></ul>
-          <div id="attachmentWarnings" hidden>
-            <span id="attachmentWarningCount" role="status"></span>
-            <button type="button" class="side-small" id="reviewAttachmentChanges" aria-haspopup="dialog"
-              aria-description="Review the saved copy before sending. Changes on disk never replace an attachment automatically.">Review</button>
-          </div>
-        </fieldset>
+        <div id="attachmentWarnings" hidden>
+          <span id="attachmentWarningCount" role="status"></span>
+          <button type="button" class="side-small" id="reviewAttachmentChanges" aria-haspopup="dialog"
+            aria-description="Review the saved copy before sending. Changes on disk never replace an attachment automatically.">Review</button>
+        </div>
         <div id="removedAttachment" hidden><span id="removedAttachmentName" role="status"></span> <button type="button" id="undoAttachmentRemoval">Undo</button></div>
         <button id="editRetry" type="button" hidden>Edit and retry</button>
         <button id="continueFailedTask" type="button" title="Continue with the selected model or router using the saved tool results and changes" hidden>Continue from saved progress</button>
@@ -307,11 +318,11 @@
         </div>
         <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><span class="toolbar-label">Options</span><span class="disclosure-arrow" aria-hidden="true"></span></button>
         <div id="writingMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="writingTools">
-          <button type="button" id="customizations" aria-haspopup="dialog" aria-controls="customizationsDialog" disabled>Skills &amp; agents</button>
-          <button id="improve" type="button" title="Improve this prompt using the suggestion model in Router settings" disabled>Improve prompt</button>
+          <button type="button" id="customizations" aria-haspopup="dialog" aria-controls="customizationsDialog" disabled><span class="action-label">Skills &amp; agents</span></button>
+          <button id="improve" type="button" title="Improve this prompt using the suggestion model in Router settings" disabled><span class="action-label">Improve prompt</span></button>
           <button id="improveWithPastes" type="button" title="Send the instruction and pasted text to the suggestion model for rewriting" hidden>Improve including pasted text</button>
           <label hidden id="sideLabel" title="Ask a read-only question using this conversation. Future turns omit the exchange.">
-            <input type="checkbox" id="sideQuestion"> Side question
+            Side question <input type="checkbox" id="sideQuestion">
           </label>
           <label for="responseDetail" class="detail-option">Response detail
             <select id="responseDetail"><option value="compact" selected>Compact</option><option value="default">Model default</option><option value="detailed">Detailed</option></select>
@@ -436,11 +447,7 @@
     <button class="settings-row settings-link" data-settings-file="workspace" type="button" aria-haspopup="dialog" disabled><span>Project notes · current repository<small id="memoryWorkspace">Choose a workspace</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
   </section>
   <section id="settingsAppearance" class="settings-group" aria-labelledby="settingsAppearanceHeading" hidden>
-    <h3 id="settingsAppearanceHeading">Appearance</h3>
-    <fieldset><legend>Tool placement</legend>
-      <label>Files <select id="filesPlacement"><option value="right">Right</option><option value="left">Left</option><option value="both">Both</option></select></label>
-      <label>Browser <select id="browserPlacement"><option value="right">Right</option><option value="left">Left</option><option value="both">Both</option></select></label>
-    </fieldset>
+    <h3 id="settingsAppearanceHeading" hidden>Appearance</h3>
     <fieldset id="theme"><legend>Theme</legend>
       <div class="theme-choices">
         <label><input type="radio" name="theme" value="dark">
@@ -451,6 +458,20 @@
           <span class="theme-preview" data-theme="light" aria-hidden="true"><span class="preview-sidebar"></span><span class="preview-chat"></span></span>
           <span class="theme-caption">Light</span>
         </label>
+      </div>
+    </fieldset>
+    <fieldset id="toolPlacement"><legend>Tool placement</legend>
+      <div id="filesPlacement" role="radiogroup" aria-labelledby="filesPlacementLabel">
+        <span id="filesPlacementLabel">Files</span>
+        <label><input type="radio" name="filesPlacement" value="left">Left</label>
+        <label><input type="radio" name="filesPlacement" value="right">Right</label>
+        <label><input type="radio" name="filesPlacement" value="both">Both</label>
+      </div>
+      <div id="browserPlacement" role="radiogroup" aria-labelledby="browserPlacementLabel">
+        <span id="browserPlacementLabel">Browser</span>
+        <label><input type="radio" name="browserPlacement" value="left">Left</label>
+        <label><input type="radio" name="browserPlacement" value="right">Right</label>
+        <label><input type="radio" name="browserPlacement" value="both">Both</label>
       </div>
     </fieldset>
   </section>

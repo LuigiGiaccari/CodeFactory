@@ -28,17 +28,17 @@
     const key = "desktop.toolPlacement." + tool;
     function applyPlacement(value) {
       const left = value === "left" || value === "both";
-      picker.value = left ? value : "right";
+      for (const option of picker.querySelectorAll("input")) option.checked = option.value === (left ? value : "right");
       views[tool][0].hidden = !left;
       viewPicker.querySelector('[value="' + tool + '"]').hidden = !left;
       railButtons[tool].hidden = value === "left";
     }
     applyPlacement(localStorage.getItem(key));
-    picker.onchange = () => {
+    picker.onchange = event => {
       if (projectTool === tool) closeProjectTool();
       if (view === tool) views.conversations[0].click();
-      localStorage.setItem(key,picker.value);
-      applyPlacement(picker.value);
+      localStorage.setItem(key,event.target.value);
+      applyPlacement(event.target.value);
     };
   }
   const panes = {diffs:by("projectDiffPane"), files:views.files[1], browser:views.browser[1]};
@@ -117,6 +117,8 @@
   const filePreview = by("sideFilePreview");
   const fileReader = by("fileReader");
   const backToChat = by("backToChat");
+  const focusFile = by("focusFile");
+  let focusOrigin;
   const compactDrawer = matchMedia("(min-width:761px) and (max-width:1199px)");
   const treeSplit = createFileTreeSplit(fileTree,by("fileTreeDivider"),fileReader);
   const previewInk = by("sidePreviewInk");
@@ -293,6 +295,7 @@
   });
   window.addEventListener("focus",() => void hierarchy.refresh());
   function showWorkspaceFiles() {
+    setFileFocus(false);
     if (projectTool === "files") return;
     expanded = true;
     views.files[0].click();
@@ -332,6 +335,10 @@
     diffPicker.replaceChildren(...(folders.length ? folders.map(entry=>new Option(entry.repositoryLabel,entry.repository))
       : [new Option(treeWorkspace.dataset.primaryLabel || "Current workspace","")]));
     diffPicker.disabled = folders.length < 2;
+    diffPicker.parentElement.hidden = diffPicker.disabled;
+    const root = by("projectDiffRoot");
+    root.hidden = !diffPicker.disabled;
+    root.textContent = root.title = diffPicker.options[0].text;
     treePicker.parentElement.hidden = folders.length < 2;
     if (treeRepository && !folders.some(entry=>entry.repository === treeRepository)) changeTreeRepository("");
     diffPicker.value = treePicker.value = treeRepository;
@@ -402,6 +409,7 @@
     updateLayout();
   };
   function setProjectTool(name) {
+    setFileFocus(false);
     // Files and Browser share their live controls with the workspace sidebar.
     if (projectTool && projectTool !== "diffs") {
       by("workspaceSidebar").moveBefore(panes[projectTool], by("sideSettingsSlot"));
@@ -434,6 +442,11 @@
   }
   for (const [tool, button] of Object.entries(railButtons)) {
     button.onclick = () => {
+      if (focusOrigin && projectTool === tool) {
+        setFileFocus(false);
+        by("closeProjectTool").focus();
+        return;
+      }
       if (projectTool === tool) return closeProjectTool(true);
       setProjectTool(tool);
       if (tool === "files") changedFiles.all();
@@ -471,8 +484,7 @@
     document.body.classList.toggle("compact-diff",compactDiff());
     drawer.toggleAttribute("data-reading",diffReaderOpen());
     expandDiff.hidden = compactDiff();
-    toggle.setAttribute("aria-expanded", String(sidebarOpen));
-    label(toggle, sidebarOpen ? "Hide sidebar" : "Show sidebar");
+    updateFileFocusControls();
     by("sideScrim").hidden = !expanded || !narrow.matches;
     header.inert = expanded && narrow.matches;
     if (fileReader.hasAttribute("data-docked") && (!isPaneVisible("files") || narrow.matches)) {
@@ -512,6 +524,10 @@
     selectResizablePane(sidebarContentVisible() && !narrow.matches ? pane : null, views[view][0]);
   }
   toggle.onclick = () => {
+    if (focusOrigin) {
+      setFileFocus(false);
+      if (sidebarContentVisible()) return;
+    }
     if (compactFiles() || compactDiff()) { setProjectTool(undefined); expanded = false; }
     if (expanded) return collapse();
     expanded = true;
@@ -524,6 +540,7 @@
     updateLayout();
   });
   narrow.addEventListener("change", () => {
+    setFileFocus(false);
     expanded = !narrow.matches;
     if (!fileReader.hidden && projectTool && projectTool !== "diffs" && narrow.matches) setProjectTool(undefined);
     updateLayout();
@@ -532,7 +549,8 @@
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], :popover-open")) return;
     if (!fileReader.hidden && !fileReader.inert) {
       event.preventDefault();
-      if (!backToDiff.hidden) backToDiff.click();
+      if (focusOrigin) { setFileFocus(false); focusFile.focus(); }
+      else if (!backToDiff.hidden) backToDiff.click();
       else setReader(false,true);
     } else if (projectTool) {
       event.preventDefault();
@@ -541,6 +559,7 @@
   });
   for (const [name, [tab]] of Object.entries(views)) {
     tab.onclick = () => {
+      setFileFocus(false);
       if (projectTool && (compactFiles() || name === "files" || name === "browser")) setProjectTool(undefined);
       view = name;
       if (name === "conversations" && !fileReader.hidden) setReader(false);
@@ -1040,7 +1059,9 @@
       existing.delete(id);
       const row = item.firstElementChild;
       row.setAttribute("aria-label",draft ? name+" · "+markerLabel : name);
-      if (id === (activeId || "new")) row.setAttribute("aria-current","true");
+      const status = hierarchy.status(id) || session;
+      const current = id === activeId || (!activeId && locked && status.currentWindow);
+      if (current) row.setAttribute("aria-current","true");
       else row.removeAttribute("aria-current");
       const text = row.querySelector(".side-title");
       setSidebarTitle(text,name,prefixes.get(name));
@@ -1066,7 +1087,9 @@
         updated = time.title;
         if (!oldTime) row.append(time);
       } else oldTime?.remove();
-      showSidebarStatus(row,hierarchy.status(id) || session,draftHelp,updated);
+      showSidebarStatus(row,status,draftHelp,updated);
+      row.querySelector(".side-row-status").classList.toggle("side-open-here",!!current && !!status.currentWindow);
+      if (current && status.currentWindow) row.setAttribute("aria-description","Open here · "+row.getAttribute("aria-description"));
       conversationMenu.update(item.lastElementChild,session);
       (session.pinned ? pinned : recent).push(item);
     }
@@ -1298,7 +1321,7 @@
     document.addEventListener(event, e => {
       if (e.target === filePreview) selectionCleared = false;
       else if (!fileReader.hidden && e.target !== addSelection && e.target !== askSelection && !by("sidePinFile").contains(e.target) &&
-          !backToChat.contains(e.target) && !wrapButton.contains(e.target) && !by("toggleFileDock").contains(e.target) &&
+          !backToChat.contains(e.target) && !focusFile.contains(e.target) && !wrapButton.contains(e.target) && !by("toggleFileDock").contains(e.target) &&
           e.target !== by("fileTreeDivider") &&
           !by("centralTabs").contains(e.target) &&
           !inFilePicker(e.target) && !by("sideFindFile").contains(e.target) &&
@@ -1502,7 +1525,39 @@
     draftStorage.setItem("codefactory.dockedWrap",preferWrap ? "on" : "off");
     applyWrap(true);
   };
+  function updateFileFocusControls() {
+    const sidebarOpen = !focusOrigin && sidebarContentVisible();
+    toggle.setAttribute("aria-expanded",String(sidebarOpen));
+    label(toggle,sidebarOpen ? "Hide sidebar" : "Show sidebar");
+    focusFile.hidden = !expanded && !projectTool;
+    focusFile.setAttribute("aria-pressed",String(!!focusOrigin));
+    label(focusFile,focusOrigin ? "Restore side panes" : "Focus file");
+    if (projectTool) railButtons[projectTool].setAttribute("aria-expanded",String(!focusOrigin));
+  }
+  function setFileFocus(on) {
+    if (on === !!focusOrigin) return;
+    // Keep both panes mounted so widths, selections and tree expansion survive.
+    // Restore scroll only if widening the reader clamped it and the user hasn't moved.
+    if (on) {
+      focusOrigin = {request:previewRequest,left:filePreview.scrollLeft,top:filePreview.scrollTop};
+      document.body.classList.add("file-focused");
+      focusOrigin.wideLeft = filePreview.scrollLeft;
+      focusOrigin.wideTop = filePreview.scrollTop;
+    } else {
+      const current = focusOrigin.request === previewRequest;
+      const restoreLeft = current && filePreview.scrollLeft === focusOrigin.wideLeft;
+      const restoreTop = current && filePreview.scrollTop === focusOrigin.wideTop;
+      document.body.classList.remove("file-focused");
+      if (restoreLeft) filePreview.scrollLeft = focusOrigin.left;
+      if (restoreTop) filePreview.scrollTop = focusOrigin.top;
+      focusOrigin = undefined;
+    }
+    updateFileFocusControls();
+    updateBrowserBounds();
+  }
+  focusFile.onclick = () => setFileFocus(!focusOrigin);
   function setDocked(docked) {
+    if (docked) setFileFocus(false);
     treeSplit.set(docked);
     applyWrap(docked);
     const button = by("toggleFileDock");
@@ -1526,6 +1581,7 @@
     updateLayout();
   };
   function setReader(open, focus = false) {
+    if (!open) setFileFocus(false);
     if (!open && !backToDiff.hidden) {
       backToDiff.hidden=true;
       projectDiffs.discardReturn();
@@ -2176,7 +2232,8 @@
       openSelectionPreview(m);
     } else if (m.type === "batchAttached") {
       const status=by("status");
-      status.textContent=m.summary;
+      if (m.skippedCount) status.textContent=m.summary;
+      else showDesktopConfirmation(status,m.summary,true);
       for (const target of m.previews || []) {
         if (target.conversationKey!==conversationKey) continue;
         const button=document.createElement("button");

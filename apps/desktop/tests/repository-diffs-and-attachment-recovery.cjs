@@ -36,7 +36,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const page=await app.firstWindow();
     page.setDefaultTimeout(10000);
     await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,id);
-    await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
+    await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
   await page.locator("#sideFiles").click();
     const tree=page.locator("#sideTreeRepository"), picker=page.locator("#projectDiffPane").getByRole("combobox",{name:"Repository",exact:true});
     const collapsedFiles=page.locator('#projectDiffFileToggle[aria-expanded="false"]');
@@ -159,6 +159,7 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await lastAction.press("Enter");
     await page.locator("#closeProjectTool").click();
     assert.equal(await page.locator("#attachment .attachment-chip").count(),3);
+    await page.getByRole("button",{name:"3 files",exact:true}).click();
     for (const [index,content] of ["High tide at the quay","Low tide at the pier"].entries()) {
       await page.getByRole("button",{name:"Preview Diff · Shore/tide-log.txt · staged · "+ranges[index],exact:true}).click();
       const body=await page.locator("#attachmentText").textContent();
@@ -264,13 +265,16 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await fs.writeFile(small,"Another count\n");
     await page.reload();
     await warnings.getByText("2 attachments changed",{exact:true}).waitFor();
+    // The three earlier diff snapshots and both files are still in this draft.
+    await page.getByRole("button",{name:"5 files",exact:true}).waitFor();
+    assert.ok(await page.locator("#draftItems").isHidden());
     await fs.unlink(small);
     await check();
     await warnings.getByText("1 attachment changed · 1 source unavailable",{exact:true}).waitFor();
     await warnings.getByRole("button",{name:"Review"}).click();
     await review.filter({hasText:"File changed on disk"}).waitFor();
     assert.equal(await attached.textContent(),"Final reading\n");
-    assert.equal(await page.locator("#prompt").inputValue(),"Compare the counts.");
+    assert.equal(await prompt.inputValue(),"Compare the counts.");
     console.log("The restored draft flagged both changed sources, detected a missing file on focus and opened the changed excerpt directly.");
     console.log("Compared a second-repository excerpt, kept the original, caught a second edit and updated only the selected attachment.");
   } finally {

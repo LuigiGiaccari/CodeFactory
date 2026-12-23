@@ -51,8 +51,9 @@ module.exports=async function verifyReadingPosition(executablePath) {
       await scrollToReading(i);
       await select(other);
       const current=page.locator('#sideSessionList button[data-session-id="'+other+'"]');
-      // Clicking dismisses the tooltip. Re-enter the row to start a new hover.
-      await page.mouse.move(0,0);
+      // Selecting the row dismisses its help and leaves the pointer on it.
+      // Enter it again even when switching chats leaves the list stationary.
+      await page.locator("#prompt").hover();
       await current.hover();
       const tip=page.getByRole("tooltip").filter({hasText:"Updated"});
       await tip.waitFor();

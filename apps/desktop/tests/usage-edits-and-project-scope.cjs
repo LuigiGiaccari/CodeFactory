@@ -52,8 +52,8 @@ module.exports=async function usageEditsAndProjectScope(executablePath) {
     } finally { clearTimeout(timeout); }
     const open=async()=>{
       await page.locator("#openInsights").click();
-      const section=page.locator("#usageBudgetDetails");
-      if (await section.getAttribute("open")===null) await section.locator("summary").click();
+      await page.locator("#usageEditThreshold").click();
+      await page.locator("#usageBudgetDetails[open]").waitFor();
     };
     const amount=page.locator("#budgetAmount"),currency=page.locator("#budgetCurrency"),save=page.locator("#saveBudget");
     const status=page.locator("#budgetStatus");
@@ -69,6 +69,7 @@ module.exports=async function usageEditsAndProjectScope(executablePath) {
     assert.equal(await amount.inputValue(),"123.45");
     await save.click();
     await status.filter({hasText:"EUR 123.45"}).waitFor();
+    await page.locator("#insightCost").filter({hasText:"of EUR 123.45"}).waitFor();
     assert.deepEqual((await readManifest(home,folders[0],id)).spendingBudget,{currency:"EUR",amount:123.45});
     await amount.fill("12");
     await page.locator("#closeInsights").click();

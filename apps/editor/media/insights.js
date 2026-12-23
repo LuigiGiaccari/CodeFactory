@@ -74,12 +74,7 @@ function conversationInsights(by,post,estimateDraft,desktop) {
     if (parts.length) return parts.join(" · ");
     return row?.calls || row?.importedTotals ? "Cost unknown" : "No charges recorded";
   }
-  const budgetButton = by("editConversationBudget");
-  function renderComposerBudget() {
-    if (!cost) {
-      budgetButton.textContent = "Cost — / —";
-      return;
-    }
+  function spendingSummary() {
     const {budget,currencies=[]} = cost;
     const partial = cost.partialHistory || cost.unknownCalls || (!currencies.length && (cost.importedTotals || cost.calls));
     const amount = group => (group.estimatedCalls || group.importedSources?.estimated ? "~" : "")+charge(group.currency,group.total);
@@ -89,9 +84,46 @@ function conversationInsights(by,post,estimateDraft,desktop) {
     const other = budget ? currencies.filter(group=>group.currency!==budget.currency).map(amount) : [];
     const spent = counted.map(amount).join(" + ") || (partial ? "Unknown" : budget ? charge(budget.currency,0) : "0");
     const limit = budget ? budget.currency+" "+budget.amount : "Unlimited";
+    return {spent,limit,partial,other,counted:counted[0]};
+  }
+  const budgetButton = by("editConversationBudget");
+  function renderComposerBudget(summary) {
+    if (!summary) {
+      budgetButton.textContent = "Cost — / —";
+      return;
+    }
+    const {spent,limit,partial,other} = summary;
     budgetButton.textContent = ["Cost "+spent+" / "+limit,...other,...(partial && spent!=="Unknown" ? ["partial cost"] : [])].join(" · ");
-    budgetButton.title = costText(cost,true)+". "+(budget ? "Spending limit "+limit+"." : "No spending limit.")+
+    budgetButton.title = costText(cost,true)+". "+(cost.budget ? "Spending limit "+limit+"." : "No spending limit.")+
       (budgetButton.disabled ? " Choose a workspace to edit." : " Edit conversation spending limit.");
+  }
+  function renderSpending(summary) {
+    const label = by("insightCost"), details = by("usageCostDetails"), meter = by("usageSpendingMeter");
+    const breakdown = costText(cost,true);
+    label.textContent = breakdown;
+    label.title = breakdown;
+    details.hidden = by("usageSpendingTrack").hidden = true;
+    if (!summary) return;
+    const {spent,limit,partial,other,counted} = summary;
+    if (!cost.budget) {
+      label.textContent = breakdown+" · "+limit;
+      return;
+    }
+    label.textContent = spent+" of "+limit;
+    const mixed = (counted?.estimatedCalls || counted?.importedSources?.estimated) &&
+      (counted?.measuredCalls || counted?.importedSources?.measured);
+    if (partial || mixed || other.length) {
+      details.textContent = breakdown;
+      details.hidden = false;
+    }
+    if (!counted && partial) return;
+    const ratio = (counted?.total ?? 0) / cost.budget.amount;
+    const share = ratio > 0 && ratio < .001 ? "<"+percent(.001) : percent(ratio);
+    label.textContent += " · "+share;
+    meter.value = Math.min(1,ratio);
+    meter.dataset.reached = String(ratio >= 1);
+    meter.setAttribute("aria-valuetext",label.textContent);
+    by("usageSpendingTrack").hidden = false;
   }
   function modelRows() {
     const body = by("insightModels");
@@ -160,7 +192,8 @@ function conversationInsights(by,post,estimateDraft,desktop) {
     return explanation;
   }
   function render() {
-    renderComposerBudget();
+    const spending = cost && spendingSummary();
+    renderComposerBudget(spending);
     const total = cost?.tokens?.totalTokens;
     const callCount=cost?.importedTotals || cost?.partialHistory ? calls(cost.calls)+" recorded" : calls(cost?.calls ?? 0);
     // VS Code also displays totals in its always-visible usage strip.
@@ -186,7 +219,8 @@ function conversationInsights(by,post,estimateDraft,desktop) {
     const contextExplanation = renderContext();
     if (!dialog.open) return;
     by("insightCalls").textContent = callCount;
-    by("insightCost").textContent = costText(cost,true);
+    if (desktop) renderSpending(spending);
+    else by("insightCost").textContent = costText(cost,true);
     by("insightInput").textContent = tokenCount("inputTokens");
     by("insightOutput").textContent = tokenCount("outputTokens");
     by("insightTotal").textContent = tokenCount("totalTokens");

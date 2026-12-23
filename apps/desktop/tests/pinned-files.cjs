@@ -90,6 +90,16 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
     return {start,top:node.scrollTop};
   });
   assert.ok(location.top>0);
+  const width=(await preview.boundingBox()).width;
+  const focus=reader.getByRole("button",{name:"Focus file",exact:true});
+  await focus.click();
+  assert.ok(await page.locator("#workspaceSidebar").isHidden());
+  assert.ok((await preview.boundingBox()).width>width);
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#workspaceSidebar").isVisible());
+  assert.equal((await preview.boundingBox()).width,width);
+  assert.deepEqual(await preview.evaluate(node=>[node.selectionStart,node.selectionEnd,node.selectionDirection,node.scrollTop]),
+    [location.start,location.start+14,"backward",location.top]);
   await back.click();
   await reader.waitFor({state:"hidden"});
   assert.equal(await tab(ledger).getAttribute("aria-selected"),"false");

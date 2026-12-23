@@ -279,7 +279,7 @@ export function contextPanel(api,getEngine,post) {
     const count=next.size-attachments.size;
     if (count) await replace(next);
     const status=count+" "+(count===1?"file":"files")+" attached.";
-    post("batchAttached",{summary:status+(skipped.length ? " Skipped: "+skipped.join("; ") : ""),previews});
+    post("batchAttached",{summary:status+(skipped.length ? " Skipped: "+skipped.join("; ") : ""),skippedCount:skipped.length,previews});
   }
   function add(item,unique=false) {
     if (unique && [...attachments.values()].some(other=>other.kind===item.kind && other.name===item.name && other.text===item.text)) return;

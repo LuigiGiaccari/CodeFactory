@@ -38,6 +38,26 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   });
   try {
     await page.waitForFunction(()=>window.innerWidth<=520);
+    const narrowPrompt=page.locator("#prompt"), initial=await narrowPrompt.inputValue();
+    const evidence=["Expected totals\n".repeat(10),"Actual totals\n".repeat(10)];
+    for (const text of evidence) await narrowPrompt.evaluate((node,value)=>{
+      node.setSelectionRange(node.value.length,node.value.length);
+      const data=new DataTransfer();
+      data.setData("text/plain",value);
+      node.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
+    },text);
+    const disclosure=page.getByRole("button",{name:"2 files · 2 excerpts",exact:true});
+    await disclosure.waitFor();
+    assert.equal(await disclosure.getAttribute("aria-expanded"),"false");
+    assert.ok(await page.locator("#draftItems").isHidden());
+    const foldedHeight=(await page.locator("#composer").boundingBox()).height;
+    await disclosure.press("Enter");
+    assert.equal(await disclosure.getAttribute("aria-expanded"),"true");
+    assert.deepEqual(await page.locator("#pastedText pre").allTextContents(),evidence);
+    assert.ok((await page.locator("#composer").boundingBox()).height>foldedHeight);
+    await disclosure.press("Space");
+    await page.locator("#draftItems").waitFor({state:"hidden"});
+    await disclosure.click();
     await page.getByRole("button",{name:"Preview swatch.png",exact:true}).click();
     const compactPicker=review.getByRole("combobox",{name:"Attachments for the next message"});
     assert.equal(await review.locator("#attachmentPosition").textContent(),"2 of 2");
@@ -45,6 +65,8 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     assert.equal(await review.locator("#attachmentPosition").textContent(),"1 of 2");
     await review.locator("#attachmentText").getByText(sample.selected,{exact:true}).waitFor();
     await review.locator("#closeAttachments").click();
+    await narrowPrompt.fill(initial);
+    await page.locator("#draftItemsToggle").waitFor({state:"hidden"});
     assert.ok(await page.locator("#attachment").evaluate(list=>list.scrollWidth<=list.clientWidth+1));
     const sendButton=await page.locator("#send").boundingBox();
     assert.ok(sendButton && sendButton.y+sendButton.height<=await page.evaluate(()=>innerHeight));

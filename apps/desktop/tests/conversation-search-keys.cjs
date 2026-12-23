@@ -19,7 +19,7 @@ module.exports = async function verifySearchKeys(app,page,workspace) {
     return session.sessionId;
   });
   const filter = page.locator("#sideSessionFilter");
-  await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
+  await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
   await page.locator("#sideFiles").click();
   await page.locator("#sideToggle").click();
   await page.locator("#prompt").press("Control+Shift+f");
