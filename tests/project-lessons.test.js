@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import {memoryCall, memoryPrompt, privateActions} from "../packages/engine/private-state.js";
+
+async function setup(t) {
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),"cf-lessons-"));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true,maxRetries:3}));
+  const workspace=path.join(tmp,"a"),other=path.join(tmp,"b"),home=path.join(tmp,"home");
+  await Promise.all([workspace,other].map(root=>fs.mkdir(root)));
+  const config={models:[]};
+  const api=privateActions({home,config});
+  const check={workspace,sessionId:"session",turnId:3,target:"packaged CLI smoke",checkKey:"packaged-cli",
+    platform:"win32",version:"2",paths:["scripts/packaging.mjs"]};
+  const observation=(eventId,kind,fields={})=>({...check,eventId,kind,...fields});
+  return {workspace,other,home,config,api,check,observation};
+}
+
+test("a matching rerun verifies a recorded remedy after restart and an actual recurrence reopens it",async t=>{
+  const {workspace,home,config,api,observation}=await setup(t);
+  const date=n=>new Date(Date.UTC(2026,1,1,0,0,n)).toISOString();
+  const failure=observation("one","failure",{at:date(1),symptom:"Template missing from archive"});
+  const duplicate=await Promise.all([api.recordProjectLesson(failure),api.recordProjectLesson(failure)]);
+  assert.equal(duplicate[0].id,duplicate[1].id);
+  assert.equal((await api.listProjectLessons({workspace}))[0].occurrences,1);
+  assert.equal(await api.recordProjectLesson(observation("wrong","success",{target:"source tree"})),null);
+  const rerun=observation("retry","success",{at:date(3),afterEventId:"one",startedAt:date(2)});
+  assert.equal((await api.recordProjectLesson(rerun)).status,"open");
+  assert.equal(await api.recordProjectLesson(observation("foreign","edit",{sessionId:"another",afterEventId:"one",remedy:"Unrelated"})),null);
+  const remedy="Include template in the packaging manifest";
+  await api.recordProjectLesson(observation("edit","edit",{at:date(4),afterEventId:"one",remedy}));
+  const restarted=privateActions({home,config});
+  assert.equal((await restarted.recordProjectLesson({...rerun,eventId:"early",at:date(5)})).status,"open");
+  const verified=await restarted.recordProjectLesson({...rerun,eventId:"ok",startedAt:date(6),at:date(7)});
+  assert.equal(verified.status,"verified");
+  assert.equal(verified.remedy,remedy);
+  assert.equal(verified.evidence.at(-1).turnId,"3");
+  assert.match(await api.projectLessonPrompt({workspace,query:"How are packaged templates shipped?"}),/packaging manifest/);
+  assert.equal(await api.projectLessonPrompt({workspace,query:"run the test again"}),"");
+  assert.equal(await api.projectLessonPrompt({workspace,query:"Edit packaged templates",platform:"linux"}),"");
+  const reopened=await api.recordProjectLesson({...failure,eventId:"recurrence",at:date(8)});
+  assert.equal(reopened.status,"open");
+  assert.equal(reopened.occurrences,2);
+  assert.match(await api.projectLessonPrompt({workspace,query:"packaged templates"}),/Previously verified remedy.*recheck.*packaging manifest/);
+  await api.forgetProjectLesson({workspace,id:verified.id});
+  assert.equal(await api.recordProjectLesson(failure),null);
+  assert.equal(await api.recordProjectLesson({...rerun,eventId:"ok"}),null);
+  assert.deepEqual(await api.listProjectLessons({workspace}),[]);
+});
+
+test("project folders and named projects isolate learning; pausing capture preserves recall",async t=>{
+  const {workspace,other,home,config,observation}=await setup(t);
+  const project=name=>privateActions({home,config,projectMemoryHome:path.join(home,"projects",name)});
+  const a=project("one"),b=project("two");
+  const note=await a.recordProjectLesson(observation("failure","failure",{symptom:"Loader mismatched password=PRIVATE123\nraw log"}));
+  assert.doesNotMatch(JSON.stringify(note),/PRIVATE123|raw log/);
+  assert.deepEqual(await b.listProjectLessons({workspace}),[]);
+  assert.deepEqual(await a.listProjectLessons({workspace:other}),[]);
+  assert.deepEqual(await privateActions({home,config}).listProjectLessons({workspace}),[]);
+  await a.memorySettings({workspace,learnFromProjectErrors:false});
+  assert.equal(await a.recordProjectLesson(observation("replay","failure",{symptom:"Loader mismatched"})),null);
+  assert.match(await a.projectLessonPrompt({workspace,query:"Diagnose the loader"}),/Loader mismatched/);
+  const correction={workspace,target:note.target,symptom:note.symptom,eventId:"correction-id",confirmed:true,remedy:"Install matching loader"};
+  const corrected=await a.correctProjectLesson(correction);
+  assert.equal(corrected.id,note.id);
+  assert.equal(corrected.platform,"win32");
+  assert.equal(corrected.version,"2");
+  assert.equal(corrected.status,"user-confirmed");
+  assert.equal((await a.correctProjectLesson(correction)).evidence.length,2);
+  await assert.rejects(a.forgetProjectLesson({workspace,id:note.id,previousUpdatedAt:note.updatedAt}),/changed/);
+  await a.memorySettings({workspace,enabled:false});
+  assert.equal(await a.projectLessonPrompt({workspace,query:"Loader"}),"");
+  await a.forgetProjectLesson({workspace,id:corrected.id});
+  assert.equal(await a.correctProjectLesson(correction),null);
+  assert.deepEqual(await a.listProjectLessons({workspace}),[]);
+});
+
+test("overlapping conversations keep independent repairs for an identical failure",async t=>{
+  const {workspace,api,observation}=await setup(t);
+  const date=n=>new Date(Date.UTC(2026,1,1,0,0,n)).toISOString();
+  const observe=(eventId,sessionId,kind,n,fields)=>api.recordProjectLesson(observation(eventId,kind,{sessionId,at:date(n),...fields}));
+  const open=sessionId=>api.listOpenProjectOccurrences({workspace,sessionId});
+  const symptom="Archive template missing";
+  await observe("failureA","a","failure",1,{symptom,paths:["a.json"]});
+  await observe("failureB","b","failure",2,{symptom,paths:["b.json"]});
+  const [a]=await open("a"),[b]=await open("b");
+  assert.equal(a.id,b.id);
+  assert.deepEqual(a.paths,["a.json"]);
+  assert.deepEqual(b.paths,["b.json"]);
+  const remedy="Add the archive template to the manifest";
+  await observe("editA","a","edit",3,{afterEventId:a.eventId,remedy});
+  assert.equal((await open("a"))[0].pendingRemedy.text,remedy);
+  assert.equal((await open("b"))[0].pendingRemedy,undefined);
+  await observe("passB","b","success",5,{afterEventId:b.eventId,startedAt:date(4)});
+  const partial=await observe("passA","a","success",6,{afterEventId:a.eventId,startedAt:date(4)});
+  assert.equal(partial.status,"open");
+  assert.deepEqual(await open("a"),[]);
+  assert.equal((await open("b"))[0].eventId,b.eventId);
+  assert.equal(partial.evidence.at(-1).afterEventId,"failureA");
+  assert.equal(partial.evidence.at(-1).remedy,remedy);
+  assert.match(await api.projectLessonPrompt({workspace,query:"archive template"}),/Previously verified remedy.*archive template/);
+  const second="Restore the template entry";
+  await observe("editB","b","edit",7,{afterEventId:b.eventId,remedy:second});
+  const verified=await observe("passAgain","b","success",9,{afterEventId:b.eventId,startedAt:date(8)});
+  assert.equal(verified.status,"verified");
+  assert.equal(verified.remedy,second);
+  assert.equal(verified.occurrences,2);
+  assert.deepEqual(await open("b"),[]);
+});
+
+test("live recall fits a shared byte budget while the manual selection remains stable",async t=>{
+  const {workspace,api,config,home}=await setup(t);
+  const scope={home,config,workspace};
+  config.memory={maxTokens:85};
+  await api.addMemory({workspace,scope:"user",text:"Packaged CLI reminder "+"a".repeat(155)});
+  const session={}, options={...scope,prompt:"packaged",session,save:async()=>{}};
+  const snapshot=await memoryPrompt(options);
+  assert.match(snapshot,/reminder/);
+  await api.correctProjectLesson({workspace,target:"packaged CLI",symptom:"Missing template",remedy:"Add manifest entry",confirmed:true});
+  const lessons=await api.projectLessonPrompt({workspace,query:"packaged templates"});
+  assert.match(lessons,/manifest entry/);
+  assert.equal(await memoryPrompt({...options,usedBytes:Buffer.byteLength(JSON.stringify(lessons))+2}),"");
+  assert.equal(await memoryPrompt(options),snapshot);
+  const reply=await memoryCall({...scope,call:{name:"recall_memory",arguments:'{"query":"packaged"}'}});
+  assert.match(reply.content,/manifest entry/);
+  assert.doesNotMatch(reply.persisted,/manifest|reminder/);
+  assert.ok(Buffer.byteLength(JSON.stringify(reply.content))<=340);
+});

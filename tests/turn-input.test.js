@@ -409,7 +409,7 @@ test("turn-specific output instructions follow the reusable system prefix, inclu
   });
 });
 
-test("a tool-free turn with only output instructions marks the user history and leaves those instructions unmarked",async t=>{
+test("a tool-free turn caches the app guide and user history and leaves output instructions unmarked",async t=>{
   const {engine,workspace,calls}=await fixture(t,()=>({content:"Done."}),{models:[{id:"sample",promptCache:"content-blocks"}]});
   const options={workspace,mode:"act",toolsEnabled:false,responseDetail:"compact"};
   const {sessionId}=await engine.run({...options,prompt:"First question."});
@@ -417,7 +417,10 @@ test("a tool-free turn with only output instructions marks the user history and 
   const marked=text=>[{type:"text",text,cache_control:{type:"ephemeral"}}];
   for (const {messages} of calls) {
     assert.equal(messages[0].role,"system");
-    assert.match(messages[0].content,/^Answer concisely/);
+    const [guide,format] = messages[0].content;
+    assert.deepEqual(guide,marked(engine.appMemoryGuide)[0]);
+    assert.match(format.text.trimStart(),/^Answer concisely/);
+    assert.equal(format.cache_control,undefined);
     assert.deepEqual(messages[1].content,marked("First question."));
   }
   assert.deepEqual(calls[1].messages.at(-1).content,marked("Second question."));

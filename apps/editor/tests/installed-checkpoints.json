@@ -15,6 +15,7 @@
   "Recalled memory and resumed imported conversation",
   "Verified isolated worktree edit",
   "Verified applied worktree file",
+  "Confirmed removal of the applied worktree",
   "Applied task worktree and verified staged changes",
   "Declined scoped edit",
   "Accepted scoped edit",

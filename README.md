@@ -343,22 +343,46 @@ Open **Router settings → Suggestion model** to choose a model specifically for
 
 Choose **Improve prompt** to revise either the inline suggestion or your draft. For a typed draft, compare the original and suggested text, then choose **Use rewrite** or **Keep original**. For a Desktop draft with a folded paste, **Improve instruction only** keeps the original evidence folded. Choose **Improve including pasted text** to rewrite the whole draft. Undo restores the previous text and folded pastes. Your attachments stay in the composer. Edit the text and choose **Send** when ready. Model-generated follow-ups and improvements appear in conversation costs. To turn off automatic suggestions for this chat, open **Tools** in Desktop or **Conversation actions** in VS Code and select **Inline suggestions: on**. The CLI can revise a draft with `suggest --session <id> --prompt "Investigate the remaining failure"`.
 
-### Private memory and conversation import
+### App, project, and user memory
+
+**App memory** is the [CodeFactory guide](packages/engine/APP_MEMORY.md) shipped with CLI, Desktop, and VS Code. Each task conversation gets the installed guide, including when private memory is off. Open **Memory → App memory** to read it, or run `codefactory memory app`.
+
+**Project memory** includes notes and lessons learned from work. When a supported build or test fails, CodeFactory records the check, a short diagnostic, and local evidence. It marks a remedy **Verified** when an edit addresses the affected file and the same check passes on a subsequent run. A passing retry alone leaves the cause open. Terminal background jobs can supply evidence after the chat closes. Each related turn looks up lessons before the model chooses its first action. A matching failure can also surface a lesson before the next retry.
+
+Open **Memory → Project lessons** to inspect the check and its evidence, correct a remedy, or forget the lesson. Clear **Automatically learn from project errors** to pause recording while retaining recall. Turning private memory off stops both. In named Desktop projects, lessons belong to that project and the affected folder. For standalone work, the repository or folder supplies the project scope.
+
+To record an explicit correction from a conversation, send the following as its own message. Omit the final line to record an open issue. A remedy entered this way is labeled **User-confirmed**.
+
+```text
+Project correction: The packaged CLI is missing its template.
+Target: Installed CLI template test
+Confirmed fix: Add the template to the packaging manifest.
+```
+
+**User memory** holds personal notes across projects that use the same CodeFactory data directory. Model-proposed saves require your approval.
 
 In Desktop, open **Settings → Files** to read the active provider profile, global memory, or the displayed workspace’s memory. A named project also has its own memory file shared across its folders. The viewer shows the file path. Choose **Open in default app** to edit an existing JSON file in its associated application.
 
-Open **Memory** to add, edit or remove personal and workspace notes or to turn their use in conversations on or off. In a Desktop project, choose the **Project** scope to share a note across the project's folders and conversations. Other projects and standalone conversations have their own notes. Search the full text of saved notes and filter by scope. Matching snippets distinguish notes with similar openings. You can switch between unfinished notes in the dialog. Closing it with unsaved edits lets you save them, discard them, or keep editing. A conversation captures its automatic notes on first use, including an empty selection, and retains them on resume. Start a new conversation to use later edits. The capture lives in the private data directory. An explicit memory lookup returns notes matching words in the query. Model-proposed saves ask for your confirmation. Interactive CLI chat also accepts `/remember <note>` and `/remember --workspace <note>`.
+Open **Memory** to add, edit, search, or remove manual notes. In a Desktop project, choose the project-wide scope to share a note across its folders. Closing the dialog with unsaved edits lets you save them, discard them, or keep editing. Each conversation captures its manual notes on first use, including an empty selection, and retains them on resume. Start a new conversation to automatically include later edits, or use explicit memory recall. Learned project lessons refresh independently. Interactive CLI chat accepts `/remember <note>` and `/remember --workspace <note>`.
 
 ```sh
 codefactory memory add --scope user --text "Use metric units."
 codefactory memory add --workspace . --scope workspace --text "Run the parser test before editing."
 codefactory memory list --workspace .
+codefactory memory lessons --workspace .
+codefactory memory correct --workspace . --id <lesson-id> --remedy "Add the template to the packaging manifest."
+codefactory memory forget --workspace . --id <lesson-id>
+```
+
+Linked Git worktrees share workspace notes. To share them across independent clones, define `memory.sharedWorkspaces` in the private profile as an object mapping a group name to an array of trusted absolute repository paths. The optional `memory.maxTokens` accepts a token count, a percentage, or `"auto"`.
+
+### Conversation import
+
+```sh
 codefactory import --workspace . --file transcript.md
 codefactory import --workspace . --file history.json --list
 codefactory import --workspace . --file history.json --task <id>
 ```
-
-Linked Git worktrees share workspace notes. To share them across independent clones, define `memory.sharedWorkspaces` in the private profile as an object mapping a group name to an array of trusted absolute repository paths. The optional `memory.maxTokens` accepts a token count, a percentage, or `"auto"`.
 
 **Import conversation** opens a file picker. Supported inputs include Markdown with speaker headings, JSON or JSONL messages, structured text blocks, recorded chat activity, and multi-conversation task files. Choose a conversation for a multi-task file. For Markdown with a custom speaker, select its heading, pass `--speaker`, or configure `importing.assistantHeadings` in the private profile. The importer copies visible dialogue into the selected workspace's private history. It preserves available usage and charges, skips execution and approval records, and leaves the original file untouched. Repeating the import opens the same saved copy, including later turns.
 

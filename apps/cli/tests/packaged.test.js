@@ -151,7 +151,11 @@ test("CLI from the extracted portable ZIP", async t => {
     const result = await run([...args,"--stream"],{input});
     assert.equal(result.code,0,result.err);
     assert.equal(JSON.parse(result.out.trim().split(/\r?\n/).at(-1)).status,"succeeded");
-    assert.deepEqual(requests.at(-1).messages,[{role:"user",content:"Identify missing tests.\n\nStandard input (quoted for context):\n"+input}]);
+    const guide=await fs.readFile(path.join(extracted,"packages","engine","APP_MEMORY.md"),"utf8");
+    assert.deepEqual(requests.at(-1).messages,[
+      {role:"system",content:guide.trim()},
+      {role:"user",content:"Identify missing tests.\n\nStandard input (quoted for context):\n"+input},
+    ]);
     await json(args,{input:""});
     assert.equal(requests.at(-1).messages.at(-1).content,"Identify missing tests.");
   });

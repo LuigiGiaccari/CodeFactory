@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createEngine } from "../../packages/engine/index.js";
+import { appMemoryGuide } from "../../packages/engine/app-memory.js";
 import { manage, management } from "./conversations.js";
 import { manageRestart } from "./restart.js";
 import { jobCommand } from "./jobs.js";
@@ -41,7 +42,11 @@ const help = `CodeFactory CLI ${version}
   codefactory skills|agents list [--workspace <dir>] [--json]
   codefactory skills|agents on|off (--id <id> | --all) [--workspace <dir>] [--json]
   codefactory rules [--workspace <dir>] [--path <relative-file-or-directory>] [--json]
-  codefactory memory list|add|edit|remove|on|off|settings [--scope user|workspace] [--text <note>] [--id <id>]
+  codefactory memory app
+  codefactory memory list|add|edit|remove|on|off|settings [--scope user|project|workspace] [--text <note>] [--id <id>]
+  codefactory memory lessons|learn-on|learn-off [--workspace <dir>]
+  codefactory memory correct (--id <id> | --target <check> --symptom <error>) --remedy <confirmed fix>
+  codefactory memory forget --id <lesson-id> [--workspace <dir>]
   codefactory worktree create|list|inspect|apply|remove|preview|publish [--id <id>] [--base <ref>] [--title <title>] [--confirm <id>]
   codefactory job actions|action [--title <action>] [--worktree <id>] [--command-approvals <file>]
   codefactory review (--uncommitted | --base <ref> | --commit <ref>) [--model <id>] [--session <id>] [--json]
@@ -88,6 +93,7 @@ const argumentSpec = {
     description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"}, "last-failure":{type:"boolean"},
     report:{type:"string"}, confirm:{type:"string"}, "attachment-files":{type:"boolean"},
     mode:{type:"string"},scope:{type:"string"},text:{type:"string"},id:{type:"string"},title:{type:"string"},
+    target:{type:"string"},symptom:{type:"string"},remedy:{type:"string"},
     path:{type:"string",multiple:true},
     all:{type:"boolean"},agent:{type:"string"},skill:{type:"string",multiple:true},"clear-customizations":{type:"boolean"},
     select:{type:"string",multiple:true},image:{type:"string",multiple:true},
@@ -196,6 +202,11 @@ async function main() {
     return;
   }
   if (values.install) throw new Error("Use --install with the update command.");
+  if (command==="memory" && positionals.length===2 && positionals[1]==="app") {
+    if (values.json) output({scope:"app",text:appMemoryGuide});
+    else console.log(appMemoryGuide);
+    return;
+  }
   if (command==="workflows" && positionals.length===1) {
     const {listWorkflows,expandWorkflow}=await import("../../packages/engine/workflows.js");
     const result=values.prompt===undefined ? await listWorkflows({workspace:values.workspace}) :
@@ -484,8 +495,8 @@ async function main() {
           console.log(JSON.stringify(await engine.compact({workspace:values.workspace,sessionId,profile:values.profile,
             model:values.model,signal:controller.signal,approveBudget}),null,2));
         } else if (prompt.startsWith("/remember ")) {
-          const note=prompt.slice(10).trim(), local=note.startsWith("--workspace ");
-          await engine.addMemory({workspace:values.workspace,scope:local?"workspace":"user",text:local?note.slice(12):note});
+          const note=prompt.slice(10).trim(), local=/^--(?:workspace|project)\s+/.exec(note);
+          await engine.addMemory({workspace:values.workspace,scope:local?"workspace":"user",text:local?note.slice(local[0].length):note});
           console.log("Private note saved.");
         } else if (prompt === "/cost") {
           console.log((await engine.conversationCost({workspace:values.workspace,sessionId})).display);

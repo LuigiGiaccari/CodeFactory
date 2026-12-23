@@ -536,8 +536,7 @@ body > main {
   overflow:auto; padding:0; border:1px solid var(--side-edge); border-radius:12px; font:400 var(--type-control) var(--ui);
 }
 #memoryDialog #memoryFields { margin:0 }
-.memory-setting { display:flex; align-items:center; gap:7px; padding:10px 16px; border-bottom:1px solid var(--side-edge) }
-.memory-setting input { margin:0 }
+#memoryDialog #memoryLevels { padding:10px 16px; border-bottom:1px solid var(--side-edge) }
 .memory-layout { display:grid; grid-template-columns:minmax(0,37%) minmax(0,1fr) }
 #memoryBrowser,#memoryEditor { min-width:0; padding:14px 16px }
 #memoryBrowser { background:var(--side-bg); border-inline-end:1px solid var(--side-edge) }

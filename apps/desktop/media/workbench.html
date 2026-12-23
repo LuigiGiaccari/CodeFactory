@@ -326,16 +326,16 @@
 </dialog>
 <template id="desktopMemoryLayout">
   <div class="memory-heading">
-    <h2 id="memoryHeading">Private memory</h2>
+    <h2 id="memoryHeading">Memory</h2>
     <button id="closeMemory" type="button" class="dialog-close" aria-label="Close memory" title="Close memory"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
   </div>
-  <fieldset id="memoryFields" aria-label="Private memory">
-    <label class="memory-setting"><input id="memoryEnabled" type="checkbox"> Use memory in conversations</label>
+  <fieldset id="memoryFields" aria-label="Memory">
+    <div id="desktopMemoryLevels"></div>
     <div class="memory-layout">
       <section id="memoryBrowser" aria-labelledby="memoryListHeading">
         <div class="memory-list-heading"><h3 id="memoryListHeading">Saved notes</h3><button type="button" id="memoryNew">New note</button></div>
         <input id="memoryQuery" type="search" aria-label="Search notes" placeholder="Search full note text">
-        <select id="memoryFilter" aria-label="Filter by scope"><option value="">All scopes</option><option value="user">Personal</option><option value="workspace">Workspace</option></select>
+        <select id="memoryFilter" aria-label="Filter by scope"><option value="">All scopes</option></select>
         <select id="memoryList" aria-label="Saved notes" hidden></select>
         <p id="memoryMatches" role="status" hidden></p>
         <ul id="memoryRows" aria-labelledby="memoryListHeading"></ul>
@@ -343,7 +343,7 @@
       <section id="memoryEditor" aria-labelledby="memoryEditorHeading">
         <button type="button" id="memoryBack">‹ Back to notes</button>
         <h3 id="memoryEditorHeading">New note</h3>
-        <label id="memoryScopeField">Scope <select id="memoryScope" aria-label="Memory scope"><option value="user">Personal</option><option value="workspace">Workspace</option></select></label>
+        <label id="memoryScopeField">Scope <select id="memoryScope" aria-label="Memory scope"></select></label>
         <textarea id="memoryText" aria-label="Note" rows="7" maxlength="8000"></textarea>
         <div class="memory-actions"><button type="button" id="memorySave">Save note</button><button type="button" id="memoryRemove">Remove note</button></div>
       </section>
@@ -421,9 +421,9 @@
   <section id="settingsFiles" class="settings-group" aria-labelledby="settingsFilesHeading" hidden>
     <h3 id="settingsFilesHeading">Files</h3>
     <button class="settings-row settings-link" data-settings-file="profile" type="button" aria-haspopup="dialog">Provider profile file<span class="disclosure-arrow" aria-hidden="true"></span></button>
-    <button class="settings-row settings-link" data-settings-file="user" type="button" aria-haspopup="dialog">Global memory file<span class="disclosure-arrow" aria-hidden="true"></span></button>
-    <button class="settings-row settings-link" data-settings-file="project" type="button" aria-haspopup="dialog" hidden><span>Project memory file<small id="memoryProject"></small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
-    <button class="settings-row settings-link" data-settings-file="workspace" type="button" aria-haspopup="dialog" disabled><span>Workspace memory file<small id="memoryWorkspace">Choose a workspace</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" data-settings-file="user" type="button" aria-haspopup="dialog">User memory file<span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" data-settings-file="project" type="button" aria-haspopup="dialog" hidden><span>Project notes · all folders<small id="memoryProject"></small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" data-settings-file="workspace" type="button" aria-haspopup="dialog" disabled><span>Project notes · current repository<small id="memoryWorkspace">Choose a workspace</small></span><span class="disclosure-arrow" aria-hidden="true"></span></button>
   </section>
   <section id="settingsAppearance" class="settings-group" aria-labelledby="settingsAppearanceHeading" hidden>
     <h3 id="settingsAppearanceHeading">Appearance</h3>
