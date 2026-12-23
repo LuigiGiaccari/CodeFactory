@@ -71,7 +71,8 @@ export function queuedAttachmentPanels(api,getEngine) {
     const owner=key+".followup."+id;
     let response={};
     const panel=contextPanel({...api,draftAttachments:store,savedTabDrafts:undefined,editorContext:undefined,
-      chooseSelectionPreview:undefined,skippedFilePreview:undefined,chooseAttachmentFiles:images=>api.chooseAttachmentFiles(images,true)},getEngine,(type,data)=>{
+      chooseSelectionPreview:undefined,skippedFilePreview:undefined,readAttachmentSource:undefined,
+      chooseAttachmentFiles:images=>api.chooseAttachmentFiles(images,true)},getEngine,(type,data)=>{
       if (type==="batchAttached") response.summary=data.summary;
       if (type==="attachmentPreview") response.preview=data;
       if (type==="chooseLines") {linePicker={panel,owner,name:data.name,token:data.token}; response.lines=data;}
@@ -178,6 +179,45 @@ export function contextPanel(api,getEngine,post) {
     attachments=next;
     removedAttachment=removed;
     report(change);
+  }
+  async function readFullLines(workspace,name,startLine,endLine) {
+    const item=await (await getEngine()).readSelection(workspace,name,startLine,endLine);
+    if (api.readAttachmentSource) item.sourceRange={path:item.name,startColumn:0,includeBreak:true};
+    return item;
+  }
+  async function reviewSource(message,item) {
+    if (!api.readAttachmentSource || !item || item.kind==="missing" || !(item.sourceRange || item.sourcePath)) return;
+    const {id,request}=message;
+    const send=data=>post("attachmentSource",{id,request,...data});
+    let current;
+    try { current=await api.readAttachmentSource(draftWorkspace,item); }
+    catch { send({status:"unavailable"});return; }
+    const fingerprint=value=>createHash("sha256").update(value.bytes || value.text).digest("hex");
+    const revision=fingerprint(current);
+    if (revision===fingerprint(item)) { send({status:"current"});return; }
+    // Re-read the same source when acting. A second edit requires a fresh
+    // review. The renderer never supplies replacement content or a path.
+    const action=message.type==="resolveAttachmentSource";
+    if (action && message.revision===revision) {
+      try {
+        if (message.keep===true) {
+          await replace(new Map(attachments).set(id,{...item,keptRevision:revision}));
+        } else {
+          // Snapshot IDs are immutable, including IDs held by a failed send.
+          const replacementId=randomUUID(), next=new Map();
+          for (const [key,value] of attachments) {
+            if (key===id) next.set(replacementId,{...item,...current,keptRevision:undefined});
+            else next.set(key,value);
+          }
+          const bytes=Array.from(next.values()).reduce((sum,value)=>sum+(value.bytes?.length || 0),0);
+          if (bytes>8*1024*1024) throw Error("Image limit exceeded.");
+          await replace(next,undefined,{replacedId:id,replacementId,updatedSource:true});
+        }
+      } catch { send({status:"failed"}); }
+      return;
+    }
+    const data=current.bytes ? {image:"data:"+current.mimeType+";base64,"+Buffer.from(current.bytes).toString("base64")} : {text:current.text};
+    send({status:item.keptRevision===revision ? "kept" : "changed",revision,changedAgain:action,...data});
   }
   function append(next,item) {
     if (next.size>=8) throw Error("Remove an attachment before adding another (maximum eight).");
@@ -342,7 +382,12 @@ export function contextPanel(api,getEngine,post) {
           const item=found.items[message.index];
           clearMentions();
           const next=new Map(attachments);
-          const id=append(next,await api.workspaceMentions.snapshotMention(workspace,item,api.editorContext));
+          const snapshot=await api.workspaceMentions.snapshotMention(workspace,item,api.editorContext);
+          if (api.readAttachmentSource) {
+            if (snapshot.kind==="selection") snapshot.sourceRange={path:item.path,startColumn:0,includeBreak:true};
+            else snapshot.sourcePath=item.path;
+          }
+          const id=append(next,snapshot);
           await replace(next);
           post("mentionAttached",{id,token:found.token,draftKey});
           break;
@@ -389,7 +434,7 @@ export function contextPanel(api,getEngine,post) {
         }
         case "addLines": {
           if (!source || message.token!==source.token || source.workspace!==workspace) throw Error("Choose the source file again.");
-          const item=await (await getEngine()).readSelection(workspace,source.name,message.startLine,message.endLine);
+          const item=await readFullLines(workspace,source.name,message.startLine,message.endLine);
           await add(item);source=undefined;post("linesAdded");
           break;
         }
@@ -414,7 +459,7 @@ export function contextPanel(api,getEngine,post) {
           let replacement;
           if (item.originalKind==="selection") {
             const file=await api.chooseSelectionFile();
-            if (file) replacement=await (await getEngine()).readSelection(workspace,path.relative(workspace,file),item.startLine,item.endLine);
+            if (file) replacement=await readFullLines(workspace,path.relative(workspace,file),item.startLine,item.endLine);
           } else if (item.originalKind==="image") {
             const file=await api.chooseImage();
             if (file) replacement=withSource(await (await getEngine()).readImage(file),file,workspace);
@@ -425,6 +470,9 @@ export function contextPanel(api,getEngine,post) {
           if (replacement) await addAll([replacement],message.id);
           break;
         }
+        case "resolveAttachmentSource":
+          await reviewSource(message,attachments.get(message.id));
+          break;
         case "attachmentThumbnail":
         case "attachmentPreview": {
           const item=attachments.get(message.id);
@@ -441,6 +489,7 @@ export function contextPanel(api,getEngine,post) {
             post("attachmentPreview",{id:message.id,name,format:markdown ? "markdown" : prose ? "prose" : "source",
               text:item.kind==="missing" ? "This saved attachment is unavailable. Reattach it from the composer or remove it." : item.text});
           }
+          if (message.type==="attachmentPreview") await reviewSource(message,item);
           break;
         }
         case "queryContext": {

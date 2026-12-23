@@ -49,6 +49,10 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
     const actions = await sample.$(".side-more-actions");
     await marker.hover();
     await actions.hover();
+    await sample.evaluate(list=>showSidebarStatus(list.querySelector("button[data-session-id]"),
+      {status:"Approval needed"},"Unsent text."));
+    await marker.hover();
+    await actions.hover();
   } finally { await sample.evaluate(list => list.remove()); }
 
   // Cross two children before the row's hover delay expires, then stay on the badge.

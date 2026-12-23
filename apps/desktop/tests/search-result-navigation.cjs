@@ -23,7 +23,7 @@ module.exports = async function verifySearchNavigation(executablePath) {
     }
     const active=await seed(home,"Local notes",["Tide first","Tide second","Tide third",
       ...Array.from({length:62},(_,i)=>"Berth reading "+(i+1)),
-      "Set the **harbor** threshold before sailing. Read the [signal book](https://example.test/hidden-destination).\n\n"+
+      "Set the **harbor** threshold before sailing.\n\nCheck the Harbor Threshold at noon.\n\nConfirm the harbor threshold at sunset. Read the [signal book](https://example.test/hidden-destination).\n\n"+
         "| Gauge | Setting |\n| --- | --- |\n| Dock | **Lower** limit |\n\n"+
         "```txt\nKeep **literal** symbols.\n```",
       "Literal **harbor** threshold in a user prompt."]);
@@ -51,10 +51,10 @@ module.exports = async function verifySearchNavigation(executablePath) {
     const start=order.indexOf("Tide first");
     const next=order[start+1] ? 1 : -1;
     const controls=page.locator("#chatSearchNavigation");
-    const move=step=>controls.getByRole("button",{name:step>0 ? "Next matching message" : "Previous matching message"});
+    const move=step=>controls.getByRole("button",{name:step>0 ? "Next search match" : "Previous search match"});
     async function expectHit(text) {
       await page.locator("#chat article.search-hit:focus .turn-body").filter({hasText:text}).waitFor();
-      await controls.getByText("Message "+(order.indexOf(text)+1)+" of 4",{exact:true}).waitFor();
+      await controls.getByText("Match "+(order.indexOf(text)+1)+" of 4",{exact:true}).waitFor();
       assert.equal(await page.locator("#sideToggle").getAttribute("aria-expanded"),"false");
     }
     await list.locator(".side-match").filter({hasText:"Tide first"}).press("Enter");
@@ -82,9 +82,9 @@ module.exports = async function verifySearchNavigation(executablePath) {
     await query.fill("Berth reading");
     await list.locator("summary").click();
     await list.locator(".side-match").nth(59).press("Enter");
-    await controls.getByText("Message 60 of 60 loaded",{exact:true}).waitFor();
+    await controls.getByText("Match 60 of 60 loaded",{exact:true}).waitFor();
     await move(1).click();
-    await controls.getByText("Message 61 of 62",{exact:true}).waitFor();
+    await controls.getByText("Match 61 of 62",{exact:true}).waitFor();
     await controls.getByRole("button",{name:"Back to search"}).click();
     await page.waitForFunction(()=>document.querySelectorAll("#sideSessionList .side-match")[60]===document.activeElement);
     await query.press("Escape");
@@ -92,7 +92,8 @@ module.exports = async function verifySearchNavigation(executablePath) {
 
     await page.keyboard.press("Control+Shift+f");
     await query.fill("harbor threshold");
-    await list.locator(".side-match mark").filter({hasText:/^harbor threshold$/}).waitFor();
+    await page.getByText("3 matches in 1 chat",{exact:true}).waitFor();
+    await list.locator(".side-match mark").first().waitFor();
     assert.equal(await list.locator(".side-match").count(),1,"User prompt punctuation stays literal");
     await list.locator(".side-match").click();
     await page.waitForFunction(()=>CSS.highlights.get("conversation-match")?.values().next().value?.toString()==="harbor threshold");
@@ -101,6 +102,16 @@ module.exports = async function verifySearchNavigation(executablePath) {
       return [range.startContainer.parentElement.tagName,range.endContainer.parentElement.tagName];
     });
     assert.deepEqual(phrase,["STRONG","P"]);
+    assert.equal(await page.evaluate(()=>CSS.highlights.get("conversation-results").size),3);
+    await controls.getByText("Match 1 of 3",{exact:true}).waitFor();
+    await move(1).click();
+    await controls.getByText("Match 2 of 3",{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"Harbor Threshold");
+    await move(1).click();
+    await controls.getByText("Match 3 of 3",{exact:true}).waitFor();
+    assert.ok(await move(1).isDisabled());
+    await move(-1).press("Enter");
+    await controls.getByText("Match 2 of 3",{exact:true}).waitFor();
     await controls.getByRole("button",{name:"Back to search"}).click();
     await query.fill("hidden-destination");
     await page.getByText("No matching conversations.",{exact:true}).waitFor();

@@ -117,14 +117,52 @@ export async function recordedFileAtTurn(home,manifest,start,path) {
 
 const partCount = parts => parts.reduce((count,part) => count + part.count,0);
 
-// The cursor is an absolute ledger offset. Appends and segment sealing can
-// proceed between reads without changing the meaning of an older page.
-export async function inferencePage(home,manifest,before,failures,model=failures?.model) {
+function inferenceMetric(order) {
+  if (order === "duration") return call => call.durationMs;
+  if (order === "tokens") return call => call.usage?.totalTokens ?? call.usage?.inputTokens + call.usage?.outputTokens;
+  if (/^cost:[A-Z]{3}$/.test(order)) {
+    const currency = order.slice(5);
+    return call => call.cost.currency === currency ? call.cost.amount : null;
+  }
+  throw Error("Choose a valid inference order.");
+}
+
+// Keep a bounded page while scanning the ledger. The original upper bound
+// excludes later appends, and the absolute call index breaks ties across pages.
+function rankedPage(order, cursor, upper) {
+  const metric = inferenceMetric(order), rows = [];
+  const limit = 10;
+  let count = 0, remaining = 0;
+  if (cursor !== undefined && (!Number.isFinite(cursor?.score) || !Number.isSafeInteger(cursor?.index) ||
+      cursor.index < 1 || cursor.index > upper)) throw Error("Choose a valid inference history cursor.");
+  return {
+    add(call) {
+      const score = metric(call);
+      if (!Number.isFinite(score)) return;
+      count++;
+      if (cursor && (score > cursor.score || (score === cursor.score && call.index >= cursor.index))) return;
+      remaining++;
+      // The scan runs newest first, so equal scores already have the right order.
+      const position = rows.findIndex(row => row.score < score);
+      if (position === -1 && rows.length === limit) return;
+      rows.splice(position === -1 ? rows.length : position,0,{score,call});
+      if (rows.length > limit) rows.pop();
+    },
+    result() {
+      const last = rows.at(-1);
+      const before = remaining > rows.length ? {upper,score:last.score,index:last.call.index} : null;
+      return {inferences:rows.map(row=>row.call),before,rankedCount:count,rankStart:count-remaining+1};
+    }
+  };
+}
+
+export async function inferencePage(home,manifest,before,failures,model=failures?.model,order) {
   const parts = descriptors(manifest,"ledger"), tail = manifest.ledger ?? [];
   let end = partCount(parts) + tail.length;
-  const upper = before === undefined ? end : before;
+  const upper = before === undefined ? end : order ? before?.upper : before;
   if (!Number.isSafeInteger(upper) || upper < 0 || upper > end) throw Error("Choose a valid inference history cursor.");
-  const lower = failures || model !== undefined ? 0 : Math.max(0,upper - 100), inferences = [];
+  const ranking = order && rankedPage(order,before,upper);
+  const lower = ranking || failures || model !== undefined ? 0 : Math.max(0,upper - 100), inferences = [];
   for (let i=parts.length;i>=0 && end>lower;i--) {
     const part = parts[i], start = end - (part?.count ?? tail.length);
     const skipModel = model !== undefined && Array.isArray(part?.models) && !part.models.includes(model);
@@ -135,6 +173,10 @@ export async function inferencePage(home,manifest,before,failures,model=failures
         if (entry.kind === "import-total") continue;
         if (failures && entry.status !== "failed") continue;
         if (model !== undefined && inferenceModel(entry) !== model) continue;
+        if (ranking) {
+          ranking.add(inferenceUsage(entry,j+1));
+          continue;
+        }
         if (inferences.length === 100) {
           // The next page includes this older matching call, even across a long gap.
           return {inferences:inferences.reverse(),before:j+1};
@@ -144,7 +186,7 @@ export async function inferencePage(home,manifest,before,failures,model=failures
     }
     end = start;
   }
-  return {inferences:inferences.reverse(),before:lower || null};
+  return ranking ? ranking.result() : {inferences:inferences.reverse(),before:lower || null};
 }
 
 function visibleText(row) {

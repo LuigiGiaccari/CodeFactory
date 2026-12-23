@@ -990,20 +990,36 @@ function conversationCitation(label,target) {
   }
   const jumpLatest = by("jumpLatest");
   const awayFromLatest = () => chat.scrollHeight - chat.clientHeight - chat.scrollTop > 32;
-  // Each desktop tab owns its reading positions. Draft keys distinguish
-  // the same session ID imported into different projects or worktrees.
+  // An open tab keeps its own place, including the decision to follow the end.
+  // On first visit, resume the last position saved for this project and chat.
   const readingPositions=new Map();
   let pendingReadingPage, followOnReady;
+  function savedReadingPosition() {
+    if (!transcript || !draftKey) return;
+    if (readingPositions.has(draftKey)) return readingPositions.get(draftKey);
+    try {
+      const anchor=JSON.parse(readDraft(draftKey+".reading",true) || "null");
+      if (Number.isSafeInteger(anchor?.index) && anchor.index>=0 && Number.isFinite(anchor.offset)) return anchor;
+    } catch { /* An unreadable position should not prevent opening a chat. */ }
+  }
+  function storeReadingPosition(anchor) {
+    readingPositions.set(draftKey,anchor);
+    const tabs=by("openConversationTabs").dataset;
+    if (tabs.active!==tabs.current) return;
+    try {
+      saveDraft(draftKey+".reading",anchor ? JSON.stringify(anchor) : "",true);
+    } catch { /* Retain the tab's in-memory position if local storage is full. */ }
+  }
   function rememberReadingPosition() {
     if (!transcript || !draftKey || !savedSession || !chat.clientHeight || pendingReadingPage) return;
-    if (!awayFromLatest()) {readingPositions.delete(draftKey);return;}
+    if (!awayFromLatest()) return storeReadingPosition(null);
     const top=chat.getBoundingClientRect().top;
     for (const article of chat.querySelectorAll("article[data-message-index]")) {
       const thinking=article.closest(".turn-thinking");
       const visible=thinking && !thinking.open ? thinking : article;
       const bounds=visible.getBoundingClientRect();
       if (bounds.height && bounds.bottom>top) {
-        readingPositions.set(draftKey,{index:Number(article.dataset.messageIndex),offset:bounds.top-top,
+        storeReadingPosition({index:Number(article.dataset.messageIndex),offset:bounds.top-top,
           thinkingOpen:!!thinking?.open,promptOpen:!!article.querySelector('.prompt-disclosure[aria-expanded="true"]')});
         break;
       }
@@ -1024,6 +1040,10 @@ function conversationCitation(label,target) {
     jumpLatest.hidden = true;
   };
   chat.onscroll = () => { jumpLatest.hidden = !awayFromLatest(); };
+  if (transcript) {
+    chat.addEventListener("scrollend",rememberReadingPosition);
+    window.addEventListener("pagehide",rememberReadingPosition);
+  }
   jumpLatest.onclick = () => {
     showLatest();
     chat.focus({preventScroll:true});
@@ -1620,7 +1640,9 @@ function conversationCitation(label,target) {
       if (chat.childElementCount>120) post("historyPage");
     } else if (m.type === "deletedChatDraft") {
       readingPositions.delete(m.draftKey);
-      for (const suffix of ["",".failed",".failedSide",".failedIndex",".failedAttachments",".plan",".pastes",".mentions",".model",".pending",".queuePaused",".queueEdit",".scheduleNew",".scheduleEdit"]) {
+      // The clear event follows deletion and must not resave the old position.
+      if (draftKey===m.draftKey) savedSession=false;
+      for (const suffix of ["",".failed",".failedSide",".failedIndex",".failedAttachments",".plan",".pastes",".mentions",".model",".pending",".queuePaused",".queueEdit",".scheduleNew",".scheduleEdit",".reading"]) {
         saveDraft(m.draftKey+suffix,"");
         if (!editor && transport.secondary) localStorage.removeItem("codefactory.draft."+m.draftKey+suffix);
       }
@@ -1685,7 +1707,7 @@ function conversationCitation(label,target) {
       status.textContent = "Conversation selected. The next message will continue it.";
       if (Number.isSafeInteger(m.focusIndex)) focusHistoryMessage(m.focusIndex,m.gapBefore,m.sessionId,m.sourceTurn);
       else {
-        const anchor=readingPositions.get(draftKey);
+        const anchor=savedReadingPosition();
         if (anchor && !restoreReadingPosition(anchor) && before!=null && anchor.index<before) {
           // Read one bounded page around the saved message, even if it is
           // thousands of messages away from the latest page.

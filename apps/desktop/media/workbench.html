@@ -68,10 +68,19 @@
 <div id="centralTabs" hidden>
   <div id="conversationTabBar" role="group" aria-label="Conversation tabs">
     <div id="openConversationTabs" role="tablist" aria-label="Open conversation tabs"></div>
+    <button id="switchConversationTab" type="button" aria-label="Search open tabs" aria-keyshortcuts="Control+Shift+A" title="Search open tabs (Ctrl+Shift+A) · Switch with Ctrl+Tab or Ctrl+Shift+Tab" aria-haspopup="dialog" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
     <div id="conversationTabTip" popover="manual" aria-hidden="true"></div>
   </div>
   <div id="sideFileTabs" role="tablist" aria-label="File previews" hidden></div>
 </div>
+<dialog id="tabSwitcher" aria-labelledby="tabSwitcherHeading">
+  <div class="side-heading"><h2 id="tabSwitcherHeading">Open conversation tabs</h2>
+    <form method="dialog"><button aria-label="Close tab search">×</button></form>
+  </div>
+  <input id="tabQuery" type="search" role="combobox" aria-label="Search open tabs" aria-expanded="true" aria-controls="tabChoices" aria-autocomplete="list" placeholder="Search by title or status" autocomplete="off" autofocus>
+  <ul id="tabChoices" role="listbox" aria-label="Open tabs"></ul>
+  <span id="tabEmpty" role="status" hidden>No matching tabs.</span>
+</dialog>
 <dialog id="editPasteDialog" aria-labelledby="editPasteHeading">
   <h2 id="editPasteHeading">Edit paste</h2>
   <textarea id="editPasteText" aria-labelledby="editPasteHeading" aria-describedby="editPasteStatus" rows="10" autofocus></textarea>
@@ -111,8 +120,8 @@
       <nav id="chatSearchNavigation" aria-label="Conversation search results" hidden>
         <button id="backToChatSearch" type="button">Back to search</button>
         <span id="chatSearchPosition" role="status"></span>
-        <button id="previousChatHit" type="button" aria-label="Previous matching message" title="Previous matching message">Previous</button>
-        <button id="nextChatHit" type="button" aria-label="Next matching message" title="Next matching message">Next</button>
+        <button id="previousChatHit" type="button" aria-label="Previous search match" title="Previous search match">Previous</button>
+        <button id="nextChatHit" type="button" aria-label="Next search match" title="Next search match">Next</button>
       </nav>
       <div id="transcriptFind" role="search" aria-label="Find in this conversation" hidden>
         <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>
@@ -173,6 +182,11 @@
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
     <details id="loadedSkills" hidden><summary><span id="loadedSkillsSummary" role="status"></span></summary><ul id="loadedSkillsList"></ul></details>
     <div id="desktopUsageDetails" hidden>
+      <select id="inferenceOrder" aria-label="Order calls across the entire history">
+        <option value="">Chronological</option>
+        <option value="duration">Slowest</option>
+        <option value="tokens">Most tokens</option>
+      </select>
       <details id="inferenceHistoryStats"><summary>History details</summary></details>
       <section id="selectedInference" aria-labelledby="selectedInferenceHeading" hidden>
         <h4 id="selectedInferenceHeading"></h4>
@@ -353,9 +367,22 @@
         <button id="attachmentSource" class="side-small" type="button" aria-pressed="false" aria-label="Show Markdown source" hidden>Source</button>
         <button id="removeAttachment" type="button" class="side-small">Remove</button>
       </div>
+      <div id="attachmentSourceReview" hidden>
+        <span id="attachmentSourceStatus" role="status"></span>
+        <button id="compareAttachment" type="button" class="side-small" aria-expanded="false" aria-controls="attachmentOnDisk">Compare</button>
+        <button id="keepAttachment" type="button" class="side-small">Keep original</button>
+        <button id="updateAttachment" type="button" class="side-small">Update</button>
+      </div>
+      <h4 id="attachmentSavedHeading" hidden>Attached</h4>
       <div class="attachment-preview-content" tabindex="0" role="region" aria-label="Attachment content">
         <p id="attachmentInfo"></p><img id="attachmentImage" alt="Selected image" hidden><pre id="attachmentText"></pre>
         <article id="attachmentMarkdown" class="reply-markdown" hidden></article>
+      </div>
+      <div id="attachmentOnDisk" hidden>
+        <h4>On disk</h4>
+        <div class="attachment-preview-content" tabindex="0" role="region" aria-label="Current file content">
+          <pre id="attachmentCurrentText"></pre><img id="attachmentCurrentImage" alt="Current image on disk" hidden>
+        </div>
       </div>
       <p role="status"></p>
     </section>

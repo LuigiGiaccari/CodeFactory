@@ -625,6 +625,7 @@
     searchNavigation.hidden = true;
     selectedMatch = undefined;
     CSS.highlights.delete("conversation-match");
+    CSS.highlights.delete("conversation-results");
     by("chat").querySelector(".search-hit")?.classList.remove("search-hit");
   }
   function resumeSession(sessionId) {
@@ -632,14 +633,17 @@
     api.postMessage({type:"resume",sessionId,workspaceKey});
     if (narrow.matches) collapse();
   }
-  function openSearchHit(group,hit) {
+  function openSearchHit(group,hit,occurrence=0) {
     if (chatScope.value === "archived") return openArchive(group,hit);
-    const searchContext = hit && {query:filter.value,scope:chatScope.value,group:searchGroupKey(group),
+    const searchContext = hit && {query:filter.value,scope:chatScope.value,group:searchGroupKey(group),occurrence,
       pages:searchResult.pages,expanded:[...expandedSearchGroups],top:searchScrollArea().scrollTop};
     const target = group.currentWorkspace ? {type:"resume",workspaceKey} :
       {type:group.projectId ? "openProject" : "openSidebarConversation",id:group.projectId,folder:group.folder,treeId:group.treeId};
     api.postMessage({...target,sessionId:group.sessionId,focusIndex:hit?.index,focusText:hit?.snippet.match,searchContext});
     if (narrow.matches) collapse();
+  }
+  function matchCount(matches) {
+    return matches.reduce((total,hit)=>total+(hit.snippet.occurrences || 1),0);
   }
   function searchMessages() {
     return (searchResult?.groups || []).flatMap(group=>group.matches.map(hit=>({group,hit})));
@@ -650,10 +654,13 @@
   function updateSearchNavigation() {
     if (!readingSearch) return;
     const messages=searchMessages(), index=messagePosition(messages);
-    by("chatSearchPosition").textContent=index<0 ? "Search: "+readingSearch.query :
-      "Message "+(index+1)+" of "+messages.length+(searchResult.continuation ? " loaded" : "");
-    by("previousChatHit").disabled=index<=0;
-    by("nextChatHit").disabled=index<0 || (index===messages.length-1 && (!searchResult.continuation || pendingSearch));
+    const hits=messages.map(item=>item.hit);
+    const total=matchCount(hits);
+    const current=index<0 ? 0 : matchCount(hits.slice(0,index))+readingSearch.occurrence+1;
+    by("chatSearchPosition").textContent=!current ? "Search: "+readingSearch.query :
+      "Match "+current+" of "+total+(searchResult.continuation ? " loaded" : "");
+    by("previousChatHit").disabled=current<=1;
+    by("nextChatHit").disabled=!current || (current===total && (!searchResult.continuation || pendingSearch));
   }
   function returnToSearch() {
     openFilter();
@@ -677,6 +684,13 @@
     let messages=searchMessages();
     const index=messagePosition(messages);
     if (index<0 || pendingSearch) return;
+    const next=reading.occurrence+step;
+    if (next>=0 && next<(messages[index].hit.snippet.occurrences || 1)) {
+      reading.occurrence=next;
+      showSearchOccurrence(next);
+      updateSearchNavigation();
+      return;
+    }
     while (step>0 && index===messages.length-1 && searchResult?.continuation) {
       const cursor=searchResult.continuation;
       await loadSearchPage(searchTicket,filter.value.trim(),cursor);
@@ -684,30 +698,19 @@
       messages=searchMessages();
     }
     const item=messages[index+step];
-    if (item) openSearchHit(item.group,item.hit);
+    if (item) openSearchHit(item.group,item.hit,step<0 ? (item.hit.snippet.occurrences || 1)-1 : 0);
   }
   by("previousChatHit").onclick=()=>stepSearchMessage(-1);
   by("nextChatHit").onclick=()=>stepSearchMessage(1);
-  function renderedMatch(article, text) {
-    const bodies = article.querySelectorAll(".turn-body,.sent-attachment summary,.sent-attachment pre");
-    const pattern = new RegExp(RegExp.escape(text),"gu");
-    for (const body of bodies) {
-      const [hit] = renderedTextMatches(body,pattern,"p,li,h1,h2,h3,h4,h5,h6,pre,td,th,summary",
-        ".code-toolbar,.code-excerpt,.code-disclosure,.table-toolbar");
-      if (!hit) continue;
-      const range = renderedTextRange(hit,hit.offsets[0],text.length);
-      const end = range.endContainer.parentElement;
-      end.closest(".prompt-tail[hidden]")?.dispatchEvent(new Event("reveal-prompt"));
-      if (end.closest(".code-block > pre[hidden]")) end.closest(".code-block").querySelector(".code-disclosure").click();
-      const receipt = end.closest(".sent-attachment");
-      const pre = end.closest("pre");
-      if (receipt && pre) {
-        receipt.open = true;
-        const box = range.getBoundingClientRect();
-        pre.scrollTop += box.top - pre.getBoundingClientRect().top - (pre.clientHeight-box.height)/2;
-      }
-      return range;
-    }
+  function showSearchOccurrence(index) {
+    const {groups,text}=selectedMatch;
+    const group=groups.find(group=>index>=group.first && index<group.first+group.offsets.length);
+    if (!group) return;
+    const range=renderedTextRange(group,group.offsets[index-group.first],text.length);
+    const current=new Highlight(range);
+    current.priority=1;
+    CSS.highlights.set("conversation-match",current);
+    revealTranscriptMatch(by("chat"),group,range);
   }
   by("chat").addEventListener("focus-search-result",event => {
     const {sessionId,index,sourceTurn} = event.detail;
@@ -724,18 +727,38 @@
     article.focus({preventScroll:true});
     article.scrollIntoView({block:"center"});
     if (sourceTurn) return;
-    const range = renderedMatch(article,selectedMatch.text);
-    if (!range) return;
-    CSS.highlights.set("conversation-match",new Highlight(range));
-    const chat = by("chat"), box = range.getBoundingClientRect(), viewport = chat.getBoundingClientRect();
-    chat.scrollTop += box.top - viewport.top - (chat.clientHeight-box.height)/2;
-    const pre = range.startContainer.parentElement.closest("pre");
-    if (pre) pre.scrollLeft += box.left - pre.getBoundingClientRect().left - (pre.clientWidth-box.width)/2;
+    const pattern=new RegExp(RegExp.escape(selectedMatch.text),"giu");
+    const bodies=".turn-body,.sent-attachment summary,.sent-attachment pre";
+    const groups=[];
+    let first=0;
+    for (const body of article.querySelectorAll(bodies)) {
+      for (const group of transcriptMatches(body,pattern)) {
+        group.first=first;
+        first+=group.offsets.length;
+        groups.push(group);
+      }
+    }
+    selectedMatch.groups=groups;
+    CSS.highlights.set("conversation-results",transcriptHighlights(groups,selectedMatch.text.length));
+    showSearchOccurrence(readingSearch?.occurrence || 0);
   });
   function matchText(container,snippet) {
     const mark = document.createElement("mark");
     mark.textContent = snippet.match;
-    container.append(snippet.prefix,mark,snippet.suffix);
+    container.append(snippet.prefix,mark);
+    if (!snippet.occurrences) {
+      container.append(snippet.suffix);
+      return;
+    }
+    const pattern=new RegExp(RegExp.escape(snippet.match),"giu");
+    let offset=0;
+    for (const hit of snippet.suffix.matchAll(pattern)) {
+      const other=document.createElement("mark");
+      other.textContent=hit[0];
+      container.append(snippet.suffix.slice(offset,hit.index),other);
+      offset=hit.index+hit[0].length;
+    }
+    container.append(snippet.suffix.slice(offset));
   }
   function archiveTarget({projectId,folder,treeId,sessionId}) { return {projectId,folder,treeId,sessionId}; }
   function openArchive(group,hit) {
@@ -829,7 +852,7 @@
       } else groupHeader.append(session ? actionsButton(session) : actionsButton(group,"search"));
       const location = document.createElement("small");
       location.className = "side-match-location";
-      const count = group.matches.length + Number(!!group.titleMatch);
+      const count = matchCount(group.matches) + Number(!!group.titleMatch);
       const countLabel = count + (count === 1 ? " match" : " matches");
       location.textContent = [group.projectName || "Without a project",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
       location.title = group.folder;
@@ -842,6 +865,7 @@
         const role = document.createElement("span");
         role.className = "side-match-role";
         role.textContent = hit.role === "user" ? "You" : "CodeFactory";
+        if (hit.snippet.occurrences) role.textContent+=" · "+hit.snippet.occurrences+" matches";
         const snippet = document.createElement("span");
         snippet.className = "side-snippet";
         matchText(snippet,hit.snippet);
@@ -898,7 +922,7 @@
         results.groups.shift();
       }
       searchResult = {...results,groups:[...previous,...results.groups],pages:(continuation ? searchResult.pages : 0)+1};
-      const count = searchResult.groups.reduce((sum,group) => sum + Number(!!group.titleMatch) + group.matches.length,0);
+      const count = searchResult.groups.reduce((sum,group) => sum + Number(!!group.titleMatch) + matchCount(group.matches),0);
       const chats = searchResult.groups.length;
       searchNotice = count ? count + (count===1 ? " match in " : " matches in ") + chats +
         (chats===1 ? " chat" : " chats") + (results.truncated ? " loaded" : "") : "No matching conversations.";
@@ -1225,7 +1249,7 @@
       repository:selectedRepository,repositoryLabel:selectedRepositoryLabel});
   };
   let pickerPosition;
-  const inFilePicker = element => element?.closest?.("#quickOpenDialog, #commandPalette, #toolsToggle, #openCommandPalette");
+  const inFilePicker = element => element?.closest?.("#quickOpenDialog, #fileTextDialog, #sideSearchCurrentFile, #commandPalette, #toolsToggle, #openCommandPalette");
   filePreview.addEventListener("blur",event=>{
     if (previewId && inFilePicker(event.relatedTarget)) {
       pickerPosition = {start:filePreview.selectionStart,end:filePreview.selectionEnd,direction:filePreview.selectionDirection,
@@ -2149,9 +2173,7 @@
       quickOpen.changeScope(true);
       setSearchRepositories();
       projectDiffs.setScope(workspaceKey,treeRepository,fileSessionId);
-      CSS.highlights.delete("conversation-match");
-      readingSearch=undefined;
-      searchNavigation.hidden=true;
+      clearSearchHit();
       if (m.type === "resumed" && Number.isSafeInteger(m.focusIndex) && m.focusText)
         selectedMatch = {sessionId:m.sessionId,index:m.focusIndex,text:m.focusText};
       if (m.searchContext) {

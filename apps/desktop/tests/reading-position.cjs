@@ -32,7 +32,7 @@ module.exports=async function verifyReadingPosition(executablePath) {
     const env={...process.env,CODEFACTORY_HOME:home,CODEFACTORY_PROFILE:profile};
     delete env.ELECTRON_RUN_AS_NODE;
     app=await launchCandidate({executablePath,env});
-    const page=await app.firstWindow();
+    let page=await app.firstWindow();
     const select=async (session,tab=page)=>{
       await tab.locator('#sideSessionList button[data-session-id="'+session+'"]').click();
       await tab.waitForFunction(id=>document.querySelector("#sessions").value===id,session);
@@ -76,6 +76,15 @@ module.exports=async function verifyReadingPosition(executablePath) {
     await visit(15);
     await article(15).waitFor();
     assert.ok(Math.abs((await article(15).evaluate(offset))+12)<2,"Restore an older message at its original offset");
+    // Move again, then quit directly without navigating to a different chat.
+    // The restart must read this updated position from the disposable profile.
+    await scrollToReading(17);
+    await app.close();
+    app=await launchCandidate({executablePath,env});
+    page=await app.firstWindow();
+    await article(17).waitFor();
+    await page.waitForFunction(()=>Math.abs(document.querySelector('[data-message-index="17"]').getBoundingClientRect().top-
+      document.querySelector("#chat").getBoundingClientRect().top+12)<2);
     const gap=page.getByRole("button",{name:"Load messages between these turns"});
     while(await gap.count()) {
       const cursor=await gap.getAttribute("data-before");
@@ -97,7 +106,7 @@ module.exports=async function verifyReadingPosition(executablePath) {
       const chat=document.querySelector("#chat");
       return chat.scrollHeight-chat.clientHeight-chat.scrollTop<3;
     });
-    console.log("Chats restored message offsets in recent and older history, kept intervening turns accessible, honored a search jump and followed the latest reply.");
+    console.log("Chats restored independent tab offsets and older history after restart, kept intervening turns accessible, honored a search jump and followed the latest reply.");
   } finally {
     if(app) await app.close();
     await fs.rm(root,{recursive:true,force:true,maxRetries:4});
