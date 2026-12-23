@@ -331,7 +331,7 @@ function createAttachmentChips(by, post, review) {
   by("usageTokenDetails").querySelector("summary").after(by("usageMix"));
   const historyStats=by("inferenceHistoryStats");
   historyStats.append(by("insightStart").closest("dl"),by("inferenceTotals"),by("inferenceMix"));
-  by("inferenceHistoryFull").append(historyStats);
+  by("inferenceHistoryFull").after(historyStats);
   by("inferenceDetails").before(by("selectedInference"));
   usageDetails.remove();
   function resetUsageView() {

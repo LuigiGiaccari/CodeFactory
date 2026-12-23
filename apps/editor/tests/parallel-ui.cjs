@@ -149,15 +149,18 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
       await focus();
       assert.equal(await frame.locator("#turnActivity").textContent(),"");
       await frame.locator("#openInsights").click();
-      const history=frame.locator("#usageInferenceDetails");
-      if (await history.getAttribute("open")===null) await history.locator(":scope > summary").click();
-      const completed=frame.locator("#insightLastTurn").filter({hasText:/completed/i});
-      await completed.waitFor();
-      const summary=await completed.innerText();
-      assert.match(summary,/\bsample\b/i);
-      assert.match(summary,new RegExp("\\b"+count+" tool calls?\\b","i"));
-      assert.match(summary,/first (?:text|token|output)/i);
-      await frame.locator("#closeInsights").click();
+      try {
+        const history=frame.locator("#usageInferenceDetails");
+        if (await history.getAttribute("open")===null) await history.locator(":scope > summary").click();
+        const stats=history.locator("#inferenceHistoryStats");
+        if (await stats.count() && await stats.getAttribute("open")===null) await stats.locator(":scope > summary").click();
+        const completed=history.locator("#insightLastTurn").filter({hasText:/completed/i});
+        await completed.waitFor();
+        const summary=await completed.innerText();
+        assert.match(summary,/\bsample\b/i);
+        assert.match(summary,new RegExp("\\b"+count+" tool calls?\\b","i"));
+        assert.match(summary,/first (?:text|token|output)/i);
+      } finally { await frame.locator("#closeInsights").click(); }
     }
     const recipientId=await recipient.locator("#sessions").inputValue();
     assert.ok(recipientId && senderId && recipientId!==senderId);
