@@ -569,6 +569,19 @@ body > main {
   color:var(--text); background:var(--surface); box-shadow:0 2px 6px #0002;
 }
 #jumpLatest:is(:hover,:focus-visible) { color:var(--accent); border-color:currentColor }
+#readingReturn:not([hidden]) {
+  position:absolute; bottom:8px; right:16px; max-width:calc(100% - 24px); z-index:1;
+  display:flex; background:var(--surface); border:1px solid var(--side-edge);
+  border-radius:16px; box-shadow:0 2px 6px #0002;
+}
+#jumpLatest:not([hidden]) + #readingReturn { right:56px; max-width:calc(100% - 64px) }
+#readingReturn button {
+  display:flex; align-items:center; gap:5px; border:0; border-radius:16px; padding:4px 8px;
+  color:var(--accent); background:transparent; min-height:30px; font:500 var(--type-meta) var(--ui);
+}
+#readingReturn #dismissReadingReturn { color:var(--secondary) }
+#readingReturn .ui-icon { width:14px; height:14px; flex:none }
+#readingReturn button:is(:hover,:focus-visible) { background:var(--hover) }
 #chat {
   flex: 1 1 0;
   min-height: 0;
@@ -767,6 +780,12 @@ body > main {
 }
 .attachment-picker > span { display:flex; justify-content:space-between; align-items:baseline; gap:8px }
 #attachmentPosition { color:var(--secondary); font:400 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
+#attachmentReviewProgress:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px }
+#attachmentRemaining { color:var(--secondary); font:500 var(--type-meta) var(--ui) }
+#attachmentChoices .attachment-badge {
+  display:inline-block; padding:1px 5px; margin-inline-start:6px; border-radius:4px;
+  color:var(--review-error); background:color-mix(in srgb,currentColor 10%,transparent); font:600 var(--type-meta) var(--ui);
+}
 #pendingAttachments { display:none; min-width:0; width:100%; margin:0 }
 #attachmentChoices { display:grid; align-content:start; max-height:45vh; overflow:auto; gap:2px; padding:2px }
 #attachmentChoices label { position:relative; cursor:pointer }

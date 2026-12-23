@@ -115,6 +115,95 @@ function createDesktopTranscript(chat, openRestart) {
     return [copy,feedback];
   }
 
+  function tableSearch(dialog, grid, wrapper, close) {
+    const toolbar=element("div","expanded-table-tools");
+    const button=(label,title,action)=>{
+      const control=element("button","side-small",label);
+      control.type="button";
+      control.title=title;
+      control.setAttribute("aria-label",title);
+      control.onclick=action;
+      return control;
+    };
+    const toggle=button("Find","Find in table",open);
+    toggle.setAttribute("aria-keyshortcuts","Control+f Meta+f");
+    toggle.title="Find in table (Ctrl+F)";
+    const panel=element("div","table-search");
+    const query=element("input"), count=element("span");
+    query.type="search";
+    query.placeholder="Find in table";
+    query.setAttribute("aria-label",query.placeholder);
+    count.setAttribute("role","status");
+    const previous=button("↑","Previous table match",()=>move(-1));
+    const next=button("↓","Next table match",()=>move(1));
+    panel.append(query,count,previous,next,button("×","Close table search",hide));
+    panel.hidden=true;
+    toolbar.append(close,toggle,panel);
+    let groups=[], total=0, index=0;
+    function move(step) {
+      CSS.highlights.delete("table-current");
+      previous.disabled=next.disabled=total<2;
+      if (!total) {
+        count.textContent=query.value ? "No matches" : "";
+        return;
+      }
+      index=(index+step+total)%total;
+      count.textContent=(index+1)+" of "+total;
+      const group=groups.find(g=>index<g.first+g.offsets.length);
+      const range=renderedTextRange(group,group.offsets[index-group.first],query.value.length);
+      const current=new Highlight(range);
+      current.priority=4;
+      CSS.highlights.set("table-current",current);
+      revealTranscriptMatch(wrapper,group,range);
+    }
+    function refresh() {
+      const pattern=query.value && new RegExp(RegExp.escape(query.value),"giu");
+      groups=pattern ? renderedTextMatches(grid,pattern,"td,th") : [];
+      total=0;
+      for (const group of groups) {
+        group.first=total;
+        total+=group.offsets.length;
+      }
+      index=Math.min(index,Math.max(0,total-1));
+      CSS.highlights.set("table-results",transcriptHighlights(groups,query.value.length));
+      move(0);
+    }
+    // Cells can arrive while a reply is streaming, or change as file links resolve.
+    const observer=new MutationObserver(refresh);
+    function open() {
+      toggle.hidden=true;
+      panel.hidden=false;
+      observer.observe(grid,{subtree:true,childList:true,characterData:true});
+      refresh();
+      query.focus();
+      query.select();
+    }
+    function clear() {
+      observer.disconnect();
+      CSS.highlights.delete("table-current");
+      CSS.highlights.delete("table-results");
+    }
+    function hide() {
+      clear();
+      panel.hidden=true;
+      toggle.hidden=false;
+      query.value="";
+      toggle.focus({preventScroll:true});
+    }
+    query.oninput=()=>{ index=0; refresh(); };
+    dialog.addEventListener("close",clear,{once:true});
+    dialog.onkeydown=event=>{
+      if (event.defaultPrevented || event.isComposing || dialog.querySelector(":popover-open")) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase()==="f") open();
+      else if (event.key==="Escape" && !panel.hidden) hide();
+      else if (event.target===query && event.key==="Enter") move(event.shiftKey ? -1 : 1);
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    return toolbar;
+  }
+
   function tableControls(grid, markdown) {
     const bar = element("div","table-toolbar");
     const expand = element("button","transcript-copy","Expand");
@@ -134,7 +223,7 @@ function createDesktopTranscript(chat, openRestart) {
       const {scrollTop,scrollLeft} = wrapper;
       wrapper.replaceWith(spacer);
       spacer.after(dialog);
-      dialog.append(close,wrapper);
+      dialog.append(tableSearch(dialog,grid,wrapper,close),wrapper);
       expand.hidden = true;
       dialog.onclose = () => {
         expand.hidden = false;

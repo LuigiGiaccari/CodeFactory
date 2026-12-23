@@ -140,6 +140,10 @@
       <button id="earlier" type="button" hidden>Load earlier messages</button>
       <section id="chat" aria-label="Conversation" role="log" tabindex="0"></section>
       <button id="jumpLatest" type="button" aria-label="Jump to latest" title="Jump to latest" aria-controls="chat" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
+      <div id="readingReturn" hidden>
+        <button id="backToReading" type="button" aria-controls="chat" title="Return to the passage you were reading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg>Back to reading position</button>
+        <button id="dismissReadingReturn" type="button" aria-label="Dismiss reading position" title="Dismiss reading position"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+      </div>
     </div>
     <aside id="jobMonitorPanel" aria-labelledby="jobMonitorHeading" hidden>
       <div class="monitor-heading">
@@ -247,6 +251,7 @@
           <span id="suggestionText"></span>
           <span class="suggestion-key">Use <kbd>Tab</kbd></span>
         </button>
+        <button id="insertFollowup" type="button" hidden>Insert last suggestion</button>
         <button id="regenerateFollowup" type="button" aria-label="Regenerate follow-up" title="Ask the model for another follow-up" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg><span>Regenerate</span></button>
       </div>
     </div>
@@ -257,7 +262,14 @@
       <button id="promptPrevious" type="button" aria-label="Previous draft match" title="Previous match (Shift+Enter)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
       <button id="promptNext" type="button" aria-label="Next draft match" title="Next match (Enter)" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
       <button id="promptEditMatch" type="button" title="Select this match in the draft (Alt+Enter)" disabled>Edit match</button>
+      <button id="promptReplaceToggle" type="button" title="Find and replace (Ctrl+H)" aria-keyshortcuts="Control+H" aria-controls="promptReplaceRow" aria-expanded="false">Replace…</button>
       <button id="promptFindClose" type="button" aria-label="Close draft search" title="Close and return to selection (Esc)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
+      <div id="promptReplaceRow" hidden>
+        <input id="promptReplacement" type="text" placeholder="Replace with" aria-label="Replace with" aria-controls="prompt" autocomplete="off" maxlength="200000">
+        <button id="promptReplace" type="button" title="Replace this match (Enter in replacement field)">Replace</button>
+        <button id="promptReplaceAll" type="button">Replace all</button>
+        <button id="promptUndoReplace" type="button" title="Undo the last replacement (Ctrl+Z)" hidden>Undo</button>
+      </div>
     </div>
     <form id="composer" aria-label="Compose a message">
       <div class="prompt-editor">
@@ -456,6 +468,10 @@
   </div>
   <div class="attachment-review-layout">
     <div class="attachment-picker"><span>Attachments <span id="attachmentPosition"></span></span>
+      <div id="attachmentReviewProgress" hidden>
+        <span id="attachmentRemaining" role="status"></span>
+        <button id="nextAffectedAttachment" type="button" class="side-small">Next affected file</button>
+      </div>
       <select id="pendingAttachments" aria-label="Attachments for the next message" aria-describedby="attachmentPosition"></select>
       <div id="attachmentChoices" role="radiogroup" aria-label="Attachments for the next message"></div>
     </div>

@@ -75,7 +75,9 @@ test("background attachment checks report only source status and respect the exa
   assert.deepEqual(posts.find(item=>item.id===gone.id),
     {type:"attachmentChecked",draftKey,request:1,id:gone.id,status:"unavailable"});
   await panel.handle({type:"attachmentPreview",id});
-  await panel.handle({type:"resolveAttachmentSource",id,revision:posts.at(-1).revision,keep:true});
+  await panel.handle({type:"resolveAttachmentSource",id,revision:posts.at(-1).revision,keep:true,request:5});
+  assert.equal(posts.at(-1).resolvedId,id);
+  assert.equal(posts.at(-1).resolvedRequest,5);
   assert.equal((await check(2)).status,"kept");
   text="third";
   assert.equal((await check(3)).status,"changed");
@@ -103,6 +105,7 @@ test("attachment preview compares lines only on request, preserving exact ending
   current="\n".repeat(40001);
   await panel.handle({type:"resolveAttachmentSource",id,request:2,revision:posts.at(-1).revision});
   assert.equal(posts.at(-1).changedAgain,true);
+  assert.equal(posts.at(-1).resolvedId,undefined);
   assert.match(posts.at(-1).comparison.notice,/40,000/);
   assert.equal(panel.values()[0].text,"a\r\nb\nc");
 });
@@ -141,6 +144,7 @@ test("Git attachments persist scoped source metadata and accept only a reviewed 
   assert.equal(panel.values()[0].text,snapshot("first").text);
   await resolve(false);
   assert.notEqual(panel.references()[0].id,id);
+  assert.equal(posts.at(-1).resolvedId,id);
   panel=await reopen();
   assert.deepEqual(panel.values()[0],snapshot("third"));
 });

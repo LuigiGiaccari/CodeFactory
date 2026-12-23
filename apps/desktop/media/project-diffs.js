@@ -9,7 +9,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const pages = by("projectDiffPages"), previous = by("projectDiffPrevious"), next = by("projectDiffNext");
   const pane = by("projectDiffPane"), fileBar = by("projectDiffFileBar"), fileToggle = by("projectDiffFileToggle");
   const previousFile = by("projectDiffFilePrevious"), nextFile = by("projectDiffFileNext");
-  const find = createDiffFind(by,pane,patch,review,raw);
+  const find = createDiffFind(by,pane,patch,review,raw,()=>hunks);
   const shortWindow = matchMedia("(max-height:680px)");
   createDiffSplit(pane,by("projectDiffDivider"),shortWindow);
   const pathBar = by("projectDiffPathBar"), pathLabel = by("projectDiffPath");

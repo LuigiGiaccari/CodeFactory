@@ -16,6 +16,28 @@ exports.findDiff=async function findDiff(page) {
   assert.equal(await count.textContent(),"2 of 2");
   await query.fill("index version");
   assert.equal(await highlight(),"index version","Match spans unchanged text and inline replacement markup");
+  const scope=page.getByRole("combobox",{name:"Lines to search"});
+  assert.equal(await scope.inputValue(),"all");
+  await scope.selectOption("added");
+  assert.equal(await count.textContent(),"No matches");
+  await query.fill("version");
+  assert.equal(await count.textContent(),"1 of 1");
+  const currentLine=()=>patch.evaluate(()=>[...CSS.highlights.get("diff-current")][0].startContainer.parentElement.closest("code").textContent);
+  assert.match(await currentLine(),/working version/);
+  await scope.selectOption("removed");
+  assert.match(await currentLine(),/index version/);
+  await scope.selectOption("changes");
+  assert.equal(await count.textContent(),"1 of 2");
+  await raw.click();
+  await query.fill("+++");
+  assert.equal(await count.textContent(),"No matches","Skip patch headers when searching changed lines");
+  await scope.selectOption("added");
+  await query.fill("working version");
+  assert.equal(await highlight(),"working version");
+  await scope.selectOption("removed");
+  assert.equal(await count.textContent(),"No matches");
+  await scope.selectOption("all");
+  await raw.click();
   await query.fill("[version]"); // Literal punctuation, with no matches.
   assert.equal(await count.textContent(),"No matches");
   assert.ok(await page.getByRole("button",{name:"Next diff match"}).isDisabled());
