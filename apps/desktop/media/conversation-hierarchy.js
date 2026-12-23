@@ -180,11 +180,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       return item;
     }));
   }
-  async function openActivity({windowId,projectId,folder,treeId,sessionId}) {
+  async function openActivity({windowId,projectId,folder,treeId,sessionId},openInTab=false) {
     try {
       if (windowId) await api.focusSidebarConversation(windowId);
-      else api.postMessage({type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId});
-      closeDrawer();
+      else api.postMessage({type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId,openInTab});
+      if (!openInTab) closeDrawer();
     } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
   }
   function activityLocation(row) {
@@ -263,7 +263,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         detail.textContent = [status,activityLocation(row)].filter(Boolean).join(" · ");
         open.append(detail);
       }
-      open.onclick = () => openActivity(row);
+      bindConversationLink(open,tab=>openActivity(row,tab));
       item.append(open);
       if (sessionId) item.append(actionsButton(row,"attention"));
       if (!row.windowId) {
@@ -440,16 +440,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         open.type = "button";
         name.className = "side-title";
         open.append(name);
-        open.onclick = async () => {
-          try {
-            if (activeList) await api.focusSidebarConversation(row.windowId);
-            else {
-              if (row.projectId) api.postMessage({type:"openProject",id:row.projectId,folder:row.folder,treeId:row.treeId,sessionId:row.sessionId});
-              else api.postMessage({type:"openSidebarConversation",folder:row.folder,treeId:row.treeId,sessionId:row.sessionId});
-            }
-            closeDrawer();
-          } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
-        };
+        bindConversationLink(open,tab=>openActivity(activeList ? row : {...row,windowId:undefined},tab));
         item.append(open);
       }
       const open = item.firstElementChild, title = row.title || "New conversation";

@@ -4,7 +4,20 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {git} from "./worktrees.js";
-import {listProjectDiffGroups,listProjectDiffs,readProjectDiff} from "./git-review.js";
+import {listProjectDiffGroups,listProjectDiffs,readProjectDiff,matchProjectHunk,projectDiffHunks} from "./git-review.js";
+
+test("Git attachment refresh keeps the original range and context, refusing ambiguous or incomplete changes",()=>{
+  const saved="@@ -9,2 +9,2 @@\n context\n-old\n+first";
+  const updated="@@ -9,2 +12,3 @@\n context\n-old\n+second\n+third";
+  const other="@@ -1 +1,4 @@\n-x\n+y\n+y\n+y\n+y";
+  const diff=("diff --git a/file b/file\n"+other+"\n"+updated+"\n").replaceAll("\n","\r\n");
+  assert.deepEqual(projectDiffHunks({diff}),[other,updated]);
+  assert.equal(matchProjectHunk({diff},saved),updated);
+  assert.equal(matchProjectHunk({diff:"@@ -0,0 +1,2 @@\n+one\n+two"},"@@ -0,0 +1,1 @@\n+one"),"@@ -0,0 +1,2 @@\n+one\n+two");
+  for (const result of [{diff:other},{diff:updated.replace("-old","-different")},
+      {diff:updated+"\n"+updated},{diff,truncated:true},{diff:""}])
+    assert.throws(()=>matchProjectHunk(result,saved),/Choose the change again/);
+});
 
 test("the diff drawer can filter paths beyond the file tree summary limit",async t=>{
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-diff-groups-")));

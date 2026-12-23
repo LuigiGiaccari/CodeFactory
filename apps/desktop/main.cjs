@@ -610,6 +610,17 @@ async function initialize() {
   function diffLabel(entry,request) {
     return [entry?.repositoryLabel,request.subfolder,request.path].filter(Boolean).join("/");
   }
+  function diffSnapshot(entry,request,hunk) {
+    const {path:name,kind,repository,subfolder}=request;
+    const range=typeof hunk==="string" && /^@@ (-\d+(?:,\d+)? \+\d+(?:,\d+)?) @@/.exec(hunk);
+    if (typeof name !== "string" || !name || !range || !["staged","unstaged","untracked"].includes(kind))
+      throw Error("Reopen the change to add it.");
+    const label=diffLabel(entry,request);
+    const text=label+" ("+kind+")\n"+hunk;
+    if (Buffer.byteLength(text)>64*1024) throw Error("This change exceeds the 64 KiB text attachment limit.");
+    return {kind:"text",name:"Diff · "+label+" · "+kind+" · "+range[1],text,
+      sourceDiff:{path:name,kind,repository,subfolder}};
+  }
   ipcMain.handle("codefactory:files", async (event, request) => {
     const chat = fromChat(event);
     const workspace = publishedWorkspace(chat);
@@ -631,16 +642,9 @@ async function initialize() {
       if (!request.conversationKey || request.conversationKey !== chat.host.selectionTarget() ||
           request.sessionId !== chat.host.activeSession())
         throw Error("Return to the conversation and reopen this change.");
-      const {path:name,kind,hunk} = request;
-      const range=typeof hunk==="string" && /^@@ (-\d+(?:,\d+)? \+\d+(?:,\d+)?) @@/.exec(hunk);
-      if (typeof name !== "string" || !name || !range ||
-          !["staged","unstaged","untracked"].includes(kind)) throw Error("Reopen the change to add it.");
       const entry = request.repository && await readRepository(chat,workspace,request);
       if (request.subfolder) await diffRepositoryRoot(entry?.root || workspace,request.subfolder);
-      const label = diffLabel(entry,request);
-      const text = label+" ("+kind+")\n"+hunk;
-      if (Buffer.byteLength(text) > 64*1024) throw Error("This change exceeds the 64 KiB text attachment limit.");
-      await chat.host.attachSelection({kind:"text",name:"Diff · "+label+" · "+kind+" · "+range[1],text},workspace,request.conversationKey,true);
+      await chat.host.attachSelection(diffSnapshot(entry,request,request.hunk),workspace,request.conversationKey,true);
       return;
     }
     if (["projectDiffs","projectDiff","treeChanges"].includes(request.action)) {
@@ -664,8 +668,7 @@ async function initialize() {
         if (request.action === "projectDiff" && result.diff) {
           const label=diffLabel(entry,request)+" ("+request.kind+")\n";
           // Use the same normalized snapshot that the review sends, including its repository and line range.
-          const hunks=result.diff.replace(/\n$/,"").split(/\r?\n/).join("\n").split(/\n(?=@@ -\d)/);
-          result.hunkKeys=hunks.filter(hunk=>hunk.startsWith("@@ -")).map(hunk=>
+          result.hunkKeys=projectDiffHunks(result).map(hunk=>
             createHash("sha256").update(label+hunk).digest("hex"));
         }
         if (entry) await readRepository(chat,workspace,request);
@@ -983,7 +986,8 @@ async function initialize() {
     setWorkspaceStorageAliases(projectHome(dataHome(),project),project.folderIdentities);
   }
   for (const project of settings.projects || []) bindFolderIdentities(project);
-  const {listProjectDiffs,listProjectDiffGroups,readProjectDiff} = await import(pathToFileURL(path.join(__dirname,"engine/git-review.js")).href);
+  const {listProjectDiffs,listProjectDiffGroups,readProjectDiff,projectDiffHunks,matchProjectHunk} =
+    await import(pathToFileURL(path.join(__dirname,"engine/git-review.js")).href);
   const {changedFilesInChat,recordedFileAtTurn} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
   const workspaceMentions = await import(pathToFileURL(path.join(__dirname,"engine/workspace-mentions.js")).href);
@@ -1149,6 +1153,51 @@ async function initialize() {
     }
     if (tabsChanged) publishTabs();
     return {workspaceKey,unassigned:standalone.sessions,projects,active:[...active.values()],archived};
+  });
+  // Build an on-demand catalogue. Ordinary composer text stays in the renderer,
+  // and a private tab can see only its own drafts and explicit Save & close handoffs.
+  ipcMain.handle("codefactory:list-drafts",async (event,keys) => {
+    const chat = fromChat(event);
+    if (!chat || !Array.isArray(keys)) throw Error("Open a Desktop tab to find drafts.");
+    const local = new Set(keys);
+    const candidates = new Map();
+    for (const group of await sidebarGroups()) {
+      const project = group.id && projectById(settings,group.id);
+      const roots = new Map();
+      for (const {workspace,physical,folder,treeId,treeLabel} of group.locations) {
+        const hash = createHash("sha256").update(workspaceIdentity(project,workspace)).digest("hex");
+        const info = {workspace,projectId:group.id,projectName:group.name,folder,treeId,treeLabel};
+        roots.set(physical,{info,hash});
+        const promptId = chat.secondary ? chat.newDraftIds.get(hash) : settings.promptDrafts?.[hash];
+        candidates.set(hash+"."+(promptId || "new"),{...info,first:true});
+      }
+      for (const row of group.sessions) {
+        if (row.archived) continue;
+        const {info,hash} = roots.get(row.physical);
+        candidates.set(hash+"."+row.sessionId,{...info,title:row.title,sessionId:row.sessionId,first:!!row.firstDraft});
+      }
+    }
+    const saved = await primaryAttachments.summaries(candidates,chat.secondary);
+    const drafts = [];
+    chat.draftTargets = new Map();
+    for (const [key,{workspace,...entry}] of candidates) {
+      if (!local.has(key) && !saved.has(key)) continue;
+      chat.draftTargets.set(key,entry);
+      drafts.push({...entry,key,...saved.get(key)});
+    }
+    return drafts;
+  });
+  ipcMain.handle("codefactory:resume-draft",async (event,key) => {
+    const chat = fromChat(event), target = chat?.draftTargets?.get(key);
+    if (!target) throw Error("The draft list changed. Reopen Drafts.");
+    if (chat.draftKey===key) return;
+    if (chat.host.isRunning()) throw Error("Wait for this turn to finish before switching drafts in this tab.");
+    // The composer belongs to this tab. The normal conversation switcher
+    // may redirect to a different open tab with its own private composer.
+    const {folder,treeId,projectId,sessionId} = target;
+    await trackAction("resumeDraft",chat.host.handle({type:projectId ? "openProject" : "openSidebarConversation",
+      id:projectId,folder,treeId,sessionId,newChat:!sessionId,workspaceKey:chat.workspaceKey}));
+    if (chat.draftKey!==key) throw Error("This draft is unavailable. Reopen Drafts to refresh the list.");
   });
   function layoutActiveTab(win) {
     const activeTab = activeByWindow.get(win);
@@ -1434,7 +1483,7 @@ async function initialize() {
       if (request.type === "openSidebarConversation") {
         const {folder,treeId,sessionId} = request;
         const {home,workspace} = await sidebarConversationLocation({projectId:null,folder,treeId});
-        if (!(await listSessions(home,workspace)).some(row => row.sessionId === sessionId))
+        if (!(request.newChat && sessionId===undefined) && !(await listSessions(home,workspace)).some(row => row.sessionId === sessionId))
           throw Error("This conversation is no longer available in the selected folder.");
         await save(s => ({recentWorkspaces:recentFolders(s,folder),...(!secondary && {projectId:null,workspace:folder,
           taskTrees:{...s.taskTrees,[folder]:treeId || null},selectedSessions:{...s.selectedSessions,[workspace]:sessionId}})}));
@@ -1628,9 +1677,18 @@ async function initialize() {
       imageDrafts: true,
       async readAttachmentSource(workspace,item) {
         if (!workspace || workspace!==publishedWorkspace(chat)) throw Error("The workspace changed.");
-        const request={repository:item.sourceRange?.repository,sessionId:host.activeSession()};
+        const diff=item.sourceDiff;
+        const request={repository:diff?.repository ?? item.sourceRange?.repository,sessionId:host.activeSession()};
         const entry=request.repository && await readRepository(chat,workspace,request);
-        const current=await attachmentSource(entry?.root || workspace,item,readTextPage,readImage);
+        const folder=entry?.root || workspace;
+        let current;
+        if (diff) {
+          const root=diff.subfolder ? await diffRepositoryRoot(folder,diff.subfolder) : folder;
+          const result=await readProjectDiff(root,diff.kind,diff.path);
+          if (diff.subfolder) await diffRepositoryRoot(folder,diff.subfolder);
+          const hunk=matchProjectHunk(result,item.text.slice(item.text.indexOf("\n")+1));
+          current=diffSnapshot(entry,diff,hunk);
+        } else current=await attachmentSource(folder,item,readTextPage,readImage);
         if (entry) await readRepository(chat,workspace,request);
         if (workspace!==publishedWorkspace(chat) || host.activeSession()!==request.sessionId)
           throw Error("The conversation changed.");
@@ -1691,6 +1749,7 @@ async function initialize() {
         }
         if (msg.type === "clear") chat.changeRequest?.abort();
         if (msg.type === "location") {
+          chat.draftKey = msg.draftKey;
           msg.projectId = currentProjectId || null;
           if (currentProjectId !== chat.publishedProject) chat.projectSearch?.abort();
           locationRevision = revision;
@@ -1708,6 +1767,7 @@ async function initialize() {
           chat.pendingPreview = chat.previewId = chat.preview = undefined;
         }
         if (msg.type === "ready") {
+          if (secondary) chat.newDraftIds.set(chat.workspaceKey,msg.newDraftSessionId);
           publishTabs();
           if (chat.initialSession?.sessionId === msg.sessionId && msg.sessionId)
             void readOpenedChat(chat,msg.sessionId).catch(error=>send({type:"error",background:true,message:error.message}));
@@ -1875,7 +1935,7 @@ async function initialize() {
     });
     const crashMonitor = monitorChatWindow(contents, crashStore);
     const chat = {win,view,contents,conversationTitle,host,browser,reviews,crashMonitor,initialSession,secondary,refreshHistory,reportSetup,send,sessionHome,projectId:()=>currentProjectId,
-      hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined,
+      newDraftIds:new Map(),hasProfile:()=>!!activeProfile,workspace:()=>currentWorkspace,workspaceKey:undefined,
       saveTranscript:markdown => saveMarkdown(markdown,"Save conversation as Markdown","Conversation.md"),
       settingsFile(kind) {
         if (kind === "profile") return path.resolve(activeProfile?.file || settings.profile || process.env.CODEFACTORY_PROFILE || defaultProfilePath());

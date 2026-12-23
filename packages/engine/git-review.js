@@ -129,6 +129,29 @@ export async function readProjectDiff(root,kind,path,signal) {
   return result;
 }
 
+// Match the exact representation used by the desktop diff renderer. The last
+// visible hunk of a truncated patch may be incomplete and cannot be attached.
+export function projectDiffHunks({diff,truncated}) {
+  const hunks=diff.replace(/\r?\n$/,"").replaceAll("\r\n","\n").split(/\n(?=@@ -\d)/)
+    .filter(hunk=>hunk.startsWith("@@ -"));
+  if (truncated) hunks.pop();
+  return hunks;
+}
+
+export function matchProjectHunk(result,saved) {
+  // The added lines and new line offsets can change. Identify the hunk by
+  // its base line range and original text, never just its ordinal in a patch.
+  function anchor(hunk) {
+    const [header,...body]=hunk.split("\n");
+    const base=/^@@ (-\d+(?:,\d+)?) \+\d+(?:,\d+)? @@/.exec(header);
+    return base && [base[1],...body.filter(line=>/^[ -]/.test(line))].join("\n");
+  }
+  const key=anchor(saved);
+  const matches=key && projectDiffHunks(result).filter(hunk=>anchor(hunk)===key);
+  if (matches?.length!==1) throw Error("Choose the change again in File diffs.");
+  return matches[0];
+}
+
 function sourceAt(hunk,line) {
   const rows=hunk.diff.split("\n");
   let number=hunk.first;

@@ -160,14 +160,14 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 .side-actions { display:flex; align-items:center; gap:3px }
 :is(#workspaceSidebar,#projectToolDrawer) .file-history-button { min-width:28px; min-height:28px; padding:2px 6px; font-size:1rem }
-#quickOpenDialog, #fileTextDialog, #commandPalette, #tabSwitcher {
+#quickOpenDialog, #fileTextDialog, #commandPalette, #tabSwitcher, #draftsDialog {
   width:min(620px,calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px);
   padding:clamp(12px,3vw,20px); border:1px solid var(--side-edge); border-radius:12px; box-shadow:0 12px 36px #0003;
 }
-:is(#quickOpenDialog,#fileTextDialog,#commandPalette,#tabSwitcher) h2 { font:600 var(--type-heading) var(--ui); overflow-wrap:anywhere }
-:is(#quickOpenDialog,#fileTextDialog,#commandPalette,#tabSwitcher) .side-heading { margin-bottom:10px }
-:is(#quickOpenDialog,#fileTextDialog,#commandPalette,#tabSwitcher) .side-heading button { background:transparent; color:var(--secondary); padding:3px 8px }
-:is(#quickOpenDialog,#fileTextDialog,#commandPalette,#tabSwitcher) :is(input,select) {
+:is(#quickOpenDialog,#fileTextDialog,#commandPalette,#tabSwitcher,#draftsDialog) h2 { font:600 var(--type-heading) var(--ui); overflow-wrap:anywhere }
+:is(#quickOpenDialog,#fileTextDialog,#commandPalette,#tabSwitcher,#draftsDialog) .side-heading { margin-bottom:10px }
+:is(#quickOpenDialog,#fileTextDialog,#commandPalette,#tabSwitcher,#draftsDialog) .side-heading button { background:transparent; color:var(--secondary); padding:3px 8px }
+:is(#quickOpenDialog,#fileTextDialog,#commandPalette,#tabSwitcher,#draftsDialog) :is(input,select) {
   min-width:0; min-height:34px; padding:6px 10px; border:1px solid var(--border); border-radius:6px;
   background:var(--field); color:var(--text); font:400 var(--type-control) var(--ui);
 }
@@ -443,6 +443,12 @@ body.side-collapsed #workspaceSidebar { display:none }
 #archiveReaderMessages article { padding:8px; border-bottom:1px solid var(--side-edge) }
 #archiveReaderMessages p { white-space:pre-wrap; overflow-wrap:anywhere; margin:4px 0 }
 #archiveReaderStatus:empty { display:none }
+#archiveReaderLocation { overflow-wrap:anywhere }
+#archiveMatches:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:10px 0 }
+#archiveMatchPosition { margin-inline-end:auto; font-size:.9em; font-variant-numeric:tabular-nums }
+#archiveReaderMessages mark { background:var(--side-selected); color:var(--text); text-decoration:underline; text-underline-offset:2px }
+#archiveReaderMessages mark[aria-current] { background:var(--accent); color:var(--canvas); text-decoration:none }
+#archiveRestore { margin-block-start:12px; float:right }
 #workspaceSidebar #sideSessionList .side-match-heading { flex:1; min-width:0; display:block; padding:4px 8px; color:var(--text); font:600 var(--type-control) var(--ui) }
 .side-match-title,.side-snippet { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere }
 .side-match-group .side-session-row { display:flex; align-items:center; padding-inline-end:54px }
@@ -734,6 +740,10 @@ body.file-focused #fileReader { padding-top:12px }
 #projectToolDrawer #projectDiffExpand[hidden] { display:none }
 #projectToolDrawer #projectDiffExpand[aria-pressed="true"] { color:var(--accent); background:var(--side-selected) }
 #projectToolDrawer #projectDiffRawToggle[aria-expanded="true"] { color:var(--accent); background:var(--side-selected) }
+#diffHunks:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:4px; font-size:var(--type-meta); flex:none }
+#diffHunkPosition { margin-right:auto; font-variant-numeric:tabular-nums; color:var(--secondary) }
+#projectDiffReview .diff-section[data-current] .diff-columns { box-shadow:inset 3px 0 var(--accent) }
+#projectDiffRaw::highlight(diff-heading) { background:var(--side-selected); color:var(--accent) }
 #projectDiffPatch {
   flex:1; min-height:4rem; min-width:0; overflow:auto; border:1px solid var(--side-edge);
   border-radius:6px; background:var(--field); font:400 var(--type-code) var(--mono); tab-size:4;
@@ -910,3 +920,34 @@ body.compact-diff #workspaceSidebar { display:none }
 
 #treeCommands { display: grid; gap: 2px; margin-bottom: 6px; }
 #treeCommands button { text-align: left; }
+#treeEdit { width:min(28rem,calc(100vw - 32px)); max-height:90dvh; overflow:auto }
+#treeEdit h2 { font-size:1.15rem; margin:0 }
+#treeEditScope { margin:4px 0 12px; color:var(--secondary); overflow-wrap:anywhere; font-size:.88em }
+#treeEdit bdi { display:block; font-family:monospace; overflow-wrap:anywhere; padding-top:3px }
+#treeOrigin, #treeDestination { padding:9px 12px; margin-block:10px; background:var(--field); border-radius:6px }
+#treeEdit small { color:var(--secondary) }
+#treeName { display:block; width:100%; margin-top:4px }
+#treeName[hidden], #treeEditNotice:empty { display:none }
+#treeEditNotice { margin:8px 0; color:var(--review-error); overflow-wrap:anywhere }
+#treeEdit footer { display:flex; gap:8px; justify-content:flex-end; margin-top:14px }
+#treeEdit #treeConfirm { background:var(--accent); color:var(--canvas); padding:6px 12px; border-radius:6px }
+#treeEdit #treeConfirm.danger { background:var(--review-error); color:var(--canvas) }
+#treeEdit #treeConfirm:disabled { background:var(--field); color:var(--secondary); opacity:.65 }
+
+#draftsDialog:modal { display:flex; flex-direction:column; max-height:85dvh }
+#draftsDialog .side-heading h2 { margin:0 auto 0 0 }
+#draftsDialog form { margin:0 }
+#draftsDialog .draft-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:8px }
+#draftsDialog p { margin:10px 0 0 }
+#draftsList { list-style:none; overflow:auto; min-height:0; margin:4px 0 0; padding:0; scroll-padding:6px }
+#draftsList li { border-top:1px solid var(--side-edge) }
+#draftsList button { width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; text-align:start; background:transparent; color:var(--text); padding:12px 8px; font:400 var(--type-control) var(--ui) }
+#draftsList button:is(:hover,:focus-visible) { background:var(--hover); outline-offset:-2px }
+#draftsList button > * { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#draftsList :is(small,span) { grid-column:1/-1 }
+#draftsList :is(small,time) { font:400 var(--type-meta) var(--ui); color:var(--secondary) }
+#draftsList strong { color:var(--accent); font-weight:600 }
+@media (max-width:520px) {
+  #draftsDialog .draft-filters { grid-template-columns:minmax(0,1fr) }
+  #draftsList time { grid-column:1/-1 }
+}

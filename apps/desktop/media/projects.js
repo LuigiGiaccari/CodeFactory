@@ -55,7 +55,7 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     by("projectNewChat").disabled = unavailable;
     by("projectMultiChat").disabled = (project?.folders.filter(path=>!missing.has(path)).length ?? 0)<2;
   }
-  function openHit(chat,occurrence=0) {
+  function openHit(chat,occurrence=0,openInTab=false) {
     const owner=chat.projectId;
     const searchContext=Number.isSafeInteger(chat.index) ? {
       projectId:project.id,scope:searchScope.value,query:search.value,pages,
@@ -63,8 +63,8 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       group:navigation.searchGroupKey(chat),occurrence
     } : undefined;
     api.postMessage({type:owner ? "openProject" : "openSidebarConversation",id:owner,folder:chat.folder,
-      sessionId:chat.sessionId,treeId:chat.treeId,focusIndex:chat.index,focusText:chat.snippet?.match,searchContext});
-    openChat();
+      sessionId:chat.sessionId,treeId:chat.treeId,focusIndex:chat.index,focusText:chat.snippet?.match,searchContext,openInTab});
+    if (!openInTab) openChat();
   }
   function cancelSearch() {
     if (pendingSearch) void api.searchProject(pendingSearch.id,"").catch(() => {});
@@ -203,7 +203,8 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         const owner = chat.projectId === undefined ? project.id : chat.projectId;
         const hit={...chat,projectId:owner};
         if (query) results.push(hit);
-        const button = row(chats,title,()=>openHit(hit),owner === project.id && chat.sessionId === sessionId && chat.folder === workspace);
+        const button = row(chats,title,null,owner === project.id && chat.sessionId === sessionId && chat.folder === workspace);
+        bindConversationLink(button,tab=>openHit(hit,0,tab));
         button.disabled = false;
         if (prefixes) {
           setSidebarTitle(button.firstChild,title,prefixes.get(title));
@@ -252,7 +253,11 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         if (restore.returning) focusResult(restore);
         restore=undefined;
       }
-      if (query && openFirst && document.activeElement === search) chats.querySelector("button:enabled")?.click();
+      if (query && openFirst && document.activeElement === search) {
+        const first=chats.querySelector("button[data-chat]:enabled");
+        if (openFirst.openInTab) first?.openInTab();
+        else first?.click();
+      }
     } catch (error) {
       if (ticket === historyRequest) status.textContent = error.message || "Could not load project conversations.";
     } finally {
@@ -292,8 +297,11 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
     if (!more.hidden) buttons.push(more);
     const index = buttons.indexOf(event.target);
     if (event.key === "Enter" && event.target === search) {
-      if (buttons.length) buttons[0].click();
-      else openFirst = Boolean(searchTimer || pendingSearch);
+      const openInTab=event.ctrlKey || event.metaKey;
+      if (buttons.length) {
+        if (openInTab) buttons[0].openInTab?.();
+        else buttons[0].click();
+      } else if (searchTimer || pendingSearch) openFirst = {openInTab};
     } else if (event.key === "ArrowDown" && buttons.length) buttons[Math.min(index+1,buttons.length-1)].focus();
     else if (event.key === "ArrowUp" && index >= 0) (buttons[index-1] || search).focus();
     else return;

@@ -21,6 +21,7 @@
     ],
     Conversation: [
       ["new","New conversation","chat draft"],
+      ["draftsToggle","Find drafts","unsent messages attachments filenames search"],
       ["sideFilterToggle","Search conversations","find chat titles messages",undefined,"Control+Shift+F"],
       ["findInConversation","Find in this conversation","search transcript current chat messages"],
       ["expandPrompt","","expand collapse prompt composer editor"],
@@ -66,7 +67,7 @@
     chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
     sideFindText:"search", railDiffs:"diff", railFiles:"files-right", railBrowser:"browser-right",
     railTerminal:"terminal", trees:"branch", rules:"file",
-    new:"conversations", sideFilterToggle:"search", findInConversation:"search", expandPrompt:"expand",
+    new:"conversations", draftsToggle:"rename", sideFilterToggle:"search", findInConversation:"search", expandPrompt:"expand",
     attach:"file", attachImage:"image", attachSelection:"search-file", attachHighlighted:"copy",
     manageSchedule:"clock", newConversationTab:"conversations", switchConversationTab:"search", importChat:"share",
     models:"settings", writingTools:"rename", customizations:"settings", improve:"rename",

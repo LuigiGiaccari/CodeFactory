@@ -100,6 +100,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await review.locator(".attention-review").nth(1).waitFor();
     assert.deepEqual(await review.locator(".attention-workspace").allTextContents(),[path.basename(workspace)]);
     assert.equal(await review.locator(".attention-open small").count(),0);
+    assert.equal(await review.locator('.attention-open[aria-keyshortcuts="Control+Enter"]').count(),2,
+      "Each grouped reply keeps its own open-in-tab shortcut");
     await activity.locator("summary").press("Enter");
     await focusTab(app,peer);
     await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].focus());

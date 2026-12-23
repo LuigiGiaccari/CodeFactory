@@ -1,0 +1,34 @@
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const {randomUUID}=require("node:crypto");
+const fs=require("node:fs/promises");
+const os=require("node:os");
+const path=require("node:path");
+
+test("Drafts reads filenames and saved first messages without exposing primary snapshots to another tab",async t=>{
+  const {draftAttachmentStore}=await import("../../../packages/engine/draft-attachments.js");
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"cf-draft-index-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:4}));
+  const workspace=path.join(root,"workspace");
+  await fs.mkdir(workspace);
+  const store=draftAttachmentStore(path.join(root,"settings"));
+  const files=new Map([[randomUUID(),{name:"notes.md",kind:"text",text:"private body"}]]);
+  await store.save("project.new",workspace,files,new Map());
+  const composer={id:randomUUID(),text:"Publish the release notes"};
+  await store.updateTab("other.first",workspace,undefined,new Map(),composer);
+  const known=new Map([["project.new",{workspace}],["other.first",{workspace}],["empty",{workspace}]]);
+  const main=await store.summaries(known,false);
+  assert.equal(main.size,2);
+  assert.deepEqual(main.get("project.new").filenames,["notes.md"]);
+  assert.ok(main.get("project.new").edited>0);
+  assert.ok(!JSON.stringify([...main]).includes("private body"));
+  const secondary=await store.summaries(known,true);
+  assert.deepEqual([...secondary.keys()],["other.first"]);
+  assert.equal(secondary.get("other.first").text,composer.text);
+  assert.equal((await store.summaries(new Map(),false)).size,0);
+  let restored;
+  await store.load("other.first",workspace,value=>{restored=value;});
+  assert.deepEqual(restored,composer);
+  await store.save("project.new",workspace,new Map(),files);
+  assert.ok(!(await store.summaries(known,false)).has("project.new"));
+});

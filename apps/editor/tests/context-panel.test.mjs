@@ -81,6 +81,44 @@ test("background attachment checks report only source status and respect the exa
   assert.equal(panel.values()[0].text,"first");
 });
 
+test("Git attachments persist scoped source metadata and accept only a reviewed revision",async t=>{
+  const home=await fs.mkdtemp(path.join(os.tmpdir(),"cf-git-attachment-"));
+  t.after(()=>fs.rm(home,{recursive:true,force:true}));
+  const draftKey="ws.saved",posts=[],sourceDiff={repository:"other",subfolder:"apps/ui",kind:"staged",path:"a.js"};
+  const snapshot=value=>({kind:"text",sourceDiff,name:"Diff · other/apps/ui/a.js · staged · -1 +1",
+    text:"other/apps/ui/a.js (staged)\n@@ -1 +1 @@\n-old\n+"+value});
+  let latest="second";
+  const reopen=async()=>{
+    const panel=contextPanel({draftAttachments:draftAttachmentStore(home),
+      async readAttachmentSource(workspace,item){
+        assert.deepEqual(item.sourceDiff,sourceDiff);
+        return snapshot(latest);
+      }},async()=>{},(type,message)=>posts.push({type,...message}));
+    await panel.selectDraft(draftKey);
+    return panel;
+  };
+  let panel=await reopen();
+  await panel.add(snapshot("first"));
+  const [{id}]=panel.references();
+  panel=await reopen();
+  await panel.checkSources({draftKey,request:1});
+  assert.deepEqual(posts.at(-1),{type:"attachmentChecked",draftKey,request:1,id,status:"changed",diff:true});
+  await panel.handle({type:"attachmentPreview",id});
+  const resolve=keep=>panel.handle({type:"resolveAttachmentSource",id,revision:posts.at(-1).revision,keep});
+  await resolve(true);
+  panel=await reopen();
+  await panel.handle({type:"attachmentPreview",id});
+  assert.equal(posts.at(-1).status,"kept");
+  latest="third";
+  await resolve(false);
+  assert.ok(posts.at(-1).changedAgain);
+  assert.equal(panel.values()[0].text,snapshot("first").text);
+  await resolve(false);
+  assert.notEqual(panel.references()[0].id,id);
+  panel=await reopen();
+  assert.deepEqual(panel.values()[0],snapshot("third"));
+});
+
 test("a slow attachment source cannot publish a warning into another draft",async()=>{
   let finish;
   const posts=[];
@@ -95,6 +133,13 @@ test("a slow attachment source cannot publish a warning into another draft",asyn
   finish({text:"second"});
   await pending;
   assert.ok(!posts.some(post=>post.type==="attachmentChecked"));
+  await panel.add({kind:"text",name:"result",text:"first",sourcePath:"result"});
+  const [{id}]=panel.references();
+  const reading=panel.handle({type:"attachmentPreview",id,request:3});
+  await panel.selectDraft("ws.last");
+  finish({text:"third"});
+  await reading;
+  assert.ok(!posts.some(post=>post.type==="attachmentSource"));
 });
 
 test("attachment removal can only be undone on its originating draft and before its next attachment change",async()=>{
