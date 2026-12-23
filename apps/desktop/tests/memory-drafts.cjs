@@ -80,12 +80,12 @@ module.exports = async function memoryDrafts(page,app) {
   };
   await resize([640,640]);
   try {
-    const settings=dialog.locator("#memorySettings");
+    const settings=dialog.locator("#memorySettings > summary");
     await dialog.locator("#memoryLevels").waitFor({state:"hidden"});
-    assert.match(await settings.locator("summary").innerText(),/Memory (on|off)/);
-    await settings.locator("summary").press("Enter");
+    assert.match(await settings.innerText(),/Memory (on|off)/);
+    await settings.press("Enter");
     assert.ok(await dialog.locator("#memoryLevels").isVisible());
-    await settings.locator("summary").press("Enter");
+    await settings.press("Enter");
     await noteButton(id).focus();
     await noteButton(id).press("Enter");
     assert.ok(await rows.isHidden());
