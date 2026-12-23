@@ -390,7 +390,8 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       preview.textContent=available ? ghost : "";
       by("suggestionKeys").textContent=available ? "Press Tab to use this suggestion or Escape to dismiss it." : "";
     }
-    prompt.placeholder=available ? ghost : defaultHint;
+    // Desktop offers the first suggestion as its own button above the empty draft.
+    prompt.placeholder=available && (!preview || sessionId) ? ghost : defaultHint;
     useFollowup.hidden=!available || (!preview && !modelFollowup);
     regenerate.hidden=blocked || !enabled || !sessionId || !Number.isSafeInteger(eligible) || !!prompt.value;
     regenerate.disabled=!!request;
@@ -405,6 +406,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     actionLabel(toggle).textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
     if (ghost) {
       const label=catalog.get(ghostModel) || ghostModel;
+      if (preview) useFollowup.title="Use in draft (Tab)"+(label ? " · Suggested by "+label : "");
       hint.textContent=preview ? label || "" : ["Tab to accept",label].filter(Boolean).join(" · ");
       hint.title=label ? "Suggested by " + ghostModel : generated ? "Model not recorded for this suggestion" : "Built-in suggestion";
       hint.setAttribute("aria-label",hint.textContent+". "+hint.title);

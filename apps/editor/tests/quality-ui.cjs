@@ -207,7 +207,10 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
   assert.equal(await draft.inputValue(),"");
   const starter=await readSuggestion();
   if (isDesktop) {
-    assert.equal(await draft.getAttribute("placeholder"),starter);
+    assert.notEqual(await draft.getAttribute("placeholder"),starter);
+    assert.ok(await desktopPreview.isVisible());
+    assert.ok((await desktopPreview.boundingBox()).y<(await draft.boundingBox()).y);
+    assert.ok(await frame.locator("#starterWorkspace").isVisible());
     await draft.focus();
     assert.equal(await frame.locator(".context-help:popover-open").count(),0);
     assert.ok(await draft.evaluate(node=>node.getAttribute("aria-describedby").split(/\s+/)
@@ -215,6 +218,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     await useFollowup.click();
     assert.ok(await draft.evaluate(node=>node===document.activeElement));
     assert.equal(await desktopPreview.isVisible(),false);
+    assert.equal(await frame.locator("#starterWorkspace").isVisible(),false);
   } else await draft.press("Tab");
   assert.equal(await draft.inputValue(),starter);
   await draft.fill("");

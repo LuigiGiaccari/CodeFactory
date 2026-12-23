@@ -32,6 +32,18 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   assert.equal(await section.locator("#selectedInferenceModel").innerText(),"recent");
   assert.equal(await section.locator("#selectedInferenceDuration").innerText(),seconds);
   const chart=section.locator("#inferenceChart");
+  const range=section.locator("#visibleInferences");
+  await range.filter({hasText:/–370 in view/}).waitFor();
+  assert.equal(await latest.getAttribute("data-failed"),"true");
+  await latest.press("Home");
+  await range.filter({hasText:/Calls 271–/}).waitFor();
+  await bars.first().press("End");
+  await range.filter({hasText:/–370 in view/}).waitFor();
+  await chart.evaluate(node=>{node.scrollLeft=0;});
+  await range.filter({hasText:/Calls 271–/}).waitFor();
+  await section.getByRole("button",{name:"Selected · #370"}).click();
+  await range.filter({hasText:/–370 in view/}).waitFor();
+  assert.ok(await latest.evaluate(node=>document.activeElement===node));
   const chartTop=(await chart.boundingBox()).y;
   assert.ok(chartTop-(await section.locator("#inferenceModel").boundingBox()).y<75);
   assert.ok(await section.locator("#insightStart").isHidden());
@@ -41,6 +53,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const waitSelected=index=>section.locator('#inferenceChart [data-index="'+index+'"][aria-pressed="true"]').waitFor();
   await order.selectOption({label:"Slowest"});
   await waitSelected(9);
+  assert.ok(await section.locator("#inferenceViewport").isHidden());
   assert.equal(await bars.count(),3);
   await bars.nth(1).click();
   assert.equal(JSON.parse(await section.locator("#inferenceJson").textContent()).index,370);

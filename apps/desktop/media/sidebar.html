@@ -109,7 +109,7 @@
     </div>
     <div id="sideHierarchy">
       <details id="sideAttentionReview" hidden>
-        <summary>Needs attention <span id="sideAttentionCount"></span><span id="sideAttentionBreakdown"></span></summary>
+        <summary><span id="sideAttentionLabel"></span> <span id="sideAttentionCount"></span><span id="sideAttentionBreakdown"></span></summary>
         <div class="attention-controls">
           <select id="sideAttentionFilter" aria-label="Filter conversation activity" aria-controls="sideAttentionRows">
             <option value="all">All activity</option>
@@ -122,7 +122,7 @@
           </select>
           <button type="button" class="side-small" id="sideNextDecision" aria-description="Focus the next chat waiting for an approval or an answer. You decide how to respond.">Next decision</button>
         </div>
-        <ul id="sideAttentionRows" aria-label="Conversations needing attention"></ul>
+        <div id="sideAttentionRows"></div>
         <p id="sideAttentionEmpty" class="side-muted" role="status" hidden></p>
       </details>
       <p id="sideActiveEmpty" class="side-muted" role="status" hidden>No active conversations.</p>
@@ -284,11 +284,11 @@
       </div>
       <div id="sidePreviewActions" role="group" aria-label="File preview actions">
         <button id="focusFile" type="button" aria-label="Focus file" aria-pressed="false" title="Focus file" aria-controls="workspaceSidebar projectToolDrawer"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
-        <button id="sideWrapLines" type="button" aria-label="Wrap lines" title="Wrap lines" aria-pressed="false" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5h15 M2.5 9h11.3a3 3 0 0 1 0 6H9m2.5-2.5L9 15l2.5 2.5 M2.5 14.5h3"/></svg></button>
         <button id="toggleFileDock" type="button" aria-label="Preview below tree" title="Preview below tree" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M3 9h14"/></svg></button>
         <button id="backToDiff" type="button" aria-label="Back to diff" title="Back to diff" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-diff"/></svg><span>Back to diff</span></button>
         <button id="backToChat" type="button" aria-label="Back to chat" aria-keyshortcuts="Escape" title="Back to chat (Escape)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg><span>Back to chat</span></button>
         <button id="sideSearchCurrentFile" type="button" aria-label="Search this file" aria-haspopup="dialog" aria-keyshortcuts="Control+F" title="Search this file (Ctrl+F)" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
+        <button id="sideWrapLines" type="button" aria-label="Wrap lines" title="Wrap lines" aria-pressed="false" aria-controls="sideFilePreview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5h15 M2.5 9h11.3a3 3 0 0 1 0 6H9m2.5-2.5L9 15l2.5 2.5 M2.5 14.5h3"/></svg></button>
         <button id="sideRevealFile" type="button" aria-label="Reveal in Files" title="Reveal in Files" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file-tree"/></svg></button>
         <button id="sidePinFile" type="button" aria-label="Pin file preview" aria-pressed="false" title="Pin this file preview" disabled><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-pin"/></svg></button>
         <button id="sideCloseFile" type="button" aria-label="Close file preview" title="Close file preview"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>

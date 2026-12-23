@@ -102,6 +102,8 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await switcher.press("Enter");
     assert.equal(await page.locator("#projectDiffFilter").inputValue(),"checklist");
     await page.locator("#projectDiffKind").selectOption("all");
+    assert.deepEqual(await changes.locator("h3").allTextContents(),["Staged (1)","Unstaged (1)"]);
+    assert.deepEqual(await changes.locator("button").allTextContents(),["checklist.md","checklist.md"]);
     await changes.locator('[data-kind="staged"]').press("Enter");
     assert.ok(await changes.isHidden());
     assert.ok(await switcher.evaluate(el=>el===document.activeElement));
@@ -116,6 +118,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.ok(await switcher.isHidden());
     await page.locator("#projectDiffFilter").fill("checklist");
     await page.locator("#projectDiffKind").selectOption("staged");
+    assert.deepEqual(await changes.locator("h3").allTextContents(),["Staged (1)"]);
     await changes.locator('[data-kind="staged"]').click();
     await resize(1280,800);
     await page.getByRole("button",{name:"Return diff to side pane"}).waitFor();
