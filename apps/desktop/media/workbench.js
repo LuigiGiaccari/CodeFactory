@@ -457,9 +457,15 @@ function createAttachmentChips(by, post, review) {
     if (event.newState !== "closed") return;
     selectedFile = undefined;
     fileDialog.classList.remove("center-file");
-    document.body.append(fileDialog);
+
     fileContents.textContent = filePath.textContent = fileStatus.textContent = "";
     externalFile.hidden = true;
+  });
+  fileDialog.querySelector("form").addEventListener("submit",event => {
+    if (!fileDialog.classList.contains("center-file")) return;
+    event.preventDefault();
+    fileDialog.close();
+    settings.showModal();
   });
   for (const button of settings.querySelectorAll("[data-settings-file]")) {
     button.onclick = async () => {
