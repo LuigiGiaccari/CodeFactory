@@ -35,7 +35,8 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const page=await app.firstWindow();
     page.setDefaultTimeout(10000);
     await page.waitForFunction(id=>document.querySelector("#sessions")?.value===id,id);
-    await page.locator("#sideFiles").click();
+    await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
+  await page.locator("#sideFiles").click();
     const tree=page.locator("#sideTreeRepository"), picker=page.locator("#projectDiffPane").getByRole("combobox",{name:"Repository",exact:true});
     const collapsedFiles=page.locator('#projectDiffFileToggle[aria-expanded="false"]');
     await tree.selectOption(secondary);

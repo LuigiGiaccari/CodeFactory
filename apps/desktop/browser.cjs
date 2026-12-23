@@ -1,3 +1,10 @@
+function clipboardMenuItems(params) {
+  const actions = params.isEditable ? ["cut","copy","paste","selectAll"] : ["copy"];
+  return actions.map(role => ({
+    role, enabled:params.editFlags["can" + role[0].toUpperCase() + role.slice(1)],
+  }));
+}
+
 function webAddress(value, typed = false) {
   if (typeof value !== "string" || value.length > 8192 || /[\x00-\x1f\x7f\\]/.test(value)) return;
   let address = value.trim();
@@ -122,11 +129,12 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
     contents.on("context-menu", (event, params) => {
       invalidateSelection();
       const selected = pageSelection(params);
-      if (!mounted || !selected || !captureSelectionTarget) return;
+      if (!mounted || (!selected && !params.isEditable && !params.selectionText)) return;
       const frame = params.frame, epoch = selectionEpoch;
       if (!frame || frame.isDestroyed() || frame.detached) return;
-      const attach = captureSelectionTarget();
-      const menu = Menu.buildFromTemplate([{
+      const attach = selected && captureSelectionTarget?.();
+      const items = clipboardMenuItems(params);
+      if (selected && captureSelectionTarget) items.push({type:"separator"}, {
         id:"add-browser-selection", label:"Add selection to conversation", enabled:!!attach,
         click:async () => {
           if (epoch !== selectionEpoch || !mounted || disposed || win.isDestroyed() || frame.isDestroyed() || frame.detached || !attach) return;
@@ -140,7 +148,8 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
           }
           catch (cause) { fail(cause.message || "Could not attach the selected text."); }
         },
-      }]);
+      });
+      const menu = Menu.buildFromTemplate(items);
       event.preventDefault();
       selectionMenu = menu;
       menu.popup({window:win,callback:() => {if (selectionMenu === menu) selectionMenu = undefined;}});
@@ -273,4 +282,4 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   return {handle, annotate, dispose, setActive(value) { active = value; layout(); }};
 }
 
-module.exports = {createBrowserPane, openConversationLink, pageSelection, webAddress, viewportBounds, localPreview, annotationRegion};
+module.exports = {clipboardMenuItems, createBrowserPane, openConversationLink, pageSelection, webAddress, viewportBounds, localPreview, annotationRegion};

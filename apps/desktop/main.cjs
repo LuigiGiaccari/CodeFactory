@@ -6,7 +6,17 @@ const { homedir } = require("node:os");
 const {createHash,randomUUID} = require("node:crypto");
 const {createCrashStore} = require("./crash-records.cjs");
 const {monitorChatWindow, reviewPendingCrashes} = require("./crash-monitor.cjs");
+const {clipboardMenuItems} = require("./browser.cjs");
 const {openProjectTerminal} = require("./terminal.cjs");
+
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("context-menu", (event, params) => {
+    if (!contents.getURL().startsWith("file:") || (!params.isEditable && !params.selectionText)) return;
+    const items = clipboardMenuItems(params);
+    event.preventDefault();
+    require("electron").Menu.buildFromTemplate(items).popup({window:BrowserWindow.getFocusedWindow()});
+  });
+});
 
 app.setName("CodeFactory");
 const dataRoot = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;

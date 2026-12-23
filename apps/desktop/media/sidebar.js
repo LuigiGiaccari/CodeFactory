@@ -23,6 +23,24 @@
   const drawer = by("projectToolDrawer");
   const expandDiff = by("projectDiffExpand");
   const railButtons = {diffs:by("railDiffs"), files:by("railFiles"), browser:by("railBrowser")};
+  for (const tool of ["files","browser"]) {
+    const picker = by(tool + "Placement");
+    const key = "desktop.toolPlacement." + tool;
+    function applyPlacement(value) {
+      const left = value === "left" || value === "both";
+      picker.value = left ? value : "right";
+      views[tool][0].hidden = !left;
+      viewPicker.querySelector('[value="' + tool + '"]').hidden = !left;
+      railButtons[tool].hidden = value === "left";
+    }
+    applyPlacement(localStorage.getItem(key));
+    picker.onchange = () => {
+      if (projectTool === tool) closeProjectTool();
+      if (view === tool) views.conversations[0].click();
+      localStorage.setItem(key,picker.value);
+      applyPlacement(picker.value);
+    };
+  }
   const panes = {diffs:by("projectDiffPane"), files:views.files[1], browser:views.browser[1]};
   const backToDiff=by("backToDiff");
   const projectDiffs = createProjectDiffs(by, api.files, errorText,(path,line,source)=>{

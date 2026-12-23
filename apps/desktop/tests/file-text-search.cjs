@@ -8,6 +8,7 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   const content = "// invoice record\r\n".repeat(6300) + line + "\r\n";
   await fs.writeFile(path.join(workspace,file),content);
   await fs.writeFile(path.join(workspace,"examples","diagnostics.txt"),query);
+  await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
   await page.locator("#sideFiles").click();
   await page.locator("#sideFindText").click();
   const input = page.locator("#fileTextInput"), results = page.locator("#fileTextResults");

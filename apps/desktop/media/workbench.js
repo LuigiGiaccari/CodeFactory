@@ -456,8 +456,16 @@ function createAttachmentChips(by, post, review) {
   fileDialog.addEventListener("beforetoggle", event => {
     if (event.newState !== "closed") return;
     selectedFile = undefined;
+    fileDialog.classList.remove("center-file");
+
     fileContents.textContent = filePath.textContent = fileStatus.textContent = "";
     externalFile.hidden = true;
+  });
+  fileDialog.querySelector("form").addEventListener("submit",event => {
+    if (!fileDialog.classList.contains("center-file")) return;
+    event.preventDefault();
+    fileDialog.close();
+    settings.showModal();
   });
   for (const button of settings.querySelectorAll("[data-settings-file]")) {
     button.onclick = async () => {
@@ -465,7 +473,10 @@ function createAttachmentChips(by, post, review) {
       selectedFile = request;
       by("settingsFileHeading").textContent = {profile:"Provider profile file",user:"User memory file",project:"Project notes · all folders",workspace:"Project notes · current repository"}[request.kind];
       fileStatus.textContent = "Loading file…";
-      fileDialog.showModal();
+      settings.close();
+      document.querySelector("main").append(fileDialog);
+      fileDialog.classList.add("center-file");
+      fileDialog.show();
       try {
         const result = await api.settingsFile(request.kind);
         if (selectedFile !== request) return;

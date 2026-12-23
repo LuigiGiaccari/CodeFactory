@@ -237,6 +237,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   await page.locator('#chat [data-message-index="0"]').waitFor({state:"attached"});
   assert.deepEqual(await page.locator("#chat article").evaluateAll(rows=>rows.map(row=>Number(row.dataset.messageIndex))),
     Array.from({length:160},(_,i)=>i));
+  await page.locator("#browserPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
   await page.locator("#sideBrowser").click();
   assert.equal(await page.locator("#chat article.search-hit").count(),0);
   await page.locator("#sideConversations").click();
@@ -251,6 +252,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   await fs.writeFile(path.join(workspace,"src","example.js"),code);
   await require("../../../tests/composer-mentions-fixture.cjs")(page,{query:"sidebarFixt",
     option:"sidebarFixture · src/example.js:1",reference:"@src/example.js#L1",expected:code,desktop:true});
+  await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
   await page.locator("#sideFiles").click();
   await page.locator('#sideTree [data-path="src"]').click();
   await page.locator('#sideTree [data-path="src/example.js"]').click();
