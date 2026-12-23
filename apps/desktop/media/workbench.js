@@ -310,6 +310,22 @@ function createAttachmentChips(by, post, review) {
   for (const [dialog,close] of [["routerDialog","routerClose"],["restartDialog","closeRestart"]]) {
     by(dialog).querySelector(".decision-heading").append(by(close));
   }
+  const router = by("routerDialog"), routerEditor = by("routerEditor");
+  const routerLayout = by("desktopRouterLayout").content;
+  const selectors = routerLayout.querySelector(".router-selectors");
+  for (const id of ["routerPreset","routerTarget"]) {
+    const label = router.querySelector('label[for="'+id+'"]');
+    label.append(by(id));
+    selectors.append(label);
+  }
+  selectors.append(by("routerOrderMode").closest("label"));
+  routerEditor.prepend(selectors);
+  const routingDetails = routerLayout.querySelector("#routerDetails");
+  routingDetails.append(by("routerHelp"));
+  routerEditor.append(routingDetails);
+  const suggestionSettings = routerLayout.querySelector("#routerSuggestions");
+  suggestionSettings.append(router.querySelector('label[for="suggestionModel"]'),by("suggestionModel"),by("suggestionModelHelp"));
+  routerEditor.after(suggestionSettings);
   const modelLayout = by("desktopModelLayout").content;
   const routing = modelLayout.querySelector(".model-routing"), footer = modelLayout.querySelector(".model-footer");
   modelDialog.querySelector(".model-top").after(by("modelSearch"));
@@ -322,6 +338,20 @@ function createAttachmentChips(by, post, review) {
   modelDialog.append(footer);
 
   const usageDetails = by("desktopUsageDetails");
+  const mailDialog=by("mailDialog"), mailToolbar=mailDialog.querySelector(".mail-toolbar");
+  mailDialog.querySelector(".mail-heading").append(by("closeMail"));
+  mailDialog.querySelector(".mail-body").before(mailToolbar);
+  mailToolbar.insertBefore(by("refreshMail"),by("newMail"));
+  by("newMail").hidden=false;
+  by("mailCompose").hidden=true;
+
+  const reportForm=by("reportForm"), reportFiling=by("reportFiling");
+  reportFiling.querySelector("summary").hidden=false;
+  by("reportDialog").addEventListener("beforetoggle",event=>{
+    if (event.newState==="open") reportFiling.open=false;
+  });
+  reportForm.querySelector(".report-receipt").append(by("openLocalReport"));
+  reportForm.querySelector(".report-footer").append(by("saveLocalReport"));
   const usageDialog = by("insightsDialog");
   const estimate = by("insightContext"), nextRequest = by("nextRequestOverview");
   estimate.previousElementSibling.remove();
@@ -577,14 +607,19 @@ function createAttachmentChips(by, post, review) {
   const add = document.getElementById("newConversationTab"), title = document.querySelector(".conversation-title-row");
   const transcript = document.getElementById("chat"), main = document.querySelector("main");
   const prompt = document.getElementById("prompt"), tip = document.getElementById("conversationTabTip");
-  let tabLocation, previousDraftTitle, hasSavedTitle;
+  let tabLocation, tabDraftKey, previousDraftTitle, previousHasDraft, hasSavedTitle, hasFiles;
   function reportDraftTitle() {
-    if (!tabLocation || hasSavedTitle) return;
-    const firstLine = prompt.value.trimStart().split(/\r?\n/,1)[0].trim();
+    if (!tabLocation) return;
+    // Recalled history has its own temporary editor. The saved composer is the parked draft.
+    const text = document.getElementById("promptRecall").hidden ? prompt.value :
+      (api.secondary ? sessionStorage : localStorage).getItem("codefactory.draft."+tabDraftKey) || "";
+    const firstLine = hasSavedTitle ? "" : text.trimStart().split(/\r?\n/,1)[0].trim();
     const value = firstLine.length > 160 ? firstLine.slice(0,159)+"…" : firstLine;
-    if (value === previousDraftTitle) return;
+    const hasDraft = !!text.trim() || !!hasFiles;
+    if (value === previousDraftTitle && hasDraft === previousHasDraft) return;
     previousDraftTitle = value;
-    api.postMessage({type:"draftTabTitle",conversationKey:tabLocation,title:value});
+    previousHasDraft = hasDraft;
+    api.postMessage({type:"draftTabTitle",conversationKey:tabLocation,title:value,hasDraft});
   }
   document.addEventListener("draft-input",reportDraftTitle);
   function showTabTip(tab) {
@@ -656,9 +691,15 @@ function createAttachmentChips(by, post, review) {
       if (tabLocation !== message.conversationKey) {
         previousDraftTitle = undefined;
         hasSavedTitle = false;
+        hasFiles = false;
         tabLocation = message.conversationKey;
       }
+      if (message.type === "location") tabDraftKey = message.draftKey;
       if (message.type === "ready") hasSavedTitle = message.sessions?.some(row=>row.sessionId === message.sessionId && row.title);
+      queueMicrotask(reportDraftTitle);
+    }
+    if (message.type === "attached" && message.draftKey === tabDraftKey) {
+      hasFiles = !!message.items?.length;
       queueMicrotask(reportDraftTitle);
     }
     if (message.type === "showConversationTab") {
@@ -724,14 +765,14 @@ function createAttachmentChips(by, post, review) {
         tail.textContent = "Approval needed · "+tab.title;
       }
 
-      const unread = !tab.running && (Number.isSafeInteger(tab.unreadIndex) || tab.markedUnread);
+      const unread = !tab.running && (Number.isSafeInteger(tab.unreadIndex) || !!tab.markedUnread);
       select.querySelector("use").setAttribute("href",unread ? "#cf-status-unread" : "#cf-icon-conversations");
       group.classList.toggle("unread",unread);
-      group.classList.toggle("draft-tab",tab.draft);
+      group.classList.toggle("draft-tab",!!tab.draft);
       const unreadLabel = unread && (tab.markedUnread ? "Marked unread" : "Unread reply");
       select.title = [tab.title,tab.draft && "Unsent draft",tab.status || unreadLabel].filter(Boolean).join(" · ");
       select.setAttribute("aria-label",select.title);
-      group.classList.toggle("running",tab.running);
+      group.classList.toggle("running",!!tab.running);
       dismiss.hidden = !selected || tabs.length === 1;
       dismiss.disabled = tab.running;
       dismiss.setAttribute("aria-label","Close conversation tab");

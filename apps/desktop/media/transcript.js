@@ -170,7 +170,18 @@ function createDesktopTranscript(chat, openRestart) {
     const code = element("code");
     code.dataset.language = language;
     const [copy, feedback] = copyControl("Copy", "Copy code", () => code.textContent);
-    bar.append(element("span", "code-language", language || "Code"), feedback, copy);
+    bar.append(element("span", "code-language", language || "Code"), feedback);
+    const diff = /^(diff|patch)$/i.test(language);
+    if (diff) {
+      block.classList.add("reply-diff");
+      const wrap = element("button","transcript-copy","Wrap");
+      wrap.type = "button";
+      wrap.setAttribute("aria-label","Wrap diff lines");
+      wrap.setAttribute("aria-pressed","false");
+      wrap.onclick = () => wrap.setAttribute("aria-pressed", String(block.classList.toggle("wrap-lines")));
+      bar.append(wrap);
+    }
+    bar.append(copy);
     pre.append(code);
     block.append(bar, pre);
     body.append(block);
@@ -182,17 +193,23 @@ function createDesktopTranscript(chat, openRestart) {
       toggle.textContent = expanded ? "Show fewer lines" : "Show all " + lines + " lines";
     }
     return {node:code, appendLine(text) {
-      code.append(text);
+      if (diff) {
+        const row = element("span","reply-diff-line",text);
+        if (!/^(?:---|\+\+\+)(?:\s|$)/.test(text)) {
+          if (text.startsWith("+")) row.classList.add("diff-add");
+          if (text.startsWith("-")) row.classList.add("diff-remove");
+        }
+        code.append(row);
+      } else code.append(text);
       lines++;
-      if (lines === 1) block.classList.add("single-line-code");
+      if (lines === 1 && !diff) block.classList.add("single-line-code");
       if (lines === 2) block.classList.remove("single-line-code");
       if (lines === 18) {
-        // Completed lines are separate text nodes until the final syntax pass.
-        // Keep the full code intact for copying, highlighting and search results.
-        const prefix = Array.from(code.childNodes).slice(0,12).map(line => line.textContent).join("");
+        // Clone the first lines, preserving diff marks and the full source for copying.
         excerpt = element("pre", "code-excerpt");
-        const sample = element("code", "", prefix);
-        desktopSyntax.paint(sample, prefix, language);
+        const sample = element("code");
+        for (const line of Array.from(code.childNodes).slice(0,12)) sample.append(line.cloneNode(true));
+        if (!diff) desktopSyntax.paint(sample, sample.textContent, language);
         excerpt.append(sample);
         pre.before(excerpt);
         pre.id = "transcript-code-" + ++nextCodeId;
