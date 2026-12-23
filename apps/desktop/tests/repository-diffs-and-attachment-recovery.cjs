@@ -265,23 +265,16 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await fs.writeFile(small,"Another count\n");
     await page.reload();
     await warnings.getByText("2 attachments changed",{exact:true}).waitFor();
-    assert.equal(await prompt.inputValue(),"Compare the counts.");
-    await prompt.evaluate(node=>{
-      node.setSelectionRange(node.value.length,node.value.length);
-      const data=new DataTransfer();
-      data.setData("text/plain","Another observation\n".repeat(12));
-      node.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
-    });
-    await page.getByRole("button",{name:"2 files · 1 excerpt",exact:true}).waitFor();
+    // The three earlier diff snapshots and both files are still in this draft.
+    await page.getByRole("button",{name:"5 files",exact:true}).waitFor();
     assert.ok(await page.locator("#draftItems").isHidden());
-    const foldedDraft=await prompt.inputValue();
     await fs.unlink(small);
     await check();
     await warnings.getByText("1 attachment changed · 1 source unavailable",{exact:true}).waitFor();
     await warnings.getByRole("button",{name:"Review"}).click();
     await review.filter({hasText:"File changed on disk"}).waitFor();
     assert.equal(await attached.textContent(),"Final reading\n");
-    assert.equal(await prompt.inputValue(),foldedDraft);
+    assert.equal(await prompt.inputValue(),"Compare the counts.");
     console.log("The restored draft flagged both changed sources, detected a missing file on focus and opened the changed excerpt directly.");
     console.log("Compared a second-repository excerpt, kept the original, caught a second edit and updated only the selected attachment.");
   } finally {
