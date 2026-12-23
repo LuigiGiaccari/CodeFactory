@@ -6,15 +6,13 @@ const { homedir } = require("node:os");
 const {createHash,randomUUID} = require("node:crypto");
 const {createCrashStore} = require("./crash-records.cjs");
 const {monitorChatWindow, reviewPendingCrashes} = require("./crash-monitor.cjs");
+const {clipboardMenuItems} = require("./browser.cjs");
 const {openProjectTerminal} = require("./terminal.cjs");
 
 app.on("web-contents-created", (_event, contents) => {
   contents.on("context-menu", (event, params) => {
     if (!contents.getURL().startsWith("file:") || (!params.isEditable && !params.selectionText)) return;
-    const actions = params.isEditable ? ["cut","copy","paste","selectAll"] : ["copy"];
-    const items = actions.map(role => ({
-      role, enabled:params.editFlags["can" + role[0].toUpperCase() + role.slice(1)],
-    }));
+    const items = clipboardMenuItems(params);
     event.preventDefault();
     require("electron").Menu.buildFromTemplate(items).popup({window:BrowserWindow.getFocusedWindow()});
   });
