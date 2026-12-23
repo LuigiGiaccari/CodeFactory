@@ -1022,6 +1022,50 @@ test("Desktop retries a failed queued follow-up without consuming an attachment-
   assert.equal(ui.get("prompt").value,"");
 });
 
+test("desktop meters recorded spending only in the threshold currency and keeps unknown and extra charges visible",()=>{
+  const ui=view("desktop"), budget={currency:"USD",amount:5}, meter=ui.get("usageSpendingMeter");
+  ui.click("openInsights");
+  const update=(entries,limit=budget)=>ui.receive({type:"cost",cost:{...summarizeCosts(entries),budget:limit}});
+  const usd={cost:{source:"measured",amount:.805,currency:"USD"}};
+  const eur={cost:{source:"estimated",amount:12,currency:"EUR"}};
+  const unknown={cost:{source:"unknown"}};
+  update([usd]);
+  assert.equal(ui.get("insightCost").textContent,"USD 0.805 of USD 5 · 16.1%");
+  assert.equal(meter.value,.161);
+  assert.equal(meter.dataset.reached,"false");
+  assert.equal(ui.get("usageCostDetails").hidden,true);
+  update([usd,eur,unknown]);
+  assert.equal(meter.value,.161);
+  assert.equal(ui.get("usageCostDetails").hidden,false);
+  assert.match(ui.get("usageCostDetails").textContent,/EUR 12 estimated.*USD 0.805 reported.*1 unpriced call/);
+  update([eur],{currency:"EUR",amount:10});
+  assert.equal(meter.value,1);
+  assert.equal(meter.dataset.reached,"true");
+  assert.match(meter["aria-valuetext"],/~EUR 12 of EUR 10 · 120%/);
+  update([unknown]);
+  assert.equal(ui.get("usageSpendingTrack").hidden,true);
+  assert.match(ui.get("insightCost").textContent,/Unknown of USD 5/);
+  update([usd],null);
+  assert.equal(ui.get("usageSpendingTrack").hidden,true);
+  assert.equal(ui.get("insightCost").textContent,"USD 0.805 reported · Unlimited");
+});
+
+test("desktop keeps ordinary model choices compact without suppressing special capabilities or search terms",()=>{
+  const ui=view("desktop"), modelCatalog=[
+    {id:"basic",description:"Text input"},
+    {id:"large",description:"Text input · 64,000-token context",capabilitiesText:"Text input",inputCapacity:64000},
+    {id:"images",description:"Text and image input"},
+    {id:"tools",description:"Text input · tool use"},
+  ];
+  ui.receive({type:"ready",sessions:[],modelCatalog,presets:[],favoriteModels:[]});
+  const rows=()=>ui.get("modelList").children;
+  assert.deepEqual(rows().map(row=>row.children[0].children[0].querySelector(".model-description")?.textContent),
+    [undefined,undefined,"Text and image input","Text input · tool use"]);
+  ui.get("modelSearch").value="text 64,000";
+  ui.get("modelSearch").oninput();
+  assert.deepEqual(rows().map(row=>row.dataset.model),["large"]);
+});
+
 test("desktop separates the next-request share from exact input and conversation spending",t=>{
   t.mock.timers.enable({apis:["setTimeout"]});
   const ui=view("desktop"), button=ui.get("openInsights"), summary=ui.get("usageContextLabel");

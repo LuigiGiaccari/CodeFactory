@@ -10,6 +10,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const previousFile = by("projectDiffFilePrevious"), nextFile = by("projectDiffFileNext");
   const find = createDiffFind(by,pane,patch,review,raw);
   const shortWindow = matchMedia("(max-height:680px)");
+  createDiffSplit(pane,by("projectDiffDivider"),shortWindow);
+  const pathBar = by("projectDiffPathBar"), pathLabel = by("projectDiffPath");
+  const back = by("projectDiffBack"), forward = by("projectDiffForward");
   const recall = by("promptRecall"), recallNotice = by("projectDiffRecall");
   let attached=new Set();
   function updateAttachmentActions() {
@@ -58,21 +61,27 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   function updateFileBar() {
     const index = selectedIndex();
     const focused = document.activeElement;
+    pathBar.hidden = index < 0;
+    if (index >= 0) {
+      const name = (repo.options.length > 1 ? repo.selectedOptions[0].text+" · " : "")+sourcePath();
+      const position = labels[selected.kind]+" · "+(index+1)+" of "+matches.length;
+      pathLabel.textContent = sourcePath();
+      pathLabel.title = name;
+      by("projectDiffPosition").textContent = position;
+      by("projectDiffCurrentFile").textContent = pathLabels.get(selected.path) || selected.path;
+      by("projectDiffFilePosition").textContent = position;
+      fileToggle.title = name+" · "+position;
+      fileToggle.setAttribute("aria-label","Choose changed file: "+fileToggle.title);
+      previousFile.disabled = back.disabled = index === 0;
+      nextFile.disabled = forward.disabled = index === matches.length-1;
+    }
     fileBar.hidden = !shortWindow.matches || index < 0;
     pane.toggleAttribute("data-file-collapsed",!fileBar.hidden && !browsing);
     if (fileBar.hidden) {
       if (fileBar.contains(focused) && visible) (list.querySelector('[aria-current]') || filter).focus();
       return;
     }
-    const name = (repo.options.length > 1 ? repo.selectedOptions[0].text+" · " : "")+sourcePath();
-    by("projectDiffCurrentFile").textContent = pathLabels.get(selected.path) || selected.path;
-    const position = labels[selected.kind]+" · "+(index+1)+" of "+matches.length;
-    by("projectDiffFilePosition").textContent = position;
-    fileToggle.title = name+" · "+position;
-    fileToggle.setAttribute("aria-label","Choose changed file: "+fileToggle.title);
     fileToggle.setAttribute("aria-expanded",String(browsing));
-    previousFile.disabled = index === 0;
-    nextFile.disabled = index === matches.length-1;
     if (pane.contains(focused) && (!focused.getClientRects().length || focused.disabled))
       fileToggle.focus({preventScroll:true});
   }
@@ -107,9 +116,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       selected = matches[index];
       showPage(true);
     }
+    if (pane.hasAttribute("data-split")) list.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
   }
-  previousFile.onclick = () => stepFile(-1);
-  nextFile.onclick = () => stepFile(1);
+  previousFile.onclick = back.onclick = () => stepFile(-1);
+  nextFile.onclick = forward.onclick = () => stepFile(1);
 
   function report(message = "") {
     status.textContent = message;
@@ -191,7 +201,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       }
       return line+shift;
     }
-    let hunk, add, hunkIndex=0;
+    let hunk, section, add, hunkIndex=0;
     for (const line of lines) {
       const range = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
       if (range) {
@@ -234,7 +244,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         };
         actions.append(heading,add);
         header.append(old,current,actions);
-        rows.append(header);
+        section = document.createElement("div");
+        section.className = "diff-section";
+        section.append(header);
+        rows.append(section);
       } else if (line.startsWith("diff --git ")) {
         inHunk = false;
       } else if (inHunk) {
@@ -270,7 +283,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           row.className = "diff-note";
           row.textContent = line;
         }
-        rows.append(row);
+        section.append(row);
       }
     }
     if (truncated && add) add.setAttribute("data-truncated","");
@@ -315,7 +328,6 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   function showRepositories(repositories=[]) {
     const saved=child.value;
     child.parentElement.hidden=!repositories.length;
-    repo.parentElement.hidden=!!repositories.length && repo.disabled;
     child.replaceChildren();
     if (!repositories.length) return;
     const placeholder=new Option("Choose a repository…","");

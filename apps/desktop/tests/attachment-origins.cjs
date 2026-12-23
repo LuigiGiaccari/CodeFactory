@@ -38,6 +38,7 @@ async function verify({app,page,root,calls,waitIdle}) {
   await pick(files.slice(0,2));
   await page.getByRole("button",{name:"Preview sample.txt",exact:true}).waitFor();
   await pick([files[2]]);
+  await page.getByRole("button",{name:"3 files",exact:true}).click();
   await page.getByRole("button",{name:"Remove "+names[2],exact:true}).click();
   await page.getByRole("button",{name:"Preview sample.txt",exact:true}).waitFor();
   await pick(files.slice(2));

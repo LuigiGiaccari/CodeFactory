@@ -34,17 +34,22 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     recentBox.y + recentBox.height >= createBox.y && createBox.y + createBox.height >= recentBox.y);
   assert.equal(await page.locator("#sideSessionFilter").isVisible(),false);
   const unassigned = page.locator('#sideGroups [data-project=""]');
-  const activeShortcut = page.locator("#sideActiveList").getByRole("button",{name:"Show active conversation: hello",exact:true});
+  const activeFilter = page.locator("#sideActiveFilter");
+  await activeFilter.filter({hasText:"Active 1"}).waitFor();
   await unassigned.getByRole("button",{name:"Without a project",exact:true}).click();
   await history.waitFor({state:"hidden"});
-  await activeShortcut.waitFor();
-  assert.equal(await activeShortcut.getAttribute("aria-current"),"true");
+  await activeFilter.click();
+  await history.waitFor();
+  assert.equal(await history.getAttribute("aria-current"),"true");
+  assert.equal(await activeFilter.getAttribute("aria-pressed"),"true");
+  await activeFilter.press("Enter");
+  await history.waitFor({state:"hidden"});
   await unassigned.getByRole("button",{name:"Without a project",exact:true}).press("Enter");
   await history.waitFor();
   assert.equal(await history.locator(".side-status-icon").count(),1);
   await history.locator(".side-open-here").waitFor();
   assert.equal(await history.locator("svg:visible").count(),1,"The open chat keeps one status icon");
-  assert.equal(await activeShortcut.count(),0);
+  assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),1);
   assert.notEqual(await history.evaluate(el=>getComputedStyle(el).boxShadow),"none");
   const sidebarWidth = () => page.locator("#workspaceSidebar").evaluate(side=>side.clientWidth);
   const beforeSearch = await sidebarWidth();
@@ -75,6 +80,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     finishSecondConversation();
     const savedPeer = page.locator("[data-session-id]").filter({hasText:"A second workspace conversation"});
     await savedPeer.locator('[data-status="unread"]').waitFor();
+    await activeFilter.filter({hasText:"Active 2"}).waitFor();
+    assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),2);
     await page.getByRole("tab",{name:"A second workspace conversation · Unread reply",exact:true}).waitFor();
     await focusTab(app,peer);
     await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].focus());
@@ -238,7 +245,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   await page.locator('#chat [data-message-index="0"]').waitFor({state:"attached"});
   assert.deepEqual(await page.locator("#chat article").evaluateAll(rows=>rows.map(row=>Number(row.dataset.messageIndex))),
     Array.from({length:160},(_,i)=>i));
-  await page.locator("#browserPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
+  await page.locator('#browserPlacement input[value="both"]').evaluate(radio => radio.click());
   await page.locator("#sideBrowser").click();
   assert.equal(await page.locator("#chat article.search-hit").count(),0);
   await page.locator("#sideConversations").click();
@@ -253,7 +260,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   await fs.writeFile(path.join(workspace,"src","example.js"),code);
   await require("../../../tests/composer-mentions-fixture.cjs")(page,{query:"sidebarFixt",
     option:"sidebarFixture · src/example.js:1",reference:"@src/example.js#L1",expected:code,desktop:true});
-  await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
+  await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
   await page.locator("#sideFiles").click();
   await page.locator('#sideTree [data-path="src"]').click();
   await page.locator('#sideTree [data-path="src/example.js"]').click();

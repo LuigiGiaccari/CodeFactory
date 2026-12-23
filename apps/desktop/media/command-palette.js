@@ -75,7 +75,15 @@
     compact:"archive", report:"bug", exportChat:"export", showReport:"file", openIssue:"bug",
     toggleSuggestions:"conversations", settingsToggle:"settings", routerSettings:"branch", mcpSettings:"terminal",
     actPermissions:"reviewed", "desktop-update":"reload",
+    openCommandPalette:"search", gitReview:"diff", queueWithFiles:"file", queueWithImage:"image",
+    queueWithLines:"search-file", editorContext:"terminal", usageFromWritingTools:"usage",
+    sideLabel:"conversations",
   };
+  // Use the same symbols for commands in the palette and their menu entries.
+  for (const row of document.querySelectorAll(":is(#toolsMenu, #attachMenu, #writingMenu) :is(button, label)")) {
+    const icon = icons[row.htmlFor || row.id];
+    if (icon) row.prepend(sidebarGlyph("icon-"+icon));
+  }
   let runnable = [], selected = -1;
 
   function actionName({label,target}) {

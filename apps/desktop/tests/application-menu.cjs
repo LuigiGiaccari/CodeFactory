@@ -37,6 +37,23 @@ module.exports = async function checkApplicationMenu(app, page) {
     assert.equal(await picker.inputValue(),"settingsUpdates");
     await picker.selectOption("settingsAppearance");
     const themes = settings.getByRole("group",{name:"Theme",exact:true});
+    const placement = settings.getByRole("group",{name:"Tool placement",exact:true});
+    assert.ok((await themes.boundingBox()).y < (await placement.boundingBox()).y);
+    for (const tool of ["Files","Browser"]) {
+      const group = placement.getByRole("radiogroup",{name:tool,exact:true});
+      const originalSide = await group.getByRole("radio",{checked:true}).inputValue();
+      await group.getByText("Left",{exact:true}).click();
+      assert.equal(await group.getByRole("radio",{checked:true}).inputValue(),"left");
+      assert.equal(await page.locator("#rail"+tool).evaluate(button=>button.hidden),true);
+      await group.getByRole("radio",{checked:true}).press("ArrowRight");
+      assert.equal(await group.getByRole("radio",{checked:true}).inputValue(),"right");
+      await group.getByRole("radio",{checked:true}).press("ArrowRight");
+      assert.equal(await group.getByRole("radio",{checked:true}).inputValue(),"both");
+      assert.equal(await page.locator("#rail"+tool).evaluate(button=>button.hidden),false);
+      assert.equal(await page.locator("#side"+tool).evaluate(button=>button.hidden),false);
+      await group.locator('input[value="'+originalSide+'"]').press("Space");
+      assert.equal(await group.getByRole("radio",{checked:true}).inputValue(),originalSide);
+    }
     const original = await themes.getByRole("radio",{checked:true}).inputValue();
     const other = original === "light" ? "dark" : "light";
     await themes.getByRole("radio",{checked:true}).press("ArrowRight");

@@ -100,7 +100,9 @@ function modelPicker(by, post, onSelect, desktop) {
   function desktopChoice(choice, model, name) {
     const identity = span("model-identity", "");
     identity.append(span("model-name", name), span("model-expected", "Expected for this draft"));
-    identity.append(span("model-description", model.capabilitiesText || model.description));
+    const description = model.capabilitiesText || model.description;
+    // The catalog generates this fallback even when there is no special capability to show.
+    if (description && description !== "Text input") identity.append(span("model-description", description));
     if (name !== model.id) {
       const id = span("model-id", model.id);
       id.setAttribute("aria-hidden", "true");

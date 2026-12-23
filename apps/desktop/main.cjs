@@ -851,9 +851,11 @@ async function initialize() {
     if (msg?.type === "draftTabTitle") {
       if (msg.conversationKey === chat.tabLocation && typeof msg.title === "string" && msg.title.length <= 160 &&
           typeof msg.hasDraft === "boolean" && (msg.title !== chat.draftTitle || msg.hasDraft !== chat.hasDraft)) {
+        const draftChanged = !!chat.hasDraft !== msg.hasDraft;
         chat.draftTitle = msg.title;
         chat.hasDraft = msg.hasDraft;
         publishTabs();
+        if (draftChanged && chat.host.activeSession()) announceProjectHistory();
       }
     } else if (msg?.type === "readReply") {
       if (chat === activeByWindow.get(chat.win) && chat.win.isFocused() && chat.host.activeSession() === msg.sessionId &&
@@ -1119,11 +1121,13 @@ async function initialize() {
       const key = rowKey(location.projectId,roots[index],location.sessionId), row = saved.get(key);
       if (!row && !chat.attention) continue;
       if (row && chat.attention) row.status = chat.attention.status;
+      if (row && chat.hasDraft) row.hasDraft = true;
       const activeKey = row ? key : chat.contents.id;
       const previous = active.get(activeKey);
       // When two windows show the same chat, focus the one running the turn.
       // Among idle windows, prefer the one whose sidebar was clicked.
       if (previous && !chat.attention && (previous.status !== "Open" || chat !== origin)) continue;
+      if (row) row.currentWindow = chat === origin;
       active.set(activeKey,{...location,...row,sessionId:row?.sessionId,windowId:chat.contents.id,currentWindow:chat === origin,
         title:row?.title || chat.attention?.title || "New conversation",status:chat.attention?.status || "Open"});
     }

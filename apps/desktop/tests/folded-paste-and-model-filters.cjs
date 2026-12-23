@@ -55,7 +55,12 @@ module.exports = async function verifyPasteAndFilters(page) {
   const filters = page.locator("#modelFilters"), clear = page.getByRole("button",{name:"Clear filters"});
   if (await clear.isVisible()) await clear.click();
   const match = page.locator('#modelList [data-model="quick-edit"]');
-  await match.getByRole("button",{name:"Favorite Quick edit",pressed:false}).click();
+  const favorite = match.getByRole("button",{name:"Favorite Quick edit",pressed:false});
+  const height = (await match.boundingBox()).height;
+  await favorite.focus();
+  assert.equal((await match.boundingBox()).height,height,"Focus on the star keeps the compact row stable");
+  await page.locator("#modelSearch").focus();
+  await favorite.click();
   await match.getByRole("button",{name:"Favorite Quick edit",pressed:true}).waitFor();
   const filter = name => filters.getByRole("button",{name,exact:true});
   for (const name of ["Free","Favorites","Fits this draft"]) await filter(name).click();
