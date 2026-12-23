@@ -49,6 +49,7 @@ async function verify(frame,verifyFiles) {
   const calls=Number.parseInt(await dialog.locator("#insightCalls").innerText(),10);
   assert.ok(calls>=2);
   assert.equal(await bars.count(),calls);
+  if (await dialog.locator("#inferenceHistoryStats").count()) await expand("inferenceHistoryStats");
   assert.match(await dialog.locator("#insightStart").innerText(),/\d/);
   assert.equal(await dialog.locator("#insightBudget").innerText(),"USD 5");
   await expand("usageTokenDetails");

@@ -85,6 +85,14 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.equal(await first.locator("time").getAttribute("datetime"),new Date(overdue.nextAt).toISOString());
     await first.getByRole("button",{name:"Open chat",exact:true}).waitFor();
     await first.getByRole("button",{name:"Run now",exact:true}).waitFor();
+    const positions=await rows.evaluateAll(items=>items.map(row=>({
+      due:row.querySelector("time").getBoundingClientRect().left,
+      title:row.querySelector("strong").getBoundingClientRect().left,
+      more:row.querySelector('[data-action="more"]').getBoundingClientRect().right
+    })));
+    assert.ok(positions.every(({due,title,more})=>due<title && Math.abs(more-positions[0].more)<1));
+    assert.equal(await first.locator('[data-action="open"]').textContent(),"Open chat");
+    assert.ok(await rows.last().locator('[data-action="run"]').isHidden());
     await first.locator("time").focus();
     assert.match(await first.locator("time").getAttribute("aria-label"),/Overdue by .* · .+/);
     assert.equal(await rows.count(),2);

@@ -45,6 +45,13 @@ async function verify({app,page,root,calls,waitIdle}) {
     await page.getByRole("button",{name:"Preview "+name,exact:true}).click();
     assert.deepEqual(await page.locator("#pendingAttachments option").allTextContents(),names);
     assert.equal(await page.locator("#pendingAttachments option:checked").textContent(),name);
+    const choice=page.getByRole("radio",{name,exact:true});
+    assert.ok(await choice.isChecked());
+    await choice.press("ArrowDown");
+    const next=names[(names.indexOf(name)+1)%names.length];
+    await page.locator("#selectedAttachmentName").getByText(next,{exact:true}).waitFor();
+    await page.getByRole("radio",{name:next,exact:true}).press("ArrowUp");
+    await page.locator("#selectedAttachmentName").getByText(name,{exact:true}).waitFor();
     if (name.endsWith(".png"))
       await page.waitForFunction(label=>document.querySelector("#attachmentImage").alt===label && document.querySelector("#attachmentImage").naturalWidth===2,name);
     else

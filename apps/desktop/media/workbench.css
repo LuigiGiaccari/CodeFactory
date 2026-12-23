@@ -147,10 +147,16 @@ body > header {
 #pendingTurns .queue-summary::after { content:""; flex:none; width:5px; height:5px; margin:0 3px 2px 1px; border-right:1px solid var(--secondary); border-bottom:1px solid var(--secondary); transform:rotate(45deg) }
 #pendingTurns .queue-summary[aria-expanded="true"]::after { transform:rotate(225deg) }
 #pendingTurns .queue-position { flex:0 0 1.15rem; color:var(--secondary); font-variant-numeric:tabular-nums; text-align:center }
-#pendingTurns .queue-summary[aria-expanded="true"]:not(.queue-editing) .queue-preview { white-space:pre-wrap; overflow-wrap:anywhere }
+#pendingTurns li:has(> .queue-file-count) { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 6px; align-items:center }
+#pendingTurns li:has(> .queue-file-count) > :not(.queue-summary,.queue-file-count) { grid-column:1 / -1 }
 #pendingTurns .queue-row-actions { display:flex; flex-wrap:wrap; gap:5px; margin:4px 0 4px 2rem }
 #pendingTurns .queue-editor { min-height:3.5rem; resize:vertical; font-size:.85rem }
-#pendingTurns .queue-file-count { flex:none; color:var(--secondary); font-size:.75rem }
+#pendingTurns .queue-file-count { border:0; border-radius:4px; padding:2px 6px; font-size:.75rem; background:var(--field); color:var(--secondary) }
+#pendingTurns .queue-file-count:hover,#pendingTurns .queue-file-count[aria-expanded=true] { color:var(--accent); background:var(--side-selected) }
+#pendingTurns .queue-attach-menu { left:anchor(left); bottom:calc(anchor(top) + 3px); position-try-fallbacks:flip-block,flip-inline }
+#pendingTurns .queue-attach-menu button { display:block; min-height:28px; padding:4px 8px; text-align:start; border:0; background:transparent; font:inherit }
+#pendingTurns .queue-attach-menu button:hover { background:var(--hover) }
+#pendingTurns :is([data-queue-action=up],[data-queue-action=down],[data-queue-action=remove]) { min-width:26px }
 #pendingTurns .queue-files { display:flex; flex-wrap:wrap; gap:.3rem; padding:.25rem 0 .25rem 2rem }
 #pendingTurns .queue-file { display:inline-flex; max-width:100%; align-items:center; gap:2px }
 #pendingTurns .queue-file button { max-width:100%; overflow-wrap:anywhere; font-size:.78rem }
@@ -365,6 +371,15 @@ body > main {
     position:sticky; bottom:0; background:var(--surface)
   }
 }
+#jobReturnToComposer { display:none }
+.conversation-content:has(> #jobMonitorPanel[data-expanded]:not([hidden])) + .composer-dock {
+  width:100%; padding:0; max-height:none; overflow:visible;
+  > :not(#composer), #composer > :not(.composer-actions), .composer-actions > :not(#jobReturnToComposer,#cancel) { display:none }
+  #composer { border:0; border-top:1px solid var(--side-edge); border-radius:0; padding:4px 12px; box-shadow:none; background:var(--side-bg) }
+  .composer-actions { border:0; padding:0; margin:0; justify-content:space-between; background:transparent }
+  #jobReturnToComposer { display:block; min-height:28px; color:var(--accent); background:transparent; border:0 }
+}
+#jobMonitorPanel[data-expanded] :is(#jobMonitorOutput,#jobLogExcerpt) { flex:1 1 4em; min-height:4em }
 .transcript-end { display:none }
 .transcript-end:has(> button:not([hidden])) {
   display:flex; flex:none; align-items:center; gap:8px;
@@ -484,15 +499,15 @@ body > main {
 }
 .attachment-picker > span { display:flex; justify-content:space-between; align-items:baseline; gap:8px }
 #attachmentPosition { color:var(--secondary); font:400 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
-#pendingAttachments { min-width:0; width:100%; margin:0 }
-#pendingAttachments:not([size="1"]) { padding:2px; border:1px solid transparent; background:transparent }
-#pendingAttachments:not([size="1"]) option {
-  padding:7px; border-inline-start:2px solid transparent; border-radius:4px;
-  white-space:normal; overflow-wrap:anywhere; font:500 var(--type-control) var(--ui);
-}
-#pendingAttachments:not([size="1"]) option:checked {
-  background:var(--side-selected); color:var(--text); border-inline-start-color:var(--accent);
-}
+#pendingAttachments { display:none; min-width:0; width:100%; margin:0 }
+#attachmentChoices { display:grid; align-content:start; max-height:45vh; overflow:auto; gap:2px; padding:2px }
+#attachmentChoices label { position:relative; cursor:pointer }
+#attachmentChoices input { position:absolute; opacity:0; width:1px; height:1px; margin:0 }
+#attachmentChoices span { display:block; padding:7px 8px; border-inline-start:3px solid transparent; border-radius:4px; overflow-wrap:anywhere; font:500 var(--type-control) var(--ui) }
+#attachmentChoices label:hover span { background:var(--hover) }
+#attachmentChoices :checked + span { background:var(--side-selected); border-inline-start-color:var(--accent); color:var(--text); font-weight:600 }
+#attachmentChoices :focus-visible + span { outline:2px solid var(--focus); outline-offset:-2px }
+@media (forced-colors:active) { #attachmentChoices :checked + span { border-inline-start-color:Highlight } }
 .attachment-review-preview { min-width:0; padding:12px 16px }
 .attachment-preview-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px }
 .attachment-preview-header h3 { margin:0; font:600 var(--type-control) var(--ui); overflow-wrap:anywhere }
@@ -508,6 +523,8 @@ body > main {
 #attachmentInfo { margin:0 0 8px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #attachmentInfo:empty, .attachment-review-preview p:empty { display:none }
 @media (max-width:700px) {
+  #pendingAttachments { display:block }
+  #attachmentChoices { display:none }
   .attachment-review-layout { grid-template-columns:minmax(0,1fr) }
   .attachment-picker { border-inline-end:0; border-bottom:1px solid var(--side-edge); padding:10px 14px }
   .attachment-review-preview { padding:10px 14px }
@@ -543,6 +560,15 @@ body > main {
 #singleInference:not([hidden]) + #inferenceHistoryFull .inference-section > :is(.summary-header,#inferenceTotals,#inferenceMix,#inferenceChart,.usage-legend,.tools) { display:none }
 #insightsDialog .inference-section { margin:0 0 12px; padding:0; border:0 }
 #insightsDialog .inference-section { container-type:inline-size }
+#insightsDialog .inference-section .summary-header { justify-content:flex-start; gap:6px 8px; margin:4px 0 }
+#inferenceHeading { margin:0 auto 0 0; font:600 var(--type-control) var(--ui) }
+#selectedInference { margin-top:10px; padding:8px 12px; background:var(--field); border-radius:6px }
+#selectedInference h4 { margin:0; font:600 var(--type-control) var(--ui) }
+#insightsDialog #selectedInference dl { grid-template-columns:2fr repeat(4,minmax(0,1fr)); margin:6px 0 0; gap:6px 12px }
+#inferenceHistoryStats { margin:8px 0 12px; color:var(--secondary) }
+#inferenceHistoryStats summary { cursor:pointer; font:500 var(--type-control) var(--ui) }
+#inferenceHistoryStats p { margin:4px 0 }
+#insightsDialog #inferenceHistoryStats dl { margin:8px 0; gap:2px 12px; grid-template-columns:max-content 1fr }
 #inferenceRowHead:not([hidden]), #inferenceChart[data-layout=rows] button {
   display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,.8fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,1.65fr);
   gap:8px; align-items:baseline; padding:7px 10px; text-align:start; overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
@@ -559,6 +585,8 @@ body > main {
 #inferenceMissing { margin:6px 0; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #inferenceMissing p { margin:.3rem 0 }
 @container (max-width:440px) {
+  #insightsDialog #selectedInference dl { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  #selectedInference dl > div:first-child { grid-column:span 2 }
   #inferenceRowHead:not([hidden]) { display:none }
   #inferenceChart[data-layout=rows] button { grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px 8px; border-bottom:1px solid var(--side-edge) }
   #inferenceChart[data-layout=rows] button span:first-child { grid-column:span 2 }
@@ -887,6 +915,9 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #pastedText .paste-count { margin-inline-start:auto }
 #pastedText pre { white-space: pre-wrap; overflow-wrap:anywhere; }
 #editPasteDialog { width:min(38rem,90vw); box-sizing:border-box }
+#editPasteHeading { overflow-wrap:anywhere }
+#editPasteDialog .tools { justify-content:flex-end }
+#editPasteDialog #savePasteEdit:enabled { color:var(--on-accent); background:var(--accent); border-color:transparent }
 #editPasteText { width:100%; box-sizing:border-box; resize:vertical; max-height:50vh; font:inherit }
 #editPasteStatus:empty { display:none }
 

@@ -379,11 +379,14 @@ function inferenceHistory(by,desktop) {
       showBreakdown(false);
     }
     if (!call) return;
-    by("singleInferenceModel").textContent=call.model || "Unattributed";
-    by("singleInferenceStatus").textContent=call.status || "Not recorded";
-    by("singleInferenceDuration").textContent=duration(call.durationMs);
-    by("singleInferenceTokens").textContent=tokens(call);
-    by("singleInferenceCost").textContent=callCost(call);
+    fillCallFields("singleInference",call);
+  }
+  function fillCallFields(prefix,call) {
+    by(prefix+"Model").textContent=call.model || "Unattributed";
+    by(prefix+"Status").textContent=call.status || "Not recorded";
+    by(prefix+"Duration").textContent=duration(call.durationMs);
+    by(prefix+"Tokens").textContent=tokens(call);
+    by(prefix+"Cost").textContent=callCost(call);
   }
   function describe(call) {
     const mix=breakdown(call.usage,call.tokenMix,true);
@@ -403,8 +406,15 @@ function inferenceHistory(by,desktop) {
       }
     }
     const mix=breakdown(call?.usage,call?.tokenMix,true);
-    by("inferenceDetails").textContent=call ? (chart.dataset.layout==="rows" ? ["Call "+call.index,call.kind,mix.text].filter(Boolean).join(" · ") : describe(call)) : "";
     if (desktop) {
+      const fields=by("selectedInference");
+      fields.hidden=!call || !single.hidden || chart.dataset.layout==="rows";
+      const label=call && ["Call "+call.index,call.kind].filter(Boolean).join(" · ");
+      if (!fields.hidden) {
+        by("selectedInferenceHeading").textContent=label;
+        fillCallFields("selectedInference",call);
+      }
+      by("inferenceDetails").textContent=call ? [fields.hidden && label,mix.text].filter(Boolean).join(" · ") : "";
       const row=currentModels?.find(m=>modelKey(m.model)===selector.value) ?? cost;
       const aggregate=row?.calls ? breakdown(row.tokens,row.tokenMix,false).missing : "";
       const missing=call ? mix.missing : "";
@@ -412,7 +422,7 @@ function inferenceHistory(by,desktop) {
         [aggregate && "Totals: "+aggregate,missing && "Call "+call.index+": "+missing].filter(Boolean).join(". ");
       by("inferenceMissingDetail").textContent=note;
       by("inferenceMissing").hidden=!note;
-    }
+    } else by("inferenceDetails").textContent=call ? describe(call) : "";
     by("inferenceDebug").hidden=!call;
     by("inferenceJson").textContent=call ? JSON.stringify(call,null,2) : "";
   }

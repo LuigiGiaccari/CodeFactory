@@ -64,11 +64,15 @@ async function verify(executablePath) {
     await row().getByText("1 file",{exact:true}).waitFor();
     await page.locator("#pauseFollowups").click();
     await row().locator(".queue-summary").click();
+    assert.ok(await row().getByRole("button",{name:"Preview receipt.txt"}).isHidden());
+    const attachToRow=()=>row().locator('[data-queue-action="attach-menu"]:enabled').press("Enter");
+    await attachToRow();
     await choose(row().getByRole("button",{name:"Add image…"}),image);
     await row().getByText("2 files",{exact:true}).waitFor();
     const large=path.join(workspace,"release-notes.txt");
     const entries=Array.from({length:350},(_,i)=>i===320 ? "Approval received" : "Release entry "+(i+1)+" "+ "x".repeat(220));
     await fs.writeFile(large,entries.join("\n"));
+    await attachToRow();
     await choose(row().getByRole("button",{name:"Add lines…"}),large);
     const paged=page.locator("#queueLineDialog");
     await paged.getByText("release-notes.txt · Showing lines 1–128",{exact:true}).waitFor();
@@ -89,6 +93,7 @@ async function verify(executablePath) {
     assert.equal(await paged.getByLabel("Last line").inputValue(),"321");
     await paged.getByRole("button",{name:"Cancel"}).click();
     await row().getByText("2 files",{exact:true}).waitFor();
+    await attachToRow();
     await choose(row().getByRole("button",{name:"Add lines…"}),receipt);
     const picker=page.locator("#queueLineDialog"), first=picker.getByLabel("First line"), last=picker.getByLabel("Last line");
     const source=picker.getByRole("textbox",{name:"Source lines"}), add=picker.getByRole("button",{name:"Add lines"});
@@ -124,6 +129,7 @@ async function verify(executablePath) {
     await fs.rename(receipt+".parked",receipt);
     await add.click();
     await row().getByText("3 files",{exact:true}).waitFor();
+    await row().getByRole("button",{name:"3 files",exact:true}).press("Space");
     await row().getByRole("button",{name:/^Remove (?!.*lines).*receipt\.txt/}).click();
     await row().getByText("2 files",{exact:true}).waitFor();
     await fs.writeFile(receipt,"replaced after queuing");
@@ -132,11 +138,13 @@ async function verify(executablePath) {
     await page.waitForFunction(()=>document.querySelector("#cancel").disabled && document.querySelector("#sessions").value);
     await app.close();app=undefined;
     page=await open();await row().locator(".queue-summary").click();
+    await row().getByRole("button",{name:"2 files",exact:true}).press("Enter");
     await row().getByRole("button",{name:/^Preview .*lines 2/}).click();
     await page.locator("#queuePreviewText").getByText("retained snapshot",{exact:true}).waitFor();
     await page.locator("#queuePreviewDialog").getByRole("button",{name:"Close"}).click();
     const markdown=path.join(workspace,"handoff.md"), rawMarkdown="# Handoff\n\n[A sample link](https://example.com)";
     await fs.writeFile(markdown,rawMarkdown);
+    await attachToRow();
     await choose(row().getByRole("button",{name:"Add files…"}),markdown);
     await row().getByRole("button",{name:"Preview handoff.md"}).click();
     const preview=page.locator("#queuePreviewDialog");
