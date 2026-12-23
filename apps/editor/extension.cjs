@@ -282,8 +282,8 @@ exports.activate = (context) => {
         .catch(error=>vscode.window.showErrorMessage(error.message));
       return panelHost.handle(msg);
     });
-    const [template, css, script, actions, editorActions, transcript, transcriptCss, modelPicker, actPermissions, mcpSettings, routerSettings, insights, contextHelp, subagents] = await Promise.all(
-      ["chat.html", "chat.css", "chat.js","actions.js","context.js","transcript.js","transcript.css","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","insights.js","context-help.js","subagents.js"].map((name) =>
+    const [template, css, script, actions, editorActions, transcript, transcriptCss, modelPicker, actPermissions, mcpSettings, routerSettings, insights, contextHelp, subagents, timeline] = await Promise.all(
+      ["chat.html", "chat.css", "chat.js","actions.js","context.js","transcript.js","transcript.css","model-picker.js","act-permissions.js","mcp-settings.js","router-settings.js","insights.js","context-help.js","subagents.js","turn-timeline.js"].map((name) =>
         fs.readFile(path.join(context.extensionPath, "media", name), "utf8"),
       ),
     );
@@ -291,6 +291,7 @@ exports.activate = (context) => {
     if (!panels.has(currentPanel)) return;
     currentPanel.webview.html = template
       .replaceAll("{{source}}", "'nonce-" + nonce + "'")
+      .replace('<script src="{{timeline}}"></script>',()=>'<script nonce="'+nonce+'">'+timeline+'</script>')
       .replace('<script src="{{subagents}}"></script>',()=>'<script nonce="'+nonce+'">'+subagents+'</script>')
       .replace('<script src="{{contextHelp}}"></script>',()=>'<script nonce="'+nonce+'">'+contextHelp+'</script>')
       .replace('<script src="{{context}}"></script>',()=>'<script nonce="'+nonce+'">'+editorActions+'</script>')

@@ -78,7 +78,47 @@ function conversationFileControl(label, target) {
   return control;
 }
 
-function showConversationPrompt(body, text, fileReference) {
+let nextPromptId=0;
+function foldPrompt(article,body,text) {
+  article.querySelector(".prompt-disclosure")?.remove();
+  if (text.length<=1200 && text.split(/\r\n?|\n/,12).length<12) return;
+  // Keep the text nodes (including live links) searchable and selectable.
+  // Use source offsets so folding never changes the text copied from the turn.
+  let cut=text.slice(0,420).match(/^(?:[^\r\n]*(?:\r\n?|\n|$)){1,5}/)[0].trimEnd().length;
+  if (cut===420) {
+    const lastSpace=text.slice(0,cut).search(/\s+\S*$/u);
+    if (lastSpace>0) cut=lastSpace;
+    else if (/[\uD800-\uDBFF]/.test(text[cut-1])) cut--;
+  }
+  const tail=document.createElement("span");
+  tail.className="prompt-tail";
+  let offset=0;
+  for (const node of [...body.childNodes]) {
+    const end=offset+node.textContent.length;
+    if (offset>=cut) tail.append(node);
+    else if (end>cut && node.nodeType===Node.TEXT_NODE) tail.append(node.splitText(cut-offset));
+    else if (end>cut && offset>0) tail.append(node);
+    offset=end;
+  }
+  if (!tail.textContent) return;
+  tail.id="transcript-prompt-tail-"+ ++nextPromptId;
+  const toggle=document.createElement("button");
+  toggle.className="prompt-disclosure";
+  toggle.type="button";
+  toggle.setAttribute("aria-controls",tail.id);
+  function setExpanded(expanded) {
+    tail.hidden=!expanded;
+    toggle.setAttribute("aria-expanded",String(expanded));
+    toggle.textContent=expanded ? "Show less" : "Show full prompt";
+  }
+  toggle.onclick=()=>setExpanded(tail.hidden);
+  tail.addEventListener("reveal-prompt",()=>setExpanded(true));
+  body.append(tail);
+  body.after(toggle);
+  setExpanded(false);
+}
+
+function showConversationPrompt(body, text, fileReference, article) {
   body.replaceChildren();
   let start = 0, offset = 0, fence;
   if (fileReference || /https?:\/\/|www\./i.test(text)) {
@@ -108,6 +148,7 @@ function showConversationPrompt(body, text, fileReference) {
     }
   }
   body.append(text.slice(start));
+  if (article) foldPrompt(article,body,text);
 }
 
 function conversationCitationLocation(target) {

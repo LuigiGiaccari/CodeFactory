@@ -19,13 +19,16 @@ export async function runSideQuestion(parent, save, answer, finishFailure, finis
     if (scratch.partialCostHistory) parent.partialCostHistory = true;
     if (!stored && messages[start]) {
       const attachments = scratch.restartTurns[0]?.attachments;
+      const promptStamp = scratch.restartTurns[0]?.promptStamp;
       parent.messages.push({role:"user", content:messages[start].content, sideQuestion:true,
-        ...(attachments && {attachments})});
+        ...(attachments && {attachments}),...(promptStamp && {promptStamp})});
       stored = true;
     }
     if (!answered && scratch.outcome === "complete" && messages.at(-1)?.role === "assistant") {
       const {endedAt,outcome} = scratch.restartTurns.at(-1).metrics;
-      parent.messages.push({role:"assistant", content:messages.at(-1).content, sideQuestion:true, turnEnd:{endedAt,outcome}});
+      const sideWork = scratch.restartTurns.at(-1).work;
+      parent.messages.push({role:"assistant", content:messages.at(-1).content, sideQuestion:true, turnEnd:{endedAt,outcome},
+        ...(sideWork && {sideWork})});
       answered = true;
     }
     await save();
@@ -43,13 +46,13 @@ export async function runSideQuestion(parent, save, answer, finishFailure, finis
     if (stored) {
       error.userMessageIndex = parentStart;
       if (!answered) {
-        error.lastTurn = finishFailure(error);
+        error.lastTurn = await finishFailure(error,scratch);
         const {endedAt,outcome} = error.lastTurn;
         const last = messages.at(-1);
         const partial = messages.length > start+1 && last.role === "assistant" && !last.tool_calls && last.content;
         if (partial) error.replyIndex = parentStart+1;
         parent.messages.push({role:"assistant",content:partial || (outcome === "cancelled" ? "Turn stopped." : "Turn failed."),
-          sideQuestion:true,turnEnd:{endedAt,outcome}});
+          sideQuestion:true,turnEnd:{endedAt,outcome},...(scratch.restartTurns.at(-1)?.work && {sideWork:scratch.restartTurns.at(-1).work})});
         await save();
       }
     }

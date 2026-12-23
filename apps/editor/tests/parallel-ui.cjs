@@ -118,6 +118,15 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await reply(recipient,"Test conversation finished.");
     const thinking = recipient.locator("#chat .turn-thinking");
     const verifyThinking = async () => {
+      const timeline = recipient.locator("#chat .activity-timeline").last();
+      const summary = timeline.locator(":scope > summary");
+      await summary.waitFor();
+      assert.match(await summary.innerText(),/Worked for/);
+      assert.equal(await timeline.getAttribute("open"),null);
+      await summary.press("Enter");
+      assert.deepEqual(await timeline.locator(".activity-update").allTextContents(),
+        ["Checking the test files.","Checking the test configuration."]);
+      assert.deepEqual(await timeline.locator(".activity-steps details > summary").allTextContents(),["1 search","1 search"]);
       const note = thinking.getByText("Checking the test files.",{exact:true});
       await thinking.waitFor();
       assert.equal(await note.isVisible(),false);
@@ -126,6 +135,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
       assert.equal(await thinking.getByText("Checking the test configuration.",{exact:true}).isVisible(),true);
       await thinking.locator("summary").press("Space");
       assert.equal(await note.isVisible(),false);
+      await summary.press("Enter");
     };
     await verifyThinking();
     await focusSender();

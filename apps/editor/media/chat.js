@@ -1242,6 +1242,7 @@ function conversationCitation(label,target) {
         : typeof event.tool === "string" && event.tool ? "Using "+event.tool.replaceAll("_"," ") : "Running a tool"};
     const label = labels[event.phase] || "Working…";
     if (by("turnActivity").textContent !== label) by("turnActivity").textContent = label;
+    return label;
   }
   function showLoadedSkills(skills=[]) {
     const details=by("loadedSkills");
@@ -1301,14 +1302,29 @@ function conversationCitation(label,target) {
     time.textContent = label+" · "+endTime.format(date);
     article.append(time);
   }
-  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,promptLength,thinking,turnEnd,subagents}={}) {
+  function showPromptStamp(article, stamp) {
+    if (!stamp || !article) return;
+    const author = article.querySelector(".turn-author") || article.firstElementChild;
+    const time = document.createElement("time");
+    const date = new Date(stamp.sentAt);
+    if (!Number.isFinite(date.getTime())) return;
+    time.dateTime = stamp.sentAt;
+    time.className = "prompt-stamp";
+    time.textContent = date.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
+    time.title = endTime.format(date);
+    if (stamp.scheduled && author.firstChild?.nodeType === Node.TEXT_NODE) author.firstChild.textContent = "Scheduled follow-up";
+    author.append(time);
+  }
+  function row(label, text, prepend=false,index,work,{sideQuestion,steering,attachments,promptLength,thinking,turnEnd,subagents,promptStamp}={}) {
     if (transcript) {
       const result = transcript.row(label, text, prepend, thinking ? undefined : index, work, attachments,!sideQuestion && !steering,promptLength);
       const article = prepend ? chat.firstElementChild : chat.lastElementChild;
+      showPromptStamp(article,promptStamp);
       for (const agent of subagents || []) agents.show(article,agent,index);
       if (thinking) markThinking(article,index);
       if (sideQuestion) article?.querySelector(".turn-author")?.append(" · Side question");
       showTurnEnd(article,turnEnd);
+      if (work?.timeline?.length) showRecordedActivity(article,work,turnEnd);
       return result;
     }
     const article = document.createElement("article");
@@ -1317,21 +1333,32 @@ function conversationCitation(label,target) {
     title.textContent = label + (sideQuestion ? " · Side question" : "");
     const body = document.createElement(label === "You" ? "span" : "div");
     let renderer;
-    if (label === "You") showConversationPrompt(body,text || "",fileReference);
+    article.append(title, body);
+    if (label === "You") showConversationPrompt(body,text || "",fileReference,article);
     else {
       body.className = "reply-markdown";
       renderer = markdownReply(body,{fileReference});
       if (text) renderer.append(text, true);
     }
-    article.append(title, body);
+    showPromptStamp(article,promptStamp);
     for (const agent of subagents || []) agents.show(article,agent,index);
     showTurnEnd(article,turnEnd);
+    if (work?.timeline?.length) showRecordedActivity(article,work,turnEnd);
     if (thinking) markThinking(article,index);
     if (prepend) chat.prepend(article);
     else chat.append(article);
     return renderer;
   }
   let pendingArticle;
+  function liveTimeline() {
+    if (!turn.timeline) {
+      turn.timeline = createWorkTimeline();
+      // The provisional reply may move into a disclosure or be replaced on
+      // steering. A sibling stays visible throughout those transitions.
+      chat.lastElementChild.before(turn.timeline.panel);
+    }
+    return turn.timeline;
+  }
   function revealPendingAnswer() {
     if (!pendingArticle) return;
     const article = pendingArticle;
@@ -1641,6 +1668,8 @@ function conversationCitation(label,target) {
         outgoingRow.dataset.messageIndex=String(m.job.turnStart);
       if (chat.lastElementChild?.dataset.role==="assistant")
         chat.lastElementChild.dataset.jobTurn=String(m.job.turnStart);
+    } else if (m.type === "promptStamp" && m.conversationKey === runningKey) {
+      showPromptStamp(outgoingRow,m.stamp);
     } else if (m.type === "sentAttachments" && outgoingRow?.isConnected && transcript) {
       outgoingRow.dataset.messageIndex=String(m.index);
       transcript.showUserTurn(outgoingRow,m.text,m.attachments);
@@ -1650,7 +1679,18 @@ function conversationCitation(label,target) {
       turn.writing = false;
       turn.model = m.model;
       turn.toolCalls = m.toolCalls;
-      showPhase(m);
+      const label = showPhase(m);
+      if (turn.timeline || m.phase === "tool" || m.phase === "approval") {
+        const follow = !awayFromLatest();
+        liveTimeline().status(label,m.phase === "approval");
+        if (follow) showLatest();
+      }
+    } else if (m.type === "workStep" && turn && runningKey === m.conversationKey) {
+      const follow = !awayFromLatest();
+      const timeline = liveTimeline();
+      if (m.pending) timeline.waitForApproval(m.pending);
+      if (m.event) timeline.add(m.event,m.evidence);
+      if (follow) showLatest();
     } else if (m.type === "toolCommentary" && runningKey === m.conversationKey && replyHasText) {
       // A completion can stream text before it declares a tool call. Once the
       // round is known, keep that preamble out of the subsequent answer.
@@ -1707,6 +1747,13 @@ function conversationCitation(label,target) {
       by("turnActivity").textContent = m.outcome === "cancelled" ? "Cancelled" : "";
       by("reportFailure").hidden = m.outcome !== "failed" || !by("sessions").value;
       finishReply(m.work,m.replyIndex,m);
+      if (turn?.timeline) {
+        const follow = !awayFromLatest();
+        placeWorkTimeline(chat.lastElementChild,turn.timeline.panel);
+        turn.timeline.finish(m.outcome,m.metrics?.elapsedMs ?? clock()-turn.start);
+        groupThinkingRows();
+        if (follow) showLatest();
+      } else if (m.work?.timeline?.length) showRecordedActivity(chat.lastElementChild,m.work,m);
       if (outgoingRow?.isConnected && Number.isSafeInteger(m.userMessageIndex)) {
         if (activeSide) outgoingRow.dataset.messageIndex=String(m.userMessageIndex);
         else transcript?.setUserIndex(outgoingRow,m.userMessageIndex);

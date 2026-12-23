@@ -391,8 +391,7 @@ function createDesktopTranscript(chat, openRestart) {
   function renderPrompt(article,text,attachments) {
     const body = article.querySelector(".turn-body");
     const show = content => {
-      showConversationPrompt(body,content,fileReference);
-      foldPrompt(article,body,content);
+      showConversationPrompt(body,content,fileReference,article);
     };
     const promptLength = attachments?.promptLength, lengths = attachments?.sectionLengths;
     if (!Array.isArray(lengths) || !lengths.length || lengths.length > 8 ||
@@ -424,44 +423,6 @@ function createDesktopTranscript(chat, openRestart) {
     show(text.slice(0,promptLength) + text.slice(end,text.length-attachments.imageNoteLength));
     article.append(...panels);
     return text.slice(0,promptLength);
-  }
-
-  let nextPromptId=0;
-  function foldPrompt(article,body,text) {
-    article.querySelector(".prompt-disclosure")?.remove();
-    if (text.length<=1200 && text.split(/\r\n?|\n/,12).length<12) return;
-    // Keep the text nodes (including live links) searchable and selectable.
-    // Use source offsets so folding never changes the text copied from the turn.
-    let cut=text.slice(0,420).match(/^(?:[^\r\n]*(?:\r\n?|\n|$)){1,5}/)[0].trimEnd().length;
-    if (cut===420) {
-      const lastSpace=text.slice(0,cut).search(/\s+\S*$/u);
-      if (lastSpace>0) cut=lastSpace;
-      else if (/[\uD800-\uDBFF]/.test(text[cut-1])) cut--;
-    }
-    const tail=element("span","prompt-tail");
-    let offset=0;
-    for (const node of [...body.childNodes]) {
-      const end=offset+node.textContent.length;
-      if (offset>=cut) tail.append(node);
-      else if (end>cut && node.nodeType===Node.TEXT_NODE) tail.append(node.splitText(cut-offset));
-      else if (end>cut && offset>0) tail.append(node);
-      offset=end;
-    }
-    if (!tail.textContent) return;
-    tail.id="transcript-prompt-tail-"+ ++nextPromptId;
-    const toggle=element("button","prompt-disclosure");
-    toggle.type="button";
-    toggle.setAttribute("aria-controls",tail.id);
-    function setExpanded(expanded) {
-      tail.hidden=!expanded;
-      toggle.setAttribute("aria-expanded",String(expanded));
-      toggle.textContent=expanded ? "Show less" : "Show full prompt";
-    }
-    toggle.onclick=()=>setExpanded(tail.hidden);
-    tail.addEventListener("reveal-prompt",()=>setExpanded(true));
-    body.append(tail);
-    body.after(toggle);
-    setExpanded(false);
   }
 
   function showUserTurn(article,text,attachments,promptLength) {

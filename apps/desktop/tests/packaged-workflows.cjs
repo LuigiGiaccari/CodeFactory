@@ -442,6 +442,14 @@ async function main() {
     pass("The job ran in its selected working folder and restored that folder, spaced and empty arguments, and fresh review after restart");
     const {readSession} = await import("../../../packages/engine/sessions.js");
     const work=page.locator("#chat article").last().locator(".turn-work");
+    await page.locator("#chat article").last().locator(".activity-timeline > summary").click();
+    const timeline = page.locator("#chat article").last().locator(".activity-timeline");
+    const failed = timeline.locator(".activity-command").first();
+    assert.match(await failed.locator(".activity-error").innerText(),/Command failed/);
+    assert.ok((await failed.locator(".activity-diagnostic").innerText()).trim());
+    await failed.locator("summary").click();
+    await failed.getByText("node --test total.test.cjs",{exact:true}).waitFor();
+    assert.equal(await timeline.locator(".activity-command .activity-error").count(),1);
     await work.locator("summary").getByText("1 file changed · 2 commands",{exact:true}).waitFor();
     await work.locator("summary").click();
     await work.getByText(repair.source,{exact:true}).waitFor();

@@ -4,7 +4,7 @@ import { readJson, updateFile } from "./private-json.js";
 
 const instructions = new Map([
   ["default",""],
-  ["compact","Answer concisely. Lead with the result or the next action. Include the evidence, errors, and qualifications the user needs. Skip process narration, repeated summaries, and recaps of the prompt. Give more detail when the user asks for it."],
+  ["compact","Answer concisely. For a small fix use a short paragraph describing the result and verification. For a larger investigation or PR, group the findings, checks and outstanding issues when that helps. During tool use, give a brief public progress update when a finding changes the next step. Skip routine narration and recaps. Give more detail when requested."],
   ["detailed","Give a detailed answer with relevant context, evidence, and examples when they help."],
 ]);
 
