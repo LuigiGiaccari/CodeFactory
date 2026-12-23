@@ -45,6 +45,8 @@ import { modelFavorites } from "./model-favorites.js";
 import { consultModel, consultModelTool, requireModel, turnModel, workerRoute } from "./model-operation.js";
 import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, readActDefaults, sessionPermissions, writeActDefaults } from "./act-permissions.js";
 import { createMcpTools } from "./mcp.js";
+import { adoTools, adoToolText } from "./ado.js";
+import { listConnections, saveConnection, testConnection } from "./ado-connections.js";
 import { mcpProfileSettings } from "./mcp-settings.js";
 import { webSearchTool, webSearchProposal, searchWeb } from "./web-search.js";
 import { expandJournal, inferencePage, lastMessageIndex, openingPrompt, promptHistory, saveSubagent, saveTurnWork, subagentConversation } from "./history.js";
@@ -388,10 +390,13 @@ async function runTurn(config, home, session, root, save, request, input, permis
   const editorDefinition=editor?.definitions?.find(tool=>tool.type==="function" && tool.function?.name==="editor_context");
   const renameDefinition = permissions && !input.sideQuestion && editor?.prepareRename &&
     editor.definitions.find(tool=>tool.function?.name==="rename_symbol");
+  const ado = adoTools(toolsEnabled && input.allowAdo?.() !== false ? await listConnections(input.preferencesHome,root) : [],{
+    root,signal,act:!!permissions && !input.sideQuestion,approve:input.approveAdo,
+  });
   const memoryTools = memoryToolsFor(scope.projectMemoryHome);
   const permittedMemory = input.sideQuestion ? memoryTools.filter(tool => tool.function.name === "recall_memory") : memoryTools;
   const availableTools = toolsEnabled ? [...toolsForMode(session.mode), ...(memoryAllowed ? [...permittedMemory,chatEvidenceTool] : []),
-    investigationTool, consultModelTool,
+    investigationTool, consultModelTool, ...ado.definitions,
     ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(renameDefinition?[renameDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools] : [])] : [];
   if (toolsEnabled && input.stopSchedule) availableTools.push(stopScheduleTool);
   if (toolsEnabled && !input.sideQuestion && !input.scheduledId) availableTools.push(cronJobTool);
@@ -777,6 +782,14 @@ async function runTurn(config, home, session, root, save, request, input, permis
       const redact = secondaryFilter();
       return {content:await consultModel(config,JSON.parse(call.arguments),{
         select:chooseWorker,trackedCall,signal,subagent,clean:text=>redact(clean(text))})};
+    }
+    if (known && ado.definitions.some(tool=>tool.function.name===call.name)) {
+      if (input.allowAdo?.() === false) throw Error("Open a trusted workspace to use Azure DevOps.");
+      const args=JSON.parse(call.arguments);
+      if (permissions && !permissions.read && !await input.approveRead?.({tool:call.name,arguments:args,workspace:root}))
+        throw Error("The user declined Azure DevOps access.");
+      signal?.throwIfAborted();
+      return {content:adoToolText(await ado.invoke(call.name,args))};
     }
     if (known && call.name === "web_search") {
       const proposal = webSearchProposal(JSON.parse(call.arguments),root);
@@ -1524,6 +1537,13 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
       return checked;
     },
     ...mcpSettings.actions,
+    adoConnections: ({workspace}={}) => listConnections(preferencesHome,workspace),
+    saveAdoConnection: ({workspace,entry,remove}) => saveConnection(preferencesHome,workspace,entry,remove),
+    async testAdoConnection({workspace,name,signal}) {
+      const row=(await listConnections(preferencesHome,workspace)).find(c=>c.name===name);
+      if (!row) throw Error("Select a saved Azure DevOps connection.");
+      return testConnection(row,signal);
+    },
     ...router.actions,
     ...restartActions(home,preferencesHome),
     ...worktreeActions({home, config}),

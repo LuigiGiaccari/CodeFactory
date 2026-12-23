@@ -1,4 +1,7 @@
 import { githubQuery } from "./delivery.js";
+import { parseAdoUrl, listConnections } from "./ado-connections.js";
+import { adoTools } from "./ado.js";
+import { dataHome } from "./sessions.js";
 
 const query = `query($owner:String!, $name:String!, $number:Int!, $cursor:String) {
   repository(owner:$owner, name:$name) {
@@ -15,9 +18,15 @@ const query = `query($owner:String!, $name:String!, $number:Int!, $cursor:String
 }`;
 
 export function pullUrl(input) {
+  const ado=typeof input==="string" && parseAdoUrl(input);
+  if (ado?.pullId) {
+    const url=new URL(input);
+    if (url.username || url.password) throw Error("Remove credentials from the pull request URL.");
+    return ado.collection+"/"+encodeURIComponent(ado.project)+"/_git/"+encodeURIComponent(ado.repository)+"/pullrequest/"+ado.pullId;
+  }
   const match = typeof input === "string" && /^https:\/\/github\.com\/([a-z0-9-]+)\/([a-z0-9_.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(input.trim());
   if (!match || match[2] === "." || match[2] === ".." || Number(match[3]) > 2147483647)
-    throw Error("Enter a GitHub pull request URL, such as https://github.com/owner/repo/pull/42.");
+    throw Error("Enter a GitHub or Azure DevOps pull request URL.");
   return "https://github.com/"+match[1].toLowerCase()+"/"+match[2].toLowerCase()+"/pull/"+match[3];
 }
 
@@ -29,6 +38,22 @@ function webLink(input) {
 }
 
 export async function readWatchedPull(url, workspace, fetchPage = githubQuery) {
+  if (parseAdoUrl(url)?.pullId) {
+    const connections=await listConnections(dataHome(),workspace);
+    const ado=adoTools(connections,{root:workspace});
+    const lookup=()=>ado.invoke("ado_pull_requests",{action:"get_pr",pullUrl:url});
+    const snapshot=await lookup();
+    if (snapshot.checksUnavailable) throw Error(snapshot.checksUnavailable);
+    const latest=await lookup();
+    if (!snapshot.head || latest.head!==snapshot.head) throw Error("The pull request head changed. Refresh again.");
+    const status={approved:"SUCCESS",rejected:"FAILURE",broken:"ERROR",running:"IN_PROGRESS",queued:"QUEUED",notApplicable:"SKIPPED"};
+    const target=parseAdoUrl(url);
+    return {head:snapshot.head,title:snapshot.title,state:snapshot.status==="completed" ? "MERGED" :
+      snapshot.status==="abandoned" ? "CLOSED" : snapshot.isDraft ? "DRAFT" : "OPEN",
+      mergeable:snapshot.mergeStatus==="conflicts" ? "CONFLICTING" : snapshot.mergeStatus==="succeeded" ? "MERGEABLE" : "UNKNOWN",
+      checks:snapshot.checks.map(check=>({id:check.id,name:check.name,state:status[check.status] || "PENDING",
+        url:check.buildId ? target.collection+"/"+encodeURIComponent(target.project)+"/_build/results?buildId="+encodeURIComponent(check.buildId) : url}))};
+  }
   const [owner,name,,number] = new URL(pullUrl(url)).pathname.slice(1).split("/");
   const fields = ["-f","owner="+owner,"-f","name="+name,"-F","number="+number];
   const checks = [], cursors = new Set();

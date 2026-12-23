@@ -35,6 +35,7 @@ export function terminalValue(value) {
 export function reviewAccess(reader, questionOptions) {
   const ask = async lines => !!reader && (await reader.question(lines.join("\n") + "\nAllow once [y/N] ", questionOptions)).toLowerCase() === "y";
   return {
+    approveAdo: proposal => ask(["Azure DevOps operation: " + terminalValue(proposal)]),
     approveWeb: ({query, provider}) => ask([
       "Search provider: " + terminalValue(provider), "Query to send: " + terminalValue(query),
     ]),

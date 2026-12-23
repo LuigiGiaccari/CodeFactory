@@ -68,6 +68,10 @@ function provider(requests, stream) {
     let message = {role:"assistant",content:"fixture answer"}, reason = "stop";
     if (last.role === "tool") {
       message.content = last.content;
+    } else if (prompt === "inspect ADO connections") {
+      message = {role:"assistant",content:null,tool_calls:[{id:"fixture-ado",type:"function",
+        function:{name:"ado_targets",arguments:JSON.stringify({action:"connections"})}}]};
+      reason = "tool_calls";
     } else if (prompt === "review web search") {
       message = {role:"assistant",content:null,tool_calls:[{id:"fixture-web-search",type:"function",
         function:{name:"web_search",arguments:JSON.stringify({query:"fixture search terms"})}}]};
