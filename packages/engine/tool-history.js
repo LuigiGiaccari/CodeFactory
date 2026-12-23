@@ -53,9 +53,15 @@ export function toolHistoryForModel(messages, model) {
     replacements.clear();
     if (!message.tool_calls) return message;
     const {toolCallModel, ...wire} = message;
-    if (toolCallModel === model) return wire;
     wire.tool_calls = message.tool_calls.map(call => {
-      if (portableId.test(call.id)) return call;
+      // The tool result retains the parse error. Replay a valid envelope so
+      // the provider can consume that result and issue a corrected call.
+      try {
+        JSON.parse(call.function.arguments);
+      } catch {
+        call = {...call, function:{...call.function, arguments:"{}"}};
+      }
+      if (toolCallModel === model || portableId.test(call.id)) return call;
       let id;
       do { id = "cf_call_" + (++sequence); } while (reserved.has(id));
       replacements.set(call.id, id);
