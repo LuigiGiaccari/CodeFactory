@@ -1630,6 +1630,7 @@ for (const client of ["editor","desktop"]) {
     if (client==="desktop") {
       assert.equal(input.placeholder,"Ask a question or describe a change");
       assert.equal(ui.get("useFollowup").hidden,false);
+      assert.ok(ui.get("suggestionKeys").textContent.includes(ui.suggestion()));
     }
     assert.ok(!ui.sent.some(message=>message.type==="suggest"));
     ui.click("improve");

@@ -388,7 +388,8 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     const available=!!ghost && !blocked && !prompt.value;
     if (preview) {
       preview.textContent=available ? ghost : "";
-      by("suggestionKeys").textContent=available ? "Press Tab to use this suggestion or Escape to dismiss it." : "";
+      const starter=!sessionId && available ? "Suggested first message. "+ghost+" " : "";
+      by("suggestionKeys").textContent=available ? starter+"Press Tab to use this suggestion or Escape to dismiss it." : "";
     }
     // Desktop offers the first suggestion as its own button above the empty draft.
     prompt.placeholder=available && (!preview || sessionId) ? ghost : defaultHint;
