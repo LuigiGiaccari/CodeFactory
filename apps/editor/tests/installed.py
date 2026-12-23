@@ -14,6 +14,65 @@ WORKFLOW_IDLE_SECONDS = 180
 WORKFLOW_WALL_SECONDS = 1200
 OTHER_GROUP_SECONDS = 540
 RECEIPT_GRACE_SECONDS = 15
+INSTALL_IDLE_SECONDS = 180
+INSTALL_WALL_SECONDS = 600
+
+
+def install_progress(extensions, expected):
+    # VS Code extracts into a staging directory and renames it when complete.
+    # Count package members within one directory so a rename cannot look like progress.
+    counts = {}
+    has_index = False
+    for folder, _, files in os.walk(extensions):
+        relative = Path(folder).relative_to(extensions).parts
+        if relative:
+            candidate, *subdirs = relative
+            counts[candidate] = counts.get(candidate, 0) + sum(
+                '/'.join([*subdirs, name]) in expected for name in files
+            )
+        else:
+            has_index = 'extensions.json' in files
+    return has_index, max(counts.values(), default=0)
+
+
+def install_vsix(command, env, extensions, expected):
+    started = last_progress = time.monotonic()
+    profile_initialized = False
+    most_files = 0
+    print('Starting VSIX installation in the isolated editor profile.', flush=True)
+    with subprocess.Popen(command, env=env) as process:
+        try:
+            while process.poll() is None:
+                now = time.monotonic()
+                has_index, count = install_progress(extensions, expected)
+                if has_index and not profile_initialized:
+                    # The CLI creates an empty index before extracting the VSIX.
+                    profile_initialized = True
+                    last_progress = now
+                    print(f'Observed the extension profile index after {now - started:.1f}s.', flush=True)
+                if count > most_files:
+                    if not most_files:
+                        print(f'Observed VSIX extraction after {now - started:.1f}s.', flush=True)
+                    most_files, last_progress = count, now
+                if now - started >= INSTALL_WALL_SECONDS:
+                    reason = f'reached its {INSTALL_WALL_SECONDS}s total limit'
+                elif now - last_progress >= INSTALL_IDLE_SECONDS:
+                    reason = (f'was still running after {INSTALL_IDLE_SECONDS}s without install progress'
+                              if profile_initialized or most_files else
+                              f'did not initialize the profile or extract files within {INSTALL_IDLE_SECONDS}s')
+                else:
+                    time.sleep(1)
+                    continue
+                if process.poll() is None:
+                    raise TimeoutError(f'{extensions}: VSIX installer {reason} '
+                                       f'({most_files}/{len(expected)} package files observed)')
+            if process.returncode:
+                raise subprocess.CalledProcessError(process.returncode, command)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+    print(f'VSIX installer exited successfully after {time.monotonic() - started:.1f}s.', flush=True)
 
 
 def read_if_present(path):
@@ -118,9 +177,12 @@ def run_group(exe, package, scratch, group, environment):
     cli=exe.parent/'resources'/'app'/'out'/'cli.js'
     if not cli.is_file():
         cli=max(exe.parent.glob('*/resources/app/out/cli.js'),key=lambda f:f.stat().st_mtime)
-    subprocess.run([str(exe),str(cli),*args[1:],'--install-extension',str(package),'--force'],env={**env,'ELECTRON_RUN_AS_NODE':'1'},check=True,timeout=90)
-    installed=next(extensions.glob('codefactory-tools.codefactory-editor-*'))
     with zipfile.ZipFile(package) as archive:
+        expected = {name.removeprefix('extension/') for name in archive.namelist()
+                    if name.startswith('extension/') and not name.endswith('/')}
+        install_vsix([str(exe),str(cli),*args[1:],'--install-extension',str(package),'--force'],
+                     {**env,'ELECTRON_RUN_AS_NODE':'1'}, extensions, expected)
+        installed=next(extensions.glob('codefactory-tools.codefactory-editor-*'))
         for member in archive.namelist():
             if member.startswith('extension/') and not member.endswith('/'):
                 actual=(installed/member[len('extension/'):]).read_bytes()
