@@ -787,7 +787,7 @@ function createAttachmentChips(by, post, review) {
       const remote = tab.windowId !== localTabs[0]?.windowId;
       const status = [current && "Current",tab.status || (tab.running && "Running") || unreadStatus(tab),
         tab.draft && "Draft"].filter(Boolean).join(" · ");
-      const context = [remote && "Window "+tab.windowId,tab.project || "Without a project",tab.tree,tab.folder].filter(Boolean).join(" · ");
+      const context = [remote && "Window "+tab.windowId,tab.project || "Standalone chats",tab.tree,tab.folder].filter(Boolean).join(" · ");
       const searchable = (tab.title+" "+context+" "+status).toLowerCase();
       if (!terms.every(term=>searchable.includes(term))) continue;
       const item = document.createElement("li"), detail = document.createElement("small");

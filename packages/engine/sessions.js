@@ -27,10 +27,20 @@ async function location(home, workspace) {
   return { root, dir: path.join(home, "sessions", key) };
 }
 
-// Keep the sidebar fields together on the first line of the same atomic JSON
-// manifest, so even a cold sidebar can list chats without loading transcripts.
-function serializeManifest({sessionId,title,updatedAt,outcome,promptDraft,firstDraftTitle,firstDraftEmpty,attentionAt,attentionHeader,...body}) {
-  const header = JSON.stringify({sessionId,title,updatedAt,...(outcome && {outcome}),attentionHeader:true,...(attentionAt && {attentionAt}),
+function recordedLineChanges(edits,sessionId) {
+  let added=0, removed=0;
+  for (const edit of edits || []) {
+    if (edit.ownerSessionId && edit.ownerSessionId !== sessionId) continue;
+    if (edit.pending || !edit.lineChanges) return;
+    added+=edit.lineChanges.added;
+    removed+=edit.lineChanges.removed;
+  }
+  return added || removed ? {added,removed} : undefined;
+}
+
+// Keep sidebar fields in the atomic header so listing never loads a transcript.
+function serializeManifest({sessionId,title,updatedAt,outcome,promptDraft,firstDraftTitle,firstDraftEmpty,attentionAt,attentionHeader,replyModel,lineChanges,...body}) {
+  const header = JSON.stringify({sessionId,title,updatedAt,replyModel,lineChanges:recordedLineChanges(body.checkpointEdits,sessionId),...(outcome && {outcome}),attentionHeader:true,...(attentionAt && {attentionAt}),
     ...(promptDraft && {promptDraft:true}),...(firstDraftTitle && {firstDraftTitle,...(firstDraftEmpty && {firstDraftEmpty:true})})});
   return header.slice(0,-1) + ",\n" + JSON.stringify(body).slice(1);
 }
@@ -82,7 +92,7 @@ export async function listSessions(home, workspace, signal, needOutcome=false, i
     const display = await sidebarFields(snapshot,stem,header.firstDraftTitle || title);
     const reviewed = needOutcome && entries.has(stem+".reviewed") &&
       await fs.readFile(path.join(dir,stem+".reviewed"),"utf8") === updatedAt;
-    return { sessionId, ...display, updatedAt, ...(header.firstDraftTitle && {firstDraft:true}), ...(header.firstDraftEmpty && {firstDraftEmpty:true}),
+    return { sessionId, ...display, updatedAt, ...(header.replyModel && {replyModel:header.replyModel}), ...(header.lineChanges && {lineChanges:header.lineChanges}), ...(header.firstDraftTitle && {firstDraft:true}), ...(header.firstDraftEmpty && {firstDraftEmpty:true}),
       ...(promptDraft && {promptDraft:true}), ...(archived && {archived:true}),
       ...(needOutcome && {outcome,reviewed}) };
   }

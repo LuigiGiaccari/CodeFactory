@@ -94,12 +94,12 @@
     </details>
   </section>
   <section id="sideConversationPane" class="side-pane" aria-label="Workspace conversations">
+    <button id="new" type="button" aria-label="New chat" title="Start a standalone chat">New chat</button>
     <div class="side-heading side-history-heading">
       <h2 id="sideHistoryHeading">Chats</h2>
       <div class="side-actions">
         <button id="sideActiveFilter" type="button" aria-pressed="false" aria-controls="sideHierarchy" title="Show only open conversations">Active <span id="sideActiveCount"></span></button>
         <button id="sideFilterToggle" type="button" aria-label="Search conversations" title="Search conversations (Ctrl+Shift+F)" aria-keyshortcuts="Control+Shift+F" aria-controls="sideSearch" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
-        <button id="new" type="button" aria-label="New conversation without a project" title="New conversation without a project">New</button>
       </div>
     </div>
     <div id="sideSearch" hidden>
@@ -126,14 +126,16 @@
         <p id="sideAttentionEmpty" class="side-muted" role="status" hidden></p>
       </details>
       <p id="sideActiveEmpty" class="side-muted" role="status" hidden>No active conversations.</p>
+      <details id="sidePins" open hidden>
+        <summary>Pinned</summary>
+        <ul id="sidePinnedList" class="side-session-list" aria-label="Pinned conversations"></ul>
+        <ul id="sideScopedPins" class="side-session-list" aria-label="Pinned chats from other folders"></ul>
+      </details>
       <section id="sideSections" aria-labelledby="sideSectionsHeading" hidden>
         <h3 id="sideSectionsHeading">Sections</h3>
         <div id="sideSectionGroups"></div>
       </section>
-      <section aria-labelledby="sideGroupsHeading">
-        <h3 id="sideGroupsHeading">Projects</h3>
-        <div id="sideGroups"></div>
-      </section>
+      <div id="sideGroups" role="group" aria-label="Chats by project"></div>
       <details id="sideArchive" hidden>
         <summary>Archived chats</summary>
         <ul id="sideArchiveRows" aria-label="Archived conversations"></ul>
@@ -142,8 +144,6 @@
     </div>
     <div id="sideFilteredHistory"></div>
     <div id="sideLocalHistory">
-      <h4 id="sidePinnedHeading" hidden>Pinned</h4>
-      <ul id="sidePinnedList" class="side-session-list" aria-label="Pinned conversations" hidden></ul>
       <ul id="sideSessionList" class="side-session-list" aria-label="Saved conversations"></ul>
     </div>
     <p id="sideOrganizeStatus" class="side-muted" role="alert"></p>

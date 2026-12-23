@@ -290,7 +290,7 @@ module.exports = async function verifyProjects(app,page,home) {
   assert.equal(await page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"reference pressure");
   await page.keyboard.press("Control+Shift+f");
   await globalInput.fill("archived compass");
-  await matchLocation.filter({hasText:"Without a project"}).waitFor();
+  await matchLocation.filter({hasText:"Standalone chats"}).waitFor();
   await globalInput.press("Enter");
   await page.locator('#chat article.search-hit:focus').getByText("The archived compass is brass.",{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),"archived compass");
@@ -325,7 +325,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await require("./pr-watchlist-flow.cjs")(app,page);
   await page.locator("#sideConversations").click();
   const drawing = page.locator("#sideSessionList").getByRole("button",{name:"Compare the drawing specification",exact:true});
-  await drawing.locator('[data-label="Reply read"]').waitFor();
+  await drawing.locator('[data-label="Reply read"]').waitFor({state:"attached"});
   const attention = page.locator("#sideAttentionReview");
   await attention.locator("summary").press("Enter");
   await page.locator("#sideAttentionFilter").selectOption("complete");
@@ -340,7 +340,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await mark.waitFor({state:"detached"});
   await page.locator("#sideAttentionFilter").selectOption("all");
   await attention.locator("summary").press("Enter");
-  await drawing.locator('[data-label="Reviewed"]').waitFor();
+  await drawing.locator('[data-label="Reviewed"]').waitFor({state:"attached"});
   await page.locator("#prompt").fill("wait");
   await page.locator("#send").click();
   await page.locator("#chat").getByText("pending",{exact:true}).waitFor({state:"attached"});

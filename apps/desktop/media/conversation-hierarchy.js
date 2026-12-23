@@ -81,7 +81,17 @@ function showSidebarPin(button,pinned) {
   button.setAttribute("aria-description",description ? description+" · Pinned" : "Pinned");
 }
 
-function showSidebarStatus(button,row,draftHelp="",updated="") {
+const sidebarRelativeTime = new Intl.RelativeTimeFormat(undefined,{numeric:"auto",style:"narrow"});
+function sidebarTime(value) {
+  const date = new Date(value), elapsed = (date.getTime()-Date.now()) / 1000;
+  if (!Number.isFinite(elapsed)) return;
+  for (const [unit,size] of [["year",31536000],["month",2592000],["week",604800],["day",86400],["hour",3600],["minute",60]]) {
+    if (Math.abs(elapsed) >= size) return sidebarRelativeTime.format(Math.trunc(elapsed/size),unit);
+  }
+  return "Just now";
+}
+
+function showSidebarStatus(button,row,draftHelp="",location="") {
   const live = {"Running":"running","Approval needed":"waiting","Answer needed":"waiting"};
   const outcomes = {complete:row.unread ? ["unread",row.unread === "manual" ? "Marked unread" : "Unread reply"] : ["complete",row.reviewed ? "Reviewed" : "Reply read"],
     failed:["failed","Failed"],cancelled:["stopped","Stopped"]};
@@ -94,8 +104,10 @@ function showSidebarStatus(button,row,draftHelp="",updated="") {
     status = document.createElement("span");
     status.className = "side-row-status";
     status.setAttribute("aria-hidden","true");
-    button.prepend(status);
+    button.append(status);
   }
+  const quiet = ["saved","open","complete"].includes(symbol);
+  status.hidden = quiet || (symbol === "draft" && !!draftHelp);
   const existing = status.firstElementChild;
   if (existing?.dataset.status !== symbol) {
     const icon = sidebarGlyph("status-"+symbol);
@@ -104,11 +116,50 @@ function showSidebarStatus(button,row,draftHelp="",updated="") {
     if (existing) existing.replaceWith(icon);
     else status.append(icon);
   }
-  // Chats already has a visible marker. Project rows use the status label.
-  if (symbol === "draft" && draftHelp) delete status.dataset.label;
-  else status.dataset.label = label;
+  status.dataset.label = label;
+  let meta = button.querySelector(".side-chat-meta");
+  if (!meta) {
+    meta = document.createElement("span");
+    meta.className = "side-chat-meta";
+    button.append(meta);
+  }
+  const time = sidebarTime(row.updatedAt);
+  const updated = time ? new Date(row.updatedAt).toLocaleString() : "";
+  const marker = button.querySelector(".side-draft-marker");
+  const signature = JSON.stringify([symbol,label,!!draftHelp,marker?.textContent,row.replyModel,location,row.lineChanges,time,updated]);
+  if (meta.dataset.signature !== signature || !meta.contains(status) || (marker && !meta.contains(marker))) {
+    const parts = [status];
+    if (marker) parts.push(marker);
+    for (const value of [location,row.replyModel].filter(Boolean)) {
+      const field = document.createElement("span");
+      field.className = "side-chat-context";
+      field.textContent = value;
+      parts.push(field);
+    }
+    if (row.lineChanges) {
+      const counts = document.createElement("span");
+      counts.className = "side-chat-changes";
+      counts.title = "Recorded lines added and removed across edits in this chat";
+      for (const [kind,sign] of [["added","+"],["removed","−"]]) {
+        const count = document.createElement("span");
+        count.className = "side-lines-"+kind;
+        count.textContent = sign+row.lineChanges[kind];
+        counts.append(count);
+      }
+      parts.push(counts);
+    }
+    if (time) {
+      const stamp = document.createElement("time");
+      stamp.dateTime = row.updatedAt;
+      stamp.title = updated;
+      stamp.textContent = time;
+      parts.push(stamp);
+    }
+    meta.replaceChildren(...parts);
+    meta.dataset.signature = signature;
+  }
   const description = draftHelp && (live[row.status] || symbol === "unread") ? label+" · "+draftHelp : draftHelp || label;
-  button.setAttribute("aria-description",updated ? description+" · Updated "+updated : description);
+  button.setAttribute("aria-description",[description,location,row.replyModel,row.lineChanges && (row.lineChanges.added+" lines added, "+row.lineChanges.removed+" removed across recorded edits"),updated && "Updated "+updated].filter(Boolean).join(" · "));
   if (draftHelp) button.removeAttribute("title");
   else button.title = [button.getAttribute("aria-label"),label,row.folder,row.treeLabel].filter(Boolean).join(" · ");
   showSidebarUnread(button,row.unread);
@@ -397,8 +448,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       open.setAttribute("aria-label",title);
       if (row.currentWindow) open.setAttribute("aria-current","true");
       else open.removeAttribute("aria-current");
-      showSidebarStatus(open,row);
-      showSidebarPin(open,row.pinned);
+      showSidebarStatus(open,row,"",pinLocation(row,row.projectId));
       if (row.sessionId) {
         const actionState = JSON.stringify([row.projectId,row.folder,row.treeId,row.sessionId,title,row.pinned,
           row.updatedAt,row.reviewed,row.outcome,row.status,row.unread,row.section,row.sidebarProjectId]);
@@ -423,7 +473,12 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     return row.sidebarProjectId === null || projects.some(project=>project.id === row.sidebarProjectId) ? row.sidebarProjectId : owner;
   }
   function isLocalRow(row) {
-    return !row.section && filingProject(row,projectId) === projectId && (!activeOnly || activeLocal.has(row.sessionId));
+    return (row.pinned || (!row.section && filingProject(row,projectId) === projectId)) && (!activeOnly || activeLocal.has(row.sessionId));
+  }
+  function pinLocation(row,owner=projectId) {
+    if (!row.pinned) return "";
+    const project = projects.find(project=>project.id === filingProject(row,owner));
+    return row.section || project?.name || "Standalone chats";
   }
   function savedRows() {
     return [...(snapshot.unassigned || []),...snapshot.projects.flatMap(project=>project.sessions)];
@@ -439,14 +494,19 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     by("sideActiveCount").textContent = String(snapshot.active.length);
     by("sideActiveEmpty").hidden = !activeOnly || !!snapshot.active.length;
     const projectRows = new Map(snapshot.projects.map(project=>[project.id,project]));
-    const all = [{id:null,name:"Without a project",sessions:snapshot.unassigned},...projects.map(project=>({
+    const all = [{id:null,name:"Standalone chats",sessions:snapshot.unassigned},...projects.map(project=>({
       ...projectRows.get(project.id),id:project.id,name:project.name
     }))];
     const byProject = new Map(), bySection = new Map();
     // A first turn can request approval before it has a persisted session. Keep
     // that live row available in the same project until history catches up.
     const conversations = activeOnly ? snapshot.active : [...savedRows(),...snapshot.active.filter(row=>!row.sessionId)];
+    const pins = [];
     for (const row of conversations) {
+      if (row.pinned) {
+        if (!row.currentWorkspace || !by("sidePinnedList").querySelector('[data-session-id="'+CSS.escape(row.sessionId)+'"]')) pins.push(row);
+        continue;
+      }
       const groups = row.section ? bySection : byProject;
       const key = row.section || filingProject(row,row.projectId);
       if (!groups.has(key)) groups.set(key,[]);
@@ -507,7 +567,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     }
     const ids = new Set(all.map(project=>project.id));
     for (const [id,state] of states) if (!ids.has(id)) { state.group.remove(); states.delete(id); }
-    by("sideGroupsHeading").hidden = activeOnly && !byProject.size;
+    updateRows(by("sideScopedPins"),sortRows(pins));
+    by("sidePins").hidden = !pins.length && !by("sidePinnedList").childElementCount;
   }
-  return {setSetup,setWorkspace,refresh,setVisible,render,status:id=>localStatuses.get(id),destinations,isLocalRow};
+  return {setSetup,setWorkspace,refresh,setVisible,render,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation};
 }

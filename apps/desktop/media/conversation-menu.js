@@ -199,7 +199,7 @@ function createConversationMenu({by,api,workspace,hierarchy,openName,errorText})
     const {session,target} = current;
     const owner = Object.hasOwn(target,"projectId") ? target.projectId : projectId;
     const filed = Object.hasOwn(session,"sidebarProjectId") ? session.sidebarProjectId : owner;
-    submenu(event.currentTarget,[{id:null,name:"Without a project"},...projects].map(({id,name})=>
+    submenu(event.currentTarget,[{id:null,name:"Standalone chats"},...projects].map(({id,name})=>
       [name,() => run("moveProject",{destinationProjectId:id}),id === filed]));
   };
   by("sideSectionAction").onclick = event => {
