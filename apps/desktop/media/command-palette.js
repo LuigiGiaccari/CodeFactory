@@ -30,6 +30,7 @@
       ["attachHighlighted","Attach highlighted lines","attachment selected lines snippet excerpt file preview","Select lines in a file first."],
       ["manageSchedule","Scheduled follow-up","schedule later reminder",conversation],
       ["newConversationTab","New conversation tab","open concurrent chat"],
+      ["switchConversationTab","Search open tabs","switch conversation running approval draft ctrl+tab","Open a second conversation tab."],
       ["importChat","Import conversation","chat history"],
       ["models","Choose model","model picker"],
       ["writingTools","Writing tools","composer options writing tools"],

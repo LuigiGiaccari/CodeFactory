@@ -87,6 +87,11 @@ function mentionAttachmentLinks(by,post,draft) {
       sync();
       const item=records.find(item=>item.id===message.replacedId);
       if (!item) return;
+      if (message.updatedSource) {
+        item.id=message.replacementId;
+        save();
+        return;
+      }
       records=records.filter(link=>link!==item);
       if (item.at!==null && item.token!==message.reference)
         replace(item.at,item.at+item.token.length,message.reference || "");
@@ -250,7 +255,7 @@ function composerMentions(by,post,links,draft) {
 function attachmentControls(by,post,draft) {
   const click=(id,fn)=>{by(id).onclick=fn;};
   const say=(dialog,text)=>{by(dialog).querySelector("[role=status]").textContent=text;};
-  let items=[],sourceToken,resultToken,matches=[],pendingQuery,conversationKey;
+  let items=[],sourceToken,resultToken,matches=[],pendingQuery,conversationKey,previewRequest=0;
   const chosen=()=>matches[Number(by("contextResults").value)];
   const links=mentionAttachmentLinks(by,post,draft);
   const mentions=composerMentions(by,post,links,draft);
@@ -286,6 +291,8 @@ function attachmentControls(by,post,draft) {
     say("editorContextDialog","Searching…");post("queryContext",{query,request:pendingQuery,conversationKey});
   }
   function clearPreview() {
+    previewRequest++;
+    chips?.showSourceStatus();
     by("attachmentImage").hidden=true;
     by("attachmentImage").removeAttribute("src");
     by("attachmentText").textContent=by("attachmentInfo").textContent="";
@@ -295,7 +302,7 @@ function attachmentControls(by,post,draft) {
     clearPreview();
     chips?.syncReview();
     const id=by("pendingAttachments").value;
-    if (id) post("attachmentPreview",{id});
+    if (id) post("attachmentPreview",{id,request:previewRequest});
   }
   function list(selected=by("pendingAttachments").value) {
     const select=by("pendingAttachments");
@@ -364,9 +371,11 @@ function attachmentControls(by,post,draft) {
         by("attachment").textContent=m.name || "";
         by("reviewAttachments").hidden=!items.length;
       }
-      if (by("attachmentsDialog").open) list();
+      if (by("attachmentsDialog").open) list(m.updatedSource ? m.replacementId : undefined);
     } else if (m.type==="attachmentThumbnail") {
       chips?.thumbnail(m);
+    } else if (m.type==="attachmentSource" && by("attachmentsDialog").open && m.id===by("pendingAttachments").value && m.request===previewRequest) {
+      chips?.showSourceStatus(m);
     } else if (m.type==="attachmentPreview" && by("attachmentsDialog").open && m.id===by("pendingAttachments").value) {
       if (m.image) {
         by("attachmentImage").src=m.image;by("attachmentImage").alt=m.name;

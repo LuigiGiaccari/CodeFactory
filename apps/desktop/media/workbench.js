@@ -171,6 +171,42 @@ function createAttachmentChips(by, post, review) {
   const choices = by("attachmentChoices");
   const textPreview=attachmentTextPreview(by("attachmentText"),by("attachmentSource"),by("attachmentMarkdown"));
   const compact = matchMedia("(max-width: 700px)");
+  const compare=by("compareAttachment"), keep=by("keepAttachment"), updateSource=by("updateAttachment");
+  function showComparison(open) {
+    by("attachmentCurrentText").classList.toggle("attachment-prose",by("attachmentText").classList.contains("attachment-prose"));
+    by("attachmentSavedHeading").hidden=by("attachmentOnDisk").hidden=!open;
+    compare.setAttribute("aria-expanded",String(open));
+    compare.textContent=open ? "Hide comparison" : "Compare";
+    if (open && !by("attachmentSource").hidden && by("attachmentText").hidden) by("attachmentSource").click();
+  }
+  compare.onclick=()=>showComparison(by("attachmentOnDisk").hidden);
+  function showSourceStatus(result) {
+    const bar=by("attachmentSourceReview");
+    const status=result?.status;
+    if (bar.contains(document.activeElement)) focusReview();
+    bar.hidden=!status;
+    bar.dataset.status=status || "";
+    const descriptions={current:"Matches file on disk",changed:"File changed on disk",kept:"Original kept",
+      unavailable:"Source unavailable. The attached copy is preserved.",failed:"Could not save this update. Reopen the preview to retry."};
+    by("attachmentSourceStatus").textContent=result?.changedAgain ? "File changed again. Review the latest copy." : descriptions[status] || "";
+    const changed=status==="changed" || status==="kept";
+    keep.hidden=status!=="changed";
+    compare.hidden=updateSource.hidden=!changed;
+    showComparison(false);
+    const image=by("attachmentCurrentImage");
+    image.hidden=!result?.image;
+    if (result?.image) image.src=result.image;
+    else image.removeAttribute("src");
+    by("attachmentCurrentText").textContent=result?.text || "";
+    by("attachmentCurrentText").hidden=!!result?.image;
+    if (!changed) return;
+    const {id,request,revision}=result;
+    keep.disabled=updateSource.disabled=false;
+    keep.onclick=updateSource.onclick=event=>{
+      keep.disabled=updateSource.disabled=true;
+      post("resolveAttachmentSource",{id,request,revision,keep:event.currentTarget===keep});
+    };
+  }
   function syncReview() {
     const count = picker.options.length, current = picker.selectedOptions[0];
     if (!current) return;
@@ -198,7 +234,8 @@ function createAttachmentChips(by, post, review) {
       const label=document.createElement("label"), radio=document.createElement("input"), text=document.createElement("span");
       radio.type="radio"; radio.name="attachmentChoice"; radio.value=option.value;
       label.title=option.textContent; radio.setAttribute("aria-label",option.textContent);
-      option.label=option.textContent.slice(prefix.length);
+      // Avoid stripping the filename and leaving only "1) · lines 38–38".
+      option.label=option.textContent.includes(" (attachment ") ? option.textContent : option.textContent.slice(prefix.length);
       text.textContent=option.label;
       radio.checked=option.selected;
       radio.onchange=()=>{picker.value=radio.value;picker.dispatchEvent(new Event("change"));};
@@ -295,7 +332,7 @@ function createAttachmentChips(by, post, review) {
     canvas.setAttribute("aria-hidden", "true");
     chip.querySelector(".attachment-symbol")?.replaceWith(canvas);
   }
-  return {update,thumbnail,syncReview,listReview,focusReview,textPreview};
+  return {update,thumbnail,syncReview,listReview,focusReview,textPreview,showSourceStatus};
 }
 
 (() => {
@@ -330,6 +367,7 @@ function createAttachmentChips(by, post, review) {
   usageDialog.querySelector(".usage-overview").after(by("providerBudgetInline"));
   by("usageTokenDetails").querySelector("summary").after(by("usageMix"));
   const historyStats=by("inferenceHistoryStats");
+  by("inferenceModel").before(by("inferenceOrder"));
   historyStats.append(by("insightStart").closest("dl"),by("inferenceTotals"),by("inferenceMix"));
   by("inferenceHistoryFull").after(historyStats);
   by("inferenceDetails").before(by("selectedInference"));
@@ -577,16 +615,80 @@ function createAttachmentChips(by, post, review) {
   const add = document.getElementById("newConversationTab"), title = document.querySelector(".conversation-title-row");
   const transcript = document.getElementById("chat"), main = document.querySelector("main");
   const prompt = document.getElementById("prompt"), tip = document.getElementById("conversationTabTip");
-  let tabLocation, previousDraftTitle, hasSavedTitle;
+  const switcher = document.getElementById("tabSwitcher"), showTabs = document.getElementById("switchConversationTab");
+  const query = document.getElementById("tabQuery"), choices = document.getElementById("tabChoices");
+  function highlight(choice) {
+    choices.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected","false");
+    if (!choice) return query.removeAttribute("aria-activedescendant");
+    choice.setAttribute("aria-selected","true");
+    query.setAttribute("aria-activedescendant",choice.id);
+    choice.scrollIntoView({block:"nearest"});
+  }
+  function renderChoices() {
+    const previous = query.getAttribute("aria-activedescendant");
+    const terms = query.value.toLowerCase().trim().split(/\s+/);
+    choices.replaceChildren();
+    for (const group of bar.children) {
+      const tab = group.firstElementChild, current = group.dataset.id === bar.dataset.current;
+      const status = [current && "Current",group.dataset.status].filter(Boolean).join(" · ");
+      const searchable = (tab.title+" "+status).toLowerCase();
+      if (!terms.every(term=>searchable.includes(term))) continue;
+      const item = document.createElement("li"), detail = document.createElement("small");
+      item.id = "tabChoice-"+group.dataset.id;
+      item.setAttribute("role","option");
+      item.setAttribute("aria-current",String(current));
+      item.setAttribute("aria-selected","false");
+      detail.textContent = status;
+      item.append(group.dataset.title,detail);
+      item.onclick = () => { switcher.close(); tab.click(); };
+      choices.append(item);
+    }
+    document.getElementById("tabEmpty").hidden = !!choices.childElementCount;
+    highlight((previous && document.getElementById(previous)) || choices.querySelector('[aria-current=true]') || choices.firstElementChild);
+  }
+  showTabs.onclick = () => {
+    query.value = "";
+    query.removeAttribute("aria-activedescendant");
+    switcher.showModal();
+    renderChoices();
+  };
+  query.oninput = renderChoices;
+  query.onkeydown = event => {
+    if (event.isComposing || !["Enter","ArrowDown","ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    const item = choices.querySelector('[aria-selected=true]');
+    if (event.key === "Enter") item?.click();
+    else if (event.key === "ArrowDown") highlight(item?.nextElementSibling || choices.firstElementChild);
+    else highlight(item?.previousElementSibling || choices.lastElementChild);
+  };
+  document.addEventListener("keydown",event=>{
+    if (!event.ctrlKey || event.altKey || event.metaKey || event.isComposing || showTabs.hidden ||
+        document.querySelector("dialog[open], :popover-open:not([popover=manual])")) return;
+    if (event.shiftKey && event.key.toLowerCase()==="a") {
+      event.preventDefault();
+      showTabs.click();
+    } else if (event.key==="Tab") {
+      event.preventDefault();
+      const current = bar.querySelector('[data-id="'+bar.dataset.current+'"]');
+      const next = event.shiftKey ? current.previousElementSibling || bar.lastElementChild :
+        current.nextElementSibling || bar.firstElementChild;
+      next.firstElementChild.click();
+    }
+  });
+  let tabLocation, previousDraftTitle, hasSavedTitle, previousDraft;
   function reportDraftTitle() {
-    if (!tabLocation || hasSavedTitle) return;
-    const firstLine = prompt.value.trimStart().split(/\r?\n/,1)[0].trim();
+    if (!tabLocation) return;
+    const draft = !!prompt.value.trim() || !!document.querySelector("#attachment button, #pastedText summary");
+    const firstLine = hasSavedTitle ? "" : prompt.value.trimStart().split(/\r?\n/,1)[0].trim();
     const value = firstLine.length > 160 ? firstLine.slice(0,159)+"…" : firstLine;
-    if (value === previousDraftTitle) return;
+    if (value === previousDraftTitle && draft === previousDraft) return;
+    previousDraft = draft;
     previousDraftTitle = value;
-    api.postMessage({type:"draftTabTitle",conversationKey:tabLocation,title:value});
+    api.postMessage({type:"draftTabTitle",conversationKey:tabLocation,title:value,draft});
   }
   document.addEventListener("draft-input",reportDraftTitle);
+  const draftObserver = new MutationObserver(reportDraftTitle);
+  for (const id of ["attachment","pastedText"]) draftObserver.observe(document.getElementById(id),{childList:true});
   function showTabTip(tab) {
     if (!tab?.matches('[role="tab"]:focus-visible') || !tab.closest(".draft-tab")) {
       tip.hidePopover();
@@ -730,6 +832,8 @@ function createAttachmentChips(by, post, review) {
       group.classList.toggle("draft-tab",tab.draft);
       const unreadLabel = unread && (tab.markedUnread ? "Marked unread" : "Unread reply");
       select.title = [tab.title,tab.draft && "Unsent draft",tab.status || unreadLabel].filter(Boolean).join(" · ");
+      group.dataset.title = tab.title;
+      group.dataset.status = [tab.status || (tab.running && "Running") || unreadLabel,tab.hasDraft && "Draft"].filter(Boolean).join(" · ");
       select.setAttribute("aria-label",select.title);
       group.classList.toggle("running",tab.running);
       dismiss.hidden = !selected || tabs.length === 1;
@@ -738,6 +842,8 @@ function createAttachmentChips(by, post, review) {
       dismiss.title = tab.running ? "Stop the turn before closing this tab" : "Close conversation tab";
     }
     for (const group of previous.values()) group.remove();
+    showTabs.hidden = tabs.length < 2;
+    if (switcher.open) renderChoices();
     updateTabStrip();
     markSelected();
     if (switched && current === message.active) revealCurrentTab();

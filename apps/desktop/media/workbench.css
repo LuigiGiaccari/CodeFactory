@@ -522,6 +522,14 @@ body > main {
 .attachment-preview-content .reply-markdown h4 { font-size:1.2em }
 #attachmentInfo { margin:0 0 8px; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
 #attachmentInfo:empty, .attachment-review-preview p:empty { display:none }
+#attachmentSourceReview:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0 10px }
+#attachmentSourceStatus { flex:1 1 130px; font:500 var(--type-control) var(--ui); color:var(--secondary) }
+#attachmentSourceReview[data-status="changed"] #attachmentSourceStatus { color:var(--review-error) }
+#compareAttachment[aria-expanded=true] { border-color:var(--accent); background:var(--side-selected) }
+#updateAttachment { color:var(--accent); border-color:var(--accent) }
+.attachment-review-preview h4 { font:600 var(--type-control) var(--ui); margin:12px 0 6px }
+.attachment-review-preview:has(#attachmentOnDisk:not([hidden])) .attachment-preview-content { max-height:24vh }
+#attachmentCurrentImage { max-width:100%; height:auto }
 @media (max-width:700px) {
   #pendingAttachments { display:block }
   #attachmentChoices { display:none }
@@ -562,6 +570,7 @@ body > main {
 #insightsDialog .inference-section { container-type:inline-size }
 #insightsDialog .inference-section .summary-header { justify-content:flex-start; gap:6px 8px; margin:4px 0 }
 #inferenceHeading { margin:0 auto 0 0; font:600 var(--type-control) var(--ui) }
+#inferenceOrder { max-width:100% }
 #selectedInference { margin-top:10px; padding:8px 12px; background:var(--field); border-radius:6px }
 #selectedInference h4 { margin:0; font:600 var(--type-control) var(--ui) }
 #insightsDialog #selectedInference dl { grid-template-columns:2fr repeat(4,minmax(0,1fr)); margin:6px 0 0; gap:6px 12px }
@@ -575,6 +584,7 @@ body > main {
 }
 #inferenceRowHead { color:var(--secondary); font:500 var(--type-meta) var(--ui); border-bottom:1px solid var(--side-edge) }
 #inferenceChart[data-layout=rows] { display:grid; min-height:0; gap:0; overflow:visible; padding:0 }
+#inferenceChart[data-ranked=true][data-layout=rows] { max-height:min(34dvh,260px); overflow-y:auto; scrollbar-gutter:stable }
 #inferenceChart[data-layout=rows] button { justify-content:stretch; width:100%; min-height:36px; height:auto; border:1px solid transparent; background:transparent; color:var(--text); font:400 var(--type-control) var(--ui) }
 #inferenceChart[data-layout=rows] button:hover { background:var(--hover) }
 #inferenceChart[data-layout=rows] button[aria-pressed=true] { outline:0; background:color-mix(in srgb,var(--accent) 15%,var(--surface)); border-inline-start:2px solid var(--accent) }
@@ -928,6 +938,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #conversationTabBar,#openConversationTabs,#openConversationTabs > span { display:flex; align-items:center; flex:0 1 auto; min-width:0 }
 #conversationTabBar { min-width:min(9rem,65%) }
 #openConversationTabs { overflow-x:auto; scrollbar-width:thin }
+#switchConversationTab:not([hidden]) { display:grid; place-items:center; flex:none; width:28px; height:30px }
 #conversationTabTip { position:fixed; inset:auto; margin:0; max-width:min(32rem,calc(100vw - 12px)); padding:5px 9px;
   border:1px solid var(--side-edge); border-radius:4px; background:var(--surface); color:var(--fg); overflow-wrap:anywhere; pointer-events:none }
 #conversationTabBar button { min-height:28px; border:0; background:transparent; color:var(--secondary); border-radius:4px }

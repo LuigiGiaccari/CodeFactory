@@ -338,6 +338,27 @@ function gitReviewControls(by,post) {
 
 function inferenceHistory(by,desktop) {
   const selector=by("inferenceModel"), chart=by("inferenceChart"), failed=by("failedInferences");
+  const order=desktop ? by("inferenceOrder") : null;
+  let rankStart,rankedCount,currencyList;
+  function updateOrders() {
+    if (!order?.options) return;
+    const currencies=(cost?.currencies || []).map(group=>group.currency).sort();
+    const key=currencies.join(",");
+    if (currencyList===key) return;
+    currencyList=key;
+    const previous=order.value;
+    while (order.options.length>3) order.remove(3);
+    for (const currency of currencies) {
+      const label=currencies.length>1 ? "Most expensive · "+currency : "Most expensive";
+      order.add(new Option(label,"cost:"+currency));
+    }
+    if (!currencies.length) {
+      const unknown=new Option("Most expensive (no prices)","unpriced");
+      unknown.disabled=true;
+      order.add(unknown);
+    }
+    if (previous.startsWith("cost:") && currencies.includes(previous.slice(5))) order.value=previous;
+  }
   const groups=[["read","Cache read"],["write","Cache write"],["input","Uncached input"],["output","Output"],["unclassified","Unclassified"]];
   const modelKey=model => model == null ? "unknown" : "model:"+model;
   const number=value=>Number.isFinite(value)?value.toLocaleString():"unreported";
@@ -427,6 +448,8 @@ function inferenceHistory(by,desktop) {
     by("inferenceJson").textContent=call ? JSON.stringify(call,null,2) : "";
   }
   function draw() {
+    updateOrders();
+    const ranked=!!order?.value;
     if (currentModels!==cost?.models) {
       const previous=selector.value;
       currentModels=cost?.models;
@@ -445,10 +468,12 @@ function inferenceHistory(by,desktop) {
       (sample?.input>0 ? (sample.hits/sample.input).toLocaleString(undefined,{style:"percent",maximumFractionDigits:1})+" cache hit rate" : "Cache hit rate unavailable") : "";
     by("inferenceMix").textContent=row?.calls ? breakdown(row.tokens,row.tokenMix,false).text : "";
     const matchingTotal=failedOnly ? failedCount : row?.calls;
-    const short=desktop && single.hidden && page.length>0 && matchingTotal<=6 && earlier==null && cursor==null;
+    const short=desktop && single.hidden && page.length>0 && (ranked || (matchingTotal<=6 && earlier==null && cursor==null));
+    chart.dataset.ranked=String(ranked);
+    chart.setAttribute("aria-label",ranked ? "Calls by "+order.selectedOptions[0].textContent : "Inferences in chronological order");
     chart.dataset.layout=short ? "rows" : "chart";
     by("inferenceRowHead").hidden=!short;
-    by("inferenceHeading").textContent=short ? "Recorded calls" : "Tokens per inference";
+    by("inferenceHeading").textContent=ranked ? "Ranked calls" : short ? "Recorded calls" : "Tokens per inference";
     const total=call=>groups.reduce((sum,[key])=>sum+(call.tokenMix?.[key] || 0),0);
     const peak=Math.max(1,...page.map(total));
     chart.replaceChildren();
@@ -484,12 +509,19 @@ function inferenceHistory(by,desktop) {
       button.onclick=()=>select(call);
       chart.append(button);
     }
-    select(page.find(call=>call.index===selected) ?? page.at(-1));
+    select(page.find(call=>call.index===selected) ?? (ranked ? page[0] : page.at(-1)));
     by("inferencePage").textContent=loadingFilter ? "Loading calls…" : page.length ? "Calls "+page[0].index+"–"+page.at(-1).index+
       (selector.value || failedOnly ? " · "+number(page.length)+" of "+number(matchingTotal)+" matching "+(matchingTotal===1 ? "call" : "calls") : "") :
       failedOnly ? "No failed calls for this selection." : selector.value ? "No individual calls for this model." : "No individual calls recorded.";
     by("olderInferences").hidden=earlier==null;
     by("newerInferences").hidden=!back.length;
+    by("olderInferences").textContent=ranked ? "Next page" : "Earlier calls";
+    by("newerInferences").textContent=ranked ? "Previous page" : "Newer calls";
+    if (ranked && !loadingFilter) {
+      by("inferencePage").textContent=page.length ?
+        "Rank "+rankStart+"–"+(rankStart+page.length-1)+" of "+rankedCount+" with recorded values" :
+        "No recorded values for this selection.";
+    }
   }
   chart.onkeydown=e=>{
     const vertical=chart.dataset.layout==="rows";
@@ -504,7 +536,8 @@ function inferenceHistory(by,desktop) {
   return {
     latest() { return cursor==null; },
     filter() {
-      return {...(failedOnly && {failures:true}),...(selector.value && {model:selector.value==="unknown" ? null : selector.value.slice(6)})};
+      return {...(order?.value && {order:order.value}),...(failedOnly && {failures:true}),
+        ...(selector.value && {model:selector.value==="unknown" ? null : selector.value.slice(6)})};
     },
     connect(fetchPage) {
       function reloadFilter() {
@@ -519,11 +552,18 @@ function inferenceHistory(by,desktop) {
         reloadFilter();
       };
       selector.onchange=reloadFilter;
+      if (order) order.onchange=reloadFilter;
       by("olderInferences").onclick=()=>fetchPage(earlier,"older");
       by("newerInferences").onclick=()=>fetchPage(back.at(-1),"newer");
     },
     setCost(value) { cost=value && !value.models && currentModels ? {...value,models:currentModels} : value; draw(); },
-    reset() { cost=currentModels=cursor=earlier=selected=undefined; back=[];page=[]; failedOnly=loadingFilter=false; selector.replaceChildren(new Option("All models",""));draw(); },
+    reset() {
+      cost=currentModels=cursor=earlier=selected=undefined;
+      if (order) order.value="";
+      back=[];page=[]; failedOnly=loadingFilter=false;
+      selector.replaceChildren(new Option("All models",""));
+      draw();
+    },
     filterError(message) { loadingFilter=false;draw();by("inferencePage").textContent=message; },
     show(m,direction) {
       loadingFilter=false;
@@ -531,6 +571,12 @@ function inferenceHistory(by,desktop) {
       else if (direction==="newer") back.pop();
       else back=[];
       if (m.cost) cost=m.cost;
+      rankStart=m.rankStart;
+      rankedCount=m.rankedCount;
+      if (order?.value && direction) {
+        selected=undefined;
+        chart.scrollTop=0;
+      }
       cursor=m.requestedBefore; earlier=m.before;page=m.inferences ?? [];draw();
     },
   };
@@ -581,6 +627,8 @@ function requestUsage(by,post,history,displayedEstimate) {
   function displayBudgetEdit() {
     const editing=editBaseline!==undefined;
     const saving=direction==="saveBudget";
+    const order=by("inferenceOrder");
+    if (order) order.disabled=saving;
     currency.disabled=amount.disabled=saving || (!loaded && !editing);
     discard.hidden=!editing;
     discard.disabled=saving;

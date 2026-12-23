@@ -55,6 +55,25 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await peer.getByRole("tab",{name:"New conversation",exact:true}).waitFor();
     await prompt.fill(title+"\n");
     await tab(title).waitFor();
+    const active=target=>target.waitForFunction(()=>{
+      const {active,current}=document.getElementById("openConversationTabs").dataset;
+      return active===current;
+    });
+    // A focused draft tab can have a passive tooltip open.
+    await tab(title).press("Control+Tab");
+    await active(page);
+    await page.locator("#prompt").press("Control+Shift+Tab");
+    await active(peer);
+    await prompt.press("Control+Shift+a");
+    await peer.locator("#tabQuery").fill("separate draft");
+    assert.equal(await peer.locator("#tabChoices li").count(),1);
+    await peer.locator("#tabQuery").press("Enter");
+    await active(page);
+    assert.equal(await page.locator("#prompt").inputValue(),other);
+    await page.locator("#switchConversationTab").click();
+    await page.locator("#tabChoices li").filter({hasText:title}).click();
+    await active(peer);
+    assert.equal(await prompt.inputValue(),title+"\n");
     await prompt.evaluate((element,text)=>{
       element.setSelectionRange(element.value.length,element.value.length);
       const data=new DataTransfer();

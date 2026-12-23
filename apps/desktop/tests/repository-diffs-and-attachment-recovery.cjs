@@ -196,6 +196,33 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await attached.waitFor();
     assert.equal(await attached.textContent(),"Shore observation number 1\n");
     console.log("Mixed attachments kept the original draft and small file, offered a line picker only for the eligible oversized text file and attached its selected line.");
+
+    const reopen=async()=>{
+      await page.locator("#closeAttachments").click();
+      await page.getByRole("button",{name:/^Preview .*observations\.txt/}).click();
+    };
+    const review=page.locator("#attachmentSourceStatus"), disk=page.locator("#attachmentCurrentText");
+    const update=page.locator("#updateAttachment");
+    await review.filter({hasText:"Matches file on disk"}).waitFor();
+    await fs.writeFile(long,"Revised reading\n"+text);
+    await reopen();
+    await page.locator("#compareAttachment").click();
+    assert.equal(await disk.textContent(),"Revised reading\n");
+    await page.locator("#keepAttachment").click();
+    await review.filter({hasText:"Original kept"}).waitFor();
+    await reopen();
+    await review.filter({hasText:"Original kept"}).waitFor();
+    await fs.writeFile(long,"Final reading\n"+text);
+    await update.click();
+    await review.filter({hasText:"changed again"}).waitFor();
+    assert.equal(await attached.textContent(),"Shore observation number 1\n");
+    await page.locator("#compareAttachment").click();
+    assert.equal(await disk.textContent(),"Final reading\n");
+    await update.click();
+    await review.filter({hasText:"Matches file on disk"}).waitFor();
+    assert.equal(await attached.textContent(),"Final reading\n");
+    assert.equal(await page.locator("#prompt").inputValue(),"Compare the counts.");
+    console.log("Compared a second-repository excerpt, kept the original, caught a second edit and updated only the selected attachment.");
   } finally {
     if (app) await app.close();
     await fs.rm(root,{recursive:true,force:true,maxRetries:4});
