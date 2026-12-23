@@ -647,7 +647,7 @@
   function returnToSearch() {
     openFilter();
     const group=searchResult?.groups.find(group=>searchGroupKey(group)===readingSearch.group);
-    if (group?.matches.findIndex(hit=>hit.index===readingSearch.index)>=2) expandedSearchGroups.add(readingSearch.group);
+    if (group?.matches.findIndex(hit=>hit.index===readingSearch.index)>0) expandedSearchGroups.add(readingSearch.group);
     renderSessions();
     const key=readingSearch.group+"."+readingSearch.index;
     const row=searchResults.querySelector('[data-search-key="'+CSS.escape(key)+'"]');
@@ -835,9 +835,10 @@
       const location = document.createElement("small");
       location.className = "side-match-location";
       const count = matchCount(group.matches) + Number(!!group.titleMatch);
-      location.textContent = [count + (count === 1 ? " match" : " matches"),group.projectName || "Without a project",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
+      const countLabel = count + (count === 1 ? " match" : " matches");
+      location.textContent = [group.projectName || "Without a project",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
       location.title = group.folder;
-      item.append(groupHeader,location);
+      item.append(groupHeader);
       function matchButton(hit) {
         const row = button("",() => openSearchHit(group,hit));
         row.className = "side-match";
@@ -853,28 +854,28 @@
         row.append(role,snippet);
         return row;
       }
-      item.append(...group.matches.slice(0,2).map(matchButton));
-      if (group.matches.length > 2) {
+      if (group.matches.length) item.append(matchButton(group.matches[0]));
+      if (group.matches.length > 1) {
         const more = document.createElement("details"), summary = document.createElement("summary");
         more.className = "side-more-matches";
         more.open = expandedSearchGroups.has(key);
         summary.dataset.searchKey = key+".more";
         if (summary.dataset.searchKey === oldFocus) refocus = summary;
-        const remaining = matchCount(group.matches.slice(2));
-        const moreLabel = "Show "+remaining+(remaining===1 ? " more match" : " more matches");
-        summary.textContent = more.open ? "Show fewer matches" : moreLabel;
+        const label = document.createElement("span");
+        label.textContent = countLabel;
+        summary.append(label,location);
+        summary.setAttribute("aria-label",countLabel+" in "+name);
         more.append(summary);
         function updateDisclosure() {
           if (!more.isConnected) return;
           if (more.open) expandedSearchGroups.add(key);
           else expandedSearchGroups.delete(key);
-          summary.textContent = more.open ? "Show fewer matches" : moreLabel;
-          if (more.open && !summary.nextElementSibling) more.append(...group.matches.slice(2).map(matchButton));
+          if (more.open && !summary.nextElementSibling) more.append(...group.matches.slice(1).map(matchButton));
         }
         more.ontoggle = updateDisclosure;
-        if (more.open) more.append(...group.matches.slice(2).map(matchButton));
+        if (more.open) more.append(...group.matches.slice(1).map(matchButton));
         item.append(more);
-      }
+      } else item.append(location);
       fragment.append(item);
     }
     return refocus;
@@ -895,7 +896,7 @@
       const last = previous.at(-1), first = results.groups[0];
       if (continuation && first && document.activeElement === searchMore) {
         focusNext = searchGroupKey(first) + (first.titleMatch ? "" : "."+first.matches[0].index);
-        if (last && searchGroupKey(last)===searchGroupKey(first) && last.matches.length>=2)
+        if (last && searchGroupKey(last)===searchGroupKey(first) && last.matches.length)
           expandedSearchGroups.add(searchGroupKey(first));
       }
       if (last && first && searchGroupKey(last) === searchGroupKey(first)) {

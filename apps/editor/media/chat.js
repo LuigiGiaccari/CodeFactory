@@ -428,7 +428,7 @@ function conversationCitation(label,target) {
     });
   }
   const mcpSettings = mcpServerControls(by, post, estimateDraft, confirmDiscard);
-  const routerSettings = routerSettingsControls(by, post, estimateDraft, confirmDiscard);
+  const routerSettings = routerSettingsControls(by, post, estimateDraft, confirmDiscard, !editor);
   let before;
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before,conversationKey:reportingKey});};
   const chat = by("chat"),

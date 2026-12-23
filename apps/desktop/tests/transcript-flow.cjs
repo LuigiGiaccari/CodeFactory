@@ -126,6 +126,21 @@ module.exports = async function verifyTranscript(app, page, workspace) {
       assert.equal(await app.evaluate(() => globalThis.transcriptTestClipboard.text), expected);
     }
 
+    const diff = ["--- a/ledger.js","+++ b/ledger.js","@@ -1 +1 @@","-"+"a".repeat(240),"+"+"b".repeat(240)].join("\r\n")+"\r\n";
+    await emit({type:"clear"},{type:"resumed",history:[{role:"assistant",text:"## Update\n\n~~~diff\r\n"+diff+"~~~\n\n### Verify"}]});
+    const patch=body.locator(".reply-diff"), wrap=patch.getByRole("button",{name:"Wrap diff lines"});
+    await wrap.waitFor();
+    assert.equal(await patch.locator(".diff-add").count(),1);
+    assert.equal(await patch.locator(".diff-remove").count(),1);
+    await wrap.press("Enter");
+    assert.equal(await wrap.getAttribute("aria-pressed"),"true");
+    assert.ok(await patch.locator("pre").evaluate(pre=>pre.scrollWidth<=pre.clientWidth+1));
+    await patch.getByRole("button",{name:"Copy code"}).click();
+    await patch.getByText("Copied",{exact:true}).waitFor();
+    assert.equal(await app.evaluate(()=>globalThis.transcriptTestClipboard.text),diff);
+    const headingSizes=await body.locator("h4,h5").evaluateAll(nodes=>nodes.map(node=>parseFloat(getComputedStyle(node).fontSize)));
+    assert.ok(headingSizes[0]>headingSizes[1]);
+
     const lines = Array.from({length:35}, (_, i) => "const line" + (i+1) + " = " + i + ";\r\n");
     const fence = "```js\r\n";
     await emit({type:"clear"}, {type:"running"}, {type:"delta",text:fence + lines.slice(0,17).join("")});

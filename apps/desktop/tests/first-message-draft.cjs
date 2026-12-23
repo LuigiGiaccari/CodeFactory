@@ -175,7 +175,10 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await page.getByRole("button",{name:"Preview release.txt"}).waitFor();
     await page.locator("#prompt").fill("");
     await page.locator(clearRow).getByText("Draft",{exact:true}).waitFor();
+    const activeTab=page.locator('#openConversationTabs [role="tab"][aria-selected="true"]');
+    assert.match(await activeTab.getAttribute("aria-label"),/Unsent draft/);
     await page.getByRole("button",{name:"Remove release.txt"}).click();
+    await page.waitForFunction(()=>!document.querySelector('#openConversationTabs [aria-selected="true"]').title.includes("Unsent draft"));
     await page.locator(clearRow).waitFor({state:"detached"});
     await page.locator("#prompt").fill("I am still writing.");
     await page.locator(clearRow).getByText("Draft",{exact:true}).waitFor();

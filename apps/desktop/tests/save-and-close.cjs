@@ -18,7 +18,11 @@ module.exports = async function verify({app,page,home,selectPath,pass,images,bef
   await peer.locator("#send").click();
   await peer.waitForFunction(()=>!!document.querySelector("#sessions").value && document.querySelector("#cancel").disabled);
   const id=await peer.locator("#sessions").inputValue(), row='[data-session-id="'+id+'"]';
+  const selectedTab=peer.locator('#openConversationTabs [role="tab"][aria-selected="true"]');
+  const savedTitle=await peer.locator("#conversationTitle").textContent();
   await prompt.fill("Compare these release checks.");
+  await selectedTab.locator(".tab-draft-glyph").waitFor();
+  assert.equal(await selectedTab.getAttribute("aria-label"),savedTitle+" · Unsent draft");
   const raw=Array.from({length:18},(_,i)=>"check "+(i+1)+" passed").join("\r\n");
   await prompt.evaluate((element,text)=>{
     element.setSelectionRange(element.value.length,element.value.length);

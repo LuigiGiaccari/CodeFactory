@@ -352,6 +352,9 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 .side-session-row:has(> [aria-current="true"]) > .side-row-tools { top:auto; bottom:2px; transform:none }
 @media (hover:hover) {
+  #projectChats li { position:relative }
+  #projectChats li > .side-row-tools { position:absolute; inset-inline-end:0; border-radius:4px; background:var(--side-bg); pointer-events:none }
+  #projectChats li:is(:hover,:focus-within,:has([aria-expanded="true"])) > .side-row-tools { pointer-events:auto }
   #workspaceSidebar .side-row-tools { opacity:0 }
   #workspaceSidebar :is(.side-session-row,.side-scoped-row,#projectChats li,#sideAttentionRows li):is(:hover,:focus-within,:has([aria-expanded="true"])) > .side-row-tools {
     opacity:1;
@@ -403,11 +406,15 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSidebar .side-archive-heading { padding-inline-end:0; display:flex; align-items:center }
 .side-archive-heading .side-match-heading { flex:1; min-width:0 }
 #workspaceSidebar .side-archive-heading button:last-child { flex:none; width:auto; color:var(--text); font-size:var(--type-meta) }
-#workspaceSidebar #sideSessionList .side-match { display:block; padding:5px 8px; font-weight:400 }
-.side-match-role { display:block }
-.side-match-role { font:400 var(--type-meta) var(--ui); font-weight:600; color:var(--secondary); margin-bottom:2px }
-.side-snippet { line-height:1.35; color:var(--text) }
-.side-more-matches > summary { cursor:pointer; padding:4px 8px; color:var(--accent); font:500 var(--type-meta) var(--ui) }
+#workspaceSidebar #sideSessionList .side-match { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; padding:0 8px; margin:2px 0; line-height:1.4; font-weight:400 }
+.side-match-role { font:600 var(--type-meta) var(--ui); color:var(--secondary) }
+.side-match-role::after { content:" · " }
+.side-snippet { display:inline; color:var(--text) }
+.side-more-matches > summary { display:flex; align-items:baseline; gap:4px; cursor:pointer; padding:3px 8px; color:var(--accent); font:500 var(--type-meta) var(--ui) }
+.side-more-matches > summary::before { content:"▸" }
+.side-more-matches[open] > summary::before { content:"▾" }
+.side-more-matches > summary > span { flex:none }
+.side-more-matches .side-match-location { padding:0 0 0 3px }
 .side-more-matches > summary:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; border-radius:4px }
 #sideSessionList mark { background:color-mix(in srgb,var(--accent) 18%,transparent); color:inherit; border-radius:2px }
 #chat article.search-hit { position:relative; outline:0 }

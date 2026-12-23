@@ -168,8 +168,8 @@ async function initialize() {
         const sessionId = chat.host.activeSession({includeRunning:true});
         const state = settings.unreadReplies?.[replyKey(chat.projectId(),chatLocation(chat),sessionId)];
         const savedTitle = chat.title || chat.attention?.title;
-        return {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:!savedTitle && !!chat.draftTitle,
-          status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,hasDraft:chat.hasDraft,
+        return {id:chat.contents.id, title:savedTitle || chat.draftTitle || "New conversation",draft:chat.hasDraft,
+          status:chat.reviews.size ? "Approval needed" : chat.attention?.status, running:chat.host.isRunning(),sessionId,
           unreadIndex:Number.isSafeInteger(state) ? state : undefined,markedUnread:state === "manual"};
       });
       for (const chat of members) {
@@ -810,9 +810,9 @@ async function initialize() {
     if (msg?.type === "ready") publishTabs();
     if (msg?.type === "draftTabTitle") {
       if (msg.conversationKey === chat.tabLocation && typeof msg.title === "string" && msg.title.length <= 160 &&
-          (msg.title !== chat.draftTitle || msg.draft !== chat.hasDraft)) {
+          typeof msg.hasDraft === "boolean" && (msg.title !== chat.draftTitle || msg.hasDraft !== chat.hasDraft)) {
         chat.draftTitle = msg.title;
-        chat.hasDraft = msg.draft === true;
+        chat.hasDraft = msg.hasDraft;
         publishTabs();
       }
     } else if (msg?.type === "readReply") {
