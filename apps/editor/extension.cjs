@@ -71,7 +71,7 @@ exports.activate = (context) => {
     return key;
   }
   async function initialize(currentPanel,assets,initialWorkspace,newTab,untitled) {
-    let panelHost;
+    let panelHost, publishedWorkspaceKey;
     currentPanel.onDidDispose(() => {
       panelHost?.cancel();
       panels.delete(currentPanel);
@@ -113,6 +113,7 @@ exports.activate = (context) => {
       chooseImage:async()=> (await vscode.window.showOpenDialog({canSelectMany:false,canSelectFolders:false,
         openLabel:"Attach image",filters:{Images:["png","jpg","jpeg","webp"]}}))?.[0]?.fsPath,
       post: msg => {
+        if (msg.type === "location") publishedWorkspaceKey = msg.workspaceKey;
         if (panels.has(currentPanel) && (msg.type === "ready" || msg.type === "conversationList")) {
           const title = msg.sessions.find(item => item.sessionId === msg.sessionId)?.title;
           currentPanel.title = title ? "CodeFactory · " + title : untitled;
@@ -255,9 +256,29 @@ exports.activate = (context) => {
       },
     });
     panels.set(currentPanel,panelHost);
+    async function openConversationFile(request) {
+      const workspace = panelHost.activeWorkspace();
+      const current = () => panels.has(currentPanel) && publishedWorkspaceKey === request.workspaceKey &&
+        panelHost.activeWorkspace() === workspace;
+      if (!current()) return;
+      const {conversationFileLocation,checkConversationFile} = await load("engine/conversation-file.js");
+      const target = conversationFileLocation(workspace,request);
+      if (target.relative === undefined) {
+        const answer = await vscode.window.showInformationMessage("Open this local file?",
+          {modal:true,detail:target.file},"Open");
+        if (answer !== "Open" || !current()) return;
+      }
+      await checkConversationFile(target);
+      if (!current()) return;
+      const selection = target.line && new vscode.Range(target.line-1,0,target.line-1,0);
+      await vscode.commands.executeCommand("vscode.open",vscode.Uri.file(target.file),
+        {viewColumn:vscode.ViewColumn.Beside,preview:true,selection});
+    }
     currentPanel.webview.onDidReceiveMessage((msg) => {
+      if (msg?.type==="openConversationFile") return openConversationFile(msg)
+        .catch(error=>vscode.window.showErrorMessage(error.message));
       if (msg?.type==="newConversationTab") return open(true,workspace);
-      if (msg?.type==="openConversationLink") return openConversationLink(vscode,msg.url)
+      if (msg?.type==="openConversationLink") return openConversationLink(vscode,msg.url,msg.choose === true)
         .catch(error=>vscode.window.showErrorMessage(error.message));
       return panelHost.handle(msg);
     });

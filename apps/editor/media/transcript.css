@@ -25,6 +25,7 @@
 .reply-markdown hr { border:0; border-top:1px solid var(--side-edge,var(--vscode-panel-border,GrayText)); margin-block:1em; }
 .reply-markdown a { color:var(--accent,var(--vscode-textLink-foreground,LinkText)); text-decoration:underline; text-underline-offset:.15em; }
 .reply-markdown a:focus-visible { outline:2px solid var(--focus,var(--vscode-focusBorder,Highlight)); outline-offset:2px; }
+#chat .reply-file { display:inline; padding:0; border:0; background:transparent; color:var(--accent,var(--vscode-textLink-foreground,LinkText)); font:inherit; text-align:inherit; text-decoration:underline; text-underline-offset:.15em; cursor:pointer; }
 .reply-markdown :not(pre) > code {
   border-radius:3px; padding:.08em .25em; background:var(--side-selected,var(--vscode-textCodeBlock-background,color-mix(in srgb,currentColor 9%,transparent)));
   font: .9em/1.5 var(--vscode-editor-font-family,Consolas,monospace);

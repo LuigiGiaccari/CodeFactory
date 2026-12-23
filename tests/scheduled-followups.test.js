@@ -6,6 +6,7 @@ import test from "node:test";
 import { createEngine } from "../packages/engine/index.js";
 import { acknowledgeAttention, listSessions, listSessionSchedules, organizeSession, preferenceStem, withSession } from "../packages/engine/sessions.js";
 import { cancelScheduledFollowup, holdDueFollowup } from "../packages/engine/scheduled-followups.js";
+import { nextCronTime } from "../packages/engine/cron.js";
 import { createChatHost } from "../apps/editor/host.mjs";
 
 async function fixture(t, responder) {
@@ -28,6 +29,133 @@ async function fixture(t, responder) {
   const scope = {workspace,sessionId};
   return {open,engine,scope,calls,home};
 }
+
+test("cron matches local calendar dates, weekdays, lists, ranges and steps",()=>{
+  const local=(year,month,day,hour=0,minute=0)=>new Date(year,month-1,day,hour,minute).getTime();
+  assert.equal(nextCronTime("*/15 8-10 * * 1-5",local(2026,12,25,10,46)),local(2026,12,28,8));
+  assert.equal(nextCronTime("5,20 9 * * 7",local(2026,12,27,9,5)),local(2026,12,27,9,20));
+  assert.equal(nextCronTime("0 10 1 * 1",local(2027,1,1,10)),local(2027,1,4,10));
+  assert.equal(nextCronTime("30 9 29 2 *",local(2096,2,29,9,30)),local(2104,2,29,9,30));
+  for (const invalid of ["60 * * * *","* * *","*/0 * * * *","0 0 31 2 *","0 0 * 4-2 *"])
+    assert.throws(()=>nextCronTime(invalid));
+});
+
+test("chat cron tool schedules, queues a run immediately and resumes the local calendar after dispatch",async t=>{
+  let args;
+  const {engine,scope,open,home}=await fixture(t,async request=>{
+    if (args) {
+      assert.ok(request.tools.some(tool=>tool.function.name==="cron_job"));
+      const call={id:"call",type:"function",function:{name:"cron_job",arguments:JSON.stringify(args)}};
+      args=null;
+      return {tool_calls:[call]};
+    }
+    if (request.messages.at(-1).content==="Check build progress")
+      assert.ok(!request.tools.some(tool=>tool.function.name==="cron_job"));
+    return {content:"Done."};
+  });
+  let now=new Date(2026,11,22,10).getTime();
+  t.mock.method(Date,"now",()=>now);
+  const notifications=[];
+  async function ask(prompt,action) {
+    args=action;
+    await engine.run({...scope,prompt,mode:"act",model:"sample",onScheduleChanged:id=>notifications.push(id)});
+  }
+  await ask("Check at 9 each weekday, three times",{action:"schedule",prompt:"Check build progress",cron:"0 9 * * 1-5",runs:3});
+  const reopened=await open();
+  const saved=await reopened.scheduledFollowup(scope);
+  assert.equal(saved.nextAt,new Date(2026,11,23,9).getTime());
+  assert.equal(saved.model,"sample");
+  assert.equal((await listSessionSchedules(home,scope.workspace)).rows[0].cron,saved.cron);
+  await ask("When will it run?",{action:"status"});
+  await ask("Run it now",{action:"run_now"});
+  assert.deepEqual(notifications,[scope.sessionId,scope.sessionId]);
+  assert.equal((await reopened.scheduledFollowup(scope)).nextAt,now);
+  await reopened.run({...scope,scheduledId:saved.id});
+  const after=await engine.scheduledFollowup(scope);
+  assert.equal(after.nextAt,saved.nextAt);
+  assert.equal(after.remaining,2);
+  assert.equal((await reopened.run({...scope,scheduledId:saved.id})).skippedSchedule,true);
+  const edited=await engine.editScheduledFollowup({...scope,prompt:"Watch again",expected:after,
+    nextAt:after.nextAt+60000,remaining:2,intervalMinutes:20});
+  assert.equal(edited.cron,saved.cron);
+  await ask("Cancel my cron job",{action:"cancel"});
+  assert.equal(await reopened.scheduledFollowup(scope),null);
+  await ask("Check in five minutes and again ten minutes later",{action:"schedule",prompt:"Inspect",delayMinutes:5,runs:2,intervalMinutes:10});
+  assert.equal((await reopened.scheduledFollowup(scope)).nextAt,now+300000);
+});
+
+test("open-ended cron remains in Plan mode, excludes side questions and can stop on a scheduled turn",async t=>{
+  let stop=false;
+  const {engine,scope,home}=await fixture(t,async request=>{
+    const text=request.messages.at(-1).content;
+    const toolNames=request.tools?.map(tool=>tool.function.name) ?? [];
+    const call=(name,args)=>({tool_calls:[{id:"job",type:"function",function:{name,arguments:JSON.stringify(args)}}]});
+    if (text==="Schedule my weekday check") {
+      assert.ok(toolNames.includes("cron_job"));
+      return call("cron_job",{action:"schedule",prompt:"Inspect build at http://localhost",cron:"0 9 * * 1-5"});
+    }
+    if (text==="Explain the schedule") assert.ok(!toolNames.includes("cron_job"));
+    if (text==="Release this job and run it now") return call("cron_job",{action:"run_now"});
+    if (text==="Inspect build at [redacted]") {
+      assert.ok(!toolNames.includes("start_job"));
+      assert.ok(!toolNames.includes("cron_job"));
+      assert.ok(toolNames.includes("finish_scheduled_followups"));
+      if (stop) return call("finish_scheduled_followups",{});
+    }
+    return {content:"Done."};
+  });
+  let now=Date.now();
+  t.mock.method(Date,"now",()=>now);
+  await engine.run({...scope,mode:"plan",prompt:"Schedule my weekday check"});
+  const [saved]=(await listSessionSchedules(home,scope.workspace)).rows;
+  assert.equal(saved.remaining,null);
+  assert.equal(saved.prompt,"Inspect build at [redacted]");
+  await engine.run({...scope,sideQuestion:true,prompt:"Explain the schedule"});
+  now=saved.nextAt;
+  const turn={...scope,scheduledId:saved.id};
+  await holdDueFollowup(home,scope,saved,true);
+  assert.equal((await engine.run(turn)).skippedSchedule,true);
+  await engine.run({...scope,prompt:"Release this job and run it now"});
+  assert.ok(!(await engine.scheduledFollowup(scope)).heldForReview);
+  await assert.rejects(engine.run({...turn,executePlan:true}),/current mode/);
+  const result=await engine.run({...turn,mode:"act"});
+  assert.equal(result.mode,"plan");
+  const next=await engine.scheduledFollowup(scope);
+  assert.equal(next.remaining,null);
+  assert.ok(next.nextAt>now);
+  stop=true;
+  now=next.nextAt;
+  await engine.run(turn);
+  assert.equal(await engine.scheduledFollowup(scope),null);
+});
+
+test("the chat host picks up a conversational schedule and runs it once on request",{timeout:8000},async t=>{
+  const {engine,scope}=await fixture(t,async request=>{
+    const last=request.messages.at(-1);
+    const action = last.role==="user" && (last.content==="Schedule my check" ? {action:"schedule",prompt:"Check now",delayMinutes:20} :
+      last.content==="Run my job now" ? {action:"run_now"} : null);
+    if (action) return {tool_calls:[{id:"job",type:"function",function:{name:"cron_job",arguments:JSON.stringify(action)}}]};
+    return {content:"Done."};
+  });
+  const events=[], settled=Promise.withResolvers();
+  const host=createChatHost({getWorkspace:()=>scope.workspace,getProfile:()=>null,getSelectedSession:()=>undefined,
+    createEngine:async()=>engine,post(message) {
+      events.push(message);
+      if (message.type==="scheduleDue") void host.handle({...message,type:"takeScheduled"}).then(settled.resolve,settled.reject);
+    }});
+  t.after(()=>host.cancel());
+  const keepAlive=setInterval(()=>{},1000);
+  t.after(()=>clearInterval(keepAlive));
+  await host.handle({type:"ready"});
+  const send=prompt=>host.handle({type:"run",prompt,conversationKey:events.findLast(m=>m.type==="ready").conversationKey});
+  await send("Schedule my check");
+  assert.equal(events.findLast(m=>m.type==="scheduleState").item.prompt,"Check now");
+  await send("Run my job now");
+  await settled.promise;
+  assert.equal(events.filter(m=>m.type==="running" && m.scheduledPrompt==="Check now").length,1);
+  assert.equal(events.findLast(m=>m.type==="scheduleState").item,null);
+  assert.deepEqual(events.filter(m=>m.type==="error"),[]);
+});
 
 test("an overdue inspection survives reopen and rejects outstanding timer claims until it is explicitly released",async t=>{
   const {engine,open,scope,home,calls}=await fixture(t,async()=>({content:"Ready."}));

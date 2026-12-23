@@ -323,6 +323,23 @@ exports.advanced = async function(browser,vscode,probe,checkpoint) {
   let phase="conversation Markdown";
   try {
     await require("./markdown-ui.cjs")(frame,false);
+    const linkedFile = path.join(workspace,"conversation link.txt");
+    await fs.writeFile(linkedFile,"first line\nsecond line\n");
+    const linkText = "[Open the second line](<"+require("node:url").pathToFileURL(linkedFile).href+"#L2>)";
+    await frame.evaluate(text=>window.dispatchEvent(new MessageEvent("message",{data:{
+      type:"resumed",history:[{role:"assistant",text}]
+    }})),linkText);
+    await frame.getByRole("button",{name:"Open the second line",exact:true}).click();
+    const atRequestedLine = () => {
+      const editor = vscode.window.activeTextEditor;
+      return editor && path.relative(linkedFile,editor.document.uri.fsPath)==="" && editor.selection.start.line===1;
+    };
+    for (let i=0; i<100 && !atRequestedLine(); i++)
+      await new Promise(resolve=>setTimeout(resolve,100));
+    assert.equal(path.relative(linkedFile,vscode.window.activeTextEditor?.document.uri.fsPath || ""),"");
+    assert.equal(vscode.window.activeTextEditor.selection.start.line,1);
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    await vscode.commands.executeCommand("codefactory.open");
     await checkpoint(phase);
     phase="restart";
     await require("./restart-ui.cjs").verify(frame,{
@@ -366,7 +383,7 @@ exports.advanced = async function(browser,vscode,probe,checkpoint) {
     const url="https://example.test/guide";
     await send(frame,"Review [the guide]("+url+").");
     await reply(frame,"editor result");
-    await frame.locator('#chat a[href="'+url+'"]').press("Enter");
+    await frame.locator('#chat a[href="'+url+'"]').click({modifiers:["Shift"]});
     const chooser=frame.page().getByRole("dialog").filter({hasText:"Where would you like to open this link?"});
     await chooser.getByText(url,{exact:true}).waitFor();
     assert.ok(await chooser.getByRole("button",{name:"Built-in browser"}).isVisible());
