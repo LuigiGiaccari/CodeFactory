@@ -423,6 +423,8 @@ body.side-collapsed #workspaceSidebar { display:none }
   .side-session-list button:not([aria-current]) .side-title-prefix { display:none }
   /* The row's hover and keyboard-focus help includes its full update time. */
   .side-session-list time { display:none }
+  /* Keep the selected draft's badge clear of the two overlaid row actions. */
+  .side-session-row > button[aria-current="true"] .side-draft-marker { margin-inline-end:48px }
   #workspaceSidebar .side-session-row:is(:hover,:focus-within,:has([aria-expanded="true"])) > button[data-session-id]:not([aria-current]) { padding-inline-end:54px }
   @media (hover:none) {
     #workspaceSidebar .side-session-row > button[data-session-id]:not([aria-current]) { padding-inline-end:54px }

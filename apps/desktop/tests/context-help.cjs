@@ -31,6 +31,26 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   await badge.waitFor();
   const badgeBox=await badge.boundingBox(), titleBox=await row.locator(".side-title").boundingBox();
   assert.ok(badgeBox.y >= titleBox.y+titleBox.height,"The selected chat's draft badge sits below its title");
+  // Exercise an unread reply while the selected chat also has an unsent draft.
+  const sample = await row.evaluateHandle(button => {
+    const list = document.createElement("ul");
+    list.className = "side-session-list";
+    list.style.width = "178px";
+    const item = button.parentElement.cloneNode(true);
+    const chat = item.querySelector("button[data-session-id]");
+    chat.dataset.sessionId = "qa-unread-draft";
+    showSidebarStatus(chat, {outcome:"complete", unread:true}, "Unsent text.");
+    list.append(item);
+    button.closest("ul").after(list);
+    return list;
+  });
+  try {
+    const marker = await sample.$(".side-draft-marker");
+    const actions = await sample.$(".side-more-actions");
+    await marker.hover();
+    await actions.hover();
+  } finally { await sample.evaluate(list => list.remove()); }
+
   // Cross two children before the row's hover delay expires, then stay on the badge.
   await row.locator(".side-title").hover();
   await badge.hover();
