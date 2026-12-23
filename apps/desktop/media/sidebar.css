@@ -164,22 +164,27 @@ body.side-collapsed #workspaceSidebar { display:none }
 }
 #quickOpenInput, #fileTextInput, #commandInput { display:block; box-sizing:border-box; width:100%; margin:0 }
 #workspaceSchedulesDialog { box-sizing:border-box; width:min(40rem,calc(100vw - 32px)); max-height:85dvh; overflow:auto; padding:16px 18px; border:1px solid var(--side-edge); border-radius:10px }
-#workspaceScheduleList { list-style:none; padding:0; margin:0; }
+#workspaceScheduleList { list-style:none; padding:0; margin:0; container:agenda / inline-size }
 #workspaceSchedulesDialog .side-heading h2 { margin:0; font:600 var(--type-heading) var(--ui) }
 #workspaceSchedulesDialog .side-heading form { margin:0 }
 #workspaceSchedulesDialog .side-heading button { background:transparent; color:var(--secondary); border:0; font-size:1.2rem }
-#workspaceScheduleList li { border-top:1px solid var(--side-edge); padding:10px 0; display:grid; gap:4px; overflow-wrap:anywhere }
+#workspaceScheduleList li { border-top:1px solid var(--side-edge); padding:12px 0; display:grid; grid-template-columns:clamp(5rem,20%,7rem) minmax(0,1fr); align-items:start; gap:6px 12px; overflow-wrap:anywhere }
 #workspaceScheduleList small, #workspaceScheduleUnavailable { color:var(--secondary); overflow-wrap:anywhere }
 #workspaceScheduleList .schedule-prompt { white-space:pre-wrap; max-height:3em; overflow:auto; margin:0; font:400 var(--type-control) var(--ui) }
-.agenda-heading,.agenda-footer { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap }
-.agenda-heading strong,.agenda-footer > div:first-child { flex:1 1 11rem; min-width:0 }
-.agenda-heading time { color:var(--secondary); font:500 var(--type-meta) var(--ui); position:relative }
-.agenda-heading time.overdue { color:var(--review-error) }
-.agenda-heading time:focus-visible::after { content:attr(title); position:absolute; z-index:1; top:100%; right:0; width:max-content; max-width:80vw; padding:4px 8px; border:1px solid var(--border); border-radius:4px; background:var(--surface); color:var(--text) }
-.agenda-footer { align-items:center }
-.agenda-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px }
-.agenda-footer small { display:block; font:400 var(--type-meta) var(--ui) }
-.agenda-footer button { padding:2px 6px; font:500 var(--type-meta) var(--ui) }
+#workspaceScheduleList time { grid-row:1 / span 2; color:var(--secondary); font:600 var(--type-control) var(--ui); font-variant-numeric:tabular-nums; position:relative }
+#workspaceScheduleList time.overdue { color:var(--review-error) }
+#workspaceScheduleList time:focus-visible::after { content:attr(title); position:absolute; z-index:1; top:100%; left:0; width:max-content; max-width:80vw; padding:4px 8px; border:1px solid var(--border); border-radius:4px; background:var(--surface); color:var(--text) }
+.agenda-details { min-width:0 }
+.agenda-details .schedule-prompt { margin-block:3px }
+.agenda-details small { display:block; font:400 var(--type-meta) var(--ui) }
+.agenda-actions { grid-column:2; justify-self:end; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:4px }
+.agenda-actions button { min-height:26px; padding:3px 7px; font:500 var(--type-meta) var(--ui) }
+.agenda-actions [data-due="true"] { color:var(--on-accent); background:var(--accent); border-color:transparent }
+@container agenda (min-width:36rem) {
+  #workspaceScheduleList li { grid-template-columns:7rem minmax(0,1fr) max-content }
+  #workspaceScheduleList time { grid-row:1 }
+  .agenda-actions { grid-column:3 }
+}
 .agenda-menu { inset:auto; margin:0; position-area:block-end span-inline-start; position-try-fallbacks:flip-block; border:1px solid var(--side-edge); border-radius:6px; background:var(--surface); padding:4px }
 .agenda-menu button { color:var(--review-error); background:transparent; border:0; padding:6px 9px }
 #workspaceScheduleFields { border:0; margin:0 0 12px; padding:0; min-width:0 }
@@ -252,7 +257,18 @@ body.side-collapsed #workspaceSidebar { display:none }
 #fileTextScope label, .file-repository:not([hidden]) { display:grid; gap:4px; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
 #fileTextScope input, .file-repository select { width:100% }
 .file-repository:not([hidden]) { margin:8px 0 }
-#fileTextResults { max-height:48vh; overflow:auto }
+#fileTextDialog[open] { display:flex; flex-direction:column; height:min(38rem,calc(100dvh - 32px)); overflow:hidden }
+#fileTextDialog > :is(.side-heading,.file-text-query) { flex:none }
+.file-text-body { display:flex; flex-direction:column; flex:1; min-height:0 }
+.file-text-body > :not(#fileTextResults) { flex:none }
+.file-text-body > button { align-self:start }
+#fileTextResults { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain }
+#fileTextDialog[data-empty] #fileTextStatus { margin:16px 0 0; padding:16px 0 8px; border-top:1px solid var(--side-edge); color:var(--text); font-size:var(--type-control) }
+#fileTextClearPaths { color:var(--accent); background:var(--field) }
+@media (max-height:440px), (max-width:440px) and (max-height:600px) {
+  .file-text-body { display:block; overflow:auto }
+  #fileTextResults { overflow:visible }
+}
 .file-text-group { padding:8px 0 }
 #chatSearchNavigation:not([hidden]) { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; padding:4px 8px; border-bottom:1px solid var(--side-edge) }
 #chatSearchNavigation button { font:500 var(--type-meta) var(--ui); padding:3px 6px }
@@ -564,17 +580,29 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 #projectDiffCurrentFile { flex:1; min-width:0; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
 #projectDiffFilePosition { color:var(--secondary); font:500 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
 #projectDiffFileToggle[aria-expanded="true"] svg { transform:rotate(180deg) }
-#projectDiffPane[data-file-collapsed] > :is(.file-repository,.project-diff-filters,#projectDiffList,#projectDiffPages) { display:none }
+.project-diff-switcher, #projectDiffPicker { display:contents }
+.project-diff-switcher:has(#projectDiffFileBar:not([hidden])) { display:block; position:relative; flex:none }
+.project-diff-switcher:has(#projectDiffFileBar:not([hidden])) #projectDiffPicker {
+  display:block;
+  position:absolute; inset:calc(100% + 4px) 0 auto; z-index:2; max-height:min(55dvh,23rem);
+  overflow:auto; padding:10px; border:1px solid var(--border); border-radius:8px;
+  background:var(--surface); box-shadow:0 6px 20px #0003;
+}
+.project-diff-switcher:has(#projectDiffFileBar:not([hidden])) #projectDiffList { max-height:none; overflow:visible }
+#projectDiffPane[data-file-collapsed] .project-diff-switcher #projectDiffPicker { display:none }
 .project-diff-filters { display:flex; flex-wrap:wrap; gap:4px; margin-block:6px }
 .project-diff-filters input { flex:1 1 11ch; min-width:0 }
 .project-diff-filters select { max-width:100% }
 #projectDiffPages:not([hidden]) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:var(--type-meta) }
 #projectToolDrawer #projectDiffList button {
-  display:flex; align-items:baseline; gap:8px; width:100%; min-width:0; padding:5px 8px; text-align:left;
+  display:grid; grid-template-columns:minmax(0,1fr) 8ch; align-items:baseline; column-gap:8px; width:100%; min-width:0; padding:5px 8px; text-align:left;
   font:500 var(--type-control) var(--ui); overflow-wrap:anywhere; background:transparent;
 }
 #projectToolDrawer #projectDiffList button[aria-current="true"] { color:var(--accent); background:var(--side-selected) }
-#projectDiffList small { flex:none; margin-left:auto; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#projectDiffList button > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#projectDiffList button:focus-visible > span { white-space:normal }
+#projectDiffList button:focus-visible > span::after { content:attr(data-directory); display:block; color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#projectDiffList small { color:var(--secondary); font:400 var(--type-meta) var(--ui); text-align:end }
 #projectToolDrawer #projectDiffFindToggle { margin-inline-start:auto }
 #projectDiffFind:not([hidden]) { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:4px }
 #projectDiffFind input { flex:1 1 11ch; min-width:8ch }

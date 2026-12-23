@@ -64,8 +64,19 @@ module.exports = async function verifyFileTextSearch(page,workspace) {
   await page.locator("#sidePreviewStatus").filter({hasText:"search match changed"}).waitFor();
   assert.equal(await page.locator("#sideAskSelection").isDisabled(),true);
   await page.locator("#sideFindText").click();
-  await input.fill("nomatchinthisworkspace");
+  await input.fill(query);
+  const surviving=results.locator('[data-path="examples/diagnostics.txt"]');
+  await surviving.waitFor();
+  await page.locator("#fileTextFilters").click();
+  const queryTop=(await input.boundingBox()).y;
+  await page.locator("#fileTextPattern").fill("*.absent");
   await page.getByText("No matching lines.",{exact:true}).waitFor();
+  assert.equal((await input.boundingBox()).y,queryTop);
+  await page.locator("#fileTextClearPaths").press("Enter");
+  await surviving.waitFor();
+  assert.equal(await input.inputValue(),query);
+  assert.ok(await input.evaluate(el=>document.activeElement===el));
+  assert.equal((await input.boundingBox()).y,queryTop);
   await input.press("Escape");
   console.log("Find in files grouped matches by path, selected a late match for attachment and detected stale results.");
 

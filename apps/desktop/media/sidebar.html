@@ -198,26 +198,30 @@
       <button id="projectDiffExpand" type="button" class="side-small" aria-label="Expand diff" title="Expand diff" aria-controls="projectDiffPane" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-expand"/></svg></button>
       <button id="projectDiffRefresh" type="button" class="side-small" aria-label="Refresh file diffs" title="Refresh file diffs"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-reload"/></svg></button>
     </div>
-    <div id="projectDiffFileBar" hidden>
-      <button id="projectDiffFileToggle" type="button" aria-expanded="false" aria-controls="projectDiffList projectDiffPages projectDiffRepository projectDiffFilter projectDiffKind">
-        <span id="projectDiffCurrentFile"></span><small id="projectDiffFilePosition"></small>
-        <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
-      </button>
-      <button id="projectDiffFilePrevious" type="button" class="side-small" aria-label="Previous changed file" title="Previous changed file"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
-      <button id="projectDiffFileNext" type="button" class="side-small" aria-label="Next changed file" title="Next changed file"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
-    </div>
-    <label class="file-repository">Repository<select id="projectDiffRepository" aria-controls="projectDiffList"></select></label>
-    <div class="project-diff-filters">
-      <input id="projectDiffFilter" type="search" aria-label="Filter changes by path" placeholder="Filter by path" aria-controls="projectDiffList">
-      <select id="projectDiffKind" aria-label="Filter by change type" aria-controls="projectDiffList">
-        <option value="all">All changes</option><option value="staged">Staged</option><option value="unstaged">Unstaged</option><option value="untracked">Untracked</option>
-      </select>
-    </div>
-    <ul id="projectDiffList" aria-label="Changed files"></ul>
-    <div id="projectDiffPages" hidden>
-      <button id="projectDiffPrevious" type="button" class="side-small" aria-label="Previous page of changes">Previous</button>
-      <span id="projectDiffPage"></span>
-      <button id="projectDiffNext" type="button" class="side-small" aria-label="Next page of changes">Next</button>
+    <div class="project-diff-switcher">
+      <div id="projectDiffFileBar" hidden>
+        <button id="projectDiffFileToggle" type="button" aria-expanded="false" aria-controls="projectDiffPicker">
+          <span id="projectDiffCurrentFile"></span><small id="projectDiffFilePosition"></small>
+          <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg>
+        </button>
+        <button id="projectDiffFilePrevious" type="button" class="side-small" aria-label="Previous changed file" title="Previous changed file"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
+        <button id="projectDiffFileNext" type="button" class="side-small" aria-label="Next changed file" title="Next changed file"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
+      </div>
+      <div id="projectDiffPicker">
+        <label class="file-repository">Repository<select id="projectDiffRepository" aria-controls="projectDiffList"></select></label>
+        <div class="project-diff-filters">
+          <input id="projectDiffFilter" type="search" aria-label="Filter changes by path" placeholder="Filter by path" aria-controls="projectDiffList">
+          <select id="projectDiffKind" aria-label="Filter by change type" aria-controls="projectDiffList">
+            <option value="all">All changes</option><option value="staged">Staged</option><option value="unstaged">Unstaged</option><option value="untracked">Untracked</option>
+          </select>
+        </div>
+        <ul id="projectDiffList" aria-label="Changed files"></ul>
+        <div id="projectDiffPages" hidden>
+          <button id="projectDiffPrevious" type="button" class="side-small" aria-label="Previous page of changes">Previous</button>
+          <span id="projectDiffPage"></span>
+          <button id="projectDiffNext" type="button" class="side-small" aria-label="Next page of changes">Next</button>
+        </div>
+      </div>
     </div>
     <p id="projectDiffStatus" class="side-muted" role="status"></p>
     <p id="projectDiffRecall" class="side-muted" hidden>Return to your draft to attach a change.</p>
@@ -326,26 +330,29 @@
     <input id="fileTextInput" type="search" aria-label="Search workspace file contents" aria-controls="fileTextResults" placeholder="Search file contents" maxlength="256" autocomplete="off" spellcheck="false">
     <button id="fileTextFilters" type="button" aria-expanded="false" aria-controls="fileTextScope">Filters</button>
   </div>
-  <div class="file-text-options">
-    <label><input id="fileTextMatchCase" type="checkbox" checked>Match case</label>
-    <label><input id="fileTextWholeWord" type="checkbox">Whole word</label>
+  <div class="file-text-body">
+    <div class="file-text-options">
+      <label><input id="fileTextMatchCase" type="checkbox" checked>Match case</label>
+      <label><input id="fileTextWholeWord" type="checkbox">Whole word</label>
+    </div>
+    <div id="fileTextWorkspaceScope">
+      <label class="file-repository" hidden>Search in<select id="fileTextRepository"></select></label>
+      <div id="fileTextChips" role="group" aria-label="Applied filters"></div>
+    </div>
+    <div id="fileTextScope" hidden>
+      <label>Folder<input id="fileTextFolder" placeholder="Entire workspace" maxlength="1024" autocomplete="off" spellcheck="false"></label>
+      <label>Filename pattern<input id="fileTextPattern" placeholder="All files (e.g. *.ts)" maxlength="256" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <p id="fileTextStatus" class="side-muted" role="status"></p>
+    <button id="fileTextClearPaths" type="button" hidden>Clear path filters</button>
+    <div id="fileTextResults"></div>
+    <button id="fileTextMore" type="button" class="side-small" hidden>Load more matches</button>
+    <div id="fileTextSkipped" hidden>
+      <select id="fileTextFile" aria-label="Skipped large file"></select>
+      <button id="fileTextSearchFile" type="button" class="side-small">Search this file</button>
+    </div>
+    <button id="fileTextWorkspace" type="button" class="side-small" hidden>Back to workspace results</button>
   </div>
-  <div id="fileTextWorkspaceScope">
-    <label class="file-repository" hidden>Search in<select id="fileTextRepository"></select></label>
-    <div id="fileTextChips" role="group" aria-label="Applied filters"></div>
-  </div>
-  <div id="fileTextScope" hidden>
-    <label>Folder<input id="fileTextFolder" placeholder="Entire workspace" maxlength="1024" autocomplete="off" spellcheck="false"></label>
-    <label>Filename pattern<input id="fileTextPattern" placeholder="All files (e.g. *.ts)" maxlength="256" autocomplete="off" spellcheck="false"></label>
-  </div>
-  <p id="fileTextStatus" class="side-muted" role="status"></p>
-  <div id="fileTextResults"></div>
-  <button id="fileTextMore" type="button" class="side-small" hidden>Load more matches</button>
-  <div id="fileTextSkipped" hidden>
-    <select id="fileTextFile" aria-label="Skipped large file"></select>
-    <button id="fileTextSearchFile" type="button" class="side-small">Search this file</button>
-  </div>
-  <button id="fileTextWorkspace" type="button" class="side-small" hidden>Back to workspace results</button>
 </dialog>
 <dialog id="annotationDialog" aria-labelledby="annotationHeading">
   <h2 id="annotationHeading">Comment on preview</h2>

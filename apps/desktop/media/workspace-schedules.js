@@ -28,7 +28,10 @@
       time.setAttribute("aria-label",time.textContent+" · "+time.title);
       const open=time.closest("li").querySelector('[data-action="open"]');
       open.dataset.due=String(late>=0);
-      open.textContent=late>=0 ? "Open chat and run follow-up" : "Open chat in new tab";
+      open.textContent=late>=0 ? "Run follow-up" : "Open chat";
+      const description=late>=0 ? "Open chat and run follow-up" : "Open chat in new tab";
+      open.setAttribute("aria-label",description);
+      open.title=description;
     }
   }
   function node(tag,text) {
@@ -70,9 +73,8 @@
     clearTimeout(timer);
   }
   function makeRow(row) {
-    const li=document.createElement("li"), header=document.createElement("div"), footer=document.createElement("div");
-    header.className="agenda-heading";
-    footer.className="agenda-footer";
+    const li=document.createElement("li"), details=document.createElement("div");
+    details.className="agenda-details";
     li.dataset.scheduleId=row.id;
     const location=node("small",row.label);
     location.title=row.location;
@@ -84,11 +86,10 @@
     next.title=localFormat.format(row.nextAt);
     next.tabIndex=0;
     next.dataset.action="time";
-    header.append(title,next);
-    const meta=document.createElement("div");
-    meta.append(location,node("small",row.remaining+" run"+(row.remaining===1 ? "" : "s")+" remaining"+
+    details.append(title,prompt,location,node("small",row.remaining+" run"+(row.remaining===1 ? "" : "s")+" remaining"+
       (row.remaining>1 ? " · every "+row.intervalMinutes+" min" : "")));
-    const editButton=node("button","Edit follow-up");
+    const editButton=node("button","Edit");
+    editButton.setAttribute("aria-label","Edit follow-up");
     editButton.type="button";
     editButton.dataset.action="edit";
     editButton.onclick=()=>edit(row,"edit");
@@ -124,8 +125,7 @@
     const actions=document.createElement("div");
     actions.className="agenda-actions";
     actions.append(open,editButton,more,menu);
-    footer.append(meta,actions);
-    li.append(header,prompt,footer);
+    li.append(next,details,actions);
     return li;
   }
   async function load(message="",focusId,focusAction) {

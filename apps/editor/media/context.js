@@ -303,12 +303,13 @@ function attachmentControls(by,post,draft) {
     select.replaceChildren(...items.map(item=>new Option(item.label,item.id)));
     if (items.some(item=>item.id===selected)) select.value=selected;
     else if (items.length) select.selectedIndex=Math.min(Math.max(0,previousIndex),items.length-1);
+    chips?.listReview();
     if (items.length) preview();
     else by("attachmentsDialog").close();
   }
   click("attachSelection",()=>post("attachSelection"));
   click("attachImage",()=>post("attachImage"));
-  function review(id) { by("attachmentsDialog").showModal(); list(id); }
+  function review(id) { by("attachmentsDialog").showModal(); list(id); chips?.focusReview(); }
   const chips=window.createAttachmentChips?.(by,links.sendAction,review);
   if (!chips) click("reviewAttachments",()=>review());
   by("pendingAttachments").onchange=preview;

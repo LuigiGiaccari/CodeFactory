@@ -28,7 +28,12 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   const seconds=(12.85).toLocaleString(undefined,{maximumFractionDigits:2})+" s";
   assert.ok((await latest.getAttribute("title")).includes("Duration: "+seconds));
   assert.equal(await latest.getAttribute("aria-label"),await latest.getAttribute("title"));
-  assert.equal(await section.locator("#inferenceDetails").textContent(),await latest.getAttribute("title"));
+  assert.equal(await section.locator("#selectedInferenceModel").innerText(),"recent");
+  assert.equal(await section.locator("#selectedInferenceDuration").innerText(),seconds);
+  const chart=section.locator("#inferenceChart");
+  const chartTop=(await chart.boundingBox()).y;
+  assert.ok(chartTop-(await section.locator("#inferenceModel").boundingBox()).y<75);
+  assert.ok(await section.locator("#insightStart").isHidden());
   assert.equal(await section.locator('#inferenceChart [aria-label*=" · early · "]').count(),0);
   const model=section.locator("#inferenceModel"), earlier=section.locator("#olderInferences"), newer=section.locator("#newerInferences");
   const budget=page.locator("#usageBudgetDetails");
@@ -38,7 +43,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   await model.selectOption({label:"early"});
   const waitSelected=index=>section.locator('#inferenceChart [data-index="'+index+'"][aria-pressed="true"]').waitFor();
   await waitSelected(209);
-  assert.match(await section.locator("#inferenceDetails").textContent(),/Duration: Not recorded/);
+  assert.equal(await section.locator("#selectedInferenceDuration").textContent(),"Not recorded");
   assert.equal(await bars.count(),100);
   assert.equal(await budget.locator("#budgetCurrency").inputValue(),"EUR");
   assert.equal(await budget.locator("#budgetAmount").inputValue(),"123.45");
@@ -48,6 +53,7 @@ module.exports = async function verifyUsageModelHistory(app,page,workspace) {
   }));
   assert.equal(await section.locator('#inferenceChart [aria-label*=" · recent · "]').count(),0);
   assert.match(await section.locator("#inferencePage").textContent(),/100 of 105 matching calls/);
+  await section.locator("#inferenceHistoryStats summary").click();
   assert.match(await section.locator("#inferenceTotals").textContent(),/105 recorded calls/);
   await earlier.click();
   await waitSelected(9);
