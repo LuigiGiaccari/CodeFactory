@@ -11,7 +11,7 @@ import { maxReportedFinishReasons, safeProviderDetails, safeTransportDiagnostics
 import { automaticInputLimit, isModelExcluded, modelInputCapacity, resolveSelection, selectRoute, withRouterPriorities } from "./router.js";
 import { detailInstruction, responseDetail } from "./response-detail.js";
 import { agentTools, customizationCatalog, selectedInstructions, setCustomizationEnabled } from "./customizations.js";
-import { announcesToolAction, formatAnswer, generateConversationTitle, reviewEdits } from "./finish-turn.js";
+import { announcesToolAction, formatAnswer, generateConversationTitle, reviewEdits, taskTitle } from "./finish-turn.js";
 import { reviewChanges } from "./git-review.js";
 import { promptDiff } from "./review-diff.js";
 import { routerPreferences } from "./router-settings.js";
@@ -352,7 +352,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     (session.restartTurns ??= []).push({start,mode:session.mode,...(draft !== undefined && {draft}),
       ...(layout && {attachments:layout})});
     if (paths.length || session.rulePaths) session.rulePaths = paths.filter(name => clean(name) === name);
-    session.title ||= storedRequest.content.trim().slice(0, 100);
+    session.title ||= taskTitle(storedRequest.content.slice(storedRequest.modelDirectiveLength || 0).trim(),config.models).slice(0,100) || storedRequest.content.trim().slice(0,100);
     session.outcome = "in_progress";
     delete session.failure;
     await save();
@@ -1320,6 +1320,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
         onText?.(note);
       }
       messages.push({ role: "assistant", content: clean(answer) });
+      session.replyModel = config.models.find(entry=>entry.id === respondingModel)?.displayName || respondingModel;
       if (titleModel && !input.steering?.pending().length) {
         const entry = config.models.find(item => item.id === titleModel);
         const overBudget = session.spendingBudget && priceTier(entry) !== "free" &&

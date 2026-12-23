@@ -112,7 +112,6 @@
   document.addEventListener("draft-input",event=>{
     updateDraft(textDrafts,event.detail.draftKey,event.detail.hasText);
   });
-  const dateFormat = new Intl.DateTimeFormat(undefined, { month:"short", day:"numeric" });
   const fileTree = by("sideTree"), treePicker = by("sideTreeRepository"), treeNotice = by("sideTreeNotice");
   const diffPicker = by("projectDiffRepository");
   diffPicker.onchange = () => changeTreeRepository(diffPicker.value);
@@ -299,6 +298,13 @@
     }
   });
   window.addEventListener("focus",() => void hierarchy.refresh());
+  setInterval(() => {
+    if (document.hidden || !isPaneVisible("conversations")) return;
+    for (const stamp of by("sideConversationPane").querySelectorAll(".side-chat-meta time")) {
+      const label = sidebarTime(stamp.dateTime);
+      if (label && stamp.textContent !== label) stamp.textContent = label;
+    }
+  },60000);
   function showWorkspaceFiles() {
     setFileFocus(false);
     if (projectTool === "files") return;
@@ -973,7 +979,7 @@
       } else groupHeader.append(session ? actionsButton(session) : actionsButton(group,"search"));
       const location = document.createElement("small");
       location.className = "side-match-location";
-      location.textContent = [group.projectName || "Without a project",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
+      location.textContent = [group.projectName || "Standalone chats",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
       location.title = group.folder;
       item.append(groupHeader);
       function matchButton(hit) {
@@ -1169,20 +1175,7 @@
         text.after(oldMarker);
       } else if (!draft) oldMarker?.remove();
       if (draft && oldMarker.textContent!==markerLabel) oldMarker.textContent=markerLabel;
-      const date = new Date(session.updatedAt);
-      const oldTime = row.querySelector("time");
-      let updated = "";
-      if (Number.isFinite(date.getTime())) {
-        const time = oldTime || document.createElement("time");
-        if (time.dateTime !== date.toISOString()) {
-          time.dateTime = date.toISOString();
-          time.textContent = dateFormat.format(date);
-          time.title = date.toLocaleString();
-        }
-        updated = time.title;
-        if (!oldTime) row.append(time);
-      } else oldTime?.remove();
-      showSidebarStatus(row,status,draftHelp,updated);
+      showSidebarStatus(row,{...session,...status,updatedAt:session.updatedAt},draftHelp,hierarchy.pinLocation(session));
       row.querySelector(".side-row-status").classList.toggle("side-open-here",!!current && !!status.currentWindow);
       if (current && status.currentWindow) row.setAttribute("aria-description","Open here · "+row.getAttribute("aria-description"));
       conversationMenu.update(item.lastElementChild,session);
@@ -1225,10 +1218,9 @@
     }
     const hasPins = !!pinnedList.childElementCount;
     pinnedList.hidden = !hasPins;
-    by("sidePinnedHeading").hidden = !hasPins;
     by("sideHistoryHeading").textContent = query ? "Search results" : "Chats";
     list.setAttribute("aria-label",query ? "Matching conversations" : "Saved conversations");
-    hierarchy.render(!!query,list.childElementCount + pinnedList.childElementCount);
+    hierarchy.render(!!query,list.childElementCount);
     conversationMenu.reconcile();
     const notice = query ? searchNotice : "";
     searchMore.hidden = !(query && searchResult?.continuation);

@@ -33,16 +33,17 @@ async function checkComposerLayout(app, page) {
         }
         assert.ok(await page.locator("#railFiles").isVisible());
         assert.ok(await page.locator("#railBrowser").isVisible());
-        const labels = await page.locator(".side-nav-label:visible").evaluateAll(nodes => nodes.map(label => {
-          const button = label.closest("button").getBoundingClientRect();
-          const range = document.createRange();
-          range.selectNodeContents(label);
-          const text = range.getBoundingClientRect();
-          return {label:label.textContent, fits:getComputedStyle(label).clipPath === "none" &&
-            text.width > 0 && text.left >= button.left && text.right <= button.right && text.bottom <= button.bottom};
-        }));
-        assert.deepEqual(labels.map(item => item.label), ["Chats","Settings"]);
-        assert.ok(labels.every(item => item.fits), "Rail labels must be readable inside their buttons");
+        const header = await page.locator(".side-brand").boundingBox();
+        for (const id of ["sideConversations","sideProjects","settingsToggle"]) {
+          const box = await page.locator("#"+id).boundingBox();
+          assert.ok(box && box.y >= header.y && box.y+box.height <= header.y+header.height, id+" fits in the header");
+        }
+        const pane = await page.locator("#sideConversationPane").boundingBox();
+        const sidebar = await page.locator("#workspaceSidebar").boundingBox();
+        assert.ok(pane.width >= sidebar.width-2,"Chats uses the full sidebar width");
+        await page.locator('#filesPlacement input[value="both"]').evaluate(radio => radio.click());
+        assert.ok((await page.locator(".side-nav").boundingBox()).height > header.height,"The rail returns for multiple destinations");
+        await page.locator('#filesPlacement input[value="right"]').evaluate(radio => radio.click());
       } else if (size[0] === 1024) {
         assert.ok(await page.locator("#sideViewPicker").isVisible());
         assert.ok(await page.locator(".side-nav").isHidden());
