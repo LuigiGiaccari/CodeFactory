@@ -1,6 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { readJson, updateFile } from "./private-json.js";
 import { preferenceStem, withSessionMetadata } from "./sessions.js";
+import { nextCronTime } from "./cron.js";
+
+export const cronJobTool = {type:"function",function:{name:"cron_job",
+  description:"Manage this conversation's scheduled follow-up when the user asks to schedule or run a cron job. A job sends its prompt as a new turn with normal permissions while its Desktop or VS Code chat is open. One overdue run is delivered on reopening. Use run_now to queue the next occurrence of the existing schedule after this turn.",
+  parameters:{type:"object",additionalProperties:false,required:["action"],properties:{
+    action:{type:"string",enum:["schedule","run_now","status","cancel"]},
+    prompt:{type:"string",description:"Message to send to this chat for each occurrence."},
+    cron:{type:"string",description:"Five numeric cron fields in host local time. Use this or delayMinutes."},
+    delayMinutes:{type:"integer",minimum:1,maximum:43200,description:"Minutes from now to the first occurrence."},
+    intervalMinutes:{type:"integer",minimum:1,maximum:43200,description:"Minutes between repeats for a delay-based schedule."},
+    runs:{type:"integer",minimum:1,maximum:10,description:"Total occurrence count. Omit for calendar cron that repeats until cancelled. Required for repeated delay-based runs."}
+  }}}};
 
 export const stopScheduleTool = {type:"function",function:{name:"finish_scheduled_followups",
   description:"Cancel the remaining runs of this schedule when the user's stated stop condition is satisfied.",
@@ -15,20 +27,21 @@ export async function scheduledFollowup(home, scope) {
 }
 
 function scheduleFields(input) {
-  const {prompt,nextAt,remaining,intervalMinutes,model,profile} = input;
+  const {prompt,nextAt,remaining,intervalMinutes,model,profile,cron} = input;
   if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 8000)
     throw Error("Enter a follow-up of 1 to 8,000 characters.");
   if (!Number.isSafeInteger(nextAt) || nextAt <= Date.now() || nextAt > 8640000000000000)
     throw Error("Choose a first run in the future.");
-  if (!Number.isInteger(remaining) || remaining < 1 || remaining > 10)
+  if (!(cron && remaining === null) && (!Number.isInteger(remaining) || remaining < 1 || remaining > 10))
     throw Error("Choose between 1 and 10 runs.");
   const validInterval=Number.isInteger(intervalMinutes) && intervalMinutes>=1 && intervalMinutes<=43200;
-  if (remaining>1 && !validInterval)
+  if (cron !== undefined) nextCronTime(cron, nextAt);
+  if (remaining>1 && !cron && !validInterval)
     throw Error("Choose an interval of 1 minute to 30 days.");
   for (const route of [model,profile]) {
     if (route != null && (typeof route !== "string" || route.length > 256)) throw Error("Select a valid model or profile.");
   }
-  return {id:randomUUID(),prompt:prompt.trim(),nextAt,remaining,intervalMinutes:validInterval ? intervalMinutes : 20,
+  return {id:randomUUID(),prompt:prompt.trim(),nextAt,remaining,...(cron ? {cron:cron.trim()} : {intervalMinutes:validInterval ? intervalMinutes : 20}),
     ...(model && {model}),...(profile && {profile})};
 }
 
@@ -48,7 +61,7 @@ export async function editScheduledFollowup(home, input) {
         code:"SCHEDULE_CHANGED", latest:current ?? null
       });
     // A replacement gets a new ID so any timer already offering the old run cannot claim it.
-    return data.schedule={...scheduleFields({...input,model:current.model,profile:current.profile}),seriesId:current.seriesId ?? current.id};
+    return data.schedule={...scheduleFields({...input,cron:current.cron,model:current.model,profile:current.profile}),seriesId:current.seriesId ?? current.id};
   },"Scheduled follow-up",1000));
 }
 
@@ -81,7 +94,42 @@ export async function claimScheduledFollowup(home, scope, id) {
     const now = Date.now(), current = data.schedule;
     if (!current || current.id !== id || current.nextAt > now || current.heldForReview) return null;
     if (current.remaining === 1) delete data.schedule;
-    else data.schedule = {...current,remaining:current.remaining-1,nextAt:now + current.intervalMinutes*60000};
+    else data.schedule = {...current,remaining:current.remaining===null ? null : current.remaining-1,
+      nextAt:current.cron ? nextCronTime(current.cron,now) : now + current.intervalMinutes*60000};
     return current;
   },"Scheduled follow-up",1000);
+}
+
+export async function manageCronJob(home, scope, args) {
+  if (args?.action === "schedule") {
+    const {prompt, cron, delayMinutes, intervalMinutes, runs} = args;
+    if ((cron !== undefined) === (delayMinutes !== undefined) || (cron !== undefined && intervalMinutes !== undefined))
+      throw Error("Choose either cron or delayMinutes with an optional intervalMinutes.");
+    if (delayMinutes !== undefined && (!Number.isInteger(delayMinutes) || delayMinutes < 1 || delayMinutes > 43200))
+      throw Error("Choose a first run 1 minute to 30 days from now.");
+    if (intervalMinutes !== undefined && (!Number.isInteger(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 43200))
+      throw Error("Choose an interval of 1 minute to 30 days.");
+    if (runs === null || (intervalMinutes !== undefined && runs === undefined))
+      throw Error("Specify a total count of 1 to 10 scheduled occurrences.");
+    const nextAt = cron !== undefined ? nextCronTime(cron) : Date.now() + delayMinutes * 60000;
+    const item = await scheduleFollowup(home,{...scope,prompt,cron,nextAt,remaining:runs ?? (cron ? null : 1),intervalMinutes});
+    return {status:"scheduled",item};
+  }
+  const item = await scheduledFollowup(home,scope);
+  if (args?.action === "status") return {status:item ? "scheduled" : "none",item};
+  if (!item) throw Error("This conversation has no scheduled follow-up.");
+  if (args?.action === "cancel") {
+    await cancelScheduledFollowup(home,scope,item.id,item);
+    return {status:"cancelled"};
+  }
+  if (args?.action !== "run_now") throw Error("Choose schedule, run_now, status or cancel.");
+  return withSessionMetadata(home,scope.workspace,scope.sessionId,stem=>updateFile(stem+".schedule",{},data=>{
+    const current=data.schedule;
+    if (current?.id!==item.id || current.nextAt!==item.nextAt || current.remaining!==item.remaining ||
+        current.heldForReview!==item.heldForReview)
+      throw Error("The schedule changed. Review it again.");
+    delete current.heldForReview;
+    current.nextAt=Math.min(current.nextAt,Date.now());
+    return {status:"queued for dispatch when the chat is open and idle",item:current};
+  },"Scheduled follow-up",1000));
 }

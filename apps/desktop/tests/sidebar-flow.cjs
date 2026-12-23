@@ -387,8 +387,15 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     const viewport = await browserViewport.boundingBox();
     assert.ok(Math.abs(nativeViewport.bounds.x - (viewport.x + 1) * nativeViewport.zoom) <= 2,
       "The native browser surface should align with the drawer viewport");
-    const url = base+"/first";
-    await app.evaluate(({dialog},url) => {
+    await railBrowser.click();
+    await eventually(async()=>await attached()===0);
+    const url = base+"/from-conversation";
+    await app.evaluate(({dialog,shell},url) => {
+      const open = shell.openExternal;
+      shell.openExternal = async destination => {
+        shell.openExternal = open;
+        globalThis.testConversationWebLink = destination;
+      };
       const original=dialog.showMessageBox;
       dialog.showMessageBox=async (_win,options)=>{
         dialog.showMessageBox=original;
@@ -399,9 +406,12 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#chat").evaluate((chat,url)=>{
       createDesktopTranscript(chat,()=>{}).row("You","Open "+url);
     },url);
-    await page.locator("#chat").getByRole("link",{name:url,exact:true}).press("Enter");
-    await eventually(async()=> (await webPage(base+"/first"))?.title==="First");
-    assert.ok(await browserViewport.isVisible());
+    const conversationLink = page.locator("#chat").getByRole("link",{name:url,exact:true});
+    await conversationLink.click();
+    await eventually(async()=>await app.evaluate(()=>globalThis.testConversationWebLink)===url);
+    await conversationLink.click({modifiers:["Shift"]});
+    await browserViewport.waitFor({state:"visible"});
+    await eventually(async()=>await attached()===1 && (await webPage(url))?.title==="Second");
     assert.ok(await page.locator("#sideConversationPane").isVisible());
     await railBrowser.click();
     await eventually(async()=>await attached()===0);

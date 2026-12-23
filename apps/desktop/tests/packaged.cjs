@@ -4,6 +4,7 @@ const path = require("node:path");
 const http = require("node:http");
 const os = require("node:os");
 const { once } = require("node:events");
+const launchCandidate = require("./launch-candidate.cjs");
 const { clickTool } = require("../../editor/tests/conversation-tools.cjs");
 const transcript = require("./transcript-usability.cjs");
 const quality = require("../../../tests/quality-fixture.cjs");
@@ -117,7 +118,6 @@ async function checkComposerLayout(app, page) {
 }
 
 async function main() {
-  const launchCandidate = require("./launch-candidate.cjs");
   const executablePath = path.resolve(process.argv[2]);
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "codefactory-qa-"));
   const workspace = path.join(home, "workspace"),
@@ -268,7 +268,7 @@ async function main() {
     assert.ok(id);
     await require("./sidebar-flow.cjs")(app,page,workspace,finishSecondConversation);
     await require("./selection-flow.cjs")(app,page,workspace,requests);
-    await transcript.verify({page,workspace,sourceSession:id});
+    await transcript.verify({app,page,workspace,sourceSession:id});
     await checkComposerLayout(app,page);
     await page.locator("#new").click();
     await page.locator('[data-session-id="'+id+'"]').click();
@@ -321,7 +321,7 @@ async function main() {
     await fs.rm(home, { recursive: true, force: true, maxRetries: 4 });
   }
 }
-async function core() {
+async function runUi() {
   await main();
   await require("./conversation-filing.cjs")(path.resolve(process.argv[2]));
   await require("./first-message-draft.cjs")(path.resolve(process.argv[2]));
@@ -338,24 +338,19 @@ async function core() {
   await require("./reading-position.cjs")(path.resolve(process.argv[2]));
 }
 
-async function workflows() {
-  await require("./packaged-workflows.cjs")();
-  await require("./queued-attachments.cjs")(path.resolve(process.argv[2]));
-}
-
-async function runGroups(group, suites = {core, workflows}) {
-  if (group === undefined) {
-    await suites.core();
-    if (process.platform === "win32") await suites.workflows();
-  } else if (group === "core" || group === "workflows") {
-    await suites[group]();
-  } else {
-    throw new Error("Unknown packaged desktop test group: " + group);
+async function runGroups(args) {
+  const group = args[1];
+  if (args.length && (args.length !== 2 || args[0] !== "--group" || !["ui","workflows"].includes(group)))
+    throw Error("Use --group ui or --group workflows.");
+  if (group === "workflows" && process.platform !== "win32") throw Error("Desktop workflows require Windows.");
+  if (!group || group === "ui") await runUi();
+  if ((!group || group === "workflows") && process.platform === "win32") {
+    await require("./packaged-workflows.cjs")();
+    await require("./queued-attachments.cjs")(path.resolve(process.argv[2]));
   }
 }
 
-module.exports = runGroups;
-if (require.main === module) runGroups(process.argv[3]).catch((e) => {
+runGroups(process.argv.slice(3)).catch((e) => {
   console.error(e.stack || e.message);
   process.exitCode = 1;
 });

@@ -211,9 +211,9 @@ def main():
                                 "-Destination",installed,"-NoShortcut")
                             run("powershell.exe","-NoProfile","-NonInteractive","-File","apps/desktop/tests/explorer-icon.ps1",
                                 "-Executable",installed/"CodeFactory.exe","-ReferenceIcon",snapshot/"assets/brand/factory-c.ico")
-                            for desktop_group in ("core", "workflows"):
+                            for desktop_group in ("ui","workflows"):
                                 run("node","apps/desktop/tests/packaged.cjs",installed/"CodeFactory.exe",
-                                    desktop_group,timeout=660)
+                                    "--group",desktop_group,timeout=660)
                             prefix = "application/resources/app/engine/"
                             license_path = "application/LICENSE-CodeFactory"
                         else:

@@ -23,7 +23,7 @@ module.exports = async function verifyTranscript(app, page, workspace) {
       urls:links.map(link=>link.href), opened};
   });
   assert.deepEqual(promptLinks,{preserved:true,
-    urls:["https://example.test/guide","http://[::1]:8000/demo"],opened:"https://example.test/guide"});
+    urls:["https://example.test/guide","http://[::1]:8000/demo"],opened:{url:"https://example.test/guide",choose:false}});
   const contentsId = await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith("/index.html")).webContents.id);
   const emit = (...messages) => app.evaluate(({ webContents }, { contentsId, messages }) => {
@@ -185,6 +185,27 @@ module.exports = async function verifyTranscript(app, page, workspace) {
   await groups.locator("summary").press("Space");
   assert.equal(await groups.getByText(middleStep.text,{exact:true}).isVisible(),false);
   assert.equal(await page.locator("#chat").getByText(answer.text,{exact:true}).isVisible(),true);
+  const outside = await fs.mkdtemp(path.join(require("node:os").tmpdir(),"cf-link-"));
+  const file = path.join(outside,"conversation note.txt");
+  await fs.writeFile(file,"first line\nsecond line\n");
+  try {
+    await app.evaluate(({dialog},file) => {
+      globalThis.originalConversationDialog = dialog.showMessageBox;
+      dialog.showMessageBox = async (window,options) => options.detail === file && options.message === "Open this local file?"
+        ? {response:0} : globalThis.originalConversationDialog.call(dialog,window,options);
+    },file);
+    const uri = require("node:url").pathToFileURL(file).href;
+    await emit({type:"resumed",history:[{role:"user",text:"Read <"+uri+"#L2>."}]});
+    await page.getByRole("button",{name:"<"+uri+"#L2>",exact:true}).click();
+    const dialog = page.locator("#settingsFileDialog[open]");
+    await dialog.locator("mark").waitFor();
+    assert.equal(await dialog.locator("mark").textContent(),"second line");
+    assert.equal(await dialog.locator("#settingsFilePath").textContent(),file);
+    await dialog.getByRole("button",{name:"Done"}).click();
+  } finally {
+    await app.evaluate(({dialog}) => {dialog.showMessageBox = globalThis.originalConversationDialog; delete globalThis.originalConversationDialog;});
+    await fs.rm(outside,{recursive:true,force:true});
+  }
   await emit({type:"clear"});
   console.log("Copy reply preserves the original Markdown for streamed, restored and earlier messages.");
 };

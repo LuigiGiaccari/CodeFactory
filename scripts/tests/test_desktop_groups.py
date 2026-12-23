@@ -1,0 +1,51 @@
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+import zipfile
+
+
+@unittest.skipUnless(os.name == "nt", "Desktop acceptance requires Windows")
+class DesktopGroups(unittest.TestCase):
+    def test_both_groups_share_installation_and_propagate_failures(self):
+        main = runpy.run_path(str(Path(__file__).resolve().parents[1] / "check-pr.py"))["main"]
+        for failure in (None, "ui", "workflows"):
+            with self.subTest(failure=failure), TemporaryDirectory() as work:
+                root = Path(work)
+                launches = []
+
+                def command(*args, **kwargs):
+                    if args[:2] == ("git", "rev-parse"):
+                        return "test-head"
+                    if args[:2] == ("git", "archive"):
+                        with zipfile.ZipFile(args[4], "w") as archive:
+                            archive.writestr("package.json", '{"version":"1"}')
+                    elif args[1] == "apps/desktop/package.py":
+                        package = kwargs["cwd"] / "apps/desktop/dist/CodeFactory-Desktop-1-windows-x64.zip"
+                        package.parent.mkdir(parents=True)
+                        with zipfile.ZipFile(package, "w"):
+                            pass
+                    elif args[1] == "apps/desktop/tests/packaged.cjs":
+                        exe, flag, group = args[2:]
+                        self.assertEqual(flag, "--group")
+                        self.assertEqual(kwargs["timeout"], 660)
+                        launches.append((exe, group))
+                        if group == failure:
+                            raise subprocess.CalledProcessError(1, args)
+                    return ""
+
+                argv = ["check-pr.py", "--electron-dist", work, "--playwright", work, "--vscode", work]
+                with patch("builtins.print"), patch.object(sys, "argv", argv), patch.dict(
+                    main.__globals__, ROOT=root, CHECKS=("desktop-windows",), command=command,
+                    inspect_package=lambda *args: "test-digest"
+                ):
+                    self.assertEqual(main(), int(failure is not None))
+                self.assertEqual([group for exe, group in launches], ["ui"] if failure == "ui" else ["ui","workflows"])
+                self.assertEqual(len({exe for exe, group in launches}), 1)
+                receipt, = root.glob("dist/pr-checks/test-head/*/results.json")
+                self.assertEqual(json.loads(receipt.read_text())["checks"]["desktop-windows"], "failure" if failure else "success")

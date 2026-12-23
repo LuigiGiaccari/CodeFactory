@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {openConversationLink} from "../conversation-browser.cjs";
 
-test("the editor shows the destination before handing a web link to the selected browser",async()=>{
+test("editor links open directly and Shift+click offers the browser chooser",async()=>{
   const prompts=[],commands=[],opened=[];
   let choice;
   const vscode={window:{showInformationMessage:async (_title,options,...buttons)=>{
@@ -17,13 +17,16 @@ test("the editor shows the destination before handing a web link to the selected
     await openConversationLink(vscode,unsafe);
   assert.deepEqual(prompts,[]);
   await openConversationLink(vscode,url);
+  assert.deepEqual(opened.splice(0),[{value:url}]);
+  assert.deepEqual(prompts,[]);
+  await openConversationLink(vscode,url,true);
   assert.deepEqual(commands,[]);
   assert.deepEqual(opened,[]);
   choice="Built-in browser";
-  await openConversationLink(vscode,url);
+  await openConversationLink(vscode,url,true);
   assert.deepEqual(commands,[["simpleBrowser.show",url]]);
   choice="Default browser";
-  await openConversationLink(vscode,url);
+  await openConversationLink(vscode,url,true);
   assert.deepEqual(opened,[{value:url}]);
   assert.deepEqual(prompts,[url,url,url]);
 });
