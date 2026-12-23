@@ -74,10 +74,15 @@ async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch})
   await page.locator("#projectList").getByRole("button",{name:destination.name,exact:true}).click();
   await inProject(page).waitFor();
   await page.locator("#projectChatSearch").fill(title);
-  const hit = inProject(page).filter({has:page.locator("mark")}).first();
+  const hit = inProject(page).filter({has:page.locator(".project-snippet mark")});
   await hit.click();
   await page.waitForFunction(({id,name})=>document.querySelector("#sessions").value === id &&
     document.querySelector("#activeProjectName").textContent === name,{id:sessionId,name:owner.name});
+  await page.locator("#chatSearchPosition").getByText("Match 1 of 1",{exact:true}).waitFor();
+  await page.locator("#backToChatSearch").click();
+  await page.locator("#projectChats button[data-chat]:focus .project-snippet mark").waitFor();
+  assert.equal(await page.locator("#projectChatSearch").inputValue(),title);
+  assert.equal(await page.locator('#projectList button[aria-current="true"]').innerText(),destination.name);
   await page.locator("#sideConversations").click();
   await sectionRow().and(page.locator(":not([data-unread])")).waitFor();
   await action(sectionRow(),"Move to section");

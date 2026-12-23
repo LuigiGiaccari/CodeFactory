@@ -1212,10 +1212,16 @@ function conversationCitation(label,target) {
   function showPhase(event) {
     const tools = {search_workspace:"Searching files",web_search:"Searching the web",read_file:"Reading a file",
       write_file:"Writing a file",replace_text:"Editing a file",run_command:"Running a command",
+      start_job:"Starting a background job",job_output:"Checking background job output",list_jobs:"Checking background jobs",
+      cancel_job:"Cancelling a background job",review_git_changes:"Reviewing Git changes",list_directory:"Listing files",
+      read_image:"Inspecting an image",apply_patch:"Applying a patch",ask_user:"Waiting for your answer",
+      investigate:"Investigating a task",consult_model:"Consulting another model",cron_job:"Managing a scheduled job",
+      list_mcp_tools:"Listing MCP tools",use_mcp_tool:"Using an MCP tool",
       editor_context:"Checking editor context",recall_memory:"Reading memory",save_memory:"Saving memory"};
     const labels = {preparing:"Preparing context",classification:"Choosing a model",compaction:"Compacting context",
-      approval:"Waiting for approval",generation:event.retry?"Retrying with the model":"Thinking…",
-      writing:"Writing reply…",naming:"Naming conversation…",tool:tools[event.tool] || "Running a tool"};
+      approval:"Waiting for approval",question:"Waiting for your answer",generation:event.retry?"Retrying with the model":"Thinking…",
+      writing:"Writing reply…",naming:"Naming conversation…",tool:Object.hasOwn(tools,event.tool) ? tools[event.tool]
+        : typeof event.tool === "string" && event.tool ? "Using "+event.tool.replaceAll("_"," ") : "Running a tool"};
     const label = labels[event.phase] || "Working…";
     if (by("turnActivity").textContent !== label) by("turnActivity").textContent = label;
   }

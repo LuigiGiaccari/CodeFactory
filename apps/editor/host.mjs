@@ -1407,6 +1407,7 @@ export function createChatHost(api) {
     if (message.type === "refreshProviderBudget") return refreshProviderBudget(engine,true);
     if (message.type === "estimateContext") return runRequested ? Promise.resolve() : estimateDraft(message);
     if (message.type === "findMentions") return runRequested ? Promise.resolve() : context.findMentions(message,workspace);
+    if (message.type === "checkAttachmentSources") return context.checkSources(message);
     if (message.type === "attachmentThumbnail") return dispatch(message);
     if (message.type === "subagentConversation" || message.type === "promptHistory") return dispatch(message);
     if (message.type === "testMcpConnection") return testMcpConnection(message);

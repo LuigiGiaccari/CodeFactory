@@ -189,6 +189,44 @@ function createAttachmentChips(by, post, review) {
   dialog.setAttribute("aria-labelledby","attachmentReviewHeading");
   const picker = by("pendingAttachments");
   const choices = by("attachmentChoices");
+  const warnings=by("attachmentWarnings"), reviewChanges=by("reviewAttachmentChanges");
+  let sourceDraft, sourceRequest=0;
+  function checkSources() {
+    if (sourceDraft && list.childElementCount)
+      post("checkAttachmentSources",{draftKey:sourceDraft,request:++sourceRequest});
+  }
+  window.addEventListener("focus",checkSources);
+  document.addEventListener("visibilitychange",()=>{ if (!document.hidden) checkSources(); });
+  dialog.addEventListener("close",checkSources);
+  function updateWarnings() {
+    const changed=list.querySelectorAll('[data-source-warning="changed"]');
+    const unavailable=list.querySelectorAll('[data-source-warning="unavailable"]');
+    const first=changed[0] || unavailable[0];
+    const message=[
+      changed.length && (changed.length===1 ? "1 attachment changed" : changed.length+" attachments changed"),
+      unavailable.length && (unavailable.length===1 ? "1 source unavailable" : unavailable.length+" sources unavailable")
+    ].filter(Boolean).join(" · ");
+    const count=by("attachmentWarningCount");
+    if (count.textContent!==message) count.textContent=message;
+    if (!first && document.activeElement===reviewChanges) by("prompt").focus({preventScroll:true});
+    warnings.hidden=!first;
+    reviewChanges.onclick=first ? ()=>review(first.dataset.id) : null;
+  }
+  function checked({draftKey,id,request,status}) {
+    if (draftKey!==sourceDraft || request!==sourceRequest) return;
+    const chip=[...list.children].find(node=>node.dataset.id===id);
+    if (!chip) return;
+    const open=chip.querySelector(".attachment-open");
+    if (status==="changed" || status==="unavailable") {
+      chip.dataset.sourceWarning=status;
+      open.setAttribute("aria-description",status==="changed" ? "File changed on disk. Review the attached copy." :
+        "Source unavailable. The attached copy is preserved.");
+    } else {
+      delete chip.dataset.sourceWarning;
+      open.removeAttribute("aria-description");
+    }
+    updateWarnings();
+  }
   const textPreview=attachmentTextPreview(by("attachmentText"),by("attachmentSource"),by("attachmentMarkdown"));
   const compact = matchMedia("(max-width: 700px)");
   const compare=by("compareAttachment"), keep=by("keepAttachment"), updateSource=by("updateAttachment");
@@ -329,6 +367,9 @@ function createAttachmentChips(by, post, review) {
       if (pending.has(item.id)) add(item,list.children[index] || null);
     });
     by("attachmentChips").hidden = !items.length;
+    sourceDraft=draftKey;
+    updateWarnings();
+    checkSources();
     if (focused >= 0 && !previous[focused].isConnected) {
       const next = list.children[Math.min(focused, list.children.length - 1)];
       (next?.querySelector(".attachment-open") || by("prompt")).focus();
@@ -352,7 +393,7 @@ function createAttachmentChips(by, post, review) {
     canvas.setAttribute("aria-hidden", "true");
     chip.querySelector(".attachment-symbol")?.replaceWith(canvas);
   }
-  return {update,thumbnail,syncReview,listReview,focusReview,textPreview,showSourceStatus};
+  return {update,checked,thumbnail,syncReview,listReview,focusReview,textPreview,showSourceStatus};
 }
 
 (() => {
@@ -685,23 +726,40 @@ function createAttachmentChips(by, post, review) {
     query.setAttribute("aria-activedescendant",choice.id);
     choice.scrollIntoView({block:"nearest"});
   }
+  let localTabs = [], otherTabs = [];
+  function unreadStatus(tab) {
+    if (tab.running) return "";
+    return tab.markedUnread ? "Marked unread" : Number.isSafeInteger(tab.unreadIndex) ? "Unread reply" : "";
+  }
   function renderChoices() {
     const previous = query.getAttribute("aria-activedescendant");
     const terms = query.value.toLowerCase().trim().split(/\s+/);
     choices.replaceChildren();
-    for (const group of bar.children) {
-      const tab = group.firstElementChild, current = group.dataset.id === bar.dataset.current;
-      const status = [current && "Current",group.dataset.status].filter(Boolean).join(" · ");
-      const searchable = (tab.title+" "+status).toLowerCase();
+    for (const tab of [...localTabs,...otherTabs]) {
+      const current = String(tab.id) === bar.dataset.current;
+      const remote = tab.windowId !== localTabs[0]?.windowId;
+      const status = [current && "Current",tab.status || (tab.running && "Running") || unreadStatus(tab),
+        tab.draft && "Draft"].filter(Boolean).join(" · ");
+      const context = [remote && "Window "+tab.windowId,tab.project || "Without a project",tab.tree,tab.folder].filter(Boolean).join(" · ");
+      const searchable = (tab.title+" "+context+" "+status).toLowerCase();
       if (!terms.every(term=>searchable.includes(term))) continue;
       const item = document.createElement("li"), detail = document.createElement("small");
-      item.id = "tabChoice-"+group.dataset.id;
+      item.id = "tabChoice-"+tab.id;
       item.setAttribute("role","option");
       item.setAttribute("aria-current",String(current));
       item.setAttribute("aria-selected","false");
       detail.textContent = status;
-      item.append(group.dataset.title,detail);
-      item.onclick = () => { switcher.close(); tab.click(); };
+      const label = document.createElement("span"), location = document.createElement("span");
+      location.className = "tab-location";
+      location.textContent = context;
+      label.append(tab.title,location);
+      item.append(label,detail);
+      item.onclick = async () => {
+        switcher.close();
+        if (!remote) return api.postMessage({type:"selectConversationTab",id:tab.id});
+        try { await api.focusSidebarConversation(tab.id); }
+        catch (error) { document.getElementById("status").textContent=error.message; }
+      };
       choices.append(item);
     }
     document.getElementById("tabEmpty").hidden = !!choices.childElementCount;
@@ -728,7 +786,7 @@ function createAttachmentChips(by, post, review) {
     if (event.shiftKey && event.key.toLowerCase()==="a") {
       event.preventDefault();
       showTabs.click();
-    } else if (event.key==="Tab") {
+    } else if (event.key==="Tab" && localTabs.length>1) {
       event.preventDefault();
       const current = bar.querySelector('[data-id="'+bar.dataset.current+'"]');
       const next = event.shiftKey ? current.previousElementSibling || bar.lastElementChild :
@@ -789,7 +847,7 @@ function createAttachmentChips(by, post, review) {
   new ResizeObserver(checkVisibleReply).observe(transcript);
   new MutationObserver(checkVisibleReply).observe(main,{attributes:true,attributeFilter:["inert"]});
   function updateTabStrip() {
-    const show = bar.childElementCount > 1 || files.childElementCount > 0;
+    const show = !showTabs.hidden || files.childElementCount > 0;
     const parent = show ? bar.parentElement : title;
     if (show) strip.hidden = false;
     if (add.parentElement !== parent) parent.moveBefore(add,show ? null : title.querySelector("#jobMonitorToggle"));
@@ -840,6 +898,8 @@ function createAttachmentChips(by, post, review) {
       return;
     }
     const {tabs,current} = message;
+    localTabs = tabs;
+    otherTabs = message.otherTabs || [];
     unreadTab = current === message.active && tabs.find(tab => tab.id === current && Number.isSafeInteger(tab.unreadIndex));
     checkVisibleReply();
     const prefixes = conversationTitlePrefixes(tabs.map(tab => tab.title));
@@ -894,14 +954,11 @@ function createAttachmentChips(by, post, review) {
         tail.textContent = "Approval needed · "+tab.title;
       }
 
-      const unread = !tab.running && (Number.isSafeInteger(tab.unreadIndex) || !!tab.markedUnread);
-      select.querySelector("use").setAttribute("href",unread ? "#cf-status-unread" : "#cf-icon-conversations");
-      group.classList.toggle("unread",unread);
+      const unreadLabel = unreadStatus(tab);
+      select.querySelector("use").setAttribute("href",unreadLabel ? "#cf-status-unread" : "#cf-icon-conversations");
+      group.classList.toggle("unread",!!unreadLabel);
       group.classList.toggle("draft-tab",!!tab.draft);
-      const unreadLabel = unread && (tab.markedUnread ? "Marked unread" : "Unread reply");
       select.title = [tab.title,tab.draft && "Unsent draft",tab.status || unreadLabel].filter(Boolean).join(" · ");
-      group.dataset.title = tab.title;
-      group.dataset.status = [tab.status || (tab.running && "Running") || unreadLabel,tab.draft && "Draft"].filter(Boolean).join(" · ");
       select.setAttribute("aria-label",select.title);
       group.classList.toggle("running",!!tab.running);
       dismiss.hidden = !selected || tabs.length === 1;
@@ -910,7 +967,7 @@ function createAttachmentChips(by, post, review) {
       dismiss.title = tab.running ? "Stop the turn before closing this tab" : "Close conversation tab";
     }
     for (const group of previous.values()) group.remove();
-    showTabs.hidden = tabs.length < 2;
+    showTabs.hidden = tabs.length + otherTabs.length < 2;
     if (switcher.open) renderChoices();
     updateTabStrip();
     markSelected();

@@ -1,6 +1,7 @@
 function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const list = by("projectDiffList"), patch = by("projectDiffPatch"), status = by("projectDiffStatus");
   const refresh = by("projectDiffRefresh");
+  const repo = by("projectDiffRepository"), child = by("projectDiffSubfolder");
   const review = by("projectDiffReview"), raw = by("projectDiffRaw"), rawToggle = by("projectDiffRawToggle");
   const labels = {staged:"Staged", unstaged:"Unstaged", untracked:"Untracked"};
   const filter = by("projectDiffFilter"), kindFilter = by("projectDiffKind");
@@ -63,8 +64,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       if (fileBar.contains(focused) && visible) (list.querySelector('[aria-current]') || filter).focus();
       return;
     }
-    const repo = by("projectDiffRepository");
-    const name = (repo.options.length > 1 ? repo.selectedOptions[0].text+" · " : "")+selected.path;
+    const name = (repo.options.length > 1 ? repo.selectedOptions[0].text+" · " : "")+sourcePath();
     by("projectDiffCurrentFile").textContent = pathLabels.get(selected.path) || selected.path;
     const position = labels[selected.kind]+" · "+(index+1)+" of "+matches.length;
     by("projectDiffFilePosition").textContent = position;
@@ -113,6 +113,10 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
 
   function report(message = "") {
     status.textContent = message;
+  }
+
+  function sourcePath() {
+    return child.value ? child.value+"/"+selected.path : selected.path;
   }
 
   function setRaw(expanded) {
@@ -210,7 +214,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
         current.textContent = "New";
         const actions = document.createElement("div");
         actions.className = "diff-hunk-actions";
-        const snapshot = {workspaceKey,repository,sessionId,...selected};
+        const snapshot = {workspaceKey,repository,sessionId,subfolder:child.value,...selected};
         const source = [line];
         hunk = source;
         add = document.createElement("button");
@@ -248,11 +252,11 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
           if (line[0] !== "-") current.textContent = newLine++;
           if (target) {
             current.type="button";
-            current.title="Open "+selected.path+" at working line "+target;
+            current.title="Open "+sourcePath()+" at working line "+target;
             current.setAttribute("aria-label",current.title);
             current.onclick=()=>{
               returnPoint={button:current,top:patch.scrollTop,left:patch.scrollLeft,listTop:list.scrollTop};
-              openFile(selected.path,target,line.slice(1));
+              openFile(sourcePath(),target,line.slice(1));
             };
           } else if (line[0] !== "-") current.title="This staged line is unavailable in the working file.";
           const sign = document.createElement("span"), code = document.createElement("code");
@@ -298,7 +302,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     showDiff("");
     report("Loading diff…");
     try {
-      const result = await request({action:"projectDiff",workspaceKey,repository,sessionId,path,kind});
+      const result = await request({action:"projectDiff",workspaceKey,repository,sessionId,subfolder:child.value,path,kind});
       if (current !== generation) return;
       showDiff(result.diff,result.workingChanges,result.truncated,result.hunkKeys);
       const detail = result.notice || (!result.diff && "No diff available for this change.");
@@ -308,7 +312,20 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
   }
 
-  async function reload() {
+  function showRepositories(repositories=[]) {
+    const saved=child.value;
+    child.parentElement.hidden=!repositories.length;
+    repo.parentElement.hidden=!!repositories.length && repo.disabled;
+    child.replaceChildren();
+    if (!repositories.length) return;
+    const placeholder=new Option("Choose a repository…","");
+    placeholder.disabled=true;
+    child.add(placeholder);
+    for (const path of repositories) child.add(new Option(path,path));
+    child.value=repositories.includes(saved) ? saved : "";
+  }
+
+  async function reload(discover=true) {
     const current = ++generation;
     list.replaceChildren();
     showDiff("");
@@ -324,8 +341,20 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
     report("Loading changes…");
     try {
-      const result = await request({action:"projectDiffs",workspaceKey,repository,sessionId});
+      const scope={action:"projectDiffs",workspaceKey,repository,sessionId};
+      let result = await request({...scope,subfolder:discover ? "" : child.value});
       if (current !== generation) return;
+      if (discover) showRepositories(result.repositories);
+      if (result.repositories) {
+        if (!child.value) {
+          const hint=result.repositories.length ? "Choose a repository to review changes." :
+            "No Git repositories found within two levels of this folder.";
+          report(hint+(result.limited ? " Scan limit reached. Open a more specific folder." : ""));
+          return;
+        }
+        result = await request({...scope,subfolder:child.value});
+        if (current !== generation) return;
+      }
       groups = result;
       pathLabels = changedFileLabels(groups);
       filter.disabled = kindFilter.disabled = false;
@@ -405,7 +434,15 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   };
   previous.onclick = () => { offset -= pageSize; showPage(); };
   next.onclick = () => { offset += pageSize; showPage(); };
-  refresh.onclick = reload;
+  refresh.onclick = () => reload();
+  child.onchange = () => {
+    find.close();
+    selected = undefined;
+    filter.value = "";
+    kindFilter.value = "all";
+    browsing = false;
+    void reload(false);
+  };
   return {
     setAttached(keys) {
       attached=new Set(keys);
@@ -433,6 +470,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       workspaceKey = key;
       repository = folder;
       sessionId = session;
+      showRepositories();
       returnPoint=undefined;
       selected = undefined;
       browsing = false;

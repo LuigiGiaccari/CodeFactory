@@ -52,6 +52,51 @@ test("duplicate attachment labels retain only the distinguishing workspace suffi
   assert.equal(items()[0].label,"config.json");
 });
 
+test("background attachment checks report only source status and respect the exact revision kept",async()=>{
+  const posts=[], draftKey="ws.saved";
+  let text="second";
+  const panel=contextPanel({async readAttachmentSource(workspace,item) {
+    if (item.sourcePath==="gone.png") throw Error("missing");
+    return {text};
+  }},async()=>{},(type,message)=>posts.push({type,...message}));
+  await panel.selectDraft(draftKey);
+  await panel.addAll([{kind:"text",name:"result",text:"first",sourcePath:"result"},
+    {kind:"image",name:"gone.png",sourcePath:"gone.png",bytes:Buffer.of(1)},
+    {kind:"text",name:"paste",text:"literal"}]);
+  const [{id},gone]=panel.references();
+  const check=async request=>{
+    posts.length=0;
+    await panel.checkSources({draftKey,request});
+    return posts.find(item=>item.id===id);
+  };
+  assert.deepEqual(await check(1),{type:"attachmentChecked",draftKey,request:1,id,status:"changed"});
+  assert.equal(posts.length,2);
+  assert.deepEqual(posts.find(item=>item.id===gone.id),
+    {type:"attachmentChecked",draftKey,request:1,id:gone.id,status:"unavailable"});
+  await panel.handle({type:"attachmentPreview",id});
+  await panel.handle({type:"resolveAttachmentSource",id,revision:posts.at(-1).revision,keep:true});
+  assert.equal((await check(2)).status,"kept");
+  text="third";
+  assert.equal((await check(3)).status,"changed");
+  assert.equal(panel.values()[0].text,"first");
+});
+
+test("a slow attachment source cannot publish a warning into another draft",async()=>{
+  let finish;
+  const posts=[];
+  const panel=contextPanel({readAttachmentSource:()=>new Promise(resolve=>{finish=resolve;})},
+    async()=>{},(type,message)=>posts.push({type,...message}));
+  await panel.selectDraft("ws.saved");
+  await panel.add({kind:"text",name:"result",text:"first",sourcePath:"result"});
+  await panel.checkSources({draftKey:"ws.other",request:1});
+  assert.equal(finish,undefined);
+  const pending=panel.checkSources({draftKey:"ws.saved",request:2});
+  await panel.selectDraft("ws.other");
+  finish({text:"second"});
+  await pending;
+  assert.ok(!posts.some(post=>post.type==="attachmentChecked"));
+});
+
 test("attachment removal can only be undone on its originating draft and before its next attachment change",async()=>{
   let state;
   const panel=contextPanel({imageDrafts:true},async()=>{},(type,message)=>{if(type==="attached") state=message;});

@@ -250,10 +250,37 @@ if (typeof document !== "undefined") (() => {
       }
     } finally { attaching = false; }
   };
-  function duration(item) {
-    const end = active(item) ? Date.now() : Date.parse(item.updatedAt);
-    const seconds = Math.max(0, Math.floor((end - Date.parse(item.startedAt)) / 1000));
+  function elapsed(start,end=Date.now()) {
+    const seconds = Math.max(0, Math.floor((end-start)/1000));
     return seconds >= 60 ? Math.floor(seconds/60) + "m " + seconds%60 + "s" : seconds + "s";
+  }
+  function duration(item) {
+    return elapsed(Date.parse(item.startedAt),active(item) ? Date.now() : Date.parse(item.updatedAt));
+  }
+  function timing(job) {
+    if (!active(job)) return duration(job)+" total";
+    const last = Date.parse(job.lastOutputAt);
+    const outputAge = Number.isFinite(last) ? "Last output "+elapsed(last)+" ago" :
+      job.output ? "Output time unavailable" : "No output yet";
+    return duration(job)+" elapsed · "+outputAge;
+  }
+  const hint = by("turnJobsHint"), activity = by("turnActivity");
+  hint.onclick = () => openPanel(latestJob()?.id);
+  function updateHint() {
+    const count = items.filter(active).length;
+    hint.hidden = !busy || !count;
+    if (!hint.hidden) hint.textContent = "Stop turn leaves "+count+" job"+(count===1?"":"s")+" running · View jobs";
+  }
+  let turnTimer;
+  function timeTurn(running) {
+    clearInterval(turnTimer);
+    busy=running;
+    updateHint();
+    delete activity.dataset.elapsed;
+    if (!running) return;
+    const start=Date.now(), tick=()=>{activity.dataset.elapsed=elapsed(start);};
+    tick();
+    turnTimer=setInterval(tick,1000);
   }
   function status(item, subject = "") {
     let text = labels[item.state] || item.state;
@@ -307,6 +334,7 @@ if (typeof document !== "undefined") (() => {
     return items.find(active) || items.reduce((last,item)=>!last || item.updatedAt>last.updatedAt ? item : last,undefined);
   }
   function updateToggle() {
+    updateHint();
     const running = items.filter(active);
     const item = latestJob();
     toggle.hidden = !item;
@@ -336,6 +364,7 @@ if (typeof document !== "undefined") (() => {
     clearTimeout(timer);
     ++ticket;
     items = [];
+    updateHint();
     delete by("jobs").dataset.inspectedJob;
     sessionId = cancelling = undefined;
     closePanel();
@@ -468,6 +497,7 @@ if (typeof document !== "undefined") (() => {
     select.value = job.id;
     by("jobMonitorCommand").textContent = formatJobCommand(job);
     by("jobMonitorFolder").textContent = job.folder ? "Working folder: " + job.folder : "";
+    by("jobMonitorTiming").textContent=timing(job);
     const state = status(job);
     by("jobMonitorState").dataset.state=job.state;
     if (by("jobMonitorState").textContent !== state) by("jobMonitorState").textContent = state;
@@ -524,6 +554,7 @@ if (typeof document !== "undefined") (() => {
     if (selectedId) by("jobs").dataset.inspectedJob = selectedId;
     panel.hidden = false;
     toggle.setAttribute("aria-expanded","true");
+    by("jobMonitorTiming").textContent = "";
     by("jobMonitorState").textContent = "Loading…";
     jump.hidden = true;
     cancel.hidden = true;
@@ -562,8 +593,8 @@ if (typeof document !== "undefined") (() => {
   // Discover jobs started from another window when returning to this one.
   window.addEventListener("focus",()=>{ if (!cancelling) request(); });
   api.onMessage(message=>{
-    if (message.type === "clear") { conversationKey=undefined; busy=false; reset(); }
-    if (message.type === "running") { busy=true; conversationKey=message.conversationKey; clearSelection(); }
+    if (message.type === "clear") { conversationKey=undefined; timeTurn(false); reset(); }
+    if (message.type === "running") { timeTurn(true); conversationKey=message.conversationKey; clearSelection(); }
     if (message.type === "agentJobStarted" && message.conversationKey===conversationKey && message.workspaceKey===workspaceKey) {
       if (sessionId && sessionId!==message.sessionId) return;
       sessionId=message.sessionId;
@@ -572,7 +603,7 @@ if (typeof document !== "undefined") (() => {
       showTurnJobs();
       if (!cancelling) request();
     }
-    if (message.type === "finished" || (message.type === "error" && !message.background)) busy=false;
+    if (message.type === "finished" || (message.type === "error" && !message.background)) timeTurn(false);
     if (message.type === "location" && workspaceKey !== message.workspaceKey) {
       reset();
       workspaceKey = message.workspaceKey;
