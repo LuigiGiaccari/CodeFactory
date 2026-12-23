@@ -117,7 +117,7 @@ function createQuickOpen(by, search, openFile, recentFiles) {
         line = found.line;
         column = found.column;
         const files = found.files || found.paths.map(path=>({path}));
-        render(files,query);
+        render(files,found.matchPath || query);
         status.textContent = found.truncated ? "Search limit reached. Try a more specific path." :
           files.length ? "" : "No matching files.";
         if (found.unavailable?.length) status.textContent += " Unavailable: "+found.unavailable.join(", ")+".";

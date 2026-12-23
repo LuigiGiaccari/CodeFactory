@@ -83,14 +83,16 @@ module.exports = async function workspaceSchedules(executablePath) {
     await first.filter({hasText:"Weekly release"}).waitFor();
     assert.match(await first.innerText(),/Overdue[\s\S]+Delivery[\s\S]+3 runs remaining/);
     assert.equal(await first.locator("time").getAttribute("datetime"),new Date(overdue.nextAt).toISOString());
-    await first.getByRole("button",{name:"Open chat and run follow-up"}).waitFor();
+    await first.getByRole("button",{name:"Open chat",exact:true}).waitFor();
+    await first.getByRole("button",{name:"Run now",exact:true}).waitFor();
     const positions=await rows.evaluateAll(items=>items.map(row=>({
       due:row.querySelector("time").getBoundingClientRect().left,
       title:row.querySelector("strong").getBoundingClientRect().left,
       more:row.querySelector('[data-action="more"]').getBoundingClientRect().right
     })));
     assert.ok(positions.every(({due,title,more})=>due<title && Math.abs(more-positions[0].more)<1));
-    assert.equal(await first.locator('[data-action="open"]').textContent(),"Run follow-up");
+    assert.equal(await first.locator('[data-action="open"]').textContent(),"Open chat");
+    assert.ok(await rows.last().locator('[data-action="run"]').isHidden());
     await first.locator("time").focus();
     assert.match(await first.locator("time").getAttribute("aria-label"),/Overdue by .* · .+/);
     assert.equal(await rows.count(),2);
@@ -215,23 +217,42 @@ module.exports = async function workspaceSchedules(executablePath) {
     await focusTab(app,page);
     assert.deepEqual(calls,[],"Opening a future item should only navigate.");
     assert.equal(await page.locator("#prompt").inputValue(),draft);
-    const followup=await seed(projectHome,projectFolder,"Final review","Check the final release",1);
+    const followup=await seed(projectHome,projectFolder,"Final review","Check the final release",2);
     await launch.click();
     const owner=rows.filter({hasText:"Final review"});
     await owner.getByRole("button",{name:"Open chat in new tab"}).waitFor();
-    await fs.writeFile(followup.stem+".schedule",JSON.stringify({
-      schedule:{...followup.schedule,nextAt:Date.now()-60000}
-    }));
+    const due={...followup.schedule,nextAt:Date.now()-60000};
+    await fs.writeFile(followup.stem+".schedule",JSON.stringify({schedule:due}));
     await owner.getByRole("button",{name:"Open chat in new tab"}).click();
     await manager.getByText(/This follow-up changed/).waitFor();
     assert.deepEqual(calls,[]);
-    const peer=await openTab(app,()=>owner.getByRole("button",{name:"Open chat and run follow-up"}).click());
+    const peer=await openTab(app,()=>owner.getByRole("button",{name:"Open chat",exact:true}).click());
     await peer.waitForFunction(id=>document.querySelector("#sessions").value===id,followup.owner.sessionId);
+    const held=peer.locator("#heldFollowup");
+    await held.locator("summary").click();
+    await held.getByText(due.prompt,{exact:true}).waitFor();
+    const {heldForReview,...inspected}=await scheduledFollowup(projectHome,followup.owner);
+    assert.equal(heldForReview,true);
+    assert.deepEqual(inspected,due,"Inspecting must preserve the occurrence's message, time and run count");
+    assert.deepEqual(calls,[]);
+    await peer.locator("#prompt").fill("My unsent review notes.");
+    await held.getByRole("button",{name:"Run now",exact:true}).press("Enter");
     await peer.locator("#chat").getByText("Scheduled review complete.",{exact:true}).waitFor();
     assert.equal(calls.length,1);
     assert.ok(JSON.stringify(calls[0].messages).includes("Check the final release"));
+    assert.equal((await scheduledFollowup(projectHome,followup.owner)).remaining,1);
+    assert.equal(await peer.locator("#prompt").inputValue(),"My unsent review notes.");
     await focusTab(app,page);
     assert.equal(await page.locator("#prompt").inputValue(),draft);
+    const direct=await seed(projectHome,projectFolder,"Midnight check","Run the midnight check",1);
+    await fs.writeFile(direct.stem+".schedule",JSON.stringify({schedule:{...direct.schedule,nextAt:Date.now()-60000}}));
+    await launch.click();
+    const directRow=rows.filter({hasText:"Midnight check"});
+    const directTab=await openTab(app,()=>directRow.getByRole("button",{name:"Run now",exact:true}).click());
+    await directTab.locator("#chat").getByText("Scheduled review complete.",{exact:true}).waitFor();
+    assert.equal(calls.length,2);
+    assert.equal(await scheduledFollowup(projectHome,direct.owner),null);
+    console.log("Inspecting an overdue chat kept the occurrence and draft intact; Run now in either the chat or the agenda dispatched it once.");
     console.log("Workspace schedules lists closed and overdue chats, edits all four fields in another project's follow-up, and preserves the current draft and schedule model.");
   } finally {
     if (app) await app.close();

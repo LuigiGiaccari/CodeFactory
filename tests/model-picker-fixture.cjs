@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const longModel = "provider/organization-long-project-large-context-instruction-model-version-2026-12-01-production";
 const models = [
   {id:"sample", images:true, pricing:{currency:"USD", inputPerMillion:1, outputPerMillion:2}},
-  {id:"quick-edit", displayName:"Quick edit", priceTier:"free", description:"For short changes to text and code."},
+  {id:"quick-edit", displayName:"Quick edit", priceTier:"free", description:"For short changes to text and code, including unpriced samples."},
   {id:"unpriced"},
   {id:longModel},
 ];
@@ -23,6 +23,10 @@ async function verify(frame, reply) {
   assert.equal(await free.locator(".model-description").textContent(), models[1].description);
   const search = frame.getByRole("searchbox", {name:"Find a model"});
   assert.equal(await search.evaluate(node => node === document.activeElement), true);
+  await search.fill("IMAGE");
+  assert.deepEqual(await ids(), ["sample"]);
+  await search.fill("short code");
+  assert.deepEqual(await ids(), ["quick-edit"]);
   await search.fill("ICK-ED");
   assert.deepEqual(await ids(), ["quick-edit"]);
   await search.fill("QUICK EDIT");
@@ -37,6 +41,10 @@ async function verify(frame, reply) {
   assert.deepEqual(await ids(), ["quick-edit"]);
   await free.getByRole("button", {name:"Favorite Quick edit", pressed:false}).click();
   await free.getByRole("button", {name:"Favorite Quick edit", pressed:true}).waitFor();
+  await filter("All");
+  await search.fill("unpriced");
+  assert.deepEqual(await ids(), ["unpriced","quick-edit"]);
+  await search.fill("");
   assert.equal(await frame.locator("#modelAutomatic").getAttribute("aria-pressed"), "true");
   await filter("Favorites");
   assert.deepEqual(await ids(), ["quick-edit"]);

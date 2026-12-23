@@ -56,6 +56,18 @@ test("Quick Open ranks filenames, accepts scoped paths and line numbers, and ski
   }
   assert.deepEqual((await find("src/")).paths,["src/total.js"]);
   assert.deepEqual(await find("src/total.js:2:3"),{paths:["src/total.js"],line:2,column:3,truncated:false});
+  const absolute=path.join(workspace,"src","total.js");
+  assert.deepEqual(await find(absolute+":42:3"),{paths:["src/total.js"],matchPath:"src/total.js",line:42,column:3,truncated:false});
+  assert.deepEqual(await find('"'+absolute+'"'),await find(absolute));
+  assert.deepEqual(await find('"'+absolute+'":42:3'),await find(absolute+":42:3"));
+  await assert.rejects(find(external+":42:3"),/outside/);
+  await assert.rejects(find(path.join(workspace,"absent","total.js")),/No file exists/);
+  const folders=searchRepositories(workspace,[other]).map(entry=>({...entry,root:entry.repository || workspace}));
+  const second=path.join(other,"scoped.js");
+  await fs.writeFile(second,"sample");
+  const found=await findInRepositories({action:"find",query:second+":42:3",repository:""},folders,searchWorkspace,new AbortController().signal,async()=>{});
+  assert.deepEqual(found.files.map(f=>[f.repository,f.path]),[[other,"scoped.js"]]);
+  assert.deepEqual([found.line,found.column],[42,3]);
   for (const query of ["../","/absolute",".git/config","total.js:0","total.js:-2","total.js:2:0","total.js:2:3:4"]) await assert.rejects(find(query));
 });
 

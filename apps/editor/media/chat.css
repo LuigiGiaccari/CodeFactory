@@ -150,6 +150,10 @@ button { cursor:pointer } button:disabled { opacity:.55 } button:focus-visible,s
 #promptHint { font-size:.8rem; overflow-wrap:anywhere }
 #promptRecall:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:.3em .7em; padding:.35em .6em; border-inline-start:2px solid var(--accent,var(--vscode-focusBorder,Highlight)) }
 #promptRecallDetail { overflow-wrap:anywhere }
+#heldFollowup:not([hidden]) { display:flex; align-items:baseline; gap:.7em; flex-wrap:wrap }
+#heldFollowup summary { cursor:pointer }
+#heldFollowup details { min-width:0; max-width:100% }
+#heldFollowupPrompt { white-space:pre-wrap; overflow-wrap:anywhere; max-height:5lh; overflow:auto; margin:.4em 0 }
 #composer:has(#promptRecall:not([hidden])) :is(#attachmentChips,#removedAttachment,#reviewAttachments,#attachment,#attachToggle,#attach,#attachImage,#attachSelection,#editorContext,#mentionAttachmentChoice) { display:none }
 .pending-attachments { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem; max-height:8vh; overflow:auto }
 .pending-attachments:has(#reviewAttachments:not([hidden])) { margin-top:.4rem }
