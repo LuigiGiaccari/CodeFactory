@@ -128,6 +128,9 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   const states = new Map(), sections = new Map();
   const sectionGroups = by("sideSectionGroups");
   const attentionList = by("sideAttentionRows"), attentionToggle = by("sideAttentionReview");
+  const activityFilter = by("sideAttentionFilter"), nextDecision = by("sideNextDecision");
+  const activityLabels = Array.from(activityFilter.options,option=>option.textContent);
+  activityFilter.onchange = () => renderAttention(snapshot);
   let attentionSignature;
   attentionToggle.ontoggle = () => renderAttention(snapshot);
   const archive = by("sideArchive"), archiveRows = by("sideArchiveRows");
@@ -162,14 +165,40 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       return item;
     }));
   }
+  async function openActivity({windowId,projectId,folder,treeId,sessionId}) {
+    try {
+      if (windowId) await api.focusSidebarConversation(windowId);
+      else api.postMessage({type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId});
+      closeDrawer();
+    } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
+  }
   function renderAttention({active,unassigned,projects:groups}) {
     const live = active.filter(row => row.status && row.status !== "Open");
     const saved = [...(unassigned || []),...groups.flatMap(group => group.sessions)];
     const labels = {failed:"Failed",cancelled:"Stopped",complete:"Ready for review"};
-    const rows = [...live,...saved.filter(row => !row.status && !row.reviewed && labels[row.outcome])];
-    by("sideAttentionCount").textContent = String(rows.length);
-    by("sideAttentionEmpty").hidden = !!rows.length;
+    const all = [...live,...saved.filter(row => !row.status && !row.reviewed && labels[row.outcome])];
+    const kinds = {"Approval needed":"approval","Answer needed":"answer",Running:"running"};
+    const kind = row => kinds[row.status] || row.outcome;
+    const decisions = live.filter(row => kind(row)==="approval" || kind(row)==="answer");
+    const running = live.length-decisions.length;
+    by("sideAttentionCount").textContent = String(all.length-running);
+    const summary = by("sideAttentionBreakdown");
+    summary.textContent = [decisions.length && decisions.length+" decision"+(decisions.length===1?"":"s"),
+      running && running+" running"].filter(Boolean).join(" · ");
+    summary.toggleAttribute("data-waiting",!!decisions.length);
     if (!attentionToggle.open) return;
+    nextDecision.hidden = !decisions.length;
+    nextDecision.onclick = () => {
+      const current = decisions.findIndex(row=>row.currentWindow);
+      if (decisions.length) void openActivity(decisions[(current+1)%decisions.length]);
+    };
+    for (const [i,option] of Array.from(activityFilter.options).entries()) {
+      const count = i ? all.filter(row=>kind(row)===option.value).length : all.length;
+      option.textContent = activityLabels[i]+" ("+count+")";
+    }
+    const rows = activityFilter.value==="all" ? all : all.filter(row=>kind(row)===activityFilter.value);
+    by("sideAttentionEmpty").hidden = !!rows.length;
+    by("sideAttentionEmpty").textContent = activityFilter.value==="all" ? "No conversations need attention." : "No conversations match this filter.";
     const priority = row => row.status === "Running" ? 2 : row.windowId ? 0 : 1;
     rows.sort((a,b) => priority(a)-priority(b) || (b.updatedAt || "").localeCompare(a.updatedAt || ""));
     const signature = JSON.stringify(rows);
@@ -190,13 +219,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       open.title = [name.textContent,folder,row.treeLabel].filter(Boolean).join(" · ");
       open.setAttribute("aria-description",detail.textContent);
       open.append(name);
-      open.onclick = async () => {
-        try {
-          if (row.windowId) await api.focusSidebarConversation(row.windowId);
-          else api.postMessage({type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId});
-          closeDrawer();
-        } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
-      };
+      open.onclick = () => openActivity(row);
       item.append(open,detail);
       if (sessionId) item.append(actionsButton(row,"attention"));
       if (!row.windowId) {

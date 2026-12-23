@@ -142,6 +142,8 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
       session.title = title;
       session.outcome = "complete";
       session.messages = Array.from({length:count},(_,i) => ({role:"user",content:term+" "+i}));
+      if (dir===root) session.messages.push({role:"assistant",content:"Gauge A. Review **gauge** B. GAUGE C."});
+      else session.messages.push({role:"assistant",content:"Gauge outside the task worktree."});
       await save();
     });
   }
@@ -157,6 +159,15 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   assert.ok(await hits.nth(60).evaluate(button=>button===document.activeElement));
   assert.equal(await input.inputValue(),term);
   assert.equal(await page.locator("#projectSearchMore").isVisible(),false);
+  const nav=page.locator("#chatSearchNavigation");
+  await hits.nth(60).press("Enter");
+  // The title result counts in the list, but only messages in the transcript.
+  await nav.getByText("Match 60 of 72",{exact:true}).waitFor();
+  await nav.getByRole("button",{name:"Next search match"}).click();
+  await nav.getByText("Match 61 of 72",{exact:true}).waitFor();
+  await nav.getByRole("button",{name:"Back to search"}).click();
+  await page.waitForFunction(()=>document.querySelectorAll("#projectChats button[data-chat]")[61]===document.activeElement);
+  assert.equal(await hits.count(),73);
   await page.keyboard.press("Control+Shift+f");
   const globalInput = page.locator("#sideSessionFilter"), globalScope = page.locator("#sideChatScope");
   await globalInput.fill("pressure-boundary");
@@ -186,7 +197,27 @@ exports.projectSearch = async function projectSearch(page,{home,first,second}) {
   await input.press("Enter");
   await page.locator("#chat article.search-hit:focus").waitFor();
   assert.equal(await page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString()),term);
+  await input.fill("gauge");
+  await page.locator("#projectChatStatus").getByText("3 matches",{exact:true}).waitFor();
+  assert.equal(await hits.count(),1);
+  assert.equal(await hits.locator("mark").count(),3);
+  await input.press("Enter");
+  const current=()=>page.evaluate(()=>[...CSS.highlights.get("conversation-match")][0].toString());
+  await nav.getByText("Match 1 of 3",{exact:true}).waitFor();
+  await page.waitForFunction(()=>CSS.highlights.get("conversation-results")?.size===3);
+  assert.equal(await current(),"Gauge");
+  await nav.getByRole("button",{name:"Next search match"}).click();
+  assert.equal(await current(),"gauge");
+  await nav.getByRole("button",{name:"Next search match"}).click();
+  assert.equal(await current(),"GAUGE");
+  assert.ok(await nav.getByRole("button",{name:"Next search match"}).isDisabled());
+  await nav.getByRole("button",{name:"Previous search match"}).click();
+  assert.equal(await current(),"gauge");
+  await nav.getByRole("button",{name:"Back to search"}).click();
+  await page.locator("#projectChats button[data-chat]:focus").waitFor();
+  assert.equal(await scope.locator("option:checked").innerText(),worktreeLabel);
+  assert.equal(await input.inputValue(),"gauge");
   await scope.selectOption("");
   await input.fill("");
-  console.log("A folder and task worktree each exposed their own project-search results beyond the first folder's 60 matches.");
+  console.log("Projects returned to the exact second-page result and navigated all three occurrences within a task worktree.");
 };

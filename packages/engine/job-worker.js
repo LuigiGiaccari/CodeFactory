@@ -17,8 +17,10 @@ const tails = {stdout:Buffer.alloc(0),stderr:Buffer.alloc(0)};
 const log = retainedJobLog();
 // The extra byte distinguishes a clipped stream from one that just fits.
 const retainedBytes = tailBytes + 1;
-let truncated = false, revision = 0;
+let truncated = false, revision = 0, lastOutputAt = null;
 function collect(stream,chunk) {
+  // Heartbeats advance updatedAt even while a command is silent.
+  if (chunk.length) lastOutputAt = new Date().toISOString();
   log.append(chunk);
   const tail=tails[stream];
   tails[stream]=Buffer.concat([tail.subarray(Math.max(0,tail.length+chunk.length-retainedBytes)),chunk.subarray(-retainedBytes)]);
@@ -45,7 +47,7 @@ function last(bytes,limit) {
   return decodeTail(Buffer.from(text),limit);
 }
 async function save(state,detail={}) {
-  const receipt = {state,...detail,pid:process.pid,updatedAt:new Date().toISOString(),output:output(),
+  const receipt = {state,...detail,pid:process.pid,updatedAt:new Date().toISOString(),lastOutputAt,output:output(),
     truncated:truncated || tails.stdout.length+tails.stderr.length+Number(!!tails.stdout.length && !!tails.stderr.length)>tailBytes};
   if (request.lesson && ["succeeded","failed"].includes(state)) {
     try { await observeJob(request,receipt); }

@@ -65,14 +65,13 @@ async function filePatch(run,root,set,path,signal,options) {
 
 export async function listProjectDiffGroups(root,signal) {
   const run=diffRunner(root,signal);
+  let inside;
   try {
-    if ((await run(["rev-parse","--is-inside-work-tree"])).trim()!=="true")
-      throw Error("Open a Git working tree to view file diffs.");
+    inside=(await run(["rev-parse","--is-inside-work-tree"])).trim()==="true";
   } catch (error) {
-    if (error.code===128 && /not a git repository/i.test(error.message))
-      throw Error("Open a Git working tree to view file diffs.");
-    throw error;
+    if (error.code!==128 || !/not a git repository/i.test(error.message)) throw error;
   }
+  if (!inside) throw Object.assign(Error("Open a Git working tree to view file diffs."),{code:"NOT_A_WORK_TREE"});
   const sets=await scopes(run,"uncommitted");
   return Object.fromEntries(await Promise.all(sets.map(async set=>[set.name,await listPaths(run,set)])));
 }

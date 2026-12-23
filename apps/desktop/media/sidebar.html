@@ -104,7 +104,19 @@
     </div>
     <div id="sideHierarchy">
       <details id="sideAttentionReview">
-        <summary>Needs attention <span id="sideAttentionCount"></span></summary>
+        <summary>Needs attention <span id="sideAttentionCount"></span><span id="sideAttentionBreakdown"></span></summary>
+        <div class="attention-controls">
+          <select id="sideAttentionFilter" aria-label="Filter conversation activity" aria-controls="sideAttentionRows">
+            <option value="all">All activity</option>
+            <option value="approval">Approvals</option>
+            <option value="answer">Questions</option>
+            <option value="failed">Failed</option>
+            <option value="cancelled">Stopped</option>
+            <option value="complete">Ready for review</option>
+            <option value="running">Running</option>
+          </select>
+          <button type="button" class="side-small" id="sideNextDecision" aria-description="Focus the next chat waiting for an approval or an answer. You decide how to respond.">Next decision</button>
+        </div>
         <ul id="sideAttentionRows" aria-label="Conversations needing attention"></ul>
         <p id="sideAttentionEmpty" class="side-muted" role="status">No conversations need attention.</p>
       </details>
@@ -215,6 +227,7 @@
       </div>
       <div id="projectDiffPicker">
         <label class="file-repository">Repository<select id="projectDiffRepository" aria-controls="projectDiffList"></select></label>
+        <label class="file-repository" hidden>Git repository in this folder<select id="projectDiffSubfolder" aria-controls="projectDiffList"></select></label>
         <div class="project-diff-filters">
           <input id="projectDiffFilter" type="search" aria-label="Filter changes by path" placeholder="Filter by path" aria-controls="projectDiffList">
           <select id="projectDiffKind" aria-label="Filter by change type" aria-controls="projectDiffList">

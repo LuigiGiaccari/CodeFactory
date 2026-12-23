@@ -362,6 +362,10 @@ body > main {
 #jobMonitorSelect { width:100%; min-width:0; font-size:.8rem }
 #jobMonitorCommand { flex:none; white-space:pre-wrap; overflow-wrap:anywhere; max-height:5em; overflow:auto; font-size:.81rem }
 #jobMonitorFolder:empty { display:none }
+#jobMonitorTiming { font:var(--type-meta) var(--ui); font-variant-numeric:tabular-nums; color:var(--secondary) }
+#turnActivity[data-running][data-elapsed]:not(:empty)::after { content:" · " attr(data-elapsed); font-variant-numeric:tabular-nums }
+#turnJobsHint { background:transparent; color:var(--accent); font:var(--type-meta) var(--ui); text-align:start; padding:0 4px 6px; border:0 }
+#turnJobsHint:hover { text-decoration:underline }
 #jobMonitorState { font-size:.78rem; color:var(--secondary); overflow-wrap:anywhere }
 #jobMonitorState[data-state], #jobsDialog #jobState:not(:empty) { padding:2px 6px; border-radius:4px; background:var(--field); font:600 var(--type-meta) var(--ui) }
 #jobMonitorState[data-state="failed"], #jobsDialog #jobState[data-state="failed"] { color:var(--review-error) }
@@ -757,6 +761,14 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
   padding: 5px 0; font-size: .8rem;
 }
 #attachmentChips { margin: 0; padding: 0; border: 0; min-width: 0; max-width: 100% }
+#attachmentWarnings:not([hidden]) {
+  display:flex; align-items:center; gap:6px; padding:2px; color:var(--review-error);
+}
+#attachmentWarnings button { flex:none }
+.attachment-chip[data-source-warning] { border-color:var(--review-error) }
+.attachment-chip[data-source-warning] .attachment-open::after {
+  content:"!"; font-weight:700; color:var(--review-error)
+}
 #attachment {
   display: flex; flex-wrap: wrap; gap: 5px;
   margin: 0; padding: 2px; list-style: none;
