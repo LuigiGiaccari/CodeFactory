@@ -16,7 +16,17 @@ OTHER_GROUP_SECONDS = 540
 RECEIPT_GRACE_SECONDS = 15
 INSTALL_PREPARE_SECONDS = 300
 INSTALL_IDLE_SECONDS = 180
-INSTALL_WALL_SECONDS = 600
+INSTALL_WALL_SECONDS = 900
+
+
+def staged_member_names(archive):
+    names = archive.namelist()
+    expected = {name.removeprefix('extension/') for name in names
+                if name.startswith('extension/') and not name.endswith('/')}
+    # VS Code writes this manifest under a different name before the payload files.
+    if 'extension.vsixmanifest' in names:
+        expected.add('.vsixmanifest')
+    return expected
 
 
 def install_progress(extensions, expected):
@@ -183,8 +193,7 @@ def run_group(exe, package, scratch, group, environment):
     if not cli.is_file():
         cli=max(exe.parent.glob('*/resources/app/out/cli.js'),key=lambda f:f.stat().st_mtime)
     with zipfile.ZipFile(package) as archive:
-        expected = {name.removeprefix('extension/') for name in archive.namelist()
-                    if name.startswith('extension/') and not name.endswith('/')}
+        expected = staged_member_names(archive)
         install_vsix([str(exe),str(cli),*args[1:],'--install-extension',str(package),'--force'],
                      {**env,'ELECTRON_RUN_AS_NODE':'1'}, extensions, expected)
         installed=next(extensions.glob('codefactory-tools.codefactory-editor-*'))

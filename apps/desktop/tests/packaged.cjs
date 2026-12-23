@@ -4,7 +4,6 @@ const path = require("node:path");
 const http = require("node:http");
 const os = require("node:os");
 const { once } = require("node:events");
-const launchCandidate = require("./launch-candidate.cjs");
 const { clickTool } = require("../../editor/tests/conversation-tools.cjs");
 const transcript = require("./transcript-usability.cjs");
 const quality = require("../../../tests/quality-fixture.cjs");
@@ -118,6 +117,7 @@ async function checkComposerLayout(app, page) {
 }
 
 async function main() {
+  const launchCandidate = require("./launch-candidate.cjs");
   const executablePath = path.resolve(process.argv[2]);
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "codefactory-qa-"));
   const workspace = path.join(home, "workspace"),
@@ -321,7 +321,8 @@ async function main() {
     await fs.rm(home, { recursive: true, force: true, maxRetries: 4 });
   }
 }
-main().then(async () => {
+async function core() {
+  await main();
   await require("./conversation-filing.cjs")(path.resolve(process.argv[2]));
   await require("./first-message-draft.cjs")(path.resolve(process.argv[2]));
   await require("./retry-attachments.cjs")(path.resolve(process.argv[2]));
@@ -334,11 +335,26 @@ main().then(async () => {
   await require("./repository-diffs-and-attachment-recovery.cjs")(path.resolve(process.argv[2]));
   await require("./usage-edits-and-project-scope.cjs")(path.resolve(process.argv[2]));
   await require("./search-result-navigation.cjs")(path.resolve(process.argv[2]));
-  if (process.platform === "win32") {
-    await require("./packaged-workflows.cjs")();
-    await require("./queued-attachments.cjs")(path.resolve(process.argv[2]));
+}
+
+async function workflows() {
+  await require("./packaged-workflows.cjs")();
+  await require("./queued-attachments.cjs")(path.resolve(process.argv[2]));
+}
+
+async function runGroups(group, suites = {core, workflows}) {
+  if (group === undefined) {
+    await suites.core();
+    if (process.platform === "win32") await suites.workflows();
+  } else if (group === "core" || group === "workflows") {
+    await suites[group]();
+  } else {
+    throw new Error("Unknown packaged desktop test group: " + group);
   }
-}).catch((e) => {
+}
+
+module.exports = runGroups;
+if (require.main === module) runGroups(process.argv[3]).catch((e) => {
   console.error(e.stack || e.message);
   process.exitCode = 1;
 });

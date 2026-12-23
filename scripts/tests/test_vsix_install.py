@@ -5,11 +5,13 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+import zipfile
 from unittest.mock import MagicMock, Mock, patch
 
 
 RUNNER = Path(__file__).resolve().parents[2] / "apps/editor/tests/installed.py"
-install_vsix = runpy.run_path(str(RUNNER))["install_vsix"]
+runner = runpy.run_path(str(RUNNER))
+install_vsix = runner["install_vsix"]
 MEMBERS = {"package.json", "engine/main.js", "media/style.css"}
 
 
@@ -27,7 +29,7 @@ class VsixInstall(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("fixture")
 
-    def simulate(self, events, **limits):
+    def simulate(self, events, expected=MEMBERS, **limits):
         process = MagicMock(returncode=None)
         process.__enter__.return_value = process
         process.poll.side_effect = lambda: process.returncode
@@ -47,7 +49,7 @@ class VsixInstall(unittest.TestCase):
         clock.sleep.side_effect = advance
         with patch.dict(install_vsix.__globals__, time=clock, **limits), \
                 patch.object(subprocess, "Popen", return_value=process), patch("builtins.print"):
-            install_vsix(["Code.exe"], {}, self.extensions, MEMBERS)
+            install_vsix(["Code.exe"], {}, self.extensions, expected)
 
     def test_slow_start_and_progressing_install_outlive_old_deadline(self):
         self.simulate({
@@ -60,6 +62,22 @@ class VsixInstall(unittest.TestCase):
         })
         self.assertEqual(self.now, 448)
         self.assertTrue((self.published / "engine/main.js").is_file())
+
+    def test_staged_vsix_manifest_advances_install_before_payload_files(self):
+        package = self.extensions / "fixture.vsix"
+        with zipfile.ZipFile(package, "w") as archive:
+            archive.writestr("extension/package.json", "{}")
+            archive.writestr("[Content_Types].xml", "<Types/>")
+            member_names = runner["staged_member_names"]
+            self.assertEqual(member_names(archive), {"package.json"})
+            archive.writestr("extension.vsixmanifest", "<PackageManifest/>")
+            expected = member_names(archive)
+        self.assertEqual(expected, {"package.json", ".vsixmanifest"})
+        self.simulate({2: lambda: self.write("extensions.json"),
+                       7: lambda: self.write(".staging/.vsixmanifest"),
+                       11: lambda: self.write(".staging/package.json"),
+                       13: 0}, expected, INSTALL_PREPARE_SECONDS=6, INSTALL_IDLE_SECONDS=5)
+        self.assertEqual(self.now, 13)
 
     def test_unrelated_files_do_not_end_startup(self):
         with self.assertRaisesRegex(TimeoutError, "did not initialize"):

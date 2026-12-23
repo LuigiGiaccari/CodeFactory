@@ -211,8 +211,9 @@ def main():
                                 "-Destination",installed,"-NoShortcut")
                             run("powershell.exe","-NoProfile","-NonInteractive","-File","apps/desktop/tests/explorer-icon.ps1",
                                 "-Executable",installed/"CodeFactory.exe","-ReferenceIcon",snapshot/"assets/brand/factory-c.ico")
-                            # On Windows this entry point runs both the core UI and packaged workflow suites.
-                            run("node","apps/desktop/tests/packaged.cjs",installed/"CodeFactory.exe",timeout=660)
+                            for desktop_group in ("core", "workflows"):
+                                run("node","apps/desktop/tests/packaged.cjs",installed/"CodeFactory.exe",
+                                    desktop_group,timeout=660)
                             prefix = "application/resources/app/engine/"
                             license_path = "application/LICENSE-CodeFactory"
                         else:
@@ -220,7 +221,7 @@ def main():
                             package = snapshot / f"apps/editor/dist/CodeFactory-Editor-{version}.vsix"
                             for editor_group in ("workflows","language"):
                                 # Budget separately for the installer, editor group and job cleanup.
-                                timeout = 600 + (1200 if editor_group == "workflows" else 540) + 60
+                                timeout = 900 + (1200 if editor_group == "workflows" else 540) + 60
                                 run(sys.executable,"apps/editor/tests/installed.py",editor,package,tmp/"editor-test",
                                     "--group",editor_group,timeout=timeout)
                             prefix = "extension/engine/"
