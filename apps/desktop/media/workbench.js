@@ -765,14 +765,14 @@ function createAttachmentChips(by, post, review) {
         tail.textContent = "Approval needed · "+tab.title;
       }
 
-      const unread = !tab.running && (Number.isSafeInteger(tab.unreadIndex) || tab.markedUnread);
+      const unread = !tab.running && (Number.isSafeInteger(tab.unreadIndex) || !!tab.markedUnread);
       select.querySelector("use").setAttribute("href",unread ? "#cf-status-unread" : "#cf-icon-conversations");
       group.classList.toggle("unread",unread);
-      group.classList.toggle("draft-tab",tab.draft);
+      group.classList.toggle("draft-tab",!!tab.draft);
       const unreadLabel = unread && (tab.markedUnread ? "Marked unread" : "Unread reply");
       select.title = [tab.title,tab.draft && "Unsent draft",tab.status || unreadLabel].filter(Boolean).join(" · ");
       select.setAttribute("aria-label",select.title);
-      group.classList.toggle("running",tab.running);
+      group.classList.toggle("running",!!tab.running);
       dismiss.hidden = !selected || tabs.length === 1;
       dismiss.disabled = tab.running;
       dismiss.setAttribute("aria-label","Close conversation tab");
