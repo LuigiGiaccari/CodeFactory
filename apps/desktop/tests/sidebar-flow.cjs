@@ -389,7 +389,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
       "The native browser surface should align with the drawer viewport");
     await railBrowser.click();
     await eventually(async()=>await attached()===0);
-    const url = base+"/first";
+    const url = base+"/from-conversation";
     await app.evaluate(({dialog,shell},url) => {
       const open = shell.openExternal;
       shell.openExternal = async destination => {
@@ -410,8 +410,8 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await conversationLink.click();
     await eventually(async()=>await app.evaluate(()=>globalThis.testConversationWebLink)===url);
     await conversationLink.click({modifiers:["Shift"]});
-    await eventually(async()=> (await webPage(base+"/first"))?.title==="First");
-    assert.ok(await browserViewport.isVisible());
+    await browserViewport.waitFor({state:"visible"});
+    await eventually(async()=>await attached()===1 && (await webPage(url))?.title==="Second");
     assert.ok(await page.locator("#sideConversationPane").isVisible());
     await railBrowser.click();
     await eventually(async()=>await attached()===0);

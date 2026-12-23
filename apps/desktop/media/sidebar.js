@@ -2028,10 +2028,7 @@
     catch (error) { by("status").textContent = errorText(error); return; }
     if (!url) return;
     if (by("planDialog").contains(event.target)) by("planDialog").close();
-    if (!isPaneVisible("browser")) {
-      expanded = true;
-      views.browser[0].click();
-    }
+    if (!isPaneVisible("browser")) railButtons.browser.click();
     navigating = true;
     api.browser({action:"navigate", url});
     address.focus();

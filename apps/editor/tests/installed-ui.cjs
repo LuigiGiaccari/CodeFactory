@@ -330,7 +330,11 @@ exports.advanced = async function(browser,vscode,probe,checkpoint) {
       type:"resumed",history:[{role:"assistant",text}]
     }})),linkText);
     await frame.getByRole("button",{name:"Open the second line",exact:true}).click();
-    for (let i=0; i<100 && path.relative(linkedFile,vscode.window.activeTextEditor?.document.uri.fsPath || "")!==""; i++)
+    const atRequestedLine = () => {
+      const editor = vscode.window.activeTextEditor;
+      return editor && path.relative(linkedFile,editor.document.uri.fsPath)==="" && editor.selection.start.line===1;
+    };
+    for (let i=0; i<100 && !atRequestedLine(); i++)
       await new Promise(resolve=>setTimeout(resolve,100));
     assert.equal(path.relative(linkedFile,vscode.window.activeTextEditor?.document.uri.fsPath || ""),"");
     assert.equal(vscode.window.activeTextEditor.selection.start.line,1);
