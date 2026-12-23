@@ -11,6 +11,24 @@ import sample from "../../../tests/attachment-fixture.cjs";
 
 const exec = promisify(execFile);
 
+test("packaged CLI manages app guidance, project corrections and the learning setting",async t=>{
+  const {workspace,json}=await setup(t);
+  const folder=await workspace("memory levels"), other=await workspace("unrelated");
+  const memory=(args,root=folder)=>json(["memory",...args,"--workspace",root]);
+  assert.match((await memory(["app"])).text,/Ask supports inspection/);
+  assert.equal((await memory(["learn-off"])).learnFromProjectErrors,false);
+  assert.equal((await memory(["learn-on"])).learnFromProjectErrors,true);
+  const note=await memory(["add","--scope","project","--text","Use the fixture configuration"]);
+  assert.equal((await memory(["list","--scope","workspace"]))[0].id,note.id);
+  const lesson=await memory(["correct","--target","lint","--symptom","Configuration missing","--remedy","Restore fixture"]);
+  assert.equal(lesson.status,"user-confirmed");
+  assert.equal((await memory(["lessons"]))[0].evidence[0].kind,"correction");
+  assert.deepEqual(await memory(["lessons"],other),[]);
+  assert.equal((await memory(["correct","--id",lesson.id,"--remedy","Run fixture setup"])).remedy,"Run fixture setup");
+  await memory(["forget","--id",lesson.id]);
+  assert.deepEqual(await memory(["lessons"]),[]);
+});
+
 test("packaged sessions keeps multiline prompt titles in a single listing row",async t=>{
   const {workspace,run,json}=await setup(t);
   const root=await workspace("multiline session titles");

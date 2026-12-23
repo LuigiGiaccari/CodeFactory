@@ -18,6 +18,7 @@ module.exports = async function memoryDrafts(page,app) {
   const fresh="Run the workspace checks.";
 
   await open();
+  await require("../../editor/tests/memory-levels.cjs")(page);
   await newNote.click();
   await text.fill(original);
   await dialog.locator("#memorySave").click();

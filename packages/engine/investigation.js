@@ -16,7 +16,7 @@ export const investigationTool = {type:"function",function:{
 
 const instruction = "You are a read-only investigator answering one question for the conversation. Inspect the selected workspace with the available read tools. Return a concise answer with file paths and line numbers. Say what you could not verify.";
 
-export function turnInvestigations({tools,read,callModel,rules,select,signal,subagent}) {
+export function turnInvestigations({tools,read,callModel,rules,select,signal,subagent,cleanQuestion=question=>question}) {
   const allowed = tools.filter(tool => readNames.has(tool.function.name));
   const available = new Set(allowed.map(tool => tool.function.name));
   let remaining = maxTasks;
@@ -91,7 +91,7 @@ export function turnInvestigations({tools,read,callModel,rules,select,signal,sub
     remaining -= questions.length;
     // Wait for every child to settle (including cancellation and its usage
     // write) before the parent can save its final transcript or release its lock.
-    const settled = await Promise.allSettled(questions.map(question=>investigate(question,model)));
+    const settled = await Promise.allSettled(questions.map(question=>investigate(cleanQuestion(question),model)));
     signal?.throwIfAborted();
     return settled.map(item => {
       if (item.status === "rejected") throw item.reason;

@@ -88,7 +88,9 @@ function createDesktopPlanReader(source) {
 
 function createDesktopMemoryBrowser(by, describeNote) {
   const dialog = by("memoryDialog");
+  const levels = by("memoryLevels");
   dialog.replaceChildren(by("desktopMemoryLayout").content);
+  by("desktopMemoryLevels").replaceWith(levels);
   const picker = by("memoryList"), rows = by("memoryRows"), newNote = by("memoryNew");
   const buttons = new Map(), compact = matchMedia("(max-width: 700px)");
   function choose(id) {
@@ -423,7 +425,7 @@ function createAttachmentChips(by, post, review) {
     button.onclick = async () => {
       const request = {kind:button.dataset.settingsFile};
       selectedFile = request;
-      by("settingsFileHeading").textContent = {profile:"Provider profile file",user:"Global memory file",project:"Project memory file",workspace:"Workspace memory file"}[request.kind];
+      by("settingsFileHeading").textContent = {profile:"Provider profile file",user:"User memory file",project:"Project notes · all folders",workspace:"Project notes · current repository"}[request.kind];
       fileStatus.textContent = "Loading file…";
       fileDialog.showModal();
       try {

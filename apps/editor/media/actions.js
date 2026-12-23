@@ -109,6 +109,79 @@ function planControls(by,post,readDraft,saveDraft) {
   };
 }
 
+function projectLessonControls(by,post,owner) {
+  const dialog=by("lessonDialog"), list=by("lessonList"), form=by("lessonForm");
+  const target=by("lessonTarget"), symptom=by("lessonSymptom"), remedy=by("lessonRemedy");
+  const status=by("lessonStatus");
+  let entries=[], editing, pending, sequence=0;
+  const selected=()=>entries.find(lesson=>lesson.id===list.value);
+  function render() {
+    const lesson=selected();
+    const active=editing!==undefined;
+    form.hidden=!active;
+    list.disabled=active || !entries.length;
+    by("lessonNew").disabled=active;
+    by("lessonEdit").disabled=by("lessonForget").disabled=active || !lesson;
+    by("lessonInfo").textContent=lesson ? [lesson.symptom,lesson.remedy && "Remedy: "+lesson.remedy,
+      [lesson.status,lesson.platform,lesson.version].filter(Boolean).join(" · ")].filter(Boolean).join("\n") : "No recorded lessons.";
+    by("lessonEvidence").textContent=(lesson?.evidence || []).map(event=>[
+      [event.kind,event.at,event.target].filter(Boolean).join(" · "),event.symptom,event.remedy,
+      (event.paths || []).join(", "),[event.sessionId && "Conversation "+event.sessionId,
+        event.turnId!==undefined && (/^\d+$/.test(event.turnId) ? "Starting message "+(Number(event.turnId)+1) : "Turn ID "+event.turnId)].filter(Boolean).join(" · "),
+    ].filter(Boolean).join("\n")).join("\n\n");
+  }
+  function request(action,fields={}) {
+    if (pending) return;
+    pending="lesson-"+(++sequence);
+    by("lessonFields").disabled=true;
+    post(action,{...fields,ticket:pending,conversationKey:owner()});
+  }
+  function edit(lesson) {
+    editing=lesson || {};
+    target.value=lesson?.target ?? "";
+    target.readOnly=!!lesson;
+    symptom.value=lesson?.symptom ?? "";
+    remedy.value=lesson?.remedy ?? "";
+    render();
+    (lesson?remedy:target).focus();
+  }
+  by("memoryLessons").onclick=()=>{
+    entries=[]; editing=undefined; list.replaceChildren(); render();
+    status.textContent="Loading lessons…";
+    dialog.showModal();
+    request("lessonList");
+  };
+  list.onchange=render;
+  by("lessonNew").onclick=()=>edit();
+  by("lessonEdit").onclick=()=>edit(selected());
+  by("lessonCancel").onclick=()=>{editing=undefined;render();};
+  by("lessonForget").onclick=()=>{
+    const lesson=selected();
+    if (lesson) request("lessonForget",{id:lesson.id,previousUpdatedAt:lesson.updatedAt});
+  };
+  form.onsubmit=event=>{
+    event.preventDefault();
+    request("lessonCorrect",{id:editing.id,previousUpdatedAt:editing.updatedAt,target:target.value,
+      symptom:symptom.value,remedy:remedy.value});
+  };
+  by("lessonClose").onclick=()=>dialog.close();
+  dialog.onclose=()=>{pending=undefined;editing=undefined;entries=[];};
+  return message=>{
+    if (message.type==="clear") dialog.close();
+    if (!pending || message.ticket!==pending || !["projectLessons","error"].includes(message.type)) return false;
+    pending=undefined;
+    by("lessonFields").disabled=false;
+    status.textContent=message.type==="error"?message.message:"";
+    if (message.type==="error") return true;
+    entries=message.entries;
+    editing=undefined;
+    list.replaceChildren(...entries.map(lesson=>new Option(lesson.target+" · "+lesson.symptom,lesson.id)));
+    if (entries.some(lesson=>lesson.id===message.selected)) list.value=message.selected;
+    render();
+    return true;
+  };
+}
+
 // Drafts live for one open Memory dialog. Each existing note keeps the text it
 // was based on so the engine can reject a concurrent edit by another window.
 function memoryControls(by,post) {
@@ -116,6 +189,9 @@ function memoryControls(by,post) {
   const dialog=by("memoryDialog"), leave=by("memoryLeave");
   const list=by("memoryList"), text=by("memoryText"), scope=by("memoryScope");
   const status=by("memoryStatus");
+  const scopeNames={user:"User",workspace:"Project · current folder",project:"Project · all folders"};
+  let conversationKey,settings;
+  const lessons=projectLessonControls(by,post,()=>conversationKey);
   const drafts=new Map();
   let entries=new Map(), sequence=0, pending, saveAndClose=false, preferredNote="";
   const query=by("memoryQuery"), filter=by("memoryFilter"), matches=by("memoryMatches");
@@ -128,7 +204,7 @@ function memoryControls(by,post) {
     const start=Math.max(0,match-24);
     const snippet=(start?"…":"")+body.slice(start,Math.max(start+80,match+term.length));
     const noteScope=note?.scope ?? drafts.get(id)?.scope;
-    return {scope:({user:"Personal",workspace:"Workspace",project:"Project"}[noteScope] ?? noteScope),
+    return {scope:scopeNames[noteScope] ?? noteScope,
       snippet,preview:term ? snippet : body.trimStart().split(/\r?\n/,1)[0].slice(0,160),dirty:drafts.has(id)};
   }
   function optionLabel(id) {
@@ -181,7 +257,7 @@ function memoryControls(by,post) {
     pending={action,id,ticket:"memory-"+(++sequence)};
     by("memoryFields").disabled=true;
     by("closeMemory").disabled=action!=="memory";
-    post(action,{...fields,ticket:pending.ticket});
+    post(action,{...fields,ticket:pending.ticket,conversationKey});
   }
   function save(id) {
     const draft=drafts.get(id);
@@ -210,6 +286,8 @@ function memoryControls(by,post) {
     entries.clear();
     preferredNote="";
     query.value=filter.value="";
+    by("memoryGuide").textContent="";
+    by("memoryApp").open=false;
     matches.hidden=true;
     list.replaceChildren(new Option("New note",""));
     browser?.render();
@@ -223,6 +301,7 @@ function memoryControls(by,post) {
   list.onchange=()=>{preferredNote=list.value;showSelected();};
   query.oninput=filter.onchange=()=>filterNotes();
   by("memoryEnabled").onchange=()=>request("memorySetting",list.value,{enabled:by("memoryEnabled").checked});
+  by("memoryLearning").onchange=()=>request("memorySetting",list.value,{learnFromProjectErrors:by("memoryLearning").checked});
   by("memorySave").onclick=()=>save(list.value);
   by("memoryRemove").onclick=()=>{
     const note=noteFor(list.value);
@@ -238,6 +317,11 @@ function memoryControls(by,post) {
     save(drafts.keys().next().value);
   };
   return message=>{
+    if (["ready","running","location"].includes(message.type)) conversationKey=message.conversationKey;
+    if (message.type==="clear") {
+      leave.close(); dialog.close(); drafts.clear(); pending=undefined; saveAndClose=false;
+    }
+    if (lessons(message)) return true;
     if (!pending || message.ticket!==pending.ticket || !["memories","error"].includes(message.type)) return false;
     const {id,action}=pending;
     pending=undefined;
@@ -246,19 +330,28 @@ function memoryControls(by,post) {
     if (message.type==="error") {
       saveAndClose=false;
       by("memoryFields").disabled=action==="memory";
-      if (action==="memorySetting") by("memoryEnabled").checked=!by("memoryEnabled").checked;
+      if (action==="memorySetting" && settings) {
+        by("memoryEnabled").checked=settings.enabled;
+        by("memoryLearning").checked=settings.learnFromProjectErrors;
+      }
       status.textContent=message.message;
       return true;
     }
     if (action==="memorySave") drafts.delete(id);
     entries=new Map(message.entries.map(note=>[note.id,note]));
-    for (const select of [scope,filter]) {
-      const projectOption=select.querySelector('option[value="project"]');
-      if (message.scopes?.includes("project")) {
-        if (!projectOption) select.add(new Option("Project","project"));
-      } else projectOption?.remove();
-    }
-    by("memoryEnabled").checked=message.settings.enabled;
+    const scopes=message.scopes || ["user","workspace"];
+    const previousFilter=filter.value;
+    const options=()=>["user","project","workspace"].filter(name=>scopes.includes(name)).map(name=>new Option(scopeNames[name],name));
+    scope.replaceChildren(...options());
+    filter.replaceChildren(new Option("All scopes",""),...options());
+    if (scopes.includes(previousFilter)) filter.value=previousFilter;
+    settings=message.settings;
+    by("memoryEnabled").checked=settings.enabled;
+    by("memoryLearning").checked=settings.learnFromProjectErrors;
+    by("memoryGuide").textContent=message.guide;
+    by("lessonProject").textContent="Current folder · "+(message.folder || "");
+    by("memoryLessons").disabled=!message.folder;
+    by("memoryLearning").disabled=!message.folder || !settings.enabled;
     const pickFirst=browser && (action==="memory" || action==="memoryRemove");
     filterNotes(pickFirst ? null : (browser && message.savedId) || id);
     if (browser) preferredNote=list.value;

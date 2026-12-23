@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { commandProposal } from "./command.js";
 import { jobDirectory, publish, read, snapshot, terminal } from "./job-store.js";
 import { readJobLog } from "./job-log.js";
+import { observeJob } from "./lesson-observations.js";
 import { outsideWorkspace } from "./private-directory.js";
 import { findExecutable, toolEnvironment } from "./program.js";
 import { listSessions, readManifest, withSession } from "./sessions.js";
@@ -27,6 +28,8 @@ function metadata(request,state) {
     ...(Number.isSafeInteger(request.turnStart) && {turnStart:request.turnStart}),
     ...(request.folder && {folder:request.folder}),
     state:state.state,updatedAt:state.updatedAt,
+    ...(request.lessonWarning && {lessonWarning:request.lessonWarning}),
+    ...(state.lessonPending && {lessonWarning:"Project learning has not saved this job result yet."}),
     ...(state.exitCode != null && {exitCode:state.exitCode}),
     ...(state.signal && {signal:state.signal}),...(state.error && {error:state.error}),
   };
@@ -97,6 +100,10 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
         const id=randomUUID(), dir=path.join(parent,id);
         const request={...proposal,workspace:root,...(folder && {folder}),id,executable,startedAt:new Date().toISOString(),
           ...(Number.isSafeInteger(activeTurn?.start) && {turnStart:activeTurn.start})};
+        if (activeTurn?.prepareLesson) {
+          try { request.lesson = await activeTurn.prepareLesson(proposal,root,session.sessionId,activeTurn.start); }
+          catch { request.lessonWarning="Project learning could not prepare evidence for this job."; }
+        }
         await fs.mkdir(parent,{recursive:true,mode:0o700});
         await fs.mkdir(dir,{mode:0o700});
         const draft=path.join(dir,"request.tmp");
@@ -160,7 +167,17 @@ export function jobActions(home, activeTurn, worker=defaultWorker) {
     },
     async jobOutput(input) {
       const {dir,request,state}=await selected(input);
-      return {...metadata(request,state),output:state.output ?? "",truncated:!!state.truncated,
+      const result=metadata(request,state);
+      if (state.lessonPending) {
+        try {
+          await observeJob(request,state);
+          const updated={...state};
+          delete updated.lessonPending;
+          await publish(dir,updated);
+          delete result.lessonWarning;
+        } catch { /* The warning stays on the receipt; the completed result remains readable. */ }
+      }
+      return {...result,output:state.output ?? "",truncated:!!state.truncated,
         ...(input.includeRetainedLog && {log:await readJobLog(dir,state)})};
     },
     async cancelJob(input) {

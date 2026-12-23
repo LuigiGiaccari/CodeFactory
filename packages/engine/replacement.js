@@ -105,7 +105,8 @@ export function prepareReplacement(original, {oldText,newText},showText=true) {
     throw new Error("No exact match."+hint+" Read the current lines and retry with their exact text.");
   }
   const second = includesBom ? -1 : before.indexOf(needle,pos+1);
-  if (second!==-1) throw new Error("More than one match at lines " + lineNumber(before,pos) + " and " + lineNumber(before,second) + ". Include surrounding text.");
+  if (second!==-1) throw Object.assign(new Error("More than one match at lines " + lineNumber(before,pos) + " and " +
+    lineNumber(before,second) + ". Include surrounding text."),{replacementAmbiguous:true});
   const a=rawOffset(source,pos), b=rawOffset(source,pos+needle.length);
   const prefix=source.slice(0,a);
   if (!bom && pos===0 && newText.startsWith("\uFEFF")) throw new Error("Targeted edits preserve the original byte order mark.");

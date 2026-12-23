@@ -34,8 +34,11 @@ async function prepareInstaller({ archive, update, directory, destination, resul
 async function hasUpdateWorker(destination) {
   const shell = path.join(process.env.SystemRoot,"System32/WindowsPowerShell/v1.0/powershell.exe");
   const {stdout} = await promisify(execFile)(shell,["-NoProfile","-NonInteractive","-File",
-    path.join(__dirname,"update-worker.ps1"),"-Destination",destination],{windowsHide:true,timeout:10000});
-  return stdout.trim() === "active";
+    path.join(__dirname,"update-worker.ps1"),"-Destination",destination],{windowsHide:true,timeout:30000});
+  const state = stdout.trim();
+  if (state === "active") return true;
+  if (state === "idle") return false;
+  throw Error("Windows could not determine whether a CodeFactory job is running.");
 }
 
 // This function runs in the chat renderer. Only the dialog's visible name crosses into the main process.
