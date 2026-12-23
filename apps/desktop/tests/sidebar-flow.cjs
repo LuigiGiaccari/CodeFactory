@@ -335,7 +335,11 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await conversationDivider.press("End");
     await timestamp.waitFor();
     await conversationDivider.press("Home");
-    await timestamp.waitFor({state:"hidden"});
+    await timestamp.waitFor();
+    assert.ok(await timestamp.evaluate(stamp=>{
+      const time=stamp.getBoundingClientRect(), meta=stamp.parentElement.getBoundingClientRect();
+      return time.left >= meta.left && time.right <= meta.right+1;
+    }),"Relative time fits in the second line at the minimum sidebar width");
     const dateHelp=page.getByRole("tooltip").filter({hasText:"Updated "+await timestamp.getAttribute("title")});
     await datedRow.focus();
     await dateHelp.waitFor();
