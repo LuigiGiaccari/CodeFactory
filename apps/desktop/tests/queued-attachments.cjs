@@ -65,7 +65,7 @@ async function verify(executablePath) {
     await page.locator("#pauseFollowups").click();
     await row().locator(".queue-summary").click();
     assert.ok(await row().getByRole("button",{name:"Preview receipt.txt"}).isHidden());
-    const attachToRow=()=>row().getByRole("button",{name:"Attach to follow-up"}).press("Enter");
+    const attachToRow=()=>row().locator('[data-queue-action="attach-menu"]:enabled').press("Enter");
     await attachToRow();
     await choose(row().getByRole("button",{name:"Add image…"}),image);
     await row().getByText("2 files",{exact:true}).waitFor();

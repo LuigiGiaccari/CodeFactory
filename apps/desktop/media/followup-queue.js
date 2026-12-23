@@ -218,7 +218,15 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
         } else setItems(getItems().map(other=>other.id===item.id ? {...other,fileScope:item.fileScope,attachments:item.attachments,problem:undefined} : other));
       }
     } catch (error) {if (generation===scopeGeneration) by("status").textContent=error.message;}
-    finally {working=false;render(state);continueQueue();}
+    finally {
+      working=false;
+      render(state);
+      if (!creating && generation===scopeGeneration && document.activeElement===document.body && getItems().some(other=>other.id===item.id)) {
+        const target=action==="attachmentPreview" ? "preview-"+attachmentId : action==="removeAttachment" ? "files" : "attach-menu";
+        focus(item.id,target);
+      }
+      continueQueue();
+    }
   }
   for (const [id,type] of pickers) by(id).onclick=()=>manageFiles(type);
   function setPaused(next) {
