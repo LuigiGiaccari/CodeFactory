@@ -41,6 +41,9 @@ module.exports = async function verifyProjects(app,page,home) {
   const design = "Cold bench", other = "Cali-bration";
   await page.locator("#sideProjects").click();
   await createProject("Draft bench",[first,second]);
+  const selectedProject=projects.locator('[aria-current="true"]');
+  assert.equal(await selectedProject.locator("svg use").getAttribute("href"),"#cf-icon-projects");
+  assert.notEqual(await selectedProject.evaluate(node=>getComputedStyle(node).boxShadow),"none");
   await page.getByLabel("Search location",{exact:true}).waitFor();
   await projects.getByRole("button",{name:"Rename project Draft bench",exact:true}).press("Enter");
   const rename = page.locator("#sideNameDialog");

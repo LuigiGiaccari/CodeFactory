@@ -18,7 +18,10 @@
       <button id="returnToRestart" type="button" hidden></button>
     </nav>
   </div>
-  <button id="conversationActionsToggle" type="button" popovertarget="conversationActionsMenu" aria-label="Conversation actions" title="Conversation actions">Actions<span class="disclosure-arrow" aria-hidden="true"></span></button>
+  <button id="conversationActionsToggle" type="button" popovertarget="conversationActionsMenu" aria-label="Conversation actions" title="Conversation actions">
+    <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="16" cy="10" r="1"/></svg>
+    <span>Actions</span><span class="disclosure-arrow" aria-hidden="true"></span>
+  </button>
   <div id="conversationActionsMenu" class="workbench-menu" popover="auto" role="group" aria-label="Conversation actions">
     <div class="conversation-reference"><span>Conversation ID</span><code id="conversationRef" hidden></code></div>
     <button id="findInConversation" type="button" aria-controls="transcriptFind" aria-keyshortcuts="Control+F"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg>Find in this conversation<kbd aria-hidden="true">Ctrl+F</kbd></button>
@@ -29,7 +32,10 @@
     <button id="troubleshoot" type="button" aria-haspopup="dialog" aria-controls="reportDialog"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-bug"/></svg>Report a bug</button>
     <div class="menu-section"><button id="deleteChat" type="button" aria-haspopup="dialog" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-delete"/></svg>Delete conversation</button></div>
   </div>
-  <button id="toolsToggle" type="button" popovertarget="toolsMenu">Tools<span class="disclosure-arrow" aria-hidden="true"></span></button>
+  <button id="toolsToggle" type="button" popovertarget="toolsMenu" aria-label="Tools" title="Tools">
+    <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M17.3 5.2a5 5 0 0 1-6.1 6.4l-5.8 5.8a2 2 0 0 1-2.8-2.8l5.8-5.8a5 5 0 0 1 6.4-6.1l-3.1 3.1.6 1.9 1.9.6z"/></svg>
+    <span>Tools</span><span class="disclosure-arrow" aria-hidden="true"></span>
+  </button>
   <div id="toolsMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="toolsToggle">
     <button id="openCommandPalette" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+P">Find an action…<kbd aria-hidden="true">Ctrl+Shift+P</kbd></button>
     <div class="menu-section" role="group" aria-labelledby="workspaceToolsHeading">
@@ -77,6 +83,7 @@
   </div>
   <input id="tabQuery" type="search" role="combobox" aria-label="Search open tabs" aria-expanded="true" aria-controls="tabChoices" aria-autocomplete="list" placeholder="Search by title, project, folder, worktree or status" autocomplete="off" autofocus>
   <ul id="tabChoices" role="listbox" aria-label="Open tabs"></ul>
+  <div id="tabChoicePath" hidden></div>
   <span id="tabEmpty" role="status" hidden>No matching tabs.</span>
 </dialog>
 <dialog id="editPasteDialog" aria-labelledby="editPasteHeading">

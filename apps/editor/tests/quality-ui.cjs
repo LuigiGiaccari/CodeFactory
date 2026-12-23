@@ -130,8 +130,11 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
     const preview=await readSuggestion();
     assert.equal(preview,quality.followup);
     if (isDesktop && action==="type") {
-      assert.equal(await draft.getAttribute("placeholder"),preview);
-      assert.ok(await draft.evaluate(node=>node.scrollHeight<=node.clientHeight+1),"The full hint should fit in the empty composer.");
+      assert.equal(await draft.getAttribute("placeholder"),"Ask a question or describe a change");
+      assert.equal(await frame.locator("#suggestionCaption").innerText(),"Suggested follow-up");
+      assert.ok(await desktopPreview.isVisible());
+      assert.ok((await desktopPreview.boundingBox()).y<(await draft.boundingBox()).y);
+      assert.ok(await useFollowup.evaluate(node=>node.scrollHeight<=node.clientHeight+1),"The follow-up should fit in the suggestion button.");
       assert.equal(await useFollowup.getAttribute("aria-describedby"),"suggestionText");
     }
     assert.equal(await draft.inputValue(),"");
@@ -165,6 +168,7 @@ exports.verify = async function(frame,{workspace,home=process.env.CODEFACTORY_HO
       assert.equal(await draft.inputValue(),preview);
     }
     await useFollowup.waitFor({state:"hidden"});
+    if (isDesktop) assert.equal(await frame.locator("#suggestionRow").isVisible(),false);
     assert.equal(await rows.count(),beforeAction);
   }
   const completed=JSON.parse(await fs.readFile(file,"utf8"));

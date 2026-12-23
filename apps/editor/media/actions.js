@@ -207,10 +207,14 @@ function memoryControls(by,post) {
     const body=drafts.get(id)?.text ?? note?.text ?? "";
     const term=query.value.trim();
     const match=term ? body.toLowerCase().indexOf(term.toLowerCase()) : -1;
-    const start=Math.max(0,match-24);
+    let start=Math.max(0,match-24);
+    if (start && !/\s/.test(body[start-1])) {
+      const gap=body.slice(start,match).search(/\s+/);
+      if (gap>=0) start+=gap+1;
+    }
     const snippet=(start?"…":"")+body.slice(start,Math.max(start+80,match+term.length));
     const noteScope=note?.scope ?? drafts.get(id)?.scope;
-    return {scope:scopeNames[noteScope] ?? noteScope,
+    return {scope:scopeNames[noteScope] ?? noteScope,applyMode:drafts.get(id)?.applyMode ?? note?.applyMode,
       snippet,preview:term ? snippet : body.trimStart().split(/\r?\n/,1)[0].slice(0,160),dirty:drafts.has(id)};
   }
   function optionLabel(id) {
@@ -392,11 +396,12 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     const available=!!ghost && !blocked && !prompt.value;
     if (preview) {
       preview.textContent=available ? ghost : "";
-      const starter=!sessionId && available ? "Suggested first message. "+ghost+" " : "";
-      by("suggestionKeys").textContent=available ? starter+"Press Tab to use this suggestion or Escape to dismiss it." : "";
+      const caption=sessionId ? "Suggested follow-up" : "Suggested first message";
+      by("suggestionCaption").textContent=caption;
+      by("suggestionKeys").textContent=available ? caption+". "+ghost+" Press Tab to use this suggestion or Escape to dismiss it." : "";
     }
-    // Desktop offers the first suggestion as its own button above the empty draft.
-    prompt.placeholder=available && (!preview || sessionId) ? ghost : defaultHint;
+    // Desktop keeps suggestions in a separate control above the editable draft.
+    prompt.placeholder=available && !preview ? ghost : defaultHint;
     useFollowup.hidden=!available || (!preview && !modelFollowup);
     regenerate.hidden=blocked || !enabled || !sessionId || !Number.isSafeInteger(eligible) || !!prompt.value;
     regenerate.disabled=!!request;

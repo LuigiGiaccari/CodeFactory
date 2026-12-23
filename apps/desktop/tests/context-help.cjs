@@ -29,22 +29,24 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   await prompt.fill("Review the attached fixture.");
   const session = await page.locator("#sessions").inputValue();
   const row = page.locator('[data-session-id="'+session+'"]');
-  const badge = row.getByText("Unsent", {exact:true});
-  await badge.waitFor();
-  const badgeBox=await badge.boundingBox(), titleBox=await row.locator(".side-title").boundingBox();
+  const pencil = row.locator('.side-status-icon[data-status="draft"]');
+  await pencil.waitFor();
+  assert.match(await row.getAttribute("aria-label"),/ · Unsent$/);
+  const badgeBox=await pencil.boundingBox(), titleBox=await row.locator(".side-title").boundingBox();
   const metaBox=await row.locator(".side-chat-meta").boundingBox();
   assert.ok(badgeBox.y >= titleBox.y+titleBox.height && badgeBox.x >= metaBox.x &&
     badgeBox.x+badgeBox.width <= metaBox.x+metaBox.width+1,
-    "The selected chat keeps its draft badge visible in the metadata below the title");
+    "The selected chat keeps the draft pencil visible below the title");
   // Exercise an unread reply while the selected chat also has an unsent draft.
   const sample = await row.evaluateHandle(button => {
     const list = document.createElement("ul");
     list.className = "side-session-list";
+    list.style.container = "conversation-pane / inline-size";
     list.style.width = "178px";
     const item = button.parentElement.cloneNode(true);
     const chat = item.querySelector("button[data-session-id]");
     chat.dataset.sessionId = "qa-unread-draft";
-    showSidebarStatus(chat, {outcome:"complete", unread:true}, "Unsent text.");
+    showSidebarStatus(chat, {outcome:"complete", unread:true,replyModel:"workspace-model"}, "Unsent text.");
     list.append(item);
     button.closest("ul").after(list);
     return list;
@@ -52,17 +54,23 @@ module.exports = async function verifyContextHelp(app, page, workspace, requests
   try {
     const marker = await sample.$(".side-draft-marker");
     const actions = await sample.$(".side-more-actions");
-    await marker.hover();
+    assert.ok(await marker.isHidden(),"A compact row with a pencil gives the model the label space");
+    await (await sample.$(".side-row-status")).hover();
     await actions.hover();
     await sample.evaluate(list=>showSidebarStatus(list.querySelector("button[data-session-id]"),
-      {status:"Approval needed"},"Unsent text."));
+      {status:"Approval needed",replyModel:"workspace-model"},"Unsent text."));
     await marker.hover();
     await actions.hover();
+    await sample.evaluate(list=>{
+      list.style.width = "340px";
+      showSidebarStatus(list.querySelector("button[data-session-id]"),{outcome:"complete",replyModel:"workspace-model"},"Unsent text.");
+    });
+    assert.ok(await marker.isVisible(),"A wide row keeps the text marker next to the pencil");
   } finally { await sample.evaluate(list => list.remove()); }
 
-  // Cross two children before the row's hover delay expires, then stay on the badge.
+  // Cross two children before the row's hover delay expires, then stay on the pencil.
   await row.locator(".side-title").hover();
-  await badge.hover();
+  await pencil.hover();
   await checkHelp(row, /unsent text/i);
 
   // Tab through the controls so focus help works even when the pointer stays in the sidebar.

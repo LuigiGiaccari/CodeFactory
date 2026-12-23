@@ -65,8 +65,13 @@ module.exports = async function verifyFirstMessageDraft(executablePath) {
     await page.locator("#prompt").press("Control+Shift+Tab");
     await active(peer);
     await prompt.press("Control+Shift+a");
+    const choices=peer.locator("#tabChoices");
+    assert.equal(await choices.locator(".tab-location").count(),1);
+    assert.equal(await choices.locator(".side-status-icon[data-status=draft]").count(),2);
+    assert.equal(await peer.locator("#tabChoicePath").textContent(),workspace);
     await peer.locator("#tabQuery").fill("separate draft");
     assert.equal(await peer.locator("#tabChoices li").count(),1);
+    assert.equal(await choices.locator(".tab-location").count(),1);
     await peer.locator("#tabQuery").press("Enter");
     await active(page);
     assert.equal(await page.locator("#prompt").inputValue(),other);

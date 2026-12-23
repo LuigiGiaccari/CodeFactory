@@ -72,7 +72,7 @@ module.exports = async function verify({app,page,home,selectPath,pass,images,bef
   await dialog.getByText("Test draft storage unavailable").waitFor();
   assert.equal(await prompt.inputValue(),display);
   await Promise.all([peer.waitForEvent("close"),dialog.getByRole("button",{name:"Save draft and close"}).click()]);
-  await page.locator(row).first().locator(".side-draft-marker").waitFor();
+  await page.locator(row).first().locator('.side-status-icon[data-status="draft"]').waitFor();
   // Reopen in another secondary tab, then in the main tab.
   const reopened=await openTab(app,()=>page.locator("#newConversationTab").click());
   await reopened.locator(row).first().click();
@@ -101,7 +101,13 @@ module.exports = async function verify({app,page,home,selectPath,pass,images,bef
   await alternate.getByRole("button",{name:"Close conversation tab",exact:true}).click();
   await alternate.getByRole("button",{name:"Save draft and close"}).click();
   await alternate.getByText("This conversation already has a draft in the main tab.",{exact:false}).waitFor();
-  await Promise.all([alternate.waitForEvent("close"),alternate.getByRole("button",{name:"Discard and close"}).click()]);
+  // Electron can destroy the discarded view before it acknowledges the mouse
+  // release. Require the close event and check the surviving draft below.
+  const discard=alternate.getByRole("button",{name:"Discard and close"});
+  await discard.click({trial:true});
+  await Promise.all([alternate.waitForEvent("close"),discard.click().catch(error=>{
+    if (!alternate.isClosed() || !error.message.includes("Target page, context or browser has been closed")) throw error;
+  })]);
   await page.locator(row).first().click();
   await page.locator("#pastedText summary").waitFor();
   assert.equal(await page.locator("#prompt").inputValue(),display,"Discard preserves the separate main-tab draft");

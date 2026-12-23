@@ -1701,6 +1701,11 @@ for (const client of ["editor","desktop"]) {
       assert.equal(ui.get("regenerateFollowup").hidden,false);
       if (savedFollowup?.text) {
         assert.equal(ui.suggestion(),savedFollowup.text);
+        if (client==="desktop") {
+          assert.equal(input.placeholder,"Ask a question or describe a change");
+          assert.equal(ui.get("suggestionCaption").textContent,"Suggested follow-up");
+          assert.ok(ui.get("suggestionKeys").textContent.includes(savedFollowup.text));
+        }
         input.onkeydown({key:"Escape",preventDefault(){}});
         assert.equal(ui.sent.at(-1).type,"dismissFollowup");
         assert.equal(ui.sent.at(-1).replyIndex,5);

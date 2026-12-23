@@ -60,6 +60,12 @@ async function checkComposerLayout(app, page) {
         assert.ok(hit.visible, "Header control unavailable at " + size.join("×") + ": " + JSON.stringify(hit));
       };
       for (const id of ["conversationTitle","conversationActionsToggle","toolsToggle"]) await checkHeaderControl(id);
+      for (const id of ["conversationActionsToggle","toolsToggle"]) {
+        const button=page.locator("#"+id);
+        assert.equal(await button.locator("svg").isVisible(),size[0]<=620);
+        assert.ok(await button.getAttribute("aria-label"));
+        if (size[0]<=620) assert.equal((await button.boundingBox()).width,32);
+      }
       const actions = page.locator("#conversationActionsToggle");
       await actions.focus();
       await actions.press("Enter");

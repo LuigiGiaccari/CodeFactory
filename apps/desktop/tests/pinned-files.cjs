@@ -24,6 +24,8 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   assert.equal(await page.locator("#sideFilesPane #sideFilePreview").count(),0);
   assert.ok(await reader.getByRole("heading",{level:1,name:"pinned-ledger.js",exact:true}).isVisible());
   const folder=reader.locator("#readerFolder"), fullPath=reader.locator("#readerFullPath");
+  assert.ok(await page.locator("#conversationTitle").isHidden());
+  assert.ok((await folder.boundingBox()).y < (await reader.locator("#readerFilename").boundingBox()).y);
   assert.ok((await folder.innerText()).endsWith(" / src"));
   assert.ok((await fullPath.textContent()).endsWith(" / "+ledger));
   await reader.locator("#backToChat").press("Shift+Tab");
@@ -47,6 +49,7 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   const treeDivider = page.getByRole("separator",{name:"File tree height"});
   await treeDivider.waitFor();
   assert.ok(await page.locator("#sideFilesPane #fileReader").isVisible());
+  assert.ok(await page.locator("#conversationTitle").isVisible(),"Docking restores the conversation heading");
   assert.equal(await wrap.getAttribute("aria-pressed"),"true");
   await page.waitForFunction(()=>{
     const field=document.querySelector("#sideFilePreview"), rows=document.querySelector("#sideLineNumbers").children;
@@ -117,18 +120,19 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   await focus.click();
   assert.ok(await page.locator("#workspaceSidebar").isHidden());
   assert.ok((await preview.boundingBox()).width>width);
-  assert.ok((await preview.boundingBox()).height>previewHeight+50);
+  assert.ok((await preview.boundingBox()).height>=previewHeight,"Focus preserves the compact header");
   assert.ok(await page.locator("#conversationTitle").isHidden());
   for (const control of [back,search,reader.getByRole("button",{name:"Restore side panes"}),tab(ledger),page.locator("#toolsToggle")])
     assert.ok(await control.isVisible());
   await page.keyboard.press("Escape");
-  assert.ok(await page.locator("#conversationTitle").isVisible());
+  assert.ok(await page.locator("#conversationTitle").isHidden());
   assert.ok(await page.locator("#workspaceSidebar").isVisible());
   assert.equal((await preview.boundingBox()).width,width);
   assert.deepEqual(await preview.evaluate(node=>[node.selectionStart,node.selectionEnd,node.selectionDirection,node.scrollTop]),
     [location.start,location.start+14,"backward",location.top]);
   await back.click();
   await reader.waitFor({state:"hidden"});
+  assert.ok(await page.locator("#conversationTitle").isVisible());
   assert.equal(await tab(ledger).getAttribute("aria-selected"),"false");
   assert.equal(await prompt.inputValue(),"Review the selected ledger lines.");
   await tab(ledger).click();

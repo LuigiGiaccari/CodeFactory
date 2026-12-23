@@ -486,8 +486,11 @@
   <div class="side-heading"><h2 id="draftsHeading">Drafts</h2>
     <form method="dialog"><button class="side-small" aria-label="Close drafts" title="Close drafts">×</button></form>
   </div>
-  <input id="draftsQuery" type="search" autocomplete="off" placeholder="Search unsent text, chat titles or filenames" aria-label="Search drafts" aria-controls="draftsList" autofocus>
-  <div class="draft-filters">
+  <div class="draft-query">
+    <input id="draftsQuery" type="search" autocomplete="off" placeholder="Search unsent text, chat titles or filenames" aria-label="Search drafts" aria-controls="draftsList" autofocus>
+    <button id="draftsFilters" type="button" aria-expanded="false" aria-controls="draftsScopeFilters">Filters</button>
+  </div>
+  <div class="draft-filters" id="draftsScopeFilters">
     <select id="draftsProject" aria-label="Filter drafts by project"></select>
     <select id="draftsFolder" aria-label="Filter drafts by folder"></select>
   </div>
