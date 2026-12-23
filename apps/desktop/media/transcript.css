@@ -267,7 +267,7 @@
 #chat .transcript-copy:hover { color: var(--text); background: var(--hover) }
 #chat .code-toolbar .transcript-copy {
   color:var(--text); font-weight:500; border-color:var(--side-edge);
-  border-radius:5px; min-height:1.75rem;
+  border-radius:5px; min-height:1.625rem;
 }
 #chat .code-toolbar .transcript-copy:hover { border-color:var(--border) }
 #chat .table-toolbar {

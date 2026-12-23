@@ -736,6 +736,20 @@ function setupWorkflowDialogs(by) {
   by("rulesDialog").append(rules);
 }
 
+function alignComposerUsage(by) {
+  const usage=by("composerInfo"), settings=usage.parentElement, toolbar=settings.parentElement;
+  const options=settings.querySelector(".composer-options");
+  // Flex wrapping depends on actual model, permission and cost labels. Once
+  // wrapped, align to the toolbar edge, including the space below Send.
+  const observer=new ResizeObserver(()=>{
+    const row=settings.getBoundingClientRect();
+    const wrapped=row.width && usage.getBoundingClientRect().top>=options.getBoundingClientRect().bottom;
+    usage.style.translate=wrapped ? (toolbar.getBoundingClientRect().right-row.right)+"px" : "";
+  });
+  observer.observe(toolbar);
+  observer.observe(settings);
+}
+
 function setupPermissionLayout(by) {
   const dialog = by("actPermissionsDialog"), layout = by("desktopPermissionLayout").content;
   dialog.querySelector(".decision-heading").append(layout.querySelector("button"));
@@ -752,6 +766,7 @@ function setupPermissionLayout(by) {
   setupScheduleLayout(by);
   setupWorkflowDialogs(by);
   setupPermissionLayout(by);
+  alignComposerUsage(by);
   const titleButton = by("conversationTitle"), rename = by("renameChat");
   titleButton.onclick = () => rename.click();
   const syncTitle = () => { titleButton.disabled = rename.hidden || rename.disabled; };

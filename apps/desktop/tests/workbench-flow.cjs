@@ -44,6 +44,17 @@ module.exports = async function verifyWorkbench(app, page) {
       const label=button.querySelector("#modelLabel");
       return label.clientWidth ? label.clientWidth>=label.scrollWidth : getComputedStyle(button,"::before").content.includes("Auto");
     }),"Automatic routing is readable at "+width);
+    if (width===1280) {
+      const displayed=await page.locator("#modelLabel").evaluate(label=>{
+        const saved=label.textContent, budget=document.querySelector("#editConversationBudget");
+        try {
+          label.textContent="Auto · workspace-model-for-settlement-reviews";
+          return label.clientWidth>=label.scrollWidth && label.clientWidth>0 &&
+            budget.getBoundingClientRect().top>=document.querySelector("#send").getBoundingClientRect().bottom;
+        } finally { label.textContent=saved; }
+      });
+      assert.ok(displayed,"Spending yields its row before the longer route gets truncated");
+    }
     for (const [trigger, menu] of [["#toolsToggle", "#toolsMenu"], ["#attachToggle", "#attachMenu"],
       ["#writingTools", "#writingMenu"], ["#conversationActionsToggle", "#conversationActionsMenu"]]) {
       await page.locator(trigger).focus();

@@ -65,10 +65,18 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
     const selected=page.getByRole("button",{name:"Preview swatch.js · lines 2–2",exact:true});
     const sourceHint=()=>selected.evaluate(button=>getComputedStyle(button,"::before").content);
     await selected.hover();
-    assert.match(await sourceHint(),/swatch\.js · lines 2–2/);
+    assert.equal(await sourceHint(),"none","A fully visible file and range need no duplicate hint");
     await page.mouse.move(2,2);
     await selected.press("ArrowRight");
+    assert.equal(await sourceHint(),"none");
+    // Force overflow without changing the attachment, then reveal it again.
+    const name=selected.locator(".attachment-name");
+    await name.evaluate(el=>el.style.maxWidth="2ch");
+    await page.waitForFunction(()=>document.querySelector("#attachment .attachment-open:focus[data-clipped]"));
     assert.match(await sourceHint(),/swatch\.js · lines 2–2/);
+    await name.evaluate(el=>el.style.removeProperty("max-width"));
+    await page.waitForFunction(()=>!document.querySelector("#attachment .attachment-open:focus[data-clipped]"));
+    assert.equal(await sourceHint(),"none");
     assert.ok((await page.locator("#composer").boundingBox()).height>foldedHeight);
     await disclosure.press("Space");
     await page.locator("#draftItems").waitFor({state:"hidden"});

@@ -55,6 +55,12 @@ module.exports = async function verifyTranscript(app, page, workspace) {
   assert.equal(await copyReply.locator('use[href="#cf-icon-copy"]').count(), 1);
   assert.equal(await body.locator(".code-language").innerText(),"JavaScript");
   assert.equal(await body.getByRole("button",{name:"Copy code"}).locator('use[href="#cf-icon-copy"]').count(),1);
+  assert.ok(await block.evaluate(code=>{
+    const root=parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const copy=code.closest(".code-block").querySelector(".transcript-copy");
+    return parseFloat(getComputedStyle(code).fontSize)===root*.875 &&
+      getComputedStyle(copy).borderTopColor!=="rgba(0, 0, 0, 0)";
+  }),"Code scales from a 14px baseline and its Copy action has a visible border");
   const [copyBox, stampBox] = await Promise.all([copyReply.boundingBox(), footerTime.boundingBox()]);
   assert.ok(copyBox.y < stampBox.y + stampBox.height && stampBox.y < copyBox.y + copyBox.height);
   await copyReply.focus();

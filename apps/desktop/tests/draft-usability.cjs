@@ -126,12 +126,18 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   const drafts=page.locator("#draftsDialog"), query=page.locator("#draftsQuery");
   await page.locator("#draftsToggle").click();
   await drafts.getByText(unsent,{exact:true}).waitFor();
+  await drafts.getByText(newer,{exact:true}).waitFor();
+  assert.equal(await drafts.locator('#draftsList li[data-location$="draft-scope"]').count(),1,
+    "Consecutive drafts share a workspace label without losing their recency order");
   await query.fill("unfinished next message");
   const result=drafts.locator("li > button:first-child");
   await result.getByText(newer,{exact:true}).waitFor();
   assert.equal(await result.locator("span mark").innerText(),"unfinished next message");
   assert.equal(await result.count(),1);
   assert.ok(await result.locator("time[datetime]").isVisible());
+  assert.equal(await result.locator("span").evaluate(el=>getComputedStyle(el).webkitLineClamp),"2");
+  await query.press("ArrowDown");
+  assert.ok(await result.locator("time bdi:last-child").isVisible(),"Keyboard focus reveals the full edit date");
   await drafts.locator(".draft-preview").click();
   assert.equal(await page.locator("#draftPreviewText").innerText(),newer);
   assert.equal(await page.locator("#draftPreviewFiles").innerText(),"notes/context.txt");
