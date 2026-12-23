@@ -117,6 +117,36 @@ function createDesktopTranscript(chat, openRestart) {
 
   function tableControls(grid, markdown) {
     const bar = element("div","table-toolbar");
+    const expand = element("button","transcript-copy","Expand");
+    expand.type = "button";
+    expand.setAttribute("aria-label","Expand table");
+    expand.setAttribute("aria-haspopup","dialog");
+    expand.onclick = () => {
+      const wrapper = grid.parentElement;
+      const dialog = element("dialog","expanded-table");
+      dialog.setAttribute("aria-label","Expanded table");
+      const close = element("button","side-small","Close table");
+      close.type = "button";
+      close.onclick = () => dialog.close();
+      // Move the original so streamed rows, file links and copy actions stay live.
+      const spacer = element("div","table-spacer");
+      spacer.style.height = wrapper.offsetHeight+"px";
+      const {scrollTop,scrollLeft} = wrapper;
+      wrapper.replaceWith(spacer);
+      spacer.after(dialog);
+      dialog.append(close,wrapper);
+      expand.hidden = true;
+      dialog.onclose = () => {
+        expand.hidden = false;
+        spacer.replaceWith(wrapper);
+        dialog.remove();
+        expand.focus({preventScroll:true});
+        wrapper.scrollTo(scrollLeft,scrollTop);
+      };
+      dialog.showModal();
+      wrapper.scrollTo(scrollLeft,scrollTop);
+      wrapper.focus({preventScroll:true});
+    };
     const trigger = element("button","transcript-copy","Copy table");
     trigger.type = "button";
     trigger.append(element("span","disclosure-arrow"));
@@ -142,7 +172,7 @@ function createDesktopTranscript(chat, openRestart) {
       };
       menu.append(option);
     }
-    bar.append(trigger,menu,feedback);
+    bar.append(expand,trigger,menu,feedback);
     return bar;
   }
 

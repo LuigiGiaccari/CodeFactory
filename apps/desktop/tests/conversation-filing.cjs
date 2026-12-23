@@ -70,6 +70,17 @@ async function exerciseFiling(page,{title,sessionId,owner,destination,relaunch})
   await sectionRow().and(page.locator(":not([data-unread])")).waitFor();
   await action(sectionRow(),"Mark as unread");
   await sectionRow().and(page.locator("[data-unread]")).waitFor();
+  const unread = page.locator("#sideUnreadFilter");
+  await unread.filter({hasText:"Unread 1"}).click();
+  assert.match(await sectionRow().getAttribute("aria-description"),/Marked unread/);
+  await page.locator("#sideNextUnread").click();
+  await page.waitForFunction(({id,name})=>document.querySelector("#sessions").value===id &&
+    document.querySelector("#activeProjectName").textContent===name,{id:sessionId,name:owner.name});
+  await page.locator("#sideUnreadEmpty").waitFor();
+  await unread.click();
+  await sectionRow().waitFor();
+  await action(sectionRow(),"Mark as unread");
+  await sectionRow().and(page.locator("[data-unread]")).waitFor();
   await page.locator("#sideProjects").click();
   await page.locator("#projectList").getByRole("button",{name:destination.name,exact:true}).click();
   await inProject(page).waitFor();

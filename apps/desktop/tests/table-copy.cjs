@@ -67,5 +67,21 @@ module.exports = async function verifyTableCopy(page,emit,readClipboard) {
       match.left<wrapper.getBoundingClientRect().right;
   }));
   await page.locator("#transcriptQuery").press("Escape");
+  const many=Array.from({length:50},(_,i)=>"| Account "+i+" | Denver | Seattle | 18.20 | November |");
+  await emit({type:"clear"},{type:"running"},{type:"delta",text:
+    ["| Ledger | From | To | Amount | Date |","| --- | --- | --- | ---: | --- |",...many].join("\n")},{type:"finished"});
+  await region.locator("tbody tr").nth(49).waitFor();
+  const expand=region.getByRole("button",{name:"Expand table"});
+  await expand.click();
+  const dialog=page.getByRole("dialog",{name:"Expanded table"});
+  await dialog.waitFor();
+  assert.ok(await dialog.locator(".reply-table").evaluate(el=>{
+    el.scrollTop=180;
+    return el.scrollTop>0 && Math.abs(el.querySelector("th").getBoundingClientRect().top-el.getBoundingClientRect().top)<2;
+  }));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"detached"});
+  assert.ok(await expand.evaluate(el=>document.activeElement===el));
+  assert.equal(await region.locator("tbody tr").count(),50);
   console.log("Table copy preserved spreadsheet cells and original Markdown for each table by mouse and keyboard.");
 };

@@ -242,6 +242,10 @@ export function contextPanel(api,getEngine,post) {
       return;
     }
     const data=current.bytes ? {image:"data:"+current.mimeType+";base64,"+Buffer.from(current.bytes).toString("base64")} : {text:current.text};
+    // Only the open preview needs the bounded line diff. Background checks
+    // still exchange status alone, and keep/update still verify the revision.
+    if (api.compareAttachment && !current.bytes && !item.bytes)
+      data.comparison=api.compareAttachment(item.text,current.text);
     send({status,revision,changedAgain:action,...data});
   }
   function append(next,item) {

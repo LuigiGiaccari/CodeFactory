@@ -295,6 +295,9 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     console.log("Attaching the deep hunk retained its scroll and keyboard focus. Repeated activation added one copy. Removing a hunk and editing a staged hunk made each available again.");
 
     const long=path.join(secondary,"observations.txt"), outside=path.join(root,"outside.txt"), binary=path.join(primary,"binary.dat");
+    const small=path.join(primary,"count.txt");
+    const counts=Array.from({length:80},(_,i)=>"Sensor "+(i+1)+" nominal");
+    await fs.writeFile(small,counts.join("\n"));
     const text=Array.from({length:4000},(_,line)=>"Shore observation number "+(line+1)).join("\n");
     await Promise.all([fs.writeFile(long,text),fs.writeFile(outside,text),fs.writeFile(binary,Buffer.alloc(66000))]);
     await app.evaluate(({dialog},files)=>{
@@ -359,7 +362,39 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await review.filter({hasText:"Matches file on disk"}).waitFor();
     assert.equal(await attached.textContent(),"Final reading\n");
     await page.locator("#closeAttachments").click();
-    const small=path.join(primary,"count.txt");
+    const updated=[...counts];
+    updated[32]="Sensor 33 offline";
+    updated.splice(65,0,"New sensor");
+    await fs.writeFile(small,updated.join("\n"));
+    await page.getByRole("button",{name:"Preview count.txt",exact:true}).click();
+    await page.locator("#compareAttachment").click();
+    const changePosition=page.locator("#attachmentChangePosition");
+    assert.equal(await changePosition.textContent(),"Change 1 of 2 · −1 +2");
+    for (const mark of [attached.locator("del[aria-current]"),disk.locator("ins[aria-current]")]) {
+      assert.ok(await mark.evaluate(node=>{
+        const row=node.getBoundingClientRect(), box=node.closest(".attachment-preview-content").getBoundingClientRect();
+        return row.top>=box.top && row.top<box.bottom;
+      }),"Both previews jump directly to the first changed line");
+    }
+    assert.equal(await attached.textContent(),counts.join("\n"));
+    assert.equal(await disk.textContent(),updated.join("\n"));
+    await page.locator("#attachmentChangeNext").press("Enter");
+    assert.equal(await disk.locator("ins[aria-current]").textContent(),"New sensor\n");
+    assert.equal(await attached.locator("del[aria-current]").textContent(),"");
+    await page.locator("#attachmentChangePrevious").click();
+    assert.equal(await disk.locator("ins[aria-current]").textContent(),"Sensor 33 offline\n");
+    updated[32]="Sensor 33 fixed";
+    await fs.writeFile(small,updated.join("\n"));
+    await update.click();
+    await review.filter({hasText:"changed again"}).waitFor();
+    assert.equal(await disk.locator("ins[aria-current]").textContent(),"Sensor 33 fixed\n");
+    assert.equal(await attached.textContent(),counts.join("\n"));
+    await update.click();
+    await review.filter({hasText:"Matches file on disk"}).waitFor();
+    assert.ok(await changePosition.isHidden());
+    assert.equal(await attached.textContent(),updated.join("\n"));
+    await page.locator("#closeAttachments").click();
+    console.log("Attachment comparison jumped to line 33, stepped through changes and refreshed both panes before accepting a newer revision.");
     await fs.writeFile(long,"Later reading\n"+text);
     await fs.writeFile(small,"Another count\n");
     await page.reload();

@@ -2,6 +2,13 @@ function createDraftBrowser(by,api,storage,showComposer) {
   const dialog=by("draftsDialog"), query=by("draftsQuery"), status=by("draftsStatus");
   const project=by("draftsProject"), folder=by("draftsFolder"), list=by("draftsList");
   const filters=by("draftsFilters");
+  const preview=by("draftPreview"), resume=by("draftResume");
+  let saved;
+  preview.onclose=()=>{
+    resume.onclick=null;
+    for (const id of ["draftPreviewText","draftPreviewFiles","draftPreviewTitle","draftPreviewLocation","draftPreviewStatus"])
+      by(id).replaceChildren();
+  };
   filters.onclick=()=>{filters.ariaExpanded=String(filters.ariaExpanded!=="true");};
   const prefix="codefactory.draft.", privateFiles=new Map();
   const date=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
@@ -81,17 +88,34 @@ function createDraftBrowser(by,api,storage,showComposer) {
         }
         button.append(files);
       }
-      button.onclick=async()=>{
+      const open=async()=>{
         if (opening) return;
         opening=true;
         try {
           await api.resumeDraft(row.key);
+          if (preview.open) preview.close();
           dialog.close();
           showComposer();
-        } catch (error) {status.textContent=error.message;}
+        } catch (error) {(preview.open ? by("draftPreviewStatus") : status).textContent=error.message;}
         finally {opening=false;}
       };
-      li.append(button);
+      button.onclick=open;
+      const inspect=text("button","Preview");
+      inspect.type="button";
+      inspect.className="draft-preview";
+      inspect.setAttribute("aria-label","Preview draft: "+title);
+      inspect.setAttribute("aria-haspopup","dialog");
+      inspect.onclick=()=>{
+        by("draftPreviewTitle").textContent=title;
+        by("draftPreviewLocation").textContent=location(row)+" · "+row.folder;
+        by("draftPreviewText").textContent=row.text || "Attachments only";
+        by("draftPreviewFiles").replaceChildren(...row.files.map(file=>text("li",file.path || file.name)));
+        by("draftPreviewStatus").textContent="Preview only. Resuming opens the draft without sending it.";
+        resume.onclick=open;
+        preview.showModal();
+        by("draftPreviewContent").scrollTop=0;
+      };
+      li.append(button,inspect);
       list.append(li);
     }
     const count=list.childElementCount;
@@ -100,8 +124,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
   }
   by("draftsToggle").onclick=async()=>{
     const ticket=++generation;
-    query.value="";
-    filters.ariaExpanded="false";
+    query.value=saved?.query || "";
+    filters.ariaExpanded=saved?.expanded || "false";
     filters.textContent="Filters";
     status.textContent="Finding drafts…";
     rows=[];
@@ -123,14 +147,18 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (ticket!==generation) return;
       rows=drafts.map(row=>({
         ...row,
-        text:(storage.getItem(prefix+row.key) || row.text || "").trim(),
+        text:storage.getItem(prefix+row.key) || row.text || "",
         files:privateFiles.get(row.key) || row.files || [],
         edited:Math.max(Number(storage.getItem(prefix+row.key+".edited")) || 0,row.edited || 0)
-      })).filter(row=>row.text || row.files.length).sort((a,b)=>b.edited-a.edited);
+      })).filter(row=>row.text.trim() || row.files.length).sort((a,b)=>b.edited-a.edited);
       const names=new Map(rows.map(row=>[projectKey(row),row.projectName || "Standalone chats"]));
       for (const [key,label] of names) project.add(new Option(label,key));
+      if (names.has(saved?.project)) project.value=saved.project;
       folders();
+      if ([...folder.options].some(option=>option.value===saved?.folder)) folder.value=saved.folder;
       render();
+      list.scrollTop=saved?.top || 0;
+      query.select();
     } catch (error) {if (ticket===generation) status.textContent=error.message;}
   };
   query.oninput=folder.onchange=render;
@@ -149,5 +177,11 @@ function createDraftBrowser(by,api,storage,showComposer) {
     if (event.key==="ArrowDown") item.nextElementSibling?.firstChild.focus();
     else (item.previousElementSibling?.firstChild || query).focus();
   };
-  dialog.onclose=()=>{++generation;rows=[];list.replaceChildren();query.value="";};
+  dialog.onclose=()=>{
+    saved={query:query.value,project:project.value,folder:folder.value,expanded:filters.ariaExpanded,top:list.scrollTop};
+    ++generation;
+    rows=[];
+    list.replaceChildren();
+    query.value="";
+  };
 }

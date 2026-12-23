@@ -4,6 +4,7 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import os from "node:os";
 import {draftAttachmentStore} from "../../../packages/engine/draft-attachments.js";
+import {replacementDiff} from "../../../packages/engine/review-diff.js";
 import {contextPanel} from "../context-panel.mjs";
 import {createChatHost} from "../host.mjs";
 
@@ -79,6 +80,31 @@ test("background attachment checks report only source status and respect the exa
   text="third";
   assert.equal((await check(3)).status,"changed");
   assert.equal(panel.values()[0].text,"first");
+});
+
+test("attachment preview compares lines only on request, preserving exact endings and the comparison bound",async()=>{
+  const posts=[], draftKey="ws.saved";
+  let current="a\r\nc\n", comparisons=0;
+  const panel=contextPanel({
+    readAttachmentSource:async()=>({text:current}),
+    compareAttachment:(before,after)=>{ comparisons++;return replacementDiff(before,after); }
+  },async()=>{},(type,message)=>posts.push({type,...message}));
+  await panel.selectDraft(draftKey);
+  await panel.add({kind:"text",name:"result",text:"a\r\nb\nc",sourcePath:"result"});
+  const [{id}]=panel.references();
+  await panel.checkSources({draftKey,request:1});
+  assert.equal(comparisons,0);
+  await panel.handle({type:"attachmentPreview",id,request:2});
+  assert.equal(comparisons,1);
+  const {before,after,changes}=posts.at(-1).comparison;
+  assert.equal(before.join(""),"a\r\nb\nc");
+  assert.equal(after.join(""),current);
+  assert.deepEqual(changes,[{oldStart:1,oldEnd:3,newStart:1,newEnd:2}]);
+  current="\n".repeat(40001);
+  await panel.handle({type:"resolveAttachmentSource",id,request:2,revision:posts.at(-1).revision});
+  assert.equal(posts.at(-1).changedAgain,true);
+  assert.match(posts.at(-1).comparison.notice,/40,000/);
+  assert.equal(panel.values()[0].text,"a\r\nb\nc");
 });
 
 test("Git attachments persist scoped source metadata and accept only a reviewed revision",async t=>{

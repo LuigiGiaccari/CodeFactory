@@ -665,7 +665,7 @@
   }
   function resumeSession(sessionId,openInTab) {
     if (!openInTab) clearSearchHit();
-    api.postMessage({type:"resume",sessionId,workspaceKey,openInTab});
+    api.postMessage({type:"resume",sessionId,workspaceKey,openInTab,focusUnread:hierarchy.unreadOnly});
     if (!openInTab && narrow.matches) collapse();
   }
   function openSearchHit(group,hit,occurrence=0,openInTab=false) {
