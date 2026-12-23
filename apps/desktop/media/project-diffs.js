@@ -5,6 +5,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   const review = by("projectDiffReview"), raw = by("projectDiffRaw"), rawToggle = by("projectDiffRawToggle");
   const labels = {staged:"Staged", unstaged:"Unstaged", untracked:"Untracked"};
   const filter = by("projectDiffFilter"), kindFilter = by("projectDiffKind");
+  const groupBar = by("projectDiffGroups"), collapsed = new Set();
   const pages = by("projectDiffPages"), previous = by("projectDiffPrevious"), next = by("projectDiffNext");
   const pane = by("projectDiffPane"), fileBar = by("projectDiffFileBar"), fileToggle = by("projectDiffFileToggle");
   const previousFile = by("projectDiffFilePrevious"), nextFile = by("projectDiffFileNext");
@@ -30,7 +31,9 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   new MutationObserver(updateAttachmentActions).observe(recall,{attributes:true,attributeFilter:["hidden"]});
   const pageSize = 100;
   let workspaceKey, repository, sessionId, selected, visible = false, generation = 0;
-  let groups, matches = [], offset = 0;
+  // Only pagination follows the folded list. Review progress and navigation
+  // always use every matching change, even if its group is closed.
+  let groups, matches = [], listed = [], offset = 0;
   let pathLabels = new Map();
   let returnPoint;
   let browsing = false;
@@ -191,15 +194,12 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     if (browsing && !fileBar.hidden && !switcher.contains(event.target)) dismissPicker();
   });
   function stepFile(step) {
-    const index = selectedIndex()+step;
-    if (!matches[index]) return;
-    const pageStart = Math.floor(index/pageSize)*pageSize;
-    if (pageStart === offset) void open(list.querySelectorAll("button")[index-offset]);
-    else {
-      offset = pageStart;
-      showPage(true,undefined,matches[index]);
-    }
-    if (pane.hasAttribute("data-split")) list.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
+    const target = matches[selectedIndex()+step];
+    if (!target) return;
+    if (collapsed.delete(target.kind)) updateListed();
+    offset = pageStart(listed.indexOf(target));
+    showPage(true,undefined,target);
+    list.querySelector('[aria-current]')?.scrollIntoView({block:"nearest"});
   }
   previousFile.onclick = back.onclick = () => stepFile(-1);
   nextFile.onclick = forward.onclick = () => stepFile(1);
@@ -516,12 +516,11 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     selectHunk(hunks.length ? 0 : -1);
   }
 
-  async function open(button,saved) {
+  async function open({path,kind},button,saved) {
     savePosition();
     const current = ++generation;
     list.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
-    button.setAttribute("aria-current","true");
-    const {path,kind} = button.dataset;
+    button?.setAttribute("aria-current","true");
     selected = {path,kind};
     revision=undefined;
     updateProgress();
@@ -568,12 +567,13 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
   async function reload(discover=true,saved) {
     const current = ++generation;
     list.replaceChildren();
+    groupBar.replaceChildren();
     showDiff("");
     groups = undefined;
     reviewed.clear();
     revision=undefined;
     updateProgress();
-    matches = [];
+    matches = listed = [];
     updateFileBar();
     pages.hidden = true;
     filter.disabled = kindFilter.disabled = true;
@@ -609,17 +609,43 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     }
   }
 
-  function showPage(reloadPatch = false,saved,target=selected) {
+  function pageStart(index) {
+    return Math.floor(Math.max(0,index)/pageSize)*pageSize;
+  }
+  function updateListed() {
+    listed=collapsed.size ? matches.filter(item=>!collapsed.has(item.kind)) : matches;
+    for (const button of groupBar.children)
+      button.setAttribute("aria-expanded",String(!collapsed.has(button.dataset.kind)));
+  }
+  function groupToggle(kind,heading) {
+    const toggle=document.createElement("button");
+    toggle.type="button";
+    toggle.id="diffGroup-"+kind;
+    toggle.dataset.kind=kind;
+    toggle.setAttribute("aria-controls",list.id);
+    toggle.append(sidebarGlyph("icon-chevron-down"),heading);
+    toggle.onclick=()=>{
+      const expanding=collapsed.delete(kind);
+      if (!expanding) collapsed.add(kind);
+      updateListed();
+      const current=matches[selectedIndex()];
+      // Bring the opened group into view even if a large earlier group fills a page.
+      const target=expanding && current?.kind!==kind ? listed.find(item=>item.kind===kind) : current;
+      offset=pageStart(listed.indexOf(target));
+      showPage();
+      if (expanding) list.querySelector(current?.kind===kind ? '[aria-current]' : '[data-kind="'+kind+'"]')?.scrollIntoView({block:"nearest"});
+    };
+    groupBar.append(toggle);
+  }
+  function showPage(reloadPatch = false,saved,target=matches[selectedIndex()]) {
     const rows = document.createDocumentFragment();
     let active, group, lastKind;
-    for (const {path,kind,heading} of matches.slice(offset,offset+pageSize)) {
-      // Repeat the heading on a new page, with the full filtered count.
+    for (const {path,kind} of listed.slice(offset,offset+pageSize)) {
       if (kind !== lastKind) {
         const section = document.createElement("li"), title = document.createElement("h3");
-        title.id = "diffGroup-"+kind;
-        title.textContent = heading;
+        title.textContent = labels[kind];
         group = document.createElement("ul");
-        group.setAttribute("aria-labelledby",title.id);
+        group.setAttribute("aria-labelledby","diffGroup-"+kind);
         section.append(title,group);
         rows.append(section);
         lastKind = kind;
@@ -633,7 +659,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       button.dataset.kind = kind;
       button.setAttribute("aria-controls",patch.id);
       button.title = path;
-      button.append(filename);
+      button.append(fileGlyph(path),filename);
       const counts=groups.lineCounts?.[kind]?.[path];
       if (counts?.added || counts?.removed) {
         const stats=document.createElement("small");
@@ -652,17 +678,17 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       button.onclick = () => {
         browsing = false;
         if (button.hasAttribute("aria-current") && !patch.hidden) updateFileBar();
-        else void open(button);
+        else void open(button.dataset,button);
       };
       row.append(button);
       group.append(row);
       if (target?.path === path && target.kind === kind) active = button;
     }
     list.replaceChildren(rows);
-    pages.hidden = matches.length <= pageSize;
+    pages.hidden = listed.length <= pageSize;
     previous.disabled = offset === 0;
-    next.disabled = offset + pageSize >= matches.length;
-    by("projectDiffPage").textContent = (offset+1) + "–" + Math.min(offset+pageSize,matches.length) + " of " + matches.length;
+    next.disabled = offset + pageSize >= listed.length;
+    by("projectDiffPage").textContent = (offset+1) + "–" + Math.min(offset+pageSize,listed.length) + " of " + listed.length;
     if (!matches.length) {
       savePosition();
       generation++;
@@ -671,12 +697,12 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
       updateProgress();
       showDiff("");
       report(filter.value || kindFilter.value !== "all" ? "No changes match these filters." : "No working tree or staged changes.");
-    } else if (active && !reloadPatch) {
-      active.setAttribute("aria-current","true");
+    } else if (target && !reloadPatch) {
+      active?.setAttribute("aria-current","true");
       updateFileBar();
       updateProgress();
     } else {
-      void open(active || list.querySelector("button"),saved);
+      void open(target || listed[offset] || matches[0],target ? active : list.querySelector("button"),saved);
     }
   }
 
@@ -685,30 +711,35 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     const query = filter.value.toLowerCase();
     let total = 0;
     matches = [];
+    groupBar.replaceChildren();
     for (const option of kindFilter.options) {
       const kind = option.value;
       if (kind === "all") continue;
       const paths = query ? groups[kind].filter(path => path.toLowerCase().includes(query)) : groups[kind];
       total += paths.length;
       option.textContent = labels[kind] + " (" + paths.length + ")";
-      if (kindFilter.value === "all" || kindFilter.value === kind) {
-        for (const path of paths) matches.push({path,kind,heading:option.textContent});
+      if (paths.length && (kindFilter.value === "all" || kindFilter.value === kind)) {
+        groupToggle(kind,option.textContent);
+        for (const path of paths) matches.push({path,kind});
       }
     }
     kindFilter.options[0].textContent = "All changes (" + total + ")";
-    const index = selected ? matches.findIndex(item => item.path === selected.path && item.kind === selected.kind) : -1;
-    offset = Math.floor(Math.max(0,index)/pageSize)*pageSize;
-    showPage(reloadPatch,saved);
+    updateListed();
+    const current=matches[selectedIndex()];
+    offset=pageStart(listed.indexOf(current));
+    showPage(reloadPatch,saved,current);
   }
   filter.oninput = kindFilter.onchange = () => {
     browsing = shortWindow.matches;
+    collapsed.clear();
     filterChanges();
   };
-  previous.onclick = () => { offset -= pageSize; showPage(); };
-  next.onclick = () => { offset += pageSize; showPage(); };
+  previous.onclick = () => { offset -= pageSize; showPage(true,undefined,listed[offset]); };
+  next.onclick = () => { offset += pageSize; showPage(true,undefined,listed[offset]); };
   refresh.onclick = () => reload(true,savePosition());
   child.onchange = () => {
     savePosition();
+    collapsed.clear();
     find.close();
     selected = undefined;
     filter.value = "";
@@ -741,6 +772,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     setScope(key,folder,session) {
       if (workspaceKey === key && repository === folder && sessionId === session) return;
       positions.clear();
+      collapsed.clear();
       find.close();
       workspaceKey = key;
       repository = folder;

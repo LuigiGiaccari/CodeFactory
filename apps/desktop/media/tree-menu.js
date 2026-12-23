@@ -52,7 +52,7 @@ function createTreeMenu(by) {
     const name = document.createElement("bdi");
     const slash = path.lastIndexOf("/");
     name.textContent = path.slice(slash+1);
-    title.replaceChildren(sidebarGlyph(directory ? "icon-folder" : "icon-file"));
+    title.replaceChildren(directory ? sidebarGlyph("icon-folder") : fileGlyph(path));
     if (slash > 0) {
       const parent = document.createElement("bdi");
       parent.textContent = path.slice(0,slash)+" /";

@@ -333,7 +333,7 @@ function createAttachmentChips(by, post, review) {
         "Source unavailable. The attached copy is preserved.");
     } else {
       delete chip.dataset.sourceWarning;
-      open.removeAttribute("aria-description");
+      open.ariaDescription=open.dataset.path || null;
     }
     updateWarnings();
   }
@@ -448,15 +448,25 @@ function createAttachmentChips(by, post, review) {
     node.onclick = action;
     return node;
   }
+  // Keep the relative path available to assistive technology even if the
+  // visible file name fits. Only surface a hint when it adds information.
+  function fitChip(name) {
+    const open=name.parentElement;
+    open.toggleAttribute("data-clipped",name.scrollWidth>name.clientWidth);
+  }
+  const chipSizes=new ResizeObserver(entries=>{
+    for (const {target} of entries) fitChip(target);
+  });
   function labelChip(chip,item) {
     const missing = item.kind==="missing";
-    const labelButton = (selector,label)=>{
-      const button=chip.querySelector(selector);
-      if (item.kind!=="selection" || selector!==".attachment-open") button.title=label;
-      button.setAttribute("aria-label",label);
-    };
-    labelButton(".attachment-open",missing ? "Reattach "+item.name : "Preview "+item.label);
-    labelButton(".attachment-remove","Remove "+item.label);
+    const open=chip.querySelector(".attachment-open"), remove=chip.querySelector(".attachment-remove");
+    open.setAttribute("aria-label",missing ? "Reattach "+item.name : "Preview "+item.label);
+    remove.setAttribute("aria-label",remove.title="Remove "+item.label);
+    const path=item.path && item.path!==item.name ? item.path : "";
+    if (path) open.dataset.path=path;
+    else delete open.dataset.path;
+    if (!chip.dataset.sourceWarning) open.ariaDescription=path || null;
+    open.dataset.hint=path ? path+item.label.slice(item.name.length) : item.label;
     chip.querySelector(".attachment-name").textContent=missing ? item.name+" · Missing · Reattach" : item.name;
     if (item.kind==="selection") chip.querySelector(".attachment-range").textContent=item.label.slice(item.name.length);
   }
@@ -500,13 +510,20 @@ function createAttachmentChips(by, post, review) {
     for (const chip of previous) {
       const item=pending.get(chip.dataset.id);
       if (item) {labelChip(chip,item);pending.delete(item.id);}
-      else chip.remove();
+      else {
+        chipSizes.unobserve(chip.querySelector(".attachment-name"));
+        chip.remove();
+      }
     }
     items.forEach((item,index)=>{
       if (pending.has(item.id)) add(item,list.children[index] || null);
     });
     by("attachmentChips").hidden = !items.length;
     updateDisclosure(draftKey);
+    for (const name of list.querySelectorAll(".attachment-name")) {
+      chipSizes.observe(name);
+      fitChip(name);
+    }
     sourceDraft=draftKey;
     updateWarnings();
     checkSources();
@@ -632,6 +649,40 @@ function setupScheduleLayout(by) {
   by("dismissSchedule").onclick = () => by("closeSchedule").click();
 }
 
+// Keep the editor's controls and handlers while using the desktop dialog layout.
+function setupWorkflowDialogs(by) {
+  for (const [dialog,button] of [["jobsDialog","closeJobs"],["rulesDialog","closeRules"]]) {
+    const root=by(dialog), title=root.querySelector("h2"), close=by(button);
+    const heading=document.createElement("div");
+    heading.className="decision-heading";
+    title.before(heading);
+    if (!title.id) title.id="rulesHeading";
+    root.setAttribute("aria-labelledby",title.id);
+    close.classList.add("dialog-close");
+    close.title=close.getAttribute("aria-label") || close.textContent;
+    close.setAttribute("aria-label",close.title);
+    close.replaceChildren(sidebarGlyph("icon-close"));
+    heading.append(title,close);
+  }
+
+  const jobs=by("desktopJobLayout").content;
+  const location=jobs.querySelector(".job-location"), folder=location.querySelector(".job-folder");
+  location.prepend(by("jobCommand").closest("label"));
+  folder.append(by("jobFolder").closest("label"),by("jobBrowseFolder"));
+  by("jobFields").prepend(location);
+  const footer=jobs.querySelector(".job-footer");
+  footer.append(by("jobStart"));
+  by("chatJobContent").after(footer);
+  by("dismissJob").onclick=()=>by("jobsDialog").close();
+
+  by("treeCreateForm").querySelector("summary").replaceChildren(by("desktopWorktreePrompt").content);
+  const rules=by("desktopRulesLayout").content.querySelector(".decision-body");
+  by("rulesPath").autofocus=true;
+  rules.querySelector(".rule-lookup").append(by("rulesPath").closest("label"),by("lookupRules"));
+  rules.append(by("ruleSources"),by("rulesDialog").querySelector("[role=status]"));
+  by("rulesDialog").append(rules);
+}
+
 function setupPermissionLayout(by) {
   const dialog = by("actPermissionsDialog"), layout = by("desktopPermissionLayout").content;
   dialog.querySelector(".decision-heading").append(layout.querySelector("button"));
@@ -646,6 +697,7 @@ function setupPermissionLayout(by) {
   const by = id => document.getElementById(id);
   const settings = by("settingsDialog");
   setupScheduleLayout(by);
+  setupWorkflowDialogs(by);
   setupPermissionLayout(by);
   const titleButton = by("conversationTitle"), rename = by("renameChat");
   titleButton.onclick = () => rename.click();
@@ -656,6 +708,20 @@ function setupPermissionLayout(by) {
   for (const [dialog,close] of [["routerDialog","routerClose"],["restartDialog","closeRestart"],["planDialog","closePlan"]]) {
     by(dialog).querySelector(".decision-heading").append(by(close));
   }
+  const resourceLayout = by("desktopResourceLayout").content;
+  const resourceHeader = resourceLayout.querySelector(".decision-heading");
+  const resourceTitle = by("customizationsHeading"), resourceClose = by("cancelCustomizations");
+  resourceTitle.before(resourceHeader);
+  resourceClose.className = "dialog-close";
+  resourceClose.setAttribute("aria-label","Close");
+  resourceClose.title = "Close skills and agents";
+  resourceClose.replaceChildren(resourceHeader.querySelector("svg"));
+  resourceHeader.append(resourceTitle,resourceClose);
+  by("resourceFields").querySelector(".resource-columns").append(resourceLayout.querySelector(".resource-tokens"));
+  const summary = resourceLayout.querySelector(".resource-summary");
+  by("resourceSelected").removeAttribute("role");
+  by("resourceSelected").before(summary);
+  summary.prepend(by("resourceSelected"));
   const router = by("routerDialog"), routerEditor = by("routerEditor");
   const routerLayout = by("desktopRouterLayout").content;
   const selectors = routerLayout.querySelector(".router-selectors");
@@ -666,6 +732,14 @@ function setupPermissionLayout(by) {
   }
   selectors.append(by("routerOrderMode").closest("label"));
   routerEditor.prepend(selectors);
+  const moves = by("routerMoves");
+  moves.prepend(routerLayout.querySelector("#routerSelectedName"));
+  by("routerOrder").after(moves);
+  for (const [id,label] of [["routerFirst","⇈ First"],["routerUp","↑ Up"],["routerDown","↓ Down"]]) {
+    const control = by(id);
+    control.title = control.textContent;
+    control.textContent = label;
+  }
   const routingDetails = routerLayout.querySelector("#routerDetails");
   routingDetails.append(by("routerHelp"));
   routerEditor.append(routingDetails);
@@ -688,6 +762,7 @@ function setupPermissionLayout(by) {
   mailDialog.querySelector(".mail-heading").append(by("closeMail"));
   mailDialog.querySelector(".mail-body").before(mailToolbar);
   mailToolbar.insertBefore(by("refreshMail"),by("newMail"));
+  mailToolbar.append(by("sendMail"));
   by("newMail").hidden=false;
   by("mailCompose").hidden=true;
 

@@ -79,15 +79,14 @@ function newProjectConversationButton(id,openChat) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "side-new-chat";
-  button.textContent = "+";
+  button.append(sidebarGlyph("icon-new-chat"));
   button.dataset.newProjectChat = id;
   button.onclick = () => startProjectDraft({id},openChat);
   return button;
 }
 
 function labelProjectConversationButton(button,name) {
-  button.title = "New conversation in "+name;
-  button.setAttribute("aria-label",button.title);
+  button.setAttribute("aria-label","New conversation in "+name);
 }
 
 function showSidebarPin(button,pinned) {

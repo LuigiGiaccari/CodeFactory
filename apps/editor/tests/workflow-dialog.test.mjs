@@ -172,9 +172,11 @@ for (const client of ["desktop","editor"]) test(client+" manages workspace avail
   ui.receive({type:"customizations",conversationKey:key,items});
   assert.equal(bulk.indeterminate,true);
   assert.equal(ui.get("resourceCount").textContent,"1 of 2 enabled · ~321 tokens available");
-  assert.equal(controls("Audit")[0].children[0].children[1].textContent,"~321 tokens");
+  if (client==="desktop") assert.equal(controls("Audit")[3].textContent,"~321");
+  else assert.equal(controls("Audit")[0].children[0].children[1].textContent,"~321 tokens");
   assert.equal(controls("Lint")[1].disabled,true);
   change(controls("Audit")[1],true);
+  if (client==="desktop") assert.equal(ui.get("resourceChatTokens").textContent,"~321 tokens in chat");
   change(bulk,true);
   assert.equal(ui.get("resourceFields").disabled,true);
   const command=ui.sent.at(-1);
@@ -210,12 +212,14 @@ for (const client of ["desktop","editor"]) test(client+" manages workspace avail
   assert.equal(controls("Limited")[2].disabled,true);
   assert.match(controls("Limited")[0].children[1].textContent,/modelId/);
   change(pick,true);
+  if (client==="desktop") assert.equal(ui.get("resourceChatTokens").textContent,"~446 tokens in chat");
   change(toggle,false);
   assert.deepEqual([ui.sent.at(-1).kind,ui.sent.at(-1).id,ui.sent.at(-1).enabled],["agent","a",false]);
   items[0].enabled=false;
   ui.receive({type:"customizations",conversationKey:key,items,availabilityChanged:true});
   assert.equal(controls("Reviewer")[1].checked,true,"Disabled selections remain selected for when re-enabled");
   assert.equal(controls("Reviewer")[2].checked,false);
+  if (client==="desktop") assert.equal(ui.get("resourceChatTokens").textContent,"~321 tokens in chat");
   change(bulk,true);
   assert.equal(ui.sent.at(-1).kind,"agent");
   items[0].enabled=true;

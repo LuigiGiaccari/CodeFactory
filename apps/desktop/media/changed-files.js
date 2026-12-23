@@ -42,7 +42,7 @@ function createChangedFiles(by,read,closePreview,showRecorded,visible,onFiles,on
       for (const {path,turns} of files) {
         const row = document.createElement("li"), name = document.createElement("div");
         name.className = "changed-path";
-        name.textContent = path;
+        name.append(fileGlyph(path),path);
         const actions = document.createElement("div");
         actions.className = "changed-turns";
         for (const turn of turns) {

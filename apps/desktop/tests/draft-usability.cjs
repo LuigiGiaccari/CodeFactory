@@ -12,6 +12,10 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await page.evaluate(key=>localStorage.setItem(key,"Legacy unsent draft"),legacyKey);
   await selectPath(app,page,"#chooseWorkspace",project);
   const prompt=page.locator("#prompt");
+  const resize=async size=>{
+    await app.evaluate(({BrowserWindow},s)=>BrowserWindow.getAllWindows()[0].setContentSize(...s),size);
+    await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,size);
+  };
   const waitDraft=value=>page.waitForFunction(text=>document.getElementById("prompt").value===text,value);
   await waitDraft("Legacy unsent draft");
   assert.equal(await page.evaluate(key=>localStorage.getItem(key),legacyKey),null);
@@ -45,6 +49,15 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await page.locator("#jobCommand").fill("node");
   await page.locator("#addJobArg").click();
   await page.locator("#jobArgs input").first().fill("--version");
+  const jobSize=await page.evaluate(()=>[innerWidth,innerHeight]);
+  await resize([760,560]);
+  assert.ok(await page.locator("#jobStart").evaluate(button=>{
+    const dialog=button.closest("dialog"), body=dialog.querySelector("#chatJobContent");
+    const bounds=button.getBoundingClientRect();
+    return bounds.top>=body.getBoundingClientRect().bottom && bounds.bottom<=dialog.getBoundingClientRect().bottom &&
+      bounds.bottom<=innerHeight && dialog.scrollWidth===dialog.clientWidth;
+  }),"Review and start stays in the compact dialog footer");
+  await resize(jobSize);
   const [approval]=await Promise.all([app.waitForEvent("window"),page.locator("#jobStart").click()]);
   await approval.getByRole("button",{name:"Run once"}).click();
   await page.locator("#jobReuse").waitFor();
@@ -150,10 +163,6 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await query.fill("NOTES\\context");
   assert.equal(await result.locator(".draft-files mark").innerText(),"notes/context");
   const before=await page.evaluate(()=>[innerWidth,innerHeight]);
-  const resize=async size=>{
-    await app.evaluate(({BrowserWindow},s)=>BrowserWindow.getAllWindows()[0].setContentSize(...s),size);
-    await page.waitForFunction(([w,h])=>innerWidth===w && innerHeight===h,size);
-  };
   await resize([500,540]);
   const filters=page.locator("#draftsFilters"), scope=page.locator("#draftsFolder");
   assert.ok(await scope.isHidden());

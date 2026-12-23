@@ -25,6 +25,8 @@ module.exports = async function verifyQuickOpen(page,workspace) {
   const options = page.locator("#quickOpenResults [role=option]");
   await options.nth(1).waitFor();
   assert.deepEqual((await options.evaluateAll(nodes => nodes.map(n => n.dataset.path))).sort(),files);
+  assert.equal(await options.locator('svg[data-file-icon="code"][aria-hidden="true"] use[href="#cf-icon-file-code"]').count(),2);
+  assert.equal(await page.locator('#sideFileTitle svg[data-file-icon="code"]').count(),1);
   assert.deepEqual((await options.locator("span").allTextContents()).sort(),["examples/","src/"]);
   assert.deepEqual(await options.locator("strong mark").allTextContents(),[name,name]);
   await input.fill("EXAMPLES/"+name+":8000");

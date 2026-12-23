@@ -187,8 +187,9 @@
   overflow: hidden;
   border: 1px solid var(--side-edge);
   border-radius: 8px;
-  background: var(--field);
+  background: light-dark(#f1f5f8,#141c20);
 }
+#chat .code-block pre code { font-size:.875rem; line-height:1.55 }
 #chat .code-toolbar {
   display: flex;
   align-items: center;
@@ -241,6 +242,11 @@
   border: 1px solid transparent;
 }
 #chat .transcript-copy:hover { color: var(--text); background: var(--hover) }
+#chat .code-toolbar .transcript-copy {
+  color:var(--text); font-weight:500; border-color:var(--side-edge);
+  border-radius:5px; min-height:1.75rem;
+}
+#chat .code-toolbar .transcript-copy:hover { border-color:var(--border) }
 #chat .table-toolbar {
   position: sticky;
   left: 0;

@@ -2219,7 +2219,7 @@
     });
     if (directory) row.setAttribute("aria-expanded", "false");
     if (!directory && repository === selectedRepository && entry.path === selectedFile) row.setAttribute("aria-current", "true");
-    const glyph = by(directory ? "sideDirectoryGlyph" : "sideFileGlyph").content.cloneNode(true);
+    const glyph = directory ? by("sideDirectoryGlyph").content.cloneNode(true) : fileGlyph(entry.path);
     row.append(glyph, document.createTextNode(entry.name));
     if (!directory) markEdited(row);
     item.append(row);

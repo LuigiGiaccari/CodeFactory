@@ -53,6 +53,7 @@ exports.filterSkills=async function filterSkills(dialog) {
   await apply.waitFor();
   await dialog.page().waitForFunction(()=>!document.querySelector("#refreshCustomizations").disabled);
   await filter.selectOption("disabled");
+  assert.ok(await dialog.locator("#toggleResourceGroup").evaluate(control=>control.indeterminate));
   await query.fill("fixture-");
   assert.ok(await toggle.isVisible());
   assert.ok(await use("fixture-keep").isHidden());

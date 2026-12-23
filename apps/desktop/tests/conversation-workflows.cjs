@@ -129,6 +129,7 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   assert.ok(await page.locator("#fileReader #sideFilePreview").isVisible());
   assert.equal(await drawer.locator("#sideFilePreview").count(),0);
   const changedRow=page.locator('#sideTree [data-path="rail notes.ts"]');
+  assert.equal(await changedRow.locator('svg[data-file-icon="code"][aria-hidden="true"]').count(),1);
   await page.waitForFunction(()=>document.querySelector('#sideTree [data-path="rail notes.ts"]')?.dataset.change==="Edited");
   assert.match(await changedRow.getAttribute("aria-description"),/^Edited · staged, unstaged/);
   const newRow=page.locator('#sideTree [data-path="rail draft.txt"]');
@@ -284,10 +285,16 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   pass("Deleting and reimporting a conversation cleared its parked text and attachments in both Desktop tabs");
 
   await clickTool(page,"#trees");
-  await page.locator("#treeCreateForm summary").click();
+  await page.locator("#treeCurrentBranch:not(:empty)").waitFor();
+  assert.ok(await page.locator("#treeList").isHidden());
+  assert.ok(await page.locator("#treeRemove").isHidden());
+  assert.ok(await page.locator("#treeCreateForm .tree-empty").isVisible());
+  await page.locator("#treeCreateForm summary").press("Enter");
   await page.locator("#treeTitle").fill("Workflow isolation");
   await page.locator("#treeCreate").click();
   await page.waitForFunction(()=>Boolean(document.querySelector("#treeList").value));
+  assert.ok(await page.locator("#treeList").isVisible());
+  assert.ok(await page.locator("#treeCreateForm .tree-empty").isHidden());
   await delivery.verifyActions({page,app,openReview,clickTool,project});
   pass("Reviewed setup failed and retried in the same task worktree; the named test job used its configured working folder");
   await page.locator("#closeTrees").click();
@@ -336,6 +343,10 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await page.locator("#rulesPath").fill(catalog.target);
   await page.locator("#lookupRules").click();
   await page.locator("#ruleSources").getByText(/catalog\/AGENTS\.md/).waitFor();
+  const source=page.locator("#ruleSources li").filter({hasText:"catalog/AGENTS.md"}).first();
+  assert.ok(await source.locator("svg").isVisible());
+  assert.ok(await source.locator("span").isVisible());
+  assert.ok(await page.locator("#closeRules svg").isVisible());
   await awaitAction("#lookupRules","ruleSources",{close:"#closeRules"});
   for (const [decision,reply,contents] of [["Decline",catalog.declined,catalog.before],["Apply change",catalog.accepted,catalog.after]]) {
     await page.locator("#new").click();
