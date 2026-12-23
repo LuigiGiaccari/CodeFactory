@@ -60,6 +60,10 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   await page.getByText("No matching conversations.",{exact:true}).waitFor();
   await page.locator("#sideSessionFilter").fill("hello");
   await page.locator(".side-match-heading mark").filter({hasText:"hello"}).waitFor();
+  const currentMatch = page.locator('.side-match-group[aria-current="true"]');
+  assert.notEqual(await currentMatch.evaluate(item=>getComputedStyle(item).boxShadow),"none");
+  await page.locator("#sideSessionFilter").press("ArrowDown");
+  assert.ok(await currentMatch.locator(".side-match-heading:focus-visible").evaluate(node=>getComputedStyle(node).outlineStyle!=="none"));
   await page.locator("#sideSessionFilter").fill("sample answer");
   await page.locator(".side-match").click();
   assert.equal(await page.locator("#chat article.search-hit:focus .turn-body").textContent(),"sample answer");
@@ -79,10 +83,26 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await focusTab(app,page);
     finishSecondConversation();
     const savedPeer = page.locator("[data-session-id]").filter({hasText:"A second workspace conversation"});
-    await savedPeer.locator('[data-status="unread"]').waitFor();
+    await savedPeer.and(page.locator("[data-unread]")).locator('[data-status="complete"]').waitFor();
     await activeFilter.filter({hasText:"Active 2"}).waitFor();
     assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),2);
-    await page.getByRole("tab",{name:"A second workspace conversation · Unread reply",exact:true}).waitFor();
+    const unreadTab = page.getByRole("tab",{name:"A second workspace conversation · Completed · Unread reply",exact:true});
+    await unreadTab.locator('[data-status="complete"]').waitFor();
+    const status = control => control.evaluate(button=>{
+      const icon=button.querySelector(".side-status-icon");
+      return [icon.querySelector("use").getAttribute("href"),getComputedStyle(icon).color,
+        getComputedStyle(button.querySelector(".side-title,.tab-title"),"::before").width];
+    });
+    assert.deepEqual(await status(unreadTab),await status(savedPeer));
+    const activity=page.locator("#sideAttentionReview");
+    await activity.locator("summary").press("Enter");
+    const review=activity.getByRole("list",{name:"Ready for review"});
+    await review.locator(".attention-review").nth(1).waitFor();
+    assert.deepEqual(await review.locator(".attention-workspace").allTextContents(),[path.basename(workspace)]);
+    assert.equal(await review.locator(".attention-open small").count(),0);
+    assert.equal(await review.locator('.attention-open[aria-keyshortcuts="Control+Enter"]').count(),2,
+      "Each grouped reply keeps its own open-in-tab shortcut");
+    await activity.locator("summary").press("Enter");
     await focusTab(app,peer);
     await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].focus());
     await peer.locator("#sideSessionList [data-session-id]").filter({hasText:"A second workspace conversation"})
@@ -198,6 +218,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#sideFilterToggle").click();
     await page.locator("#sideSessionFilter").fill("invoice");
     await page.locator(".side-match-heading mark").filter({hasText:"Invoice"}).waitFor();
+    assert.equal(await currentMatch.count(),0,"A different open tab is not the selected chat");
     await page.locator(".side-match-heading").click({button:"right"});
     await page.getByRole("menuitem",{name:"Unpin"}).click();
     await peer.locator("#sidePinnedList").waitFor({state:"hidden"});

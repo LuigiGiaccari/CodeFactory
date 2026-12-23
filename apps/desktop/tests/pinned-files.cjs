@@ -23,7 +23,13 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
   assert.ok(await reader.isVisible());
   assert.equal(await page.locator("#sideFilesPane #sideFilePreview").count(),0);
   assert.ok(await reader.getByRole("heading",{level:1,name:"pinned-ledger.js",exact:true}).isVisible());
-  assert.ok((await reader.locator("#readerFolder").innerText()).endsWith(" / src"));
+  const folder=reader.locator("#readerFolder"), fullPath=reader.locator("#readerFullPath");
+  assert.ok((await folder.innerText()).endsWith(" / src"));
+  assert.ok((await fullPath.textContent()).endsWith(" / "+ledger));
+  await reader.locator("#backToChat").press("Shift+Tab");
+  assert.equal(await page.evaluate(()=>document.activeElement.id),"readerFilename");
+  assert.ok(await fullPath.isVisible(),"Keyboard focus reveals the complete path");
+  await page.keyboard.press("Tab");
   assert.ok(await page.locator("#centralTabs").isVisible());
   assert.equal(await page.locator('#centralTabs [aria-selected="true"]').count(),1);
   assert.equal(await tab(ledger).getAttribute("aria-selected"),"true");

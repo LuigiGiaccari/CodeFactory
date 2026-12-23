@@ -839,9 +839,12 @@ function setupInferenceViewport(by) {
     choice.scrollIntoView({block:"nearest"});
   }
   let localTabs = [], otherTabs = [];
-  function unreadStatus(tab) {
-    if (tab.running) return "";
-    return tab.markedUnread ? "Marked unread" : Number.isSafeInteger(tab.unreadIndex) ? "Unread reply" : "";
+  function tabStatus(tab) {
+    const unread = tab.markedUnread ? "manual" : Number.isSafeInteger(tab.unreadIndex);
+    const [symbol,label] = conversationStatus({...tab,unread,open:!!tab.sessionId},tab.draft);
+    const description = [symbol !== "saved" && label,tab.draft && symbol !== "draft" && "Unsent draft",
+      unreadDescription(unread)].filter(Boolean).join(" · ");
+    return {symbol,description,unread};
   }
   function renderChoices() {
     const previous = query.getAttribute("aria-activedescendant");
@@ -850,8 +853,7 @@ function setupInferenceViewport(by) {
     for (const tab of [...localTabs,...otherTabs]) {
       const current = String(tab.id) === bar.dataset.current;
       const remote = tab.windowId !== localTabs[0]?.windowId;
-      const status = [current && "Current",tab.status || (tab.running && "Running") || unreadStatus(tab),
-        tab.draft && "Draft"].filter(Boolean).join(" · ");
+      const status = [current && "Current",tabStatus(tab).description].filter(Boolean).join(" · ");
       const context = [remote && "Window "+tab.windowId,tab.project || "Without a project",tab.tree,tab.folder].filter(Boolean).join(" · ");
       const searchable = (tab.title+" "+context+" "+status).toLowerCase();
       if (!terms.every(term=>searchable.includes(term))) continue;
@@ -1033,7 +1035,9 @@ function setupInferenceViewport(by) {
         const prefix = document.createElement("span"), tail = document.createElement("span");
         prefix.className = "tab-shared-prefix";
         label.append(prefix,tail);
-        select.append(document.getElementById("chatTabGlyph").content.cloneNode(true),label);
+        const icon = sidebarGlyph("status-saved");
+        icon.classList.add("side-status-icon");
+        select.append(icon,label);
         select.onclick = () => api.postMessage({type:"selectConversationTab",id:tab.id});
         dismiss.className = "close-conversation-tab";
         dismiss.textContent = "×";
@@ -1066,11 +1070,13 @@ function setupInferenceViewport(by) {
         tail.textContent = "Approval needed · "+tab.title;
       }
 
-      const unreadLabel = unreadStatus(tab);
-      select.querySelector("use").setAttribute("href",unreadLabel ? "#cf-status-unread" : "#cf-icon-conversations");
-      group.classList.toggle("unread",!!unreadLabel);
+      const {symbol,description,unread} = tabStatus(tab);
+      const icon = select.firstElementChild;
+      icon.dataset.status = symbol;
+      icon.querySelector("use").setAttribute("href","#cf-status-"+symbol);
+      group.classList.toggle("unread",!!unread);
       group.classList.toggle("draft-tab",!!tab.draft);
-      select.title = [tab.title,tab.draft && "Unsent draft",tab.status || unreadLabel].filter(Boolean).join(" · ");
+      select.title = [tab.title,description].filter(Boolean).join(" · ");
       select.setAttribute("aria-label",select.title);
       group.classList.toggle("running",!!tab.running);
       dismiss.hidden = !selected || tabs.length === 1;

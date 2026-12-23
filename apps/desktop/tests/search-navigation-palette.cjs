@@ -121,6 +121,12 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   await page.locator("#routerClose").click();
   await page.locator("#toolsToggle").click();
   const menu = page.locator("#toolsMenu");
+  const commandIcons=await menu.evaluate(node=>["memory","compact","trees","restart","toggleSuggestions","mail"].map(id=>{
+    const ref=node.querySelector("#"+id+" use").getAttribute("href");
+    return document.querySelector(ref)?.id;
+  }));
+  assert.ok(commandIcons.every(Boolean));
+  assert.equal(new Set(commandIcons).size,6,"Each Tools command has a distinctive symbol");
   assert.ok(await menu.getByRole("group",{name:"Workspace",exact:true}).isVisible());
   assert.ok(await menu.getByRole("group",{name:"Conversation",exact:true}).isVisible());
   assert.equal(await menu.locator("#openCommandPalette kbd").innerText(),"Ctrl+Shift+P");

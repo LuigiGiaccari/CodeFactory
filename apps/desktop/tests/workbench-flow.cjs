@@ -82,13 +82,19 @@ module.exports = async function verifyWorkbench(app, page) {
   await page.waitForFunction(()=>innerWidth===1280);
   assert.deepEqual(await tabs.allInnerTexts(),suffixes);
   assert.equal(await tabs.nth(1).getAttribute("title"),"December invoice reconciliation — credits");
-  await showTabs([{draft:true},{markedUnread:true},{running:true},{draft:true,unreadIndex:0}]);
+  await showTabs([{draft:true},{outcome:"complete",markedUnread:true},{running:true},{draft:true,unreadIndex:0}]);
   await page.locator('#openConversationTabs > .unread.draft-tab[data-id="4"]').waitFor();
   assert.equal(await statusTabs.count(),4);
-  assert.ok(await tabs.nth(0).locator(".tab-draft-glyph").isVisible());
-  assert.ok(await tabs.nth(0).locator(".tab-chat-glyph").isHidden());
-  assert.ok(await tabs.nth(3).locator(".tab-draft-glyph").isVisible());
-  assert.ok(await tabs.nth(3).locator(".tab-chat-glyph").isVisible());
+  const symbols=()=>tabs.locator(".side-status-icon").evaluateAll(icons=>icons.map(icon=>icon.dataset.status));
+  assert.deepEqual(await symbols(),["draft","complete","running","draft"]);
+  assert.match(await tabs.nth(1).getAttribute("aria-label"),/Completed · Marked unread$/);
+  assert.match(await tabs.nth(3).getAttribute("aria-label"),/Unsent draft · Unread reply$/);
+  assert.deepEqual(await tabs.locator(".tab-title").evaluateAll(labels=>labels.map(label=>
+    getComputedStyle(label,"::before").width==="6px")),[false,true,false,true]);
+  await showTabs([{status:"Approval needed",running:true},{outcome:"failed"},{outcome:"cancelled"},{outcome:"complete",reviewed:true}]);
+  await tabs.nth(0).locator('[data-status="waiting"]').waitFor();
+  assert.deepEqual(await symbols(),["waiting","failed","stopped","complete"]);
+  assert.match(await tabs.nth(3).getAttribute("aria-label"),/Reviewed$/);
   await showTabs();
   await statusTabs.first().waitFor({state:"detached"});
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(960,720));

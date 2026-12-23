@@ -15,15 +15,36 @@ function openWindow(storage) {
   })};
   const strip=document.createElement(), pin=document.createElement(), opened=[];
   const readerFilename=document.createElement(), readerFolder=document.createElement();
+  const readerIdentity=document.createElement(), readerFullPath=document.createElement();
+  readerFolder.parentElement={clientWidth:100,get scrollWidth() { return readerFolder.textContent.length; }};
   const glyph={content:{cloneNode:()=>({})}};
   const controls={sideFileTabs:strip,sidePinFile:pin,sideTabPin:glyph,sideFileGlyph:glyph,
-    sideFileWorkspace:{dataset:{primaryLabel:"ledger"},textContent:"secondary tree"},readerFilename,readerFolder};
-  const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout,ResizeObserver:class { observe() {} }});
+    sideFileWorkspace:{dataset:{primaryLabel:"ledger"},textContent:"secondary tree"},readerFilename,readerFolder,
+    readerIdentity,readerFullPath,sidePreviewHeader:document.createElement()};
+  class ResizeObserver {
+    constructor(resize) { this.resize=resize; }
+    observe(node) { node.resize=this.resize; }
+  }
+  const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout,ResizeObserver});
   const tabs=createFileTabs(id=>controls[id],{
     getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)
   },location=>opened.push(location));
-  return {tabs,strip,pin,opened,readerFilename,readerFolder};
+  return {tabs,strip,pin,opened,readerFilename,readerFolder,readerIdentity,readerFullPath};
 }
+
+test("reader drops whole folders as space shrinks and restores them on resize",()=>{
+  const {tabs,readerFolder,readerIdentity,readerFullPath,readerFilename}=openWindow(new Map());
+  tabs.scope("workspace");
+  tabs.show({path:"payments/src/reconcile.ts",repositoryLabel:"ledger-service"});
+  const clip=readerFolder.parentElement;
+  for (const [width,visible] of [[15,"… / src"],[3,"…"],[100,"ledger-service / payments / src"]]) {
+    clip.clientWidth=width;
+    readerIdentity.resize();
+    assert.equal(readerFolder.textContent,visible);
+    assert.equal(readerFilename.textContent,"reconcile.ts");
+    assert.equal(readerFullPath.textContent,"ledger-service / payments/src/reconcile.ts");
+  }
+});
 
 test("pins reopen in their own workspace with selection and page metadata, reading content on activation",()=>{
   const storage=new Map(), first=openWindow(storage);

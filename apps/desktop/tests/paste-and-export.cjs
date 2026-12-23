@@ -30,7 +30,19 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
     node.dispatchEvent(new ClipboardEvent("copy",{bubbles:true,cancelable:true,clipboardData:data}));
     return data.getData("text/plain");
   });
+  const marks=page.locator("#pasteInk span"), preview=page.locator("#pasteReferencePreview");
+  const prefix="literal [1]\n".repeat(26);
+  await input.fill(prefix);
+  await paste(raw,prefix.length);
+  await input.press("Control+End");
+  await page.waitForFunction(()=>{
+    const prompt=document.querySelector("#prompt"), ink=document.querySelector("#pasteInk");
+    return prompt.scrollTop>0 && ink.scrollTop===prompt.scrollTop;
+  });
+  assert.equal(await marks.count(),1,"literal labels are not references");
+  assert.equal(await copyDraft(),prefix+raw);
   await input.fill("");
+  assert.equal(await marks.count(),0);
   await paste("  /model missing-paste-model explain\r\n"+raw,0);
   await page.locator("#models").filter({hasText:"Model estimate unavailable"}).click();
   await page.getByRole("button",{name:"Edit model in prompt"}).click();
@@ -59,6 +71,21 @@ module.exports=async({app,page,home,calls,waitIdle,pass})=>{
   const extra="  Second excerpt\r\n"+raw;
   await paste(extra,(await input.inputValue()).indexOf(" end here"));
   const labels=await list.locator("summary").allTextContents();
+  assert.deepEqual(await marks.allTextContents(),await list.locator(".paste-number").allTextContents());
+  assert.equal(await page.locator("#pasteInk").textContent(),await input.inputValue());
+  const box=await marks.nth(1).boundingBox();
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+  await preview.waitFor();
+  assert.match(await preview.textContent(),/Second excerpt/);
+  assert.match(await list.locator("details.active summary").textContent(),/Second excerpt/);
+  await input.focus();
+  await input.evaluate(node=>node.setSelectionRange(6,6));
+  await input.press("ArrowRight");
+  await page.waitForFunction(()=>document.querySelector("#pasteReferencePreview:popover-open")?.textContent.includes("## Assistant"));
+  assert.equal(await marks.first().getAttribute("class"),"active");
+  assert.equal(await copyDraft(),"Why? ["+raw+extra+" end here");
+  await preview.waitFor({state:"hidden"});
+  pass("Folded references scroll with the message and preview the matching excerpt by pointer or keyboard. Literal labels stay plain.");
   const undo=page.getByRole("button",{name:/^Undo removal of Paste /});
   async function removeSecond() {
     const second=list.locator("details").nth(1);
