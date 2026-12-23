@@ -825,7 +825,8 @@ export function createChatHost(api) {
           if (owner===conversationKey) post("projectLessons",{ticket:message.ticket,selected,entries});
           return;
         }
-        const fields={workspace:folder,scope:message.scope,id:message.id,text:message.text,previousText:message.previousText};
+        const fields={workspace:folder,scope:message.scope,id:message.id,text:message.text,applyMode:message.applyMode,
+          previousText:message.previousText,previousApplyMode:message.previousApplyMode};
         if (!folder && ["memorySave","memoryRemove"].includes(message.type) && fields.scope!=="user")
           throw Error("Choose a workspace for project memory.");
         const saved=message.type==="memorySave" ? await (message.id?instance.updateMemory:instance.addMemory)(fields) : undefined;

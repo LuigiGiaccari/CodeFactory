@@ -365,10 +365,13 @@ Confirmed fix: Add the template to the packaging manifest.
 
 In Desktop, open **Settings → Files** to read the active provider profile, global memory, or the displayed workspace’s memory. A named project also has its own memory file shared across its folders. The viewer shows the file path. Choose **Open in default app** to edit an existing JSON file in its associated application.
 
-Open **Memory** to add, edit, search, or remove manual notes. In a Desktop project, choose the project-wide scope to share a note across its folders. Closing the dialog with unsaved edits lets you save them, discard them, or keep editing. Each conversation captures its manual notes on first use, including an empty selection, and retains them on resume. Start a new conversation to automatically include later edits, or use explicit memory recall. Learned project lessons refresh independently. Interactive CLI chat accepts `/remember <note>` and `/remember --workspace <note>`.
+Open **Memory** to add, edit, search, or remove manual notes. In a Desktop project, choose the project-wide scope to share a note across its folders. Closing the dialog with unsaved edits lets you save them, discard them, or keep editing.
+
+**When relevant** is the default for new and existing notes. CodeFactory looks for matching words in the current request and can leave memory empty. Choose **Always apply** for standing preferences. These notes take priority over other manual notes within the available memory budget. Open and resumed chats read the latest saved notes on each turn, so edits, removals, and changes to when a note applies take effect on the next turn. Explicit recall searches current notes by their text. Interactive CLI chat accepts `/remember <note>` and `/remember --workspace <note>`.
 
 ```sh
-codefactory memory add --scope user --text "Use metric units."
+codefactory memory add --scope user --apply always --text "Use metric units."
+codefactory memory edit --scope user --id <note-id> --apply relevant
 codefactory memory add --workspace . --scope workspace --text "Run the parser test before editing."
 codefactory memory list --workspace .
 codefactory memory lessons --workspace .

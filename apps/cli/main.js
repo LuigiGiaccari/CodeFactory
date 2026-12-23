@@ -43,7 +43,7 @@ const help = `CodeFactory CLI ${version}
   codefactory skills|agents on|off (--id <id> | --all) [--workspace <dir>] [--json]
   codefactory rules [--workspace <dir>] [--path <relative-file-or-directory>] [--json]
   codefactory memory app
-  codefactory memory list|add|edit|remove|on|off|settings [--scope user|project|workspace] [--text <note>] [--id <id>]
+  codefactory memory list|add|edit|remove|on|off|settings [--scope user|project|workspace] [--text <note>] [--id <id>] [--apply relevant|always]
   codefactory memory lessons|learn-on|learn-off [--workspace <dir>]
   codefactory memory correct (--id <id> | --target <check> --symptom <error>) --remedy <confirmed fix>
   codefactory memory forget --id <lesson-id> [--workspace <dir>]
@@ -92,7 +92,7 @@ const argumentSpec = {
     "auto-approve": {type:"string", multiple:true},
     description: {type:"string"}, "include-transcript":{type:"boolean"}, github:{type:"boolean"}, "last-failure":{type:"boolean"},
     report:{type:"string"}, confirm:{type:"string"}, "attachment-files":{type:"boolean"},
-    mode:{type:"string"},scope:{type:"string"},text:{type:"string"},id:{type:"string"},title:{type:"string"},
+    mode:{type:"string"},scope:{type:"string"},apply:{type:"string"},text:{type:"string"},id:{type:"string"},title:{type:"string"},
     target:{type:"string"},symptom:{type:"string"},remedy:{type:"string"},
     path:{type:"string",multiple:true},
     all:{type:"boolean"},agent:{type:"string"},skill:{type:"string",multiple:true},"clear-customizations":{type:"boolean"},

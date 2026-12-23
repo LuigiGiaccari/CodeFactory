@@ -110,12 +110,12 @@ test("overlapping conversations keep independent repairs for an identical failur
   assert.deepEqual(await open("b"),[]);
 });
 
-test("live recall fits a shared byte budget while the manual selection remains stable",async t=>{
+test("project lessons and manual notes share one recall budget",async t=>{
   const {workspace,api,config,home}=await setup(t);
   const scope={home,config,workspace};
   config.memory={maxTokens:85};
   await api.addMemory({workspace,scope:"user",text:"Packaged CLI reminder "+"a".repeat(155)});
-  const session={}, options={...scope,prompt:"packaged",session,save:async()=>{}};
+  const options={...scope,prompt:"packaged"};
   const snapshot=await memoryPrompt(options);
   assert.match(snapshot,/reminder/);
   await api.correctProjectLesson({workspace,target:"packaged CLI",symptom:"Missing template",remedy:"Add manifest entry",confirmed:true});
