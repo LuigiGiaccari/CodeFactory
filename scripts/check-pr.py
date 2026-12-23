@@ -118,8 +118,9 @@ def inspect_package(package, prefix, license_path, source, marker):
             raise RuntimeError("Package contains duplicate entries")
         if archive.read(license_path) != (source / "LICENSE").read_bytes():
             raise RuntimeError(f"Packaged license differs from the repository LICENSE in {package.name}")
-        if archive.read(prefix + "APP_MEMORY.md") != (source / "packages/engine/APP_MEMORY.md").read_bytes():
-            raise RuntimeError(f"Packaged app memory differs from the repository guide in {package.name}")
+        for resource in ("APP_MEMORY.md", "ado-windows.ps1"):
+            if archive.read(prefix + resource) != (source / "packages/engine" / resource).read_bytes():
+                raise RuntimeError(f"Packaged {resource} differs from source in {package.name}")
         for module in (source / "packages/engine").glob("*.js"):
             if not module.name.endswith(".test.js") and archive.read(prefix + module.name) != module.read_bytes():
                 raise RuntimeError(f"Package differs from source for {module.name}")

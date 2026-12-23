@@ -1,3 +1,58 @@
+function adoControls(by,post) {
+  const button=by("adoSettings"),dialog=by("adoDialog"),saved=by("adoSaved"),status=by("adoStatus"),form=by("adoForm");
+  const inputs={name:"adoName",collection:"adoCollection",auth:"adoAuth",patEnv:"adoPatEnv",project:"adoProject",repository:"adoRepository",version:"adoVersion"};
+  const initial={auth:"pat",patEnv:"AZURE_DEVOPS_PAT",version:"7.1"};
+  let rows=[],conversationKey,ticket,sequence=0,selection="",ready=false,running=false;
+  function select(name) {
+    const row=rows.find(c=>c.name===name) || initial;
+    for (const [k,id] of Object.entries(inputs)) by(id).value=row[k] || "";
+    saved.value=row.name || "";
+    by("adoName").readOnly=!!row.name;
+    by("adoRemove").disabled=by("adoTest").disabled=!row.name;
+    by("adoPatEnv").disabled=row.auth==="windows";
+  }
+  function send(type,extra={}) {
+    ticket="ado-settings-"+(++sequence);
+    by("adoFields").disabled=true;
+    status.textContent="";
+    post(type,{conversationKey,ticket,...extra});
+  }
+  button.onclick=()=>{dialog.showModal();selection="";send("getAdoSettings");};
+  by("adoClose").onclick=()=>dialog.close();
+  saved.onchange=()=>{select(saved.value);status.textContent="";};
+  by("adoAuth").onchange=()=>{by("adoPatEnv").disabled=by("adoAuth").value==="windows";};
+  by("adoTest").onclick=()=>{selection=saved.value;send("testAdoConnection",{name:selection});};
+  by("adoRemove").onclick=()=>{selection="";send("removeAdoConnection",{entry:{name:saved.value}});};
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const entry=Object.fromEntries(Object.entries(inputs).map(([k,id])=>[k,by(id).value.trim()]));
+    selection=entry.name;
+    send("saveAdoSettings",{entry});
+  };
+  return message=>{
+    if (message.type==="clear" || (["location","ready","running"].includes(message.type) && conversationKey!==message.conversationKey)) {
+      conversationKey=message.conversationKey;
+      if (message.type!=="running") ready=false;
+      if (dialog.open) dialog.close();
+    }
+    if (message.type==="ready") ready=true;
+    if (message.type==="running") running=true;
+    if (message.type==="finished") running=false;
+    button.disabled=!ready || running;
+    if (typeof message.ticket!=="string" || !message.ticket.startsWith("ado-settings-")) return false;
+    if (dialog.open && ticket===message.ticket) {
+      by("adoFields").disabled=false;
+      if (message.type==="adoSettings" && message.conversationKey===conversationKey) {
+        rows=message.rows;
+        saved.replaceChildren(new Option("New connection",""),...rows.map(row=>new Option(row.name,row.name)));
+        select(selection || rows[0]?.name);
+        status.textContent=message.test ? "Signed in as "+message.test.identity : message.saved ? "Saved." : "";
+      } else status.textContent=message.message || "Could not load connections.";
+    }
+    return true;
+  };
+}
+
 function customizationControls(by,post,estimateDraft) {
   const button=by("customizations"), dialog=by("customizationsDialog"), rows=by("resourceRows");
   const status=by("customizationsStatus"), apply=by("saveCustomizations"), refresh=by("refreshCustomizations");
@@ -427,6 +482,7 @@ function conversationCitation(label,target) {
       if (discardOwner === owner && !owner.open && discardDialog.open) discardDialog.close();
     });
   }
+  const adoSettings = adoControls(by,post);
   const mcpSettings = mcpServerControls(by, post, estimateDraft, confirmDiscard);
   const routerSettings = routerSettingsControls(by, post, estimateDraft, confirmDiscard, !editor);
   let before;
@@ -1405,7 +1461,7 @@ function conversationCitation(label,target) {
       }
       (by("scheduleDialog").open ? by("scheduleStatus") : status).textContent = m.message;
     }
-    if (routerSettings(m) || mcpSettings(m) || plans(m)) return;
+    if (adoSettings(m) || routerSettings(m) || mcpSettings(m) || plans(m)) return;
     workflow(m);
     permissions(m);
     context(m);
