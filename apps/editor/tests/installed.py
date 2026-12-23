@@ -14,6 +14,7 @@ WORKFLOW_IDLE_SECONDS = 180
 WORKFLOW_WALL_SECONDS = 1200
 OTHER_GROUP_SECONDS = 540
 RECEIPT_GRACE_SECONDS = 15
+INSTALL_PREPARE_SECONDS = 300
 INSTALL_IDLE_SECONDS = 180
 INSTALL_WALL_SECONDS = 600
 
@@ -54,12 +55,16 @@ def install_vsix(command, env, extensions, expected):
                     if not most_files:
                         print(f'Observed VSIX extraction after {now - started:.1f}s.', flush=True)
                     most_files, last_progress = count, now
+                # Cold CLI startup and profile scans can be silent before the first
+                # package member appears. After extraction starts, each new high
+                # water mark shows the installer has advanced.
+                idle_limit = INSTALL_IDLE_SECONDS if most_files else INSTALL_PREPARE_SECONDS
                 if now - started >= INSTALL_WALL_SECONDS:
                     reason = f'reached its {INSTALL_WALL_SECONDS}s total limit'
-                elif now - last_progress >= INSTALL_IDLE_SECONDS:
-                    reason = (f'was still running after {INSTALL_IDLE_SECONDS}s without install progress'
+                elif now - last_progress >= idle_limit:
+                    reason = (f'was still running after {idle_limit}s without install progress'
                               if profile_initialized or most_files else
-                              f'did not initialize the profile or extract files within {INSTALL_IDLE_SECONDS}s')
+                              f'did not initialize the profile or extract files within {idle_limit}s')
                 else:
                     time.sleep(1)
                     continue

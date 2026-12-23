@@ -52,25 +52,25 @@ class VsixInstall(unittest.TestCase):
     def test_slow_start_and_progressing_install_outlive_old_deadline(self):
         self.simulate({
             152: lambda: self.write("extensions.json"),
-            192: lambda: self.write(".staging/package.json"),
-            231: lambda: self.write(".staging/engine/main.js"),
-            267: lambda: self.write(".staging/media/style.css"),
-            270: lambda: self.staging.rename(self.published),
-            275: 0,
+            365: lambda: self.write(".staging/package.json"),
+            401: lambda: self.write(".staging/engine/main.js"),
+            433: lambda: self.write(".staging/media/style.css"),
+            437: lambda: self.staging.rename(self.published),
+            448: 0,
         })
-        self.assertEqual(self.now, 275)
+        self.assertEqual(self.now, 448)
         self.assertTrue((self.published / "engine/main.js").is_file())
 
     def test_unrelated_files_do_not_end_startup(self):
         with self.assertRaisesRegex(TimeoutError, "did not initialize"):
             self.simulate({1: lambda: self.write("extensions.json.vsctmp"),
-                           2: lambda: self.write(".staging/other.txt")}, INSTALL_IDLE_SECONDS=4)
+                           2: lambda: self.write(".staging/other.txt")}, INSTALL_PREPARE_SECONDS=4)
         self.assertEqual(self.now, 4)
 
     def test_rewriting_the_profile_index_only_credits_its_first_publication(self):
         with self.assertRaisesRegex(TimeoutError, "0/3 package files"):
             self.simulate({4: lambda: self.write("extensions.json"),
-                           7: lambda: self.write("extensions.json")}, INSTALL_IDLE_SECONDS=5)
+                           7: lambda: self.write("extensions.json")}, INSTALL_PREPARE_SECONDS=5)
         self.assertEqual(self.now, 9)
 
     def test_rewrites_duplicates_and_directory_rename_do_not_extend_idle_time(self):
@@ -103,7 +103,7 @@ class VsixInstall(unittest.TestCase):
             return processes[-1]
 
         with patch.object(subprocess, "Popen", launch), \
-                patch.dict(install_vsix.__globals__, INSTALL_IDLE_SECONDS=0), patch("builtins.print"):
+                patch.dict(install_vsix.__globals__, INSTALL_PREPARE_SECONDS=0), patch("builtins.print"):
             with self.assertRaises(TimeoutError):
                 install_vsix([sys.executable, "-c", "import time; time.sleep(120)"],
                              os.environ.copy(), self.extensions, MEMBERS)
