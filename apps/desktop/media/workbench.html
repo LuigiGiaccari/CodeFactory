@@ -395,6 +395,22 @@
   <form method="dialog"><button id="copyBuildInfo" type="button">Copy build info</button><button type="submit" autofocus>Done</button></form>
   <p id="buildCopyStatus" role="status"></p>
 </dialog>
+<template id="desktopJobLayout">
+  <div class="job-location"><div class="job-folder"></div></div>
+  <div class="job-footer">
+    <button id="dismissJob" type="button">Cancel</button>
+  </div>
+</template>
+<template id="desktopWorktreePrompt">
+  <span class="tree-empty"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-branch"/></svg>No task worktrees yet</span>
+  <span class="tree-new"><span aria-hidden="true">+ </span>New worktree</span>
+</template>
+<template id="desktopRulesLayout">
+  <div class="decision-body">
+    <div class="rule-lookup"></div>
+    <h3>Sources in precedence order</h3>
+  </div>
+</template>
 <template id="desktopScheduleLayout">
   <div class="decision-heading">
     <button id="closeSchedule" type="button" class="dialog-close" aria-label="Close scheduled follow-up" title="Close scheduled follow-up"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></button>
@@ -492,8 +508,14 @@
     </section>
   </div>
 </template>
+<template id="desktopResourceLayout">
+  <div class="decision-heading"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg></div>
+  <span class="resource-tokens">Tokens</span>
+  <span class="resource-summary" role="status"><span id="resourceChatTokens"></span></span>
+</template>
 <template id="desktopRouterLayout">
   <div class="router-selectors"></div>
+  <strong id="routerSelectedName"></strong>
   <details id="routerDetails"><summary>How routing works</summary></details>
   <details id="routerSuggestions"><summary>Suggestion model</summary></details>
 </template>
@@ -514,14 +536,16 @@
   <nav id="settingsCategories" aria-label="Settings categories"></nav>
   <select id="settingsCategory" aria-label="Settings category"></select>
   <section id="settingsModels" class="settings-group" aria-labelledby="settingsModelHeading">
-    <h3 id="settingsModelHeading">Models and tools</h3>
+    <h3 id="settingsModelHeading" hidden>Models and tools</h3>
+    <h4>Models and routing</h4>
     <div class="settings-row"><span>Provider profile <strong id="activeProfile">None selected</strong></span><button id="setup" type="button">Choose profile</button></div>
-    <button class="settings-row settings-link" id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers<span class="disclosure-arrow" aria-hidden="true"></span></button>
-    <button class="settings-row settings-link" id="adoSettings" type="button" aria-haspopup="dialog" aria-controls="adoDialog" disabled>Azure DevOps<span class="disclosure-arrow" aria-hidden="true"></span></button>
     <label class="settings-row">Routing profile
       <select id="presets" aria-label="Routing profile"><option value="">Default routing profile</option></select>
     </label>
     <button class="settings-row settings-link" id="routerSettings" type="button" aria-haspopup="dialog" aria-controls="routerDialog" disabled>Router settings<span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <h4>Integrations</h4>
+    <button class="settings-row settings-link" id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers<span class="disclosure-arrow" aria-hidden="true"></span></button>
+    <button class="settings-row settings-link" id="adoSettings" type="button" aria-haspopup="dialog" aria-controls="adoDialog" disabled>Azure DevOps<span class="disclosure-arrow" aria-hidden="true"></span></button>
   </section>
   <section id="settingsFiles" class="settings-group" aria-labelledby="settingsFilesHeading" hidden>
     <h3 id="settingsFilesHeading">Files</h3>

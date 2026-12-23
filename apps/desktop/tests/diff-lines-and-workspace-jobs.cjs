@@ -25,7 +25,11 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await git(workspace,["init","-q"]);
     const text=Array.from({length:135},(_,i)=>"Item "+(i+1)).join("\n")+"\n";
     await fs.writeFile(file,text);
-    await git(workspace,["add","checklist.md"]);
+    // The single unstaged edit falls beyond a full page of staged files.
+    const fixtures=path.join(workspace,"records");
+    await fs.mkdir(fixtures);
+    await Promise.all(Array.from({length:100},(_,i)=>fs.writeFile(path.join(fixtures,i+".ts"),"export default "+i+";\n")));
+    await git(workspace,["add","checklist.md","records"]);
     await fs.writeFile(file,"Release checklist\n"+text.replace("Item 22\n","Revised\n"));
     for (const folder of ["east","west"]) {
       await fs.mkdir(path.join(workspace,folder));
@@ -66,7 +70,23 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await page.locator("#railDiffs").click();
     const dockedName=page.locator("#projectDiffName"), pathBar=page.locator("#projectDiffPathBar");
     const listed=page.locator('#projectDiffList [data-path="checklist.md"]');
+    const totals=page.locator("#projectDiffGroups button");
+    const staged=page.locator("#diffGroup-staged"), unstaged=page.locator("#diffGroup-unstaged");
+    await staged.waitFor();
+    assert.deepEqual(await totals.allTextContents(),["Staged (101)","Unstaged (1)","Untracked (2)"]);
+    assert.equal(await page.locator("#projectDiffPage").textContent(),"1–100 of 104");
+    assert.equal(await page.locator('#projectDiffList [data-kind="unstaged"]').count(),0);
+    await page.locator("#projectDiffReview code").filter({hasText:"Item 111"}).waitFor();
+    const originalPatch=await page.locator("#projectDiffPatch").boundingBox();
+    await staged.press("Enter");
+    assert.equal(await staged.getAttribute("aria-expanded"),"false");
+    assert.equal(await listed.getAttribute("data-kind"),"unstaged");
+    assert.ok(await page.locator("#projectDiffPages").isHidden());
+    assert.equal(await page.locator("#projectDiffPosition").textContent(),"Staged · 1 of 104");
+    assert.ok((await page.locator("#projectDiffPatch").boundingBox()).height > originalPatch.height);
+    await page.locator("#projectDiffFilter").fill("checklist");
     await listed.nth(1).waitFor();
+    assert.equal(await listed.locator('svg[data-file-icon="docs"]').count(),2);
     assert.deepEqual(await listed.locator(".diff-counts span").allTextContents(),["+135","+2","−1"]);
     assert.equal(await listed.nth(1).getAttribute("aria-description"),"2 added, 1 removed");
     await page.locator("#projectDiffFilter").fill("guide");
@@ -80,8 +100,15 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await page.locator("#projectDiffPosition").filter({hasText:"Staged"}).waitFor();
     await reviewButton.click();
     assert.equal(await progress.innerText(),"1 of 2 reviewed");
+    await unstaged.press("Space");
+    await staged.click();
+    assert.ok(await page.locator("#projectDiffList").isHidden());
+    assert.equal(await progress.innerText(),"1 of 2 reviewed");
     await page.locator("#diffNextUnreviewed").click();
     await page.locator("#projectDiffPosition").filter({hasText:"Unstaged"}).waitFor();
+    assert.equal(await unstaged.getAttribute("aria-expanded"),"true");
+    assert.equal(await staged.getAttribute("aria-expanded"),"false");
+    await staged.click();
     await reviewButton.click();
     assert.equal(await progress.innerText(),"2 of 2 reviewed");
     assert.ok(await page.locator("#diffNextUnreviewed").isDisabled());
@@ -152,7 +179,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await switcher.press("Enter");
     assert.equal(await page.locator("#projectDiffFilter").inputValue(),"checklist");
     await page.locator("#projectDiffKind").selectOption("all");
-    assert.deepEqual(await changes.locator("h3").allTextContents(),["Staged (1)","Unstaged (1)"]);
+    assert.deepEqual(await totals.allTextContents(),["Staged (1)","Unstaged (1)"]);
     assert.deepEqual(await changes.locator("button > span").allTextContents(),["checklist.md","checklist.md"]);
     await changes.locator('[data-kind="staged"]').press("Enter");
     assert.ok(await changes.isHidden());
@@ -168,7 +195,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     assert.ok(await switcher.isHidden());
     await page.locator("#projectDiffFilter").fill("checklist");
     await page.locator("#projectDiffKind").selectOption("staged");
-    assert.deepEqual(await changes.locator("h3").allTextContents(),["Staged (1)"]);
+    assert.deepEqual(await totals.allTextContents(),["Staged (1)"]);
     await changes.locator('[data-kind="staged"]').click();
     await resize(1280,800);
     await page.getByRole("button",{name:"Return diff to side pane"}).waitFor();

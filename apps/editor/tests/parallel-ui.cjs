@@ -180,6 +180,10 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     if (await newMessage.isVisible()) {
       assert.ok(await sender.locator("#mailText").isHidden());
       await newMessage.click();
+      assert.equal(await sender.locator("#mailHeading").innerText(),"New message");
+      assert.ok(await sender.locator("#refreshMail").isHidden());
+      assert.ok(await sender.locator("#inbox").isHidden());
+      assert.ok(await sender.locator("#sendMail").isVisible());
     }
     assert.equal(await sender.locator("#recipient").inputValue(),"");
     assert.ok(await sender.locator("#sendMail").isDisabled());
@@ -192,10 +196,19 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await clickTool(recipient,"#mail");
     await recipient.locator("#inbox").getByText(note,{exact:false}).waitFor();
     const address=recipient.locator("#recipient"), text=recipient.locator("#mailText");
-    if (await recipient.locator("#newMail").isVisible()) await recipient.locator("#newMail").click();
+    const compose=recipient.locator("#newMail");
+    const separateComposer=await compose.isVisible();
+    if (separateComposer) await compose.click();
     await text.fill("Draft for another conversation");
     assert.ok(await recipient.locator("#sendMail").isDisabled());
     const respond=recipient.locator("#inbox article").filter({hasText:note}).getByRole("button",{name:/^Reply to /});
+    if (separateComposer) {
+      assert.equal(await compose.innerText(),"Back to inbox");
+      await compose.click();
+      assert.equal(await compose.innerText(),"Continue draft");
+      assert.ok(await recipient.locator("#refreshMail").isVisible());
+      assert.ok(await text.isHidden());
+    }
     await respond.press("Enter");
     assert.equal(await address.inputValue(),senderId);
     assert.equal(await recipient.evaluate(()=>document.activeElement.id),"mailText");
@@ -203,6 +216,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await text.fill("Draft reply to the sender");
     await address.selectOption("");
     assert.equal(await text.inputValue(),"Draft for another conversation");
+    if (separateComposer) await compose.click();
     await respond.click();
     assert.equal(await text.inputValue(),"Draft reply to the sender");
     await text.press("Escape");

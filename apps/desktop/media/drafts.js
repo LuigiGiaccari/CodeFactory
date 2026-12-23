@@ -12,6 +12,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
   filters.onclick=()=>{filters.ariaExpanded=String(filters.ariaExpanded!=="true");};
   const prefix="codefactory.draft.", privateFiles=new Map();
   const date=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  const time=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"});
   let rows=[], generation=0, opening=false;
   // Keep the text in the same store as its composer. The host resolves the
   // opaque keys to current project locations and checks saved file manifests.
@@ -54,6 +55,8 @@ function createDraftBrowser(by,api,storage,showComposer) {
     const active=Number(!!project.value)+Number(!!folder.value);
     filters.textContent=active ? "Filters ("+active+")" : "Filters";
     list.replaceChildren();
+    const today=new Date().toDateString();
+    let previous;
     for (const row of rows) {
       if ((project.value && project.value!==projectKey(row)) || (folder.value && folder.value!==row.folder)) continue;
       const title=row.first ? "New conversation" : row.title || "Untitled conversation";
@@ -63,17 +66,26 @@ function createDraftBrowser(by,api,storage,showComposer) {
       if (index<0 && !title.toLowerCase().includes(needle) && !row.files.some(matchesFile)) continue;
       const li=document.createElement("li"), button=document.createElement("button");
       button.type="button";
-      const stamp=text("time",row.edited ? date.format(row.edited) : "Earlier draft");
+      // Only group adjacent visible results, keeping the global recency order.
+      if (!previous || projectKey(row)!==projectKey(previous) || row.folder!==previous.folder || row.treeLabel!==previous.treeLabel)
+        li.dataset.location=location(row);
+      previous=row;
+      button.setAttribute("aria-description",location(row)+" · "+row.folder);
+      const stamp=document.createElement("time");
       if (row.edited) {
-        stamp.dateTime=new Date(row.edited).toISOString();
-        stamp.title="Last edited "+new Date(row.edited).toLocaleString();
-      }
-      button.append(text("strong",title,needle),stamp,text("small",location(row)));
+        const edited=new Date(row.edited);
+        stamp.dateTime=edited.toISOString();
+        stamp.title="Last edited "+edited.toLocaleString();
+        stamp.setAttribute("aria-label",stamp.title);
+        stamp.append(text("bdi",(edited.toDateString()===today ? time : date).format(edited)),text("bdi",edited.toLocaleString()));
+      } else stamp.textContent="Earlier draft";
+      button.append(text("strong",title,needle),stamp);
       button.title=row.folder;
       if (row.text) {
         let start=Math.max(0,index-24);
         while (start && start<index && !/\s/.test(row.text[start-1])) start++;
-        button.append(text("span",(start ? "…" : "")+row.text.slice(start,start+320),needle));
+        const snippet=row.text.slice(start,start+320);
+        button.append(text("span",(start ? "…" : "")+snippet+(start+snippet.length<row.text.length ? "…" : ""),needle));
       }
       if (row.files.length) {
         const files=text("small","Files · ");

@@ -18,19 +18,36 @@ function openWindow(storage) {
   const readerIdentity=document.createElement(), readerFullPath=document.createElement();
   readerFolder.parentElement={clientWidth:100,get scrollWidth() { return readerFolder.textContent.length; }};
   const glyph={content:{cloneNode:()=>({})}};
-  const controls={sideFileTabs:strip,sidePinFile:pin,sideTabPin:glyph,sideFileGlyph:glyph,
+  const controls={sideFileTabs:strip,sidePinFile:pin,sideTabPin:glyph,
     sideFileWorkspace:{dataset:{primaryLabel:"ledger"},textContent:"secondary tree"},readerFilename,readerFolder,
     readerIdentity,readerFullPath,sidePreviewHeader:document.createElement()};
   class ResizeObserver {
     constructor(resize) { this.resize=resize; }
     observe(node) { node.resize=this.resize; }
   }
-  const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout,ResizeObserver});
+  const sidebarGlyph=symbol=>({symbol,dataset:{}});
+  const createFileTabs=vm.runInNewContext(source+"\ncreateFileTabs",{document,clearTimeout,setTimeout,ResizeObserver,sidebarGlyph});
   const tabs=createFileTabs(id=>controls[id],{
     getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)
   },location=>opened.push(location));
   return {tabs,strip,pin,opened,readerFilename,readerFolder,readerIdentity,readerFullPath};
 }
+
+test("file icons use the filename, preserve test suffixes and fall back to a plain page",()=>{
+  const {tabs,strip}=openWindow(new Map());
+  tabs.scope("workspace");
+  for (const [path,kind] of [
+    ["src/model.ts","code"],["src\\model.TEST.ts","test"],["src/model.spec.cjs","test"],
+    ["test_service.py","test"],["checks_test.go","test"],["contest.go","code"],["src/app.test.js/foo.js","code"],
+    ["package.json","config"],[".env.local","config"],["build.config.ts","config"],["README.md","docs"],
+    ["CONTRIBUTING","docs"],["docs/notes.xyz","file"],[".gitignore","file"]
+  ]) {
+    tabs.show({path});
+    const icon=strip.children[0].children[0];
+    assert.equal(icon.dataset.fileIcon,kind,path);
+    assert.equal(icon.symbol,kind==="file" ? "icon-file" : "icon-file-"+kind);
+  }
+});
 
 test("reader drops whole folders as space shrinks and restores them on resize",()=>{
   const {tabs,readerFolder,readerIdentity,readerFullPath,readerFilename}=openWindow(new Map());

@@ -145,7 +145,43 @@ body > header {
 #mcpDialog .mcp-env-row label { color:var(--secondary); font:500 var(--type-meta) var(--ui) }
 #mcpDialog :is(input:not([type=checkbox]),select) { font:400 var(--type-control) var(--ui); color:var(--text); background:var(--surface); border:1px solid var(--side-edge); border-radius:5px; padding:6px 8px; min-height:32px }
 #mcpFields > label, #mcpForm .mcp-group { margin-top:.65rem }
-#routerDialog #routerOrder { max-height:none; overflow:visible; scrollbar-gutter:auto }
+#routerDialog #routerOrder { max-height:clamp(7rem,calc(100dvh - 322px),23rem); scrollbar-gutter:stable }
+#customizationsDialog { padding:0 16px 12px; border-radius:12px }
+#customizationsDialog .decision-heading { margin-inline:-16px }
+#customizationsHeading { margin:0 }
+#customizationsDialog .dialog-close { display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; background:transparent; color:var(--secondary) }
+#customizationsDialog .dialog-close:hover { background:var(--hover); color:var(--text) }
+#customizationsDialog .resource-row {
+  grid-template-columns:minmax(0,1fr) min(20%,6rem) 3.5rem 3.7rem;
+  padding-inline:8px; font:400 var(--type-control) var(--ui);
+}
+#customizationsDialog .resource-tokens {
+  grid-column:2; grid-row:1; justify-self:end; text-align:right;
+  overflow-wrap:anywhere; color:var(--secondary); font:400 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums
+}
+#customizationsDialog .resource-row > input:first-of-type { grid-column:3 }
+#customizationsDialog .resource-columns > span { font:500 var(--type-meta) var(--ui) }
+#customizationsDialog .resource-summary { margin-left:auto; text-align:right; color:var(--secondary); font:400 var(--type-meta) var(--ui); font-variant-numeric:tabular-nums }
+#resourceSelected { color:var(--text); font-size:inherit; font-weight:500 }
+#resourceChatTokens:not(:empty)::before { content:" · " }
+#toggleResourceGroup { width:1.2em; border-radius:4px; background:transparent }
+#toggleResourceGroup::before { display:none }
+#toggleResourceGroup:is(:checked,:indeterminate) { color:var(--on-accent); background:var(--accent); border-color:var(--accent) }
+#toggleResourceGroup:is(:checked,:indeterminate)::before {
+  display:block; left:50%; top:50%; width:.65em; height:2px; border-radius:1px; transform:translate(-50%,-50%)
+}
+#toggleResourceGroup:checked:not(:indeterminate)::before {
+  width:.32em; height:.6em; background:none; border:solid currentColor; border-width:0 2px 2px 0; transform:translate(-50%,-60%) rotate(45deg)
+}
+@media (forced-colors:active) { #toggleResourceGroup:is(:checked,:indeterminate)::before { display:none } }
+@media (max-width:530px) {
+  #customizationsDialog .resource-actions { display:grid; grid-template-columns:auto 1fr auto; gap:5px }
+  #customizationsDialog .resource-summary { min-width:0 }
+  #resourceChatTokens { display:block }
+  #resourceChatTokens:not(:empty)::before { content:none }
+  #customizationsDialog .resource-row { gap:3px; padding-inline:2px; grid-template-columns:minmax(0,1fr) 4rem 2.8rem 3.2rem }
+}
+@media (max-height:500px) { #customizationsDialog .resource-note { display:none } }
 #routerDialog .router-selectors { display:grid; grid-template-columns:minmax(0,1.35fr) repeat(2,minmax(0,1fr)); gap:8px }
 #routerDialog .router-selectors label { min-width:0; color:var(--secondary); font:500 var(--type-meta) var(--ui) }
 #routerDialog .router-selectors select { display:block; width:100%; min-width:0; margin-top:4px; color:var(--text); font:400 var(--type-control) var(--ui) }
@@ -155,16 +191,22 @@ body > header {
 #routerOrder .router-model { font:500 var(--type-control) var(--ui) }
 #routerOrder :is(.router-model small,.router-tier,.router-rank) { font:400 var(--type-meta) var(--ui) }
 #routerOrder li:has(:checked) { background:var(--side-selected); border-radius:5px }
-#routerOrder .router-moves { padding:0 8px 6px 3rem }
-#routerOrder .router-moves button { font:500 var(--type-meta) var(--ui); min-height:27px }
+#routerMoves {
+  align-items:center; gap:5px; background:var(--field); border-block:1px solid var(--side-edge);
+  padding:8px; margin-bottom:8px; font:500 var(--type-control) var(--ui);
+}
+#routerSelectedName { min-width:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#routerMoves button { font:500 var(--type-control) var(--ui); min-height:30px }
+#routerRemove { margin-left:8px; color:light-dark(#963b33,#ffaba9) }
 #routerDialog :is(#routerDetails,#routerSuggestions) { border-top:1px solid var(--side-edge); padding:7px 0; color:var(--secondary); font:400 var(--type-control) var(--ui) }
 #routerDialog :is(#routerDetails,#routerSuggestions) summary { cursor:pointer; font-weight:500; color:var(--text) }
 #routerSuggestions[open] summary { margin-bottom:8px }
 #routerSuggestions p { margin:.4rem 0 }
-@media (max-width:420px) {
+@media (max-width:520px) {
   #routerDialog .router-selectors { grid-template-columns:repeat(2,minmax(0,1fr)) }
   #routerDialog .router-selectors label:first-child { grid-column:1 / -1 }
-  #routerOrder .router-moves { padding-inline-start:8px }
+  #routerSelectedName { flex-basis:100% }
+  #routerRemove { margin-left:auto }
 }
 :is(#routerSave,#mcpSave,#editPlan,#savePlan):enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent) }
 :root[data-theme="light"] #restartDialog { --restore-added:#216535; --restore-removed:#993b3b }
@@ -424,22 +466,49 @@ body > main {
   flex:1 0 7em; min-height:7em; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; margin:0;
   padding:9px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); font:400 var(--type-code) var(--mono);
 }
-#jobsDialog { box-sizing:border-box; width:min(45rem,calc(100vw - 32px)); padding:16px 18px; border:1px solid var(--side-edge); border-radius:10px }
-#jobsDialog h2 { margin:0 2.5rem 12px 0; font:600 var(--type-heading) var(--ui) }
-#closeJobs { position:absolute; right:12px; top:10px; padding:4px 8px; border:0; color:var(--secondary); background:transparent; font-size:1.2rem }
-#closeJobs:hover { background:var(--hover) }
+#jobsDialog { width:min(45rem,calc(100vw - 32px)); max-width:calc(100vw - 32px) }
+:is(#jobsDialog,#rulesDialog)[open] {
+  display:flex; flex-direction:column; max-height:calc(100dvh - 24px); overflow:hidden; padding:0;
+  border:1px solid var(--side-edge); border-radius:12px; background:var(--surface);
+}
+:is(#jobsDialog,#rulesDialog) .dialog-close { display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; background:transparent; color:var(--secondary) }
+:is(#jobsDialog,#rulesDialog) .dialog-close:hover { background:var(--hover); color:var(--text) }
 #jobsDialog :is(label,button,select,input) { font:400 var(--type-control) var(--ui) }
+#chatJobContent { min-height:0; padding:2px 16px 12px; overflow:auto; overscroll-behavior:contain }
+.job-location { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.35fr); gap:10px }
+.job-folder, .rule-lookup { display:flex; align-items:end; gap:8px }
+.job-folder label, .rule-lookup label { flex:1; min-width:0 }
+#jobsDialog #jobFields label, .rule-lookup label { min-width:0; margin:0; font:600 var(--type-control) var(--ui) }
+#jobsDialog #jobFields input, #rulesPath {
+  display:block; min-width:0; width:100%; min-height:36px; margin-top:4px; padding:5px 8px;
+  border:1px solid var(--border); border-radius:5px; background:var(--field); color:var(--text); font:400 var(--type-control) var(--ui)
+}
+#jobsDialog #jobArgs > div { align-items:end; gap:8px; margin:10px 0 0 }
+#jobFields button, #lookupRules { min-height:36px; flex:none }
+#jobFields #addJobArg, #jobRefresh { min-height:30px; padding:4px 6px; border-color:transparent; background:transparent; color:var(--accent) }
+#jobFields #addJobArg { margin-top:6px }
+#jobFields #addJobArg:hover, #jobRefresh:hover { background:var(--hover) }
+#jobPreview { margin:8px 0; padding:10px 12px; background:var(--field); border:1px solid var(--side-edge); border-radius:6px }
+#jobPreview dt, #chatJobContent [role=status] { color:var(--secondary); font:400 var(--type-meta) var(--ui) }
+#jobPreview dd { margin:4px 0 0; font:400 var(--type-code) var(--mono) }
+#jobPreview dt:not(:first-child) { margin-top:8px }
+#jobCommandPreview { font:inherit; color:var(--accent) }
+#jobLaunch hr, #chatJobContent [role=status]:empty { display:none }
+#chatJobContent [role=status], #chatJobContent .tools { display:inline-flex; align-items:center; margin:0 8px 0 0 }
+.job-footer { flex:none; display:flex; gap:8px; justify-content:flex-end; padding:10px 16px; border-top:1px solid var(--side-edge) }
+#chatJobContent[hidden] + .job-footer, #chatJobContent:has(#jobLaunch[hidden]) + .job-footer { display:none }
+#jobsDialog #jobStart:enabled, #mailDialog #sendMail:enabled { color:var(--on-accent); border-color:var(--accent); background:var(--accent); font-weight:600 }
+@media (max-width:620px) { .job-location { grid-template-columns:minmax(0,1fr) } }
 #jobConfigure { margin:3px 0 6px }
 #jobResultCommand { display:block; white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0; font:600 var(--type-code) var(--mono) }
 #jobsDialog #jobState { display:inline-block; margin:0 6px 4px 0; text-transform:capitalize }
 #jobState:empty, #jobsDialog #jobOutput:empty { display:none }
 #jobOutput { padding:10px; border:1px solid var(--side-edge); border-radius:6px; background:var(--field); font:400 var(--type-code) var(--mono); max-height:44vh }
-#jobScopeControls { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; margin-bottom:10px }
+#jobScopeControls { display:flex; flex:none; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; padding:10px 16px }
 #jobsDialog #jobScopeLabel { margin:0 }
 #jobsDialog:has(#workspaceJobContent[hidden]) #workspaceJobRefresh, #workspaceJobBack { display:none }
-#jobsDialog:modal:has(#workspaceJobContent:not([hidden])) { display:flex; flex-direction:column }
 #jobsDialog:modal:has(#workspaceJobContent[data-output]:not([hidden])) { width:min(68rem,calc(100vw - 32px)); height:min(42rem,85dvh) }
-#workspaceJobContent { display:flex; flex-direction:column; min-height:0; border-top:1px solid var(--side-edge) }
+#workspaceJobContent { display:flex; flex-direction:column; min-height:0; padding:0 16px 12px; border-top:1px solid var(--side-edge) }
 #workspaceJobContent[data-output] { flex:1; display:grid; grid-template-columns:39% minmax(0,1fr); grid-template-rows:minmax(0,1fr); gap:12px }
 #workspaceJobList { list-style:none; padding:0; margin:0; overflow:auto; scroll-padding:6px }
 #workspaceJobList li { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; padding:10px; border-bottom:1px solid var(--side-edge); overflow-wrap:anywhere }
@@ -575,6 +644,31 @@ body > main {
 .memory-heading h2 { margin:0; font:600 var(--type-heading) var(--ui) }
 #memoryDialog .dialog-close { display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; background:transparent; color:var(--secondary) }
 #memoryDialog .dialog-close:hover { background:var(--hover); color:var(--text) }
+/* The existing disclosure doubles as the first action in an empty checkout. */
+.tree-empty, .tree-new > span, .worktrees-body:has(#treeList:empty) :is(.tree-target:has(#treeList),#treePrimary) { display:none }
+.worktrees-body:has(#treeList:empty) #treeCreateForm {
+  grid-column:auto; min-width:0; padding:.8rem; border:1px solid var(--side-edge); border-radius:6px; background:var(--field)
+}
+#treesDialog:has(#treeList:empty) #treeCreateForm:not([open]) summary { display:grid; gap:12px; justify-items:start; padding:0 }
+#treesDialog:has(#treeList:empty) #treeCreateForm:not([open]) .tree-empty { display:grid; gap:8px }
+.tree-empty svg { color:var(--accent) }
+#treesDialog:has(#treeList:empty) #treeCreateForm:not([open]) .tree-new {
+  background:var(--accent); color:var(--on-accent); border-radius:5px; padding:8px 12px; font:600 var(--type-control) var(--ui)
+}
+#treesDialog:has(#treeList:empty) #treeCreateForm:not([open]) .tree-new > span { display:inline }
+#rulesDialog { width:min(38rem,calc(100vw - 24px)); max-width:calc(100vw - 24px); font:400 var(--type-control) var(--ui) }
+#rulesDialog h3 { margin:16px -16px 0; padding:9px 16px; background:var(--field); color:var(--secondary); font:600 var(--type-meta) var(--ui) }
+#rulesDialog:not(:has(#ruleSources li)) h3, #rulesDialog [role=status]:empty { display:none }
+#ruleSources { counter-reset:source; margin:0; padding:0 }
+#ruleSources li { display:grid; grid-template-columns:2ch auto minmax(0,1fr) fit-content(40%); align-items:center; gap:10px; padding:12px 0; overflow-wrap:anywhere }
+#ruleSources li::before { counter-increment:source; content:counter(source, decimal-leading-zero); font-variant-numeric:tabular-nums }
+#ruleSources li::before, #ruleSources li span { color:var(--secondary); font-size:var(--type-meta) }
+#ruleSources li + li { border-top:1px solid var(--side-edge) }
+#ruleSources li:last-child { padding-bottom:0 }
+@media (max-width:480px) {
+  #ruleSources li { grid-template-columns:2ch auto minmax(0,1fr); gap:4px 8px }
+  #ruleSources li span { grid-column:3 }
+}
 #mailDialog[open],#reportDialog[open] {
   display:flex; flex-direction:column; padding:0; overflow:hidden;
   width:min(600px,calc(100vw - 24px)); max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px);
@@ -594,8 +688,15 @@ body > main {
 .mail-toolbar h3 { margin:0 auto 0 0; font:600 var(--type-control) var(--ui) }
 .mail-toolbar button,#inbox .mail-reply { min-height:30px; padding:4px 8px; font:500 var(--type-control) var(--ui) }
 #mailDialog .mail-body,.report-body { min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 16px }
-#mailCompose { padding:2px 0 12px; border-bottom:1px solid var(--side-edge) }
-#mailCompose :is(select,textarea) { display:block; width:100% }
+#mailCompose { padding:2px 0 8px }
+#mailCompose label { font:600 var(--type-control) var(--ui) }
+#mailCompose :is(select,textarea) { display:block; width:100%; margin-top:5px; font:400 var(--type-control) var(--ui) }
+#mailCompose textarea { min-height:6rem; resize:vertical }
+.mail-toolbar:has(#newMail[aria-expanded=true]) { justify-content:flex-end; border:0; border-top:1px solid var(--side-edge); padding:10px 16px }
+.mail-toolbar:has(#newMail[aria-expanded=true]) button { min-height:36px; padding:6px 12px }
+.mail-toolbar:has(#newMail[aria-expanded=true]) :is(h3,#refreshMail),
+.mail-toolbar:has(#newMail[aria-expanded=false]) #sendMail, #mailCompose:not([hidden]) ~ :is(#inbox,#olderMail) { display:none }
+#inbox:not(:empty):not(:has(article)) { padding:12px 0; color:var(--secondary); font:400 var(--type-control) var(--ui) }
 #inbox article {
   display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; margin:0;
   padding:12px 0; border:0; border-bottom:1px solid var(--side-edge);
@@ -939,17 +1040,16 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
 #composer:has(#pasteInk .active) #draftItemsToggle[aria-expanded="false"] {
   background:color-mix(in srgb,var(--accent) 13%,transparent); border-radius:5px;
 }
-#pasteReferencePreview, .attachment-chip[data-kind="selection"] .attachment-open::before {
+#pasteReferencePreview, .attachment-open::before {
   position:fixed; margin:0; pointer-events:none; padding:6px 9px;
   max-width:min(36rem,calc(100vw - 16px)); overflow-wrap:anywhere; white-space:normal;
   background:var(--surface); color:var(--text); border:1px solid var(--side-edge);
   border-radius:6px; box-shadow:0 3px 12px rgb(0 0 0 / 16%); font:500 var(--type-control) var(--ui);
 }
 #pasteReferencePreview { inset:auto; width:max-content }
-.attachment-chip[data-kind="selection"] { anchor-scope:--source-chip }
-.attachment-chip[data-kind="selection"] .attachment-open { anchor-name:--source-chip }
-.attachment-chip[data-kind="selection"] .attachment-open:is(:hover,:focus-visible)::before {
-  content:attr(aria-label); position-anchor:--source-chip; z-index:12; width:max-content;
+#draftItems { anchor-name:--draft-items }
+.attachment-open:is([data-clipped],[data-path]):is(:hover,:focus-visible)::before {
+  content:attr(data-hint) / ""; position-anchor:--draft-items; z-index:12; width:max-content;
   bottom:calc(anchor(top) + 6px); left:clamp(8px,anchor(left),100vw - 36rem - 8px);
 }
 #prompt::placeholder { opacity:1; color:var(--secondary) }
@@ -1058,9 +1158,15 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 .composer-actions, .composer-settings, .composer-options { display:flex; align-items:center; min-width:0 }
 .composer-actions { container:composer-toolbar / inline-size; flex-wrap:wrap; gap:6px; margin-top:5px; border-top:1px solid var(--side-edge); padding-top:5px }
 /* Wrap usage as a unit before the model or the spending limit gets squeezed. */
-.composer-settings { flex:1; gap:5px }
-.composer-options {
-  flex:1 0 11rem; gap:0; container:composer-options / inline-size;
+.composer-settings { flex:1; flex-wrap:wrap; gap:5px }
+/* Size the first row to its actual labels, including an explicit model or
+   predicted route. Inline size containment would discard that width. */
+.composer-options { flex:1 1 max-content; gap:0 }
+@container composer-toolbar (width > 39rem) {
+  .composer-settings { align-self:flex-start; padding-top:1px }
+  #composerInfo { flex:none; max-width:100% }
+  #attachToggle, #writingTools, #send, #cancel { align-self:flex-start }
+  #attachToggle, #writingTools { margin-top:2px }
 }
 .composer-options :is(select,button), #attachToggle {
   color:var(--secondary); background:transparent; border:1px solid transparent;
@@ -1088,7 +1194,7 @@ main:has(#expandPrompt[aria-expanded="true"]) .conversation-content { display:no
 .composer-usage button:hover:enabled {
   color:var(--text); background:var(--hover);
 }
-#models { display:inline-flex; align-items:center; justify-content:center; gap:5px; max-width:min(20rem,60%) }
+#models { display:inline-flex; align-items:center; justify-content:center; gap:5px }
 #models::after { content:none }
 #modelLabel { min-width:0; overflow:hidden; text-overflow:ellipsis }
 #models .disclosure-arrow { flex:none; margin-inline:2px }
@@ -1175,7 +1281,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 .menu-section + .menu-section { border-top: 1px solid var(--side-edge); padding-top: 4px; margin-top: 4px }
 .menu-section:not(:has(button:not([hidden]))) { display:none }
 #workflowState:not(:empty) { margin:4px 9px; padding-top:7px; border-top:1px solid var(--side-edge); color:var(--secondary); font:400 var(--type-meta) var(--ui); overflow-wrap:anywhere }
-#settingsDialog { width:min(42rem,calc(100vw - 32px)); max-height:calc(100dvh - 32px); padding:0; overflow:hidden; border-radius:12px }
+#settingsDialog { width:min(34rem,calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px); padding:0; overflow:hidden; border-radius:12px }
 #settingsDialog[open] { display:flex; flex-direction:column }
 .settings-layout { display:grid; grid-template-columns:9.75rem minmax(0,1fr); min-height:0; overflow:hidden }
 #settingsCategories { display:flex; flex-direction:column; gap:4px; padding:12px 8px; overflow:auto; background:var(--side-bg); border-inline-end:1px solid var(--side-edge) }
@@ -1183,8 +1289,10 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #settingsCategories button:hover { background:var(--hover) }
 #settingsCategories button[aria-current] { color:var(--accent); background:var(--side-selected); box-shadow:inset 2px 0 var(--accent) }
 #settingsCategory { display:none }
-.settings-group { padding:18px; min-height:0; height:min(18rem,65vh); overflow:auto; box-sizing:border-box }
+.settings-group { padding:18px; min-height:0; height:min(19.5rem,65vh); overflow:auto; box-sizing:border-box }
 #settingsDialog h3 { margin:0 0 10px; font:600 var(--type-control) var(--ui) }
+#settingsModels h4 { margin:0 0 4px; font:600 var(--type-control) var(--ui) }
+#settingsModels h4 ~ h4 { padding-top:10px; margin-top:6px; border-top:1px solid var(--side-edge) }
 #settingsAppearance fieldset { border:0; margin:0; padding:0; min-width:0 }
 #settingsAppearance legend { padding:0; margin:0 0 8px; color:var(--secondary); font:500 var(--type-control) var(--ui) }
 #settingsAppearance #toolPlacement { margin-top:14px; display:grid; gap:6px; font:500 var(--type-control) var(--ui) }
@@ -1238,6 +1346,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #settingsDialog .settings-row select { min-width:0; max-width:62%; text-overflow:ellipsis }
 #settingsDialog .settings-row > :is(select,button) { min-height:32px; font:500 var(--type-control) var(--ui) }
 #settingsDialog .settings-link { width:100%; text-align:start; border:0; border-radius:4px; background:transparent }
+#settingsModels .settings-row.settings-link { min-height:36px }
 #settingsDialog .settings-link:hover:enabled { background:var(--hover) }
 .settings-link .disclosure-arrow { margin-right:6px; transform:rotate(-45deg); color:var(--secondary) }
 #settingsFiles .settings-link { padding-block:7px }
@@ -1282,7 +1391,7 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 }
 @container composer-toolbar (max-width:39rem) {
   .composer-settings { display:contents }
-  .composer-options { flex:1 }
+  .composer-options { flex:1; container:composer-options / inline-size }
   #composerInfo { order:1; flex-basis:100% }
 }
 @container composer-toolbar (max-width:50rem) {

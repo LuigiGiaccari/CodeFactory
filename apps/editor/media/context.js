@@ -377,6 +377,7 @@ function attachmentControls(by,post,draft) {
     else if (m.type==="attached") {
       links.attached(m);
       items=m.items||[];
+      if (chips && m.draftPaths) items=items.map((item,index)=>({...item,path:m.draftPaths[index]}));
       if (chips) chips.update(items,m.undoRemoval,m.draftKey,m.resolvedId);
       else {
         by("attachment").textContent=m.name || "";

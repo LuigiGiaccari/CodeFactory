@@ -759,11 +759,6 @@ function conversationActions(by,post,mailStore) {
   const desktopJobs=!!workspaceJobs;
   let editingJob=false, launchTicket;
   if (desktopJobs) {
-    const close=by("closeJobs");
-    close.textContent="×";
-    close.setAttribute("aria-label","Close jobs");
-    close.title="Close jobs";
-    by("jobHeading").after(close);
     by("jobReuse").textContent="Edit and rerun";
     click("jobConfigure",()=>{
       editingJob=by("jobLaunch").hidden;
@@ -1079,6 +1074,10 @@ function conversationActions(by,post,mailStore) {
   const mailDate=new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"short"});
   function showMailComposer(open) {
     if (!inboxFirst) return;
+    const body=by("mailCompose").parentElement, toolbar=mailToggle.parentElement;
+    by("mailHeading").textContent=open ? "New message" : "Conversation messages";
+    if (open) body.after(toolbar);
+    else body.before(toolbar);
     by("mailCompose").hidden=!open;
     mailToggle.setAttribute("aria-expanded",String(open));
     mailToggle.textContent=open ? "Back to inbox" : by("mailText").value ? "Continue draft" : "New message";
@@ -1185,7 +1184,7 @@ function conversationActions(by,post,mailStore) {
       if (owner) mailStore.select(owner,"");
       mailControls();
       if (inboxFirst && !by("mailText").value) {
-        const returnFocus=by("mailDialog").open && by("mailCompose").contains(document.activeElement);
+        const returnFocus=by("mailDialog").open && !by("mailCompose").hidden;
         showMailComposer(false);
         if (returnFocus) mailToggle.focus();
       }
@@ -1310,7 +1309,9 @@ function conversationActions(by,post,mailStore) {
       }
       renderMail(m);
       mailCursor=m.before;by("olderMail").hidden=!mailCursor;
-      say("mailDialog",m.sent?"Message sent.":by("inbox").childElementCount?"":"No messages received.");
+      const empty=!by("inbox").childElementCount && !m.sent;
+      if (inboxFirst && empty) by("inbox").textContent="No messages received.";
+      say("mailDialog",m.sent?"Message sent.":!inboxFirst && empty?"No messages received.":"");
     } else if (m.type==="error") {
       if (pendingMail && m.ticket===pendingMail.ticket) {
         pendingMail=undefined;

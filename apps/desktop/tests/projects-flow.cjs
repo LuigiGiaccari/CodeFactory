@@ -43,6 +43,11 @@ module.exports = async function verifyProjects(app,page,home) {
   await createProject("Draft bench",[first,second]);
   const selectedProject=projects.locator('[aria-current="true"]');
   assert.equal(await selectedProject.locator("svg use").getAttribute("href"),"#cf-icon-projects");
+  assert.equal(await page.locator("#newProject").innerText(),"+ New project");
+  const addChat=projects.getByRole("button",{name:"New conversation in Draft bench",exact:true});
+  assert.equal(await addChat.locator("svg use").getAttribute("href"),"#cf-icon-new-chat");
+  await addChat.hover();
+  assert.match(await addChat.evaluate(el=>getComputedStyle(el,"::after").content),/New chat/);
   assert.notEqual(await selectedProject.evaluate(node=>getComputedStyle(node).boxShadow),"none");
   await page.getByLabel("Search location",{exact:true}).waitFor();
   await projects.getByRole("button",{name:"Rename project Draft bench",exact:true}).press("Enter");

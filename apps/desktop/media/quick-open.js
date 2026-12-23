@@ -84,7 +84,7 @@ function createQuickOpen(by, search, openFile, recentFiles) {
       if (split < 0) parent.append("./");
       else appendPart(parent,path,start,split+1,hits);
       option.setAttribute("aria-label",option.title);
-      option.append(name,parent);
+      option.append(fileGlyph(path),name,parent);
       option.onclick = () => choose(i);
       results.append(option);
     }

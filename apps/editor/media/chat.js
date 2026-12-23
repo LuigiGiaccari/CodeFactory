@@ -53,7 +53,7 @@ function adoControls(by,post) {
   };
 }
 
-function customizationControls(by,post,estimateDraft) {
+function customizationControls(by,post,estimateDraft,desktop) {
   const button=by("customizations"), dialog=by("customizationsDialog"), rows=by("resourceRows");
   const status=by("customizationsStatus"), apply=by("saveCustomizations"), refresh=by("refreshCustomizations");
   const bulk=by("toggleResourceGroup"), fields=by("resourceFields");
@@ -87,6 +87,7 @@ function customizationControls(by,post,estimateDraft) {
     rows.replaceChildren();
     by("resourceCount").textContent="";
     by("resourceSelected").textContent="";
+    if (desktop) by("resourceChatTokens").textContent="";
     status.textContent="Scanning for skills and agents…";
     catalogRequest("getCustomizations");
   }
@@ -116,6 +117,14 @@ function customizationControls(by,post,estimateDraft) {
     const invalid=catalog.filter(item=>item.disabled && (item.id===chosenAgent || chosenSkills.has(item.id)));
     apply.disabled=saving || !loaded || invalid.length>0;
     by("resourceSelected").textContent=(chosenSkills.size+Number(!!chosenAgent))+" selected";
+    if (desktop) {
+      // Disabled selections are remembered but do not load into the conversation.
+      const selected=catalog.filter(item=>isSelected(item) && available(item));
+      const total=selected.reduce((sum,item)=>sum+item.tokens,0);
+      by("resourceChatTokens").textContent=Number.isFinite(total)
+        ? (total ? "~"+total.toLocaleString() : "0")+" tokens in chat"
+        : "Token estimate unavailable";
+    }
     status.textContent=[rescanSummary,invalid.length ? "Unavailable selections: "+invalid.map(item=>item.name).join(", ")+
       ". Change or clear these choices before applying." : ""].filter(Boolean).join(" ");
   }
@@ -161,8 +170,16 @@ function customizationControls(by,post,estimateDraft) {
     row.className="resource-row";
     const size=document.createElement("small");
     size.className="resource-meta";
-    size.textContent=tokens(item);
-    title.append(item.name,size);
+    title.append(item.name);
+    if (desktop) {
+      size.className+=" resource-tokens";
+      size.textContent=Number.isFinite(item.tokens) ? "~"+item.tokens.toLocaleString() : "—";
+      size.title=tokens(item);
+      size.setAttribute("aria-label",size.title);
+    } else {
+      size.textContent=tokens(item);
+      title.append(size);
+    }
     const description=document.createElement("p"), source=document.createElement("p");
     const restriction=item.effectiveTools && "Available tools in this mode: "+(item.effectiveTools.join(", ") || "none")+
       ". Delegated investigations share this agent’s inspection limits.";
@@ -192,6 +209,7 @@ function customizationControls(by,post,estimateDraft) {
     toggle.disabled=Boolean(item.disabled);
     toggle.onchange=()=>setAvailability(toggle.checked,item.id);
     row.append(details,pick,toggle);
+    if (desktop) row.append(size);
     rows.append(row);
     if (restoreFocus===item.id) toggle.focus();
   }
@@ -199,7 +217,9 @@ function customizationControls(by,post,estimateDraft) {
     const items=catalog.filter(item=>item.kind===kind);
     const usable=items.filter(item=>!item.disabled), active=usable.filter(available);
     const total=active.reduce((sum,item)=>sum+item.tokens,0);
-    by("resourceCount").textContent=active.length+" of "+items.filter(item=>!item.missing).length+" enabled"+
+    const count=items.filter(item=>!item.missing).length;
+    by("resourceCount").textContent=active.length+" of "+(desktop ? usable.length : count)+" enabled"+
+      (desktop && count>usable.length ? " · "+(count-usable.length)+" unavailable" : "")+
       (Number.isFinite(total) ? " · ~"+total.toLocaleString()+" tokens available" : "");
     const nameQuery=query.value.trim().toLocaleLowerCase();
     const filtered=!!nameQuery || filter.value!=="all";
@@ -482,7 +502,7 @@ function conversationCitation(label,target) {
     estimateDraft();
   }, !editor);
   const permissions = actPermissionControls(by, post);
-  const customizations = customizationControls(by,post,estimateDraft);
+  const customizations = customizationControls(by,post,estimateDraft,!editor);
   const discardDialog = by("settingsDiscardDialog");
   let discardOwner;
   function confirmDiscard(owner, heading, discard) {
@@ -2548,7 +2568,13 @@ function workflowUI(by,post) {
       if (!by("rulesDialog").open) return;
       by("ruleSources").replaceChildren(...m.sources.map(source=>{
         const item=document.createElement("li");
-        item.textContent=source.path+" · "+(source.kind==="user"?"Personal":source.scope==="."?"Workspace root":source.scope);
+        const scope=source.kind==="user"?"Personal":source.scope==="."?"Workspace root":source.scope;
+        if (typeof fileGlyph==="function") {
+          const path=document.createElement("strong"), label=document.createElement("span");
+          path.textContent=source.path;
+          label.textContent=scope;
+          item.append(fileGlyph(source.path),path,label);
+        } else item.textContent=source.path+" · "+scope;
         return item;
       }));
       by("rulesDialog").querySelector("[role=status]").textContent=m.truncated?"Instruction budget reached.":m.sources.length?"":"No instructions apply to this path.";

@@ -26,6 +26,12 @@ module.exports=async function verifyCustomizationRescan(app,page,workspace) {
     await showSkills();
     await require("./find-diff-and-customizations.cjs").filterSkills(dialog);
     await check("fixture-keep").check();
+    assert.match(await dialog.locator("#resourceChatTokens").textContent(),/~[\d,]+ tokens in chat/);
+    const column = await dialog.locator(".resource-columns .resource-tokens").boundingBox();
+    const sizes = await dialog.locator("#resourceRows .resource-tokens").evaluateAll(nodes =>
+      nodes.map(node=>node.getBoundingClientRect().right));
+    assert.ok(sizes.length>=2 && sizes.every(x=>Math.abs(x-column.x-column.width)<2),
+      "Token estimates line up with the right edge of their heading");
     const windowSize=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getContentSize());
     try {
       for (const size of [[760,560],[460,440]]) {

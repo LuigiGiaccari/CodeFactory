@@ -7,6 +7,10 @@ module.exports = async function verifySettingsAndModels(page, capture) {
     if (!await page.locator("#closeSettings").isVisible()) await page.locator("#settingsToggle").click();
     await page.locator("#"+id).click();
   };
+  await page.locator("#settingsToggle").click();
+  assert.deepEqual(await page.locator("#settingsModels h4, #settingsModels .settings-row").evaluateAll(rows =>
+    rows.map(row=>row.matches("h4") ? row.textContent : row.id || row.querySelector("select,button").id)),
+    ["Models and routing","setup","presets","routerSettings","Integrations","mcpSettings","adoSettings"]);
   await openSettings("mcpSettings");
   await page.locator("#mcpAdd:enabled").click();
   const name = page.locator("#mcpName"), badge = page.locator("#mcpUnsaved");

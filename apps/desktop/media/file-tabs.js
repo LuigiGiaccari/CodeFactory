@@ -1,3 +1,20 @@
+// The tree, preview tabs and pickers share a shape as well as a theme color.
+// Classify by name only, without reading files or guessing from their folder.
+function fileIconKind(path) {
+  const name=path.split(/[\\/]/).at(-1).toLowerCase();
+  if (/^(readme|license|changelog|contributing)(\.txt)?$|\.(md|mdx|markdown|rst|adoc)$/.test(name)) return "docs";
+  if (/^(\.env(\..+)?|\.editorconfig|\.npmrc|dockerfile)$|\.(json[cl]?|ya?ml|toml|ini|cfg|conf|config|xml|properties)$|\.config\.[cm]?[jt]s$/.test(name)) return "config";
+  if (!/\.(?:[cm]?[jt]sx?|py[wi]?|rs|go|java|kt[s]?|cs|cpp|cxx|cc|c|h|hpp|hxx|cu|cuh|swift|rb|php|lua|dart|scala|sh|bash|ps1|bat|cmd|sql|html?|s?css|vue|svelte)$/.test(name)) return "file";
+  return /^(test_|spec_)|(?:^|[._-])(?:tests?|spec)\.[^.]+$/.test(name) ? "test" : "code";
+}
+
+function fileGlyph(path) {
+  const kind=fileIconKind(path);
+  const icon=sidebarGlyph(kind==="file" ? "icon-file" : "icon-file-"+kind);
+  icon.dataset.fileIcon=kind;
+  return icon;
+}
+
 function createFileTabs(by,storage,open) {
   const strip=by("sideFileTabs"), pin=by("sidePinFile");
   const pinGlyph=by("sideTabPin");
@@ -93,7 +110,7 @@ function createFileTabs(by,storage,open) {
         label.append(stem);
         label.append(suffix);
       } else label.textContent=text;
-      node.append(by("sideFileGlyph").content.cloneNode(true));
+      node.append(fileGlyph(location.path));
       if (isPin) node.append(pinGlyph.content.cloneNode(true));
       node.append(label);
       node.type="button"; node.setAttribute("role","tab"); node.setAttribute("aria-controls","sidePreviewPane");

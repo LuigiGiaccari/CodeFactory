@@ -24,10 +24,18 @@ async function verify(frame, {desktop=false, profile, observedModels, reply}) {
   await suggestion.selectOption("sample");
   await dialog.locator("#routerStatus").filter({hasText:"next prompt suggestion"}).waitFor();
   await rows.first().getByRole("radio").focus();
+  const positions = () => rows.evaluateAll(items => items.map(item=>item.offsetTop));
+  const before = await positions();
+  assert.ok(await dialog.locator("#routerUp").isDisabled());
   await rows.first().getByRole("radio").press("ArrowDown");
   assert.ok(await rows.nth(1).getByRole("radio").isChecked());
   assert.equal(await dialog.locator("#routerMoves button").count(),4);
-  if (desktop) assert.ok(await rows.nth(1).locator("#routerMoves").isVisible());
+  if (desktop) {
+    assert.ok(await dialog.locator("#routerOrder + #routerMoves").isVisible());
+    assert.deepEqual(await positions(),before,"Selecting a model leaves all rows in place");
+    assert.equal(await dialog.locator("#routerSelectedName").textContent(),"Quick edit");
+    assert.ok(await dialog.locator("#routerUp").isEnabled());
+  }
   await dialog.getByRole("button",{name:"Move Quick edit up",exact:true}).click();
   assert.deepEqual(await order(), ["quick-edit","sample"]);
   const target = dialog.getByRole("combobox",{name:"Choose models for",exact:true});

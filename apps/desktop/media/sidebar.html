@@ -10,6 +10,7 @@
   <symbol id="cf-icon-diff" viewBox="0 0 20 20"><path d="M4 2.5h8l4 4v11H4z M12 2.5v4h4 M7 9h5 M9.5 6.5v5 M7 14h5"/></symbol>
   <symbol id="cf-icon-terminal" viewBox="0 0 20 20"><rect x="2" y="3.5" width="16" height="13" rx="2"/><path d="m5.5 7 3 3-3 3 M11 13h3"/></symbol>
   <symbol id="cf-icon-conversations" viewBox="0 0 20 20"><path d="M3 3.5h12.5v8H8l-3.5 3v-3H3z M9 14h3l3.5 2.5V14h2V7"/></symbol>
+  <symbol id="cf-icon-new-chat" viewBox="0 0 20 20"><path d="M3 3.5h14v10H8L3 17z M10 6v5 M7.5 8.5h5"/></symbol>
   <symbol id="cf-icon-bookmark" viewBox="0 0 20 20"><path d="M5 17.5V4a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 15 4v13.5L10 14z"/></symbol>
   <symbol id="cf-icon-compact" viewBox="0 0 20 20"><path d="M2 5h16M2 15h16M2 10h5m-2.5-2.5L7 10l-2.5 2.5M18 10h-5m2.5-2.5L13 10l2.5 2.5"/></symbol>
   <symbol id="cf-icon-restart" viewBox="0 0 20 20"><path d="M3 3v5h5M3 8a7.2 7.2 0 1 1 .6 5"/></symbol>
@@ -31,6 +32,10 @@
   <symbol id="cf-icon-expand" viewBox="0 0 20 20"><path d="M11 3h6v6 M17 3l-5.5 5.5 M9 17H3v-6 M3 17l5.5-5.5"/></symbol>
   <symbol id="cf-icon-sidebar" viewBox="0 0 20 20"><path d="M4 3.5h12a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 15V5A1.5 1.5 0 0 1 4 3.5z M7.5 4v12"/></symbol>
   <symbol id="cf-icon-file" viewBox="0 0 20 20"><path d="M5 2.5h6.5l4 4v10.8H5z M11 3v4h4"/></symbol>
+  <symbol id="cf-icon-file-code" viewBox="0 0 20 20"><path d="M6 5.5 2 10l4 4.5 M14 5.5l4 4.5-4 4.5 M11.5 3l-3 14"/></symbol>
+  <symbol id="cf-icon-file-test" viewBox="0 0 20 20"><path d="M7 2.5h6 M8 2.5v6l-5 7a1.4 1.4 0 0 0 1.2 2h11.6a1.4 1.4 0 0 0 1.2-2l-5-7v-6 M5.5 12h9"/></symbol>
+  <symbol id="cf-icon-file-config" viewBox="0 0 20 20"><path d="M8 3Q5 3 5 6v1q0 3-3 3 3 0 3 3v1q0 3 3 3 M12 3q3 0 3 3v1q0 3 3 3-3 0-3 3v1q0 3-3 3"/></symbol>
+  <symbol id="cf-icon-file-docs" viewBox="0 0 20 20"><path d="M4 3h12v14H5.5a2 2 0 1 1 0-4H16 M4 3v12 M7 6.5h6 M7 10h4"/></symbol>
   <symbol id="cf-icon-new-file" viewBox="0 0 20 20"><path d="M7 17.5H4V2.5h7l4 4V9M11 3v4h4 M10 14h8m-4-4v8"/></symbol>
   <symbol id="cf-icon-new-folder" viewBox="0 0 20 20"><path d="M7 16H2V4h6l2 2h8v3 M10 14h8m-4-4v8"/></symbol>
   <symbol id="cf-icon-add-chat" viewBox="0 0 20 20"><path d="M16 9V3H2v11h3v3l4-3h1 M12 14h6m-3-3v6"/></symbol>
@@ -68,7 +73,7 @@
   </nav>
   <section id="sideProjectsPane" class="side-pane" aria-labelledby="sideProjectsHeading" hidden>
     <div class="side-heading"><h2 id="sideProjectsHeading">Projects</h2>
-      <button id="newProject" class="project-action" type="button" aria-haspopup="dialog" aria-label="New project">+ New</button>
+      <button id="newProject" class="project-action" type="button" aria-haspopup="dialog" aria-label="New project">+ New project</button>
     </div>
     <ul id="projectList" aria-label="Saved projects"></ul>
     <p id="projectEmpty" class="side-muted">Create a project to group folders and conversations.</p>
@@ -185,7 +190,6 @@
     </div>
     <p id="sideChangedStatus" class="side-muted" role="status" hidden></p>
     <ul id="sideChangedList" aria-label="Files changed in this conversation" hidden></ul>
-    <template id="sideFileGlyph"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-file"/></svg></template>
     <template id="sideDirectoryGlyph"><svg class="ui-icon tree-disclosure" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-folder"/></svg></template>
     <label class="file-repository" id="sideTreeScope" hidden>Browse folder<select id="sideTreeRepository"></select></label>
     <p id="sideTreeNotice" class="side-muted" role="status" hidden></p>
@@ -262,6 +266,7 @@
             <option value="all">All changes</option><option value="staged">Staged</option><option value="unstaged">Unstaged</option><option value="untracked">Untracked</option>
           </select>
         </div>
+        <div id="projectDiffGroups" role="group" aria-label="Show changed files by type"></div>
         <ul id="projectDiffList" aria-label="Changed files"></ul>
         <div id="projectDiffPages" hidden>
           <button id="projectDiffPrevious" type="button" class="side-small" aria-label="Previous page of changes">Previous</button>
