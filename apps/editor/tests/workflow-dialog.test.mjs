@@ -1035,12 +1035,12 @@ test("desktop separates the next-request share from exact input and conversation
     ui.receive({type:"contextEstimate",ticket:ui.sent.at(-1).ticket,...estimate});
   }
   report({estimatedTokens:1845,inputLimit:64000});
-  assert.equal(summary.textContent,"~3% of context");
+  assert.equal(summary.textContent,"~3% context");
   assert.match(button["aria-label"],/~3% of context.*View conversation usage/);
   assert.equal(ui.get("insightContext").textContent,"1,845 estimated input tokens of 64,000 usable");
   assert.equal(ui.get("insightCost").textContent,"No charges recorded");
   report({estimatedTokens:5,inputLimit:10000});
-  assert.equal(summary.textContent,"<1% of context");
+  assert.equal(summary.textContent,"<1% context");
   report({estimatedTokens:1200,inputLimit:null});
   assert.equal(summary.textContent,"~1,200 tokens");
   assert.match(ui.get("insightContext").textContent,/limit unknown/);
@@ -1049,7 +1049,8 @@ test("desktop separates the next-request share from exact input and conversation
   report({estimatedTokens:1200,inputLimit:null,overBudget:true});
   assert.equal(summary.textContent,"Over context limit");
   report({unavailable:true});
-  assert.equal(summary.textContent,"Unavailable");
+  assert.equal(summary.textContent,"Context —");
+  assert.match(button["aria-label"],/Unavailable.*View conversation usage/);
   assert.equal(button.dataset.overBudget,"false");
 });
 
@@ -1090,7 +1091,7 @@ for (const client of ["editor","desktop"]) {
     ui.receive({type:"clear"});
     report(pending,"prior-conversation",1500);
     location("second");
-    assert.equal(count.textContent,client==="desktop" ? "Unavailable" : "");
+    assert.equal(count.textContent,client==="desktop" ? "Context —" : "");
     if (client==="desktop") assert.equal(expected.hidden,true);
   });
   test(client+" checks the model named in an image draft and ignores stale estimates",async t=>{
@@ -1114,7 +1115,7 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("send").disabled,false);
     assert.equal(ui.get("usageContextMeter").value,.25);
     if (client==="desktop") assert.equal(ui.get("usageContextShare").textContent,"~25% of context");
-    assert.equal(ui.get("usageContextLabel").textContent,client==="desktop" ? "~25% of context" : "200 estimated input tokens of 800 usable");
+    assert.equal(ui.get("usageContextLabel").textContent,client==="desktop" ? "~25% context" : "200 estimated input tokens of 800 usable");
     ui.get("models").value="camera";
     const second=estimate("/model text review.");
     reply(first,"camera");
@@ -1219,7 +1220,7 @@ for (const client of ["editor","desktop"]) {
     assert.equal(ui.get("usageHits")["aria-description"],"No provider calls recorded.");
     if (client==="editor") assert.equal(ui.get("usageContextMeter").hidden,true);
     else {
-      assert.equal(ui.get("usageContextLabel").textContent,"Unavailable");
+      assert.equal(ui.get("usageContextLabel").textContent,"Context —");
       assert.equal(ui.get("usageContextTrack").hidden,true);
       assert.equal(ui.get("usageContextShare").hidden,true);
     }

@@ -62,6 +62,20 @@
   };
   const actions = Object.entries(groups).flatMap(([scope,items]) =>
     items.map(([id,label,aliases,requirement,shortcut]) => ({target:by(id), label, aliases, scope, requirement, shortcut})));
+  const icons = {
+    chooseWorkspace:"folder", newProject:"projects", workspaceSchedules:"clock", sideFindFile:"search-file",
+    sideFindText:"search", railDiffs:"diff", railFiles:"files-right", railBrowser:"browser-right",
+    railTerminal:"terminal", trees:"branch", rules:"file",
+    new:"conversations", sideFilterToggle:"search", findInConversation:"search", expandPrompt:"expand",
+    attach:"file", attachImage:"image", attachSelection:"search-file", attachHighlighted:"copy",
+    manageSchedule:"clock", newConversationTab:"conversations", switchConversationTab:"search", importChat:"share",
+    models:"settings", writingTools:"rename", customizations:"settings", improve:"rename",
+    improveWithPastes:"rename", responseDetail:"settings", openInsights:"usage", memory:"archive",
+    showPlan:"file", executePlan:"play", jobs:"terminal", mail:"conversations", restart:"branch",
+    compact:"archive", report:"bug", exportChat:"export", showReport:"file", openIssue:"bug",
+    toggleSuggestions:"conversations", settingsToggle:"settings", routerSettings:"branch", mcpSettings:"terminal",
+    actPermissions:"reviewed", "desktop-update":"reload",
+  };
   let runnable = [], selected = -1;
 
   function actionName({label,target}) {
@@ -114,15 +128,26 @@
       (action.target.id === "responseDetail" ? action.target : first)?.focus();
     } else action.target.click();
   }
-  function commandOption(action, reasonId) {
+  function commandOption(action, terms, reasonId) {
     const row = document.createElement("div"), name = document.createElement("span");
     row.id = "command-" + action.target.id;
     row.setAttribute("role","option");
     row.setAttribute("aria-selected","false");
     name.id = row.id + "-name";
-    name.textContent = actionName(action);
+    const label = actionName(action);
+    name.textContent = label;
     row.setAttribute("aria-labelledby",name.id);
-    row.append(name);
+    row.append(sidebarGlyph("icon-"+icons[action.target.id]),name);
+    // Highlight the original text node so matching part of a word never splits its accessible name.
+    const text = label.toLowerCase();
+    for (const term of terms) {
+      for (let at=text.indexOf(term); at!==-1; at=text.indexOf(term,at+term.length)) {
+        const range = new Range();
+        range.setStart(name.firstChild,at);
+        range.setEnd(name.firstChild,at+term.length);
+        CSS.highlights.get("action-match").add(range);
+      }
+    }
 
     const descriptions = [];
     const shortcut = shortcutText(action);
@@ -158,7 +183,7 @@
   }
   function section(scope) {
     const group = document.createElement("div"), heading = document.createElement("h3");
-    heading.id = "command-group-" + scope.toLowerCase();
+    heading.id = "command-group-" + scope.toLowerCase().replaceAll(" ","-");
     heading.textContent = scope;
     group.setAttribute("role","group");
     group.setAttribute("aria-labelledby",heading.id);
@@ -167,24 +192,34 @@
   }
   function render(keepSelection = false) {
     const previous = keepSelection && runnable[selected];
-    const terms = input.value.toLowerCase().replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+").trim().split(/\s+/);
-    const hits = actions.filter(action => {
-      const text = [actionName(action),action.aliases,action.scope,shortcutText(action)].join(" ").toLowerCase();
-      return terms.every(term => text.includes(term));
-    });
+    const phrase = input.value.toLowerCase().replace(/\bcontrol\b/g,"ctrl").replace(/\s*\+\s*/g,"+").trim();
+    const terms = phrase ? phrase.split(/\s+/) : [];
+    CSS.highlights.set("action-match",new Highlight());
     const blocked = new Map();
-    runnable = [];
-    for (const action of hits) {
+    const direct = [], related = [];
+    for (const action of actions) {
+      const label = actionName(action).toLowerCase();
+      const visible = label + " " + shortcutText(action).toLowerCase();
+      const text = visible + " " + action.aliases + " " + action.scope.toLowerCase();
+      if (!terms.every(term => text.includes(term))) continue;
       const reason = unavailable(action);
       if (reason) {
         if (!blocked.has(reason)) blocked.set(reason,[]);
         blocked.get(reason).push(action);
-      } else runnable.push(action);
+      } else if (terms.every(term => visible.includes(term))) direct.push(action);
+      else related.push(action);
     }
-    const sections = Object.groupBy(runnable, action => action.scope);
-    list.replaceChildren(...Object.entries(sections).map(([scope,items]) => {
+    function rank(action) {
+      const label = actionName(action).toLowerCase();
+      return label === phrase ? 0 : label.startsWith(phrase) ? 1 : 2;
+    }
+    // Flatten in display order so arrow keys and Enter always follow the visible results.
+    const sections = phrase ? {Matches:direct.sort((a,b)=>rank(a)-rank(b)), "Related actions":related}
+                            : Object.groupBy(direct, action => action.scope);
+    runnable = Object.values(sections).flat();
+    list.replaceChildren(...Object.entries(sections).filter(([,items])=>items.length).map(([scope,items]) => {
       const group = section(scope);
-      group.append(...items.map(action => commandOption(action)));
+      group.append(...items.map(action => commandOption(action,terms)));
       return group;
     }));
     const reasons = [];
@@ -196,19 +231,15 @@
         detail.id = "command-requirement-" + items[0].target.id;
         detail.textContent = reason;
         reasons.push(detail.id);
-        group.append(detail,...items.map(action => commandOption(action,detail.id)));
+        group.append(detail,...items.map(action => commandOption(action,terms,detail.id)));
       }
       list.append(group);
     }
     if (!runnable.length && reasons.length) input.setAttribute("aria-describedby",reasons.join(" "));
     else input.removeAttribute("aria-describedby");
     if (!keepSelection) list.scrollTop = 0;
-    by("commandStatus").textContent = hits.length ? "" : "No matching actions.";
-    const phrase = input.value.trim().toLowerCase();
-    const preferred = runnable.includes(previous) ? previous :
-      runnable.find(action => actionName(action).toLowerCase() === phrase) ||
-      runnable.find(action => actionName(action).toLowerCase().startsWith(phrase)) || runnable[0];
-    select(runnable.indexOf(preferred));
+    by("commandStatus").textContent = runnable.length || blocked.size ? "" : "No matching actions.";
+    select(runnable.includes(previous) ? runnable.indexOf(previous) : runnable.length ? 0 : -1);
   }
   const observer = new MutationObserver(() => { if (dialog.open) render(true); });
   for (const {target} of actions) observer.observe(target,{attributes:true,attributeFilter:["hidden","disabled","data-unavailable-reason","data-selection-label"]});

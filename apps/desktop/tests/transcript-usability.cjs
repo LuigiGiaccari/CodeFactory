@@ -52,11 +52,12 @@ exports.verify = async function verify({ app, page, workspace, sourceSession }) 
     assert.equal(await last.locator("pre code").textContent(), code);
     assert.equal(await last.locator("img").count(), 0);
     assert.ok(await chat.evaluate(element => element.scrollTop > 0 && element.scrollHeight - element.scrollTop - element.clientHeight <= 2));
-    await chat.evaluate(element => { element.scrollTop = 0; });
+    const height = await chat.evaluate(element => { element.scrollTop = 0; return element.clientHeight; });
     await jump.waitFor();
     const jumpBox = await jump.boundingBox(), chatBox = await chat.boundingBox();
-    assert.ok(jumpBox.y >= chatBox.y + chatBox.height - 1, "Jump must leave the entire transcript clickable");
-    assert.ok(Math.abs((jumpBox.x+jumpBox.width/2) - (chatBox.x+chatBox.width/2)) < 2, "Jump is centered below the transcript");
+    assert.equal(await chat.evaluate(element => element.clientHeight), height, "Jump must not resize the transcript");
+    assert.ok(jumpBox.width <= 36 && jumpBox.y + jumpBox.height <= chatBox.y + chatBox.height);
+    assert.equal(await jump.getAttribute("aria-label"),"Jump to latest");
     sendMore();
     await last.locator("ol > li").last().waitFor({state: "attached"});
     assert.equal(await chat.evaluate(element => element.scrollTop), 0);

@@ -79,6 +79,15 @@ function jobFailureTarget(parts) {
   return {text:possible || last || "",diagnostic:!!possible};
 }
 
+function jobStatusIcon(state) {
+  const status=state==="failed" ? "failed" : state==="succeeded" ? "complete" :
+    ["running","starting"].includes(state) ? "running" : "stopped";
+  const icon=sidebarGlyph("status-"+status);
+  icon.classList.add("side-status-icon");
+  icon.dataset.status=status;
+  return icon;
+}
+
 function workspaceJobSearchControls(by,refresh) {
   const search=by("workspaceJobSearch"), query=by("workspaceJobQuery"), find=by("workspaceJobFind");
   const output=by("workspaceJobOutput"), excerpt=by("workspaceJobExcerpt"), status=by("workspaceJobMatch");

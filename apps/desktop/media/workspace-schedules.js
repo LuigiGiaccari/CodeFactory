@@ -3,6 +3,7 @@
   const dialog=by("workspaceSchedulesDialog"), list=by("workspaceScheduleList"), status=by("workspaceScheduleStatus");
   const form=by("workspaceScheduleForm"), time=by("workspaceScheduleAt"), save=by("workspaceScheduleSave");
   const refresh=by("workspaceScheduleRefresh");
+  const agenda=by("workspaceScheduleAgenda"), cron=by("workspaceScheduleCron");
   const prompt=by("workspaceSchedulePrompt"), runs=by("workspaceScheduleRuns"), interval=by("workspaceScheduleInterval");
   const fields=by("workspaceScheduleFields"), conflicts=by("workspaceScheduleConflicts");
   const labels={prompt:"Message",nextAt:"Next run",remaining:"Runs remaining",intervalMinutes:"Interval (minutes)"};
@@ -37,6 +38,36 @@
     element.textContent=text;
     return element;
   }
+  function cronLabel(expression) {
+    // Only describe unambiguous patterns. Preserve all other calendar rules verbatim.
+    const [minute,hour,day,month,weekday]=expression.trim().split(/\s+/);
+    if (day!=="*" || month!=="*") return "Custom schedule";
+    if (weekday==="*" && hour==="*") {
+      if (minute==="*") return "Every minute";
+      if (minute==="0") return "Every hour";
+      const step=Number(/^\*\/(\d+)$/.exec(minute)?.[1]);
+      if (step>1 && step<60 && 60%step===0) return "Every "+step+" minutes";
+    }
+    const days={"*":"Daily","1-5":"Weekdays","1,2,3,4,5":"Weekdays","0,6":"Weekends","6,0":"Weekends","6,7":"Weekends"};
+    const name=days[weekday] || ["Sundays","Mondays","Tuesdays","Wednesdays","Thursdays","Fridays","Saturdays","Sundays"][weekday];
+    if (!name || !/^\d+$/.test(hour) || !/^\d+$/.test(minute)) return "Custom schedule";
+    return name+" at "+timeFormat.format(new Date(2000,0,1,Number(hour),Number(minute)));
+  }
+  function recurrence(expression) {
+    const details=document.createElement("details"), summary=node("summary",cronLabel(expression));
+    details.className="agenda-cron";
+    summary.dataset.action="cron";
+    summary.title="Show cron expression in local time";
+    details.append(summary,node("code",expression));
+    return details;
+  }
+  function updatePreviews() {
+    for (const message of list.querySelectorAll(".schedule-prompt")) {
+      const toggle=message.nextElementSibling;
+      toggle.hidden=!message.classList.contains("expanded") && message.scrollHeight<=message.clientHeight;
+    }
+  }
+  new ResizeObserver(updatePreviews).observe(list);
   function writeDraft(draft) {
     prompt.value=draft.prompt;
     runs.value=draft.remaining ?? "";
@@ -44,6 +75,9 @@
     runs.placeholder=selected?.cron ? "Until cancelled" : "";
     interval.value=draft.intervalMinutes ?? "";
     interval.disabled=draft.remaining===1 || !!selected?.cron;
+    interval.parentElement.hidden=!!selected?.cron;
+    cron.hidden=!selected?.cron;
+    if (selected?.cron) cron.replaceChildren("Following runs",recurrence(selected.cron));
     const date=new Date(draft.nextAt);
     time.value=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
     time.defaultValue=time.value;
@@ -57,9 +91,9 @@
     selected=row;
     action=kind;
     form.hidden=false;
-    list.hidden=true;
+    agenda.hidden=true;
     refresh.hidden=true;
-    status.textContent=row.cron && kind==="edit" ? "Following runs use cron "+row.cron+" (local time)." : "";
+    status.textContent="";
     const editing=kind==="edit";
     by("workspaceScheduleSelection").textContent=(editing ? "Edit follow-up for " : "Cancel follow-up for ")+(row.title || "Untitled conversation");
     fields.hidden=fields.disabled=!editing;
@@ -72,7 +106,7 @@
     ++revision;
     clearTimeout(timer);
   }
-  function makeRow(row) {
+  function makeRow(row,previous) {
     const li=document.createElement("li"), details=document.createElement("div");
     details.className="agenda-details";
     li.dataset.scheduleId=row.id;
@@ -81,14 +115,29 @@
     const title=node("strong",row.title || "Untitled conversation");
     const prompt=node("p",row.prompt);
     prompt.className="schedule-prompt";
+    const toggle=document.createElement("button");
+    toggle.type="button";
+    toggle.dataset.action="message";
+    const expand=expanded=>{
+      prompt.classList.toggle("expanded",expanded);
+      toggle.setAttribute("aria-expanded",String(expanded));
+      toggle.textContent=expanded ? "Show less" : "Show full message";
+    };
+    expand(!!previous?.querySelector(".schedule-prompt.expanded"));
+    toggle.onclick=()=>expand(!prompt.classList.contains("expanded"));
     const next=document.createElement("time");
     next.dateTime=new Date(row.nextAt).toISOString();
     next.title=localFormat.format(row.nextAt);
     next.tabIndex=0;
     next.dataset.action="time";
-    const recurrence=row.cron ? " · cron "+row.cron+" (local time)" : row.remaining>1 ? " · every "+row.intervalMinutes+" min" : "";
+    const repeat=!row.cron && row.remaining>1 ? " · every "+row.intervalMinutes+" min" : "";
     const count=row.remaining===null ? "Until cancelled" : row.remaining+" run"+(row.remaining===1 ? "" : "s")+" remaining";
-    details.append(title,prompt,location,node("small",count+recurrence));
+    details.append(title,prompt,toggle,location,node("small",count+repeat));
+    if (row.cron) {
+      const timing=recurrence(row.cron);
+      timing.open=!!previous?.querySelector(".agenda-cron[open]");
+      details.append(timing);
+    }
     const editButton=node("button","Edit");
     editButton.setAttribute("aria-label","Edit follow-up");
     editButton.type="button";
@@ -146,8 +195,10 @@
       const focused=document.activeElement;
       const id=focusId ?? focused.closest("li")?.dataset.scheduleId;
       const kind=focusAction ?? (focused.closest(".agenda-menu") ? "more" : focused.dataset.action);
-      list.replaceChildren(...rows.map(makeRow));
+      const previous=new Map(Array.from(list.children,li=>[li.dataset.scheduleId,li]));
+      list.replaceChildren(...rows.map(row=>makeRow(row,previous.get(row.id))));
       updateTimes();
+      updatePreviews();
       if (id) {
         const row=Array.from(list.children).find(li=>li.dataset.scheduleId===id);
         (Array.from(row?.querySelectorAll("[data-action]") || []).find(control=>control.dataset.action===kind) || refresh).focus();
@@ -165,7 +216,7 @@
   }
   function showList() {
     form.hidden=true;
-    list.hidden=false;
+    agenda.hidden=false;
     refresh.hidden=false;
     selected=undefined;
   }

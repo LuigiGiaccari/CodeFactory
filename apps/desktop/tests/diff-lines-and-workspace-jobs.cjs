@@ -37,7 +37,7 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     const earlier=new Date(Date.parse(startedAt)-2000).toISOString();
     await fs.mkdir(previous);
     await fs.writeFile(path.join(previous,"request.json"),JSON.stringify({id:previousId,startedAt:earlier,command:"check-release",args:["harbor"]}));
-    await fs.writeFile(path.join(previous,"state.json"),JSON.stringify({state:"failed",updatedAt:earlier,exitCode:1,output:"Earlier release probe"}));
+    await fs.writeFile(path.join(previous,"state.json"),JSON.stringify({state:"succeeded",updatedAt:earlier,exitCode:0,output:"Earlier release probe"}));
     const {retainedJobLog}=await import("../../../packages/engine/job-log.js");
     const retained=retainedJobLog();
     retained.append(Buffer.from("Gate failed: HARBOR-007\n"));
@@ -137,6 +137,23 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await page.locator("#workspaceJobOutput").filter({hasText:"Earlier release probe"}).waitFor();
     await row.getByRole("button",{name:/Open output/}).click();
     await page.locator("#workspaceJobOutput").filter({hasText:"Failed release probe"}).waitFor();
+    assert.equal(await row.getByRole("button").getAttribute("aria-current"),"true");
+    assert.equal(await jobs.locator("[aria-current=true]").count(),1);
+    await row.locator("svg[data-status=failed]").waitFor();
+    await jobs.locator("svg[data-status=complete]").waitFor();
+    const output=page.locator("#workspaceJobOutput"), back=page.getByRole("button",{name:"Back to jobs"});
+    const listBox=await page.locator("#workspaceJobList").boundingBox();
+    assert.ok(listBox.x+listBox.width<=(await output.boundingBox()).x);
+    await resize(500,540);
+    assert.ok(await row.isHidden());
+    assert.ok((await output.boundingBox()).height>=200,"Narrow windows must leave room to read output");
+    await back.press("Enter");
+    await row.waitFor();
+    assert.ok(await row.getByRole("button").evaluate(button=>button===document.activeElement));
+    await row.getByRole("button").press("Enter");
+    await output.waitFor();
+    assert.ok(await back.evaluate(button=>button===document.activeElement));
+    await resize(1280,800);
     await page.locator("#workspaceJobFind").click();
     const query=page.locator("#workspaceJobQuery"), count=page.locator("#workspaceJobMatch");
     await query.fill("harbor-007");
@@ -147,6 +164,10 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await page.locator("#workspaceJobPrevious").click();
     await count.getByText("Match 2 of 2",{exact:true}).waitFor();
     assert.equal(await mark.innerText(),"harbor-007");
+    assert.ok(await mark.evaluate(el=>{
+      const bounds=el.parentElement.getBoundingClientRect(), selected=el.getBoundingClientRect();
+      return bounds.top<=selected.top && selected.bottom<=bounds.bottom;
+    }),"The selected result must be visible within a long excerpt");
     await page.locator("#workspaceJobNext").click();
     await count.getByText("Match 1 of 2",{exact:true}).waitFor();
     await query.fill("missing from retained output");
