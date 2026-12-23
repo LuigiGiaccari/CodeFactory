@@ -210,7 +210,7 @@ codefactory permissions --workspace . --session <id> --auto-approve none
 
 ### Connect Azure DevOps
 
-Open **Settings → Azure DevOps** in Desktop or **Azure DevOps** beside the profile controls in VS Code. Enter your HTTPS collection URL (including the collection path for Azure DevOps Server), choose a sign-in method and save. **Test saved connection** checks the identity returned by the server. An optional default project and repository support chats outside an ADO checkout. In a checkout, the engine matches the Git remote to a saved connection. For multiple matches, name the connection, project and repository in your request.
+Open **Settings → Azure DevOps** in Desktop or **Conversation actions → Azure DevOps** in VS Code. Enter your HTTPS collection URL (including the collection path for Azure DevOps Server), choose a sign-in method and save. **Test saved connection** checks the identity returned by the server. An optional default project and repository support chats outside an ADO checkout. In a checkout, the engine matches the Git remote to a saved connection. For multiple matches, name the connection, project and repository in your request.
 
 **Personal access token** reads `AZURE_DEVOPS_PAT` by default on Windows or Linux. To use an existing variable with a different name, enter its name in **PAT environment variable**. Launch the client from an environment that has the token. **Windows integrated** uses the Windows account running CodeFactory. The connection uses the system's HTTPS trust and the configured REST API version (default 7.1). Settings are shared by clients using the same CodeFactory user data directory.
 

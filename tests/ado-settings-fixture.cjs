@@ -1,7 +1,7 @@
 const assert=require("node:assert/strict");
 
 exports.verify=async function verify(page,desktop=false) {
-  if (desktop) await page.locator("#settingsToggle").click();
+  await page.locator(desktop ? "#settingsToggle" : "#moreActions").click();
   await page.locator("#adoSettings").click();
   const dialog=page.locator("#adoDialog");
   await dialog.locator("#adoFields:enabled").waitFor();

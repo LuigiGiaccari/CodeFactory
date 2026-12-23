@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src {{source}}; style-src {{source}}; img-src data:">
 <title>CodeFactory</title><link rel="stylesheet" href="{{css}}"><link rel="stylesheet" href="{{transcriptCss}}"></head>
-<body><header><strong>CodeFactory</strong><div class="profile-actions"><button id="setup">Choose profile</button><button id="routerSettings" type="button" aria-haspopup="dialog" aria-controls="routerDialog" disabled>Router settings</button><button id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers</button><button id="adoSettings" type="button" aria-haspopup="dialog" aria-controls="adoDialog" disabled>Azure DevOps</button></div></header>
+<body><header><strong>CodeFactory</strong><div class="profile-actions"><button id="setup">Choose profile</button><button id="routerSettings" type="button" aria-haspopup="dialog" aria-controls="routerDialog" disabled>Router settings</button><button id="mcpSettings" type="button" aria-haspopup="dialog" aria-controls="mcpDialog" disabled>MCP servers</button></div></header>
 <main class="editor-chat"><div class="editor-conversation"><div class="chat-toolbar"><div class="tools"><button id="chooseWorkspace">Workspace</button><span id="location"></span><select id="presets" aria-label="Routing profile"><option value="">Default routing profile</option></select><button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog">Automatic model</button></div>
 <div class="tools"><select id="sessions" aria-label="Saved conversations"><option value="">Conversations</option></select>
   <div class="chat-action-icons" role="group" aria-label="Current conversation">
@@ -21,6 +21,7 @@
   <button id="manageSchedule" type="button" aria-haspopup="dialog" aria-controls="scheduleDialog" aria-description="Schedule a text follow-up for this conversation. Attachments stay in your draft." hidden>Scheduled follow-up</button>
   <button id="jobs" hidden>Background jobs</button><button id="mail" hidden>Conversation messages</button><button id="restart" hidden>Restart or summarize from a message</button>
   <button id="rules">Instructions</button><button id="memory">Memory</button><button id="trees">Worktrees</button>
+  <button id="adoSettings" type="button" aria-haspopup="dialog" aria-controls="adoDialog" disabled>Azure DevOps</button>
   <button id="gitReview" type="button">Review Git changes</button>
   <button id="compact" aria-description="Summarize older messages for the model’s next request. You can still read the full conversation." hidden>Compact context</button><button id="report" hidden>Report conversation</button>
 </div></div>
