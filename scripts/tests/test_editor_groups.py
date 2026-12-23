@@ -76,7 +76,10 @@ class InstalledEditorGroups(unittest.TestCase):
                     main.__globals__, ROOT=root, CHECKS=("vscode",), command=command, inspect_package=lambda *args: "test-digest"
                 ):
                     self.assertEqual(main(), int(failure is not None))
-                    self.assertEqual(launches, [("workflows", 1350), ("language", 660)])
+                    runner = self.main.__globals__
+                    overhead = runner["INSTALL_WALL_SECONDS"] + 60
+                    self.assertEqual(launches, [("workflows", overhead + runner["WORKFLOW_WALL_SECONDS"]),
+                                                ("language", overhead + runner["OTHER_GROUP_SECONDS"])])
                     receipt, = root.glob("dist/pr-checks/test-head/*/results.json")
                     self.assertEqual(json.loads(receipt.read_text())["checks"], {"vscode": "failure" if failure else "success"})
                     receipt.unlink()
