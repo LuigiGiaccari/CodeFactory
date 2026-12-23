@@ -338,16 +338,18 @@ for (const mode of ["exit","restart","background job"]) test("Windows update han
   owner.stderr.on("data", chunk => failures.push(chunk));
   const closed = once(owner, "close");
   try {
-    assert.equal(await hasUpdateWorker(destination),!!worker);
     await Promise.race([once(owner.stdout, "data"), closed.then(async () => {
       const result = await fs.readFile(resultFile, "utf8").catch(() => "");
       throw Error(failures.join("") + result);
     })]);
+    assert.equal(await hasUpdateWorker(destination),!!worker);
     if (!worker) assert.equal(await fs.readFile(executable, "utf8"), "old application");
     owner.stdin.end(restart ? "restart" : "exit");
     assert.equal((await closed)[0], 0);
     let result;
-    for (let i = 0; i < 200; ++i) {
+    // The installer can wait 15 seconds for Electron children before publishing the receipt.
+    const receiptDeadline = performance.now() + 30_000;
+    while (performance.now() < receiptDeadline) {
       try { result = JSON.parse(await fs.readFile(resultFile, "utf8")); break; }
       catch (error) { if (error.code !== "ENOENT") throw error; }
       await delay(50);
