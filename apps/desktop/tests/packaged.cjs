@@ -77,6 +77,9 @@ async function checkComposerLayout(app, page) {
           return rect.y+rect.height/2;
         }));
       assert.ok(Math.max(...centers)-Math.min(...centers)<1, "Primary composer row wrapped at "+size.join("×"));
+      const usage=await toolbar.locator("#openInsights,#editConversationBudget").evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));
+      assert.equal(usage.length,2);
+      assert.ok(usage[0].width>0 && usage[0].right<=usage[1].left && usage[1].right<=size[0],"Context and budget fit beside each other");
       if (size[0]===460 || size[0]===1180) {
         const options=page.locator("#writingTools");
         await options.focus();
@@ -225,10 +228,15 @@ async function main() {
     await page.getByRole("button",{name:"Report a bug",exact:true}).click();
     await page.locator("#diagnosticSummary").filter({hasText:/Latest turn completed/}).waitFor();
     assert.equal(await page.locator("#includeTranscript").isChecked(), false);
+    const filing=page.locator("#reportFiling");
+    assert.ok(await filing.locator("#automaticIssues").isHidden());
+    await filing.locator("summary").click();
+    assert.ok(await filing.locator("#automaticIssues").isVisible());
     await page.locator("#description").fill("Review the displayed answer.");
     await page.getByRole("button", { name: "Save local report" }).click();
     const form = page.locator("#reportDialog[open]");
     await form.locator("#localReportPath").waitFor();
+    assert.ok(await form.locator(".report-receipt #openLocalReport").isVisible());
     const reportFile = await form.locator("#localReportPath").textContent();
     assert.equal(path.dirname(reportFile),path.join(home,"reports"));
     assert.equal(path.extname(reportFile),".json");

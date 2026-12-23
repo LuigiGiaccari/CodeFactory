@@ -144,6 +144,8 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
       const focusNext = append && document.activeElement === more;
       if (!append) chats.replaceChildren();
       const prefixes = !query && conversationTitlePrefixes(sessions.map(chat=>chat.title || "Untitled conversation"));
+      // The Folders section above already identifies a project's only location.
+      const sharedFolder = project.folders.length === 1 && result.locations.length === 1 ? project.folders[0] : undefined;
       for (const chat of sessions) {
         const title = chat.title || "Untitled conversation";
         const owner = chat.projectId === undefined ? project.id : chat.projectId;
@@ -159,10 +161,12 @@ function createProjectsPane(by, api, showProjects, openChat, renameButton, actio
         }
         button.dataset.chat = chat.sessionId;
         button.dataset.key = JSON.stringify([owner,chat.folder,chat.treeId,chat.sessionId,chat.index]);
-        const folder = document.createElement("small");
-        folder.textContent = locationLabel(chat);
         button.title = title + "\n" + chat.folder;
-        button.append(folder);
+        if (chat.folder !== sharedFolder || chat.treeId) {
+          const folder = document.createElement("small");
+          folder.textContent = locationLabel(chat);
+          button.append(folder);
+        }
         showSidebarPin(button,chat.pinned);
         showSidebarUnread(button,chat.unread);
         const actions = actionsButton({...chat,projectId:owner},"project");

@@ -166,6 +166,11 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     assert.ok(recipientId && senderId && recipientId!==senderId);
     await focusSender();
     await clickTool(sender,"#mail");
+    const newMessage=sender.locator("#newMail");
+    if (await newMessage.isVisible()) {
+      assert.ok(await sender.locator("#mailText").isHidden());
+      await newMessage.click();
+    }
     assert.equal(await sender.locator("#recipient").inputValue(),"");
     assert.ok(await sender.locator("#sendMail").isDisabled());
     await sender.locator("#recipient").selectOption(recipientId);
@@ -177,6 +182,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await clickTool(recipient,"#mail");
     await recipient.locator("#inbox").getByText(note,{exact:false}).waitFor();
     const address=recipient.locator("#recipient"), text=recipient.locator("#mailText");
+    if (await recipient.locator("#newMail").isVisible()) await recipient.locator("#newMail").click();
     await text.fill("Draft for another conversation");
     assert.ok(await recipient.locator("#sendMail").isDisabled());
     const respond=recipient.locator("#inbox article").filter({hasText:note}).getByRole("button",{name:/^Reply to /});
@@ -215,6 +221,7 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     await switchWriter(recipientId);
     assert.equal(await address.inputValue(),senderId);
     assert.equal(await text.inputValue(),"Draft reply to the sender");
+    if (await recipient.locator("#newMail").isVisible()) await respond.click();
     await address.selectOption("");
     assert.equal(await text.inputValue(),"Draft for another conversation");
     await recipient.locator("#closeMail").click();

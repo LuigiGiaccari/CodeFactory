@@ -36,18 +36,30 @@ module.exports = async function verifyWorkbench(app, page) {
   }
   // Related conversations must stay distinguishable at the narrow size.
   const suffixes = ["refunds","credits","taxes","fixtures"];
-  await app.evaluate(({BrowserWindow},suffixes)=>{
+  const showTabs = (states=[]) => app.evaluate(({BrowserWindow},{suffixes,states})=>{
     const target = BrowserWindow.getAllWindows().find(win=>win.webContents.getURL().endsWith("/index.html"));
-    const tabs = suffixes.map((suffix,id)=>({id:id+1,title:"December invoice reconciliation — "+suffix}));
+    const tabs = suffixes.map((suffix,id)=>({id:id+1,title:"December invoice reconciliation — "+suffix,...states[id]}));
     target.webContents.send("codefactory:response",{type:"conversationTabs",tabs,current:4,active:4});
-  },suffixes);
+  },{suffixes,states});
+  await showTabs();
   const tabs=page.locator("#openConversationTabs [role=tab]");
   await tabs.nth(3).getByText("fixtures",{exact:true}).waitFor();
+  const statusTabs=page.locator("#openConversationTabs > :is(.draft-tab,.unread,.running)");
+  assert.equal(await statusTabs.count(),0);
   for (const [index,suffix] of suffixes.entries()) {
     const tab=tabs.nth(index);
     assert.equal(await tab.getAttribute("aria-label"),"December invoice reconciliation — "+suffix);
     assert.ok(await tab.getByText(suffix,{exact:true}).evaluate(label=>label.clientWidth >= label.scrollWidth));
   }
+  await showTabs([{draft:true},{markedUnread:true},{running:true},{draft:true,unreadIndex:0}]);
+  await page.locator('#openConversationTabs > .unread.draft-tab[data-id="4"]').waitFor();
+  assert.equal(await statusTabs.count(),4);
+  assert.ok(await tabs.nth(0).locator(".tab-draft-glyph").isVisible());
+  assert.ok(await tabs.nth(0).locator(".tab-chat-glyph").isHidden());
+  assert.ok(await tabs.nth(3).locator(".tab-draft-glyph").isVisible());
+  assert.ok(await tabs.nth(3).locator(".tab-chat-glyph").isVisible());
+  await showTabs();
+  await statusTabs.first().waitFor({state:"detached"});
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(960,720));
   await page.waitForFunction(()=>innerWidth===960);
   await page.keyboard.press("Control+Shift+f");

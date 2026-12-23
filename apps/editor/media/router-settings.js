@@ -1,9 +1,10 @@
-function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
+function routerSettingsControls(by, post, estimateDraft, confirmDiscard, desktop) {
   const trigger = by("routerSettings"), dialog = by("routerDialog"), preset = by("routerPreset");
   const list = by("routerOrder"), candidate = by("routerCandidate"), status = by("routerStatus");
   const suggestion = by("suggestionModel"), target = by("routerTarget");
   const close = by("routerClose"), save = by("routerSave"), reload = by("routerReload");
   const mode = by("routerOrderMode"), first = by("routerFirst"), up = by("routerUp"), down = by("routerDown"), remove = by("routerRemove");
+  const rowActions = desktop && by("routerMoves");
   let selectedModel;
   let conversationKey, ready = false, running = false, sequence = 0, pending;
   let catalog = new Map(), presetLabels = new Map(), profiles = [], selected, orders;
@@ -67,7 +68,10 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
       pick.type = "radio";
       pick.name = "routerSelectedModel";
       pick.checked = id === selectedModel;
-      pick.onchange = () => selectModel(id);
+      pick.onchange = () => {
+        selectModel(id);
+        if (rowActions) item.append(rowActions);
+      };
       if (pick.checked) active = pick;
       rank.className = "router-rank";
       rank.textContent = String(index + 1);
@@ -86,6 +90,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
       tier.textContent = price === "paid" ? "Paid" : price === "free" ? "Free" : "";
       row.append(pick,rank,info,tier);
       item.append(row);
+      if (rowActions && pick.checked) item.append(rowActions);
       list.append(item);
     });
     const available = modelGroup().pool.filter(id => !order.includes(id));
@@ -110,6 +115,7 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
     orders[target.value] = order;
     render();
     if (action.disabled) list.querySelector("input:checked")?.focus();
+    else if (rowActions) action.focus();
   }
   first.onclick = () => reorder(first,0);
   up.onclick = () => reorder(up,-1);
@@ -170,6 +176,10 @@ function routerSettingsControls(by, post, estimateDraft, confirmDiscard) {
     selected = undefined;
     pending = undefined;
     target.value = "conversation";
+    if (desktop) {
+      by("routerDetails").open = false;
+      by("routerSuggestions").open = false;
+    }
     preset.replaceChildren();
     dialog.showModal();
     request(false);
