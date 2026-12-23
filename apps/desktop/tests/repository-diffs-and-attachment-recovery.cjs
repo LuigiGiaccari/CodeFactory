@@ -176,7 +176,12 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await page.locator("#projectDiffRefresh").click();
     await page.locator("#projectDiffRaw").waitFor();
     await position.getByText("Change 2 of 2",{exact:true}).waitFor();
+    assert.equal(await page.locator("#diffGroup-staged").textContent(),"Staged (2)");
+    assert.equal(await page.locator('#projectDiffList [aria-current="true"]').getAttribute("data-path"),"tide-log.txt");
+    assert.equal(await page.locator("#projectDiffRaw").textContent(),raw);
     await page.locator("#projectDiffRawToggle").click();
+    assert.equal(await page.locator("#projectDiffReview .diff-section[data-current] .diff-hunk").textContent(),
+      await page.locator("#projectDiffReview .diff-hunk").last().textContent());
     await page.locator("#diffHunkPrevious").click();
     await position.getByText("Change 1 of 2",{exact:true}).waitFor();
     await add.first().click();
