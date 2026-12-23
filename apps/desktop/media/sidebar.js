@@ -1204,8 +1204,8 @@
       // Only the leading part shrinks in compact windows. Keep the complete
       // title in the DOM for renaming, reports and assistive technology.
       if (name.length > 22) {
-        const words = name.match(/\s\S{1,12}(?:\s\S{1,7})?$/u)?.[0];
-        const end = words && words.length <= 15 ? words : Array.from(name).slice(-10).join("");
+        const words = name.slice(-17).match(/\s\S+(?:\s\S+)?$/u)?.[0];
+        const end = words || Array.from(name).slice(-10).join("");
         const start = document.createElement("span");
         start.textContent = name.slice(0,-end.length);
         heading.replaceChildren(start,end);
