@@ -362,4 +362,35 @@ async function previewFile(workspace, ref, atLine, readTextPage, page) {
   } catch (error) { throw readableError(error, "This file no longer exists in the workspace."); }
 }
 
-module.exports = {listDirectory, previewFile, findFiles, findText, resolveLocations, searchRepositories,findInRepositories};
+async function treeOperation(workspace, request, services) {
+  const {command, ref, directory, source, name} = request;
+  const item = await locate(workspace, ref, directory === true);
+  const parent = directory ? item.file : path.dirname(item.file);
+  if (command === "reveal") return services.reveal(item.file);
+  if (command === "terminal") return services.terminal(parent);
+  if (command === "attach") return services.attach(item.file);
+  if (command === "path" || command === "relative") return services.copyText(command === "path" ? item.file : ref || ".");
+  if (request.repository) throw Error("Chat folders are read-only.");
+  if (command === "delete" && ref) return services.trash(item.file);
+  if (typeof name !== "string" || !allowedName(name)) throw Error("Enter a valid file or folder name.");
+  const destination = path.join(command === "rename" ? path.dirname(item.file) : parent, name);
+  if (command === "newFile") return fs.writeFile(destination, "", {flag:"wx"});
+  if (command === "newFolder") return fs.mkdir(destination);
+  if (await fs.lstat(destination).then(()=>true,error=>{if(error.code==="ENOENT") return false; throw error;}))
+    throw Error("A file or folder with that name already exists.");
+  if (command === "rename" && ref) return fs.rename(item.file,destination);
+  if (!["copy","move"].includes(command) || !source?.ref) throw Error("Choose a file or folder to paste.");
+  const original = await locate(workspace,source.ref,source.directory === true);
+  const relative = path.relative(original.file,destination);
+  if (!relative || (!relative.startsWith(".."+path.sep) && relative !== ".." && !path.isAbsolute(relative)))
+    throw Error("Choose a destination outside the copied folder.");
+  if (command === "move") return fs.rename(original.file,destination);
+  await fs.cp(original.file,destination,{recursive:true,force:false,errorOnExist:true,
+    filter: async file => {
+      const child = path.relative(original.file,file);
+      if (child) await locate(workspace,source.ref+"/"+child.split(path.sep).join("/"),(await fs.lstat(file)).isDirectory());
+      return true;
+    }});
+}
+
+module.exports = {treeOperation,listDirectory, previewFile, findFiles, findText, resolveLocations, searchRepositories,findInRepositories};

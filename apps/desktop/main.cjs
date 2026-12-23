@@ -592,6 +592,16 @@ async function initialize() {
     const workspace = publishedWorkspace(chat);
     if (!workspace || !request || request.workspaceKey !== chat.workspaceKey)
       throw Error("Choose a workspace to browse its files.");
+    if (request.action === "treeOperation") {
+      const entry = request.repository && await readRepository(chat,workspace,request);
+      if (publishedWorkspace(chat)!==workspace || request.workspaceKey!==chat.workspaceKey) throw Error("The workspace changed.");
+      await require("./workspace-files.cjs").treeOperation(entry?.root || workspace,request,{
+        trash:file=>shell.trashItem(file), reveal:file=>shell.showItemInFolder(file),
+        terminal:openProjectTerminal, copyText:value=>clipboard.writeText(value),
+        attach:file=>chat.host.attachDroppedFiles([file],request.conversationKey)
+      });
+      return;
+    }
     if (request.action === "addDiffHunk") {
       if (!request.conversationKey || request.conversationKey !== chat.host.selectionTarget() ||
           request.sessionId !== chat.host.activeSession())

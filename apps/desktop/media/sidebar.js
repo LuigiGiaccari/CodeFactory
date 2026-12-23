@@ -1787,6 +1787,70 @@
     }
     markEditedRows();
   }
+  let treeClipboard;
+  function showTreeActions(ref = "", directory = true) {
+    const menu = by("treeActions"), commands = by("treeCommands");
+    const scope = workspaceKey, repository = treeRepository, sessionId = fileSessionId;
+    const valid = () => scope === workspaceKey && repository === treeRepository && sessionId === fileSessionId;
+    const base = ref.split("/").pop();
+    const folder = directory ? ref : ref.split("/").slice(0,-1).join("/");
+    commands.replaceChildren();
+    function action(label,run,enabled=true) {
+      const control = button(label,async () => {
+        menu.close();
+        try { if (valid()) await run(); }
+        catch (error) { treeNotice.hidden=false; treeNotice.textContent=errorText(error); }
+      });
+      control.disabled=!enabled;
+      commands.append(control);
+    }
+    async function perform(command,extra={}) {
+      if (!valid()) return;
+      await api.files({action:"treeOperation",command,ref,directory,workspaceKey:scope,repository,sessionId,
+        conversationKey,...extra});
+      if (valid()) await reloadTree(false);
+    }
+    async function edit(label,command,value="",source) {
+      const dialog=by("treeEdit"), input=by("treeName");
+      by("treeEditLabel").textContent=label;
+      input.hidden=command==="delete";
+      input.required=!input.hidden;
+      input.value=value;
+      dialog.returnValue="";
+      const closed=new Promise(resolve=>dialog.addEventListener("close",resolve,{once:true}));
+      dialog.showModal();
+      if (!input.hidden) { input.focus(); input.select(); }
+      await closed;
+      if (dialog.returnValue!=="ok") return;
+      await perform(command,{name:input.value,source});
+      if (command==="move") treeClipboard=undefined;
+    }
+    if (!repository) {
+      action("New file…",()=>edit("New file name","newFile"));
+      action("New folder…",()=>edit("New folder name","newFolder"));
+      if (ref) for (const [label,command] of [["Cut","move"],["Copy","copy"]])
+        action(label,()=>{treeClipboard={scope,ref,directory,command};});
+      const source=treeClipboard;
+      action("Paste…",()=>edit("Paste as",source.command,source.ref.split("/").pop(),source),source?.scope===scope);
+      if (ref) {
+        action("Rename…",()=>edit("Rename "+base,"rename",base));
+        action("Delete…",()=>edit("Move "+base+" to trash?","delete"));
+      }
+    }
+    action("Reveal in File Explorer",()=>perform("reveal"));
+    action("Open in terminal",()=>perform("terminal"));
+    action("Find in folder…",()=>{
+      by("sideFindText").click();
+      by("fileTextRepository").value=repository;
+      by("fileTextFolder").value=folder;
+      by("fileTextFolder").dispatchEvent(new Event("input"));
+    });
+    action("Add to chat",()=>perform("attach"));
+    action("Copy path",()=>perform("path"));
+    action("Copy relative path",()=>perform("relative"));
+    menu.showModal();
+  }
+  by("treeRootActions").onclick=()=>showTreeActions();
   function fileEntry(entry) {
     const item = document.createElement("li");
     const directory = entry.kind === "directory";
@@ -1808,6 +1872,10 @@
     });
     row.dataset.path = entry.path;
     row.title = entry.path;
+    row.addEventListener("contextmenu",event=>{
+      event.preventDefault();
+      showTreeActions(entry.path,directory);
+    });
     if (!directory) markEdited(row);
     if (directory) row.setAttribute("aria-expanded", "false");
     if (!directory && repository === selectedRepository && entry.path === selectedFile) row.setAttribute("aria-current", "true");
