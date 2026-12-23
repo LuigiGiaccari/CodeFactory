@@ -966,13 +966,13 @@ body #actPermissions[data-automatic="true"]::before { content:none }
   .composer-options { padding-inline-start:3px; gap:2px }
   #attachToggle, #writingTools { min-width:30px; min-height:30px; justify-content:center }
   .composer-actions .toolbar-label, #writingTools .disclosure-arrow, #send kbd { display:none }
-  #models[data-compact]:not([data-compact=""]) { width:max-content; font-size:0 }
+  #models[data-compact]:not([data-compact=""]) { width:6.5rem; font-size:0 }
   #models[data-compact]:not([data-compact=""])::before { content:attr(data-compact) / ""; font:500 .8rem/1 var(--ui) }
   #models[data-compact]:not([data-compact=""]) #modelLabel { display:none }
   #writingTools::before { content:"⋯" / ""; font:600 1.1rem/1 var(--ui) }
   #send, #cancel { min-width:48px; padding-inline:7px }
 }
-@container composer-toolbar (max-width:40rem) {
+@container composer-toolbar (max-width:43rem) {
   #openInsights .context-prefix { display:none }
 }
 @container composer-toolbar (max-width:30rem) {
