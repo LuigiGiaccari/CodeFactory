@@ -37,6 +37,7 @@ module.exports=async function verifyQueuedTab({app,page,root,receipt,choose,fini
   await saved.click();
   await page.locator("#pendingTurns .queue-summary").filter({hasText:"Review the saved follow-up."}).click();
   assert.equal(await page.locator("#followupQueueState").textContent(),"Paused");
+  await page.locator("#pendingTurns").getByRole("button",{name:"1 file",exact:true}).click();
   await page.getByRole("button",{name:"Preview receipt.txt",exact:true}).click();
   await page.locator("#queuePreviewText").getByText("replaced after queuing",{exact:true}).waitFor();
   await page.locator("#queuePreviewDialog").getByRole("button",{name:"Close"}).click();

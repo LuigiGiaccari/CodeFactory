@@ -93,13 +93,17 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   }
   await page.getByRole("button",{name:"Preview swatch.js · lines 2–2"}).press("Enter");
   await review.locator("#attachmentText").getByText(sample.selected,{exact:true}).waitFor();
-  const listbox=review.getByRole("listbox",{name:"Attachments for the next message"});
-  assert.deepEqual(await listbox.locator("option").allTextContents(),["swatch.js · lines 2–2","swatch.png"]);
+  const choices=review.getByRole("radiogroup",{name:"Attachments for the next message"});
+  const excerpt=choices.getByRole("radio",{name:"swatch.js · lines 2–2",exact:true});
+  const swatch=choices.getByRole("radio",{name:"swatch.png",exact:true});
+  assert.equal(await choices.getByRole("radio").count(),2);
+  assert.ok(await excerpt.isChecked());
   assert.equal(await review.locator("#removeAttachment").getAttribute("aria-label"),"Remove swatch.js · lines 2–2");
-  await listbox.press("ArrowDown");
+  await excerpt.press("ArrowDown");
   await page.waitForFunction(()=>document.querySelector("#attachmentImage").naturalWidth===2);
+  assert.ok(await swatch.isChecked());
   assert.equal(await review.locator("#selectedAttachmentName").textContent(),"swatch.png");
-  await listbox.press("ArrowUp");
+  await swatch.press("ArrowUp");
   await review.locator("#attachmentText").getByText(sample.selected,{exact:true}).waitFor();
   assert.equal((await review.locator("#attachmentText").textContent()).includes(sample.outside),false);
   await review.locator("#closeAttachments").click();
@@ -161,6 +165,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   assert.ok(await page.locator("#attachmentMessageHint").isHidden());
   assert.equal(await prompt.evaluate(node => node === document.activeElement),true);
   assert.equal(calls.length,before+1,"Attaching and selecting a compatible model does not send");
+  await waitIdle(page);
   await prompt.press("Control+Enter");
   await page.getByText(sample.imageOnlyAnswer,{exact:true}).waitFor();
   await waitIdle(page);

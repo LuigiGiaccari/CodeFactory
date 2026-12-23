@@ -883,7 +883,7 @@ test("Desktop preserves paused edits, queue order and the composer across conver
   const rows=()=>ui.get("pendingTurns").children;
   const summary=i=>rows()[i].children[0];
   const label=i=>summary(i).children[1].textContent;
-  const action=(i,name)=>rows()[i].children.at(-1).children.find(button=>button.textContent===name);
+  const action=(i,name)=>rows()[i].children.at(-1).children.find(button=>button["aria-label"]===name || button.textContent===name);
   function settle(outcome="complete") {
     ui.receive({type:"finished",outcome});
     ui.receive({type:"runSettled",outcome,conversationKey:"task"});

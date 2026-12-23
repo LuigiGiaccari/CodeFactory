@@ -21,7 +21,7 @@ function editedQueueText(raw,display,selection,pasted) {
 
 function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,resume,sendNext,currentText,fileScope,queueWithFiles,continueQueue}) {
   const list = by("pendingTurns"), header = by("followupQueueHeader"), toggle = by("pauseFollowups");
-  let key, paused = false, expanded, edit, state, lastRender, working=false, scopeGeneration=0;
+  let key, paused = false, expanded, expandedFiles, edit, state, lastRender, working=false, scopeGeneration=0;
   const controls = new Map();
   function store(suffix,value) {
     if (key) saveDraft(key+suffix,value);
@@ -43,6 +43,7 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
         edit = saved;
     } catch { /* Older drafts have no pending edit. */ }
     expanded = edit?.id;
+    expandedFiles = undefined;
     lastRender = undefined;
   }
   const pickers=[["queueWithFiles","attach","Add files…"],["queueWithImage","attachImage","Add image…"],
@@ -217,7 +218,15 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
         } else setItems(getItems().map(other=>other.id===item.id ? {...other,fileScope:item.fileScope,attachments:item.attachments,problem:undefined} : other));
       }
     } catch (error) {if (generation===scopeGeneration) by("status").textContent=error.message;}
-    finally {working=false;render(state);continueQueue();}
+    finally {
+      working=false;
+      render(state);
+      if (!creating && generation===scopeGeneration && document.activeElement===document.body && getItems().some(other=>other.id===item.id)) {
+        const target=action==="attachmentPreview" ? "preview-"+attachmentId : action==="removeAttachment" ? "files" : "attach-menu";
+        focus(item.id,target);
+      }
+      continueQueue();
+    }
   }
   for (const [id,type] of pickers) by(id).onclick=()=>manageFiles(type);
   function setPaused(next) {
@@ -276,7 +285,7 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
     state = next;
     const {revision,busy,held,runningKey,canSend,canQueue} = state;
     const availableScope=fileScope();
-    const signature = [revision,busy,held,runningKey,canSend,canQueue,availableScope,paused,expanded,edit?.id,working];
+    const signature = [revision,busy,held,runningKey,canSend,canQueue,availableScope,paused,expanded,expandedFiles,edit?.id,working];
     if (lastRender?.every((value,i) => value === signature[i])) return;
     lastRender = signature;
     for (const [id,ordinary] of pickers) {
@@ -303,6 +312,7 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
       const summary = action(item.id,"summary","",() => {
         if (edit) return;
         expanded = open ? undefined : item.id;
+        expandedFiles = undefined;
         render(state);
         focus(item.id,"summary");
       });
@@ -315,13 +325,22 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
       text.className = "queue-preview";
       text.textContent = (liveSteer ? "Steering pending · " : "") + item.text;
       summary.append(position,text);
-      if (item.attachments?.length) {
-        const count=document.createElement("span");
-        count.className="queue-file-count";
-        count.textContent=item.attachments.length+(item.attachments.length===1 ? " file" : " files");
-        summary.append(count);
-      }
+      summary.title=item.text;
       li.append(summary);
+      if (item.attachments?.length) {
+        const label=item.attachments.length+(item.attachments.length===1 ? " file" : " files");
+        const count=action(item.id,"files",label,()=>{
+          expandedFiles=expandedFiles===item.id ? undefined : item.id;
+          expanded=item.id;
+          render(state);
+          focus(item.id,"files");
+        });
+        count.className="queue-file-count";
+        count.disabled=!!edit || liveSteer;
+        count.title="Show or hide attached files";
+        count.setAttribute("aria-expanded",String(expandedFiles===item.id && open && !editing));
+        li.append(count);
+      }
       if (item.problem) {
         const note=document.createElement("small");
         note.className="queue-problem";
@@ -362,7 +381,7 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
         li.append(input);
         actions.append(save,action(item.id,"cancel","Cancel",() => finishEdit(false)));
       } else if (!liveSteer) {
-        if (item.attachments?.length) {
+        if (item.attachments?.length && expandedFiles===item.id) {
           const files=document.createElement("div");
           files.className="queue-files";
           for (const ref of item.attachments) {
@@ -378,22 +397,37 @@ function createDesktopFollowupQueue(by, {readDraft,saveDraft,getItems,setItems,r
           li.append(files);
         }
         const rank = queued.indexOf(item);
-        const up = action(item.id,"up","Move up",() => move(item,-1));
-        const down = action(item.id,"down","Move down",() => move(item,1));
+        const up = action(item.id,"up","↑",() => move(item,-1));
+        const down = action(item.id,"down","↓",() => move(item,1));
+        up.setAttribute("aria-label",up.title="Move up");
+        down.setAttribute("aria-label",down.title="Move down");
         up.disabled = rank <= 0; down.disabled = rank < 0 || rank === queued.length-1;
         const change = action(item.id,"edit","Edit",() => startEdit(item));
         change.title = "Edit follow-up and pause automatic sending";
         actions.append(change,up,down);
-        for (const [,type,label] of pickers) actions.append(action(item.id,type,label,()=>manageFiles(type,item)));
+        const menu=document.createElement("div"), attach=action(item.id,"attach-menu","Attach ▾");
+        attach.setAttribute("aria-label","Attach to follow-up");
+        menu.className="queue-attach-menu workbench-menu";
+        menu.popover="auto";
+        menu.setAttribute("role","group");
+        menu.setAttribute("aria-label","Attach to follow-up");
+        attach.popoverTargetElement=menu;
+        for (const [,type,label] of pickers) menu.append(action(item.id,type,label,()=>{
+          menu.hidePopover();
+          void manageFiles(type,item);
+        }));
+        actions.append(attach,menu);
         if (index === 0 && !busy && canSend) actions.append(action(item.id,"send","Send next",sendNext));
-        actions.append(action(item.id,"remove","Remove",() => {
+        const remove=action(item.id,"remove","×",() => {
           if (item.attachments?.length) return manageFiles("discard",item);
           const next = items[index+1] || items[index-1];
           expanded = undefined;
           setItems(items.filter(other => other.id !== item.id));
           if (next) focus(next.id,"summary");
           else by("prompt").focus();
-        }));
+        });
+        remove.setAttribute("aria-label",remove.title="Remove follow-up");
+        actions.append(remove);
       }
       if (actions.childElementCount) li.append(actions);
       if (working) for (const control of controls.values()) control.disabled=true;

@@ -4,6 +4,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   const folder = by("fileTextFolder"), pattern = by("fileTextPattern");
   const filters = by("fileTextFilters"), scope = by("fileTextScope"), chips = by("fileTextChips");
   const repository = by("fileTextRepository");
+  const clearPaths = by("fileTextClearPaths");
   const matchCase = by("fileTextMatchCase"), wholeWord = by("fileTextWholeWord");
   let generation = 0, timer, pending, acceptFirst = false;
   const skipped = by("fileTextSkipped"), files = by("fileTextFile"), back = by("fileTextWorkspace");
@@ -18,6 +19,12 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     filters.setAttribute("aria-expanded",String(open));
   }
   filters.onclick = () => setFiltersOpen(scope.hidden);
+  clearPaths.onclick = () => {
+    folder.value = pattern.value = "";
+    updateChips();
+    refresh();
+    input.focus();
+  };
 
   function updateChips() {
     chips.replaceChildren();
@@ -59,6 +66,8 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     selected = -1;
     navigation.hidden = true;
     status.textContent = "";
+    clearPaths.hidden = true;
+    delete dialog.dataset.empty;
     skipped.hidden = true;
     back.hidden = !selectedPath;
     filters.hidden = by("fileTextWorkspaceScope").hidden = Boolean(selectedPath);
@@ -164,6 +173,8 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     }
     for (const label of found.unavailable || []) unavailable.add(label);
     if (unavailable.size) status.textContent += " Unavailable: "+[...unavailable].join(", ")+".";
+    dialog.toggleAttribute("data-empty",count===0 && !continuation);
+    clearPaths.hidden = count>0 || Boolean(continuation || selectedPath) || !(folder.value.trim() || pattern.value.trim());
     if (acceptFirst) { acceptFirst = false; results.querySelector("details[open] button")?.click(); }
   }
   function fetchPage(query,next) {

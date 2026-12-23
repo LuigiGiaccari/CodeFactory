@@ -25,6 +25,12 @@ module.exports = async function verifyPasteAndFilters(page) {
   const original = await draft();
   await summary.click();
   await edit.press("Enter");
+  assert.ok((await dialog.getByRole("heading").innerText()).includes(await summary.locator(".paste-name").innerText()));
+  assert.equal(await editor.evaluate(el=>el.selectionStart),0);
+  await editor.press("ArrowRight");
+  await editor.press("Escape");
+  await edit.press("Enter");
+  assert.equal(await editor.evaluate(el=>el.selectionStart),1);
   await editor.fill("Discard this edit");
   await dialog.getByRole("button",{name:"Cancel"}).click();
   assert.equal(await draft(),original);
