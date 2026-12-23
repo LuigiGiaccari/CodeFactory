@@ -1,5 +1,5 @@
 import {adoRequest,endpoint,segment} from "./ado-transport.js";
-import {selectTarget,discoverTargets} from "./ado-connections.js";
+import {selectTarget,discoverTargets,testConnection} from "./ado-connections.js";
 import {itemOperation,buildOperation} from "./ado-operations.js";
 import {pullOperation} from "./ado-pulls.js";
 import {attachmentOperation} from "./ado-attachments.js";
@@ -125,8 +125,7 @@ export function adoTools(connections,{root,signal,act,approve,request=adoRequest
       case "ado_targets":
         if (a.action==="repository") return repo();
         if (a.action==="repositories") return get("_apis/git/repositories");
-        {const {authenticatedUser}=await get("_apis/connectionData",{"api-version":connection.version+"-preview.1"},{collection:true});
-        return {connection:connection.name,identity:authenticatedUser?.providerDisplayName,id:authenticatedUser?.id,project,repository};}
+        return {...await testConnection(connection,signal,request),project,repository};
       case "ado_pull_requests": case "ado_change_pr": return pullOperation(api,a);
       case "ado_work_items": case "ado_change_item":
         return a.action==="item_files" ? attachmentOperation(api,a) : itemOperation(api,a);

@@ -209,10 +209,10 @@
 <dialog id="adoDialog" aria-labelledby="adoHeading">
   <div class="decision-heading"><h2 id="adoHeading">Azure DevOps</h2><button id="adoClose" type="button">Close</button></div>
   <form id="adoForm" class="decision-body"><fieldset id="adoFields">
-    <label>Connection <select id="adoSaved"></select></label>
+    <div class="ado-field"><label for="adoSaved">Connection</label><select id="adoSaved"></select></div>
     <label>Name <input id="adoName" required maxlength="64"></label>
     <label>Collection URL <input id="adoCollection" type="url" required placeholder="https://dev.azure.com/organization"></label>
-    <label>Sign-in <select id="adoAuth"><option value="pat">Personal access token</option><option value="windows">Windows integrated</option></select></label>
+    <div class="ado-field"><label for="adoAuth">Sign-in</label><select id="adoAuth"><option value="pat">Personal access token</option><option value="windows">Windows integrated</option></select></div>
     <label>PAT environment variable <input id="adoPatEnv" value="AZURE_DEVOPS_PAT"></label>
     <label>Default project <input id="adoProject"></label>
     <label>Default repository <input id="adoRepository"></label>

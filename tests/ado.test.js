@@ -6,6 +6,7 @@ import path from "node:path";
 import {adoTools} from "../packages/engine/ado.js";
 import {checkedConnection,saveConnection,listConnections,selectTarget} from "../packages/engine/ado-connections.js";
 import {endpoint} from "../packages/engine/ado-transport.js";
+import {inventory} from "../packages/engine/ado-attachments.js";
 import {pullUrl} from "../packages/engine/pr-watchlist.js";
 
 const project="Sample Project", repository="Example";
@@ -112,6 +113,12 @@ for (const auth of ["pat","windows"]) {
     assert.match((await invoke("ado_attachments",{action:"download_item_files",id:5})).results[0].error,/exists/);
   });
 }
+
+test("attachment inventory resolves relative inline image references and excludes other collections",()=>{
+  const html='<img src="_apis/wit/attachments/'+fileId+'?fileName=plot.png&amp;download=true"><a href="https://other.invalid/_apis/wit/attachments/'+fileId+'">other</a>';
+  assert.deepEqual(inventory({fields:{"System.Description":html}},collection),[{id:fileId,name:"plot.png"}]);
+  assert.deepEqual(inventory({fields:{description:'<img src="/different/_apis/wit/attachments/'+fileId+'">'}},collection),[]);
+});
 
 test("restricts targets, raw routes, approvals and ambiguous writes",async t=>{
   const {root,connection,calls,make,invoke,state,parent}=await setup(t);

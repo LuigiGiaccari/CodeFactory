@@ -130,8 +130,8 @@ export async function selectTarget(connections,args,root,signal) {
   return {connection,project,repository,pullId:link?.pullId,checkout:!link && remote ? path.resolve(root,remote.checkout || ".") : undefined};
 }
 
-export async function testConnection(connection,signal) {
-  const {data} = await adoRequest(connection,{collection:true,path:"_apis/connectionData",
+export async function testConnection(connection,signal,request=adoRequest) {
+  const {data} = await request(connection,{collection:true,path:"_apis/connectionData",
     query:{"api-version":connection.version+"-preview.1"}},signal);
   if (!data?.authenticatedUser?.id || /^0+-0+-0+-0+-0+$/.test(data.authenticatedUser.id))
     throw Error("Azure DevOps did not confirm an authenticated identity.");

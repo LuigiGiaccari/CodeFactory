@@ -51,6 +51,8 @@ module.exports=async function verifyReadingPosition(executablePath) {
       await scrollToReading(i);
       await select(other);
       const current=page.locator('#sideSessionList button[data-session-id="'+other+'"]');
+      // Clicking dismisses the tooltip. Re-enter the row to start a new hover.
+      await page.mouse.move(0,0);
       await current.hover();
       const tip=page.getByRole("tooltip").filter({hasText:"Updated"});
       await tip.waitFor();

@@ -8,7 +8,7 @@ const guid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 function attachmentRef(raw, name, collection) {
   let url;
-  try {url=new URL(raw.replaceAll("&amp;","&"));} catch {return;}
+  try {url=new URL(raw.replaceAll("&amp;","&"),collection+"/");} catch {return;}
   const base = new URL(collection);
   const match = /\/_apis\/wit\/attachments\/([^/]+)\/?$/i.exec(url.pathname);
   if (!match || !guid.test(match[1]) || url.origin !== base.origin || url.username || url.password ||
@@ -25,6 +25,7 @@ export function inventory(item,collection) {
   for (const rel of item.relations || []) if (rel.rel === "AttachedFile") add(rel.url,rel.attributes?.name);
   for (const value of Object.values(item.fields || {})) {
     if (typeof value !== "string") continue;
+    for (const attr of value.matchAll(/\b(?:src|href)\s*=\s*(["'])(.*?)\1/gi)) add(attr[2]);
     for (const match of value.matchAll(/https:\/\/[^\s"'<>]+\/_apis\/wit\/attachments\/[a-f0-9-]+(?:\?[^\s"'<>]*)?/gi)) add(match[0]);
   }
   return [...refs.values()];
