@@ -19,13 +19,21 @@ test("Drafts reads filenames and saved first messages without exposing primary s
   const known=new Map([["project.new",{workspace}],["other.first",{workspace}],["empty",{workspace}]]);
   const main=await store.summaries(known,false);
   assert.equal(main.size,2);
-  assert.deepEqual(main.get("project.new").filenames,["notes.md"]);
+  assert.deepEqual(main.get("project.new").files,[{name:"notes.md",sourcePath:undefined}]);
   assert.ok(main.get("project.new").edited>0);
   assert.ok(!JSON.stringify([...main]).includes("private body"));
   const secondary=await store.summaries(known,true);
   assert.deepEqual([...secondary.keys()],["other.first"]);
   assert.equal(secondary.get("other.first").text,composer.text);
   assert.equal((await store.summaries(new Map(),false)).size,0);
+  const {attachmentNames}=await import("../../editor/context-panel.mjs");
+  const duplicates=new Map(["harbor/west/notes.md","harbor/east/notes.md","../outside/notes.md"].map(
+    sourcePath=>[randomUUID(),{name:"notes.md",sourcePath,kind:"text",text:"private body"}]));
+  await store.save("empty",workspace,duplicates,new Map());
+  const summary=(await store.summaries(known,false)).get("empty");
+  assert.deepEqual(attachmentNames(summary.files),["west/notes.md","east/notes.md","notes.md (attachment 3)"]);
+  assert.equal(summary.files[0].sourcePath,"harbor/west/notes.md");
+  assert.doesNotMatch(JSON.stringify(summary),/outside|private body/);
   let restored;
   await store.load("other.first",workspace,value=>{restored=value;});
   assert.deepEqual(restored,composer);

@@ -13,6 +13,38 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   let continuation, lineCount = 0, skippedCount = 0;
   let matches = [], selected = -1, scrollTop = 0;
   let selectedPath, selectedRepository;
+  // Only keep the current workspace result set while looking inside a file.
+  // Replay the loaded pages on Back, without running a different disk search.
+  let pages = [], workspaceResults;
+  function parkWorkspace() {
+    if (selectedPath || !pages.length) return;
+    workspaceResults = {pages,selected,query:input.value,matchCase:matchCase.checked,wholeWord:wholeWord.checked,
+      filters:!scope.hidden,scroll:dialog.open ? results.scrollTop : scrollTop,skippedFile:files.value,
+      collapsed:[...groups].filter(([,item])=>!item.group.open).map(([key])=>key)};
+  }
+  function restoreWorkspace() {
+    const saved=workspaceResults;
+    workspaceResults=selectedPath=selectedRepository=undefined;
+    invalidate();
+    input.value=saved.query;
+    matchCase.checked=saved.matchCase;
+    wholeWord.checked=saved.wholeWord;
+    setFiltersOpen(saved.filters);
+    for (const found of saved.pages) render(found,saved.query);
+    for (const key of saved.collapsed) groups.get(key).group.open=false;
+    if (saved.skippedFile) files.value=saved.skippedFile;
+    selected=saved.selected;
+    scrollTop=saved.scroll;
+    if (matches[selected]) {
+      markCurrent();
+      navigation.hidden=false;
+      updatePosition();
+      if (dialog.open) focusResult();
+    } else if (dialog.open) {
+      results.scrollTop=scrollTop;
+      input.focus();
+    }
+  }
 
   function setFiltersOpen(open) {
     scope.hidden = !open;
@@ -63,6 +95,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     more.hidden = true;
     more.disabled = false;
     matches = [];
+    pages = [];
     selected = -1;
     navigation.hidden = true;
     status.textContent = "";
@@ -76,6 +109,7 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     acceptFirst = false;
   }
   function render(found, query) {
+    if (!selectedPath) pages.push(found);
     for (const match of found.matches) {
       const key = JSON.stringify([match.repository,match.path]);
       if (!groups.has(key)) {
@@ -202,14 +236,18 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   folder.oninput = pattern.oninput = () => { updateChips(); refresh(); };
   repository.onchange = refresh;
   matchCase.onchange = wholeWord.onchange = refresh;
+  function markCurrent() {
+    const item=matches[selected];
+    item.row.setAttribute("aria-current","true");
+    item.mark.setAttribute("aria-current","true");
+  }
   function choose(index) {
     const item = matches[index];
     if (!item) return;
     matches[selected]?.row.removeAttribute("aria-current");
     matches[selected]?.mark.removeAttribute("aria-current");
     selected = index;
-    item.row.setAttribute("aria-current","true");
-    item.mark.setAttribute("aria-current","true");
+    markCurrent();
     if (dialog.open) {
       scrollTop = results.scrollTop;
       dialog.close();
@@ -259,11 +297,14 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   by("backToMatches").onclick = () => {
     if (!matches[selected]) return;
     dialog.showModal();
+    focusResult();
+  };
+  function focusResult() {
     results.scrollTop = scrollTop;
     const row = resultFocus(matches[selected].row);
     row.focus({preventScroll:true});
     row.scrollIntoView({block:"nearest"});
-  };
+  }
   document.addEventListener("keydown",event => {
     if (event.key !== "F3" || event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
         navigation.hidden || !navigation.getClientRects().length || document.querySelector("dialog[open], :popover-open")) return;
@@ -272,9 +313,14 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   });
   by("fileTextSearchFile").onclick = () => {
     const data = files.selectedOptions[0]?.dataset;
-    if (data) { selectedPath = data.path; selectedRepository = data.repository; setFiltersOpen(false); refresh(); input.focus(); }
+    if (data) { parkWorkspace(); selectedPath = data.path; selectedRepository = data.repository; setFiltersOpen(false); refresh(); input.focus(); }
   };
-  back.onclick = () => { selectedPath = undefined; refresh(); input.focus(); };
+  back.onclick = () => {
+    if (workspaceResults) return restoreWorkspace();
+    selectedPath = selectedRepository = undefined;
+    refresh();
+    input.focus();
+  };
   dialog.addEventListener("keydown",event => {
     if (event.isComposing) return;
     if (event.key === "Escape") {
@@ -296,6 +342,12 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     event.preventDefault();
   });
   function showDialog(file) {
+    if (file) parkWorkspace();
+    else if (workspaceResults) {
+      dialog.showModal();
+      restoreWorkspace();
+      return;
+    }
     selectedPath = file?.path;
     selectedRepository = file?.repository;
     if (file) {
@@ -323,9 +375,14 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
   by("sidePreviewPane").addEventListener("keydown",findInPreview);
   by("sidePreviewHeader").addEventListener("keydown",findInPreview);
   by("sideFileTabs").addEventListener("keydown",findInPreview);
-  dialog.addEventListener("close",() => { if (!dialog.open && selected < 0) invalidate(); });
+  dialog.addEventListener("close",() => {
+    if (dialog.open || selected >= 0) return;
+    if (workspaceResults) restoreWorkspace();
+    else invalidate();
+  });
   function changeWorkspace(available) {
     if (dialog.open) dialog.close();
+    workspaceResults = undefined;
     selectedPath = undefined;
     folder.value = pattern.value = "";
     updateChips();
@@ -334,5 +391,15 @@ function createFileTextSearch(by, search, openMatch, currentFile) {
     input.value = "";
     by("sideFindText").disabled = !available;
   }
-  return {changeWorkspace, leavePreview() { navigation.hidden = true; }};
+  function relocate({from,to,directory}) {
+    const moved=path=>path===from || (directory && path?.startsWith(from+"/"));
+    const affected=match=>!match.repository && moved(match.path);
+    if (workspaceResults?.pages.some(page=>page.matches.some(affected))) workspaceResults=undefined;
+    if (!selectedRepository && moved(selectedPath)) selectedPath=to+selectedPath.slice(from.length);
+    else if (!matches.some(item=>affected(item.match))) return;
+    // A continuation belongs to the old file list. Never open a stale path.
+    if (dialog.open) refresh();
+    else invalidate();
+  }
+  return {changeWorkspace,relocate,leavePreview() { navigation.hidden = true; }};
 }

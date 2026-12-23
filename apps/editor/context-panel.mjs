@@ -15,7 +15,7 @@ function withSource(item,file,workspace) {
   return item;
 }
 
-function attachmentNames(attachments) {
+export function attachmentNames(attachments) {
   const items=Array.from(attachments.values());
   return items.map((item,index)=>{
     const peers=items.filter(other=>other.name===item.name);
@@ -168,9 +168,11 @@ export function contextPanel(api,getEngine,post) {
   }
   function report(change) {
     const items=references();
+    const paths=Array.from(attachments.values(),item=>item.sourcePath);
     const diffKeys=Array.from(attachments.values()).filter(item=>item.kind==="text" && item.name.startsWith("Diff · "))
       .map(item=>createHash("sha256").update(item.text).digest("hex"));
     post("attached",{draftKey,name:items.map(item=>item.label).join(", "),items,...change,
+      ...(api.savedTabDrafts && paths.some(Boolean) && {draftPaths:paths}),
       ...(diffKeys.length && {diffKeys}),
       ...(removedAttachment && {undoRemoval:{id:removedAttachment.id,label:removedAttachment.label}})});
   }

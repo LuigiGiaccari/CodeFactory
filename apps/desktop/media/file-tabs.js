@@ -167,7 +167,21 @@ function createFileTabs(by,storage,open) {
     const remaining=entries();
     return remaining[Math.min(index,remaining.length-1)];
   }
-  return {scope,show,close,savePosition,flush,
+  function relocate(change) {
+    const updated=new Map();
+    let changed=false;
+    for (const item of pins.values()) {
+      const moved=relocateFileLocation(item,change);
+      if (moved || !updated.has(keyOf(item))) updated.set(keyOf(item),item);
+      if (moved) changed=true;
+    }
+    if (changed) { pins=updated; flush(); }
+    const movedPreview=relocateFileLocation(transient,change);
+    const movedCurrent=relocateFileLocation(current,change);
+    if (transient && pins.has(keyOf(transient))) transient=undefined;
+    if (changed || movedPreview || movedCurrent) render();
+  }
+  return {scope,show,close,savePosition,flush,relocate,
     setVisible(value) { if (visible !== value) { visible=value; render(); } },
     roots(values) { roots=new Set(values); if (transient && !allowed(transient)) transient=undefined; render(); },
     pinned(path,repository) { return pins.get(keyOf({path,repository})); }};

@@ -1000,6 +1000,8 @@ body.compact-diff #workspaceSidebar { display:none }
 #draftsList small:first-of-type { grid-row:2; grid-column:1 }
 #draftsList :is(small,time) { font:400 var(--type-meta) var(--ui); color:var(--secondary) }
 #draftsList strong { color:var(--accent); font-weight:600 }
+#draftsList .draft-files { white-space:normal; overflow-wrap:anywhere }
+#draftsList .draft-files mark { background:var(--side-selected); color:var(--text); text-decoration:underline; text-underline-offset:2px }
 @media (max-width:520px) {
   #draftsFilters { display:inline-flex }
   #draftsDialog:has(#draftsFilters[aria-expanded="false"]) .draft-filters { display:none }

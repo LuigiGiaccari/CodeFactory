@@ -351,6 +351,37 @@ for (const client of ["desktop","editor"]) test(client+" recalls sent prompts in
   assert.equal(prompt.value,"newest");
   press("ArrowDown");
   assert.equal(prompt.value,"work in progress");
+  // Browsing another page, then the parked draft, keeps each temporary edit
+  // separate. Revert resets only the current entry.
+  press("ArrowUp");
+  ui.receive({...ui.sent.at(-1),prompts:["latest"],before:7});
+  type("latest revised");
+  assert.equal(ui.get("promptRecallEdited").hidden,false);
+  assert.equal(ui.get("revertRecalledPrompt").hidden,false);
+  prompt.setSelectionRange(0,0);
+  press("ArrowUp");
+  ui.receive({...ui.sent.at(-1),prompts:["previous"],before:null});
+  assert.equal(prompt.value,"previous");
+  assert.equal(ui.get("revertRecalledPrompt").hidden,true);
+  type("");
+  press("ArrowDown");
+  assert.equal(prompt.value,"latest revised");
+  assert.equal(prompt.selectionStart,0);
+  prompt.setSelectionRange(prompt.value.length,prompt.value.length);
+  press("ArrowDown");
+  assert.equal(prompt.value,"work in progress");
+  press("ArrowUp");
+  assert.equal(prompt.value,"latest revised");
+  ui.click("revertRecalledPrompt");
+  assert.equal(prompt.value,"latest");
+  assert.equal(ui.get("promptRecallEdited").hidden,true);
+  assert.equal(ui.get("revertRecalledPrompt").hidden,true);
+  press("ArrowUp");
+  assert.equal(prompt.value,"");
+  ui.click("revertRecalledPrompt");
+  assert.equal(prompt.value,"previous");
+  ui.click("restoreRecalledDraft");
+  assert.equal(prompt.value,"work in progress");
   press("ArrowUp");
   const pending=ui.sent.at(-1);
   type("kept typing");
