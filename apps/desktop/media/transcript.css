@@ -41,9 +41,22 @@
 :is(#transcriptFind,#promptFind) button:hover:enabled { color:var(--text); background:var(--hover) }
 :is(#transcriptFind,#promptFind) .ui-icon { flex:none; width:15px; height:15px }
 #transcriptPrevious svg,#promptPrevious svg { transform:rotate(180deg) }
-#promptFind:not([hidden]) { margin:0 0 6px; width:min(30rem,100%); flex-wrap:wrap }
+#promptFind:not([hidden]) { margin:0 0 6px; width:min(35rem,100%); flex-wrap:wrap }
 #promptFind input { min-width:6rem }
-#promptFind #promptEditMatch { width:auto; padding-inline:5px; font:400 var(--type-control) var(--ui); color:var(--accent) }
+#promptFind :is(#promptEditMatch,#promptReplaceToggle,#promptReplaceRow button) {
+  width:auto; padding-inline:5px; font:400 var(--type-control) var(--ui); color:var(--accent)
+}
+#promptReplaceRow:not([hidden]) {
+  display:flex; flex:1 0 100%; gap:4px; flex-wrap:wrap; align-items:center;
+  padding-top:3px; border-top:1px solid var(--side-edge);
+}
+#promptReplaceRow input { margin-inline-start:19px }
+#promptFind #promptReplaceToggle[aria-expanded="true"] { background:var(--hover); color:var(--text) }
+@container (max-width:480px) {
+  #promptFind > svg { display:none }
+  #promptFind input { min-width:4rem; margin-inline-start:0 }
+  #promptFind:not([hidden]) { gap:2px }
+}
 @media (max-width:760px) { #transcriptFind:not([hidden]) { width:calc(100% - 16px) } }
 #chat ::highlight(transcript-results) { color:var(--text); background:color-mix(in srgb,var(--accent) 32%,var(--canvas)) }
 #chat ::highlight(transcript-current) { color:HighlightText; background:Highlight }
@@ -111,12 +124,22 @@
   order:-1; flex-basis:100%; justify-content:flex-end; padding-bottom:.25rem;
 }
 #chat .expanded-table:modal {
+  display:flex; flex-direction:column; gap:6px; box-sizing:border-box;
   width:96vw; max-width:96vw; max-height:94dvh; padding:14px;
   background:var(--canvas); color:var(--text); border:1px solid var(--side-edge);
   border-radius:12px; font:var(--type-body) var(--ui);
 }
-#chat .expanded-table .reply-table { max-height:calc(94dvh - 90px); margin:0 }
-#chat .expanded-table .reply-table table { width:max-content; min-width:100% }
+#chat .expanded-table-tools, #chat .table-search:not([hidden]) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px; justify-content:space-between;
+}
+#chat .expanded-table-tools { flex:none }
+#chat .table-search input { font:var(--type-control) var(--ui); width:clamp(8rem,22vw,22rem); padding:6px }
+#chat .table-search span { font:var(--type-meta) var(--ui); color:var(--secondary); font-variant-numeric:tabular-nums }
+#chat .table-search button { min-width:30px; padding:4px; font-size:var(--type-body) }
+#chat .expanded-table ::highlight(table-results) { color:var(--text); background:color-mix(in srgb,var(--accent) 32%,var(--canvas)) }
+#chat .expanded-table ::highlight(table-current) { color:HighlightText; background:Highlight }
+#chat .expanded-table .reply-table { max-height:calc(94dvh - 90px); min-height:0; margin:0 }
+#chat .expanded-table .reply-table table { flex:none; width:max-content; min-width:100% }
 #chat .expanded-table .reply-table :is(td,th) { max-width:60ch; overflow-wrap:anywhere }
 #chat .expanded-table::backdrop { background:#0009 }
 #chat .reply-table table { border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums }

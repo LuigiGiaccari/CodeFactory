@@ -224,9 +224,10 @@ export function contextPanel(api,getEngine,post) {
     // review. The renderer never supplies replacement content or a path.
     const action=message.type==="resolveAttachmentSource";
     if (action && message.revision===revision) {
+      const resolution={resolvedId:id,resolvedRequest:request};
       try {
         if (message.keep===true) {
-          await replace(new Map(attachments).set(id,{...item,keptRevision:revision}));
+          await replace(new Map(attachments).set(id,{...item,keptRevision:revision}),undefined,resolution);
         } else {
           // Snapshot IDs are immutable, including IDs held by a failed send.
           const replacementId=randomUUID(), next=new Map();
@@ -236,7 +237,7 @@ export function contextPanel(api,getEngine,post) {
           }
           const bytes=Array.from(next.values()).reduce((sum,value)=>sum+(value.bytes?.length || 0),0);
           if (bytes>8*1024*1024) throw Error("Image limit exceeded.");
-          await replace(next,undefined,{replacedId:id,replacementId,updatedSource:true});
+          await replace(next,undefined,{...resolution,replacedId:id,replacementId,updatedSource:true});
         }
       } catch { send({status:"failed"}); }
       return;

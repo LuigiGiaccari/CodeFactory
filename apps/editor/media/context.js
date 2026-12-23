@@ -146,6 +146,17 @@ function mentionAttachmentLinks(by,post,draft) {
   return {sync,load,remember,add,attached,sendAction,blocked:()=>!!pendingId || !!unresolved(),
     attachmentIds:()=>records.map(record=>record.id),
     offsets:()=>new Map(records.map(item=>[item.id,item.at])),
+    remapOffsets(map) {
+      if (draft.recalling?.() || !records.length) return;
+      const next=draft.text();
+      for (const item of records) {
+        if (item.at===null) continue;
+        item.at=map(item.at,item.token.length);
+        if (item.at!==null && (item.at && !/\s/.test(next[item.at-1]) ||
+            /[\w/\\.#-]/u.test(next[item.at+item.token.length] || ""))) item.at=null;
+      }
+      previous=next;save();
+    },
     restoreOffsets(offsets) {
       if (draft.recalling?.()) return;
       for (const item of records) if (offsets.has(item.id)) item.at=offsets.get(item.id);
@@ -366,12 +377,18 @@ function attachmentControls(by,post,draft) {
     else if (m.type==="attached") {
       links.attached(m);
       items=m.items||[];
-      if (chips) chips.update(items,m.undoRemoval,m.draftKey);
+      if (chips) chips.update(items,m.undoRemoval,m.draftKey,m.resolvedId);
       else {
         by("attachment").textContent=m.name || "";
         by("reviewAttachments").hidden=!items.length;
       }
-      if (by("attachmentsDialog").open) list(m.updatedSource ? m.replacementId : undefined);
+      if (by("attachmentsDialog").open) {
+        // A slow save must not move the reader away from a newer selection.
+        const advance=m.resolvedId===by("pendingAttachments").value && m.resolvedRequest===previewRequest;
+        const next=advance && chips?.nextAffected();
+        list(next || (advance && m.updatedSource ? m.replacementId : undefined));
+        if (next) chips.focusReview();
+      }
     } else if (m.type==="attachmentChecked") {
       chips?.checked(m);
     } else if (m.type==="attachmentThumbnail") {

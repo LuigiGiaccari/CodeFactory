@@ -382,6 +382,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
   const prompt=by("prompt"), hint=by("promptHint"), improve=by("improve"), toggle=by("toggleSuggestions");
   const useFollowup=by("useFollowup"), regenerate=by("regenerateFollowup"), review=by("rewriteDialog");
   const preview=by("suggestionText"), defaultHint="Ask a question or describe a change";
+  const insert=preview && by("insertFollowup");
   const withPastes=by("improveWithPastes"), undoButton=by("undoPromptRewrite");
   const starters={
     ask:"Explain how this project is organized and where I should start reading.",
@@ -399,13 +400,17 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       const caption=sessionId ? "Suggested follow-up" : "Suggested first message";
       by("suggestionCaption").textContent=caption;
       by("suggestionKeys").textContent=available ? caption+". "+ghost+" Press Tab to use this suggestion or Escape to dismiss it." : "";
+      insert.hidden=!sessionId || !ghost || !prompt.value || blocked || !enabled || dismissed || prompt.value.includes(ghost);
+      insert.disabled=prompt.value.length+ghost.length>prompt.maxLength;
+      insert.title=insert.hidden ? "" : insert.disabled ? "Shorten the draft to make room for this suggestion." :
+        "Insert at the cursor without sending\n"+ghost;
     }
     // Desktop keeps suggestions in a separate control above the editable draft.
     prompt.placeholder=available && !preview ? ghost : defaultHint;
     useFollowup.hidden=!available || (!preview && !modelFollowup);
     regenerate.hidden=blocked || !enabled || !sessionId || !Number.isSafeInteger(eligible) || !!prompt.value;
     regenerate.disabled=!!request;
-    improve.disabled=blocked || !key || (request && !request.followup) || !(ghost || prompt.value.trim());
+    improve.disabled=blocked || !key || (request && !request.followup) || !(available || prompt.value.trim());
     if (withPastes) {
       const folded=pastes?.hasPastes();
       withPastes.hidden=!folded;
@@ -414,7 +419,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     }
     toggle.setAttribute("aria-pressed",String(enabled));
     actionLabel(toggle).textContent=enabled ? "Inline suggestions: on" : "Inline suggestions: off";
-    if (ghost) {
+    if (available) {
       const label=catalog.get(ghostModel) || ghostModel;
       if (preview) useFollowup.title="Use in draft (Tab)"+(label ? " · Suggested by "+label : "");
       hint.textContent=preview ? label || "" : ["Tab to accept",label].filter(Boolean).join(" · ");
@@ -425,7 +430,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       hint.removeAttribute?.("aria-label");
     }
   }
-  function invalidate() {
+  function invalidate(edited=false) {
     clearTimeout(timer);
     timer=undefined;
     if (request) post("cancelSuggestion",{conversationKey:key,ticket:request.ticket});
@@ -434,11 +439,18 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     undoRewrite=undefined;
     if (undoButton) undoButton.hidden=true;
     if (review.open) review.close();
+    hint.textContent="";
+    // Typing hides the desktop suggestion, but does not dismiss it or
+    // authorize another provider request when the draft is cleared.
+    if (edited && insert && sessionId && enabled && ghost && !dismissed) {
+      lastTurn=eligible;
+      draw();
+      return;
+    }
     ghost="";
     generated=false;
     ghostModel=undefined;
     modelFollowup=false;
-    hint.textContent="";
     dismissed=true;
     draw();
   }
@@ -462,7 +474,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     return "How can I verify the remaining work you identified in “"+line.replace(/^(?:[-*]\s+|#+\s+)/,"")+"”?";
   }
   function offer() {
-    if (blocked || !enabled || !key || dismissed || prompt.value || request) return;
+    if (blocked || !enabled || !key || dismissed || request || (prompt.value && !(insert && sessionId))) return;
     if (!sessionId) {
       if (!ghost) ghost=starters[mode] || starters.act;
       draw(); return;
@@ -471,7 +483,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     if (!ghost && cached?.text) { ghost=cached.text; modelFollowup=generated=true; ghostModel=cached.model; }
     ghost ||= localFollowup();
     draw();
-    if (!Number.isSafeInteger(eligible) || lastTurn===eligible || timer) return;
+    if (prompt.value || !Number.isSafeInteger(eligible) || lastTurn===eligible || timer) return;
     timer=setTimeout(()=>{
       timer=undefined;
       lastTurn=eligible;
@@ -484,6 +496,15 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
     prompt.focus();
   }
   useFollowup.onclick=()=>{if (!useFollowup.hidden && !prompt.value) accept(ghost);};
+  if (insert) insert.onclick=()=>{
+    if (insert.hidden || insert.disabled || prompt.readOnly || !ghost) return;
+    prompt.focus();
+    const caret=prompt.selectionDirection==="backward" ? prompt.selectionStart : prompt.selectionEnd;
+    const at=pastes.selection(caret,caret)[0];
+    mentionLinks?.remember(at,at);
+    prompt.setRangeText(ghost,at,at,"end");
+    prompt.dispatchEvent(new Event("input",{bubbles:true}));
+  };
   regenerate.onclick=()=>{
     if (regenerate.hidden || regenerate.disabled) return;
     clearTimeout(timer);
@@ -530,7 +551,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       undoAcceptedRewrite();
       return;
     }
-    if (!ghost || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!ghost || prompt.value || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key==="Tab" && !prompt.value) {
       event.preventDefault();
       accept(ghost);
@@ -598,7 +619,7 @@ function suggestionControls(by,post,composerText=()=>by("prompt").value,setCompo
       } else if (m.type==="ready") {
         catalog=new Map((m.modelCatalog || []).map(model=>[model.id,model.displayName]));
         const revisiting=key!==m.conversationKey || eligible!==m.suggestionReplyIndex;
-        if (revisiting) dismissed=false;
+        if (revisiting) {dismissed=false;ghost="";ghostModel=cached=undefined;modelFollowup=generated=false;hint.textContent="";}
         key=m.conversationKey;
         sessionId=m.sessionId;
         eligible=m.suggestionReplyIndex;

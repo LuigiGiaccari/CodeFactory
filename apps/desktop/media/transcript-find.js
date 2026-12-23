@@ -2,11 +2,13 @@ function literalFindPattern(text) {
   return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"giu");
 }
 
-function createPromptFind(by) {
+function createPromptFind(by,pastes,links) {
   const prompt=by("prompt"), panel=by("promptFind"), input=by("promptQuery");
   const status=by("promptMatchCount"), previous=by("promptPrevious"), next=by("promptNext");
   const highlight=by("promptFindHighlight"), edit=by("promptEditMatch");
-  let matches=[], current=0, original;
+  const toggle=by("promptReplaceToggle"), row=by("promptReplaceRow"), replacement=by("promptReplacement");
+  const replace=by("promptReplace"), all=by("promptReplaceAll"), undo=by("promptUndoReplace");
+  let matches=[], current=0, original, applying=false, beforeEdit;
   // A textarea loses its native selection highlight when focus moves to
   // Find. Paint only the current hit over the same wrapped, scrollable text.
   function align() {
@@ -27,15 +29,54 @@ function createPromptFind(by) {
     status.textContent=!input.value ? "" : matches.length ? (index+1)+" of "+matches.length : "No matches";
     highlight.replaceChildren();
     if (!matches.length) return;
-    const start=matches[index], end=start+input.value.length;
+    const {start}=matches[index], end=start+input.value.length;
     const mark=document.createElement("mark");
     mark.textContent=prompt.value.slice(start,end);
     highlight.append(prompt.value.slice(0,start),mark,prompt.value.slice(end)+"\n");
     align();
   }
-  function search() {
-    matches=input.value ? Array.from(prompt.value.matchAll(literalFindPattern(input.value)),match=>match.index) : [];
-    show(0);
+  function updateButtons() {
+    const delta=replacement.value.length-input.value.length;
+    const room=prompt.maxLength-prompt.value.length;
+    const disabled=!matches.length || prompt.readOnly;
+    replace.disabled=disabled || delta>room;
+    all.disabled=disabled || delta*matches.length>room;
+    all.textContent="Replace all"+(matches.length ? " ("+matches.length+")" : "");
+    undo.hidden=!pastes.canUndoReplacement();
+    const limit="This would exceed the message length limit.";
+    replace.title=!disabled && replace.disabled ? limit : "Replace this match (Enter in replacement field)";
+    all.title=!disabled && all.disabled ? limit : "Replace all matches in the draft";
+  }
+  function search(from=0) {
+    matches=input.value ? pastes.findEditable(literalFindPattern(input.value)) : [];
+    show(Math.max(0,matches.findIndex(hit=>hit.start>=from)));
+    updateButtons();
+  }
+  function apply(batch) {
+    if ((batch ? all : replace).disabled || prompt.readOnly) return;
+    const hit=matches[current], caret=hit.start+replacement.value.length;
+    beforeEdit=original;
+    applying=true;
+    try { pastes.replaceMatches(batch ? matches : [hit],input.value.length,replacement.value,links); }
+    finally { applying=false; }
+    const end=batch ? matches[0].start+replacement.value.length : caret;
+    original={start:end,end,scroll:prompt.scrollTop};
+    search(end);
+    if (batch || replace.disabled) undo.focus();
+  }
+  function undoEdit() {
+    if (!pastes.canUndoReplacement() || prompt.readOnly) return;
+    applying=true;
+    try { pastes.undoReplacement(); } finally { applying=false; }
+    if (!panel.hidden) {
+      original=beforeEdit;
+      search();
+      replacement.focus();
+    } else prompt.setSelectionRange(beforeEdit.start,beforeEdit.end,beforeEdit.direction);
+  }
+  function replaceMode(enabled) {
+    row.hidden=!enabled;
+    toggle.setAttribute("aria-expanded",String(enabled));
   }
   function move(direction) {
     if (matches.length) show((current+direction+matches.length)%matches.length);
@@ -43,10 +84,11 @@ function createPromptFind(by) {
   function close(restore=true,select=false) {
     if (panel.hidden) return;
     resize.disconnect();
-    const start=matches[current], length=input.value.length;
+    const start=matches[current]?.start, length=input.value.length;
     panel.hidden=highlight.hidden=true;
     highlight.replaceChildren();
-    matches=[]; input.value=status.textContent="";
+    matches=[]; input.value=status.textContent=replacement.value="";
+    replaceMode(false);
     if (restore) {
       prompt.focus({preventScroll:true});
       if (select && start!==undefined) prompt.setSelectionRange(start,start+length);
@@ -57,7 +99,7 @@ function createPromptFind(by) {
     }
     original=undefined;
   }
-  function open() {
+  function open(withReplacement) {
     if (panel.hidden) {
       original={start:prompt.selectionStart,end:prompt.selectionEnd,direction:prompt.selectionDirection,scroll:prompt.scrollTop};
       const selected=prompt.value.slice(original.start,original.end);
@@ -66,9 +108,18 @@ function createPromptFind(by) {
       resize.observe(prompt);
       search();
     }
+    if (withReplacement) replaceMode(true);
     input.focus(); input.select();
   }
-  input.oninput=search;
+  input.oninput=()=>search();
+  replacement.oninput=updateButtons;
+  toggle.onclick=()=>{
+    replaceMode(row.hidden);
+    (row.hidden ? input : replacement).focus();
+  };
+  replace.onclick=()=>apply(false);
+  all.onclick=()=>apply(true);
+  undo.onclick=undoEdit;
   previous.onclick=()=>move(-1);
   next.onclick=()=>move(1);
   edit.onclick=()=>close(true,true);
@@ -76,6 +127,7 @@ function createPromptFind(by) {
   panel.onkeydown=event=>{
     if (event.isComposing || event.defaultPrevented) return;
     if (event.key==="Escape") close();
+    else if (event.key==="Enter" && event.target===replacement) replace.click();
     else if (event.key==="Enter" && event.target===input && event.altKey) edit.click();
     else if (event.key==="F3" || event.key==="Enter" && event.target===input) move(event.shiftKey ? -1 : 1);
     else return;
@@ -83,23 +135,29 @@ function createPromptFind(by) {
     event.stopPropagation();
   };
   prompt.addEventListener("focus",()=>close(false));
-  prompt.addEventListener("input",()=>close(false));
+  prompt.addEventListener("input",()=>{if (!applying) close(false);});
+  for (const target of [prompt,panel]) target.addEventListener("keydown",event=>{
+    if (!pastes.canUndoReplacement() || event.isComposing || event.shiftKey || event.altKey || event.defaultPrevented ||
+        !(event.ctrlKey || event.metaKey) || event.key.toLowerCase()!=="z" || event.target.matches("input")) return;
+    event.preventDefault();
+    undoEdit();
+  });
   return {open,close};
 }
 
-function createTranscriptFind(chat) {
+function createTranscriptFind(chat,{pastes,links,readingAnchor,offerReturn}) {
   const by = id=>document.getElementById(id);
   const panel=by("transcriptFind"), input=by("transcriptQuery"), status=by("transcriptMatchCount");
   const previous=by("transcriptPrevious"), next=by("transcriptNext"), earlier=by("earlier");
   const bodies=".turn-body,.sent-attachment summary,.sent-attachment pre,.work-body > .work-path,.work-command > code,.work-command > .work-exit,.work-body > .work-output";
-  const draft=createPromptFind(by), expand=by("expandPrompt");
+  const draft=createPromptFind(by,pastes,links), expand=by("expandPrompt");
   const expanded=()=>expand.getAttribute("aria-expanded")==="true";
   new MutationObserver(()=>{
     if (expanded()) close(false);
     else draft.close(false);
   }).observe(expand,{attributes:true,attributeFilter:["aria-expanded"]});
   let cache=new WeakMap();
-  let groups=[], total=0, selected=-1, step=0, timer, error="", opener;
+  let groups=[], total=0, selected=-1, step=0, timer, error="", opener, originAnchor;
   const groupAt=index=>groups.find(group=>index>=group.first && index<group.first+group.offsets.length);
   function show(index, reveal) {
     selected=index;
@@ -110,10 +168,17 @@ function createTranscriptFind(chat) {
     const current=new Highlight(range);
     current.priority=2;
     CSS.highlights.set("transcript-current",current);
-    if (reveal) revealTranscriptMatch(chat,group,range);
+    if (reveal) {
+      const top=chat.scrollTop;
+      revealTranscriptMatch(chat,group,range);
+      if (originAnchor && chat.scrollTop!==top) {
+        offerReturn(originAnchor);
+        originAnchor=undefined;
+      }
+    }
   }
   function pages() {
-    return [earlier,chat.querySelector(".history-gap")].filter(button=>button && !button.hidden);
+    return [earlier,...chat.querySelectorAll(".history-gap")].filter(button=>!button.hidden);
   }
   function update() {
     const gaps=pages();
@@ -194,6 +259,7 @@ function createTranscriptFind(chat) {
   function open(origin) {
     if (panel.hidden) {
       opener=origin;
+      originAnchor=readingAnchor();
       panel.hidden=false;
       observer.observe(chat,{childList:true,subtree:true,characterData:true});
       observer.observe(earlier,{attributes:true,attributeFilter:["hidden","disabled"]});
@@ -223,10 +289,11 @@ function createTranscriptFind(chat) {
   };
   document.addEventListener("keydown",event=>{
     if (event.defaultPrevented || event.isComposing || document.querySelector("dialog[open], :popover-open")) return;
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase()==="f" &&
+    const replace=expanded() && event.key.toLowerCase()==="h";
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (event.key.toLowerCase()==="f" || replace) &&
         (event.target===document.body || event.target.closest(".transcript-pane,#composer,#promptFind"))) {
       event.preventDefault();
-      if (expanded()) draft.open();
+      if (expanded()) draft.open(replace);
       else open(event.target);
     } else if (!panel.hidden && panel.contains(event.target) && event.key==="Escape") {
       event.preventDefault(); close();

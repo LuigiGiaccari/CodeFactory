@@ -1718,6 +1718,29 @@ for (const client of ["editor","desktop"]) {
     assert.notEqual(ui.suggestion(),"Verify the result.");
     assert.ok(ui.sent.every(m=>m.type!=="run"));
   });
+  if (client==="desktop") test("desktop restores only the active reply's suggestion and respects dismissal after editing",t=>{
+    t.mock.timers.enable({apis:["setTimeout"]});
+    const ui=view(client), input=ui.get("prompt");
+    const ready={type:"ready",sessions:[],presets:[],modelCatalog:[],favoriteModels:[],conversationKey:"saved",
+      sessionId:"saved",suggestionReplyIndex:5,savedFollowup:{text:"Verify the build."}};
+    ui.receive(ready);
+    const edit=text=>{input.value=text;input.oninput();};
+    edit("My notes");
+    assert.equal(ui.get("insertFollowup").hidden,false);
+    edit("");
+    assert.equal(ui.suggestion(),"Verify the build.");
+    input.onkeydown({key:"Escape",preventDefault(){}});
+    edit("More notes");
+    edit("");
+    assert.equal(ui.suggestion(),"");
+    ui.receive({type:"clear"});
+    ui.receive({...ready,conversationKey:"next",sessionId:"next",savedFollowup:{text:"Review changes."}});
+    edit("Local notes");
+    edit("");
+    assert.equal(ui.suggestion(),"Review changes.");
+    t.mock.timers.tick(5000);
+    assert.ok(!ui.sent.some(message=>message.type==="suggest" || message.type==="run"));
+  });
   test(client+" restores a follow-up or its dismissal and regenerates only on request",t=>{
     t.mock.timers.enable({apis:["setTimeout"]});
     const ui=view(client),input=ui.get("prompt");

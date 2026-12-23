@@ -1,5 +1,6 @@
-function createDiffFind(by,pane,patch,review,raw) {
+function createDiffFind(by,pane,patch,review,raw,getHunks) {
   const panel=by("projectDiffFind"), toggle=by("projectDiffFindToggle"), query=by("projectDiffQuery");
+  const scope=by("projectDiffFindScope");
   const count=by("projectDiffMatchCount"), previous=by("projectDiffFindPrevious"), next=by("projectDiffFindNext");
   let groups=[], total=0, selected=-1, opener;
 
@@ -22,23 +23,40 @@ function createDiffFind(by,pane,patch,review,raw) {
     if (hit.left<view.left || hit.right>view.right)
       patch.scrollLeft+=hit.left-view.left-(patch.clientWidth-hit.width)/2;
   }
+  function matches(pattern) {
+    const all=scope.value==="all", added=scope.value!=="removed", removed=scope.value!=="added";
+    if (raw.hidden) {
+      const rows=renderedTextMatches(review,pattern,"code,.diff-note",".diff-columns,.diff-code > :not(code)");
+      return all ? rows : rows.filter(({block})=>
+        (added && block.closest(".diff-add")) || (removed && block.closest(".diff-remove")));
+    }
+    if (all) return renderedTextMatches(raw,pattern,"pre");
+    // Use the parsed hunks so +++ and --- file headers never count as edits.
+    // Keep offsets in the original raw text, including any CRLF line endings.
+    const text=raw.textContent, offsets=[];
+    for (const hunk of getHunks()) {
+      let start=hunk.range.startOffset;
+      for (const line of hunk.source) {
+        if ((added && line.startsWith("+")) || (removed && line.startsWith("-")))
+          for (const hit of line.matchAll(pattern)) offsets.push(start+hit.index);
+        start=text.indexOf("\n",start)+1;
+      }
+    }
+    return offsets.length ? [{block:raw,nodes:[raw.firstChild],ends:[text.length],offsets}] : [];
+  }
   function refresh() {
     if (panel.hidden) return;
     groups=[];
     total=0;
-    const highlights=new Highlight();
     if (query.value && !patch.hidden) {
       const pattern=new RegExp(RegExp.escape(query.value),"giu");
-      groups=raw.hidden ? renderedTextMatches(review,pattern,"code,.diff-note",".diff-columns,.diff-code > :not(code)") :
-        renderedTextMatches(raw,pattern,"pre");
+      groups=matches(pattern);
       for (const group of groups) {
         group.first=total;
         total+=group.offsets.length;
-        for (const start of group.offsets.slice(0,2000-highlights.size))
-          highlights.add(renderedTextRange(group,start,query.value.length));
       }
     }
-    CSS.highlights.set("diff-results",highlights);
+    CSS.highlights.set("diff-results",transcriptHighlights(groups,query.value.length));
     select(total ? 0 : -1);
   }
   function open(origin) {
@@ -59,11 +77,13 @@ function createDiffFind(by,pane,patch,review,raw) {
     CSS.highlights.delete("diff-results");
     CSS.highlights.delete("diff-current");
     query.value="";
+    scope.value="all";
     groups=[];
     if (restoreFocus) (opener?.isConnected && opener.getClientRects().length ? opener : patch).focus({preventScroll:true});
   }
   function step(direction) { if (total) select((selected+direction+total)%total); }
   query.oninput=refresh;
+  scope.onchange=refresh;
   previous.onclick=()=>step(-1);
   next.onclick=()=>step(1);
   toggle.onclick=()=>panel.hidden ? open(toggle) : close(true);

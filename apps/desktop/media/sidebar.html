@@ -293,6 +293,12 @@
     </div>
     <div id="projectDiffFind" role="search" aria-label="Find in diff" hidden>
       <input id="projectDiffQuery" type="search" aria-label="Find in diff" placeholder="Find in diff" aria-controls="projectDiffPatch">
+      <select id="projectDiffFindScope" aria-label="Lines to search" title="Limit matches without hiding surrounding code">
+        <option value="all">All lines</option>
+        <option value="changes">Changes only</option>
+        <option value="added">Added</option>
+        <option value="removed">Removed</option>
+      </select>
       <span id="projectDiffMatchCount" role="status"></span>
       <button id="projectDiffFindPrevious" type="button" class="side-small" aria-label="Previous diff match" title="Previous match (Shift+Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-back"/></svg></button>
       <button id="projectDiffFindNext" type="button" class="side-small" aria-label="Next diff match" title="Next match (Enter)"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg></button>
