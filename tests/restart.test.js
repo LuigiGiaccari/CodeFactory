@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {captureEdit,restartActions} from "../packages/engine/restart.js";
 import {workspaceCall,lockEdit} from "../packages/engine/workspace.js";
-import {readSession,withSession,withSuggestionSession} from "../packages/engine/sessions.js";
+import {listSessions,readSession,withSession,withSuggestionSession} from "../packages/engine/sessions.js";
 import {createEngine} from "../packages/engine/index.js";
 
 async function fixture(t) {
@@ -25,7 +25,7 @@ async function fixture(t) {
   const write=(name,content)=>withSession(home,workspace,sessionId,async (session,root,save)=>{
     const call={name:"write_file",arguments:JSON.stringify({path:name,content})};
     return workspaceCall(call,root,()=>true,undefined,undefined,
-      edit=>captureEdit({home,root,session,start:2,save},edit));
+      edit=>captureEdit({home,root,session,start:2,save,recordChange:()=>{}},edit));
   });
   return {api,home,workspace,sessionId,context,write};
 }
@@ -54,6 +54,20 @@ test("forking from the latest message preserves the whole conversation and start
     await save();
   });
   assert.deepEqual(await readSession(home,workspace,sessionId),source);
+});
+
+test("sidebar line counts include only edits recorded by this conversation",async t=>{
+  const {api,workspace,home,sessionId,write}=await fixture(t);
+  await fs.writeFile(path.join(workspace,"file"),"old\nkept\nend\n");
+  await write("file","new\nkept\nlast\n");
+  await write("another","one\ntwo\n");
+  const [row]=await listSessions(home,workspace);
+  assert.deepEqual(row.lineChanges,{added:4,removed:2});
+  const fork=await api.forkLatest({workspace,sessionId});
+  assert.equal((await listSessions(home,workspace)).find(row=>row.sessionId===fork.sessionId).lineChanges,undefined);
+  await fs.writeFile(path.join(workspace,"binary"),Buffer.from([0,1,2]));
+  await write("binary","text");
+  assert.equal((await listSessions(home,workspace)).find(row=>row.sessionId===sessionId).lineChanges,undefined);
 });
 
 test("restart restores repeated changes and removes created files only after review",async t=>{

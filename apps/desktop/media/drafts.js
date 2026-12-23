@@ -31,7 +31,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
     }
   });
   const projectKey=row=>row.projectId || "-";
-  const location=row=>[row.projectName || "Without a project",row.folder.split(/[\\/]/).pop(),row.treeLabel].filter(Boolean).join(" · ");
+  const location=row=>[row.projectName || "Standalone chats",row.folder.split(/[\\/]/).pop(),row.treeLabel].filter(Boolean).join(" · ");
   function folders() {
     const paths=new Set(rows.filter(row=>!project.value || project.value===projectKey(row)).map(row=>row.folder));
     folder.replaceChildren(new Option("All folders",""));
@@ -118,7 +118,7 @@ function createDraftBrowser(by,api,storage,showComposer) {
         filenames:privateFiles.get(row.key) || row.filenames || [],
         edited:Math.max(Number(storage.getItem(prefix+row.key+".edited")) || 0,row.edited || 0)
       })).filter(row=>row.text || row.filenames.length).sort((a,b)=>b.edited-a.edited);
-      const names=new Map(rows.map(row=>[projectKey(row),row.projectName || "Without a project"]));
+      const names=new Map(rows.map(row=>[projectKey(row),row.projectName || "Standalone chats"]));
       for (const [key,label] of names) project.add(new Option(label,key));
       folders();
       render();

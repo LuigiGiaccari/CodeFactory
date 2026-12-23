@@ -357,7 +357,7 @@ async function initialize() {
     const rows = [], unavailable = [];
     for (const project of [null,...(settings.projects || [])]) {
       const home = projectHome(dataHome(),project);
-      const group = project?.name || "Without a project";
+      const group = project?.name || "Standalone chats";
       try {
         const {locations,missing} = await sidebarLocations(project,location => unavailable.push(group+" · "+location));
         unavailable.push(...missing.map(folder => group+" · "+folder));

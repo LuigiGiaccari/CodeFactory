@@ -860,7 +860,7 @@ function setupInferenceViewport(by) {
       const remote = tab.windowId !== localTabs[0]?.windowId;
       const {symbol,description} = tabStatus(tab);
       const status = [current && "Current",description].filter(Boolean).join(" · ");
-      const scope = [remote && "Window "+tab.windowId,tab.project || "Without a project",tab.tree];
+      const scope = [remote && "Window "+tab.windowId,tab.project || "Standalone chats",tab.tree];
       const context = [...scope,tab.folder].filter(Boolean).join(" · ");
       const searchable = (tab.title+" "+context+" "+status).toLowerCase();
       if (!terms.every(term=>searchable.includes(term))) continue;
