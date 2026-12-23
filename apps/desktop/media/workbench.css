@@ -1048,3 +1048,5 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #centralTabs[hidden] { display:none }
 #chatRemovalTitle { font-weight:600; overflow-wrap:anywhere }
 #chatRemovalDialog button[value="delete"] { color:var(--review-error) }
+body > main:has(> .center-file[open]) { position:relative }
+#settingsFileDialog.center-file { position:absolute; inset:0; margin:0; width:100%; height:100%; max-height:none; max-width:none; box-sizing:border-box; z-index:5 }

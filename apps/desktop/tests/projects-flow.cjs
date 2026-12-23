@@ -87,6 +87,7 @@ module.exports = async function verifyProjects(app,page,home) {
   await projectPreview.getByRole("button",{name:"Done"}).click();
   await page.locator("#closeSettings").click();
   await memory.removeMemory({workspace:second,scope:"project",id:projectNote.id});
+  await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
   await page.locator("#sideFiles").click();
   await page.locator('#sideTree [data-path="results.txt"]').click();
   await page.waitForFunction(() => document.querySelector("#sideFilePreview").value === "Test fixture measurements");

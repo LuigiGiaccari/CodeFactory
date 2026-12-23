@@ -11,6 +11,7 @@ exports.chatFiles = async function chatFiles(app,page,{primary,secondary,exclude
   }
   const primaryName=path.basename(primary), secondaryName=path.basename(secondary);
   const preview=page.locator("#sideFilePreview");
+  await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
   await page.locator("#sideFiles").click();
   await page.locator("#sideFindFile").click();
   await page.locator("#quickOpenRepository").selectOption({label:"All chat folders"});

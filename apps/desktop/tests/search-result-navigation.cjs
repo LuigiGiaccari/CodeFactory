@@ -117,7 +117,8 @@ module.exports = async function verifySearchNavigation(executablePath) {
     await fs.writeFile(path.join(workspace,"b.txt"),"tide at noon\n");
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1200,760));
     await page.waitForFunction(()=>innerWidth===1200);
-    await page.locator("#sideFiles").click();
+    await page.locator("#filesPlacement").evaluate(select => { select.value = "both"; select.dispatchEvent(new Event("change")); });
+  await page.locator("#sideFiles").click();
     await page.locator("#sideFindText").click();
     await page.locator("#fileTextInput").fill("tide");
     const results=page.locator("#fileTextResults");

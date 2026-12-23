@@ -8,6 +8,18 @@ const {createCrashStore} = require("./crash-records.cjs");
 const {monitorChatWindow, reviewPendingCrashes} = require("./crash-monitor.cjs");
 const {openProjectTerminal} = require("./terminal.cjs");
 
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("context-menu", (event, params) => {
+    if (!contents.getURL().startsWith("file:") || (!params.isEditable && !params.selectionText)) return;
+    const actions = params.isEditable ? ["cut","copy","paste","selectAll"] : ["copy"];
+    const items = actions.map(role => ({
+      role, enabled:params.editFlags["can" + role[0].toUpperCase() + role.slice(1)],
+    }));
+    event.preventDefault();
+    require("electron").Menu.buildFromTemplate(items).popup({window:BrowserWindow.getFocusedWindow()});
+  });
+});
+
 app.setName("CodeFactory");
 const dataRoot = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
 const data = path.resolve(
