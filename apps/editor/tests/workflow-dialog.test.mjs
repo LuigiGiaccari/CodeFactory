@@ -706,6 +706,21 @@ for (const client of ["desktop","editor"]) test(client+" refuses a nonexistent l
   assert.equal(ui.sent.at(-1).nextAt,item.nextAt);
 });
 
+for (const client of ["desktop","editor"]) test(client+" preserves open-ended calendar recurrence while editing its prompt",()=>{
+  const ui=view(client), conversationKey="editingCron";
+  ui.receive({type:"ready",sessions:[{sessionId:"saved"}],sessionId:"saved",conversationKey,modelCatalog:[],favoriteModels:[],presets:[]});
+  const item={id:"saved",prompt:"Check build",nextAt:Date.now()+60000,remaining:null,cron:"0 9 * * 1-5"};
+  ui.receive({type:"scheduleState",conversationKey,item});
+  assert.match(ui.get("manageSchedule").textContent,/until cancelled/);
+  ui.click("manageSchedule");
+  ui.click("editSchedule");
+  assert.equal(ui.get("scheduleFrequency").value,"open");
+  assert.match(ui.get("schedulePreview").textContent,/0 9 \* \* 1-5/);
+  ui.get("scheduleForm").onsubmit({preventDefault(){}});
+  assert.equal(ui.sent.at(-1).remaining,null);
+  assert.equal(ui.sent.at(-1).expected.id,item.id);
+});
+
 for (const client of ["desktop","editor"]) test(client+" keeps a stale edit visible and lets the user review a concurrently advanced schedule",()=>{
   const ui=view(client), conversationKey="editing";
   ui.receive({type:"ready",sessions:[{sessionId:"saved"}],sessionId:"saved",conversationKey,modelCatalog:[],favoriteModels:[],presets:[]});

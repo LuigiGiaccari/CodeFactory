@@ -433,13 +433,18 @@ function conversationCitation(label,target) {
   by("earlier").onclick=()=>{by("earlier").disabled=true;post("historyPage",{before,conversationKey:reportingKey});};
   const chat = by("chat"),
     status = by("status");
-  if (editor) chat.addEventListener("open-chat-link",event=>post("openConversationLink",{url:event.detail}));
+  if (editor) chat.addEventListener("open-chat-link",event=>post("openConversationLink",event.detail));
   let selectedPreset = "", missingPreset = false, savingPreset = false;
   let presetLabels = new Map();
   const transcript = editor ? undefined : window.createDesktopTranscript?.(chat,actions.openRestart);
   const transcriptFind = editor ? undefined : window.createTranscriptFind?.(chat);
+  const fileReference = transcript?.fileReference || ((label,destination,implicit) => {
+    const target = conversationFileTarget(destination,implicit);
+    if (target) return conversationFileControl(label,target);
+  });
+  if (editor) chat.addEventListener("open-chat-file",event=>post("openConversationFile",{...event.detail,workspaceKey}));
   const agents = subagentInspector(chat,by("subagentCount"),(start,id)=>
-    post("subagentConversation",{conversationKey:reportingKey,start,id}));
+    post("subagentConversation",{conversationKey:reportingKey,start,id}),fileReference);
   let schedule, reservedSchedule;
   let scheduleDraft = "", editingSchedule, savingScheduleEdit=false, scheduleFormRevision;
   const scheduleFields=["schedulePrompt","scheduleAt","scheduleFrequency","scheduleCount","scheduleInterval"];
@@ -494,8 +499,14 @@ function conversationCitation(label,target) {
   }
   function drawSchedulePreview() {
     const repeat=by("scheduleFrequency").value==="repeat";
+    const open=by("scheduleFrequency").value==="open" && !!editingSchedule?.cron;
     by("scheduleRecurrence").hidden=!repeat;
-    by("scheduleCount").disabled=by("scheduleInterval").disabled=!repeat;
+    by("scheduleCount").disabled=!repeat;
+    by("scheduleInterval").disabled=!repeat || !!editingSchedule?.cron;
+    if ((repeat || open) && editingSchedule?.cron) {
+      by("schedulePreview").textContent="Following runs use cron "+editingSchedule.cron+" (local time)"+(open ? " until cancelled." : ".");
+      return;
+    }
     const count=repeat ? Number(by("scheduleCount").value) : 1;
     const minutes=repeat ? Number(by("scheduleInterval").value) : 0;
     const start=scheduleInstant();
@@ -512,7 +523,8 @@ function conversationCitation(label,target) {
     updateScheduleDraft(item ? item.prompt : composerText());
     by("schedulePrompt").value=scheduleDraft;
     by("scheduleAt").value=localScheduleTime(item?.nextAt ?? Date.now()+20*60000);
-    by("scheduleFrequency").value=item?.remaining>1 ? "repeat" : "once";
+    by("scheduleUntilCancelled").hidden=by("scheduleUntilCancelled").disabled=!item?.cron;
+    by("scheduleFrequency").value=item?.remaining===null ? "open" : item?.remaining>1 ? "repeat" : "once";
     by("scheduleCount").value=item?.remaining>1 ? item.remaining : 2;
     by("scheduleInterval").value=item?.intervalMinutes ?? 20;
     if (draft) {
@@ -537,9 +549,10 @@ function conversationCitation(label,target) {
       if (!matchesSchedule(editingSchedule,item)) by("scheduleStatus").textContent=stale;
       else if (by("scheduleStatus").textContent===stale) by("scheduleStatus").textContent="";
     }
-    const summary = item ? new Date(item.nextAt).toLocaleString()+" · "+item.remaining+" remaining" : "";
+    const summary = item ? new Date(item.nextAt).toLocaleString()+" · "+(item.remaining===null ? "until cancelled" : item.remaining+" remaining") : "";
     by("scheduledDetails").hidden=!!editingSchedule;
-    by("scheduledDetails").textContent = item ? item.prompt+" — "+summary+(item.remaining>1 ? " · every "+item.intervalMinutes+" min" : "") : "";
+    const recurrence = item?.cron ? " · cron "+item.cron+" (local time)" : item?.remaining>1 ? " · every "+item.intervalMinutes+" min" : "";
+    by("scheduledDetails").textContent = item ? item.prompt+" — "+summary+recurrence : "";
     by("manageSchedule").textContent = summary ? "Scheduled follow-up · "+summary : "Scheduled follow-up";
   }
   by("manageSchedule").onclick = () => {
@@ -589,8 +602,8 @@ function conversationCitation(label,target) {
       return;
     }
     const fields={conversationKey:reportingKey,draftRevision:scheduleFormRevision,
-      prompt:scheduleDraft,remaining:repeat ? Number(by("scheduleCount").value) : 1,
-      ...(repeat && {intervalMinutes:Number(by("scheduleInterval").value)}),nextAt};
+      prompt:scheduleDraft,remaining:by("scheduleFrequency").value==="open" && editingSchedule?.cron ? null : repeat ? Number(by("scheduleCount").value) : 1,
+      ...(repeat && !editingSchedule?.cron && {intervalMinutes:Number(by("scheduleInterval").value)}),nextAt};
     if (editingSchedule) {
       const {id,nextAt,remaining}=editingSchedule;
       savingScheduleEdit=true;
@@ -1162,10 +1175,10 @@ function conversationCitation(label,target) {
     title.textContent = label + (sideQuestion ? " · Side question" : "");
     const body = document.createElement(label === "You" ? "span" : "div");
     let renderer;
-    if (label === "You") showConversationPrompt(body,text || "");
+    if (label === "You") showConversationPrompt(body,text || "",fileReference);
     else {
       body.className = "reply-markdown";
-      renderer = markdownReply(body);
+      renderer = markdownReply(body,{fileReference});
       if (text) renderer.append(text, true);
     }
     article.append(title, body);

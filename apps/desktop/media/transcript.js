@@ -62,7 +62,7 @@ function createDesktopTranscript(chat, openRestart) {
           control.type = "button";
           control.title = "Open " + path + (line ? " at line " + line : "") + " in Files";
           control.setAttribute("aria-controls","sidePreviewPane");
-          control.onclick = () => control.dispatchEvent(new CustomEvent("open-workspace-file",{bubbles:true,detail:{path,line}}));
+          control.onclick = () => control.dispatchEvent(new CustomEvent("open-chat-file",{bubbles:true,detail:{path,line}}));
           ref.replaceChildren(control);
         }
       }
@@ -77,21 +77,11 @@ function createDesktopTranscript(chat, openRestart) {
     }
   }
 
-  function fileReference(label, target, requireLine) {
-    let ref = target;
-    if (!requireLine) {
-      try { ref = decodeURIComponent(ref); }
-      catch { return; }
-    }
-    const suffix = /(?::|#L)([1-9]\d*)$/.exec(ref);
-    if (requireLine && !suffix) return;
-    const line = suffix ? Number(suffix[1]) : undefined;
-    if (suffix && (!Number.isSafeInteger(line) || line > Number.MAX_SAFE_INTEGER - 128)) return;
-    const path = (suffix ? ref.slice(0,suffix.index) : ref).replaceAll("\\","/").replace(/^\.\//,"");
-    if (requireLine && (!/^[\p{L}\p{N}_.@+~ ()/-]+$/u.test(path) || !/[\p{L}_]/u.test(path))) return;
-    if (!path || path.length > 32768 || /[\\:<>"|?*#\p{Cc}]/u.test(path) ||
-        path.split("/").some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".git"))
-      return;
+  function fileReference(label, destination, implicit) {
+    const target = conversationFileTarget(destination,implicit);
+    if (!target) return;
+    if (target.absolute) return conversationFileControl(label,target);
+    const {path,line} = target;
     const refNode = element("span","",label);
     refNode.dataset.replyPath = path;
     if (line) refNode.dataset.line = String(line);
@@ -340,7 +330,7 @@ function createDesktopTranscript(chat, openRestart) {
   function renderPrompt(article,text,attachments) {
     const body = article.querySelector(".turn-body");
     const show = content => {
-      showConversationPrompt(body,content);
+      showConversationPrompt(body,content,fileReference);
       foldPrompt(article,body,content);
     };
     const promptLength = attachments?.promptLength, lengths = attachments?.sectionLengths;
@@ -479,5 +469,5 @@ function createDesktopTranscript(chat, openRestart) {
     else chat.append(article);
     return writer;
   }
-  return {row,setUserIndex,syncRestart,showUserTurn,showReplyEnd,setWorkspace};
+  return {row,setUserIndex,syncRestart,showUserTurn,showReplyEnd,setWorkspace,fileReference};
 }

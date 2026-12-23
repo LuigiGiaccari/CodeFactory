@@ -7,7 +7,7 @@
   const fields=by("workspaceScheduleFields"), conflicts=by("workspaceScheduleConflicts");
   const labels={prompt:"Message",nextAt:"Next run",remaining:"Runs remaining",intervalMinutes:"Interval (minutes)"};
   let displayedTime;
-  runs.oninput=()=>{interval.disabled=runs.valueAsNumber<=1;};
+  runs.oninput=()=>{interval.disabled=runs.valueAsNumber<=1 || !!selected?.cron;};
   let revision=0, selected, action, timer, clock, saving=false;
   const localFormat = new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",
     minute:"2-digit",second:"2-digit",timeZoneName:"short"});
@@ -38,9 +38,11 @@
   }
   function writeDraft(draft) {
     prompt.value=draft.prompt;
-    runs.value=draft.remaining;
-    interval.value=draft.intervalMinutes;
-    interval.disabled=draft.remaining===1;
+    runs.value=draft.remaining ?? "";
+    runs.required=!selected?.cron;
+    runs.placeholder=selected?.cron ? "Until cancelled" : "";
+    interval.value=draft.intervalMinutes ?? "";
+    interval.disabled=draft.remaining===1 || !!selected?.cron;
     const date=new Date(draft.nextAt);
     time.value=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,19);
     time.defaultValue=time.value;
@@ -48,7 +50,7 @@
   }
   function readDraft() {
     return {prompt:prompt.value,nextAt:time.value===time.defaultValue ? displayedTime : new Date(time.value).getTime(),
-      remaining:runs.valueAsNumber,intervalMinutes:interval.valueAsNumber};
+      remaining:selected?.cron && !runs.value ? null : runs.valueAsNumber,intervalMinutes:selected?.cron ? undefined : interval.valueAsNumber};
   }
   function edit(row,kind) {
     selected=row;
@@ -56,7 +58,7 @@
     form.hidden=false;
     list.hidden=true;
     refresh.hidden=true;
-    status.textContent="";
+    status.textContent=row.cron && kind==="edit" ? "Following runs use cron "+row.cron+" (local time)." : "";
     const editing=kind==="edit";
     by("workspaceScheduleSelection").textContent=(editing ? "Edit follow-up for " : "Cancel follow-up for ")+(row.title || "Untitled conversation");
     fields.hidden=fields.disabled=!editing;
@@ -86,8 +88,9 @@
     next.dataset.action="time";
     header.append(title,next);
     const meta=document.createElement("div");
-    meta.append(location,node("small",row.remaining+" run"+(row.remaining===1 ? "" : "s")+" remaining"+
-      (row.remaining>1 ? " · every "+row.intervalMinutes+" min" : "")));
+    const recurrence=row.cron ? " · cron "+row.cron+" (local time)" : row.remaining>1 ? " · every "+row.intervalMinutes+" min" : "";
+    const count=row.remaining===null ? "Until cancelled" : row.remaining+" run"+(row.remaining===1 ? "" : "s")+" remaining";
+    meta.append(location,node("small",count+recurrence));
     const editButton=node("button","Edit follow-up");
     editButton.type="button";
     editButton.dataset.action="edit";

@@ -388,7 +388,12 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     assert.ok(Math.abs(nativeViewport.bounds.x - (viewport.x + 1) * nativeViewport.zoom) <= 2,
       "The native browser surface should align with the drawer viewport");
     const url = base+"/first";
-    await app.evaluate(({dialog},url) => {
+    await app.evaluate(({dialog,shell},url) => {
+      const open = shell.openExternal;
+      shell.openExternal = async destination => {
+        shell.openExternal = open;
+        globalThis.testConversationWebLink = destination;
+      };
       const original=dialog.showMessageBox;
       dialog.showMessageBox=async (_win,options)=>{
         dialog.showMessageBox=original;
@@ -399,7 +404,10 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     await page.locator("#chat").evaluate((chat,url)=>{
       createDesktopTranscript(chat,()=>{}).row("You","Open "+url);
     },url);
-    await page.locator("#chat").getByRole("link",{name:url,exact:true}).press("Enter");
+    const conversationLink = page.locator("#chat").getByRole("link",{name:url,exact:true});
+    await conversationLink.press("Enter");
+    await eventually(async()=>await app.evaluate(()=>globalThis.testConversationWebLink)===url);
+    await conversationLink.click({modifiers:["Shift"]});
     await eventually(async()=> (await webPage(base+"/first"))?.title==="First");
     assert.ok(await browserViewport.isVisible());
     assert.ok(await page.locator("#sideConversationPane").isVisible());

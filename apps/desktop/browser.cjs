@@ -11,9 +11,13 @@ function webAddress(value, typed = false) {
   } catch { /* The address bar reports a validation message. */ }
 }
 
-async function chooseConversationBrowser(win, value, dialog, shell) {
-  const url = webAddress(value);
+async function openConversationLink(win, request, dialog, shell) {
+  const url = webAddress(request?.url);
   if (!url) throw Error("Choose an HTTP or HTTPS link without credentials.");
+  if (request.choose !== true) {
+    await shell.openExternal(url);
+    return;
+  }
   const {response} = await dialog.showMessageBox(win, {
     type:"question", message:"Where would you like to open this link?", detail:url,
     buttons:["Built-in browser", "Default browser", "Cancel"], defaultId:0, cancelId:2,
@@ -269,4 +273,4 @@ function createBrowserPane(win, notify, captureSelectionTarget, openQuickFile, c
   return {handle, annotate, dispose, setActive(value) { active = value; layout(); }};
 }
 
-module.exports = {createBrowserPane, chooseConversationBrowser, pageSelection, webAddress, viewportBounds, localPreview, annotationRegion};
+module.exports = {createBrowserPane, openConversationLink, pageSelection, webAddress, viewportBounds, localPreview, annotationRegion};

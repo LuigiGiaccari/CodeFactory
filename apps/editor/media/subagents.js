@@ -1,4 +1,4 @@
-function subagentInspector(chat, countButton, load) {
+function subagentInspector(chat, countButton, load, fileReference) {
   const states = new WeakMap();
   function node(tag,className,text) {
     const element = document.createElement(tag);
@@ -9,7 +9,7 @@ function subagentInspector(chat, countButton, load) {
   function line(container,{role,text}) {
     const item = node("li");
     const body = node("pre");
-    showConversationPrompt(body,text);
+    showConversationPrompt(body,text,fileReference);
     item.append(node("strong","",role),body);
     container.append(item);
   }

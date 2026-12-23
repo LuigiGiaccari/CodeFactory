@@ -38,7 +38,7 @@ import { trackTurn } from "./turn-activity.js";
 import { runSideQuestion } from "./side-question.js";
 import { projectContext } from "./project-context.js";
 import { chatEvidence, chatEvidenceTool } from "./chat-evidence.js";
-import { cancelScheduledFollowup, claimScheduledFollowup, editScheduledFollowup, scheduleFollowup, scheduledFollowup, stopScheduleTool } from "./scheduled-followups.js";
+import { cancelScheduledFollowup, claimScheduledFollowup, cronJobTool, editScheduledFollowup, manageCronJob, scheduleFollowup, scheduledFollowup, stopScheduleTool } from "./scheduled-followups.js";
 import { modelFavorites } from "./model-favorites.js";
 import { consultModel, consultModelTool, requireModel, turnModel, workerRoute } from "./model-operation.js";
 import { applyDraftPermissions, checkedPermissions, checkPreviousPermissions, readActDefaults, sessionPermissions, writeActDefaults } from "./act-permissions.js";
@@ -384,6 +384,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
     investigationTool, consultModelTool,
     ...project.tools, ...(editorDefinition?[editorDefinition]:[]), ...(renameDefinition?[renameDefinition]:[]), ...(mcp?.definitions ?? []), ...(permissions ? [webSearchTool,...jobTools] : [])] : [];
   if (toolsEnabled && input.stopSchedule) availableTools.push(stopScheduleTool);
+  if (toolsEnabled && !input.sideQuestion && !input.scheduledId) availableTools.push(cronJobTool);
   const effectiveRequest = directive ? {...request,content:request.content.slice(directive.prefix)} : request;
   if (toolsEnabled && imageRoute(config,{...features,model,profile,mode:session.mode,prompt:effectiveRequest.content,
     estimatedTokens:0}).candidates.length) availableTools.push(viewImageTool);
@@ -683,6 +684,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
   };
   const threshold = config.compaction?.threshold ?? 0.9;
   const isMemory = call => memoryTools.some(tool => tool.function.name === call.name);
+  const scheduleText = text => redactWorkerNotes(secondaryText(config,notes ? [...privateLines,notes] : privateLines)(clean(text)));
   async function dispatchTool(call, known) {
     if (custom.tools && !permittedNames.has(call.name))
       throw Error("The selected agent cannot use this tool in the current mode.");
@@ -692,6 +694,13 @@ async function runTurn(config, home, session, root, save, request, input, permis
     }
     if (input.sideQuestion && (!known || call.name === "save_memory"))
       throw new Error("Side questions allow read-only inspection.");
+    if (known && call.name === "cron_job") {
+      const args = JSON.parse(call.arguments);
+      if (typeof args?.prompt === "string") args.prompt=scheduleText(args.prompt);
+      const result = await manageCronJob(home,{workspace:root,sessionId:session.sessionId,model:input.model,profile},args);
+      if (args.action !== "status") input.onScheduleChanged?.(session.sessionId);
+      return {content:JSON.stringify(result,(key,value)=>key==="prompt" ? scheduleText(value) : value)};
+    }
     if (known && call.name === "consult_model") {
       const redact = secondaryText(config,privateLines);
       return {content:await consultModel(config,JSON.parse(call.arguments),{
@@ -1255,6 +1264,7 @@ async function runTurn(config, home, session, root, save, request, input, permis
       tool_calls:result.toolCalls.map(c => ({id:c.id,type:"function",function:{name:c.name,arguments:c.arguments}}))};
     const stored = {...assistant,content:clean(assistant.content),tool_calls:assistant.tool_calls.map((c,i) => {
       if (isMemory(result.toolCalls[i])) return {...c,function:{...c.function,arguments:"{}"}};
+        if (c.function.name==="cron_job") return {...c,function:{...c.function,arguments:privateToolArguments(c.function.arguments,scheduleText)}};
       const args = privateLines.size || attachment.sections.length || workspaceImages.length ? privateToolArguments(c.function.arguments,clean) : c.function.arguments;
       return {...c,function:{...c.function,arguments:args}};
     })};
@@ -1662,6 +1672,8 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
     fileTurnFailure: input => withWorktreeRun(home,input.workspace,() => fileTurnFailure(home,config,input)),
     publishIssue: ({ reportId, previewId }) => publishIssue(home, config, reportId, previewId),
     async run(input) {
+      if (input.scheduledId && (input.executePlan || input.sideQuestion))
+        throw Error("Run a scheduled follow-up in its conversation's current mode.");
       if (input.resumeFailedTurn !== undefined && (!input.sessionId || !Number.isSafeInteger(input.resumeFailedTurn) ||
           input.resumeFailedTurn < 0 || input.sideQuestion || input.scheduledId || input.executePlan || input.attachments?.length))
         throw Error("Select the interrupted task to continue from its saved progress.");
@@ -1680,7 +1692,7 @@ export async function createEngine({ profilePath = process.env.CODEFACTORY_PROFI
           input.signal?.throwIfAborted();
           const item = await claimScheduledFollowup(home,input,input.scheduledId);
           if (!item) return {skippedSchedule:true};
-          const stopSchedule = item.remaining > 1 ? () => cancelScheduledFollowup(home,{workspace:root,sessionId:session.sessionId},item.id) : undefined;
+          const stopSchedule = item.remaining !== 1 ? () => cancelScheduledFollowup(home,{workspace:root,sessionId:session.sessionId},item.id) : undefined;
           input = {...input,prompt:item.prompt,model:item.model,profile:item.profile,mode:session.mode,stopSchedule};
           request = userMessage(item.prompt,prepared);
           input.onScheduledStart?.(item.prompt);
