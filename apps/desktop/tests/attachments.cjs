@@ -165,6 +165,7 @@ module.exports=async function verify({app,page,home,port,calls,selectPath,waitId
   assert.ok(await page.locator("#attachmentMessageHint").isHidden());
   assert.equal(await prompt.evaluate(node => node === document.activeElement),true);
   assert.equal(calls.length,before+1,"Attaching and selecting a compatible model does not send");
+  await waitIdle(page);
   await prompt.press("Control+Enter");
   await page.getByText(sample.imageOnlyAnswer,{exact:true}).waitFor();
   await waitIdle(page);

@@ -5,7 +5,7 @@ const path = require("node:path");
 const prompt = "Show the transcript formatting fixture";
 const code = 'const tag = "<img src=x>";\nconsole.log(tag);\n';
 const list = Array.from({length: 90}, (_, index) => "- Result " + (index + 1)).join("\n");
-let sendList, sendMore, finish, sourceId;
+let sendList, sendMore, finish, sourceId, outsideReference;
 
 exports.respond = function respond(request, send, response) {
   if (request.messages.at(-1)?.content !== prompt) return false;
@@ -16,15 +16,18 @@ exports.respond = function respond(request, send, response) {
     send("### Finished\n\nSee [the retry guide](<docs/Retry guide (current).md>) and `src/retry.js:42`. Compare src/retry.js:2.\n\n");
     send("[Earlier decision](codefactory://chat/"+sourceId+"/0)\n\n");
     send("See [archived notes](docs/retry(archived).md#L2).\n\n");
-    send("[External](https://example.test/) [Parent](../file.txt) [Absolute](/file.txt) [Git](.git/config) [Encoded parent](%2e%2e/file.txt)\n\n");
+    send("[External](https://example.test/) [Parent](../file.txt) [Outside note](<"+outsideReference+"#L2>) [Git](.git/config) [Encoded parent](%2e%2e/file.txt)\n\n");
     send("```\nsrc/retry.js:8\n```");
     response.end("data: [DONE]\n\n");
   };
   return true;
 };
 
-exports.verify = async function verify({ page, workspace, sourceSession }) {
+exports.verify = async function verify({ app, page, workspace, sourceSession }) {
   sourceId = sourceSession;
+  const outside = path.join(path.dirname(workspace),"external note.md");
+  outsideReference = "/" + path.relative(path.parse(workspace).root,outside).split(path.sep).join("/");
+  await fs.writeFile(outside,"First line\nOutside the workspace\n");
   await fs.mkdir(path.join(workspace,"docs"),{recursive:true});
   await fs.writeFile(path.join(workspace,"docs","Retry guide (current).md"),"Retry guide\n");
   await fs.writeFile(path.join(workspace,"docs","retry(archived).md"),"Archived notes\nOlder behavior\n");
@@ -74,8 +77,24 @@ exports.verify = async function verify({ page, workspace, sourceSession }) {
   assert.equal(await last.locator("pre code").first().textContent(), code);
   assert.equal(await last.getByRole("button", {name: "Copy code"}).count(), 2);
   await last.getByRole("button",{name:"the retry guide"}).waitFor();
-  assert.equal(await last.locator(".reply-file").count(),4);
+  assert.deepEqual(await last.locator(".reply-file").allTextContents(),["the retry guide","src/retry.js:42","src/retry.js:2","archived notes","Outside note"]);
+  assert.equal(await last.getByRole("link",{name:"External"}).getAttribute("href"),"https://example.test/");
+  for (const invalid of ["[Parent](../file.txt)","[Git](.git/config)","[Encoded parent](%2e%2e/file.txt)"])
+    assert.ok((await last.textContent()).includes(invalid));
   assert.equal(await last.locator("pre .reply-file").count(),0);
+  await app.evaluate(({dialog},file)=>{
+    const original = dialog.showMessageBox;
+    dialog.showMessageBox = async (_win,options)=>{
+      dialog.showMessageBox = original;
+      if (options.detail !== file || options.message !== "Open this local file?") throw Error("Unexpected file confirmation");
+      return {response:0};
+    };
+  },outside);
+  await last.getByRole("button",{name:"Outside note",exact:true}).click();
+  const preview = page.locator("#settingsFileDialog[open]");
+  await preview.locator("mark").waitFor();
+  assert.equal(await preview.locator("mark").textContent(),"Outside the workspace");
+  await preview.getByRole("button",{name:"Done"}).click();
   await last.getByRole("button",{name:"the retry guide"}).press("Enter");
   await page.waitForFunction(() => document.getElementById("sideFilePreview").value === "Retry guide\n");
   await page.locator("#backToChat").click();

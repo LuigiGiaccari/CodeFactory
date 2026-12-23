@@ -1151,6 +1151,7 @@ export function createChatHost(api) {
             resumeFailedTurn: message.resumeFailedTurn,
             customizations:draftCustomizations,
             scheduledId,onScheduledStart:start,
+            onScheduleChanged:owner=>api.scheduleChanged?.(api.getEngineScope?.(),workspace,owner),
             approveBudget:scheduledId ? undefined : pause=>approval(()=>approveBudget(pause)),
             sideQuestion:message.sideQuestion === true,
             steering:{

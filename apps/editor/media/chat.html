@@ -333,7 +333,7 @@
     <label>Message <textarea id="schedulePrompt" rows="3" required aria-describedby="scheduleLength"></textarea></label>
     <p id="scheduleLength" role="status"></p>
     <label>Next run (local time) <input id="scheduleAt" type="datetime-local" step="1" required></label>
-    <label>Frequency <select id="scheduleFrequency"><option value="once">Run once</option><option value="repeat">Repeat</option></select></label>
+    <label>Frequency <select id="scheduleFrequency"><option value="once">Run once</option><option value="repeat">Repeat</option><option id="scheduleUntilCancelled" value="open" hidden disabled>Repeat until cancelled</option></select></label>
     <div class="tools" id="scheduleRecurrence" hidden><label>Remaining runs <input id="scheduleCount" type="number" min="2" max="10" value="2" required disabled></label>
       <label>Minutes between runs <input id="scheduleInterval" type="number" min="1" max="43200" value="20" required disabled></label></div>
     <p id="schedulePreview" role="status"></p>

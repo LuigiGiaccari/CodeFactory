@@ -96,7 +96,7 @@ async function reviewProposal(parent, title, proposal, signal, onReady) {
 }
 
 async function initialize() {
-  const {createBrowserPane,chooseConversationBrowser} = require("./browser.cjs");
+  const {createBrowserPane,openConversationLink} = require("./browser.cjs");
   const {revisionReviews} = require("./review-revisions.cjs");
   const {projectById, displayName, selectedFolders, createProject, extendProject, availableFolder, projectHome,
     workspaceIdentity, projectLocations, projectSessions, conversationSearchPage, searchProjectSessions, filedProjectHistory, publicLocations, sameFolder, unavailableFolders, reconnectProjectFolder,
@@ -775,9 +775,9 @@ async function initialize() {
     const items=images.map(({name,bytes})=>reviewImage(name,bytes));
     await trackAction("attachImages", chat.host.attachPastedImages(items,request.conversationKey));
   });
-  ipcMain.handle("codefactory:conversation-link", (event, url) => {
+  ipcMain.handle("codefactory:conversation-link", (event, request) => {
     const chat = fromChat(event);
-    if (chat) return chooseConversationBrowser(chat.win, url, dialog, shell);
+    if (chat) return openConversationLink(chat.win, request, dialog, shell);
   });
   ipcMain.on("codefactory:browser", (event, request) => {
     const chat = fromChat(event);
@@ -877,6 +877,51 @@ async function initialize() {
   const {withWorktreeRun,worktreeActions} = await import(pathToFileURL(path.join(__dirname, "engine/worktrees.js")).href);
   const {selectionFromPreview,reviewImage,readImage} = await import(pathToFileURL(path.join(__dirname, "engine/attachments.js")).href);
   const {readTextPage} = await import(pathToFileURL(path.join(__dirname,"engine/text-file.js")).href);
+  const {conversationFileLocation,checkConversationFile,isConversationDocument} = await import(pathToFileURL(path.join(__dirname,"engine/conversation-file.js")).href);
+  ipcMain.handle("codefactory:conversation-file",async (event,request) => {
+    const chat = fromChat(event), workspace = publishedWorkspace(chat);
+    if (!chat) return;
+    function checkScope() {
+      if (chat.contents.isDestroyed() || request?.workspaceKey !== chat.workspaceKey || publishedWorkspace(chat) !== workspace)
+        throw Error("The workspace changed. Open the link again.");
+    }
+    checkScope();
+    const target = conversationFileLocation(workspace,request);
+    const document = /\.(?:pdf|png|jpe?g|gif|webp)$/i.test(target.file);
+    if (target.relative !== undefined) {
+      const [found] = await resolveLocations(workspace,[target.relative]);
+      checkScope();
+      if (!found) throw Error("This workspace file is unavailable.");
+      if (!document) return {relative:found[1],line:target.line};
+    } else {
+      const {response} = await dialog.showMessageBox(chat.win,{type:"question",message:"Open this local file?",
+        detail:target.file,buttons:["Open","Cancel"],defaultId:0,cancelId:1});
+      checkScope();
+      if (response !== 0) return;
+    }
+    const stat = await checkConversationFile(target);
+    checkScope();
+    if (document) {
+      if (!await isConversationDocument(target.file,stat)) {
+        checkScope();
+        shell.showItemInFolder(target.file);
+        return;
+      }
+      checkScope();
+      const error = await shell.openPath(target.file);
+      if (error) throw Error(error);
+      return;
+    }
+    try {
+      const result = await previewFile(path.dirname(target.file),path.basename(target.file),target.line,readTextPage);
+      checkScope();
+      return {file:target.file,text:result.text,firstLine:result.firstLine || 1,truncated:result.truncated};
+    } catch (error) {
+      if (!error.message.includes("UTF-8 text files only")) throw error;
+      checkScope();
+      shell.showItemInFolder(target.file);
+    }
+  });
   const {searchWorkspace} = await import(pathToFileURL(path.join(__dirname,"engine/search.js")).href);
   const {replySearchBlocks} = require("./media/markdown.js");
   const {dataHome,listSessions,searchSessions:searchStoredSessions,organizeSession,withSessionMetadata,readManifest,readHistoryPage,renamedConversationTitle,acknowledgeAttention,withSession} = await import(pathToFileURL(path.join(__dirname, "engine/sessions.js")).href);

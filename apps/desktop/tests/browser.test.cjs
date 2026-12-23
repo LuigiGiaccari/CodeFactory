@@ -1,8 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {pageSelection, webAddress, viewportBounds, localPreview, annotationRegion, chooseConversationBrowser} = require("../browser.cjs");
+const {pageSelection, webAddress, viewportBounds, localPreview, annotationRegion, openConversationLink} = require("../browser.cjs");
 
-test("conversation links require a browser choice for the displayed web address", async () => {
+test("conversation links open directly and can offer a browser choice", async () => {
   const win = {isDestroyed:()=>false};
   const requests = [], opened = [];
   let choice;
@@ -12,11 +12,14 @@ test("conversation links require a browser choice for the displayed web address"
     return {response:options.buttons.indexOf(choice)};
   }};
   const shell = {openExternal:async url => opened.push(url)};
-  const choose = url => chooseConversationBrowser(win,url,dialog,shell);
+  const choose = url => openConversationLink(win,{url,choose:true},dialog,shell);
   for (const unsafe of ["file:///tmp", "https://name@example.test", "example.test", "javascript:void(0)"])
     await assert.rejects(choose(unsafe));
   assert.deepEqual(requests,[]);
   const url = "https://example.test/guide";
+  await openConversationLink(win,{url},dialog,shell);
+  assert.deepEqual(opened.splice(0),[url]);
+  assert.deepEqual(requests,[]);
   choice = "Cancel";
   assert.equal(await choose(url),undefined);
   choice = "Built-in browser";

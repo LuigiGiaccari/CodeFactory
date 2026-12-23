@@ -5,8 +5,9 @@ const conversationLinkPatterns = [
     /(?<!`)(?<ticks>`+)(?!`)(?<literal>.+?)(?<!`)\k<ticks>(?!`)/.source,
     /(?<image>!?)\[(?<label>[^\[\]\n]+)\]\((?<destination><[^<>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:[ \t]+["'][^"']*["'])?\)/.source,
     /(?<angle><[^<>\n]+>)/.source,
-    /(?<![\p{L}\d_])(?<bare>https?:\/\/(?:\[[0-9a-f:.]+\])?[^\s<>"'`[\]]*)/u.source,
+    /(?<![\p{L}\d_@./])(?<bare>(?:https?:\/\/(?:\[[0-9a-f:.]+\])?|www\.(?=[\w-]+\.))[^\s<>"'`[\]]*)/u.source,
 ];
+const conversationPathPattern = /(?<![^\s("'“‘])(?=[\p{L}\p{N}_@%~+.-]*(?:[/\\:]|#L\d|\.[\p{L}\p{N}]))(?<path>(?:file:\/\/\/(?:[a-z]:\/)?|[a-z]:[/\\]|\/|\.\/)?[\p{L}\p{N}_@%~+.-]+(?:[/\\][\p{L}\p{N}_@%~+.-]+)*(?:(?::|#L)[1-9]\d*)?)(?=$|[.\s,!?;)"'’”])/u.source;
 
 function conversationLinkTarget({destination, angle, bare}) {
   if (destination) return destination.replace(/^<|>$/g, "");
@@ -22,6 +23,7 @@ function conversationLinkTarget({destination, angle, bare}) {
 }
 
 function conversationWebURL(destination) {
+  if (/^www\.[\w-]+\./i.test(destination)) destination = "https://" + destination;
   if (!destination || !/^https?:\/\//i.test(destination) || destination.length > 8192 || /[\\\s\p{Cc}]/u.test(destination)) return;
   let url;
   try { url = new URL(destination); } catch { return; }
@@ -34,22 +36,52 @@ function conversationWebLink(destination) {
   if (!href) return;
   const link = document.createElement("a");
   link.href = href;
-  link.title = href;
+  link.title = href + "\nShift+click to choose a browser";
   link.rel = "noopener noreferrer";
-  link.setAttribute("aria-haspopup", "dialog");
   link.onclick = event => {
     event.preventDefault();
-    link.dispatchEvent(new CustomEvent("open-chat-link", {bubbles:true,detail:href}));
+    link.dispatchEvent(new CustomEvent("open-chat-link", {bubbles:true,detail:{url:href, choose:event.shiftKey}}));
   };
   link.onauxclick = event => { if (event.button === 1) link.onclick(event); };
   return link;
 }
 
-const promptLinks = new RegExp(conversationLinkPatterns.join("|"), "giu");
-function showConversationPrompt(body, text) {
+const promptLinks = new RegExp([...conversationLinkPatterns,conversationPathPattern].join("|"), "giu");
+function conversationFileTarget(destination, implicit) {
+  if (!destination || destination.length > 4096) return;
+  const uri = /^file:\/\/\//i.test(destination);
+  let name = destination;
+  if (!implicit && !uri) {
+    try { name = decodeURIComponent(name); } catch { return; }
+  }
+  const suffix = /(?::|#L)([1-9]\d*)$/.exec(name);
+  const line = suffix ? Number(suffix[1]) : undefined;
+  if (line && (!Number.isSafeInteger(line) || line > Number.MAX_SAFE_INTEGER - 128)) return;
+  const path = (suffix ? name.slice(0,suffix.index) : name).replaceAll("\\","/");
+  const absolute = uri || /^(?:[a-z]:)?\//i.test(path);
+  const local = path.replace(/^file:\/\/\//i,"").replace(/^\/?(?:[a-z]:)?\//i,"").replace(/^\.\//,"");
+  if (path.startsWith("//") || !local || /[:<>"|?*#\p{Cc}]/u.test(local) ||
+      local.split("/").some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".git")) return;
+  if (implicit && (!/^[\p{L}\p{N}_@%~+. ()/[\]-]+$/u.test(local) ||
+      local.split("/").some(part=>part.trim()!==part) ||
+      (!absolute && !line && !path.includes("/") && !/^[\p{L}\p{N}_. -]+\.\p{L}[\p{L}\p{N}_-]*$/u.test(local)))) return;
+  return {path,line,absolute};
+}
+
+function conversationFileControl(label, target) {
+  const control = document.createElement("button");
+  control.type = "button";
+  control.className = "reply-file";
+  control.textContent = label;
+  control.title = "Open " + target.path + (target.line ? " at line " + target.line : "");
+  control.onclick = () => control.dispatchEvent(new CustomEvent("open-chat-file",{bubbles:true,detail:target}));
+  return control;
+}
+
+function showConversationPrompt(body, text, fileReference) {
   body.replaceChildren();
   let start = 0, offset = 0, fence;
-  if (/https?:\/\//i.test(text)) {
+  if (fileReference || /https?:\/\/|www\./i.test(text)) {
     for (const line of text.split(/(?<=\n)/)) {
       const marker = /^ {0,3}(`{3,}|~{3,})(.*)/.exec(line);
       if (fence) {
@@ -59,11 +91,13 @@ function showConversationPrompt(body, text) {
       } else if (!/^(?: {4}|\t)/.test(line)) {
         for (const match of line.matchAll(promptLinks)) {
           if (match.groups.image) continue;
-          const target = conversationLinkTarget(match.groups);
-          const link = conversationWebLink(target);
-          if (!link) continue;
+          const {bare,path,literal} = match.groups;
+          const target = conversationLinkTarget(match.groups) ?? path?.replace(/[.]+$/,"") ?? literal;
           // Keep the prompt verbatim, including Markdown punctuation, for selection and copying.
-          const label = match.groups.bare ? target : match[0];
+          const label = bare || path ? target : match[0];
+          const link = conversationWebLink(literal ? undefined : target) ||
+            (target && fileReference?.(label,target,!!(path || literal || match.groups.angle)));
+          if (!link) continue;
           const at = offset + match.index;
           link.textContent = label;
           body.append(text.slice(start, at), link);
@@ -74,24 +108,6 @@ function showConversationPrompt(body, text) {
     }
   }
   body.append(text.slice(start));
-}
-
-function conversationFileLocation(target, requireLine) {
-  let ref = target;
-  if (!requireLine) {
-    try { ref = decodeURIComponent(ref); }
-    catch { return; }
-  }
-  const suffix = /(?::|#L)([1-9]\d*)$/.exec(ref);
-  if (requireLine && !suffix) return;
-  const line = suffix ? Number(suffix[1]) : undefined;
-  if (suffix && (!Number.isSafeInteger(line) || line > Number.MAX_SAFE_INTEGER - 128)) return;
-  const path = (suffix ? ref.slice(0,suffix.index) : ref).replaceAll("\\","/").replace(/^\.\//,"");
-  if (requireLine && (!/^[\p{L}\p{N}_.@+~ ()/-]+$/u.test(path) || !/[\p{L}_]/u.test(path))) return;
-  if (!path || path.length > 32768 || /[\\:<>"|?*#\p{Cc}]/u.test(path) ||
-      path.split("/").some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".git"))
-    return;
-  return {path,line};
 }
 
 function conversationCitationLocation(target) {
@@ -107,7 +123,7 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
   const tokens = new RegExp([
     ...conversationLinkPatterns,
     /(?<marks>\*{1,3}|~~|(?<![\p{L}\d_])_{1,3})(?!\s)(?<content>.+?)(?<!\s)\k<marks>(?![\p{L}\d_])/u.source,
-    /(?<![^\s("'“‘])(?<path>(?:\.[/\\])?[\p{L}\p{N}_.-]+(?:[/\\][\p{L}\p{N}_.-]+)*:[1-9]\d*)(?=$|[\s.,!?;)"'’”])/u.source,
+    conversationPathPattern,
   ].join("|"), "giu");
 
   function inline(parent, text, depth = 0, links = interactiveLinks) {
@@ -137,7 +153,7 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
         if (anchor) {
           anchor.textContent = target;
           parent.append(anchor, bare ? bare.slice(target.length) : "");
-        } else parent.append(raw);
+        } else parent.append((links && angle && fileReference?.(target,target,true)) || raw);
       } else if (marks) {
         const node = element(marks === "~~" ? "del" : marks.length === 1 ? "em" : "strong");
         if (marks.length === 3) {
@@ -146,7 +162,12 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
           node.append(italic);
         } else inline(node, content, depth + 1, links);
         parent.append(node);
-      } else parent.append((links && fileReference?.(path, path, true)) || raw);
+      } else {
+        const target = path.replace(/[.]+$/,"");
+        const ref = links && fileReference?.(target,target,true);
+        if (ref) parent.append(ref,path.slice(target.length));
+        else parent.append(raw);
+      }
       start = match.index + raw.length;
     }
     parent.append(text.slice(start));
@@ -171,6 +192,31 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
     return values;
   }
 
+  // Some replies arrive with spaces in place of table newlines. Recover only
+  // complete, pipe-bounded rows whose widths agree with the delimiter row.
+  function foldedTable(text) {
+    const end = text.trimEnd().length - 1;
+    if (text[end] !== "|") return;
+    const boundary = /\|[ \t]+(?=\|[ \t]*:?-+:?[ \t]*\|)/.exec(text);
+    if (!boundary) return;
+    const pipes = [];
+    for (const token of text.matchAll(/\\.|(\|)/g)) {
+      if (token[1]) pipes.push(token.index);
+    }
+    const width = pipes.indexOf(boundary.index);
+    const stride = width + 1; // Each row has an opening and a closing pipe.
+    if (width < 1 || pipes.at(-1) !== end || pipes.length < 3 * stride || pipes.length % stride) return;
+    const prefix = text.slice(0, pipes[0]);
+    if (prefix && !/[ \t]$/.test(prefix)) return;
+    const rows = [];
+    for (let start = 0; start < pipes.length; start += stride) {
+      if (start && !/^[ \t]+$/.test(text.slice(pipes[start - 1] + 1, pipes[start]))) return;
+      rows.push(text.slice(pipes[start], pipes[start + width] + 1));
+    }
+    if (!cells(rows[1]).every(value => /^:?-+:?$/.test(value))) return;
+    return {prefix:prefix.trimEnd(), rows};
+  }
+
   function tableRow(container, tag, values, alignments) {
     const row = element("tr");
     container.append(row);
@@ -190,14 +236,14 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
     const lists = [];
 
     function paragraphLine(text, ending) {
+      const previousLength = paragraph?.childNodes.length;
       if (!paragraph) {
         paragraph = element("p");
         container.append(paragraph);
-        headerCandidate = text.includes("|") ? {text, ending} : undefined;
       } else {
         paragraph.append(hardBreak ? element("br") : " ");
-        headerCandidate = undefined;
       }
+      headerCandidate = text.includes("|") ? {text, ending, previousLength} : undefined;
       hardBreak = /(?: {2,}|(?<!\\)\\)$/.test(text);
       inline(paragraph, hardBreak ? text.replace(/(?: {2,}|\\)$/, "") : text);
     }
@@ -247,7 +293,11 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
             table.source = source;
             wrapper.append(tableControls(grid, () => source.join("")));
           }
-          paragraph.replaceWith(wrapper);
+          if (headerCandidate.previousLength) {
+            while (paragraph.childNodes.length > headerCandidate.previousLength)
+              paragraph.removeChild(paragraph.childNodes[paragraph.childNodes.length-1]);
+            container.append(wrapper);
+          } else paragraph.replaceWith(wrapper);
           paragraph = headerCandidate = undefined;
           return;
         }
@@ -325,6 +375,15 @@ function markdownReply(body, { fileReference, codeBlock = editorCodeBlock, table
         return;
       }
       lists.length = 0;
+      const folded = foldedTable(text);
+      if (folded) {
+        const newline = ending || "\n";
+        if (folded.prefix) paragraphLine(folded.prefix, newline);
+        paragraphLine(folded.rows[0], newline);
+        for (let index = 1; index < folded.rows.length; index++)
+          line(folded.rows[index], index === folded.rows.length - 1 ? ending : newline);
+        return;
+      }
       paragraphLine(text, ending);
     }
     return {line, previewTarget:() => fence?.code.node || indentedCode?.node || paragraph || container};
@@ -415,6 +474,7 @@ function replySearchBlocks(source) {
       siblings[siblings.indexOf(this)] = other;
       other.parent = this.parent;
     }
+    removeChild(child) { this.childNodes.splice(this.childNodes.lastIndexOf(child),1); }
     setAttribute() {} // Accessibility metadata is not message content.
     get textContent() { return this.childNodes.map(child=>typeof child === "string" ? child : child.textContent).join(""); }
     set textContent(text) { this.childNodes = [text]; }
@@ -422,7 +482,7 @@ function replySearchBlocks(source) {
   const element = tag=>new TextNode(tag), root=element("body");
   markdownReply(root,{element,webLink:target=>conversationWebURL(target) && element("a"),
     citation:(label,target)=>conversationCitationLocation(target) && label,
-    fileReference:(label,target,line)=>conversationFileLocation(target,line) && label,
+    fileReference:(label,target,implicit)=>conversationFileTarget(target,implicit) && label,
     codeBlock(parent) {
       const node=element("pre");
       parent.append(node);
