@@ -88,14 +88,20 @@ function conversationInsights(by,post,estimateDraft,desktop) {
   }
   const budgetButton = by("editConversationBudget");
   function renderComposerBudget(summary) {
+    if (desktop) budgetButton.removeAttribute("aria-description");
     if (!summary) {
       budgetButton.textContent = "Cost — / —";
       return;
     }
-    const {spent,limit,partial,other} = summary;
-    budgetButton.textContent = ["Cost "+spent+" / "+limit,...other,...(partial && spent!=="Unknown" ? ["partial cost"] : [])].join(" · ");
+    const {spent,limit,partial,other,counted} = summary;
+    // Never round a nonzero cost to zero or obscure a tiny threshold or mixed currencies.
+    const tiny = desktop && counted?.total>0 && counted.total<.001 &&
+      (cost.budget ? cost.budget.amount>=.001 : cost.currencies.length===1);
+    const amount = tiny ? (spent.startsWith("~") ? "Est. " : "")+"< "+charge(counted.currency,.001) : "Cost "+spent;
+    budgetButton.textContent = [amount+" / "+limit,...other,...(partial && spent!=="Unknown" ? ["partial cost"] : [])].join(" · ");
     budgetButton.title = costText(cost,true)+". "+(cost.budget ? "Spending limit "+limit+"." : "No spending limit.")+
       (budgetButton.disabled ? " Choose a workspace to edit." : " Edit conversation spending limit.");
+    if (tiny) budgetButton.setAttribute("aria-description",budgetButton.title);
   }
   function renderSpending(summary) {
     const label = by("insightCost"), details = by("usageCostDetails"), meter = by("usageSpendingMeter");
@@ -518,6 +524,7 @@ function inferenceHistory(by,desktop) {
       const button=document.createElement("button");
       button.type="button";
       button.dataset.index=String(call.index);
+      if (desktop && call.status==="failed") button.dataset.failed="true";
       button.title=describe(call);
       button.setAttribute("aria-label",button.title);
       if (short) {

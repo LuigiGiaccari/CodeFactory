@@ -125,7 +125,7 @@
   const syntaxText = by("sideSyntax");
   const lineNumbers = by("sideLineNumbers");
   const wrapButton = by("sideWrapLines");
-  let preferWrap = draftStorage.getItem("codefactory.dockedWrap") !== "off";
+  const wrapPreference = docked => docked ? "codefactory.dockedWrap" : "codefactory.readerWrap";
   const turnReview = by("sideTurnReview");
   const turnDiff = by("sideTurnDiff");
   const fileHistory = createFileHistory(by("sideFileBack"),by("sideFileForward"),restoreFileLocation);
@@ -643,6 +643,7 @@
   });
   function clearSearchHit() {
     readingSearch = undefined;
+    by("sideSessionList").querySelector('.side-match[aria-current]')?.removeAttribute("aria-current");
     searchNavigation.hidden = true;
     selectedMatch = undefined;
     CSS.highlights.delete("conversation-match");
@@ -847,7 +848,6 @@
       const item = document.createElement("li");
       item.className = "side-match-group";
       const name = group.title || "Untitled conversation";
-      item.setAttribute("aria-label",name);
       const key = searchGroupKey(group);
       const heading = group.titleMatch ? button("",() => openSearchHit(group)) : document.createElement("span");
       heading.className = "side-match-heading";
@@ -865,7 +865,14 @@
       const groupHeader = document.createElement("div");
       groupHeader.className = "side-session-row";
       const session = group.currentWorkspace && sessionItems.find(item => item.sessionId === group.sessionId);
-      groupHeader.append(heading);
+      const count = matchCount(group.matches) + Number(!!group.titleMatch);
+      const countLabel = count + (count === 1 ? " match" : " matches");
+      const total = document.createElement("small");
+      total.className = "side-match-total";
+      total.title = countLabel;
+      total.textContent = String(count);
+      item.setAttribute("aria-label",name+" · "+countLabel);
+      groupHeader.append(heading,total);
       if (chatScope.value === "archived") {
         const restore = button("Restore",async () => {
           restore.disabled = true;
@@ -885,8 +892,6 @@
       } else groupHeader.append(session ? actionsButton(session) : actionsButton(group,"search"));
       const location = document.createElement("small");
       location.className = "side-match-location";
-      const count = matchCount(group.matches) + Number(!!group.titleMatch);
-      const countLabel = count + (count === 1 ? " match" : " matches");
       location.textContent = [group.projectName || "Without a project",group.folderLabel,group.treeLabel].filter(Boolean).join(" · ");
       location.title = group.folder;
       item.append(groupHeader);
@@ -894,11 +899,17 @@
         const row = button("",() => openSearchHit(group,hit));
         row.className = "side-match";
         row.dataset.searchKey = key+"."+hit.index;
+        if (readingSearch?.group === key && readingSearch.index === hit.index) row.setAttribute("aria-current","true");
         if (row.dataset.searchKey === oldFocus) refocus = row;
         const role = document.createElement("span");
         role.className = "side-match-role";
         role.textContent = hit.role === "user" ? "You" : "CodeFactory";
-        if (hit.snippet.occurrences) role.textContent+=" · "+hit.snippet.occurrences+" matches";
+        if (group.matches.length>1 && hit.snippet.occurrences) {
+          const occurrences = document.createElement("span");
+          occurrences.className = "side-message-count";
+          occurrences.textContent = " · "+hit.snippet.occurrences+" in message";
+          role.append(occurrences);
+        }
         const snippet = document.createElement("span");
         snippet.className = "side-snippet";
         matchText(snippet,hit.snippet);
@@ -913,12 +924,13 @@
         summary.dataset.searchKey = key+".more";
         if (summary.dataset.searchKey === oldFocus) refocus = summary;
         const label = document.createElement("span");
-        label.textContent = countLabel;
+        label.textContent = more.open ? "Show less" : "Show more";
         summary.append(label,location);
         summary.setAttribute("aria-label",countLabel+" in "+name);
         more.append(summary);
         function updateDisclosure() {
           if (!more.isConnected) return;
+          label.textContent = more.open ? "Show less" : "Show more";
           if (more.open) expandedSearchGroups.add(key);
           else expandedSearchGroups.delete(key);
           if (more.open && !summary.nextElementSibling) more.append(...group.matches.slice(1).map(matchButton));
@@ -1510,20 +1522,28 @@
     filePreview.scrollTop=Math.max(0,top-parseFloat(getComputedStyle(filePreview).lineHeight));
   }
   function applyWrap(docked) {
-    const wrap = docked && preferWrap;
-    wrapButton.hidden = !docked;
+    const preference = draftStorage.getItem(wrapPreference(docked));
+    const wrap = preference === null ? docked : preference === "on";
     wrapButton.setAttribute("aria-pressed",String(wrap));
     if ((filePreview.wrap === "soft") === wrap) return;
+    // Keep the first visible source line in view when preceding lines reflow.
+    let first = 0, end = previewLines?.lineCount || 0;
+    while (first+1 < end) {
+      const mid = Math.floor((first+end)/2);
+      if (linePosition(mid) <= filePreview.scrollTop) first = mid;
+      else end = mid;
+    }
     filePreview.wrap = wrap ? "soft" : "off";
     filePreview.parentElement.toggleAttribute("data-wrapped",wrap);
     renderGutter();
+    filePreview.scrollTop = linePosition(first);
     updateSelection();
     alignPreviewInk();
   }
   wrapButton.onclick = () => {
-    preferWrap = !preferWrap;
-    draftStorage.setItem("codefactory.dockedWrap",preferWrap ? "on" : "off");
-    applyWrap(true);
+    const docked = fileReader.hasAttribute("data-docked");
+    draftStorage.setItem(wrapPreference(docked),filePreview.wrap === "soft" ? "off" : "on");
+    applyWrap(docked);
   };
   function updateFileFocusControls() {
     const sidebarOpen = !focusOrigin && sidebarContentVisible();
@@ -1589,6 +1609,7 @@
     if (open) {
       if (toolOverlays()) setProjectTool(undefined);
       if (narrow.matches) expanded = false;
+      applyWrap(fileReader.hasAttribute("data-docked"));
     } else {
       rememberFileLocation();
       fileHistory.hide();
