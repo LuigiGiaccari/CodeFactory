@@ -174,6 +174,16 @@ module.exports = async ({app,page,home,port,calls,probe,queueApproval,openReview
   await assert.rejects(fs.stat(path.join(project,"workflow.txt")),{code:"ENOENT"});
   await page.locator("#mode").selectOption("plan");
   await approve(() => send(page,fixture.prompts.plan),fixture.plan);
+  await page.keyboard.press("Control+Shift+p");
+  const command = page.locator("#commandInput");
+  await command.fill("save");
+  const choices = page.locator('#commandList [role="option"]:not([aria-disabled])');
+  assert.deepEqual(await choices.evaluateAll(rows=>rows.map(row=>row.id)),
+    ["command-exportChat","command-showPlan","command-executePlan"]);
+  assert.equal(await command.getAttribute("aria-activedescendant"),"command-exportChat");
+  await command.press("ArrowDown");
+  assert.equal(await command.getAttribute("aria-activedescendant"),"command-showPlan");
+  await command.press("Escape");
   const reviewed = fixture.plan + "\nCheck the outcome with a second run.\n";
   await require("./plan-drafts.cjs")(page,home,fixture.plan,reviewed);
   pass("Plan edits survived Escape and reload, discarded and saved on request, and recovered from a concurrent edit");

@@ -232,7 +232,9 @@ exports.verify=async function verify(sender,{openSecond,probe}) {
     if (await recipient.locator("#writingMenu").isVisible()) await recipient.locator("#sideQuestion").press("Escape");
     await send(recipient,side);
     await reply(recipient,"Side-only folder explained.");
-    assert.match(await recipient.locator("#chat > article:last-child > b").innerText(),/Side question/);
+    // Desktop groups short-reply metadata in a heading. VS Code uses a direct author label.
+    const author=recipient.locator("#chat > article:last-child").locator(":scope > b, :scope > .reply-heading > .turn-author");
+    assert.match(await author.innerText(),/Side question/);
     await send(recipient,resume);
     await reply(recipient,"Main build discussion resumed.");
     await recipient.locator("#sessions").selectOption(recipientId,{force:true});

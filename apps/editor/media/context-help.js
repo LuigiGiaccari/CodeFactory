@@ -24,6 +24,13 @@
     if (!message || !box.width || !box.height || box.bottom <= 0 || box.top >= innerHeight) return close();
     if (tip.textContent !== message) tip.textContent = message;
     const gap = 5, edge = 6;
+    // Keep neighboring chat rows clickable while a status tooltip is open.
+    if (owner.matches(".side-session-list button[data-session-id]") &&
+        box.right + gap + tip.offsetWidth <= innerWidth - edge) {
+      tip.style.left = box.right + gap + "px";
+      tip.style.top = Math.max(edge,Math.min(box.top,innerHeight - edge - tip.offsetHeight)) + "px";
+      return;
+    }
     const left = Math.min(box.left, innerWidth - tip.offsetWidth - edge);
     const below = box.bottom + gap;
     const top = below + tip.offsetHeight <= innerHeight - edge ? below : box.top - tip.offsetHeight - gap;

@@ -126,13 +126,16 @@ function conversationInsights(by,post,estimateDraft,desktop) {
     const explanation = known ? format(estimatedTokens)+" estimated input tokens"+
       (capacity ? " of "+format(inputLimit)+" usable" : " · limit unknown") : "Input estimate unavailable";
     if (desktop) {
-      const share = ratio === undefined ? "" : (ratio > 0 && ratio < .01 ? "<1%" : "~"+ratio.toLocaleString(undefined,{style:"percent",maximumFractionDigits:0}))+" of context";
+      const contextPercent = ratio === undefined ? "" : ratio > 0 && ratio < .01 ? "<1%" : "~"+ratio.toLocaleString(undefined,{style:"percent",maximumFractionDigits:0});
+      const share = contextPercent && contextPercent+" of context";
       const overLimit = !!estimate?.overBudget || ratio > 1;
       let summary = "Unavailable";
       if (overLimit) summary = "Over context limit";
       else if (share) summary = share;
       else if (known) summary = "~"+format(estimatedTokens)+" tokens";
-      label.textContent = summary;
+      if (overLimit) label.textContent = summary;
+      else if (share) label.textContent = contextPercent+" context";
+      else label.textContent = known ? summary : "Context —";
       openButton.dataset.overBudget = String(overLimit);
       openButton.setAttribute("aria-label","Next request · "+summary+". View conversation usage");
       openButton.title = explanation+". View conversation usage";

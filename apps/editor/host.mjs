@@ -849,12 +849,12 @@ export function createChatHost(api) {
         const target = {workspace,sessionId};
         if (message.type === "copyPrompt") {
           await api.copyPrompt(await instance.originalPrompt(target));
-          post("notice",{text:"Copied the original prompt."});
+          post("notice",{text:"Copied the original prompt.",transient:true});
         } else if (message.type === "renameChat") {
           await instance.renameConversation({...target,title:message.title});
           api.conversationListChanged?.(workspace);
           await refresh();
-          post("notice",{text:"Conversation renamed."});
+          post("notice",{text:"Conversation renamed.",transient:true});
         } else if (message.type === "exportChat") {
           const markdown = await instance.exportConversation({...target,title:message.title});
           const name = await api.saveTranscript(markdown);
@@ -895,7 +895,7 @@ export function createChatHost(api) {
             changeConversation(undefined);
             await activateWorkspace();
           }
-          post("notice",{text:action === "archive" ? "Conversation archived." : "Conversation deleted."});
+          post("notice",{text:action === "archive" ? "Conversation archived." : "Conversation deleted.",transient:true});
         }
       } else if (message.type === "importChat" || message.type==="importChoice") {
         if (!workspace) throw Error("Choose a workspace for the imported conversation.");
