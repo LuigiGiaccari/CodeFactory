@@ -52,11 +52,12 @@ body > header {
 #modelDialog .model-choice[aria-pressed=true] { border-inline-start-color:var(--model-accent) }
 .model-identity, .model-capacity { display:grid; min-width:0; gap:.1rem }
 .model-identity :is(.model-name,.model-description) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.model-row:focus-within .model-identity :is(.model-name,.model-description) { white-space:normal }
+/* Expanding on star focus moves its hit target between pointerdown and click. */
+.model-choice:focus .model-identity :is(.model-name,.model-description) { white-space:normal }
 .model-identity .model-id { display:none; font-family:var(--mono) }
 .model-expected { display:none; color:var(--accent); font:500 var(--type-meta) var(--ui) }
 .model-row[data-expected=true] .model-expected { display:block }
-.model-row:focus-within .model-id { display:block }
+.model-choice:focus .model-id { display:block }
 .model-choice > .model-price, .model-capacity { text-align:end }
 .model-choice > .model-price { font-size:.85em }
 .model-limit { font-size:.88em; font-variant-numeric:tabular-nums }
@@ -78,8 +79,8 @@ body > header {
   #modelDialog .model-choice { grid-template-columns:auto minmax(0,1fr); gap:1px 8px; padding:4px 8px }
   .model-identity { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:baseline; gap:0 6px }
   .model-identity .model-description { display:none }
-  .model-row:focus-within .model-description { display:block; flex-basis:100% }
-  .model-row:focus-within .model-id { flex-basis:100% }
+  .model-choice:focus .model-description { display:block; flex-basis:100% }
+  .model-choice:focus .model-id { flex-basis:100% }
   .model-identity .model-name { max-width:100% }
   .model-choice > .model-price, .model-capacity { text-align:start }
   .model-capacity { display:flex; flex-wrap:wrap; align-items:baseline; gap:.1rem .5rem }

@@ -120,6 +120,8 @@ module.exports=async function diffLinesAndJobs(executablePath) {
     await resize(1280,800);
     await page.getByRole("button",{name:"Return diff to side pane"}).waitFor();
     await split.waitFor();
+    // The resized layout can settle before the staged patch arrives from Git.
+    await jump.waitFor();
     assert.equal((await patch.boundingBox()).x,after.x);
     assert.match(await jump.getAttribute("aria-label"),/working line 112$/);
     assert.equal(await page.locator("#projectDiffReview button").filter({hasText:/^22$/}).count(),0);
