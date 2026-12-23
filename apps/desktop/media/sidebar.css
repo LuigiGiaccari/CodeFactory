@@ -168,14 +168,13 @@ body.side-collapsed #workspaceSidebar { display:none }
 #workspaceSchedulesDialog .side-heading h2 { margin:0; font:600 var(--type-heading) var(--ui) }
 #workspaceSchedulesDialog .side-heading form { margin:0 }
 #workspaceSchedulesDialog .side-heading button { background:transparent; color:var(--secondary); border:0; font-size:1.2rem }
-#workspaceScheduleList li { border-top:1px solid var(--side-edge); padding:12px 0; display:grid; grid-template-columns:clamp(5rem,20%,7rem) minmax(0,1fr); align-items:start; gap:6px 12px; overflow-wrap:anywhere }
+#workspaceScheduleList li { border-top:1px solid var(--side-edge); padding:12px 0; display:grid; grid-template-columns:clamp(6rem,25%,7.5rem) minmax(0,1fr); align-items:start; gap:6px 12px; overflow-wrap:anywhere }
 #workspaceScheduleList small, #workspaceScheduleUnavailable { color:var(--secondary); overflow-wrap:anywhere }
 #workspaceScheduleList .schedule-prompt { white-space:pre-wrap; max-height:3em; overflow:auto; margin:0; font:400 var(--type-control) var(--ui) }
-#workspaceScheduleList time { grid-row:1 / span 2; color:var(--secondary); font:600 var(--type-control) var(--ui); font-variant-numeric:tabular-nums; position:relative }
+#workspaceScheduleList time { grid-row:1 / span 2; color:var(--secondary); font:600 var(--type-control) var(--ui); font-variant-numeric:tabular-nums; white-space:pre-line; position:relative }
 #workspaceScheduleList time.overdue { color:var(--review-error) }
 #workspaceScheduleList time:focus-visible::after { content:attr(title); position:absolute; z-index:1; top:100%; left:0; width:max-content; max-width:80vw; padding:4px 8px; border:1px solid var(--border); border-radius:4px; background:var(--surface); color:var(--text) }
 .agenda-details { min-width:0 }
-.agenda-details .schedule-prompt { margin-block:3px }
 .agenda-details small { display:block; font:400 var(--type-meta) var(--ui) }
 .agenda-actions { grid-column:2; justify-self:end; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:4px }
 .agenda-actions button { min-height:26px; padding:3px 7px; font:500 var(--type-meta) var(--ui) }
@@ -591,7 +590,10 @@ body:has(> #fileReader:not([hidden])) > main { visibility:hidden }
 .project-diff-switcher:has(#projectDiffFileBar:not([hidden])) #projectDiffList { max-height:none; overflow:visible }
 #projectDiffPane[data-file-collapsed] .project-diff-switcher #projectDiffPicker { display:none }
 .project-diff-filters { display:flex; flex-wrap:wrap; gap:4px; margin-block:6px }
-.project-diff-filters input { flex:1 1 11ch; min-width:0 }
+.project-diff-filters input {
+  flex:1 1 11ch; min-width:0; border:1px solid var(--border); border-radius:6px; padding:5px 8px;
+  background:var(--field); color:var(--text); font:400 var(--type-control) var(--ui);
+}
 .project-diff-filters select { max-width:100% }
 #projectDiffPages:not([hidden]) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:var(--type-meta) }
 #projectToolDrawer #projectDiffList button {

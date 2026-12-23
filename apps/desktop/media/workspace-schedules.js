@@ -23,9 +23,9 @@
         time.textContent=minutes<1 ? "Due now" : "Overdue by "+(minutes<60 ? minutes+"m" : minutes<1440 ? Math.floor(minutes/60)+"h" : Math.floor(minutes/1440)+"d");
       } else {
         const day=due.toDateString()===now.toDateString() ? "Today" : dayFormat.format(due);
-        time.textContent=day+" "+timeFormat.format(due);
+        time.textContent=day+"\n"+timeFormat.format(due);
       }
-      time.setAttribute("aria-label",time.textContent+" · "+time.title);
+      time.setAttribute("aria-label",time.textContent.replace("\n"," ")+" · "+time.title);
       const open=time.closest("li").querySelector('[data-action="open"]');
       open.dataset.due=String(late>=0);
       open.textContent=late>=0 ? "Run follow-up" : "Open chat";
