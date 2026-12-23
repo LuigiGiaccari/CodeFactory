@@ -414,6 +414,8 @@
     updateLayout();
   };
   function setProjectTool(name) {
+    // Measure the outgoing patch before the hidden drawer loses its layout.
+    if (projectTool==="diffs" && name!=="diffs") projectDiffs.setVisible(false);
     setFileFocus(false);
     // Files and Browser share their live controls with the workspace sidebar.
     if (projectTool && projectTool !== "diffs") {
@@ -2208,9 +2210,16 @@
           const sameKind = item && item.firstElementChild.hasAttribute("aria-expanded") === (entry.kind === "directory");
           return sameKind ? item : fileEntry(entry);
         });
-        const focus = list.contains(document.activeElement) ? document.activeElement : null;
-        list.replaceChildren(...items, note);
-        if (focus?.isConnected) focus.focus({preventScroll:true});
+        // Keep surviving rows connected. Detaching and refocusing a folder
+        // fires focusin, which can clear the selection just restored by a move.
+        const keep = new Set(items);
+        for (const item of Array.from(list.children)) if (item!==note && !keep.has(item)) item.remove();
+        let next=list.firstElementChild;
+        for (const item of items) {
+          if (item===next) next=item.nextElementSibling;
+          else if (item.isConnected) list.moveBefore(item,next);
+          else list.insertBefore(item,next);
+        }
       }
       if (page.nextCursor) {
         list.dataset.cursor = page.nextCursor;

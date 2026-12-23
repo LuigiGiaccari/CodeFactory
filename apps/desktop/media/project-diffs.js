@@ -591,6 +591,7 @@ function createProjectDiffs(by, request, errorText, openFile, addChange) {
     },
     setVisible(value) {
       if (visible === value) return;
+      if (!value) savePosition();
       visible = value;
       if (!visible) find.close();
       if (returnPoint) {

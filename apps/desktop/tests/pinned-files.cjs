@@ -223,7 +223,8 @@ module.exports=async function verifyPinnedFiles(page,workspace) {
     await tab(ref).waitFor();
     await search.waitFor();
     assert.equal(await tab(ref).getAttribute("data-pinned"),"true");
-    assert.equal(await page.locator("#readerFilename").getAttribute("title"),ref);
+    assert.equal(await page.locator("#readerFilename").textContent(),path.basename(ref));
+    assert.ok((await fullPath.textContent()).endsWith(" / "+ref));
     assert.equal(await preview.evaluate(field=>field.value.slice(field.selectionStart,field.selectionEnd)),"updated");
     assert.equal(await fs.readFile(name(ref),"utf8"),ledgerText);
   };
