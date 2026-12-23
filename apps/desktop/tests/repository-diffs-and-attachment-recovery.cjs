@@ -59,14 +59,15 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     console.log("File diffs follows the Files repository, switches identical paths, opens the correct source line and returns to the same patch.");
 
     const retired=path.join(secondary,"old-count.txt"), log=path.join(secondary,"tide-log.txt");
-    const readings=Array.from({length:32},(_,i)=>"Reading "+(i+1));
+    const readings=Array.from({length:105},(_,i)=>"Reading "+(i+1));
     await fs.writeFile(retired,"retired reading\n");
     await fs.writeFile(log,readings.join("\n")+"\n");
     await git(secondary,["add","old-count.txt","tide-log.txt"]);
     await git(secondary,["-c","user.name=Tester","-c","user.email=test@example.invalid","commit","-qm","Record old count"]);
     await fs.unlink(retired);
     readings[1]="High tide at the quay";
-    readings[28]="Low tide at the pier";
+    for (let i=2;i<60;i++) readings[i]+=" at the quay";
+    readings[98]="Low tide at the pier";
     await fs.writeFile(log,readings.join("\n")+"\n");
     await git(secondary,["add","-u"]);
     await page.locator("#prompt").fill("Review the retired count.");
@@ -80,6 +81,10 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await selectStaged("old-count.txt");
     await page.locator("#projectDiffReview code").filter({hasText:"retired reading"}).waitFor();
     await page.getByRole("button",{name:"Add change to message"}).press("Enter");
+    const added=page.getByRole("button",{name:"Added to draft",exact:true});
+    await added.waitFor();
+    assert.ok(await added.isDisabled());
+    await page.locator("#closeProjectTool").click();
     const diffAttachment=page.getByRole("button",{name:/^Preview Diff .*Shore\/old-count\.txt.*staged/});
     await diffAttachment.click();
     assert.match(await page.locator("#attachmentText").textContent(),/Shore\/old-count\.txt \(staged\)\n@@ -1 \+0,0 @@\n-retired reading$/);
@@ -111,8 +116,19 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.equal(ranges.length,2);
     assert.notEqual(ranges[0],ranges[1]);
     await add.first().click();
-    await openTides();
-    await add.last().click();
+    await added.waitFor();
+    const patch=page.locator("#projectDiffPatch");
+    const lastAction=page.locator("#projectDiffReview .diff-hunk-actions button").last();
+    await lastAction.scrollIntoViewIfNeeded();
+    const scroll=await patch.evaluate(el=>el.scrollTop);
+    assert.ok(scroll>500);
+    await lastAction.click();
+    await added.nth(1).waitFor();
+    assert.equal(await patch.evaluate(el=>el.scrollTop),scroll);
+    assert.ok(await lastAction.evaluate(el=>el===document.activeElement));
+    await lastAction.press("Enter");
+    await page.locator("#closeProjectTool").click();
+    assert.equal(await page.locator("#attachment .attachment-chip").count(),3);
     for (const [index,content] of ["High tide at the quay","Low tide at the pier"].entries()) {
       await page.getByRole("button",{name:"Preview Diff · Shore/tide-log.txt · staged · "+ranges[index],exact:true}).click();
       const body=await page.locator("#attachmentText").textContent();
@@ -122,6 +138,31 @@ module.exports = async function verifyRepositoryReview(executablePath) {
       await page.keyboard.press("Escape");
     }
     console.log("Recall protects the parked draft. Two staged changes from one file have distinct names and carry only their own hunk.");
+
+    await page.getByRole("button",{name:"Remove Diff · Shore/tide-log.txt · staged · "+ranges[0],exact:true}).click();
+    await openTides();
+    assert.equal(await add.count(),1);
+    assert.ok(await add.isEnabled());
+    assert.equal(await added.count(),1);
+    assert.ok(await lastAction.isDisabled());
+    readings[98]="Evening low tide at the pier";
+    await fs.writeFile(log,readings.join("\n")+"\n");
+    await git(secondary,["add","tide-log.txt"]);
+    await page.locator("#projectDiffRefresh").click();
+    await page.locator("#projectDiffReview code").filter({hasText:readings[98]}).waitFor();
+    assert.equal(await added.count(),0);
+    assert.ok(await lastAction.isEnabled());
+    await lastAction.click();
+    await added.waitFor();
+    await page.locator("#closeProjectTool").click();
+    const versions=page.getByRole("button",{name:/^Preview Diff .*Shore\/tide-log\.txt.*staged/});
+    assert.equal(await versions.count(),2);
+    for (const [index,content] of ["+Low tide at the pier","+Evening low tide at the pier"].entries()) {
+      await versions.nth(index).click();
+      assert.ok((await page.locator("#attachmentText").textContent()).includes(content));
+      await page.keyboard.press("Escape");
+    }
+    console.log("Attaching the deep hunk retained its scroll and keyboard focus. Repeated activation added one copy. Removing a hunk and editing a staged hunk made each available again.");
 
     const long=path.join(secondary,"observations.txt"), outside=path.join(root,"outside.txt"), binary=path.join(primary,"binary.dat");
     const text=Array.from({length:4000},(_,line)=>"Shore observation number "+(line+1)).join("\n");

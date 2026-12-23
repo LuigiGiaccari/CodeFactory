@@ -30,16 +30,7 @@
     setDocked(false);
     backToDiff.hidden=false;
     void preview(path,{line,focus:true,diffSource:source,repository:treeRepository,repositoryLabel:diffPicker.selectedOptions[0]?.text});
-  },async change=>{
-    const key = conversationKey;
-    await api.files({action:"addDiffHunk",...change,conversationKey:key});
-    if (key !== conversationKey) return;
-    closeProjectTool();
-    setReader(false,true);
-    if (narrow.matches) returnToChat();
-    by("prompt").focus();
-    by("status").textContent = "Change attached to your next message.";
-  });
+  },change=>api.files({action:"addDiffHunk",...change,conversationKey}));
   backToDiff.onclick=()=>{
     backToDiff.hidden=true;
     setReader(false);
@@ -673,38 +664,25 @@
   }
   by("previousChatHit").onclick=()=>stepSearchMessage(-1);
   by("nextChatHit").onclick=()=>stepSearchMessage(1);
-  // Search indexes the original Markdown. Look for its first visible match in
-  // the message body, keeping formatting, Copy controls and text selection intact.
   function renderedMatch(article, text) {
-    const body = article.querySelector(".turn-body");
-    const blocks = article.dataset.role === "user"
-      ? article.querySelectorAll(".turn-body,.sent-attachment summary,.sent-attachment pre")
-      : body.querySelectorAll("p,li,h3,h4,h5,h6,pre:not(.code-excerpt[hidden]) code");
-    for (const block of blocks) {
-      const start = block.textContent.indexOf(text);
-      if (start < 0) continue;
-      if (block.closest(".code-block > pre[hidden]"))
-        block.closest(".code-block").querySelector(".code-disclosure").click();
-      const walker = document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
-      const range = document.createRange();
-      const end = start + text.length;
-      let offset = 0;
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const next = offset + node.length;
-        if (offset <= start && start < next) range.setStart(node,start-offset);
-        if (offset < end && end <= next) {
-          range.setEnd(node,end-offset);
-          node.parentElement.closest(".prompt-tail[hidden]")?.dispatchEvent(new Event("reveal-prompt"));
-          const receipt = block.closest(".sent-attachment");
-          if (receipt && block.tagName === "PRE") {
-            receipt.open = true;
-            const box = range.getBoundingClientRect();
-            block.scrollTop += box.top - block.getBoundingClientRect().top - (block.clientHeight-box.height)/2;
-          }
-          return range;
-        }
-        offset = next;
+    const bodies = article.querySelectorAll(".turn-body,.sent-attachment summary,.sent-attachment pre");
+    const pattern = new RegExp(RegExp.escape(text),"gu");
+    for (const body of bodies) {
+      const [hit] = renderedTextMatches(body,pattern,"p,li,h1,h2,h3,h4,h5,h6,pre,td,th,summary",
+        ".code-toolbar,.code-excerpt,.code-disclosure,.table-toolbar");
+      if (!hit) continue;
+      const range = renderedTextRange(hit,hit.offsets[0],text.length);
+      const end = range.endContainer.parentElement;
+      end.closest(".prompt-tail[hidden]")?.dispatchEvent(new Event("reveal-prompt"));
+      if (end.closest(".code-block > pre[hidden]")) end.closest(".code-block").querySelector(".code-disclosure").click();
+      const receipt = end.closest(".sent-attachment");
+      const pre = end.closest("pre");
+      if (receipt && pre) {
+        receipt.open = true;
+        const box = range.getBoundingClientRect();
+        pre.scrollTop += box.top - pre.getBoundingClientRect().top - (pre.clientHeight-box.height)/2;
       }
+      return range;
     }
   }
   by("chat").addEventListener("focus-search-result",event => {
@@ -734,21 +712,6 @@
     const mark = document.createElement("mark");
     mark.textContent = snippet.match;
     container.append(snippet.prefix,mark,snippet.suffix);
-  }
-  function displaySnippet(hit) {
-    const {prefix,match,suffix} = hit.snippet;
-    if (hit.role !== "assistant") return hit.snippet;
-    // Render the same Markdown as the transcript, keeping the original hit for navigation.
-    const preview = document.createElement("div");
-    markdownReply(preview,{codeBlock(parent) {
-      const node = document.createElement("pre");
-      parent.append(node);
-      return {node,appendLine:text=>node.append(text)};
-    },fileReference:label=>document.createTextNode(label)}).append(prefix+match+suffix,true);
-    for (const block of preview.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,pre,td,th,br")) block.after(" ");
-    const text = preview.textContent.trimEnd(), start = text.indexOf(match);
-    // A literal search can match the markup itself.
-    return start < 0 ? hit.snippet : {prefix:text.slice(0,start),match,suffix:text.slice(start+match.length)};
   }
   function archiveTarget({projectId,folder,treeId,sessionId}) { return {projectId,folder,treeId,sessionId}; }
   function openArchive(group,hit) {
@@ -857,7 +820,7 @@
         role.textContent = hit.role === "user" ? "You" : "CodeFactory";
         const snippet = document.createElement("span");
         snippet.className = "side-snippet";
-        matchText(snippet,displaySnippet(hit));
+        matchText(snippet,hit.snippet);
         row.append(role,snippet);
         return row;
       }
@@ -2116,6 +2079,7 @@
     } else if (m.type === "sidebarSessions" && m.workspaceKey === workspaceKey) {
       refreshSessions(m.sessions);
     } else if (m.type === "attached") {
+      projectDiffs.setAttached(m.diffKeys);
       updateDraft(attachmentDrafts,m.draftKey,!!m.items?.length);
     } else if (m.type === "deletedChatDraft") {
       updateDraft(textDrafts,m.draftKey,false);

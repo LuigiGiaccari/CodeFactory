@@ -111,19 +111,44 @@ function sameFile(a, b) {
     a.ctimeMs === b.ctimeMs && b.isFile() && b.nlink === 1;
 }
 
-async function findFiles(workspace, input, searchWorkspace, signal) {
-  if (typeof input !== "string" || input.length > 256)
-    throw Error("Enter a filename or relative path of up to 256 characters.");
-  const query = input.trim().replaceAll("\\","/").replace(/^(?:\.\/)+/,"");
-  if (!query) return {paths:[],truncated:false};
-  const [name, number, column, ...extra] = query.split(":");
+function quickFileQuery(input) {
+  if (typeof input !== "string" || input.length > 32768) throw Error("Enter a valid filename or path.");
+  let query = input.trim().replaceAll("\\","/").replace(/^(?:\.\/)+/,"");
+  // Explorer's Copy as path surrounds the filename with double quotes.
+  const quoted = /^"([^"]+)"(:.*)?$/s.exec(query);
+  if (quoted && path.isAbsolute(quoted[1])) query = quoted[1] + (quoted[2] || "");
+  if (!query) return {name:""};
+  // The drive colon belongs to the path. Only trailing fields describe a location.
+  const [,name,number,column] = /^([a-z]:\/[^:]*|[^:]*)(?::([^:]*))?(?::(.*))?$/is.exec(query);
   const positive = value => /^[0-9]+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0;
   if (number !== undefined && (!positive(number) || Number(number) > Number.MAX_SAFE_INTEGER-128))
     throw Error("Enter a positive line number after the colon.");
-  if (column !== undefined && (!positive(column) || extra.length))
+  if (column !== undefined && !positive(column))
     throw Error("Enter a positive column number after the second colon.");
-  if (!name || !name.replace(/\/$/,"").split("/").every(allowedName)) throw Error("Enter a workspace-relative filename or path.");
+  if (name.split("/").includes("..") || /^\/\/[?.]\//.test(name)) throw Error("Choose a file inside the current workspace or a chat folder.");
+  const absolute = path.isAbsolute(name);
+  if (!absolute && (query.length>256 || !name || !name.replace(/\/$/,"").split("/").every(allowedName)))
+    throw Error("Enter a workspace-relative filename or path of up to 256 characters.");
   const location = {line:number === undefined ? undefined : Number(number), ...(column !== undefined && {column:Number(column)})};
+  return {name,absolute,location};
+}
+
+function relativeToFolder(root,file) {
+  const relative=path.relative(root,file);
+  return relative && !path.isAbsolute(relative) && relative.split(path.sep).every(allowedName) ? relative.split(path.sep).join("/") : undefined;
+}
+
+async function findFiles(workspace, input, searchWorkspace, signal) {
+  const {name,absolute,location}=quickFileQuery(input);
+  if (!name) return {paths:[],truncated:false};
+  if (absolute) {
+    const ref=relativeToFolder(workspace,name);
+    if (!ref) throw Error("This path is outside the current workspace or available chat folders.");
+    signal?.throwIfAborted();
+    const item=await locate(workspace,ref,false).catch(error=>{throw readableError(error,"No file exists at this workspace path.");});
+    const matchPath=path.relative(await fs.realpath(workspace),await fs.realpath(item.file)).split(path.sep).join("/");
+    return {paths:[matchPath],matchPath,...location,truncated:false};
+  }
   const root = (await locate(workspace,"",true)).file;
   signal?.throwIfAborted();
   // An exact path is usable even for an ignored file or a very large project.
@@ -189,9 +214,16 @@ function searchRepositories(workspace,secondary = []) {
 
 async function findInRepositories(request,folders,searchWorkspace,signal,checkRoot,cursor) {
   const text = request.action === "findText", all = request.allRepositories === true;
-  const selected = all ? folders : folders.filter(item => item.repository === (request.repository || ""));
+  let selected = all ? folders : folders.filter(item => item.repository === (request.repository || ""));
   if (!selected.length || (all && (request.repository || request.selectedPath)))
     throw Error("Choose a search folder from this conversation.");
+  const query=text ? undefined : quickFileQuery(request.query);
+  if (query?.absolute) {
+    // An absolute path names its own repository. Prefer the innermost allowed root.
+    const owner=folders.filter(item=>relativeToFolder(item.root,query.name)).sort((a,b)=>b.root.length-a.root.length)[0];
+    if (!owner) throw Error("This path is outside the current workspace or available chat folders.");
+    selected=[owner];
+  }
   const combined = {matches:[],files:[],skippedFiles:[],skippedCount:0,truncated:false,unavailable:[]};
   const start = cursor ? selected.findIndex(item => item.repository === cursor.repository) : 0;
   if (start < 0) throw Error("A chat folder changed. Search again.");
@@ -224,6 +256,7 @@ async function findInRepositories(request,folders,searchWorkspace,signal,checkRo
     } else {
       combined.files.push(...found.paths.map(path => ({path,...tag})));
       combined.line = found.line;
+      if (found.matchPath) combined.matchPath=found.matchPath;
       if (found.column !== undefined) combined.column = found.column;
     }
     combined.truncated ||= found.truncated;

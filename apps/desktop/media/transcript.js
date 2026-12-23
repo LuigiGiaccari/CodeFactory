@@ -78,20 +78,9 @@ function createDesktopTranscript(chat, openRestart) {
   }
 
   function fileReference(label, target, requireLine) {
-    let ref = target;
-    if (!requireLine) {
-      try { ref = decodeURIComponent(ref); }
-      catch { return; }
-    }
-    const suffix = /(?::|#L)([1-9]\d*)$/.exec(ref);
-    if (requireLine && !suffix) return;
-    const line = suffix ? Number(suffix[1]) : undefined;
-    if (suffix && (!Number.isSafeInteger(line) || line > Number.MAX_SAFE_INTEGER - 128)) return;
-    const path = (suffix ? ref.slice(0,suffix.index) : ref).replaceAll("\\","/").replace(/^\.\//,"");
-    if (requireLine && (!/^[\p{L}\p{N}_.@+~ ()/-]+$/u.test(path) || !/[\p{L}_]/u.test(path))) return;
-    if (!path || path.length > 32768 || /[\\:<>"|?*#\p{Cc}]/u.test(path) ||
-        path.split("/").some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".git"))
-      return;
+    const location = conversationFileLocation(target,requireLine);
+    if (!location) return;
+    const {path,line} = location;
     const refNode = element("span","",label);
     refNode.dataset.replyPath = path;
     if (line) refNode.dataset.line = String(line);

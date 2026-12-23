@@ -73,6 +73,7 @@
 <div class="pending-attachments"><span id="attachment"></span><button type="button" id="reviewAttachments" hidden>Review attachments</button><button type="button" id="editRetry" hidden>Edit and retry</button><button id="continueFailedTask" type="button" title="Continue with the selected model or router using the saved tool results and changes" hidden>Continue from saved progress</button><button id="openProviderReport" type="button" hidden>Open provider failure report</button><button id="reportFailure" type="button" hidden>Report a problem</button></div>
 <div id="routingPresetNotice" role="status" hidden></div>
 <div id="draftModelNotice" role="status" hidden></div>
+<div id="heldFollowup" hidden><details><summary>Scheduled follow-up held for review</summary><p id="heldFollowupPrompt"></p></details><button type="button" id="runDueFollowup">Run now</button></div>
 <div id="promptRecall" hidden><span role="status"><strong>Recalled prompt · Text only</strong> <span id="promptRecallDetail"></span></span> <button type="button" id="restoreRecalledDraft">Return to draft</button></div>
 <div id="imageCompatibility" hidden><span id="imageCompatibilityHint" role="status"></span> <button id="chooseImageModel" type="button" aria-haspopup="dialog" aria-controls="modelDialog">Choose image-capable model</button></div>
 <div class="tools composer-actions"><button id="attach" type="button">Attach text</button><button type="button" id="attachSelection">Attach selected code</button><button type="button" id="attachImage">Attach image</button><button type="button" id="editorContext" hidden>Diagnostics and symbols</button><button id="cancel" type="button" disabled>Stop</button><button id="send" type="submit">Send</button></div></form></main>
@@ -303,7 +304,7 @@
     <button id="modelFitFilter" type="button" data-filter="fit" aria-pressed="false" hidden>Fits this draft</button>
   </div>
   <div class="model-results"><span id="modelMatchCount" role="status"></span> <button type="button" id="modelClearFilters" hidden>Clear filters</button></div>
-  <input id="modelSearch" type="search" aria-label="Find a model" placeholder="Find a model" aria-controls="modelList" aria-describedby="modelKeys" autofocus>
+  <input id="modelSearch" type="search" aria-label="Find a model" placeholder="Name, capability, or description" aria-controls="modelList" aria-describedby="modelKeys" autofocus>
   <p id="modelKeys">↑ ↓ browse results · Enter selects · Esc closes</p>
   <p id="modelDraftEstimate" hidden></p>
   <div id="modelColumns" aria-hidden="true" hidden><span>Model</span><span>Tier</span><span>Context</span></div>
