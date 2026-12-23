@@ -45,6 +45,9 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   await history.waitFor({state:"hidden"});
   await unassigned.getByRole("button",{name:"Standalone chats",exact:true}).press("Enter");
   await history.waitFor();
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].focus());
+  await page.locator('#chat article[data-role="assistant"]').last().scrollIntoViewIfNeeded();
+  await page.waitForFunction(()=>document.hasFocus() && document.querySelector('#sideSessionList [aria-current="true"]:not([data-unread])'));
   assert.equal(await history.locator(".side-status-icon").count(),1);
   assert.ok(await history.locator(".side-open-here").isHidden());
   assert.equal(await history.locator("svg:visible").count(),0,"A read conversation has no status glyph");

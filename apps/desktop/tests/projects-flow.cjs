@@ -324,6 +324,8 @@ module.exports = async function verifyProjects(app,page,home) {
   await require("./search-scopes.cjs").chatFiles(app,page,{primary:second,secondary:extra,excluded:first});
   await require("./pr-watchlist-flow.cjs")(app,page);
   await page.locator("#sideConversations").click();
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].focus());
+  await page.locator('#chat article[data-role="assistant"]').last().scrollIntoViewIfNeeded();
   const drawing = page.locator("#sideSessionList").getByRole("button",{name:"Compare the drawing specification",exact:true});
   await drawing.locator('[data-label="Reply read"]').waitFor({state:"attached"});
   const attention = page.locator("#sideAttentionReview");
