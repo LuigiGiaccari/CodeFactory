@@ -282,6 +282,36 @@ test("Windows installer reports a persistent process and waits for a closing pro
   } finally { child.stdin.end(); await closed; }
 });
 
+test("Windows installer retries the backup rename while a file handle closes", {
+  skip: process.platform !== "win32", timeout: 30_000,
+}, async t => {
+  const {root, destination} = await fixture(t);
+  const source = path.join(root,"new"), exe = path.join(destination,"CodeFactory.exe");
+  await Promise.all([fs.mkdir(source),fs.mkdir(destination)]);
+  await fs.writeFile(exe,"old");
+  await fs.writeFile(path.join(source,"CodeFactory.exe"),"updated");
+  // Hold a non-delete-sharing handle without any named CodeFactory process.
+  const holder = spawn("powershell.exe",["-NoProfile","-NonInteractive","-Command",
+    "$f=[IO.File]::OpenRead($env:CF_TEST_EXE); [Console]::WriteLine('ready'); [Console]::ReadLine() | Out-Null; $f.Dispose()"],
+    {windowsHide:true,env:{...process.env,CF_TEST_EXE:exe}});
+  const closed = once(holder,"close");
+  const changes = watch(root,(_event,name)=>{
+    if (name?.startsWith("install.staging-")) {
+      changes.close();
+      setTimeout(()=>holder.stdin.end(),1000);
+    }
+  });
+  try {
+    await once(holder.stdout,"data");
+    await promisify(execFile)("powershell.exe",["-NoProfile","-NonInteractive","-File",path.join(__dirname,"../install.ps1"),
+      "-Source",source,"-Destination",destination,"-NoShortcut","-WaitForExitSeconds","5"],{windowsHide:true});
+    assert.equal(await fs.readFile(exe,"utf8"),"updated");
+    const backups=(await fs.readdir(root)).filter(name=>name.startsWith("install.previous-"));
+    assert.equal(backups.length,1);
+    assert.equal(await fs.readFile(path.join(root,backups[0],"CodeFactory.exe"),"utf8"),"old");
+  } finally { changes.close(); holder.stdin.end(); await closed; }
+});
+
 for (const mode of ["exit","restart","background job"]) test("Windows update handoff on " + mode, {
   skip: process.platform !== "win32", timeout: 60_000,
 }, async t => {

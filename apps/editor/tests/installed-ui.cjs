@@ -238,8 +238,10 @@ async function worktree(frame,workspace,vscode,checkpoint) {
   await dialog.locator("#treeList").selectOption(id);
   await click(dialog,"Remove worktree");
   await native("TaskWorktree","Confirm");
-  await dialog.getByText("Worktree removed.",{exact:true}).waitFor();
+  await checkpoint("Confirmed removal of the applied worktree");
+  await dialog.getByText("Worktree removed.",{exact:true}).waitFor({timeout:60_000});
   await assert.rejects(fs.stat(tree.workspace),{code:"ENOENT"});
+  await assert.rejects(fs.stat(path.join(registry,id+".json")),{code:"ENOENT"});
   await click(dialog,"Close worktrees");
   await dialog.waitFor({state:"hidden"});
 }

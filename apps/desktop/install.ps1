@@ -17,17 +17,28 @@ New-Item -ItemType Directory -Force -Path $targetParent | Out-Null
 try {
     Copy-Item -LiteralPath $source -Destination $stage -Recurse
     $targetExe = Join-Path $target 'CodeFactory.exe'
+    $existing = Test-Path -LiteralPath $target
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($true) {
         $running = @(Get-Process CodeFactory -ErrorAction SilentlyContinue | Where-Object Path -eq $targetExe)
-        if (!$running.Count) { break }
-        if ($timer.Elapsed.TotalSeconds -ge $WaitForExitSeconds) {
+        if (!$running.Count) {
+            if (!$existing) { break }
+            try {
+                [IO.Directory]::Move($target, $backup)
+                break
+            } catch {
+                # The exiting process can disappear from Get-Process before Windows
+                # releases its image. Retry only the original, atomic backup rename.
+                $code = $_.Exception.GetBaseException().HResult -band 0xffff
+                if ($code -notin 5,32,33 -or $timer.Elapsed.TotalSeconds -ge $WaitForExitSeconds -or
+                    (Test-Path -LiteralPath $backup) -or !(Test-Path -LiteralPath $target)) { throw }
+            }
+        } elseif ($timer.Elapsed.TotalSeconds -ge $WaitForExitSeconds) {
             $ids = ($running.Id | Sort-Object) -join ', '
             throw "CodeFactory.exe is still running from $target (process IDs: $ids). Close its windows and wait for those processes to exit before retrying."
         }
         Start-Sleep -Milliseconds 250
     }
-    if (Test-Path -LiteralPath $target) { [IO.Directory]::Move($target, $backup) }
     try { [IO.Directory]::Move($stage, $target) } catch {
         if (Test-Path -LiteralPath $backup) { [IO.Directory]::Move($backup, $target) }
         throw
