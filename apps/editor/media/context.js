@@ -372,6 +372,8 @@ function attachmentControls(by,post,draft) {
         by("reviewAttachments").hidden=!items.length;
       }
       if (by("attachmentsDialog").open) list(m.updatedSource ? m.replacementId : undefined);
+    } else if (m.type==="attachmentChecked") {
+      chips?.checked(m);
     } else if (m.type==="attachmentThumbnail") {
       chips?.thumbnail(m);
     } else if (m.type==="attachmentSource" && by("attachmentsDialog").open && m.id===by("pendingAttachments").value && m.request===previewRequest) {

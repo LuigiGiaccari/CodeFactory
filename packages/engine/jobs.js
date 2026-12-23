@@ -28,6 +28,7 @@ function metadata(request,state) {
     ...(Number.isSafeInteger(request.turnStart) && {turnStart:request.turnStart}),
     ...(request.folder && {folder:request.folder}),
     state:state.state,updatedAt:state.updatedAt,
+    ...(state.lastOutputAt !== undefined && {lastOutputAt:state.lastOutputAt}),
     ...(request.lessonWarning && {lessonWarning:request.lessonWarning}),
     ...(state.lessonPending && {lessonWarning:"Project learning has not saved this job result yet."}),
     ...(state.exitCode != null && {exitCode:state.exitCode}),

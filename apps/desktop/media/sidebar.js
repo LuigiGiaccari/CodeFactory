@@ -168,10 +168,12 @@
     clearSearchHit();
     updateLayout();
   }
-  const setProjectsVisible = createProjectsPane(by,api,showProjects,() => {
+  const projectPane = createProjectsPane(by,api,showProjects,() => {
     if (narrow.matches) collapse();
     by("prompt").focus();
-  },sidebarRenameButton,actionsButton);
+  },sidebarRenameButton,actionsButton,{matchText,matchCount,searchGroupKey,updateSearchNavigation,
+    current:()=>readingSearch?.projectId ? readingSearch : undefined,
+    clear:()=>{ if (readingSearch?.projectId) clearSearchHit(); }});
   const hierarchy = createConversationHierarchy(by,api,sidebarRenameButton,actionsButton,() => {
     if (!filter.value.trim()) renderSessions();
   },() => {
@@ -507,7 +509,7 @@
     if (fileReader.hidden && !isPaneVisible("files")) pickerOrigin=undefined;
     syncSidebarSize();
     projectDiffs.setVisible(projectTool === "diffs");
-    setProjectsVisible(sidebarOpen && view === "projects");
+    projectPane.setVisible(sidebarOpen && view === "projects");
     hierarchy.setVisible(sidebarOpen && (view === "conversations" || view === "projects"));
     refreshVisibleWatches();
     updateBrowserBounds();
@@ -665,6 +667,7 @@
     return matches.reduce((total,hit)=>total+(hit.snippet.occurrences || 1),0);
   }
   function searchMessages() {
+    if (readingSearch?.projectId) return projectPane.messages();
     return (searchResult?.groups || []).flatMap(group=>group.matches.map(hit=>({group,hit})));
   }
   function messagePosition(messages) {
@@ -676,12 +679,18 @@
     const hits=messages.map(item=>item.hit);
     const total=matchCount(hits);
     const current=index<0 ? 0 : matchCount(hits.slice(0,index))+readingSearch.occurrence+1;
+    const more=readingSearch.projectId ? projectPane.continuation : searchResult?.continuation;
+    const pending=readingSearch.projectId ? projectPane.pending : pendingSearch;
     by("chatSearchPosition").textContent=!current ? "Search: "+readingSearch.query :
-      "Match "+current+" of "+total+(searchResult.continuation ? " loaded" : "");
+      "Match "+current+" of "+total+(more ? " loaded" : "");
     by("previousChatHit").disabled=current<=1;
-    by("nextChatHit").disabled=!current || (current===total && (!searchResult.continuation || pendingSearch));
+    by("nextChatHit").disabled=!current || (current===total && (!more || pending));
   }
   function returnToSearch() {
+    if (readingSearch?.projectId) {
+      projectPane.back(readingSearch);
+      return;
+    }
     openFilter();
     const group=searchResult?.groups.find(group=>searchGroupKey(group)===readingSearch.group);
     if (group?.matches.findIndex(hit=>hit.index===readingSearch.index)>0) expandedSearchGroups.add(readingSearch.group);
@@ -702,7 +711,7 @@
     if (!reading) return;
     let messages=searchMessages();
     const index=messagePosition(messages);
-    if (index<0 || pendingSearch) return;
+    if (index<0 || (reading.projectId ? projectPane.pending : pendingSearch)) return;
     const next=reading.occurrence+step;
     if (next>=0 && next<(messages[index].hit.snippet.occurrences || 1)) {
       reading.occurrence=next;
@@ -710,14 +719,19 @@
       updateSearchNavigation();
       return;
     }
-    while (step>0 && index===messages.length-1 && searchResult?.continuation) {
-      const cursor=searchResult.continuation;
-      await loadSearchPage(searchTicket,filter.value.trim(),cursor);
-      if (readingSearch!==reading || searchResult?.continuation===cursor) return;
+    const continuation=()=>reading.projectId ? projectPane.continuation : searchResult?.continuation;
+    while (step>0 && index===messages.length-1 && continuation()) {
+      const cursor=continuation();
+      if (reading.projectId) await projectPane.loadMore();
+      else await loadSearchPage(searchTicket,filter.value.trim(),cursor);
+      if (readingSearch!==reading || continuation()===cursor) return;
       messages=searchMessages();
     }
     const item=messages[index+step];
-    if (item) openSearchHit(item.group,item.hit,step<0 ? (item.hit.snippet.occurrences || 1)-1 : 0);
+    if (!item) return;
+    const occurrence=step<0 ? (item.hit.snippet.occurrences || 1)-1 : 0;
+    if (reading.projectId) projectPane.openHit(item.hit,occurrence);
+    else openSearchHit(item.group,item.hit,occurrence);
   }
   by("previousChatHit").onclick=()=>stepSearchMessage(-1);
   by("nextChatHit").onclick=()=>stepSearchMessage(1);
@@ -957,7 +971,7 @@
     const pane = searchScrollArea(), top = pane.scrollTop;
     renderSessions(true);
     if (continuation) pane.scrollTop = top;
-    if (readingSearch && searchResult?.continuation && readingSearch.pages>searchResult.pages && searchResult.continuation!==continuation)
+    if (readingSearch && !readingSearch.projectId && searchResult?.continuation && readingSearch.pages>searchResult.pages && searchResult.continuation!==continuation)
       return loadSearchPage(ticket,query,searchResult.continuation);
     if (readingSearch?.returning) returnToSearch();
     if (focusNext) [...searchResults.querySelectorAll("button[data-search-key]")].find(row=>row.dataset.searchKey === focusNext)?.focus({preventScroll:true});
@@ -1142,6 +1156,7 @@
     updateSearch();
   }
   function openFilter() {
+    if (readingSearch?.projectId) clearSearchHit();
     view = "conversations";
     expanded = true;
     updateLayout();
@@ -2312,7 +2327,12 @@
       clearSearchHit();
       if (m.type === "resumed" && Number.isSafeInteger(m.focusIndex) && m.focusText)
         selectedMatch = {sessionId:m.sessionId,index:m.focusIndex,text:m.focusText};
-      if (m.searchContext) {
+      if (m.searchContext?.projectId) {
+        readingSearch={...m.searchContext,index:m.focusIndex};
+        searchNavigation.hidden=false;
+        if (narrow.matches) collapse();
+        projectPane.resume(readingSearch);
+      } else if (m.searchContext) {
         const context=m.searchContext;
         const refresh=filter.value!==context.query || chatScope.value!==context.scope || !searchResult;
         readingSearch={...context,index:m.focusIndex};

@@ -36,6 +36,8 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
     const card=name=>page.locator(".turn-job").filter({hasText:"job-links.cjs "+name});
     const first=card("first"), second=card("second"), panel=page.locator("#jobMonitorPanel");
     await second.getByText("Running",{exact:true}).waitFor();
+    await page.locator("#turnActivity[data-elapsed]").filter({hasText:"Checking background job output"}).waitFor();
+    await page.locator("#turnJobsHint").filter({hasText:"2 jobs running"}).waitFor();
     const stopTurn=page.getByRole("button",{name:"Stop turn",exact:true});
     const stopHelp=page.getByRole("tooltip").filter({hasText:"Background jobs will keep running."});
     await stopTurn.hover();
@@ -51,11 +53,14 @@ exports.verify=async ({app,page,workspace,openReview,send,waitIdle})=>{
     await first.getByRole("button",{name:"Open output"}).press("Enter");
     await panel.locator("#jobMonitorOutput").filter({hasText:"Checking invoice group first"}).waitFor();
     assert.equal(await panel.locator("#jobMonitorSelect").inputValue(),firstId);
+    await panel.locator("#jobMonitorTiming").filter({hasText:/elapsed · Last output \d+s ago/}).waitFor();
     await fs.writeFile(release,"finish");
     await page.getByText(done,{exact:true}).waitFor();
     await first.getByText("Failed · exit 3",{exact:true}).waitFor();
     await second.getByText("Passed · exit 0",{exact:true}).waitFor();
     await waitIdle(page);
+    await page.locator("#turnJobsHint").waitFor({state:"hidden"});
+    assert.equal(await page.locator("#turnActivity").getAttribute("data-elapsed"),null);
     const owner=await page.locator("#sessions").inputValue();
     await page.locator("#new").click();
     await panel.waitFor({state:"hidden"});

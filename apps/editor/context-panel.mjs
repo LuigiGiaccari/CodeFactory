@@ -185,16 +185,32 @@ export function contextPanel(api,getEngine,post) {
     if (api.readAttachmentSource) item.sourceRange={path:item.name,startColumn:0,includeBreak:true};
     return item;
   }
-  async function reviewSource(message,item) {
-    if (!api.readAttachmentSource || !item || item.kind==="missing" || !(item.sourceRange || item.sourcePath)) return;
-    const {id,request}=message;
-    const send=data=>post("attachmentSource",{id,request,...data});
+  const canCheck=item=>api.readAttachmentSource && item && item.kind!=="missing" && (item.sourceRange || item.sourcePath);
+  const fingerprint=value=>createHash("sha256").update(value.bytes || value.text).digest("hex");
+  async function compareSource(item) {
     let current;
     try { current=await api.readAttachmentSource(draftWorkspace,item); }
-    catch { send({status:"unavailable"});return; }
-    const fingerprint=value=>createHash("sha256").update(value.bytes || value.text).digest("hex");
+    catch { return {status:"unavailable"}; }
     const revision=fingerprint(current);
-    if (revision===fingerprint(item)) { send({status:"current"});return; }
+    if (revision===fingerprint(item)) return {status:"current"};
+    return {status:item.keptRevision===revision ? "kept" : "changed",revision,current};
+  }
+  async function checkSources({draftKey:key,request}) {
+    if (!key || key!==draftKey || !Number.isSafeInteger(request)) return;
+    const snapshot=attachments;
+    // Checks run outside the foreground queue. Only the preview may send file contents.
+    await Promise.all(Array.from(snapshot,async ([id,item])=>{
+      if (!canCheck(item)) return;
+      const {status}=await compareSource(item);
+      if (snapshot===attachments && key===draftKey) post("attachmentChecked",{draftKey:key,id,request,status});
+    }));
+  }
+  async function reviewSource(message,item) {
+    if (!canCheck(item)) return;
+    const {id,request}=message;
+    const send=data=>post("attachmentSource",{id,request,...data});
+    const {status,current,revision}=await compareSource(item);
+    if (!current) { send({status});return; }
     // Re-read the same source when acting. A second edit requires a fresh
     // review. The renderer never supplies replacement content or a path.
     const action=message.type==="resolveAttachmentSource";
@@ -217,7 +233,7 @@ export function contextPanel(api,getEngine,post) {
       return;
     }
     const data=current.bytes ? {image:"data:"+current.mimeType+";base64,"+Buffer.from(current.bytes).toString("base64")} : {text:current.text};
-    send({status:item.keptRevision===revision ? "kept" : "changed",revision,changedAgain:action,...data});
+    send({status,revision,changedAgain:action,...data});
   }
   function append(next,item) {
     if (next.size>=8) throw Error("Remove an attachment before adding another (maximum eight).");
@@ -343,7 +359,7 @@ export function contextPanel(api,getEngine,post) {
       if (composer) restoredTabs.set(key,composer.id);
       return composer;
     },
-    report,
+    report,checkSources,
     references,
     receiptHeadings(refs) {
       const subset=selected(refs), names=attachmentNames(subset);

@@ -10,17 +10,18 @@ module.exports = async function verifyRepositoryReview(executablePath) {
   const {git} = await import("../../../packages/engine/worktrees.js");
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"cf-repo-review-")));
   const primary = path.join(root,"Harbor"), secondary = path.join(root,"Shore"), home = path.join(root,"data");
+  const fleet=path.join(root,"Fleet"), west=path.join(fleet,"team","West");
   let app;
   try {
-    for (const repo of [primary,secondary]) {
-      await fs.mkdir(repo);
+    for (const repo of [primary,secondary,path.join(fleet,"East"),west]) {
+      await fs.mkdir(repo,{recursive:true});
       await git(repo,["init","-q"]);
       await fs.writeFile(path.join(repo,"count.txt"),path.basename(repo)+" count\n");
     }
     const id = await withSession(home,primary,null,async(session,_dir,save)=>{
       session.title="Tide counts";
       session.messages=[{role:"user",content:"Review the counts."},{role:"assistant",content:"Ready."}];
-      session.projectRoots=await selectedProjectRoots({home,preferencesHome:home,workspace:primary,folders:[secondary]});
+      session.projectRoots=await selectedProjectRoots({home,preferencesHome:home,workspace:primary,folders:[secondary,fleet]});
       await save();
       return session.sessionId;
     });
@@ -56,7 +57,35 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     assert.ok(await jump.evaluate(node=>node===document.activeElement));
     if (await collapsedFiles.isVisible()) await collapsedFiles.click();
     assert.equal(await picker.inputValue(),secondary);
+    await picker.selectOption(fleet);
+    const child=page.locator("#projectDiffSubfolder");
+    await child.selectOption("East");
+    const patchText=page.locator("#projectDiffReview code");
+    await patchText.filter({hasText:"East count"}).waitFor();
+    if (await collapsedFiles.isVisible()) await collapsedFiles.click();
+    await child.selectOption("team/West");
+    await patchText.filter({hasText:"West count"}).waitFor();
+    await fs.writeFile(path.join(west,"count.txt"),"Updated west count\n");
+    await page.locator("#projectDiffRefresh").click();
+    await patchText.filter({hasText:"Updated west count"}).waitFor();
+    assert.equal(await child.inputValue(),"team/West");
+    await page.getByRole("button",{name:"Open team/West/count.txt at working line 1",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector("#sideFilePreview").value==="Updated west count\n");
+    await page.locator("#backToDiff").click();
+    await page.getByRole("button",{name:"Add change to message"}).click();
+    await page.getByRole("button",{name:"Added to draft",exact:true}).waitFor();
+    if (await collapsedFiles.isVisible()) await collapsedFiles.click();
+    await picker.selectOption(secondary);
+    await patchText.filter({hasText:"Shore count"}).waitFor();
     await page.locator("#closeProjectTool").click();
+    const nestedName=/^Preview Diff · Fleet\/team\/West\/count\.txt · untracked/;
+    await page.getByRole("button",{name:nestedName}).click();
+    assert.equal(await page.locator("#attachmentText").textContent(),"Fleet/team/West/count.txt (untracked)\n@@ -0,0 +1,1 @@\n+Updated west count");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button",{name:/^Remove Diff · Fleet\/team\/West/}).click();
+    await page.getByRole("button",{name:nestedName}).waitFor({state:"detached"});
+    assert.equal(await page.locator("#sessions").inputValue(),id);
+    console.log("The repository picker refreshed the selected checkout, opened its source and attached its exact hunk within the same conversation.");
     console.log("File diffs follows the Files repository, switches identical paths, opens the correct source line and returns to the same patch.");
 
     const retired=path.join(secondary,"old-count.txt"), log=path.join(secondary,"tide-log.txt");
@@ -206,12 +235,19 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     const review=page.locator("#attachmentSourceStatus"), disk=page.locator("#attachmentCurrentText");
     const update=page.locator("#updateAttachment");
     await review.filter({hasText:"Matches file on disk"}).waitFor();
+    await page.locator("#closeAttachments").click();
+    const warnings=page.locator("#attachmentWarnings"), check=()=>page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+    const changed=warnings.getByText("1 attachment changed",{exact:true});
     await fs.writeFile(long,"Revised reading\n"+text);
-    await reopen();
+    await check();
+    await changed.waitFor();
+    await warnings.getByRole("button",{name:"Review"}).click();
+    await review.filter({hasText:"File changed on disk"}).waitFor();
     await page.locator("#compareAttachment").click();
     assert.equal(await disk.textContent(),"Revised reading\n");
     await page.locator("#keepAttachment").click();
     await review.filter({hasText:"Original kept"}).waitFor();
+    await warnings.waitFor({state:"hidden"});
     await reopen();
     await review.filter({hasText:"Original kept"}).waitFor();
     await fs.writeFile(long,"Final reading\n"+text);
@@ -223,7 +259,30 @@ module.exports = async function verifyRepositoryReview(executablePath) {
     await update.click();
     await review.filter({hasText:"Matches file on disk"}).waitFor();
     assert.equal(await attached.textContent(),"Final reading\n");
-    assert.equal(await page.locator("#prompt").inputValue(),"Compare the counts.");
+    await page.locator("#closeAttachments").click();
+    const small=path.join(primary,"count.txt");
+    await fs.writeFile(long,"Later reading\n"+text);
+    await fs.writeFile(small,"Another count\n");
+    await page.reload();
+    await warnings.getByText("2 attachments changed",{exact:true}).waitFor();
+    assert.equal(await prompt.inputValue(),"Compare the counts.");
+    await prompt.evaluate(node=>{
+      node.setSelectionRange(node.value.length,node.value.length);
+      const data=new DataTransfer();
+      data.setData("text/plain","Another observation\n".repeat(12));
+      node.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
+    });
+    await page.getByRole("button",{name:"2 files · 1 excerpt",exact:true}).waitFor();
+    assert.ok(await page.locator("#draftItems").isHidden());
+    const foldedDraft=await prompt.inputValue();
+    await fs.unlink(small);
+    await check();
+    await warnings.getByText("1 attachment changed · 1 source unavailable",{exact:true}).waitFor();
+    await warnings.getByRole("button",{name:"Review"}).click();
+    await review.filter({hasText:"File changed on disk"}).waitFor();
+    assert.equal(await attached.textContent(),"Final reading\n");
+    assert.equal(await prompt.inputValue(),foldedDraft);
+    console.log("The restored draft flagged both changed sources, detected a missing file on focus and opened the changed excerpt directly.");
     console.log("Compared a second-repository excerpt, kept the original, caught a second edit and updated only the selected attachment.");
   } finally {
     if (app) await app.close();

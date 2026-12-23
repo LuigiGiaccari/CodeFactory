@@ -75,7 +75,7 @@
   <div class="side-heading"><h2 id="tabSwitcherHeading">Open conversation tabs</h2>
     <form method="dialog"><button aria-label="Close tab search">×</button></form>
   </div>
-  <input id="tabQuery" type="search" role="combobox" aria-label="Search open tabs" aria-expanded="true" aria-controls="tabChoices" aria-autocomplete="list" placeholder="Search by title or status" autocomplete="off" autofocus>
+  <input id="tabQuery" type="search" role="combobox" aria-label="Search open tabs" aria-expanded="true" aria-controls="tabChoices" aria-autocomplete="list" placeholder="Search by title, project, folder, worktree or status" autocomplete="off" autofocus>
   <ul id="tabChoices" role="listbox" aria-label="Open tabs"></ul>
   <span id="tabEmpty" role="status" hidden>No matching tabs.</span>
 </dialog>
@@ -144,10 +144,11 @@
       <small id="jobMonitorFolder"></small>
       <div class="monitor-controls">
         <span id="jobMonitorState" role="status"></span>
+        <span id="jobMonitorTiming"></span>
         <button id="jobMonitorFailure" type="button" aria-controls="jobLogExcerpt" hidden>Jump to error</button>
         <button id="jobMonitorFind" type="button" aria-label="Find in output" title="Find in output (Ctrl+F)" aria-controls="jobLogSearch"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-search"/></svg></button>
         <button id="jobMonitorReuse" type="button" hidden>Edit and rerun</button>
-        <button id="jobMonitorCancel" type="button" hidden>Cancel job</button>
+        <button id="jobMonitorCancel" type="button" aria-description="Cancel only this command. Other background jobs and the conversation turn can continue." hidden>Cancel job</button>
       </div>
       <div id="jobLogSearch" hidden>
         <div class="monitor-search-controls">
@@ -176,6 +177,7 @@
     </div>
     <button id="subagentCount" type="button" aria-live="polite" hidden></button>
     <div id="turnActivity" role="status" aria-label="Turn activity"></div>
+    <button id="turnJobsHint" type="button" hidden aria-controls="jobMonitorPanel"></button>
     <details id="loadedSkills" hidden><summary><span id="loadedSkillsSummary" role="status"></span></summary><ul id="loadedSkillsList"></ul></details>
     <div id="desktopUsageDetails" hidden>
       <select id="inferenceOrder" aria-label="Order calls across the entire history">
@@ -267,6 +269,11 @@
       <div id="promptRecall" hidden><span role="status"><strong>Recalled prompt · Text only</strong> <span id="promptRecallDetail"></span></span> <button type="button" id="restoreRecalledDraft">Return to draft</button></div>
       <div id="routingPresetNotice" role="status" hidden></div>
       <div class="attachment-summary">
+        <div id="attachmentWarnings" hidden>
+          <span id="attachmentWarningCount" role="status"></span>
+          <button type="button" class="side-small" id="reviewAttachmentChanges" aria-haspopup="dialog"
+            aria-description="Review the saved copy before sending. Changes on disk never replace an attachment automatically.">Review</button>
+        </div>
         <div id="removedAttachment" hidden><span id="removedAttachmentName" role="status"></span> <button type="button" id="undoAttachmentRemoval">Undo</button></div>
         <button id="editRetry" type="button" hidden>Edit and retry</button>
         <button id="continueFailedTask" type="button" title="Continue with the selected model or router using the saved tool results and changes" hidden>Continue from saved progress</button>
