@@ -3,7 +3,7 @@ const fs=require("node:fs/promises");
 const os=require("node:os");
 const path=require("node:path");
 const launchCandidate=require("./launch-candidate.cjs");
-const {openTab,focusTab}=require("./conversation-tab.cjs");
+const {openTab,focusTab,closeTab}=require("./conversation-tab.cjs");
 
 module.exports=async function verifyReadingPosition(executablePath) {
   const {withSession}=await import("../../../packages/engine/sessions.js");
@@ -71,7 +71,13 @@ module.exports=async function verifyReadingPosition(executablePath) {
     const peer=await openTab(app,()=>page.locator("#newConversationTab").click());
     await select(id,peer);
     await scrollToReading(140,peer);
-    await select(spare,peer);
+    await Promise.all([peer.waitForEvent("close"),closeTab(peer)]);
+    await page.locator("#switchConversationTab").waitFor();
+    const restored=await openTab(app,()=>page.keyboard.press("Control+Shift+t"));
+    await restored.waitForFunction(id=>document.querySelector("#sessions").value===id,id);
+    await restored.waitForFunction(()=>Math.abs(document.querySelector('[data-message-index="140"]').getBoundingClientRect().top-
+      document.querySelector("#chat").getBoundingClientRect().top+12)<2);
+    await select(spare,restored);
     await focusTab(app,page);
     await select(id);
     assert.ok(Math.abs((await article(123).evaluate(offset))+12)<2,"Reading positions belong to each tab");
@@ -115,7 +121,7 @@ module.exports=async function verifyReadingPosition(executablePath) {
       const chat=document.querySelector("#chat");
       return chat.scrollHeight-chat.clientHeight-chat.scrollTop<3;
     });
-    console.log("Chats restored independent tab offsets and older history after restart, kept intervening turns accessible, honored a search jump and followed the latest reply.");
+    console.log("Chats restored independent tab offsets after Ctrl+Shift+T and older history after restart, kept intervening turns accessible, honored a search jump and followed the latest reply.");
   } finally {
     if(app) await app.close();
     await fs.rm(root,{recursive:true,force:true,maxRetries:4});

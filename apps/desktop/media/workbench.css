@@ -694,6 +694,16 @@ body > main {
 #attachmentSourceReview[data-status="changed"] #attachmentSourceStatus { color:var(--review-error) }
 #compareAttachment[aria-expanded=true] { border-color:var(--accent); background:var(--side-selected) }
 #updateAttachment { color:var(--accent); border-color:var(--accent) }
+#attachmentChanges:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:6px; border-top:1px solid var(--side-edge); padding-top:8px }
+#attachmentChangePosition, #attachmentOldLines, #attachmentNewLines { font:500 var(--type-control) var(--ui); color:var(--secondary); font-variant-numeric:tabular-nums }
+#attachmentChangePosition { margin-inline-end:auto }
+#attachmentText del { --change:#cd6365 }
+#attachmentCurrentText ins { --change:#48a868 }
+#attachmentsDialog pre :is(del,ins) { text-decoration:none; background:color-mix(in srgb,var(--change) 16%,var(--field)) }
+#attachmentsDialog pre :is(del,ins)[aria-current] { background:color-mix(in srgb,var(--change) 32%,var(--field)); outline:1px solid var(--change) }
+#attachmentsDialog pre :is(del,ins):empty { display:inline-block; width:1.2em; vertical-align:middle; border-bottom:2px dashed currentColor }
+#attachmentText del:not(:empty)::before { content:"− "; font-weight:700 }
+#attachmentCurrentText ins:not(:empty)::before { content:"+ "; font-weight:700 }
 .attachment-review-preview h4 { font:600 var(--type-control) var(--ui); margin:12px 0 6px }
 .attachment-review-preview:has(#attachmentOnDisk:not([hidden])) .attachment-preview-content { max-height:24vh }
 #attachmentCurrentImage { max-width:100%; height:auto }
@@ -1315,6 +1325,12 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #conversationTabBar { min-width:min(9rem,65%) }
 #openConversationTabs { overflow-x:auto; scrollbar-width:thin }
 #switchConversationTab:not([hidden]) { display:grid; place-items:center; flex:none; width:28px; height:30px }
+#reopenConversationTab:not([hidden]) {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%;
+  margin-top:12px; padding:8px; border:0; border-radius:5px; background:var(--side-selected); color:var(--text);
+}
+#reopenConversationTab kbd { font:var(--type-meta) var(--ui); color:var(--secondary) }
+#reopenConversationTab:hover { background:var(--hover) }
 #conversationTabTip { position:fixed; inset:auto; margin:0; max-width:min(32rem,calc(100vw - 12px)); padding:5px 9px;
   border:1px solid var(--side-edge); border-radius:4px; background:var(--surface); color:var(--fg); overflow-wrap:anywhere; pointer-events:none }
 #conversationTabBar button { min-height:28px; border:0; background:transparent; color:var(--secondary); border-radius:4px }
@@ -1334,8 +1350,8 @@ body #actPermissions[data-automatic="true"]::before { content:none }
 #openConversationTabs .close-conversation-tab { padding-inline:6px; font-size:1rem }
 #newConversationTab { flex:none; width:30px; padding:0; font-size:1.15rem }
 .conversation-title-row:has(> #newConversationTab) { flex-wrap:nowrap }
-.conversation-title-row > #newConversationTab { min-height:28px; color:var(--secondary); background:transparent; border:0; border-radius:4px }
-.conversation-title-row > #newConversationTab:hover { background:var(--hover); color:var(--text) }
+.conversation-title-row > :is(#newConversationTab,#switchConversationTab) { min-height:28px; color:var(--secondary); background:transparent; border:0; border-radius:4px }
+.conversation-title-row > :is(#newConversationTab,#switchConversationTab):hover { background:var(--hover); color:var(--text) }
 #centralTabs[hidden] { display:none }
 #chatRemovalTitle { font-weight:600; overflow-wrap:anywhere }
 #chatRemovalDialog button[value="delete"] { color:var(--review-error) }

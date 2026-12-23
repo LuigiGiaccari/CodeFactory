@@ -114,12 +114,19 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   await page.locator("#draftsToggle").click();
   await drafts.getByText(unsent,{exact:true}).waitFor();
   await query.fill("unfinished next message");
-  const result=drafts.locator("li button");
+  const result=drafts.locator("li > button:first-child");
   await result.getByText(newer,{exact:true}).waitFor();
   assert.equal(await result.locator("span mark").innerText(),"unfinished next message");
   assert.equal(await result.count(),1);
   assert.ok(await result.locator("time[datetime]").isVisible());
-  await query.press("Enter");
+  await drafts.locator(".draft-preview").click();
+  assert.equal(await page.locator("#draftPreviewText").innerText(),newer);
+  assert.equal(await page.locator("#draftPreviewFiles").innerText(),"notes/context.txt");
+  assert.equal(await prompt.inputValue(),unsent);
+  await page.keyboard.press("Escape");
+  assert.equal(await query.inputValue(),"unfinished next message");
+  await drafts.locator(".draft-preview").click();
+  await page.locator("#draftResume").click();
   await drafts.waitFor({state:"hidden"});
   await waitDraft(newer);
   await contextChip.click();
@@ -134,6 +141,7 @@ module.exports = async ({app,page,home,calls,model,selectPath,waitIdle,pass}) =>
   assert.equal(row.description,["Open here",...(row.unread ? ["Unread reply"] : []),
     "Unsent attachments. Open to review them.",model,"Updated "+row.updated].join(" · "));
   await page.locator("#draftsToggle").click();
+  assert.equal(await query.inputValue(),"unfinished next message");
   await query.fill("CONTEXT.TXT");
   await result.getByText("Files · context.txt",{exact:true}).waitFor();
   assert.equal(await result.count(),1);

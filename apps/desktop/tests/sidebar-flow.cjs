@@ -34,7 +34,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   assert.equal(await page.locator("#sideSessionFilter").isVisible(),false);
   const unassigned = page.locator('#sideGroups [data-project=""]');
   const activeFilter = page.locator("#sideActiveFilter");
-  await activeFilter.filter({hasText:"Active 1"}).waitFor();
+  await activeFilter.filter({hasText:"Open 1"}).waitFor();
   await unassigned.getByRole("button",{name:"Standalone chats",exact:true}).click();
   await history.waitFor({state:"hidden"});
   await activeFilter.click();
@@ -93,7 +93,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
     finishSecondConversation();
     const savedPeer = page.locator("[data-session-id]").filter({hasText:"A second workspace conversation"});
     await savedPeer.and(page.locator("[data-unread]")).locator('[data-status="complete"]').waitFor();
-    await activeFilter.filter({hasText:"Active 2"}).waitFor();
+    await activeFilter.filter({hasText:"Open 2"}).waitFor();
     assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),2);
     const unreadTab = page.getByRole("tab",{name:"A second workspace conversation · Completed · Unread reply",exact:true});
     await unreadTab.locator('[data-status="complete"]').waitFor();
@@ -128,12 +128,23 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
       !row.hasAttribute("data-unread")),"A read reply can have both a draft and a review action");
     await page.locator("#prompt").fill("");
     await reviewDraft.waitFor({state:"detached"});
-    await activity.locator("summary").press("Enter");
-    await focusTab(app,peer);
+    const unreadFilter = page.locator("#sideUnreadFilter");
+    await unreadFilter.filter({hasText:"Unread 1"}).click();
+    assert.ok(await activity.isHidden());
+    assert.equal(await page.locator("#sideHierarchy .side-session-list .side-title").count(),1);
+    await savedPeer.waitFor();
+    await page.locator("#sideNextUnread").press("Enter");
+    await peer.waitForFunction(()=>document.querySelector("#openConversationTabs").dataset.active ===
+      document.querySelector("#openConversationTabs").dataset.current);
     await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].focus());
     await peer.locator("#sideSessionList [data-session-id]").filter({hasText:"A second workspace conversation"})
       .locator('[data-label="Reply read"]').waitFor({state:"attached"});
     await focusTab(app,page);
+    await page.locator("#sideUnreadEmpty").waitFor();
+    await unreadFilter.click();
+    await review.locator(".attention-review").nth(1).waitFor();
+    assert.equal(await unreadReview.count(),0,"Reading an answer does not mark it reviewed");
+    await activity.locator("summary").press("Enter");
     await savedPeer.locator('[data-status="complete"]').waitFor({state:"attached"});
     assert.equal(await page.locator("#chat article").first().locator(".turn-body").textContent(),"hello");
     const actions = page.getByRole("button",{name:"Actions for A second workspace conversation",exact:true});

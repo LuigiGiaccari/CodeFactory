@@ -201,16 +201,34 @@ function showSidebarUnread(button,unread) {
   if (unread) button.setAttribute("aria-description",[unreadDescription(unread),button.getAttribute("aria-description")].filter(Boolean).join(" · "));
 }
 
+function filterConversationRows(saved,active,filter) {
+  // Saved rows already include open chats. Count an unread chat once even
+  // when it is also pinned, open, running or awaiting review.
+  const unread = saved.filter(row=>row.unread);
+  const current = unread.findIndex(row=>row.currentWindow);
+  const next = unread[current+1] || unread[0];
+  const rows = filter === "open" ? active : filter === "unread" ? unread : [...saved,...active.filter(row=>!row.sessionId)];
+  return {rows,unreadCount:unread.length,next};
+}
+
+if (typeof module !== "undefined") module.exports = {filterConversationRows};
+
 function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapshot,closeDrawer) {
   const groups = by("sideGroups"), local = by("sideLocalHistory"), activeFilter = by("sideActiveFilter");
-  let activeOnly = false;
+  const unreadFilter = by("sideUnreadFilter"), nextUnread = by("sideNextUnread");
+  let filter;
   const activeLocal = new Set();
-  activeFilter.onclick = () => {
-    activeOnly = !activeOnly;
-    activeFilter.setAttribute("aria-pressed",String(activeOnly));
-    activeFilter.title = activeOnly ? "Show all conversations" : "Show only open conversations";
-    onSnapshot();
-  };
+  const filters = [["open",activeFilter,activeFilter.title],["unread",unreadFilter,unreadFilter.title]];
+  for (const [mode,button] of filters) {
+    button.onclick = () => {
+      filter = filter === mode ? undefined : mode;
+      for (const [key,control,title] of filters) {
+        control.setAttribute("aria-pressed",String(key === filter));
+        control.title = key === filter ? "Show all conversations" : title;
+      }
+      onSnapshot();
+    };
+  }
   let workspaceKey, projectId = null, projects = [], snapshot = {active:[],projects:[]};
   let visible = false, loading = false, dirty = true;
   let localStatuses = new Map();
@@ -257,7 +275,8 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   async function openActivity({windowId,projectId,folder,treeId,sessionId},openInTab=false) {
     try {
       if (windowId) await api.focusSidebarConversation(windowId);
-      else api.postMessage({type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId,openInTab});
+      else api.postMessage({type:projectId ? "openProject" : "openSidebarConversation",id:projectId,folder,treeId,sessionId,
+        openInTab,focusUnread:filter === "unread"});
       if (!openInTab) closeDrawer();
     } catch (error) { by("sideHierarchyStatus").textContent = error.message; }
   }
@@ -489,18 +508,19 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       children.hidden = !expanded;
     }
     // Filtering must reveal matching chats without changing how the full list was folded.
-    let historyExpanded = true, activeExpanded = true, wasEmpty;
+    let historyExpanded = true, wasEmpty;
+    const expanded = new Map();
     button.onclick = () => {
-      if (activeOnly) activeExpanded = children.hidden;
+      if (filter) expanded.set(filter,children.hidden);
       else historyExpanded = children.hidden;
       setExpanded(children.hidden);
     };
     function showRows(empty) {
-      if (!activeOnly && empty !== wasEmpty) {
+      if (!filter && empty !== wasEmpty) {
         wasEmpty = empty;
         historyExpanded = !empty;
       }
-      setExpanded(activeOnly ? activeExpanded : historyExpanded);
+      setExpanded(filter ? expanded.get(filter) ?? true : historyExpanded);
     }
     return {group,header,button,add,name,children,list,notice,showRows};
   }
@@ -510,7 +530,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     const existing = new Map([...list.children].map(item=>[item.dataset.key,item]));
     const prefixes = conversationTitlePrefixes(rows.map(row=>row.title || "New conversation"));
     for (const [index,row] of rows.entries()) {
-      const activeList = activeOnly || !row.sessionId;
+      const activeList = filter === "open" || !row.sessionId;
       const key = activeList ? String(row.windowId) : JSON.stringify([row.folder,row.treeId,row.sessionId,row.projectId]);
       let item = existing.get(key);
       if (!item) {
@@ -555,7 +575,9 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     return row.sidebarProjectId === null || projects.some(project=>project.id === row.sidebarProjectId) ? row.sidebarProjectId : owner;
   }
   function isLocalRow(row) {
-    return (row.pinned || (!row.section && filingProject(row,projectId) === projectId)) && (!activeOnly || activeLocal.has(row.sessionId));
+    if (filter === "open" && !activeLocal.has(row.sessionId)) return false;
+    if (filter === "unread" && !localStatuses.get(row.sessionId)?.unread) return false;
+    return row.pinned || (!row.section && filingProject(row,projectId) === projectId);
   }
   function pinLocation(row,owner=projectId) {
     if (!row.pinned) return "";
@@ -570,19 +592,22 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
   }
   function render(filtered,localCount) {
     by("sideHierarchy").hidden = filtered;
-    activeFilter.hidden = filtered || (!activeOnly && !snapshot.active.length);
+    const {rows:conversations,unreadCount,next} = filterConversationRows(savedRows(),snapshot.active,filter);
+    activeFilter.hidden = filtered || (filter !== "open" && !snapshot.active.length);
+    unreadFilter.hidden = filtered || (filter !== "unread" && !unreadCount);
     if (filtered) { attachLocal(by("sideFilteredHistory")); return; }
-    by("sideHierarchy").toggleAttribute("data-active-only",activeOnly);
+    by("sideHierarchy").toggleAttribute("data-filtered",!!filter);
     by("sideActiveCount").textContent = String(snapshot.active.length);
-    by("sideActiveEmpty").hidden = !activeOnly || !!snapshot.active.length;
+    by("sideActiveEmpty").hidden = filter !== "open" || !!snapshot.active.length;
+    by("sideUnreadCount").textContent = String(unreadCount);
+    by("sideUnreadEmpty").hidden = filter !== "unread" || !!unreadCount;
+    nextUnread.hidden = filter !== "unread" || !next;
+    nextUnread.onclick = next ? () => openActivity(next) : null;
     const projectRows = new Map(snapshot.projects.map(project=>[project.id,project]));
     const all = [{id:null,name:"Standalone chats",sessions:snapshot.unassigned},...projects.map(project=>({
       ...projectRows.get(project.id),id:project.id,name:project.name
     }))];
     const byProject = new Map(), bySection = new Map();
-    // A first turn can request approval before it has a persisted session. Keep
-    // that live row available in the same project until history catches up.
-    const conversations = activeOnly ? snapshot.active : [...savedRows(),...snapshot.active.filter(row=>!row.sessionId)];
     const pins = [];
     for (const row of conversations) {
       if (row.pinned) {
@@ -610,7 +635,7 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       updateRows(state.list,sortRows(bySection.get(section)));
     }
     for (const [name,state] of sections) if (!bySection.has(name)) {
-      if (activeOnly) state.group.hidden = true;
+      if (filter) state.group.hidden = true;
       else { state.group.remove(); sections.delete(name); }
     }
     by("sideSections").hidden = !bySection.size;
@@ -633,10 +658,10 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
       }
       const isCurrent = projectId === project.id;
       const filed = byProject.get(project.id) || [];
-      state.group.hidden = activeOnly ? !filed.length : project.id === null && !isCurrent && !filed.length;
+      state.group.hidden = filter ? !filed.length : project.id === null && !isCurrent && !filed.length;
       if (isCurrent) attachLocal(state.children);
       const rows = sortRows(filed.filter(row=>!isCurrent || !row.currentWorkspace ||
-        ((activeOnly || row.status) && !local.querySelector('button[data-session-id="'+CSS.escape(row.sessionId)+'"]'))));
+        ((filter || row.status) && !local.querySelector('button[data-session-id="'+CSS.escape(row.sessionId)+'"]'))));
       updateRows(state.list,rows);
       if (project.sessions) {
         const empty = !rows.length && !(isCurrent && localCount) && !project.missing?.length;
@@ -652,5 +677,6 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     updateRows(by("sideScopedPins"),sortRows(pins));
     by("sidePins").hidden = !pins.length && !by("sidePinnedList").childElementCount;
   }
-  return {setSetup,setWorkspace,refresh,setVisible,render,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation};
+  return {setSetup,setWorkspace,refresh,setVisible,render,status:id=>localStatuses.get(id),destinations,isLocalRow,pinLocation,
+    get unreadOnly() { return filter === "unread"; }};
 }

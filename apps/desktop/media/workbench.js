@@ -228,6 +228,67 @@ function draftItemDisclosure(by) {
   };
 }
 
+function attachmentComparison(by) {
+  const bar=by("attachmentChanges"), position=by("attachmentChangePosition");
+  const previous=by("attachmentChangePrevious"), next=by("attachmentChangeNext");
+  const saved=by("attachmentText"), current=by("attachmentCurrentText");
+  const oldLines=by("attachmentOldLines"), newLines=by("attachmentNewLines");
+  // Keep the copied text byte-for-byte intact, including line endings. There
+  // is one marker per change, even on the empty side of an insert or delete.
+  function paint(pre,heading,lines,changes,side,tag) {
+    let cursor=0, selected;
+    const fragment=document.createDocumentFragment();
+    const markers=changes.map(change=>{
+      const start=change[side+"Start"], end=change[side+"End"];
+      const mark=document.createElement(tag);
+      mark.textContent=lines.slice(start,end).join("");
+      fragment.append(lines.slice(cursor,start).join(""),mark);
+      cursor=end;
+      return mark;
+    });
+    fragment.append(lines.slice(cursor).join(""));
+    pre.replaceChildren(fragment);
+    return index=>{
+      const change=changes[index], start=change[side+"Start"], end=change[side+"End"];
+      const range=start===end ? (start===lines.length ? "End of file" : "Before line "+(start+1)) :
+        end===start+1 ? "Line "+end : "Lines "+(start+1)+"–"+end;
+      heading.textContent=" · "+range;
+      selected?.removeAttribute("aria-current");
+      selected=markers[index];
+      selected.setAttribute("aria-current","true");
+      const box=pre.parentElement;
+      const top=selected.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;
+      box.scrollTo(0,top-box.clientHeight/3);
+    };
+  }
+  return diff=>{
+    bar.hidden=!diff;
+    oldLines.textContent=newLines.textContent="";
+    previous.onclick=next.onclick=null;
+    if (!diff) {
+      for (const pre of [saved,current]) if (pre.childElementCount) pre.textContent=pre.textContent;
+      return;
+    }
+    const {changes=[],before,after,notice,grouped}=diff;
+    previous.hidden=next.hidden=changes.length<2;
+    if (!changes.length) { position.textContent=notice || "No line changes"; return; }
+    const showOld=paint(saved,oldLines,before,changes,"old","del");
+    const showNew=paint(current,newLines,after,changes,"new","ins");
+    const sum=side=>changes.reduce((total,c)=>total+c[side+"End"]-c[side+"Start"],0);
+    const counts=" · −"+sum("old")+" +"+sum("new");
+    let index=0;
+    function show(i) {
+      index=(i+changes.length)%changes.length;
+      position.textContent=(grouped ? "Grouped changes" : "Change "+(index+1)+" of "+changes.length)+counts;
+      showOld(index);
+      showNew(index);
+    }
+    previous.onclick=()=>show(index-1);
+    next.onclick=()=>show(index+1);
+    show(0);
+  };
+}
+
 function createAttachmentChips(by, post, review) {
   const list = by("attachment");
   const updateDisclosure = draftItemDisclosure(by);
@@ -279,12 +340,23 @@ function createAttachmentChips(by, post, review) {
   const textPreview=attachmentTextPreview(by("attachmentText"),by("attachmentSource"),by("attachmentMarkdown"));
   const compact = matchMedia("(max-width: 700px)");
   const compare=by("compareAttachment"), keep=by("keepAttachment"), updateSource=by("updateAttachment");
+  const displayChanges=attachmentComparison(by), source=by("attachmentSource");
+  let comparison, restoreMarkdown=false;
   function showComparison(open) {
     by("attachmentCurrentText").classList.toggle("attachment-prose",by("attachmentText").classList.contains("attachment-prose"));
     by("attachmentSavedHeading").hidden=by("attachmentOnDisk").hidden=!open;
     compare.setAttribute("aria-expanded",String(open));
     compare.textContent=open ? "Hide comparison" : "Compare";
-    if (open && !by("attachmentSource").hidden && by("attachmentText").hidden) by("attachmentSource").click();
+    if (open) {
+      restoreMarkdown=!source.hidden && by("attachmentText").hidden;
+      if (restoreMarkdown) source.click();
+      source.disabled=true;
+    } else {
+      source.disabled=false;
+      if (restoreMarkdown) source.click();
+      restoreMarkdown=false;
+    }
+    displayChanges(open ? comparison : undefined);
   }
   compare.onclick=()=>showComparison(by("attachmentOnDisk").hidden);
   const reselect=by("reselectDiff");
@@ -308,13 +380,15 @@ function createAttachmentChips(by, post, review) {
     reselect.hidden=!diff || status!=="unavailable";
     keep.textContent=diff ? "Keep snapshot" : "Keep original";
     updateSource.textContent=diff ? "Replace" : "Update";
-    by("attachmentOnDisk").querySelector("h4").textContent=diff ? "Current Git change" : "On disk";
+    by("attachmentCurrentHeading").textContent=diff ? "Current Git change" : "On disk";
     by("attachmentSourceStatus").textContent=result?.changedAgain ?
       (diff ? "The diff changed again. Review the latest version." : "File changed again. Review the latest copy.") : descriptions[status] || "";
     const changed=status==="changed" || status==="kept";
     keep.hidden=status!=="changed";
     compare.hidden=updateSource.hidden=!changed;
+    const refresh=changed && result.changedAgain && !by("attachmentOnDisk").hidden;
     showComparison(false);
+    comparison=result?.comparison;
     const image=by("attachmentCurrentImage");
     image.hidden=!result?.image;
     if (result?.image) image.src=result.image;
@@ -322,6 +396,7 @@ function createAttachmentChips(by, post, review) {
     by("attachmentCurrentText").textContent=result?.text || "";
     by("attachmentCurrentText").hidden=!!result?.image;
     if (!changed) return;
+    if (refresh) showComparison(true);
     const {id,request,revision}=result;
     keep.disabled=updateSource.disabled=false;
     keep.onclick=updateSource.onclick=event=>{
@@ -917,6 +992,12 @@ function setupPermissionLayout(by) {
   const transcript = document.getElementById("chat"), main = document.querySelector("main");
   const prompt = document.getElementById("prompt"), tip = document.getElementById("conversationTabTip");
   const switcher = document.getElementById("tabSwitcher"), showTabs = document.getElementById("switchConversationTab");
+  const reopen = document.getElementById("reopenConversationTab");
+  reopen.onclick = () => {
+    if (reopen.hidden) return;
+    switcher.close();
+    api.postMessage({type:"reopenConversationTab"});
+  };
   const query = document.getElementById("tabQuery"), choices = document.getElementById("tabChoices");
   const path = document.getElementById("tabChoicePath");
   function highlight(choice) {
@@ -1024,7 +1105,13 @@ function setupPermissionLayout(by) {
   };
   document.addEventListener("keydown",event=>{
     if (!event.ctrlKey || event.altKey || event.metaKey || event.isComposing || showTabs.hidden ||
-        document.querySelector("dialog[open], :popover-open:not([popover=manual])")) return;
+        document.querySelector("dialog[open]:not(#tabSwitcher), :popover-open:not([popover=manual])")) return;
+    if (event.shiftKey && event.key.toLowerCase()==="t" && !reopen.hidden) {
+      event.preventDefault();
+      if (!event.repeat) reopen.click();
+      return;
+    }
+    if (switcher.open) return;
     if (event.shiftKey && event.key.toLowerCase()==="a") {
       event.preventDefault();
       showTabs.click();
@@ -1089,10 +1176,11 @@ function setupPermissionLayout(by) {
   new ResizeObserver(checkVisibleReply).observe(transcript);
   new MutationObserver(checkVisibleReply).observe(main,{attributes:true,attributeFilter:["inert"]});
   function updateTabStrip() {
-    const show = !showTabs.hidden || files.childElementCount > 0;
+    const show = localTabs.length + otherTabs.length > 1 || files.childElementCount > 0;
     const parent = show ? bar.parentElement : title;
     if (show) strip.hidden = false;
     if (add.parentElement !== parent) parent.moveBefore(add,show ? null : title.querySelector("#jobMonitorToggle"));
+    if (showTabs.parentElement !== parent) parent.moveBefore(showTabs,add);
     if (!show && strip.contains(document.activeElement)) add.focus({preventScroll:true});
     strip.hidden = !show;
   }
@@ -1214,7 +1302,10 @@ function setupPermissionLayout(by) {
       dismiss.title = tab.running ? "Stop the turn before closing this tab" : "Close conversation tab";
     }
     for (const group of previous.values()) group.remove();
-    showTabs.hidden = tabs.length + otherTabs.length < 2;
+    reopen.hidden = !message.canReopen;
+    showTabs.hidden = tabs.length + otherTabs.length < 2 && reopen.hidden;
+    showTabs.title = "Search open tabs (Ctrl+Shift+A) · " + (reopen.hidden ?
+      "Switch with Ctrl+Tab or Ctrl+Shift+Tab" : "Reopen closed chat (Ctrl+Shift+T)");
     if (switcher.open) renderChoices();
     updateTabStrip();
     markSelected();
