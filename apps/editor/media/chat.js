@@ -1710,7 +1710,9 @@ function conversationCitation(label,target) {
       placeRetry();
       showLatest();
       before=m.before;by("earlier").hidden=before==null;by("earlier").disabled=false;
-      status.textContent = "Conversation selected. The next message will continue it.";
+      const selected = "Conversation selected. The next message will continue it.";
+      if (window.showDesktopConfirmation) window.showDesktopConfirmation(status, selected);
+      else status.textContent = selected;
       if (Number.isSafeInteger(m.focusIndex)) focusHistoryMessage(m.focusIndex,m.gapBefore,m.sessionId,m.sourceTurn);
       else {
         const anchor=savedReadingPosition();
@@ -2406,8 +2408,10 @@ function workflowUI(by,post) {
       by("speakerLabel").hidden=!m.possibleSpeakers.length;
       by("importSpeaker").replaceChildren(...m.possibleSpeakers.map(name=>new Option(name,name)));
       open("importDialog");
-    } else if (m.type==="notice") by("status").textContent=m.text;
-    else if (m.type==="error") {
+    } else if (m.type==="notice") {
+      if (m.transient && window.showDesktopConfirmation) window.showDesktopConfirmation(by("status"),m.text);
+      else by("status").textContent=m.text;
+    } else if (m.type==="error") {
       const output=document.querySelector("dialog[open] [role=status]");
       if (output) output.textContent=m.message;
     }

@@ -1,3 +1,10 @@
+function showDesktopConfirmation(status, text) {
+  // Expire only this notice. A newer error or confirmation must survive its timer.
+  const notice = document.createTextNode(text);
+  status.replaceChildren(notice);
+  setTimeout(() => notice.remove(), 3500);
+}
+
 function createImagePaste(by, updateSend) {
   const prompt = by("prompt"), status = by("status");
   let conversationKey, pending = false;
@@ -58,7 +65,7 @@ function createImagePaste(by, updateSend) {
       }));
       if (key !== conversationKey) return;
       await window.codefactory.pasteImages({conversationKey:key, images});
-      if (key === conversationKey) status.textContent = files.length === 1 ? "Image attached." : files.length + " images attached.";
+      if (key === conversationKey) showDesktopConfirmation(status, files.length === 1 ? "Image attached." : files.length + " images attached.");
     } catch (error) {
       if (key === conversationKey) status.textContent = error.message.replace(/^Error invoking remote method 'codefactory:paste-images': Error: /, "");
     } finally {
@@ -71,6 +78,7 @@ function createImagePaste(by, updateSend) {
 
 function createDesktopPlanReader(source) {
   const article = document.createElement("article");
+  const progress = document.getElementById("planProgress");
   article.id = "planDocument";
   article.className = "reply-markdown";
   article.setAttribute("aria-label", "Saved plan");
@@ -78,10 +86,20 @@ function createDesktopPlanReader(source) {
   source.after(article);
   return visible => {
     article.hidden = !visible;
+    progress.hidden = true;
     if (visible) {
       article.replaceChildren();
       markdownReply(article, {headingOffset:2}).append(source.textContent, true);
-      article.scrollTop = 0;
+      const tasks = article.querySelectorAll(".reply-task > input[type=checkbox]");
+      if (tasks.length) {
+        const complete = Array.from(tasks).filter(task => task.checked).length;
+        const bar = progress.querySelector("progress");
+        bar.max = tasks.length;
+        bar.value = complete;
+        progress.querySelector("span").textContent = complete + " of " + tasks.length + " complete";
+        progress.hidden = false;
+      }
+      article.parentElement.scrollTop = 0;
     }
   };
 }
@@ -387,7 +405,7 @@ function createAttachmentChips(by, post, review) {
   syncTitle();
   new MutationObserver(syncTitle).observe(rename,{attributes:true,attributeFilter:["hidden","disabled"]});
   const modelDialog = by("modelDialog");
-  for (const [dialog,close] of [["routerDialog","routerClose"],["restartDialog","closeRestart"]]) {
+  for (const [dialog,close] of [["routerDialog","routerClose"],["restartDialog","closeRestart"],["planDialog","closePlan"]]) {
     by(dialog).querySelector(".decision-heading").append(by(close));
   }
   const router = by("routerDialog"), routerEditor = by("routerEditor");

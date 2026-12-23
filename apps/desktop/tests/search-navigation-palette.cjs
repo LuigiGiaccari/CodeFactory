@@ -17,6 +17,11 @@ module.exports = async function searchNavigationPalette(page,workspace) {
     return [style.minHeight,style.paddingInlineStart,style.borderRadius,style.outlineWidth,style.outlineOffset];
   };
   const paletteFieldStyle = await commands.evaluate(searchFieldStyle);
+  assert.ok(await list.getByRole("option").evaluateAll(rows => rows.every(row => {
+    const icon = row.querySelector("svg[aria-hidden=true]");
+    return icon?.clientWidth === 16 && icon.clientHeight === 16 &&
+      document.querySelector(icon.querySelector("use").getAttribute("href"))?.localName === "symbol";
+  })),"All actions have a 16px icon with a matching symbol");
   const findKeys = list.locator("#command-sideFindFile kbd");
   const expandKeys = list.locator("#command-expandPrompt kbd");
   assert.deepEqual(await expandKeys.locator("span").allTextContents(),["Ctrl","Shift","Enter"]);
@@ -27,6 +32,14 @@ module.exports = async function searchNavigationPalette(page,workspace) {
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-new");
   await commands.press("ArrowUp");
   assert.equal(await commands.getAttribute("aria-activedescendant"),"command-rules");
+  await commands.fill("search");
+  const first = list.getByRole("option").first();
+  assert.equal(await first.getAttribute("id"),"command-sideFilterToggle","The label ranks ahead of the Find in files alias");
+  assert.equal(await commands.getAttribute("aria-activedescendant"),await first.getAttribute("id"));
+  assert.ok(await list.getByRole("option",{name:"Search conversations",exact:true}).isVisible());
+  assert.equal(await first.evaluate(el=>[...CSS.highlights.get("action-match")].find(r=>el.contains(r.startContainer)).toString()),"Search");
+  await commands.press("ArrowDown");
+  assert.equal(await commands.getAttribute("aria-activedescendant"),await list.getByRole("option").nth(1).getAttribute("id"));
   await commands.fill("Control + P");
   assert.equal(await groups.count(),1);
   assert.equal(await page.locator("#command-sideFindFile kbd").textContent(),"Ctrl+P");

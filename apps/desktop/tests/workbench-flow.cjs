@@ -8,10 +8,15 @@ module.exports = async function verifyWorkbench(app, page) {
     const window = BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith("/index.html"));
     window.webContents.send("codefactory:response", {type: "clear"});
     window.webContents.send("codefactory:response", {type: "resumed", history});
+    window.webContents.send("codefactory:response", {type:"cost",cost:{
+      currencies:[{currency:"USD",total:0.000632,estimated:0.000632,estimatedCalls:2}],budget:{currency:"USD",amount:5}
+    }});
   }, history);
   await page.waitForFunction(() => document.querySelectorAll("#chat article").length === 12);
 
-  for (const [width, height] of [[1180,720], [440,480]]) {
+  const cost=page.locator("#editConversationBudget");
+  await cost.filter({hasText:/~USD 0[.,]000632 \/ USD 5/}).waitFor();
+  for (const [width, height] of [[1280,800], [1180,720], [760,560], [440,480]]) {
     await app.evaluate(({BrowserWindow}, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width,height]);
     await page.waitForFunction(width => innerWidth === width, width);
     const before = await page.locator("#composer").boundingBox();
@@ -25,6 +30,18 @@ module.exports = async function verifyWorkbench(app, page) {
     assert.deepEqual(await page.locator("#composer").boundingBox(), before);
     const action = await page.locator("#send").boundingBox();
     assert.ok(action.x >= 0 && action.x + action.width <= width && action.y + action.height <= height);
+    const usage=await cost.boundingBox(), model=await page.locator("#models").boundingBox();
+    assert.ok(await cost.evaluate(button=>{
+      const text=document.createRange();
+      text.selectNodeContents(button);
+      return text.getClientRects().length===1 && button.scrollWidth<=button.clientWidth;
+    }),"The full cost and limit stay together at "+width);
+    assert.ok(width===440 ? usage.y>=action.y+action.height :
+      Math.abs(usage.y+usage.height/2-model.y-model.height/2)<1,"Usage row placement at "+width);
+    assert.ok(await page.locator("#models").evaluate(button=>{
+      const label=button.querySelector("#modelLabel");
+      return label.clientWidth ? label.clientWidth>=label.scrollWidth : getComputedStyle(button,"::before").content.includes("Auto");
+    }),"Automatic routing is readable at "+width);
     for (const [trigger, menu] of [["#toolsToggle", "#toolsMenu"], ["#attachToggle", "#attachMenu"]]) {
       await page.locator(trigger).focus();
       await page.keyboard.press("Enter");
@@ -34,7 +51,7 @@ module.exports = async function verifyWorkbench(app, page) {
       assert.equal(await page.locator(menu).isVisible(), false);
     }
   }
-  // Related conversations must stay distinguishable at the narrow size.
+  // Related conversations must stay distinguishable beyond the drawer breakpoint too.
   const suffixes = ["refunds","credits","taxes","fixtures"];
   const showTabs = (states=[]) => app.evaluate(({BrowserWindow},{suffixes,states})=>{
     const target = BrowserWindow.getAllWindows().find(win=>win.webContents.getURL().endsWith("/index.html"));
@@ -51,6 +68,10 @@ module.exports = async function verifyWorkbench(app, page) {
     assert.equal(await tab.getAttribute("aria-label"),"December invoice reconciliation — "+suffix);
     assert.ok(await tab.getByText(suffix,{exact:true}).evaluate(label=>label.clientWidth >= label.scrollWidth));
   }
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1280,800));
+  await page.waitForFunction(()=>innerWidth===1280);
+  assert.deepEqual(await tabs.allInnerTexts(),suffixes);
+  assert.equal(await tabs.nth(1).getAttribute("title"),"December invoice reconciliation — credits");
   await showTabs([{draft:true},{markedUnread:true},{running:true},{draft:true,unreadIndex:0}]);
   await page.locator('#openConversationTabs > .unread.draft-tab[data-id="4"]').waitFor();
   assert.equal(await statusTabs.count(),4);
@@ -90,6 +111,9 @@ module.exports = async function verifyWorkbench(app, page) {
     assert.equal(await label.textContent(),"Invoice reconciliation — summary");
     assert.equal(await label.locator(".side-title-prefix").count(),0);
   }
+  const starts=await page.locator("#sideSessionList button[data-session-id] .side-title")
+    .evaluateAll(titles=>titles.map(title=>title.getBoundingClientRect().left));
+  assert.ok(Math.max(...starts)-Math.min(...starts)<1,"Selected and sibling conversations have aligned titles");
   await page.reload();
   console.log("The transcript scrolls independently, the composer stays visible, and both menus fit at desktop and narrow window sizes.");
 };

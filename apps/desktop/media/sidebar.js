@@ -16,7 +16,7 @@
   };
   const viewPicker = by("sideViewPicker");
   for (const [name, [tab]] of Object.entries(views)) {
-    viewPicker.add(new Option(tab.title, name));
+    viewPicker.add(new Option(name === "projects" ? "Projects" : tab.title, name));
   }
   viewPicker.onchange = () => views[viewPicker.value][0].click();
   let view = "conversations";

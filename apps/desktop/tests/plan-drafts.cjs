@@ -17,8 +17,11 @@ module.exports = async function planDrafts(page,home,original,reviewed) {
 
   await open();
   const documentView=dialog.getByRole("article",{name:"Saved plan"});
+  const progress=dialog.getByRole("progressbar");
+  await dialog.locator(".decision-heading").getByRole("button",{name:"Close saved plan"}).waitFor();
   await documentView.getByRole("heading",{name:"Workflow plan",level:3}).waitFor();
   assert.equal(await documentView.getByRole("listitem").count(),2);
+  assert.ok(await progress.isHidden(),"A numbered list alone has no completion state");
   await dialog.getByRole("button",{name:"Edit plan"}).click();
   assert.ok(await documentView.isHidden());
   assert.equal(await field.inputValue(),original);
@@ -37,7 +40,7 @@ module.exports = async function planDrafts(page,home,original,reviewed) {
 
   await open();
   await dialog.getByRole("button",{name:"Edit plan"}).click();
-  const recovered=reviewed+"Review this additional step.\n";
+  const recovered=reviewed+"\n- [x] Run tests\n- [ ] Review this additional step\n\n```\n- [x] Example only\n```\n";
   await field.fill(recovered);
   await page.reload();
   await open();
@@ -62,10 +65,15 @@ module.exports = async function planDrafts(page,home,original,reviewed) {
   await open();
   await dialog.getByRole("button",{name:"Edit plan"}).waitFor();
   assert.equal(await dialog.locator("#planText").textContent(),recovered);
+  await dialog.getByRole("progressbar",{name:"1 of 2 complete"}).waitFor();
+  assert.deepEqual(await progress.evaluate(bar=>[bar.value,bar.max]),[1,2]);
+  assert.equal(await documentView.locator("input:disabled").count(),2);
   await dialog.getByRole("button",{name:"Edit plan"}).click();
+  assert.ok(await progress.isHidden());
   await field.fill(reviewed);
   await dialog.getByRole("button",{name:"Save plan",exact:true}).click();
   await status.filter({hasText:"Plan saved."}).waitFor();
+  assert.ok(await progress.isHidden());
   assert.equal(await fs.readFile(savedPath,"utf8"),reviewed);
   await page.keyboard.press("Escape");
   await dialog.waitFor({state:"hidden"});

@@ -92,6 +92,28 @@ module.exports = async function verifyTranscript(app, page, workspace) {
     assert.equal(await app.evaluate(() => globalThis.transcriptTestClipboard.text), source);
 
     await require("./copy-user-prompt.cjs")(page,emit,()=>app.evaluate(()=>globalThis.transcriptTestClipboard.text));
+    const brief = "Done. **Both checks passed.**";
+    await emit({type:"clear"},{type:"resumed",history:[{role:"assistant",text:brief,turnEnd:{outcome:"complete",endedAt}}]});
+    const inlineTime = page.locator("#chat .reply-heading time");
+    await inlineTime.waitFor();
+    assert.equal(await inlineTime.getAttribute("aria-label"),exact);
+    assert.equal(await inlineTime.innerText(),await formatTime(endedAt,undefined,"short"));
+    assert.equal(await page.locator("#chat footer").count(),0);
+    await page.mouse.move(0,0);
+    const opacity = () => copyReply.evaluate(el=>getComputedStyle(el).opacity);
+    if (await page.evaluate(()=>matchMedia("(hover:hover) and (pointer:fine)").matches)) {
+      assert.equal(await opacity(),"0");
+      await body.hover();
+      assert.equal(await opacity(),"1");
+      await page.mouse.move(0,0);
+    }
+    await inlineTime.focus();
+    await page.keyboard.press("Tab");
+    assert.ok(await copyReply.evaluate(el=>el===document.activeElement));
+    assert.equal(await opacity(),"1");
+    await page.keyboard.press("Enter");
+    await page.locator(".reply-heading").getByText("Copied",{exact:true}).waitFor();
+    assert.equal(await app.evaluate(()=>globalThis.transcriptTestClipboard.text),brief);
     const shortCommand = "npm test", longCommand = "node build.js" + " --include=invoice".repeat(30);
     const commands = ["~~~sh",shortCommand,"~~~","","~~~sh",longCommand,"~~~"].join("\r\n");
     await emit({type:"clear"}, {type:"resumed",history:[{role:"assistant",text:commands}]});

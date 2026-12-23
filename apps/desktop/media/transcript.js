@@ -150,16 +150,21 @@ function createDesktopTranscript(chat, openRestart) {
   const shortDateTime = new Intl.DateTimeFormat(undefined, {dateStyle:"short", timeStyle:"short"});
   function showReplyEnd(article, label, date, exactDateTime) {
     const actions = article.querySelector(".reply-actions") || element("footer", "reply-actions");
+    const compact = article.classList.contains("short-reply");
     const format = date.toDateString() === new Date().toDateString() ? shortTime : shortDateTime;
     const time = element("time", "turn-end");
     time.dateTime = date.toISOString();
     time.title = label + " · " + exactDateTime;
     time.tabIndex = 0;
     time.setAttribute("aria-label", time.title);
-    time.append(element("span", "reply-end-short", label + " " + format.format(date)),
+    const prefix = compact && label === "Finished" ? "" : label + " ";
+    time.append(element("span", "reply-end-short", prefix + format.format(date)),
       element("span", "reply-end-exact", time.title));
-    actions.append(time);
-    article.append(actions);
+    if (compact) actions.prepend(time);
+    else {
+      actions.append(time);
+      article.append(actions);
+    }
   }
 
   let nextCodeId = 0;
@@ -467,13 +472,22 @@ function createDesktopTranscript(chat, openRestart) {
           for (const code of body.querySelectorAll(".code-block code[data-language]"))
             desktopSyntax.paint(code, code.textContent, code.dataset.language);
           if (Number.isSafeInteger(replyIndex)) article.dataset.messageIndex = String(replyIndex);
-          if (summary?.files.length || summary?.commands.length) workSummary(article, summary);
+          const hasWork = summary?.files.length || summary?.commands.length;
+          if (hasWork) workSummary(article, summary);
           if (source) {
-            const actions = element("footer", "reply-actions");
-            const [copy, feedback] = copyControl("Copy reply", "Copy reply as Markdown", () => source);
+            // Only fold a brief paragraph into the header. Keep the footer within
+            // reach at the end of longer answers, code, tables and recorded work.
+            const compact = !hasWork && body.firstElementChild?.matches("p:only-child") && body.textContent.length <= 160;
+            const actions = element(compact ? "span" : "footer", "reply-actions");
+            const [copy, feedback] = copyControl(compact ? "" : "Copy reply", "Copy reply as Markdown", () => source);
             copy.prepend(sidebarGlyph("icon-copy"));
             actions.append(copy, feedback);
-            article.append(actions);
+            if (compact) {
+              article.classList.add("short-reply");
+              const heading = element("div", "reply-heading");
+              author.before(heading);
+              heading.append(author,actions);
+            } else article.append(actions);
           }
         }
       };

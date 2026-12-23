@@ -43,6 +43,7 @@ module.exports = async function verifySidebar(app,page,workspace,finishSecondCon
   await history.waitFor();
   assert.equal(await history.locator(".side-status-icon").count(),1);
   await history.locator(".side-open-here").waitFor();
+  assert.equal(await history.locator("svg:visible").count(),1,"The open chat keeps one status icon");
   assert.equal(await activeShortcut.count(),0);
   assert.notEqual(await history.evaluate(el=>getComputedStyle(el).boxShadow),"none");
   const sidebarWidth = () => page.locator("#workspaceSidebar").evaluate(side=>side.clientWidth);

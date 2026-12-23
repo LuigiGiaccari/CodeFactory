@@ -133,9 +133,7 @@
       </div>
       <button id="earlier" type="button" hidden>Load earlier messages</button>
       <section id="chat" aria-label="Conversation" role="log" tabindex="0"></section>
-      <div class="transcript-end">
-        <button id="jumpLatest" type="button" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-forward"/></svg>Jump to latest</button>
-      </div>
+      <button id="jumpLatest" type="button" aria-label="Jump to latest" title="Jump to latest" aria-controls="chat" hidden><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-chevron-down"/></svg></button>
     </div>
     <aside id="jobMonitorPanel" aria-labelledby="jobMonitorHeading" hidden>
       <div class="monitor-heading">
@@ -291,19 +289,21 @@
           <button id="editorContext" type="button" hidden>Diagnostics and symbols</button>
           <small>Drop files onto the message or paste a screenshot with Ctrl+V.</small>
         </div>
-        <div class="composer-options">
-          <select id="mode" aria-label="Conversation mode" title="Conversation mode">
-            <option value="ask">Ask</option><option value="plan">Plan</option><option value="act" selected>Act</option>
-          </select>
-          <button id="actPermissions" type="button" aria-haspopup="dialog" aria-controls="actPermissionsDialog" hidden>
-            <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 16 5v4.5c0 3.3-2.1 5.9-6 8-3.9-2.1-6-4.7-6-8V5z"/></svg>
-            <span class="permission-summary">Permissions</span>
-          </button>
-          <button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog"><span id="modelLabel">Automatic model</span><span class="disclosure-arrow" aria-hidden="true"></span></button>
-        </div>
-        <div class="composer-usage" role="group" aria-label="Context and spending">
-          <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage" disabled><span class="context-prefix">Next request · </span><span id="usageContextLabel">Unavailable</span></button>
-          <button id="editConversationBudget" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="Edit conversation spending limit" disabled>Cost — / —</button>
+        <div class="composer-settings">
+          <div class="composer-options">
+            <select id="mode" aria-label="Conversation mode" title="Conversation mode">
+              <option value="ask">Ask</option><option value="plan">Plan</option><option value="act" selected>Act</option>
+            </select>
+            <button id="actPermissions" type="button" aria-haspopup="dialog" aria-controls="actPermissionsDialog" hidden>
+              <svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 16 5v4.5c0 3.3-2.1 5.9-6 8-3.9-2.1-6-4.7-6-8V5z"/></svg>
+              <span class="permission-summary">Permissions</span>
+            </button>
+            <button id="models" type="button" aria-label="Choose model" aria-haspopup="dialog" aria-controls="modelDialog"><span id="modelLabel">Automatic model</span><span class="disclosure-arrow" aria-hidden="true"></span></button>
+          </div>
+          <div class="composer-usage" role="group" aria-label="Context and spending">
+            <button id="openInsights" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="View conversation usage" disabled><span id="usageContextLabel">Context —</span></button>
+            <button id="editConversationBudget" type="button" aria-haspopup="dialog" aria-controls="insightsDialog" title="Edit conversation spending limit" disabled>Cost — / —</button>
+          </div>
         </div>
         <button id="writingTools" type="button" popovertarget="writingMenu" aria-label="Options" title="Options"><span class="toolbar-label">Options</span><span class="disclosure-arrow" aria-hidden="true"></span></button>
         <div id="writingMenu" class="workbench-menu" popover="auto" role="group" aria-labelledby="writingTools">

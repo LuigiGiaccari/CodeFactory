@@ -50,6 +50,12 @@ module.exports=async function verifyReadingPosition(executablePath) {
     const visit=async i=>{
       await scrollToReading(i);
       await select(other);
+      const current=page.locator('#sideSessionList button[data-session-id="'+other+'"]');
+      await current.hover();
+      const tip=page.getByRole("tooltip").filter({hasText:"Updated"});
+      await tip.waitFor();
+      const box=await current.boundingBox();
+      assert.ok((await tip.boundingBox()).x>=box.x+box.width,"The chat tooltip leaves the next row clickable");
       await select(id);
     };
     await article(159).waitFor();

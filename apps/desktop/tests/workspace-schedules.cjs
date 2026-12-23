@@ -27,7 +27,7 @@ module.exports = async function workspaceSchedules(executablePath) {
     }));
   });
   let app;
-  async function seed(scopeHome,folder,title,prompt,remaining) {
+  async function seed(scopeHome,folder,title,prompt,remaining,cron) {
     const sessionId=await withSession(scopeHome,folder,null,async (session,_root,save)=>{
       session.title=title;
       session.messages=[{role:"user",content:title},{role:"assistant",content:"Ready."}];
@@ -35,7 +35,7 @@ module.exports = async function workspaceSchedules(executablePath) {
       return session.sessionId;
     });
     const owner={workspace:folder,sessionId};
-    const schedule=await scheduleFollowup(scopeHome,{...owner,prompt,remaining,intervalMinutes:45,
+    const schedule=await scheduleFollowup(scopeHome,{...owner,prompt,remaining,cron,intervalMinutes:cron ? undefined : 45,
       nextAt:Date.now()+86400000,model:"fixture"});
     return {owner,schedule,stem:await preferenceStem(scopeHome,folder,sessionId)};
   }
@@ -209,9 +209,28 @@ module.exports = async function workspaceSchedules(executablePath) {
     assert.ok(await page.locator("#cancelSchedule").isHidden());
     assert.deepEqual(calls,[],"Managing schedules must not deliver an overdue prompt.");
     await page.locator("#scheduleDialog").press("Escape");
-    const later=await seed(projectHome,projectFolder,"Tomorrow's review","Check the next build",1);
+    const later=await seed(projectHome,projectFolder,"Tomorrow's review","Check the next build. ".repeat(20),null,"0 9 * * 1-5");
+    const custom="*/7 * 1,15 * 1-3";
+    await seed(projectHome,projectFolder,"Custom calendar","Check the rollout",2,custom);
     await launch.click();
     const future=rows.filter({hasText:"Tomorrow's review"});
+    const preview=future.locator(".schedule-prompt");
+    await future.getByRole("button",{name:"Show full message"}).waitFor();
+    assert.ok(await preview.evaluate(el=>el.clientHeight<el.scrollHeight && getComputedStyle(el).overflowY==="clip"));
+    await future.getByRole("button",{name:"Show full message"}).press("Enter");
+    assert.ok(await preview.evaluate(el=>el.clientHeight>=el.scrollHeight));
+    await future.getByRole("button",{name:"Show less"}).press("Enter");
+    const customRow=rows.filter({hasText:"Custom calendar"});
+    await customRow.getByText("Custom schedule").press("Enter");
+    await customRow.getByText(custom,{exact:true}).waitFor();
+    const weekdays=await page.evaluate(()=>"Weekdays at "+new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"}).format(new Date(2000,0,1,9)));
+    await future.getByText(weekdays,{exact:true}).press("Enter");
+    await future.getByText(later.schedule.cron,{exact:true}).waitFor();
+    await future.getByRole("button",{name:"Edit follow-up"}).click();
+    assert.ok(await interval.isHidden());
+    await manager.locator("#workspaceScheduleCron").getByText(weekdays,{exact:true}).press("Enter");
+    await manager.locator("#workspaceScheduleCron").getByText(later.schedule.cron,{exact:true}).waitFor();
+    await manager.getByRole("button",{name:"Back",exact:true}).click();
     const futureTab=await openTab(app,()=>future.getByRole("button",{name:"Open chat in new tab"}).click());
     await futureTab.waitForFunction(id=>document.querySelector("#sessions").value===id,later.owner.sessionId);
     await focusTab(app,page);

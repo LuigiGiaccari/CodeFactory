@@ -186,6 +186,14 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
     summary.textContent = [decisions.length && decisions.length+" decision"+(decisions.length===1?"":"s"),
       running && running+" running"].filter(Boolean).join(" · ");
     summary.toggleAttribute("data-waiting",!!decisions.length);
+    if (!all.length) {
+      if (attentionToggle.contains(document.activeElement)) by("sideFilterToggle").focus({preventScroll:true});
+      attentionToggle.open = false;
+      activityFilter.value = "all";
+      attentionList.replaceChildren();
+      attentionSignature = undefined;
+    }
+    attentionToggle.hidden = !all.length;
     if (!attentionToggle.open) return;
     nextDecision.hidden = !decisions.length;
     nextDecision.onclick = () => {
@@ -396,15 +404,11 @@ function createConversationHierarchy(by,api,renameButton,actionsButton,onSnapsho
         const row = mark.parentElement;
         const description = row.getAttribute("aria-description") || "";
         row.setAttribute("aria-description",description.replace(/^Open here · /,""));
-        mark.remove();
+        mark.classList.remove("side-open-here");
       }
     }
-    if (represented && !saved.querySelector(".side-open-here")) {
-      const mark = sidebarGlyph("icon-conversations");
-      mark.classList.add("side-open-here");
-      saved.querySelector(".side-row-status").before(mark);
-    }
     if (represented) {
+      saved.querySelector(".side-row-status").classList.add("side-open-here");
       const description = saved.getAttribute("aria-description") || "";
       if (!description.startsWith("Open here · ")) saved.setAttribute("aria-description","Open here · "+description);
     }

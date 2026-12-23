@@ -348,7 +348,10 @@
   <button type="button" id="closeSchedule">Close</button>
 </dialog>
 <dialog id="jobsDialog" aria-labelledby="jobHeading"><h2 id="jobHeading">Background jobs</h2>
-<label id="jobScopeLabel" hidden>Show jobs in <select id="jobScope"><option value="chat">This chat</option><option value="workspace">Workspace</option></select></label>
+<div id="jobScopeControls" hidden>
+  <label id="jobScopeLabel">Show jobs in <select id="jobScope"><option value="chat">This chat</option><option value="workspace">Workspace</option></select></label>
+  <button id="workspaceJobRefresh" type="button">Refresh jobs</button>
+</div>
 <section id="chatJobContent">
 <button type="button" id="jobConfigure" aria-controls="jobLaunch" hidden>New job</button>
 <div id="jobLaunch">
@@ -362,19 +365,25 @@
 <code id="jobResultCommand" hidden></code><p id="jobState"></p><button id="jobReuse" type="button" hidden>Use this command again</button><button id="jobFindInOutput" type="button" hidden>Find in output</button><pre id="jobOutput"></pre><p role="status"></p><div class="tools"><button id="jobRefresh">Refresh jobs</button><button id="jobCancel">Cancel job</button></div></section>
 <section id="workspaceJobContent" hidden>
   <ul id="workspaceJobList" aria-label="Workspace jobs"></ul>
-  <p id="workspaceJobStatus" role="status"></p>
-  <pre id="workspaceJobOutput" tabindex="0" aria-label="Selected job output" hidden></pre>
-    <button id="workspaceJobFind" type="button" aria-controls="workspaceJobSearch" hidden>Find in output</button>
+  <section id="workspaceJobResult" aria-label="Job details">
+    <div class="job-output-heading">
+      <button id="workspaceJobBack" type="button" aria-label="Back to jobs">Back</button>
+      <p id="workspaceJobStatus" role="status"></p>
+      <button id="workspaceJobFind" type="button" aria-controls="workspaceJobSearch" hidden>Find in output</button>
+    </div>
+    <pre id="workspaceJobOutput" tabindex="0" aria-label="Selected job output" hidden></pre>
     <section id="workspaceJobSearch" aria-label="Search retained job output" hidden>
       <label>Find in saved output <input id="workspaceJobQuery" type="search" maxlength="1024"></label>
-      <button id="workspaceJobPrevious" type="button">Previous match</button>
-      <button id="workspaceJobNext" type="button">Next match</button>
-      <button id="workspaceJobCloseSearch" type="button">Back to output</button>
+      <div class="job-search-controls">
+        <button id="workspaceJobPrevious" type="button">Previous match</button>
+        <button id="workspaceJobNext" type="button">Next match</button>
+        <button id="workspaceJobCloseSearch" type="button">Back to output</button>
+      </div>
       <p role="status" id="workspaceJobMatch"></p>
       <p id="workspaceJobCoverage"></p>
       <pre id="workspaceJobExcerpt" tabindex="0" aria-label="Matching output" hidden></pre>
     </section>
-  <button id="workspaceJobRefresh" type="button">Refresh jobs</button>
+  </section>
 </section>
 <button id="closeJobs">Close jobs</button></dialog>
 <dialog id="mailDialog" aria-labelledby="mailHeading"><div class="mail-heading"><h2 id="mailHeading">Conversation messages</h2></div>
@@ -433,9 +442,22 @@
   <p id="gitReviewStatus" role="status"></p><div id="gitReviewResults"></div>
 </dialog>
 <dialog id="rulesDialog"><h2>Instructions</h2><label>Workspace path <input id="rulesPath" placeholder="Current conversation" maxlength="1024"></label> <button id="lookupRules">Show sources</button><ol id="ruleSources"></ol><p role="status"></p><button id="closeRules" aria-label="Close instructions">Close</button></dialog>
-<dialog id="planDialog" aria-labelledby="planHeading"><h2 id="planHeading">Saved plan</h2>
-<h3 id="planSavedLabel" hidden>Latest saved plan</h3><pre id="planText"></pre><textarea id="planEdit" aria-label="Plan Markdown" rows="12" hidden></textarea>
-<p id="planStatus" role="status"></p><div class="tools"><button id="editPlan">Edit plan</button><button id="savePlan" hidden>Save plan</button><button id="reloadPlan" hidden>Review latest saved plan</button><button id="closePlan" aria-label="Close saved plan">Close</button></div></dialog>
+<dialog id="planDialog" aria-labelledby="planHeading">
+  <div class="decision-heading">
+    <h2 id="planHeading">Saved plan</h2>
+    <label id="planProgress" hidden><progress></progress><span></span></label>
+  </div>
+  <div class="decision-body">
+    <h3 id="planSavedLabel" hidden>Latest saved plan</h3><pre id="planText"></pre>
+    <textarea id="planEdit" aria-label="Plan Markdown" rows="12" hidden></textarea>
+  </div>
+  <div class="tools">
+    <p id="planStatus" role="status"></p>
+    <button id="reloadPlan" hidden>Review latest saved plan</button>
+    <button id="editPlan">Edit plan</button><button id="savePlan" hidden>Save plan</button>
+    <button id="closePlan" class="dialog-close" aria-label="Close saved plan" title="Close saved plan"><svg class="ui-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#cf-icon-close"/></svg><span>Close</span></button>
+  </div>
+</dialog>
 <dialog id="planLeave" aria-labelledby="planLeaveHeading"><h2 id="planLeaveHeading">Save your changes to this plan?</h2>
 <div class="tools"><button id="planKeep" autofocus>Keep editing</button><button id="planDiscard">Discard changes</button><button id="planSaveClose">Save and close</button></div></dialog>
 <dialog id="memoryDialog" aria-labelledby="memoryHeading"><h2 id="memoryHeading">Memory</h2>
