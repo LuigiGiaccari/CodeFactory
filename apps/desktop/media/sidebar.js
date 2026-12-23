@@ -197,7 +197,7 @@
     };
     list.replaceChildren(...rows.map(pin=>{
       const item = document.createElement("li"), snap = pin.snapshot;
-      const name = pin.url.slice("https://github.com/".length).replace("/pull/","#");
+      const name = new URL(pin.url).pathname.slice(1).replace(/\/(?:pull|pullrequest)\//i,"#");
       const open = checkId => watchAction("open",{url:pin.url,checkId});
       const title=button(snap?.title || name,()=>open());
       title.className="watch-title";

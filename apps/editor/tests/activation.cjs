@@ -129,6 +129,7 @@ exports.run = async function run(vscode = require("vscode")) {
       await actPermissions.verify(frame, id => frame.locator("#sessions").selectOption(id));
       await checkpoint("Request insights and conversation permissions");
       await require("../../../tests/mcp-settings-fixture.cjs").verify(frame, process.env.CODEFACTORY_PROFILE);
+      await require("../../../tests/ado-settings-fixture.cjs").verify(frame);
       assert.equal(greetingModel, "quick-edit");
       await routerSettings.verify(frame, {profile:process.env.CODEFACTORY_PROFILE,observedModels:priorityRequests,reply:"editor result"});
       await checkpoint("Tool settings and routing profiles");

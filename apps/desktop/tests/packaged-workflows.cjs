@@ -585,6 +585,7 @@ async function main() {
       if (enabled) assert.equal(JSON.parse(calls.at(-1).messages.at(-1).content).tools[0].name, "echo");
     }});
     pass("MCP panel tests a disabled server, shows both tool pages, and Act honors the saved enabled state");
+    await require("../../../tests/ado-settings-fixture.cjs").verify(page,true);
     await subagents.verify(page,{send,waitIdle,model});
     pass("Parallel sub-agents show their running count and model, and each transcript reopens under its caller");
     if(process.env.CODEFACTORY_QA_RECEIPT) await fs.writeFile(process.env.CODEFACTORY_QA_RECEIPT,JSON.stringify({passed},null,2));
