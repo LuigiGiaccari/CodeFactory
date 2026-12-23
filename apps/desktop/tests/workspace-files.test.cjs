@@ -35,6 +35,24 @@ test("checking file destinations is non-mutating and committing checks for confl
   assert.equal(await fs.readFile(path.join(workspace,"config.json"),"utf8"),"original");
 });
 
+test("successful moves report workspace-relative paths and the exact file revisions",async t=>{
+  const {workspace}=await fixture(t);
+  await fs.mkdir(path.join(workspace,"east"));
+  await fs.mkdir(path.join(workspace,"west"));
+  await fs.writeFile(path.join(workspace,"east","config.json"),"original");
+  const first=await previewFile(workspace,"east/config.json");
+  const request={command:"rename",ref:first.path,directory:false,name:"buoy.json"};
+  assert.equal(await treeOperation(workspace,{...request,checkOnly:true},{}),undefined);
+  const rename=await treeOperation(workspace,request,{});
+  const second=await previewFile(workspace,"east/buoy.json");
+  assert.deepEqual(rename,{from:first.path,to:second.path,directory:false,before:first.revision,after:second.revision});
+  const move=await treeOperation(workspace,{command:"move",ref:"west",directory:true,name:"dock",source:{ref:"east",directory:true}},{});
+  assert.deepEqual(move,{from:"east",to:"west/dock",directory:true});
+  const moved=await treeOperation(workspace,{command:"move",ref:"",directory:true,name:"root.json",source:{ref:"west/dock/buoy.json",directory:false}},{});
+  assert.equal(moved.to,"root.json");
+  assert.equal((await previewFile(workspace,moved.to)).text,"original");
+});
+
 test("diff discovery finds checkouts two levels deep and rejects linked, missing and out-of-scope roots", async t => {
   const {workspace,other} = await fixture(t);
   const link=process.platform==="win32" ? "junction" : "dir";

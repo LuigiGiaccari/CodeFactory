@@ -420,6 +420,8 @@
     updateLayout();
   };
   function setProjectTool(name) {
+    // Measure the outgoing patch before the hidden drawer loses its layout.
+    if (projectTool==="diffs" && name!=="diffs") projectDiffs.setVisible(false);
     setFileFocus(false);
     // Files and Browser share their live controls with the workspace sidebar.
     if (projectTool && projectTool !== "diffs") {
@@ -1777,7 +1779,7 @@
     const reopening = fromTab && previous?.path === path && (previous.repository || "") === repository;
     if (!match && !refresh && !page && !reopening) textSearch.leavePreview();
     if (focus) changedFiles.all();
-    if (saved) fileHistory.visit(saved);
+    if (saved && !refresh) fileHistory.visit(saved);
     else if (!refresh && !paging && diff === undefined) fileHistory.hide();
     const request = ++previewRequest;
     treeNotice.hidden = true;
@@ -1940,7 +1942,7 @@
       Object.assign(shownLocation,{repository,repositoryLabel:selectedRepositoryLabel,atLine:previewAtLine,page:filePage,pagePositions,
         revision:result.revision,status:status.textContent,changed:changedFiles.active()});
       rememberFileLocation();
-      fileHistory.visit(shownLocation);
+      if (!refresh || !fileReader.hidden) fileHistory.visit(shownLocation);
       fileTabs.show(shownLocation);
       if (highlightRange && !highlightLines(page.startLine,page.endLine))
         by("sideRangeHelp").textContent=previewLines.eof ? "This file ends at line "+previewLines.last+"." :
@@ -2025,6 +2027,25 @@
   }
   const treeMenu = createTreeMenu(by);
   let treeClipboard;
+  function followFileMove(change) {
+    treeMenu.close();
+    rememberFileLocation();
+    fileTabs.relocate(change);
+    fileHistory.relocate(change);
+    quickOpen.changeScope();
+    textSearch.relocate(change);
+    if (treeClipboard?.scope===workspaceKey) treeClipboard.ref=movedFilePath(treeClipboard.ref,change);
+    const path=movedFilePath(selectedFile,change);
+    if (!selectedRepository && path!==selectedFile) {
+      // Re-read through the host so a subsequent "Add to message" uses the new
+      // path, and the normal revision check rejects an out-of-date selection.
+      void preview(path,{saved:shownLocation,refresh:true,fromTab:true,repositoryLabel:selectedRepositoryLabel});
+    }
+    if (!treeRepository && treeRequested) {
+      void reloadTree(false);
+      void refreshFileChanges();
+    }
+  }
   function showTreeActions(trigger, ref = "", directory = true, {point,shortcut} = {}) {
     const scope = workspaceKey, repository = treeRepository, sessionId = fileSessionId;
     const valid = () => scope === workspaceKey && repository === treeRepository && sessionId === fileSessionId;
@@ -2066,7 +2087,8 @@
       if (!valid()) return;
       await api.files({action:"treeOperation",command,ref,directory,workspaceKey:scope,repository,sessionId,
         conversationKey,...extra});
-      if (valid()) await reloadTree(false);
+      // Moves notify all open tabs for this workspace, including this one.
+      if (valid() && command!=="move" && command!=="rename") await reloadTree(false);
     }
     async function edit(command,value="",source) {
       const dialog=by("treeEdit"), input=by("treeName"), confirm=by("treeConfirm"), notice=by("treeEditNotice");
@@ -2242,9 +2264,16 @@
           const sameKind = item && item.firstElementChild.hasAttribute("aria-expanded") === (entry.kind === "directory");
           return sameKind ? item : fileEntry(entry);
         });
-        const focus = list.contains(document.activeElement) ? document.activeElement : null;
-        list.replaceChildren(...items, note);
-        if (focus?.isConnected) focus.focus({preventScroll:true});
+        // Keep surviving rows connected. Detaching and refocusing a folder
+        // fires focusin, which can clear the selection just restored by a move.
+        const keep = new Set(items);
+        for (const item of Array.from(list.children)) if (item!==note && !keep.has(item)) item.remove();
+        let next=list.firstElementChild;
+        for (const item of items) {
+          if (item===next) next=item.nextElementSibling;
+          else if (item.isConnected) list.moveBefore(item,next);
+          else list.insertBefore(item,next);
+        }
       }
       if (page.nextCursor) {
         list.dataset.cursor = page.nextCursor;
@@ -2422,6 +2451,8 @@
         api.postMessage({type:"deleteChat",conversationKey,removalChoice:m.action === "archivePrompt" ? "archive" : "delete"});
     } else if (m.type === "showProjects") {
       showProjects();
+    } else if (m.type === "workspacePathChanged" && m.workspaceKey === workspaceKey) {
+      followFileMove(m.change);
     } else if (m.type === "openQuickFile") {
       quickOpen.open();
     } else if (m.type === "openSelectionPreview") {

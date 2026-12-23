@@ -629,13 +629,19 @@ async function initialize() {
     if (request.action === "treeOperation") {
       const entry = request.repository && await readRepository(chat,workspace,request);
       if (publishedWorkspace(chat)!==workspace || request.workspaceKey!==chat.workspaceKey) throw Error("The workspace changed.");
-      await require("./workspace-files.cjs").treeOperation(entry?.root || workspace,request,{
+      const change = await require("./workspace-files.cjs").treeOperation(entry?.root || workspace,request,{
         trash:file=>shell.trashItem(file), reveal:file=>shell.showItemInFolder(file),
         terminal:openProjectTerminal, copyText:value=>clipboard.writeText(value),
         attach:file=>request.directory
           ? chat.host.attachSelection({kind:"text",name:"Folder · "+path.basename(file),text:file},workspace,request.conversationKey,true)
           : chat.host.attachDroppedFiles([file],request.conversationKey)
       });
+      if (change && (request.command === "rename" || request.command === "move")) {
+        for (const other of conversations.values()) {
+          if (publishedWorkspace(other) === workspace)
+            other.send({type:"workspacePathChanged",workspaceKey:other.workspaceKey,change});
+        }
+      }
       return;
     }
     if (request.action === "addDiffHunk") {
@@ -990,6 +996,7 @@ async function initialize() {
     await import(pathToFileURL(path.join(__dirname,"engine/git-review.js")).href);
   const {changedFilesInChat,recordedFileAtTurn} = await import(pathToFileURL(path.join(__dirname,"engine/history.js")).href);
   const { createChatHost } = await import(pathToFileURL(path.join(__dirname, "host.mjs")).href);
+  const { attachmentNames } = await import(pathToFileURL(path.join(__dirname, "context-panel.mjs")).href);
   const workspaceMentions = await import(pathToFileURL(path.join(__dirname,"engine/workspace-mentions.js")).href);
   const {draftAttachmentStore} = await import(pathToFileURL(path.join(__dirname,"engine/draft-attachments.js")).href);
   const primaryAttachments = draftAttachmentStore(data);
@@ -1183,7 +1190,9 @@ async function initialize() {
     for (const [key,{workspace,...entry}] of candidates) {
       if (!local.has(key) && !saved.has(key)) continue;
       chat.draftTargets.set(key,entry);
-      drafts.push({...entry,key,...saved.get(key)});
+      const {files=[],...summary}=saved.get(key) || {};
+      const names=attachmentNames(files);
+      drafts.push({...entry,key,...summary,files:files.map((file,i)=>({name:names[i],path:file.sourcePath}))});
     }
     return drafts;
   });

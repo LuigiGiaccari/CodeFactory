@@ -8,6 +8,12 @@ import { publishFile } from "./private-json.js";
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const digest = value => createHash("sha256").update(value).digest("hex");
 
+function draftSourcePath({sourcePath,name}) {
+  if (typeof sourcePath==="string" && !/[:\\\p{Cc}]/u.test(sourcePath) &&
+      sourcePath.split("/").every(part=>part && part!=="." && part!=="..") &&
+      (sourcePath.split("/").at(-1)===name || sourcePath===name)) return sourcePath;
+}
+
 async function boundedRead(file, limit) {
   const handle = await fs.open(file,"r");
   try {
@@ -95,9 +101,8 @@ export function draftAttachmentStore(home) {
       } catch {
         item = {kind:"missing",originalKind:kind,name,startLine,endLine,digest:entry.digest};
       }
-      if (typeof entry.sourcePath==="string" && !/[:\\\p{Cc}]/u.test(entry.sourcePath) &&
-          entry.sourcePath.split("/").every(part=>part && part!=="." && part!=="..") &&
-          (entry.sourcePath.split("/").at(-1)===name || entry.sourcePath===name)) item.sourcePath=entry.sourcePath;
+      const sourcePath=draftSourcePath(entry);
+      if (sourcePath) item.sourcePath=sourcePath;
       const range=entry.sourceRange;
       if (kind==="selection" && typeof range?.path==="string" && (range.path===name || name.endsWith("/"+range.path)) &&
           (range.repository===undefined || typeof range.repository==="string") &&
@@ -197,9 +202,10 @@ export function draftAttachmentStore(home) {
       const manifest = await readManifest(dir).catch(()=>undefined);
       const items = manifest?.version===1 ? manifest.items : manifest;
       if (!Array.isArray(items) || items.length>8 || (tabSavesOnly && !manifest.composer)) continue;
-      const filenames = items.map(item=>item?.name).filter(name=>typeof name==="string");
+      const files = items.filter(item=>typeof item?.name==="string")
+        .map(item=>({name:item.name,sourcePath:draftSourcePath(item)}));
       const text = typeof manifest.composer?.text==="string" ? manifest.composer.text : "";
-      if (filenames.length || text.trim()) result.set(key,{filenames,text,edited:stat.mtimeMs});
+      if (files.length || text.trim()) result.set(key,{files,text,edited:stat.mtimeMs});
     }
     return result;
   }

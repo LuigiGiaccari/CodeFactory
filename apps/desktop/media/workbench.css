@@ -809,12 +809,17 @@ main.new-conversation:has(#chat:empty):has(#jobMonitorPanel[hidden])
 #expandPrompt::before { content:"⤢"; font:1rem/1 system-ui }
 #expandPrompt[aria-expanded="true"]::before { content:"⤡" }
 #expandPrompt:hover,#writingTools:hover { color:var(--text); background:var(--hover) }
-#prompt, #pasteInk {
+#prompt, #pasteInk, #promptFindHighlight {
   padding:2px 1px;
   white-space:pre-wrap;
   overflow-wrap:break-word;
   font:400 var(--type-body) var(--ui);
 }
+#promptFindHighlight {
+  position:absolute; inset:0 auto 0 0; pointer-events:none; user-select:none; z-index:1; forced-color-adjust:none;
+  overflow:hidden; color:transparent;
+}
+#promptFindHighlight mark { background:Highlight; color:HighlightText }
 #prompt {
   position:relative;
   flex:1; min-width:0;

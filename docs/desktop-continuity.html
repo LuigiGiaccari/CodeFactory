@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Factory 0.2.2 · Windows desktop · Before and after</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Segoe UI",sans-serif;background:#f4f6f7;color:#152932;--paper:#fff;--line:#c9d6d9;--ink:#08645b;--muted:#425861;--inset:#e9efef;color-scheme:light}
+body.dark{background:#12191e;color:#edf4f6;--paper:#1c262c;--line:#35464e;--ink:#8ae2cd;--muted:#bdcdd5;--inset:#151d22;color-scheme:dark}
+main{width:min(1440px,96%);margin:auto;padding:36px 2%}
+h1,h2{line-height:1.12;letter-spacing:-.03em}h1{font-size:clamp(34px,4.4vw,61px);margin:14px 0}
+h2{font-size:clamp(24px,2.4vw,34px);margin:9px 0 15px}
+p{max-width:92ch;margin:0 0 18px;color:var(--muted)}
+b,small,strong{color:var(--ink)}small,b{font-size:13px;font-weight:650;letter-spacing:.08em;text-transform:uppercase}
+a,button{color:inherit;font:inherit;cursor:pointer}a{text-decoration:none}a:hover{text-decoration:underline}
+button{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:8px 14px}
+a:focus-visible,button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 20px;margin:26px 0}
+nav a{border-top:1px solid var(--line);padding:10px 0;font-weight:550}
+nav strong{margin-right:12px}
+aside{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 0;position:sticky;top:0;z-index:2;background:var(--paper);border-block:1px solid var(--line);padding-inline:16px}
+aside span{margin-right:auto;font-size:14px;color:var(--muted)}
+aside button[aria-pressed=true]{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+section{padding:42px 0;border-bottom:1px solid var(--line);scroll-margin-top:82px}
+section>a{float:right;font-size:14px;color:var(--muted)}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+figure{margin:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--paper);display:flex;flex-direction:column}
+figure button{flex:1;background:var(--inset);padding:6px;cursor:zoom-in;border:none}
+img{display:block;max-width:100%;margin:auto;border-radius:4px}figcaption{padding:8px 0 16px}
+body.dark .light-shot,body:not(.dark) .dark-shot{display:none}
+dialog{background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:12px;width:fit-content;max-width:98vw;max-height:97dvh}
+dialog button{float:right}dialog p{padding:8px 58px 8px 0;margin:0}dialog img{max-height:78dvh;clear:both}
+dialog::backdrop{background:#070e12df}
+footer{padding-top:20px;font-size:14px;color:var(--muted)}
+@media(max-width:850px){.pair,nav{grid-template-columns:1fr}aside span{width:100%}section{scroll-margin-top:130px}nav{gap:0}main{padding-top:20px}}
+@media print{body,body.dark{background:white;color:black;--muted:#333;--ink:#175449;--paper:white;--inset:white}section{break-before:page}aside,section>a{display:none}figure button img{max-height:55vh}}
+</style></head>
+<body><main id="top"><small>Code Factory 0.2.2 · Windows desktop</small>
+<h1>Six changes, side by side</h1>
+<p>Compare the original 0.1.81 installation with 0.2.2. The screenshots use temporary profiles and the same sample projects. Select any picture to enlarge it.</p><nav aria-label="Workflows"><a href="#recall"><strong>01</strong>Keep edits while browsing prompt history</a>
+<a href="#renamed"><strong>02</strong>Keep file previews in sync</a>
+<a href="#expanded"><strong>03</strong>Search the active view with Ctrl+F</a>
+<a href="#back"><strong>04</strong>Return to workspace search results</a>
+<a href="#returndiff"><strong>05</strong>Resume each file’s diff</a>
+<a href="#draft-file-query"><strong>06</strong>Tell same-named attachments apart</a>
+</nav><aside><span>Screenshot theme</span><button aria-pressed="true">Light</button><button aria-pressed="false">Dark</button></aside>
+<section id="recall"><a href="#top">All six ↑</a><small>01 / 06</small><h2>Keep edits while browsing prompt history</h2><p>Use Up to recall a sent prompt, edit it and browse other prompts with Up and Down. Revert restores just that entry. Return to draft brings back the unsent message and its attachments.</p>
+<div class="pair light-shot"><figure><b>Before · 0.1.81</b><figcaption>After Up and Down the word “revised” disappears.</figcaption><button aria-label="Enlarge before view of Keep edits while browsing prompt history"><img alt="After Up and Down the word “revised” disappears." src="images/desktop-continuity/recall-before-light.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>The revision stays in the editor with an Edited indicator and Revert button.</figcaption><button aria-label="Enlarge after view of Keep edits while browsing prompt history"><img alt="The revision stays in the editor with an Edited indicator and Revert button." src="images/desktop-continuity/recall-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.1.81</b><figcaption>After Up and Down the word “revised” disappears.</figcaption><button aria-label="Enlarge before view of Keep edits while browsing prompt history"><img alt="After Up and Down the word “revised” disappears." src="images/desktop-continuity/recall-before-dark.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>The revision stays in the editor with an Edited indicator and Revert button.</figcaption><button aria-label="Enlarge after view of Keep edits while browsing prompt history"><img alt="The revision stays in the editor with an Edited indicator and Revert button." src="images/desktop-continuity/recall-after-dark.png"></button></figure>
+</div></section>
+<section id="renamed"><a href="#top">All six ↑</a><small>02 / 06</small><h2>Keep file previews in sync</h2><p>Rename or move a file in Files. Pinned tabs, the preview, Quick Open and Back or Forward follow the new path. Unchanged files keep their selection. Previously attached snapshots stay as reviewed.</p>
+<div class="pair light-shot"><figure><b>Before · 0.1.81</b><figcaption>The tree lists buoy.json while the pinned preview still says config.json.</figcaption><button aria-label="Enlarge before view of Keep file previews in sync"><img alt="The tree lists buoy.json while the pinned preview still says config.json." src="images/desktop-continuity/renamed-before-light.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>The tab, preview and file tree all show buoy.json.</figcaption><button aria-label="Enlarge after view of Keep file previews in sync"><img alt="The tab, preview and file tree all show buoy.json." src="images/desktop-continuity/renamed-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.1.81</b><figcaption>The tree lists buoy.json while the pinned preview still says config.json.</figcaption><button aria-label="Enlarge before view of Keep file previews in sync"><img alt="The tree lists buoy.json while the pinned preview still says config.json." src="images/desktop-continuity/renamed-before-dark.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>The tab, preview and file tree all show buoy.json.</figcaption><button aria-label="Enlarge after view of Keep file previews in sync"><img alt="The tab, preview and file tree all show buoy.json." src="images/desktop-continuity/renamed-after-dark.png"></button></figure>
+</div></section>
+<section id="expanded"><a href="#top">All six ↑</a><small>03 / 06</small><h2>Search the active view with Ctrl+F</h2><p>Expand a prompt and press Ctrl+F. Press Enter or Shift+Enter to step through matches, Alt+Enter to edit one, or Escape to return to the original selection. In a conversation, Find also searches captured command output in Work summary.</p>
+<div class="pair light-shot"><figure><b>Before · 0.1.81</b><figcaption>No search controls appear in the expanded draft.</figcaption><button aria-label="Enlarge before view of Search the active view with Ctrl+F"><img alt="No search controls appear in the expanded draft." src="images/desktop-continuity/expanded-before-light.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>Find in draft highlights the second of six matches for “amber beacon”.</figcaption><button aria-label="Enlarge after view of Search the active view with Ctrl+F"><img alt="Find in draft highlights the second of six matches for “amber beacon”." src="images/desktop-continuity/expanded-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.1.81</b><figcaption>No search controls appear in the expanded draft.</figcaption><button aria-label="Enlarge before view of Search the active view with Ctrl+F"><img alt="No search controls appear in the expanded draft." src="images/desktop-continuity/expanded-before-dark.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>Find in draft highlights the second of six matches for “amber beacon”.</figcaption><button aria-label="Enlarge after view of Search the active view with Ctrl+F"><img alt="Find in draft highlights the second of six matches for “amber beacon”." src="images/desktop-continuity/expanded-after-dark.png"></button></figure>
+</div><h3>Search captured output</h3><div class="pair light-shot"><figure><b>Before · 0.1.81</b><figcaption>Find reports “No matches” even though the error is visible.</figcaption><button aria-label="Enlarge before view of Search captured output"><img alt="Find reports “No matches” even though the error is visible." src="images/desktop-continuity/output-search-before-light.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>Find highlights “Build incomplete” in the captured error output.</figcaption><button aria-label="Enlarge after view of Search captured output"><img alt="Find highlights “Build incomplete” in the captured error output." src="images/desktop-continuity/output-search-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.1.81</b><figcaption>Find reports “No matches” even though the error is visible.</figcaption><button aria-label="Enlarge before view of Search captured output"><img alt="Find reports “No matches” even though the error is visible." src="images/desktop-continuity/output-search-before-dark.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>Find highlights “Build incomplete” in the captured error output.</figcaption><button aria-label="Enlarge after view of Search captured output"><img alt="Find highlights “Build incomplete” in the captured error output." src="images/desktop-continuity/output-search-after-dark.png"></button></figure>
+</div></section>
+<section id="back"><a href="#top">All six ↑</a><small>04 / 06</small><h2>Return to workspace search results</h2><p>Open a result in Find in files. Search within that file, then choose Back to workspace results. Continue from the original match with F3, keeping filters, loaded pages and collapsed groups.</p>
+<div class="pair light-shot"><figure><b>Before · 0.1.81</b><figcaption>Back shows five matches for the local query “3.14”.</figcaption><button aria-label="Enlarge before view of Return to workspace search results"><img alt="Back shows five matches for the local query “3.14”." src="images/desktop-continuity/back-before-light.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>The original “gauge” search returns to result 77 with 100 matches loaded.</figcaption><button aria-label="Enlarge after view of Return to workspace search results"><img alt="The original “gauge” search returns to result 77 with 100 matches loaded." src="images/desktop-continuity/back-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.1.81</b><figcaption>Back shows five matches for the local query “3.14”.</figcaption><button aria-label="Enlarge before view of Return to workspace search results"><img alt="Back shows five matches for the local query “3.14”." src="images/desktop-continuity/back-before-dark.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>The original “gauge” search returns to result 77 with 100 matches loaded.</figcaption><button aria-label="Enlarge after view of Return to workspace search results"><img alt="The original “gauge” search returns to result 77 with 100 matches loaded." src="images/desktop-continuity/back-after-dark.png"></button></figure>
+</div></section>
+<section id="returndiff"><a href="#top">All six ↑</a><small>05 / 06</small><h2>Resume each file’s diff</h2><p>Switch files in File diffs. The last change and view mode are remembered separately for staged and unstaged changes. If an edit disappears, the nearest remaining change is shown with a notice.</p>
+<div class="pair light-shot"><figure><b>Before · 0.1.81</b><figcaption>Returning to forecast.js resets the view to the first change.</figcaption><button aria-label="Enlarge before view of Resume each file’s diff"><img alt="Returning to forecast.js resets the view to the first change." src="images/desktop-continuity/returndiff-before-light.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>Raw patch returns to change 5 of 5 near line 102.</figcaption><button aria-label="Enlarge after view of Resume each file’s diff"><img alt="Raw patch returns to change 5 of 5 near line 102." src="images/desktop-continuity/returndiff-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.1.81</b><figcaption>Returning to forecast.js resets the view to the first change.</figcaption><button aria-label="Enlarge before view of Resume each file’s diff"><img alt="Returning to forecast.js resets the view to the first change." src="images/desktop-continuity/returndiff-before-dark.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>Raw patch returns to change 5 of 5 near line 102.</figcaption><button aria-label="Enlarge after view of Resume each file’s diff"><img alt="Raw patch returns to change 5 of 5 near line 102." src="images/desktop-continuity/returndiff-after-dark.png"></button></figure>
+</div></section>
+<section id="draft-file-query"><a href="#top">All six ↑</a><small>06 / 06</small><h2>Tell same-named attachments apart</h2><p>In Chats, open Drafts and search by filename or relative path. Matching attachments are highlighted. Hover over a short name to see its available path within the workspace. Private drafts stay scoped to their tab.</p>
+<div class="pair light-shot"><figure><b>Before · 0.1.81</b><figcaption>Drafts lists “config.json, config.json” without the folders.</figcaption><button aria-label="Enlarge before view of Tell same-named attachments apart"><img alt="Drafts lists “config.json, config.json” without the folders." src="images/desktop-continuity/draft-file-query-before-light.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>Drafts distinguishes east/config.json and west/config.json.</figcaption><button aria-label="Enlarge after view of Tell same-named attachments apart"><img alt="Drafts distinguishes east/config.json and west/config.json." src="images/desktop-continuity/draft-file-query-after-light.png"></button></figure>
+</div><div class="pair dark-shot"><figure><b>Before · 0.1.81</b><figcaption>Drafts lists “config.json, config.json” without the folders.</figcaption><button aria-label="Enlarge before view of Tell same-named attachments apart"><img alt="Drafts lists “config.json, config.json” without the folders." src="images/desktop-continuity/draft-file-query-before-dark.png"></button></figure>
+<figure><b>After · 0.2.2</b><figcaption>Drafts distinguishes east/config.json and west/config.json.</figcaption><button aria-label="Enlarge after view of Tell same-named attachments apart"><img alt="Drafts distinguishes east/config.json and west/config.json." src="images/desktop-continuity/draft-file-query-after-dark.png"></button></figure>
+</div></section>
+<footer>Code Factory · Windows desktop · 28 screenshots · Light and dark themes</footer></main>
+<dialog aria-labelledby="caption"><form method="dialog"><button>Close</button></form><p id="caption"></p><img alt=""></dialog>
+<script>
+const themes=document.querySelectorAll("aside button"),dialog=document.querySelector("dialog");
+themes.forEach((button,index)=>button.onclick=()=>{
+ const page=document.querySelectorAll("section"), visible=[...page].find(el=>el.getBoundingClientRect().bottom>135);
+ const y=visible?.getBoundingClientRect().top;
+ document.body.classList.toggle("dark",index===1);
+ themes.forEach(el=>el.setAttribute("aria-pressed",String(el===button)));
+ if(visible) window.scrollBy(0,visible.getBoundingClientRect().top-y);
+});
+document.querySelectorAll("figure button").forEach(button=>button.onclick=()=>{
+ const photo=button.querySelector("img"),large=dialog.querySelector("img");
+ large.src=photo.src;large.alt=photo.alt;
+ document.querySelector("#caption").textContent=button.parentElement.querySelector("b").innerText+" · "+photo.alt;
+ dialog.showModal();
+});
+dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close()});
+</script></body></html>
